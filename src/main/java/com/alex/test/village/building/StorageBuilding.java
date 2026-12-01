@@ -2097,7 +2097,9 @@ public final class StorageBuilding extends Building {
             case CROP  -> stack.is(Items.WHEAT) || stack.is(Items.CARROT)
                        || stack.is(Items.POTATO) || stack.is(Items.BEETROOT)
                        || stack.is(Items.PUMPKIN) || stack.is(Items.MELON_SLICE)
-                       || stack.is(Items.SUGAR_CANE) || stack.is(Tags.Items.CROPS);
+                       || stack.is(Items.SUGAR_CANE) || stack.is(Items.RED_MUSHROOM)
+                       || stack.is(Items.BROWN_MUSHROOM) || stack.is(Items.HAY_BLOCK)
+                       || stack.is(Tags.Items.CROPS);
             case RAW_MEAT -> stack.is(Items.BEEF) || stack.is(Items.PORKCHOP)
                           || stack.is(Items.CHICKEN) || stack.is(Items.MUTTON)
                           || stack.is(Items.RABBIT) || stack.is(Tags.Items.FOODS_RAW_MEAT)
