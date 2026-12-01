@@ -1263,13 +1263,15 @@ public final class StorageBuilding extends Building {
             if (stack.isEmpty()) return false;
             return switch (this) {
                 case ANY -> true;
-                // Ready to eat; produce and raw meat have their own chests.
-                case FOOD -> VillageItemOwnership.isVillagerFood(stack) && !isCrop(stack) && !isRawMeat(stack);
-                case CROP -> isCrop(stack);
+                // Ready to eat; produce and raw meat have their own chests. Spoiled food
+                // (rotten flesh, poisonous potatoes) is none of these and stays in Misc.
+                case FOOD -> VillageItemOwnership.isVillagerFood(stack) && !isCrop(stack) && !isRawMeat(stack)
+                        && !isSpoiled(stack);
+                case CROP -> isCrop(stack) && !isSpoiled(stack);
                 // Carrots and potatoes also plant, but they are crops first.
                 case SEEDS -> !isCrop(stack) && (stack.is(ItemTags.VILLAGER_PLANTABLE_SEEDS)
                         || stack.is(Items.MELON_SEEDS) || stack.is(Items.PUMPKIN_SEEDS));
-                case RAW_MEAT -> isRawMeat(stack);
+                case RAW_MEAT -> isRawMeat(stack) && !isSpoiled(stack);
                 // Every tree and stem species: logs, stripped logs, wood, planks and the
                 // lumberjack's by-products.
                 case WOOD -> stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS)
@@ -1305,6 +1307,12 @@ public final class StorageBuilding extends Building {
 
         private static boolean isRawMeat(ItemStack stack) {
             return matchesType(stack, ResourceType.RAW_MEAT);
+        }
+
+        /** Rotten flesh, poisonous potatoes and the like: edible in a pinch, but not stock. */
+        private static boolean isSpoiled(ItemStack stack) {
+            return com.alex.test.village.stats.FoodCatalog.tier(stack, VillageItemOwnership.villagerFood(stack, null))
+                    == com.alex.test.village.stats.FoodCatalog.Tier.SPOILED;
         }
 
         private static boolean isArmor(ItemStack stack) {
@@ -2084,13 +2092,16 @@ public final class StorageBuilding extends Building {
             case WOOD  -> stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS);
             case SEEDS -> stack.is(ItemTags.VILLAGER_PLANTABLE_SEEDS);
             case AXE   -> stack.is(ItemTags.AXES);
+            // The common tags bring in other mods' produce and meat (Farmer's Delight's
+            // cabbages, onions, tomatoes and rice; its bacon and cuts; raw fish).
             case CROP  -> stack.is(Items.WHEAT) || stack.is(Items.CARROT)
                        || stack.is(Items.POTATO) || stack.is(Items.BEETROOT)
                        || stack.is(Items.PUMPKIN) || stack.is(Items.MELON_SLICE)
-                       || stack.is(Items.SUGAR_CANE);
+                       || stack.is(Items.SUGAR_CANE) || stack.is(Tags.Items.CROPS);
             case RAW_MEAT -> stack.is(Items.BEEF) || stack.is(Items.PORKCHOP)
                           || stack.is(Items.CHICKEN) || stack.is(Items.MUTTON)
-                          || stack.is(Items.RABBIT);
+                          || stack.is(Items.RABBIT) || stack.is(Tags.Items.FOODS_RAW_MEAT)
+                          || stack.is(Tags.Items.FOODS_RAW_FISH);
             case FUEL  -> stack.is(Items.COAL) || stack.is(Items.CHARCOAL)
                        || stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS);
             case STONE -> stack.is(Items.COBBLESTONE) || stack.is(Items.COBBLED_DEEPSLATE);
