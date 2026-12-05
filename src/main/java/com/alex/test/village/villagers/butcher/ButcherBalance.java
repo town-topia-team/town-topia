@@ -32,6 +32,8 @@ public final class ButcherBalance {
     public static final double MAX_EXTRA_MEAT_CHANCE = 0.50;
     /** Extra leather (cow) or feather (chicken): this chance at level 100. */
     public static final double MAX_EXTRA_HIDE_CHANCE = 0.50;
+    /** Share more of everything a kill gives at level 100 ({@link #yieldMultiplier}). */
+    public static final double MAX_YIELD_BONUS = 1.0;
     public static final int MIN_CULLS_PER_SHIFT = 3;
     public static final int MAX_CULLS_PER_SHIFT = 5;
 
@@ -80,6 +82,22 @@ public final class ButcherBalance {
     /** Looting levels the butcher's own hand adds to the sword's. */
     public static int bonusLooting(int level) {
         return level >= MASTER_LEVEL ? 1 : 0;
+    }
+
+    /**
+     * What a kill's whole yield is multiplied by: a skilled butcher wastes
+     * less of the animal. x1 at level 1, x1.5 at 50, x2 at 100.
+     */
+    public static double yieldMultiplier(int level) {
+        return 1.0 + MAX_YIELD_BONUS * progress(level);
+    }
+
+    /** {@code count} times {@link #yieldMultiplier}, the fraction rounded up by chance so the average is exact. */
+    public static int scaledYield(int count, int level, double roll) {
+        if (count <= 0) return count;
+        double scaled = count * yieldMultiplier(level);
+        int whole = (int) Math.floor(scaled);
+        return whole + (roll < scaled - whole ? 1 : 0);
     }
 
     public static int cullsPerShift(int level) {

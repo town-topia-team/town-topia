@@ -57,6 +57,12 @@ public final class ButcherDrops {
         Item hide = hideFor(animal.getType());
         if (hide != null) add(drops, animal, hide, extraHide(level, count(drops, hide), random));
 
+        // A skilled butcher wastes less: the whole kill, Looting and extras included, scales with level.
+        for (ItemEntity drop : drops) {
+            ItemStack stack = drop.getItem();
+            int scaled = ButcherBalance.scaledYield(stack.getCount(), level, random.nextDouble());
+            if (scaled != stack.getCount()) drop.setItem(stack.copyWithCount(Math.min(scaled, stack.getMaxStackSize())));
+        }
         for (ItemEntity drop : drops) drop.getPersistentData().putUUID(TAG_BUTCHER, npc.getUUID());
     }
 

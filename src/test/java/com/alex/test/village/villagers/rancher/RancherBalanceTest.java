@@ -6,6 +6,7 @@ import com.alex.test.village.villagers.core.Profession;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RancherBalanceTest {
@@ -50,6 +51,13 @@ class RancherBalanceTest {
         }
         assertEquals(56f / 46f, RancherBalance.clipSpeed(1, chop), 1e-6);
         assertEquals(56f / 26f, RancherBalance.clipSpeed(100, chop), 1e-6);
+    }
+
+    @Test
+    void feathersStopOnceAStackIsStored() {
+        assertTrue(RancherBalance.featherWithEgg(0));
+        assertTrue(RancherBalance.featherWithEgg(RancherBalance.FEATHER_STORAGE_STOP - 1));
+        assertFalse(RancherBalance.featherWithEgg(RancherBalance.FEATHER_STORAGE_STOP));
     }
 
     @Test

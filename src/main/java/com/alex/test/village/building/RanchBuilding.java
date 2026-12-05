@@ -28,8 +28,12 @@ import java.util.UUID;
  */
 public final class RanchBuilding extends EnclosureBuilding {
 
-    /** Traditional recommended pen size; any non-empty closed pen now registers. */
-    public static final int REQUIRED_TILES = 12;
+    /**
+     * Fewest tiles a pen needs to work: room for 3 of each kind, so a pair can
+     * breed with space for the baby. A smaller pen keeps its token but stays
+     * off, the way a house needs its space.
+     */
+    public static final int REQUIRED_TILES = 24;
 
     /**
      * Animals the pen supports per species: one per this many tiles.
@@ -51,6 +55,12 @@ public final class RanchBuilding extends EnclosureBuilding {
     protected boolean scanFunctionalBlocks(ServerLevel level) {
         functionalBlocks.addAll(navMeshBlocks);
         return functionalBlocks.size() >= REQUIRED_TILES;
+    }
+
+    /** Registered, reachable and at least {@link #REQUIRED_TILES} tiles. */
+    @Override
+    public boolean isValid() {
+        return super.isValid() && navMeshBlocks.size() >= REQUIRED_TILES;
     }
 
     /** How many animals of one species this pen supports. */

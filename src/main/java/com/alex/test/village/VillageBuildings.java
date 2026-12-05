@@ -1541,6 +1541,11 @@ final class VillageBuildings {
         UUID frameId = frame.getUUID();
         ItemFrameTokenRegistry.TokenType tokenType =
                 ItemFrameTokenRegistry.tokenType(frame.getItem());
+        // A pen too small to breed in would sit there doing nothing: say so now.
+        if (tokenType != ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE && tiles.size() < RanchBuilding.REQUIRED_TILES) {
+            announceFailure(sl, frame, RegistrationFailure.RANCH_TOO_SMALL, gateBase, tiles.size(), RanchBuilding.REQUIRED_TILES);
+            return;
+        }
         Building building = tokenType == ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE
                 ? new ArcheryRangeBuilding(frameId, gateBase, frame.blockPosition(), interiorDir,
                         new LinkedHashSet<>(tiles))

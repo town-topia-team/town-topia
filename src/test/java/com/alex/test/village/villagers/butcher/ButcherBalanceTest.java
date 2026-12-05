@@ -52,6 +52,21 @@ class ButcherBalanceTest {
     }
 
     @Test
+    void yieldGrowsWithLevel() {
+        assertEquals(1.0, ButcherBalance.yieldMultiplier(1), 1e-9);
+        assertEquals(1.5, ButcherBalance.yieldMultiplier(50), 0.01);
+        assertEquals(2.0, ButcherBalance.yieldMultiplier(100), 1e-9);
+        // Level 1 changes nothing; level 100 doubles; nothing stays nothing.
+        assertEquals(3, ButcherBalance.scaledYield(3, 1, 0.99));
+        assertEquals(6, ButcherBalance.scaledYield(3, 100, 0.99));
+        assertEquals(0, ButcherBalance.scaledYield(0, 100, 0.0));
+        // The half left over at x1.5 rounds up half the time.
+        double average = 0;
+        for (int i = 0; i < 100; i++) average += ButcherBalance.scaledYield(1, 50, (i + 0.5) / 100.0);
+        assertEquals(1.5, average / 100, 0.02);
+    }
+
+    @Test
     void killsLevelTheVisibleButcherTrack() {
         VillagerSkills skills = new VillagerSkills();
         assertEquals(1, skills.level(Profession.BUTCHER));

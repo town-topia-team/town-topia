@@ -72,8 +72,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 204, CARD_H = 40, KIND_H = 25;
     /** Over this many floor tiles the pen is drawn plain, without the world's blocks: recording them is slow. */
     private static final int MAX_REAL_TILES = 1500;
-    /** Tiles a pen should have; a smaller closed pen still works (RanchBuilding.REQUIRED_TILES). */
-    private static final int RECOMMENDED_TILES = 12;
+    /** Tiles a pen needs to work (RanchBuilding.REQUIRED_TILES). */
+    private static final int RECOMMENDED_TILES = 24;
     /** Animals listed when hovering one tile; more say "and N more". */
     private static final int MAX_HOVER_ANIMALS = 4;
     private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
@@ -1028,7 +1028,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         int tiles = pen.floor().size();
         out.add(tiles >= RECOMMENDED_TILES
                 ? new Check(CHECK_OK, Tr.s("screen.dynamicvillages.ranch.check.size", "%s tiles: big enough", tiles))
-                : new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.ranch.note.small", "Small pen: it still holds 2 of each kind, but %s tiles or more is recommended.", RECOMMENDED_TILES)));
+                : new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.ranch.note.small", "Too small: a pen needs at least %s tiles to work. Make it bigger.", RECOMMENDED_TILES)));
         if (!scan.seen()) {
             out.add(new Check(CHECK_NONE, Tr.s("screen.dynamicvillages.ranch.check.far", "Too far away to check the gate, grass and light. Come closer.")));
         } else {

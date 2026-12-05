@@ -66,7 +66,17 @@ public final class RancherBalance {
     /** Chance a combed cow gives a second leather from Fine Hides. */
     public static final double SECOND_HIDE_CHANCE = 0.25;
 
+    /** Feathers that come with each collected egg: a chicken drops loose ones while laying. */
+    public static final int FEATHERS_PER_EGG = 1;
+    /** No feathers come with eggs while the village's storage holds this many: a stack is plenty. */
+    public static final int FEATHER_STORAGE_STOP = 64;
+
     private RancherBalance() {}
+
+    /** Whether an egg brings a feather, given the feathers the village has stored and the rancher carries. */
+    public static boolean featherWithEgg(int stored) {
+        return stored < FEATHER_STORAGE_STOP;
+    }
 
     static double progress(int level) {
         return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);

@@ -223,6 +223,11 @@ public final class RancherAway implements AwayJob {
             pens.collectEgg(chicken, t);
             give(Items.EGG, 1.0);
             eggs++;
+            // The feather that comes with it, as live: none once the village has a stack.
+            int feathersHeld = ctx.countInStorage(Items.FEATHER, Profession.RANCHER) + countOf(Items.FEATHER);
+            if (RancherBalance.featherWithEgg(feathersHeld) && room(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG)) {
+                give(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG);
+            }
             job(1f);
             return true;
         }

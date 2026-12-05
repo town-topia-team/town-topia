@@ -1540,6 +1540,8 @@ public final class ButcherActivity extends WorkActivity {
             int count = dropped + ButcherDrops.extraHide(level, dropped, random);
             if (count > 0) yield.merge(hide, count, Integer::sum);
         }
+        // The same level multiplier live kills get (ButcherDrops).
+        yield.replaceAll((item, count) -> ButcherBalance.scaledYield(count, level, random.nextDouble()));
         return yield;
     }
 

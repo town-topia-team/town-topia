@@ -472,9 +472,29 @@ public final class RancherActivity extends WorkActivity {
         // The other four jobs each make a sound; a silent egg read as a failed try.
         ctx.level().playSound(null, chicken.blockPosition(), SoundEvents.CHICKEN_EGG,
                 SoundSource.NEUTRAL, 1.0f, 1.0f);
-        diary(ctx, "RANCH collected 1 owned egg from chicken");
+        if (collectFeather(ctx)) {
+            diary(ctx, "RANCH collected 1 owned egg and " + RancherBalance.FEATHERS_PER_EGG + " feather from chicken");
+        } else {
+            diary(ctx, "RANCH collected 1 owned egg from chicken");
+        }
         ctx.brain().onRancherJob(ctx, VillagerBrain.RancherJob.EGG, 1f);
         noteDone(ctx, RanchHappenings.Kind.EGG, chicken, 1);
+    }
+
+    /**
+     * The loose feathers a laying chicken leaves, picked up with its egg. None
+     * once the village has a stack stored (counting what this rancher carries),
+     * so chests don't fill with them.
+     */
+    private static boolean collectFeather(Context ctx) {
+        int stored = StockReserves.get(ctx.level().getServer()).villageTotal(ctx.mgr(), ctx.level(), Items.FEATHER);
+        for (ItemStack stack : ctx.npc().getInventory().getSlots()) {
+            if (stack != null && stack.is(Items.FEATHER)) stored += stack.getCount();
+        }
+        if (!RancherBalance.featherWithEgg(stored)) return false;
+        ItemStack feather = com.alex.test.village.tokens.VillageItemOwnership.produce(
+                new ItemStack(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG), ctx.mgr());
+        return !feather.isEmpty() && ctx.npc().getInventory().addItem(feather);
     }
 
     private void performShed(Context ctx, Animal cow) {

@@ -31,6 +31,7 @@ public enum RegistrationFailure {
     RANCH_GATE_UNREACHABLE("{building} not registered: the fenced area is enclosed, but villagers cannot reach the outside of its gate at {x}, {y}, {z}."),
     RANCH_CANNOT_ENTER_GATE("{building} not registered: villagers can reach the gate at {x}, {y}, {z}, but cannot pass into the fenced area."),
     RANCH_NO_REACHABLE_TILES("{building} not registered: villagers can enter the gate, but there is no reachable place to stand inside the fenced area."),
+    RANCH_TOO_SMALL("{building} not registered: the pen has only {count} of the {required} tiles it needs."),
 
     MINE_UNREACHABLE("Mine not registered: villagers have no reachable place to stand at the mine entrance near {x}, {y}, {z}."),
     STALL_TOO_FEW_TILES("Merchant Stall not registered: the area in front of the token has only {count} of the {required} reachable tiles needed."),
@@ -101,6 +102,8 @@ public enum RegistrationFailure {
                     "%1$s not registered: villagers can reach the gate at %2$s, %3$s, %4$s, but cannot pass into the fenced area.", args);
             case RANCH_NO_REACHABLE_TILES -> Tr.c("chat.dynamicvillages.failure.ranch_no_reachable_tiles",
                     "%1$s not registered: villagers can enter the gate, but there is no reachable place to stand inside the fenced area.", args);
+            case RANCH_TOO_SMALL -> Tr.c("chat.dynamicvillages.failure.ranch_too_small",
+                    "%1$s not registered: the pen has only %5$s of the %6$s tiles it needs.", args);
             case MINE_UNREACHABLE -> Tr.c("chat.dynamicvillages.failure.mine_unreachable",
                     "Mine not registered: villagers have no reachable place to stand at the mine entrance near %2$s, %3$s, %4$s.", args);
             case STALL_TOO_FEW_TILES -> Tr.c("chat.dynamicvillages.failure.stall_too_few_tiles",
