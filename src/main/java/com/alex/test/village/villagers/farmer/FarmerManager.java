@@ -3576,6 +3576,7 @@ public final class FarmerManager {
     private static final String TAG_FRUIT_STEMS = "fruitStems";
     private static final String TAG_FRUIT_SPACES = "fruitSpaces";
     private static final String TAG_INFERRED_CROPS = "inferredCrops";
+    private static final String TAG_LAST_GROWN = "lastGrown";
     private static final String TAG_CROP = "crop";
     private static final String TAG_TILES = "tiles";
     private static final String TAG_LAST_SCAN = "lastScan";
@@ -3605,7 +3606,8 @@ public final class FarmerManager {
     /**
      * Everything needed to continue after a reload exactly where the farms
      * left off: discovered tiles, each farm's memory (reverted farmland,
-     * intended crops, fruit slots) and each farmer's in-progress job.
+     * intended crops, what last grew on each tile, fruit slots) and each
+     * farmer's in-progress job.
      */
     public CompoundTag saveState() {
         if (shutdownSnapshot != null) return shutdownSnapshot.copy();
@@ -3900,18 +3902,8 @@ public final class FarmerManager {
         tag.putLongArray(TAG_EVER_FARMLAND, positions(site.everFarmland));
         tag.putLongArray(TAG_FRUIT_STEMS, positions(site.fruitSpaces.keySet()));
         tag.putLongArray(TAG_FRUIT_SPACES, positions(site.fruitSpaces.values()));
-        Map<ResourceLocation, List<BlockPos>> tilesByCrop = new LinkedHashMap<>();
-        for (Map.Entry<BlockPos, CropDefinition> entry : site.inferredCrop.entrySet()) {
-            tilesByCrop.computeIfAbsent(entry.getValue().id(), id -> new ArrayList<>()).add(entry.getKey());
-        }
-        ListTag cropsTag = new ListTag();
-        for (Map.Entry<ResourceLocation, List<BlockPos>> entry : tilesByCrop.entrySet()) {
-            CompoundTag cropTag = new CompoundTag();
-            cropTag.putString(TAG_CROP, entry.getKey().toString());
-            cropTag.putLongArray(TAG_TILES, positions(entry.getValue()));
-            cropsTag.add(cropTag);
-        }
-        tag.put(TAG_INFERRED_CROPS, cropsTag);
+        tag.put(TAG_INFERRED_CROPS, writeCropTiles(site.inferredCrop));
+        tag.put(TAG_LAST_GROWN, writeCropTiles(site.lastGrown));
         tag.putLong(TAG_LAST_SCAN, site.lastScan);
         tag.putLong(TAG_LAST_VALIDATION, site.lastValidation);
         tag.putLong(TAG_LAST_ACTIVITY, site.lastActivity);
@@ -3932,17 +3924,38 @@ public final class FarmerManager {
         for (int i = 0; i < Math.min(stems.length, spaces.length); i++) {
             site.fruitSpaces.put(BlockPos.of(stems[i]), BlockPos.of(spaces[i]));
         }
-        ListTag cropsTag = tag.getList(TAG_INFERRED_CROPS, Tag.TAG_COMPOUND);
-        for (int i = 0; i < cropsTag.size(); i++) {
-            CompoundTag cropTag = cropsTag.getCompound(i);
-            CropDefinition definition = cropById(cropTag.getString(TAG_CROP));
-            if (definition == null) continue;
-            for (long pos : cropTag.getLongArray(TAG_TILES)) site.inferredCrop.put(BlockPos.of(pos), definition);
-        }
+        readCropTiles(tag.getList(TAG_INFERRED_CROPS, Tag.TAG_COMPOUND), site.inferredCrop);
+        readCropTiles(tag.getList(TAG_LAST_GROWN, Tag.TAG_COMPOUND), site.lastGrown);
         site.lastScan = tag.getLong(TAG_LAST_SCAN);
         site.lastValidation = tag.getLong(TAG_LAST_VALIDATION);
         site.lastActivity = tag.getLong(TAG_LAST_ACTIVITY);
         return site;
+    }
+
+    /** Tiles grouped by crop id, so a field of one crop saves as one entry. */
+    private static ListTag writeCropTiles(Map<BlockPos, CropDefinition> crops) {
+        Map<ResourceLocation, List<BlockPos>> tilesByCrop = new LinkedHashMap<>();
+        for (Map.Entry<BlockPos, CropDefinition> entry : crops.entrySet()) {
+            tilesByCrop.computeIfAbsent(entry.getValue().id(), id -> new ArrayList<>()).add(entry.getKey());
+        }
+        ListTag cropsTag = new ListTag();
+        for (Map.Entry<ResourceLocation, List<BlockPos>> entry : tilesByCrop.entrySet()) {
+            CompoundTag cropTag = new CompoundTag();
+            cropTag.putString(TAG_CROP, entry.getKey().toString());
+            cropTag.putLongArray(TAG_TILES, positions(entry.getValue()));
+            cropsTag.add(cropTag);
+        }
+        return cropsTag;
+    }
+
+    /** Crops that no longer exist (a removed mod or data pack) are skipped. */
+    private static void readCropTiles(ListTag cropsTag, Map<BlockPos, CropDefinition> into) {
+        for (int i = 0; i < cropsTag.size(); i++) {
+            CompoundTag cropTag = cropsTag.getCompound(i);
+            CropDefinition definition = cropById(cropTag.getString(TAG_CROP));
+            if (definition == null) continue;
+            for (long pos : cropTag.getLongArray(TAG_TILES)) into.put(BlockPos.of(pos), definition);
+        }
     }
 
     private static CompoundTag writeJob(Job job) {
