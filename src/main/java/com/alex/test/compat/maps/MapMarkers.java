@@ -18,6 +18,9 @@ import java.util.UUID;
  * Server map markers: any server-side mod can put icons and outlined areas on the maps of players (Diorama, Xaero's
  * Minimap and World Map, JourneyMap), with hover text. Markers are grouped by an owner key you choose ("mymod:shops");
  * setting a group replaces it, an empty list removes it. Players get the changes within 2 seconds.
+ * <p>
+ * Markers only show on the maps. For a player's own places (a party's waypoints, say) use {@link #waypoint}: on Xaero's
+ * Minimap that one is also a waypoint on the player's screen in the world.
  *
  * <pre>
  * MapMarkers.set("mymod:spawn", List.of(MapMarkers.icon("spawn", "minecraft:overworld", pos, "minecraft:compass",
@@ -37,6 +40,11 @@ public final class MapMarkers {
     /** An icon: item is an item id ("minecraft:bell"); colour (RGB) tints the hover title. */
     public static MapPayloads.Marker icon(String id, String dimension, BlockPos pos, String item, String title, int colour, List<String> lines) {
         return new MapPayloads.Marker(id, dimension, pos, item, title, colour, List.copyOf(lines), false, 0, 0, 0, 0, true);
+    }
+
+    /** Like {@link #icon}, and on Xaero's Minimap also a waypoint on the player's screen in the world. */
+    public static MapPayloads.Marker waypoint(String id, String dimension, BlockPos pos, String item, String title, int colour, List<String> lines) {
+        return icon(id, dimension, pos, item, title, colour, lines).withWaypoint(true);
     }
 
     /** An outlined area (blocks, inclusive) at height y; with an item, an icon in its middle too (null = outline only). */

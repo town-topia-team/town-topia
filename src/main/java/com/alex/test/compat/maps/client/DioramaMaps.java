@@ -76,16 +76,21 @@ final class DioramaMaps {
         if (changed) store.changed();
     }
 
-    /** A temporary Diorama pin; returns how to take it down again. */
-    static Runnable pin(MapPayloads.Pin p) {
+    /**
+     * A temporary Diorama pin; returns how to take it down again. Made here rather than with Waypoints.addTemporary,
+     * whose second argument is the dimension (not a name), so the pin kept Diorama's own name and was never found again.
+     */
+    static Runnable pin(MapPayloads.Pin p, boolean alarm, int color) {
         if (!p.dimension().equals(Waypoints.dimension())) return null;
-        Waypoints.addTemporary(p.pos(), p.name());
+        WaypointStore store = WaypointStore.get();
+        if (store == null) return null;
+        Waypoint w = new Waypoint(p.name(), p.pos().getX(), p.pos().getY() + 1, p.pos().getZ(), p.dimension(), color);
+        w.kind = Waypoint.Kind.TEMPORARY;
+        w.initials = alarm ? "!" : "?";
+        store.add(w);
+        // a store left behind (another world) is not saved again; Diorama never saves temporary waypoints anyway
         return () -> {
-            WaypointStore store = WaypointStore.get();
-            if (store == null) return;
-            for (Waypoint w : new ArrayList<>(store.all())) {
-                if (w.kind == Waypoint.Kind.TEMPORARY && p.name().equals(w.name) && w.x == p.pos().getX() && w.z == p.pos().getZ()) store.remove(w);
-            }
+            if (WaypointStore.get() == store) store.remove(w);
         };
     }
 

@@ -31,7 +31,6 @@ public final class MapEvents {
         }
         if (ticks % 40 == 0) {
             safe("map villages", server, MapSync::tick);
-            safe("starving pins", server, MapPins::starving);
             safe("map markers", server, MapMarkers::tick);
         }
     }
@@ -61,7 +60,6 @@ public final class MapEvents {
 
     private static void forget(ServerPlayer player) {
         MapSync.forget(player);
-        MapPins.forget(player);
         MapMarkers.forget(player);
     }
 

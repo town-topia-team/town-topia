@@ -11,13 +11,10 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * The villages and markers the server sent for this player's map, passed on to every installed map mod.
@@ -28,8 +25,6 @@ public final class ClientMaps {
     private static volatile List<MapPayloads.Village> villages = List.of();
     private static volatile List<MapPayloads.Marker> markers = List.of();
     private static final List<Pinned> pins = new ArrayList<>();
-    /** waypoints that follow a villager until the server takes them down: key -> how to remove it from every map */
-    private static final Map<UUID, List<Runnable>> followed = new HashMap<>();
     private static int ticks;
 
     private record Pinned(long until, Runnable remove) {}
@@ -109,25 +104,9 @@ public final class ClientMaps {
         if (raid ? !ClientConfig.mapRaidPins() : !ClientConfig.mapLocatePins()) return;
         long until = System.currentTimeMillis() + ClientConfig.mapPinSeconds() * 1000L;
         int color = raid ? 0xFF5555 : 0x55FF55;
-        run("Diorama", () -> { if (diorama()) keep(until, DioramaMaps.pin(p)); });
+        run("Diorama", () -> { if (diorama()) keep(until, DioramaMaps.pin(p, raid, color)); });
         run("Xaero's Minimap", () -> { if (xaeroMinimap()) keep(until, XaeroMaps.pin(p, raid)); });
         run("JourneyMap", () -> { if (journeyMap()) keep(until, JourneyMapMaps.pin(p, color)); });
-    }
-
-    public static void followed(MapPayloads.Followed f) {
-        List<Runnable> old = followed.remove(f.key());
-        if (old != null) for (Runnable r : old) run("pin", r);
-        if (f.remove() || !ClientConfig.mapStarvingPins()) return;
-        var p = new MapPayloads.Pin(MapPayloads.PIN_STARVING, Tr.s("map.dynamicvillages.pin.starving", "Starving Villager"), f.dimension(), f.pos());
-        List<Runnable> removers = new ArrayList<>();
-        run("Diorama", () -> { if (diorama()) add(removers, DioramaMaps.pin(p)); });
-        run("Xaero's Minimap", () -> { if (xaeroMinimap()) add(removers, XaeroMaps.pin(p, true)); });
-        run("JourneyMap", () -> { if (journeyMap()) add(removers, JourneyMapMaps.pin(p, 0xFF5555)); });
-        followed.put(f.key(), removers);
-    }
-
-    private static void add(List<Runnable> list, Runnable r) {
-        if (r != null) list.add(r);
     }
 
     private static void keep(long until, Runnable remove) {
@@ -157,8 +136,6 @@ public final class ClientMaps {
         markers = List.of();
         for (Pinned p : pins) run("pin", p.remove());
         pins.clear();
-        for (List<Runnable> list : followed.values()) for (Runnable r : list) run("pin", r);
-        followed.clear();
         run("Diorama", () -> { if (ModList.get().isLoaded("diorama")) DioramaMaps.clear(); });
         run("Xaero's Minimap", () -> { if (ModList.get().isLoaded("xaerominimap")) XaeroMaps.clear(); });
         run("JourneyMap", () -> { if (ModList.get().isLoaded("journeymap")) JourneyMapMaps.clear(); });

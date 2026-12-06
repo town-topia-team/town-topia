@@ -176,7 +176,7 @@ public final class ClientConfig {
     }
 
     private static final ModConfigSpec.BooleanValue MAP_DIORAMA, MAP_XAERO, MAP_JOURNEYMAP, MAP_VILLAGE_ICONS, MAP_NAMED_WAYPOINTS,
-            MAP_VILLAGE_BORDERS, MAP_BUILDING_ICONS, MAP_SERVER_MARKERS, MAP_RAID_PINS, MAP_STARVING_PINS, MAP_LOCATE_PINS,
+            MAP_VILLAGE_BORDERS, MAP_BUILDING_ICONS, MAP_SERVER_MARKERS, MAP_RAID_PINS, MAP_LOCATE_PINS,
             MAP_HOVER_INFO, MAP_JOURNEYMAP_JOB_ICONS;
     private static final ModConfigSpec.IntValue MAP_PIN_SECONDS;
 
@@ -187,11 +187,11 @@ public final class ClientConfig {
         MAP_JOURNEYMAP = BUILDER.comment("Show villages on JourneyMap.").define("journeyMap", true);
         MAP_VILLAGE_ICONS = BUILDER
                 .comment("A bell on the map at each village (your villages always, others once you have walked into them).",
-                        "Hover it for the owner and how the village is doing. On Xaero's maps it is a waypoint instead.")
+                        "Hover it for the owner and how the village is doing. On Xaero's it is a waypoint on the World Map only.")
                 .define("villageIcons", true);
         MAP_NAMED_WAYPOINTS = BUILDER
-                .comment("Also add named waypoints for villages (Diorama's \"TownTopia Villages\" folder, a JourneyMap group),",
-                        "coloured by your rank: green owner, aqua officer, blue friend, yellow visitor, red hostile.")
+                .comment("Also add named waypoints for villages (Diorama's \"TownTopia Villages\" folder, a JourneyMap group,",
+                        "on screen in the world on Xaero's), coloured by your rank: green owner, aqua officer, blue friend, yellow visitor, red hostile.")
                 .define("namedVillageWaypoints", false);
         MAP_VILLAGE_BORDERS = BUILDER
                 .comment("Each village's land drawn as an outline; hover inside it for the village's stats.",
@@ -203,9 +203,6 @@ public final class ClientConfig {
         MAP_SERVER_MARKERS = BUILDER.comment("Map markers the server adds (its hub, shops or plots), with hover text.")
                 .define("serverMarkers", true);
         MAP_RAID_PINS = BUILDER.comment("A pin for a while on a village being raided.").define("showRaidPins", true);
-        MAP_STARVING_PINS = BUILDER
-                .comment("A \"Starving Villager\" waypoint on each starving villager of your villages, gone once they have eaten.")
-                .define("showStarvingPins", true);
         MAP_LOCATE_PINS = BUILDER.comment("A pin for a while on a villager found with the Mayor's \"Locate villager\" button.")
                 .define("showLocatePins", true);
         MAP_HOVER_INFO = BUILDER
@@ -234,7 +231,6 @@ public final class ClientConfig {
     public static boolean mapBuildingIcons() { return map(MAP_BUILDING_ICONS); }
     public static boolean mapServerMarkers() { return map(MAP_SERVER_MARKERS); }
     public static boolean mapRaidPins() { return map(MAP_RAID_PINS); }
-    public static boolean mapStarvingPins() { return map(MAP_STARVING_PINS); }
     public static boolean mapLocatePins() { return map(MAP_LOCATE_PINS); }
     public static boolean mapHoverInfo() { return map(MAP_HOVER_INFO); }
     public static boolean mapJourneyMapJobIcons() { return map(MAP_JOURNEYMAP_JOB_ICONS); }

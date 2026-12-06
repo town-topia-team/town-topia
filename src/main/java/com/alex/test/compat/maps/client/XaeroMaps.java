@@ -3,6 +3,7 @@ package com.alex.test.compat.maps.client;
 import com.alex.test.ClientConfig;
 import com.alex.test.compat.maps.MapPayloads;
 import xaero.common.minimap.waypoints.Waypoint;
+import xaero.common.minimap.waypoints.WaypointVisibilityType;
 import xaero.hud.minimap.BuiltInHudModules;
 import xaero.hud.minimap.waypoint.WaypointColor;
 import xaero.hud.minimap.waypoint.WaypointPurpose;
@@ -18,13 +19,15 @@ import java.util.UUID;
 /**
  * Xaero's Minimap (and the World Map, which shows the minimap's waypoints): village waypoints, building pins, server
  * markers and temporary pins. They are temporary Xaero waypoints, never written to the player's waypoint files, and
- * added again each session. Not a public Xaero API: checked against Xaero's Minimap 26.6.0.
+ * added again each session. Villages, buildings and markers only show on the World Map, not on screen in the world;
+ * raid and locate pins, named village waypoints (when turned on) and markers that ask for it show on screen too.
+ * Not a public Xaero API: checked against Xaero's Minimap 26.6.0.
  */
 final class XaeroMaps {
 
     private static WaypointSet set;
     private static final Map<UUID, Waypoint> ours = new HashMap<>();
-    private static final Map<UUID, MapPoints.Point> shown = new HashMap<>();
+    private static final Map<UUID, Shown> shown = new HashMap<>();
 
     private XaeroMaps() {}
 
@@ -40,37 +43,61 @@ final class XaeroMaps {
             set = now;
         }
         String dim = world.getDimId() == null ? null : world.getDimId().location().toString();
-        Map<UUID, MapPoints.Point> want = new LinkedHashMap<>();
+        Map<UUID, Shown> want = new LinkedHashMap<>();
         if (dim != null) {
-            if (ClientConfig.mapVillageIcons() || ClientConfig.mapNamedWaypoints()) {
-                for (MapPoints.Point p : MapPoints.villages(villages).values()) if (p.dimension().equals(dim)) want.put(p.id(), p);
+            // on screen only when the player asked for named village waypoints
+            boolean villagesOnScreen = ClientConfig.mapNamedWaypoints();
+            if (ClientConfig.mapVillageIcons() || villagesOnScreen) {
+                for (MapPoints.Point p : MapPoints.villages(villages).values()) if (p.dimension().equals(dim)) want.put(p.id(), new Shown(p, villagesOnScreen));
             }
-            for (MapPoints.Point p : MapPoints.buildings(villages).values()) if (p.dimension().equals(dim)) want.put(p.id(), p);
-            // server markers with an icon and no area (places in a hub ...): a waypoint each
+            for (MapPoints.Point p : MapPoints.buildings(villages).values()) if (p.dimension().equals(dim)) want.put(p.id(), new Shown(p, false));
+            // server markers with an icon and no area (places in a hub ...): a waypoint each, on screen only when asked for
             for (MapPayloads.Marker m : ClientMaps.markers()) {
                 if (m.area() || !m.showIcon() || !m.dimension().equals(dim)) continue;
                 UUID id = UUID.nameUUIDFromBytes(("ttmarker:" + m.id()).getBytes(StandardCharsets.UTF_8));
                 String initials = m.title().length() >= 2 ? m.title().substring(0, 2) : m.title();
-                want.put(id, new MapPoints.Point(id, m.title(), initials, m.pos().getX(), m.pos().getY() + 1, m.pos().getZ(), m.dimension(), m.color(), (byte) -1));
+                want.put(id, new Shown(new MapPoints.Point(id, m.title(), initials, m.pos().getX(), m.pos().getY() + 1, m.pos().getZ(),
+                        m.dimension(), m.color(), (byte) -1), m.waypoint()));
             }
         }
 
         for (var it = ours.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            MapPoints.Point p = want.get(e.getKey());
+            Shown s = want.get(e.getKey());
             // gone, changed, or dropped by Xaero when it saved (temporary waypoints are not kept): taken out, added again below
-            if (p == null || !p.equals(shown.get(e.getKey())) || !contains(set, e.getValue())) {
+            if (s == null || !s.equals(shown.get(e.getKey())) || !contains(set, e.getValue())) {
                 set.remove(e.getValue());
                 shown.remove(e.getKey());
                 it.remove();
             }
         }
-        for (MapPoints.Point p : want.values()) {
+        for (Shown s : want.values()) {
+            MapPoints.Point p = s.point();
             if (ours.containsKey(p.id())) continue;
             Waypoint w = new Waypoint(p.x(), p.y(), p.z(), p.name(), p.initials(), color(p.rank()), WaypointPurpose.NORMAL, true, true);
+            if (!s.onScreen()) mapOnly(w);
             set.add(w);
             ours.put(p.id(), w);
-            shown.put(p.id(), p);
+            shown.put(p.id(), s);
+        }
+    }
+
+    /** A waypoint we add, and whether it also shows on the player's screen in the world. */
+    private record Shown(MapPoints.Point point, boolean onScreen) {}
+
+    /** False once this Xaero's Minimap turned out to have no world-map-only waypoints. */
+    private static boolean mapOnlyWorks = true;
+
+    /**
+     * Only on Xaero's World Map: not in the world on screen, not on the minimap. An older Xaero's Minimap without it
+     * shows the waypoint everywhere, as before.
+     */
+    private static void mapOnly(Waypoint w) {
+        if (!mapOnlyWorks) return;
+        try {
+            w.setVisibility(WaypointVisibilityType.WORLD_MAP_LOCAL);
+        } catch (LinkageError e) {
+            mapOnlyWorks = false;
         }
     }
 

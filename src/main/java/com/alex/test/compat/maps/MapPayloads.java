@@ -110,7 +110,7 @@ public final class MapPayloads {
         }
     }
 
-    public static final byte PIN_RAID = 0, PIN_LOCATE = 1, PIN_STARVING = 2;
+    public static final byte PIN_RAID = 0, PIN_LOCATE = 1;
 
     /** A map pin that goes after a while: a raid starting, or a villager found with "Locate villager". */
     public record Pin(byte kind, String name, String dimension, BlockPos pos) implements CustomPacketPayload {
@@ -134,34 +134,25 @@ public final class MapPayloads {
         }
     }
 
-    /** A waypoint that follows one villager until the server takes it down (starving villagers). remove = take it down. */
-    public record Followed(UUID key, boolean remove, String dimension, BlockPos pos) implements CustomPacketPayload {
-        public static final Type<Followed> TYPE = new Type<>(id("map_followed"));
-        public static final StreamCodec<FriendlyByteBuf, Followed> CODEC = CustomPacketPayload.codec(Followed::write, Followed::read);
-
-        private void write(FriendlyByteBuf buf) {
-            buf.writeUUID(key);
-            buf.writeBoolean(remove);
-            put(buf, dimension, 256);
-            buf.writeBlockPos(pos);
-        }
-
-        private static Followed read(FriendlyByteBuf buf) {
-            return new Followed(buf.readUUID(), buf.readBoolean(), buf.readUtf(256), buf.readBlockPos());
-        }
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
     /**
      * A server map marker (from another server mod, through {@link MapMarkers}): an icon (an item id) at pos, or, with
      * area, a rectangle x1..x2, z1..z2 (blocks, inclusive) drawn as an outline. color is RGB; lines show on hover under the title.
+     * waypoint: also a waypoint on the player's screen in the world (Xaero's Minimap), for a player's own places such as
+     * party waypoints; without it the marker only shows on the maps.
      */
     public record Marker(String id, String dimension, BlockPos pos, String icon, String title, int color, List<String> lines,
-                         boolean area, int x1, int z1, int x2, int z2, boolean showIcon) {
+                         boolean area, int x1, int z1, int x2, int z2, boolean showIcon, boolean waypoint) {
+        /** A marker that only shows on the maps. */
+        public Marker(String id, String dimension, BlockPos pos, String icon, String title, int color, List<String> lines,
+                      boolean area, int x1, int z1, int x2, int z2, boolean showIcon) {
+            this(id, dimension, pos, icon, title, color, lines, area, x1, z1, x2, z2, showIcon, false);
+        }
+
+        /** This marker with or without the on-screen waypoint. */
+        public Marker withWaypoint(boolean on) {
+            return new Marker(id, dimension, pos, icon, title, color, lines, area, x1, z1, x2, z2, showIcon, on);
+        }
+
         void write(FriendlyByteBuf buf) {
             put(buf, id, 128);
             put(buf, dimension, 256);
@@ -176,11 +167,13 @@ public final class MapPayloads {
             buf.writeVarInt(x2);
             buf.writeVarInt(z2);
             buf.writeBoolean(showIcon);
+            buf.writeBoolean(waypoint);
         }
 
         static Marker read(FriendlyByteBuf buf) {
             return new Marker(buf.readUtf(128), buf.readUtf(256), buf.readBlockPos(), buf.readUtf(128), buf.readUtf(256), buf.readInt(),
-                    readLines(buf), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean());
+                    readLines(buf), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
+                    buf.readBoolean());
         }
     }
 
@@ -280,14 +273,13 @@ public final class MapPayloads {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // "2" since the village list goes in parts (12-05); a game on "1" just gets no map messages.
-        var registrar = event.registrar("2").optional();
+        // "4" since markers can ask for an on-screen waypoint ("3": starving villager waypoints removed); a game on an
+        // older version just gets no map messages.
+        var registrar = event.registrar("4").optional();
         registrar.playToClient(Villages.TYPE, Villages.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.villagesPart(p.villages(), p.first(), p.last())));
         registrar.playToClient(Pin.TYPE, Pin.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.pin(p)));
-        registrar.playToClient(Followed.TYPE, Followed.CODEC,
-                (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.followed(p)));
         registrar.playToClient(Markers.TYPE, Markers.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.markers(p.markers())));
     }
