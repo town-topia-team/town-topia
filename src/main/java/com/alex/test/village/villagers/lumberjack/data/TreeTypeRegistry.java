@@ -5,6 +5,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.neoforged.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -33,10 +34,18 @@ public final class TreeTypeRegistry {
                 }
             }
             if (!id.getNamespace().equals("minecraft")) {
-                result.append(" (").append(id.getNamespace()).append(')');
+                result.append(" (").append(modName(id.getNamespace())).append(')');
             }
             return result.toString();
         }
+    }
+
+    /** The mod's own name ("Expanded Delight"), or its id when it has none loaded. */
+    private static String modName(String namespace) {
+        return ModList.get().getModContainerById(namespace)
+                .map(container -> container.getModInfo().getDisplayName())
+                .filter(name -> !name.isBlank())
+                .orElse(namespace);
     }
 
     private static Catalog catalog;
