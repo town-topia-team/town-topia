@@ -122,7 +122,7 @@ public final class Config {
                     .define("waystoneShowsOwner", true);
 
     private static final ModConfigSpec.BooleanValue MAP_VILLAGES, MAP_SHOW_ALL, MAP_TELL_NEW, MAP_RAID_PINS,
-            MAP_LOCATE_PINS, MAP_STARVING_PINS, MAP_BUILDING_PINS;
+            MAP_LOCATE_PINS, MAP_BUILDING_PINS;
 
     static {
         BUILDER.comment(
@@ -141,10 +141,6 @@ public final class Config {
                 .define("raidPins", true);
         MAP_LOCATE_PINS = BUILDER.comment("A pin for a while on a villager found with the Mayor's \"Locate villager\" button.")
                 .define("locatePins", true);
-        MAP_STARVING_PINS = BUILDER
-                .comment("A \"Starving Villager\" waypoint on each starving villager, for the village's people.",
-                        "It goes once they have eaten.")
-                .define("starvingPins", true);
         MAP_BUILDING_PINS = BUILDER
                 .comment("An icon for each finished building (Tavern, Mine, ...) in villages a player belongs to,",
                         "with who lives and works there.")
@@ -192,11 +188,6 @@ public final class Config {
     /** Whether "Locate villager" also pins the villager on the map. */
     public static boolean mapLocatePins() {
         return !SPEC.isLoaded() || MAP_LOCATE_PINS.getAsBoolean();
-    }
-
-    /** Whether starving villagers get a waypoint on their village's maps. */
-    public static boolean mapStarvingPins() {
-        return !SPEC.isLoaded() || MAP_STARVING_PINS.getAsBoolean();
     }
 
     /** Whether buildings are sent to the maps of the village's people. */

@@ -110,7 +110,7 @@ public final class MapPayloads {
         }
     }
 
-    public static final byte PIN_RAID = 0, PIN_LOCATE = 1, PIN_STARVING = 2;
+    public static final byte PIN_RAID = 0, PIN_LOCATE = 1;
 
     /** A map pin that goes after a while: a raid starting, or a villager found with "Locate villager". */
     public record Pin(byte kind, String name, String dimension, BlockPos pos) implements CustomPacketPayload {
@@ -126,28 +126,6 @@ public final class MapPayloads {
 
         private static Pin read(FriendlyByteBuf buf) {
             return new Pin(buf.readByte(), buf.readUtf(256), buf.readUtf(256), buf.readBlockPos());
-        }
-
-        @Override
-        public Type<? extends CustomPacketPayload> type() {
-            return TYPE;
-        }
-    }
-
-    /** A waypoint that follows one villager until the server takes it down (starving villagers). remove = take it down. */
-    public record Followed(UUID key, boolean remove, String dimension, BlockPos pos) implements CustomPacketPayload {
-        public static final Type<Followed> TYPE = new Type<>(id("map_followed"));
-        public static final StreamCodec<FriendlyByteBuf, Followed> CODEC = CustomPacketPayload.codec(Followed::write, Followed::read);
-
-        private void write(FriendlyByteBuf buf) {
-            buf.writeUUID(key);
-            buf.writeBoolean(remove);
-            put(buf, dimension, 256);
-            buf.writeBlockPos(pos);
-        }
-
-        private static Followed read(FriendlyByteBuf buf) {
-            return new Followed(buf.readUUID(), buf.readBoolean(), buf.readUtf(256), buf.readBlockPos());
         }
 
         @Override
@@ -280,14 +258,12 @@ public final class MapPayloads {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // "2" since the village list goes in parts (12-05); a game on "1" just gets no map messages.
-        var registrar = event.registrar("2").optional();
+        // "3" since the starving villager waypoints were removed; a game on an older version just gets no map messages.
+        var registrar = event.registrar("3").optional();
         registrar.playToClient(Villages.TYPE, Villages.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.villagesPart(p.villages(), p.first(), p.last())));
         registrar.playToClient(Pin.TYPE, Pin.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.pin(p)));
-        registrar.playToClient(Followed.TYPE, Followed.CODEC,
-                (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.followed(p)));
         registrar.playToClient(Markers.TYPE, Markers.CODEC,
                 (p, ctx) -> ctx.enqueueWork(() -> com.alex.test.compat.maps.client.ClientMaps.markers(p.markers())));
     }

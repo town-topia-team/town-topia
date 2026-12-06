@@ -176,7 +176,7 @@ public final class ClientConfig {
     }
 
     private static final ModConfigSpec.BooleanValue MAP_DIORAMA, MAP_XAERO, MAP_JOURNEYMAP, MAP_VILLAGE_ICONS, MAP_NAMED_WAYPOINTS,
-            MAP_VILLAGE_BORDERS, MAP_BUILDING_ICONS, MAP_SERVER_MARKERS, MAP_RAID_PINS, MAP_STARVING_PINS, MAP_LOCATE_PINS,
+            MAP_VILLAGE_BORDERS, MAP_BUILDING_ICONS, MAP_SERVER_MARKERS, MAP_RAID_PINS, MAP_LOCATE_PINS,
             MAP_HOVER_INFO, MAP_JOURNEYMAP_JOB_ICONS;
     private static final ModConfigSpec.IntValue MAP_PIN_SECONDS;
 
@@ -203,9 +203,6 @@ public final class ClientConfig {
         MAP_SERVER_MARKERS = BUILDER.comment("Map markers the server adds (its hub, shops or plots), with hover text.")
                 .define("serverMarkers", true);
         MAP_RAID_PINS = BUILDER.comment("A pin for a while on a village being raided.").define("showRaidPins", true);
-        MAP_STARVING_PINS = BUILDER
-                .comment("A \"Starving Villager\" waypoint on each starving villager of your villages, gone once they have eaten.")
-                .define("showStarvingPins", true);
         MAP_LOCATE_PINS = BUILDER.comment("A pin for a while on a villager found with the Mayor's \"Locate villager\" button.")
                 .define("showLocatePins", true);
         MAP_HOVER_INFO = BUILDER
@@ -234,7 +231,6 @@ public final class ClientConfig {
     public static boolean mapBuildingIcons() { return map(MAP_BUILDING_ICONS); }
     public static boolean mapServerMarkers() { return map(MAP_SERVER_MARKERS); }
     public static boolean mapRaidPins() { return map(MAP_RAID_PINS); }
-    public static boolean mapStarvingPins() { return map(MAP_STARVING_PINS); }
     public static boolean mapLocatePins() { return map(MAP_LOCATE_PINS); }
     public static boolean mapHoverInfo() { return map(MAP_HOVER_INFO); }
     public static boolean mapJourneyMapJobIcons() { return map(MAP_JOURNEYMAP_JOB_ICONS); }
