@@ -71,7 +71,10 @@ public final class StockReserves extends SavedData {
     /** Most an always row keeps, and most a once order asks for. */
     public static final int MAX_ALWAYS = 512;
     public static final int MAX_ONCE = 64;
-    /** Rows per village, and once orders open at the same time. */
+    /**
+     * Rows each maker (Blacksmith, Cook, Archer) can have per village, and once orders each maker
+     * can have open at the same time. Per maker, so a long Blacksmith list leaves the Cook its own room.
+     */
     public static final int MAX_ROWS = 24;
     public static final int MAX_OPEN_ORDERS = 8;
     /** Completed orders remembered per village. */
@@ -279,18 +282,25 @@ public final class StockReserves extends SavedData {
         return null;
     }
 
-    private int openOrders(UUID village) {
+    private int rowsOf(UUID village, @Nullable Profession maker) {
+        int count = 0;
+        for (Row row : byVillage.getOrDefault(village, List.of())) if (producerOf(row.item) == maker) count++;
+        return count;
+    }
+
+    private int openOrders(UUID village, @Nullable Profession maker) {
         int open = 0;
-        for (Row row : byVillage.getOrDefault(village, List.of())) if (row.once) open++;
+        for (Row row : byVillage.getOrDefault(village, List.of())) if (row.once && producerOf(row.item) == maker) open++;
         return open;
     }
 
-    /** Adds a row; false when the item cannot be ordered or the village is at its limit. */
+    /** Adds a row; false when the item cannot be ordered or its maker is at its limit in the village. */
     public boolean addRow(UUID village, Item item, boolean once, boolean forPlayer, int count,
                           @Nullable ServerPlayer by, long now) {
-        if (producerOf(item) == null) return false;
+        Profession maker = producerOf(item);
+        if (maker == null) return false;
+        if (rowsOf(village, maker) >= MAX_ROWS || (once && openOrders(village, maker) >= MAX_OPEN_ORDERS)) return false;
         List<Row> rows = byVillage.computeIfAbsent(village, key -> new ArrayList<>());
-        if (rows.size() >= MAX_ROWS || (once && openOrders(village) >= MAX_OPEN_ORDERS)) return false;
         Row row = new Row(UUID.randomUUID(), item);
         row.once = once;
         row.forPlayer = forPlayer;
@@ -315,7 +325,7 @@ public final class StockReserves extends SavedData {
         Row row = find(village, id);
         if (row == null) return;
         if (row.once != once) {
-            if (once && openOrders(village) >= MAX_OPEN_ORDERS) return;
+            if (once && openOrders(village, producerOf(row.item)) >= MAX_OPEN_ORDERS) return;
             row.once = once;
             row.made = 0;
             row.delivered = 0;
