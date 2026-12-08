@@ -67,6 +67,15 @@ public final class Config {
                             "first saw it. The village also needs six grown villagers.")
                     .defineInRange("firstRaidDays", 8, 0, 100);
 
+    private static final ModConfigSpec.IntValue FAVOURITE_EVENING_CHANCE =
+            BUILDER
+                    .comment(
+                            "Percent of evenings a villager spends at its favourite: the tavern, the library,",
+                            "visiting neighbours or a quiet night in. The other evenings it does something else",
+                            "for a change. A library takes every reader who calls it a favourite, as far as its",
+                            "room and seats allow. 0: favourites only lean the nightly roll, as before.")
+                    .defineInRange("favouriteEveningChance", 80, 0, 100);
+
     private static final ModConfigSpec.BooleanValue FAR_VILLAGERS_AWAKE =
             BUILDER
                     .comment(
@@ -228,6 +237,11 @@ public final class Config {
     /** Village days before a village's first raid. */
     public static int firstRaidDays() {
         return SPEC.isLoaded() ? Math.clamp(FIRST_RAID_DAYS.getAsInt(), 0, 100) : 8;
+    }
+
+    /** Percent of evenings a villager goes to its favourite; 0 keeps the plain weighted roll. */
+    public static int favouriteEveningChance() {
+        return SPEC.isLoaded() ? Math.clamp(FAVOURITE_EVENING_CHANCE.getAsInt(), 0, 100) : 80;
     }
 
     /** Whether far villagers stay awake (FarAwake); {@code /villager farawake on|off} changes it live. */

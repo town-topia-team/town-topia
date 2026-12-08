@@ -19,6 +19,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EveningPlannerTest {
@@ -330,6 +331,48 @@ class EveningPlannerTest {
                 for (int i = 0; i < n; i++) if (in[i] && s[i] <= t && t < e[i]) present++;
                 assertTrue(present <= capacity, "over capacity at " + t);
             }
+        }
+    }
+
+    @Test
+    void aFavouriteThatSticksIsPickedOnMostNights() {
+        double[] w = EveningPlanner.weights(true, true);
+        int favourite = 0, nights = 10_000;
+        java.util.Random r = new java.util.Random(7);
+        for (int i = 0; i < nights; i++) {
+            EveningPlanner.Plan p = EveningPlanner.rollWithFavourite(w, EveningPlanner.Favourite.BOOKWORM, 80,
+                    true, true, r.nextDouble(), r.nextDouble(), r.nextDouble());
+            if (p == EveningPlanner.Plan.LIBRARY) favourite++;
+        }
+        assertTrue(favourite > nights * 0.77 && favourite < nights * 0.83, "library nights " + favourite);
+    }
+
+    @Test
+    void aNightForAChangeNeverLandsOnTheFavourite() {
+        double[] w = EveningPlanner.weights(true, true);
+        for (double roll = 0; roll < 1; roll += 0.01) {
+            EveningPlanner.Plan p = EveningPlanner.rollWithFavourite(w, EveningPlanner.Favourite.TAVERN_REGULAR, 80,
+                    true, true, 0.95, roll, roll);
+            assertNotEquals(EveningPlanner.Plan.TAVERN, p);
+        }
+    }
+
+    @Test
+    void aFavouriteTheVillageLacksOrCannotReachFallsBackToTheRoll() {
+        double[] noLibrary = EveningPlanner.weights(true, false);
+        assertEquals(EveningPlanner.rollPlan(noLibrary, true, true, 0.3, 0.6),
+                EveningPlanner.rollWithFavourite(noLibrary, EveningPlanner.Favourite.BOOKWORM, 80, true, true, 0.0, 0.3, 0.6));
+        double[] both = EveningPlanner.weights(true, true);
+        assertNotEquals(EveningPlanner.Plan.LIBRARY,
+                EveningPlanner.rollWithFavourite(both, EveningPlanner.Favourite.BOOKWORM, 80, true, false, 0.0, 0.5, 0.5));
+    }
+
+    @Test
+    void chanceZeroIsThePlainRoll() {
+        double[] w = EveningPlanner.weights(true, true);
+        for (double roll = 0; roll < 1; roll += 0.05) {
+            assertEquals(EveningPlanner.rollPlan(w, true, true, roll, 1 - roll),
+                    EveningPlanner.rollWithFavourite(w, EveningPlanner.Favourite.VISITOR, 0, true, true, 0.0, roll, 1 - roll));
         }
     }
 }

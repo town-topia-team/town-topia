@@ -1711,6 +1711,7 @@ public final class VillagerBrain {
     private static final long SALT_PLAN_REROLL     = 0x71A5;
     private static final long SALT_HOMEBODY        = 0x71A6;
     private static final long SALT_HOMEBODY_NIGHTS = 0x71A7;
+    private static final long SALT_FAVOURITE_NIGHT = 0x71A8;
     /** Eats in the evening below this hunger, once, if it carries food. */
     private static final float EVENING_MEAL_HUNGER = 75f;
     /** Tired enough to skip the rest of the evening. */
@@ -2311,10 +2312,33 @@ public final class VillagerBrain {
             return new PlanPreview(EveningPlanner.Plan.HOME, EveningPlanner.Sequence.SINGLE, favourite, false, " homebody");
         }
         double[] w = planWeights(day, hasTavern, hasLibrary, favourite, night);
-        EveningPlanner.Plan plan = EveningPlanner.rollPlan(w, true, true,
+        EveningPlanner.Plan plan = rollTonight(w, favourite, day, true, true);
+        return new PlanPreview(plan, sequenceFor(plan, day), favourite, plan == EveningPlanner.Plan.HOME,
+                favouriteNote(w, favourite, plan, true, true));
+    }
+
+    /** Tonight's pick: the favourite on most nights (see {@link com.alex.test.Config#favouriteEveningChance}), else the weighted roll. */
+    private EveningPlanner.Plan rollTonight(double[] w, EveningPlanner.Favourite favourite, long day,
+                                            boolean tavernReachable, boolean libraryReachable) {
+        return EveningPlanner.rollWithFavourite(w, favourite, com.alex.test.Config.favouriteEveningChance(),
+                tavernReachable, libraryReachable,
+                EveningSchedule.sharedFraction(model.npcId, day, SALT_FAVOURITE_NIGHT),
                 EveningSchedule.sharedFraction(model.npcId, day, SALT_PLAN),
                 EveningSchedule.sharedFraction(model.npcId, day, SALT_PLAN_REROLL));
-        return new PlanPreview(plan, sequenceFor(plan, day), favourite, plan == EveningPlanner.Plan.HOME, "");
+    }
+
+    /** For the diary: whether tonight is the favourite, or something else for a change. */
+    private static String favouriteNote(double[] w, EveningPlanner.Favourite favourite, EveningPlanner.Plan plan,
+                                        boolean tavernReachable, boolean libraryReachable) {
+        if (com.alex.test.Config.favouriteEveningChance() <= 0
+                || !EveningPlanner.favouriteOpen(w, favourite, tavernReachable, libraryReachable)) return "";
+        return plan == EveningPlanner.favouritePlan(favourite) ? " (favourite)" : " (for a change)";
+    }
+
+    /** Whether this villager reads at the library as its favourite: counted on top of the village's share. */
+    boolean libraryRegular() {
+        return com.alex.test.Config.favouriteEveningChance() > 0
+                && eveningFavourite() == EveningPlanner.Favourite.BOOKWORM;
     }
 
     private double[] planWeights(long day, boolean hasTavern, boolean hasLibrary,
@@ -2356,14 +2380,15 @@ public final class VillagerBrain {
         if ((needsTavern && nearestReachableTavern(ctx) == null) || (needsLibrary && nearestReachableLibrary(ctx) == null)) {
             boolean tavernReach = venues.hasTavern() && nearestReachableTavern(ctx) != null;
             boolean libraryReach = venues.hasLibrary() && nearestReachableLibrary(ctx) != null;
-            plan = EveningPlanner.rollPlan(planWeights(day, venues.hasTavern(), venues.hasLibrary(),
-                            mine.favourite(), venues.nightType()), tavernReach, libraryReach,
-                    EveningSchedule.sharedFraction(model.npcId, day, SALT_PLAN),
-                    EveningSchedule.sharedFraction(model.npcId, day, SALT_PLAN_REROLL));
+            plan = rollTonight(planWeights(day, venues.hasTavern(), venues.hasLibrary(),
+                            mine.favourite(), venues.nightType()), mine.favourite(), day, tavernReach, libraryReach);
             sequence = sequenceFor(plan, day);
             note += " rerolled(unreachable)";
         }
-        if (mine.rolledHome() && plan == EveningPlanner.Plan.HOME) {
+        // A homebody streak keeps a villager in for nights to come; with favourites that stick, only homebodies start one.
+        boolean streaks = com.alex.test.Config.favouriteEveningChance() <= 0
+                || mine.favourite() == EveningPlanner.Favourite.HOMEBODY;
+        if (streaks && mine.rolledHome() && plan == EveningPlanner.Plan.HOME) {
             int nights = EveningPlanner.homebodyNights(eveningRoll(SALT_HOMEBODY, 100),
                     eveningRoll(SALT_HOMEBODY_NIGHTS, EveningPlanner.HOMEBODY_MAX_NIGHTS));
             if (nights > 0) {
@@ -2604,6 +2629,8 @@ public final class VillagerBrain {
         long day = evening.day();
         int villageSize = 0;
         int visitors = 0;
+        // Readers who call the library their favourite come on top of the village's share; this one too.
+        int regulars = libraryRegular() ? 1 : 0;
         // Anyone inside for another reason (the enchanter at work) takes room a reader would have.
         int othersInside = 0;
         for (VillagerModel other : ctx.mgr().getVillagers()) {
@@ -2614,12 +2641,13 @@ public final class VillagerBrain {
             if (other.brain().currentActivity() instanceof LibraryActivity visit
                     && visit.library().getItemFrameId().equals(library.getItemFrameId())) {
                 visitors++;
+                if (other.brain().libraryRegular()) regulars++;
             } else if (ctx.mgr().crowding().buildingOf(other.npcId) == library) {
                 othersInside++;
             }
         }
         LibraryPlan.Limits limits = new LibraryPlan.Limits(villageSize,
-                library.getSpace().fits() - othersInside, LibraryActivity.capacity(ctx, library, day));
+                library.getSpace().fits() - othersInside, LibraryActivity.capacity(ctx, library, day), regulars);
         int cap = LibraryPlan.cap(limits);
         if (visitors >= cap) {
             evening.onLibraryFull();

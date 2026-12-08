@@ -42,4 +42,15 @@ class LibraryPlanTest {
         assertEquals(0.15, counts.get(LibraryPlan.Action.BROWSE) / 20_000.0, 0.02);
         assertEquals(0.15, counts.get(LibraryPlan.Action.SIT_OBSERVE) / 20_000.0, 0.02);
     }
+
+    @Test
+    void readersWhoFavourTheLibraryComeOnTopOfTheVillagesShare() {
+        // Nine villagers: a fifth is one, and three bookworms come on top.
+        assertEquals(4, LibraryPlan.cap(new LibraryPlan.Limits(9, 80, 50, 3)));
+        // The room and its spots still hold them back.
+        assertEquals(2, LibraryPlan.cap(new LibraryPlan.Limits(9, 80, 2, 3)));
+        assertEquals(3, LibraryPlan.cap(new LibraryPlan.Limits(9, 3, 50, 5)));
+        // No regulars: the old cap.
+        assertEquals(1, LibraryPlan.cap(new LibraryPlan.Limits(9, 80, 50)));
+    }
 }

@@ -163,12 +163,16 @@ final class NightVenues {
                 if (p.plan() == EveningPlanner.Plan.LIBRARY) own.add(candidate(ctx, m, p, library, day, false));
                 else if (refusedTavern.contains(m)) extra.add(candidate(ctx, m, p, library, day, false));
             }
-            own.sort(Comparator.comparingInt(Candidate::rank).reversed());
+            // Readers who call the library their favourite get in first, and come on top of the village's share.
+            own.sort(Comparator.comparing((Candidate c) -> !c.model().brain().libraryRegular())
+                    .thenComparing(Comparator.comparingInt(Candidate::rank).reversed()));
+            int regulars = 0;
+            for (Candidate c : own) if (c.model().brain().libraryRegular()) regulars++;
             extra.sort(Comparator.comparingInt(Candidate::rank).reversed());
             List<Candidate> all = new ArrayList<>(own);
             all.addAll(extra);
             LibraryPlan.Limits limits = new LibraryPlan.Limits(villageSize,
-                    library.getSpace().fits(), LibraryActivity.capacity(ctx, library, day));
+                    library.getSpace().fits(), LibraryActivity.capacity(ctx, library, day), regulars);
             int capacity = LibraryPlan.cap(limits);
             List<VillagerModel> refused = admitInOrder(all, capacity);
             for (Candidate c : extra) {
