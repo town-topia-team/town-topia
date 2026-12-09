@@ -19,10 +19,6 @@ public final class RaidPlanner {
     /** Chance a raider bought with 3 or more points left is a vindicator rather than a pillager. */
     static final double VINDICATOR_CHANCE = 0.4;
 
-    /** The horde gets this many times the budget: the dead are weak, and burn at sunrise. */
-    public static final double HORDE_SCALE = 1.5;
-    /** Never more of the dead than this in one night. */
-    public static final int MAX_HORDE = 40;
 
     private RaidPlanner() {}
 
@@ -77,23 +73,32 @@ public final class RaidPlanner {
     }
 
     /**
-     * The night horde in groups of three to five (the last may be smaller),
-     * spending {@link #HORDE_SCALE} times the budget. Husks in the desert,
-     * some drowned near water, babies and zombie villagers anywhere, brutes
-     * at tier 3.
+     * How many waves a horde of {@code zombies} comes in: one for up to 10, three for up to 30, five for
+     * up to 75, six above that. More only when a wave would pass the server's raider cap.
      */
-    public static List<List<RaiderKind>> planHorde(int budget, int tier, int maxAlive, RandomGenerator rng,
-                                                   boolean desert, boolean water) {
-        int left = (int) Math.round(Math.max(0, budget) * HORDE_SCALE);
+    public static int hordeWaves(int zombies, int maxAlive) {
+        int count = Math.max(1, zombies);
+        int waves = count <= 10 ? 1 : count <= 30 ? 3 : count <= 75 ? 5 : 6;
         int cap = Math.max(1, maxAlive);
-        int total = 0;
+        return Math.max(waves, (count + cap - 1) / cap);
+    }
+
+    /**
+     * The night horde: {@code zombies} of the dead in a set number of even waves (see {@link #hordeWaves}),
+     * later waves a zombie bigger when it does not split evenly. Husks in the desert, some drowned near
+     * water, babies and zombie villagers anywhere, brutes at tier 3. See {@link RaidMath#hordeSize}.
+     */
+    public static List<List<RaiderKind>> planHorde(int zombies, int tier, int maxAlive, RandomGenerator rng,
+                                                   boolean desert, boolean water) {
+        int total = Math.max(1, zombies);
+        int count = hordeWaves(total, maxAlive);
         List<List<RaiderKind>> groups = new ArrayList<>();
-        while (left > 0 && total < MAX_HORDE) {
-            int size = Math.min(Math.min(left, cap), 3 + rng.nextInt(3));
+        for (int i = 0; i < count; i++) {
+            int size = total / count + (i >= count - total % count ? 1 : 0);
             List<RaiderKind> group = new ArrayList<>();
-            while (group.size() < size && left > 0 && total < MAX_HORDE) {
+            while (group.size() < size) {
                 RaiderKind kind;
-                if (tier >= 3 && left >= RaiderKind.BRUTE.cost() && rng.nextDouble() < 0.15) {
+                if (tier >= 3 && rng.nextDouble() < 0.15) {
                     kind = RaiderKind.BRUTE;
                 } else {
                     double roll = rng.nextDouble();
@@ -103,13 +108,9 @@ public final class RaidPlanner {
                     else kind = desert ? RaiderKind.HUSK : RaiderKind.ZOMBIE;
                 }
                 group.add(kind);
-                left -= kind.cost();
-                total++;
             }
-            if (group.isEmpty()) break;
             groups.add(group);
         }
-        if (groups.isEmpty()) groups.add(new ArrayList<>(List.of(desert ? RaiderKind.HUSK : RaiderKind.ZOMBIE)));
         return groups;
     }
 

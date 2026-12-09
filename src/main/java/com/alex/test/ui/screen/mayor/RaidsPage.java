@@ -2,10 +2,14 @@ package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
 import com.alex.test.client.ClientRaidInfo;
+import com.alex.test.network.RaidPayloads;
+import com.alex.test.village.raid.RaidDifficulty;
 import com.alex.test.village.raid.RaidOmenMath;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.Items;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -19,15 +23,21 @@ final class RaidsPage extends MayorPart {
     private static final int PAGE_Y = 88;
 
     private final SettingsTab settings;
+    /** Where the Difficulty row was last laid out, for clicks; -1 before the first layout. */
+    private int difficultyRowY = -1;
 
     RaidsPage(MayorStatsScreen screen, SettingsTab settings) {
         super(screen);
         this.settings = settings;
     }
 
-    void render(GuiGraphics graphics) {
+    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
         walk(graphics);
     }
+
+    private int mouseX, mouseY;
 
     /**
      * The page's bottom edge, from the window's top, for the screen's page scroll: a long raid list
@@ -54,7 +64,26 @@ final class RaidsPage extends MayorPart {
             lineY += 10;
         }
 
-        lineY += 6;
+        // How hard raids are (Normal, Hard, Very hard); the server may not allow the harder ones.
+        lineY += 4;
+        difficultyRowY = lineY;
+        if (draw) {
+            RaidDifficulty difficulty = ClientRaidInfo.difficulty(mayor);
+            boolean allowed = ClientRaidInfo.hardAllowed(mayor);
+            String desc = !allowed
+                    ? Tr.s("screen.dynamicvillages.mayor.raids.difficulty.off", "The server keeps raids at Normal")
+                    : switch (difficulty) {
+                        case NORMAL -> Tr.s("screen.dynamicvillages.mayor.raids.difficulty.normal", "Raids sized to the village");
+                        case HARD -> Tr.s("screen.dynamicvillages.mayor.raids.difficulty.hard", "Raids half as big again");
+                        case VERY_HARD -> Tr.s("screen.dynamicvillages.mayor.raids.difficulty.very_hard", "Raids twice as big");
+                    };
+            drawRuleRow(graphics, x, lineY, width, Items.IRON_SWORD,
+                    Tr.s("screen.dynamicvillages.mayor.raids.difficulty", "Difficulty"), desc,
+                    Tr.s("screen.dynamicvillages.mayor.raids.difficulty." + difficulty.name().toLowerCase(java.util.Locale.ROOT) + ".label",
+                            difficulty.label()),
+                    difficulty.isHard(), allowed && ClientRaidInfo.isFor(mayor), mouseX, mouseY);
+        }
+        lineY += RULE_ROW_H + 6;
         if (draw) {
             int fame = ClientRaidInfo.fame(mayor);
             graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.raids.fame_value", "Fame %s / 100", fame),
@@ -104,9 +133,20 @@ final class RaidsPage extends MayorPart {
     }
 
     /** Only the "< Village rules" link does anything; the rest of the page swallows nothing. */
-    boolean mouseClicked(double mouseX, double mouseY) {
+    boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (inside(mouseX, mouseY, left() + CONTENT_X + 6, top() + PAGE_Y, 90, 12)) {
             settings.closeRaids();
+            return true;
+        }
+        int mayor = menu.mayorId();
+        int buttonX = left() + CONTENT_X + 6 + innerW() - RULE_TOGGLE_W - 6;
+        if (difficultyRowY >= 0 && inside(mouseX, mouseY, buttonX, difficultyRowY + 5, RULE_TOGGLE_W, 18)) {
+            // Not until the server has said the real setting, nor when it keeps raids at Normal.
+            if (!ClientRaidInfo.isFor(mayor) || !ClientRaidInfo.hardAllowed(mayor)) return true;
+            RaidDifficulty now = ClientRaidInfo.difficulty(mayor);
+            RaidDifficulty next = button == 1 ? now.previous() : now.next();
+            PacketDistributor.sendToServer(new RaidPayloads.SetDifficulty(mayor, next.ordinal()));
+            ClientRaidInfo.setDifficultyLocally(mayor, next);
             return true;
         }
         return false;

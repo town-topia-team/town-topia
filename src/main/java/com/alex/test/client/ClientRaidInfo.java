@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.Tr;
+import com.alex.test.village.raid.RaidDifficulty;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.network.chat.Component;
 
@@ -22,6 +23,8 @@ public final class ClientRaidInfo {
     private static Component totals = Component.empty();
     private static int bestOmen;
     private static List<Component> history = List.of();
+    private static RaidDifficulty difficulty = RaidDifficulty.DEFAULT;
+    private static boolean hardAllowed = true;
 
     private ClientRaidInfo() {}
 
@@ -42,6 +45,27 @@ public final class ClientRaidInfo {
      */
     public static void forget() {
         set(-1, RaidFrequency.DEFAULT.ordinal(), Component.empty(), 0, Component.empty(), 0, List.of());
+        difficulty = RaidDifficulty.DEFAULT;
+        hardAllowed = true;
+    }
+
+    /** The village's raid difficulty and whether the server lets villages pick a harder one. */
+    public static void setDifficulty(int forMayor, int difficultyIndex, boolean allowed) {
+        if (forMayor != mayorId) return;
+        difficulty = RaidDifficulty.byIndex(difficultyIndex);
+        hardAllowed = allowed;
+    }
+
+    public static void setDifficultyLocally(int forMayor, RaidDifficulty value) {
+        if (forMayor == mayorId) difficulty = value;
+    }
+
+    public static RaidDifficulty difficulty(int forMayor) {
+        return forMayor == mayorId ? difficulty : RaidDifficulty.DEFAULT;
+    }
+
+    public static boolean hardAllowed(int forMayor) {
+        return forMayor != mayorId || hardAllowed;
     }
 
     /** Shows a click at once, before the server's answer. */

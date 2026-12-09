@@ -31,20 +31,55 @@ class RaidHordeTest {
     }
 
     @Test
-    void hordeSpendsOneAndAHalfTimesTheBudget() {
-        List<List<RaiderKind>> groups = RaidPlanner.planHorde(10, 1, 20, new Random(1), false, false);
-        assertEquals(15, cost(groups));
+    void hordeIsTheGivenNumberOfTheDead() {
+        for (long seed = 0; seed < 20; seed++) {
+            assertEquals(50, count(RaidPlanner.planHorde(50, 3, 20, new Random(seed), false, false)));
+            assertEquals(7, count(RaidPlanner.planHorde(7, 1, 20, new Random(seed), false, false)));
+        }
     }
 
     @Test
-    void groupsAreThreeToFiveZombies() {
-        for (long seed = 0; seed < 50; seed++) {
-            List<List<RaiderKind>> groups = RaidPlanner.planHorde(30, 2, 20, new Random(seed), false, false);
-            for (int i = 0; i < groups.size(); i++) {
-                int size = groups.get(i).size();
-                assertTrue(size >= 1 && size <= 5, "size " + size);
-                if (i < groups.size() - 1) assertTrue(size >= 3, "early group " + size);
-            }
+    void hordesComeInASetNumberOfWaves() {
+        assertEquals(1, RaidPlanner.planHorde(9, 1, 20, new Random(1), false, false).size());
+        assertEquals(3, RaidPlanner.planHorde(24, 2, 20, new Random(1), false, false).size());
+        assertEquals(5, RaidPlanner.planHorde(60, 2, 20, new Random(1), false, false).size());
+        assertEquals(6, RaidPlanner.planHorde(114, 3, 20, new Random(1), false, false).size());
+        // 150 in six would be 25 a wave, over the cap of 20 alive: eight waves instead.
+        assertEquals(8, RaidPlanner.planHorde(150, 3, 20, new Random(1), false, false).size());
+    }
+
+    @Test
+    void wavesAreEvenLaterOnesNeverSmaller() {
+        List<List<RaiderKind>> waves = RaidPlanner.planHorde(62, 2, 20, new Random(3), false, false);
+        for (int i = 0; i < waves.size(); i++) {
+            int size = waves.get(i).size();
+            assertTrue(size == 12 || size == 13, "wave " + size);
+            if (i > 0) assertTrue(size >= waves.get(i - 1).size());
+        }
+    }
+
+    @Test
+    void hordeGrowsWithTheVillagesDefenseAndLevelsOff() {
+        assertEquals(9, RaidMath.hordeSize(6, 0, 1.0, 60));           // young village, no guards
+        assertEquals(51, RaidMath.hordeSize(28, 20, 1.0, 60));        // four or five guards
+        assertEquals(60, RaidMath.hordeSize(55, 51.4, 1.0, 60));      // established, at the cap
+        assertEquals(60, RaidMath.hordeSize(90, 108.4, 1.0, 60));     // strong military, the same
+        assertEquals(3, RaidMath.hordeSize(0, 0, 1.0, 60));
+    }
+
+    @Test
+    void hardAndVeryHardGrowTheHordeUpToTheirCaps() {
+        assertEquals(14, RaidMath.hordeSize(6, 0, 1.5, 120));
+        assertEquals(18, RaidMath.hordeSize(6, 0, 2.0, 150));
+        assertEquals(114, RaidMath.hordeSize(55, 51.4, 1.5, 120));
+        assertEquals(120, RaidMath.hordeSize(90, 108.4, 1.5, 120));
+        assertEquals(150, RaidMath.hordeSize(90, 108.4, 2.0, 150));
+    }
+
+    @Test
+    void groupsNeverPassTheServerCap() {
+        for (List<RaiderKind> group : RaidPlanner.planHorde(50, 2, 4, new Random(5), false, false)) {
+            assertTrue(group.size() <= 4);
         }
     }
 
@@ -84,8 +119,11 @@ class RaidHordeTest {
     }
 
     @Test
-    void neverMoreThanFortyOfTheDead() {
-        assertTrue(count(RaidPlanner.planHorde(200, 3, 20, new Random(3), false, false)) <= RaidPlanner.MAX_HORDE);
+    void hardHordeGrowsUpToItsCap() {
+        assertEquals(50, RaidMath.hardBudget(50, 1.0, 100));
+        assertEquals(75, RaidMath.hardBudget(50, 1.5, 100));
+        assertEquals(100, RaidMath.hardBudget(50, 2.0, 100));
+        assertEquals(80, RaidMath.hardBudget(50, 2.0, 80));
     }
 
     @Test

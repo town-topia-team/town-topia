@@ -138,8 +138,8 @@ public final class RaidManager {
     public static final long HORDE_CLOCK_START = 13_500L;
     /** ...and no new horde attack starts this late in the night (it would meet the sunrise at once). */
     public static final long HORDE_CLOCK_END = 22_000L;
-    /** A new group of the dead after this long, if the last one is still about (40 s). */
-    public static final int HORDE_GROUP_TICKS = 40 * 20;
+    /** The next wave of the dead comes after this long even if the last one is still about (2 minutes). */
+    public static final int HORDE_WAVE_TICKS = 120 * 20;
     /** The horde's sides: two or three spots around the village. */
     private static final int HORDE_SIDES_MIN = 2;
     private static final int HORDE_SIDES_MAX = 3;
@@ -516,6 +516,16 @@ public final class RaidManager {
         return village.rules().raidFrequency();
     }
 
+    /** The village's raid difficulty, Normal when the server does not allow harder raids. */
+    public RaidDifficulty difficulty() {
+        return com.alex.test.Config.hardRaidsAllowed() ? village.rules().raidDifficulty() : RaidDifficulty.NORMAL;
+    }
+
+    /** The budget grown for a Hard or Very hard village, up to the server's cap. */
+    private int withDifficulty(int raidBudget) {
+        return RaidMath.hardBudget(raidBudget, difficulty().scale(), com.alex.test.Config.hardRaidMaxPoints());
+    }
+
     // =========================================================================
     // Ticking
     // =========================================================================
@@ -713,6 +723,9 @@ public final class RaidManager {
         budget = forcedBudget > 0 ? forcedBudget
                 : RaidMath.budget(threat, census.defense(), RaidCensus.difficultyScale(level.getDifficulty()));
         if (forcedBudget <= 0 && raidsSeen == 0) budget = Math.min(budget, FIRST_RAID_BUDGET);
+        int normalBudget = budget;
+        // Hard and Very hard: bigger from the first raid on (the first one's small cap grows with it).
+        if (forcedBudget <= 0) budget = withDifficulty(budget);
         tier = RaidMath.tier(threat);
         defense = census.defense();
         villagersAtStart = census.villagers();
@@ -720,7 +733,17 @@ public final class RaidManager {
         sizeWord = RaidMath.sizeWord(budget, defense);
         if (faction == RaidFaction.HORDE) {
             boolean[] terrain = hordeTerrain(level);
-            waves = new ArrayList<>(RaidPlanner.planHorde(budget, tier, com.alex.test.Config.maxRaidersAlive(), rng, terrain[0], terrain[1]));
+            // Grows with the raid's size and the village's defense, levelling off: a few for a young village,
+            // 60 for an established one or a strong military. Hard and Very hard grow the horde
+            // itself (x1.5, x2), each up to its own cap.
+            RaidDifficulty hordeDifficulty = forcedBudget > 0 ? RaidDifficulty.NORMAL : difficulty();
+            int zombies = RaidMath.hordeSize(normalBudget, defense, hordeDifficulty.scale(),
+                    switch (hordeDifficulty) {
+                        case NORMAL -> com.alex.test.Config.hordeMaxZombies();
+                        case HARD -> com.alex.test.Config.hardHordeMaxZombies();
+                        case VERY_HARD -> com.alex.test.Config.veryHardHordeMaxZombies();
+                    });
+            waves = new ArrayList<>(RaidPlanner.planHorde(zombies, tier, com.alex.test.Config.maxRaidersAlive(), rng, terrain[0], terrain[1]));
             twists.clear();
         } else if (faction == RaidFaction.KIDNAPPERS) {
             waves = new ArrayList<>(RaidPlanner.planKidnappers(tier));
@@ -1453,9 +1476,11 @@ public final class RaidManager {
     }
 
     /**
-     * The night horde never breaks and runs: it comes in groups until it is
+     * The night horde never breaks and runs: it comes in waves until it is
      * spent and lasts until sunrise, when the dead still about burn or slip
-     * away into the dark.
+     * away into the dark. The next wave comes once the last is mostly beaten
+     * (a third or less left), or after 2 minutes so one stuck zombie cannot
+     * hold up the night; waves still to come at sunrise never come.
      */
     private void tickHorde(ServerLevel level, long day, long now) {
         if (day > attackDay) {
@@ -1465,7 +1490,7 @@ public final class RaidManager {
         } else if (alive.isEmpty() && wavesSent >= waves.size()) {
             finish(level, day, true, null);
         } else if (wavesSent < waves.size() && campTicking(level) && roomForNextWave()
-                && (alive.size() <= Math.max(1, lastWaveSize / 3) || now - lastWaveAt >= HORDE_GROUP_TICKS)) {
+                && (alive.size() <= Math.max(1, lastWaveSize / 3) || now - lastWaveAt >= HORDE_WAVE_TICKS)) {
             spawnNextWave(level);
             lastWaveAt = now;
         }
@@ -3229,10 +3254,11 @@ public final class RaidManager {
     public String threatReport(ServerLevel level) {
         RaidCensus census = RaidCensus.of(village, level);
         int threat = RaidMath.threat(census.villagers(), census.wealth(), fame);
-        int raidBudget = RaidMath.budget(threat, census.defense(), RaidCensus.difficultyScale(level.getDifficulty()));
-        return String.format("villagers=%d wealth=%.0f fame=%d threat=%d defense=%.1f defenders=%d budget=%d tier=%d size='%s'",
+        int raidBudget = withDifficulty(
+                RaidMath.budget(threat, census.defense(), RaidCensus.difficultyScale(level.getDifficulty())));
+        return String.format("villagers=%d wealth=%.0f fame=%d threat=%d defense=%.1f defenders=%d budget=%d tier=%d size='%s' difficulty=%s",
                 census.villagers(), census.wealth(), fame, threat, census.defense(), census.defenders(),
-                raidBudget, RaidMath.tier(threat), RaidMath.sizeWord(raidBudget, census.defense()));
+                raidBudget, RaidMath.tier(threat), RaidMath.sizeWord(raidBudget, census.defense()), difficulty().label());
     }
 
     /**

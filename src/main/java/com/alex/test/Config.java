@@ -67,6 +67,44 @@ public final class Config {
                             "first saw it. The village also needs six grown villagers.")
                     .defineInRange("firstRaidDays", 8, 0, 100);
 
+    private static final ModConfigSpec.BooleanValue HARD_RAIDS_ALLOWED =
+            BUILDER
+                    .comment(
+                            "Village owners and officers may set their raids to Hard (half as big again) or Very hard",
+                            "(twice as big) at the Mayor (Settings > Village rules > Raids).",
+                            "Turned off, every village has normal raids.")
+                    .define("hardRaidsAllowed", true);
+
+    private static final ModConfigSpec.IntValue HARD_RAID_MAX_POINTS =
+            BUILDER
+                    .comment(
+                            "Hard and Very hard never make a raid bigger than this many points (a pillager costs 2,",
+                            "a vindicator 3, a ravager 8). A raid already bigger than this stays as it was.")
+                    .defineInRange("hardRaidMaxPoints", 60, 10, 500);
+
+    private static final ModConfigSpec.IntValue HORDE_MAX_ZOMBIES =
+            BUILDER
+                    .comment(
+                            "Most of the dead a night horde brings. A horde grows with the village's raid size and its",
+                            "defenders, levelling off: a handful for a young village, this many for an established one or",
+                            "a strong military. It comes in up to six waves, the next once the last is mostly beaten (or",
+                            "after 2 minutes), never more alive than maxRaidersAlive.")
+                    .defineInRange("hordeMaxZombies", 60, 5, 300);
+
+    private static final ModConfigSpec.IntValue HARD_HORDE_MAX_ZOMBIES =
+            BUILDER
+                    .comment(
+                            "Most of the dead a night horde brings to a village on Hard raids (its horde is 1.5 times",
+                            "the Normal one).")
+                    .defineInRange("hardHordeMaxZombies", 120, 5, 400);
+
+    private static final ModConfigSpec.IntValue VERY_HARD_HORDE_MAX_ZOMBIES =
+            BUILDER
+                    .comment(
+                            "Most of the dead a night horde brings to a village on Very hard raids (its horde is twice",
+                            "the Normal one).")
+                    .defineInRange("veryHardHordeMaxZombies", 150, 5, 400);
+
     private static final ModConfigSpec.BooleanValue FAR_VILLAGERS_AWAKE =
             BUILDER
                     .comment(
@@ -228,6 +266,31 @@ public final class Config {
     /** Village days before a village's first raid. */
     public static int firstRaidDays() {
         return SPEC.isLoaded() ? Math.clamp(FIRST_RAID_DAYS.getAsInt(), 0, 100) : 8;
+    }
+
+    /** Whether villages may pick Hard or Very hard raids. */
+    public static boolean hardRaidsAllowed() {
+        return !SPEC.isLoaded() || HARD_RAIDS_ALLOWED.getAsBoolean();
+    }
+
+    /** The most of the dead a night horde brings. */
+    public static int hordeMaxZombies() {
+        return SPEC.isLoaded() ? Math.clamp(HORDE_MAX_ZOMBIES.getAsInt(), 5, 300) : 60;
+    }
+
+    /** The most of the dead a Hard horde grows to. */
+    public static int hardHordeMaxZombies() {
+        return SPEC.isLoaded() ? Math.clamp(HARD_HORDE_MAX_ZOMBIES.getAsInt(), 5, 400) : 120;
+    }
+
+    /** The most of the dead a Very hard horde grows to. */
+    public static int veryHardHordeMaxZombies() {
+        return SPEC.isLoaded() ? Math.clamp(VERY_HARD_HORDE_MAX_ZOMBIES.getAsInt(), 5, 400) : 150;
+    }
+
+    /** The most points a Hard or Very hard raid grows to. */
+    public static int hardRaidMaxPoints() {
+        return SPEC.isLoaded() ? Math.clamp(HARD_RAID_MAX_POINTS.getAsInt(), 10, 500) : 60;
     }
 
     /** Whether far villagers stay awake (FarAwake); {@code /villager farawake on|off} changes it live. */
