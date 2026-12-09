@@ -14,7 +14,11 @@ import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
-/** Renders an alerting villager's animated GeckoLib model into the outline buffer. */
+/**
+ * Renders an alerting villager's animated GeckoLib model into the outline buffer. Only its silhouette
+ * shows there, so it is drawn at the lowest detail ({@link DetailCull#silhouetteBegin}): a fight with
+ * dozens of outlined defenders used to draw each of them twice at full detail.
+ */
 public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRenderLayer<T> implements NpcGeoRenderer.PerBone {
 
     public VillageAlertOutlineLayer(GeoRenderer<T> renderer) {
@@ -71,17 +75,22 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
         }
         RenderType outlineType = RenderType.outline(getTextureResource(villager));
         VertexConsumer outlineConsumer = outlineBuffers.getBuffer(outlineType);
-        getRenderer().reRender(
-                model,
-                poseStack,
-                outlineBuffers,
-                villager,
-                outlineType,
-                outlineConsumer,
-                partialTick,
-                LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY,
-                0xFFFFFFFF);
+        long detail = DetailCull.silhouetteBegin();
+        try {
+            getRenderer().reRender(
+                    model,
+                    poseStack,
+                    outlineBuffers,
+                    villager,
+                    outlineType,
+                    outlineConsumer,
+                    partialTick,
+                    LightTexture.FULL_BRIGHT,
+                    OverlayTexture.NO_OVERLAY,
+                    0xFFFFFFFF);
+        } finally {
+            DetailCull.silhouetteEnd(detail);
+        }
         minecraft.levelRenderer.requestOutlineEffect();
     }
 }

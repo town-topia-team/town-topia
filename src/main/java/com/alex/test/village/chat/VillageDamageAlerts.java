@@ -56,6 +56,21 @@ public final class VillageDamageAlerts {
     /** A wait is forgotten this long after its last hit, so a hazard that stops and comes back starts afresh. */
     private static final long FORGET_TICKS = LASTING_HAZARD_COOLDOWN_TICKS;
     private static final int OUTLINE_DURATION_TICKS = 20 * 30;
+    /**
+     * A defender's blue outline is shorter (8 s, each hit starts it again): in a big fight nearly every
+     * defender is hit, and 30 s each kept the whole army outlined long after the blows.
+     */
+    private static final int GUARD_OUTLINE_TICKS = 20 * 8;
+    /**
+     * Seeing a monster is not being hit: a short red outline (5 s, each new sighting starts it again),
+     * not 30 s on every villager who glanced at a zombie at the edge of town.
+     */
+    private static final int SIGHTING_OUTLINE_TICKS = 20 * 5;
+    /**
+     * A knock from the world (a cactus, a fall, a campfire, being squeezed into a block) only outlines a
+     * villager once it is down to this share of its health. Small bumps still go to chat.
+     */
+    private static final float BADLY_HURT_SHARE = 1.0F / 3.0F;
     private static final Map<AlertKey, AlertTimes> LAST_ALERTS = new HashMap<>();
 
     private static final String MARK_ATTACK = "⚔";
@@ -128,8 +143,16 @@ public final class VillageDamageAlerts {
         sendTo(audience, hears, () -> line(level, cause.attack() ? MARK_ATTACK : MARK_WARNING,
                 cause.attack() ? ChatFormatting.RED : ChatFormatting.YELLOW,
                 gray(cause.sentence().about(who(villager))), at));
-        outline(audience, villager, !cause.attack() ? Outline.YELLOW
-                : villager.getProfession().isDefender() ? Outline.BLUE : Outline.RED);
+        if (!cause.attack()) {
+            if (badlyHurt(villager)) outline(audience, villager, Outline.YELLOW);
+            return;
+        }
+        outline(audience, villager, villager.getProfession().isDefender() ? Outline.BLUE : Outline.RED);
+    }
+
+    /** Down to a third of its health or less, after this hit. */
+    private static boolean badlyHurt(NpcEntity villager) {
+        return villager.getHealth() <= villager.getMaxHealth() * BADLY_HURT_SHARE;
     }
 
     /**
@@ -162,7 +185,7 @@ public final class VillageDamageAlerts {
     /**
      * A villager spotted a monster. Only "All" hears it, once per monster per
      * 10 s however many villagers see it; the fight bar counts it for everyone
-     * else. Each villager that sees it still gets the pulsing red outline.
+     * else. Each villager that sees it gets a short pulsing red outline (5 s).
      */
     public static void announceSighting(
             VillageManager manager, ServerLevel level, NpcEntity villager, LivingEntity monster) {
@@ -175,7 +198,7 @@ public final class VillageDamageAlerts {
         send(audience, alerts -> due && alerts.hearsEverything(), () -> line(level, MARK_WARNING,
                 ChatFormatting.RED, gray(Tr.c("chat.dynamicvillages.alert.spotted", "%1$s spotted %2$s",
                         who(villager), DamageCause.nameOf(monster))), villager.blockPosition()));
-        outline(audience, villager, Outline.RED);
+        outline(audience, villager, Outline.RED, SIGHTING_OUTLINE_TICKS);
     }
 
     /**
@@ -356,8 +379,12 @@ public final class VillageDamageAlerts {
 
     /** The glowing outline on the villager, for everyone in town but those with alerts Off. */
     private static void outline(List<ServerPlayer> audience, NpcEntity villager, Outline outline) {
+        outline(audience, villager, outline, outline == Outline.BLUE ? GUARD_OUTLINE_TICKS : OUTLINE_DURATION_TICKS);
+    }
+
+    private static void outline(List<ServerPlayer> audience, NpcEntity villager, Outline outline, int ticks) {
         VillageVillagerAlertPayload payload = new VillageVillagerAlertPayload(villager.getUUID(),
-                OUTLINE_DURATION_TICKS, outline != Outline.GREEN, outline == Outline.YELLOW, outline == Outline.BLUE);
+                ticks, outline != Outline.GREEN, outline == Outline.YELLOW, outline == Outline.BLUE);
         for (ServerPlayer player : audience) {
             if (TownAlertPrefs.of(player).seesFight()) PacketDistributor.sendToPlayer(player, payload);
         }

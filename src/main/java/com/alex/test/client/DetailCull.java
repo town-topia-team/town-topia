@@ -219,6 +219,30 @@ final class DetailCull {
         sized = 0;
     }
 
+    /**
+     * The alert outline's redraw ({@link VillageAlertOutlineLayer}) only needs the villager's silhouette: the
+     * outline is a flat colour around its shape. So it is drawn as cheaply as a far villager: no face
+     * stickers, held items or armor trims, limbs as blocky hinges, back faces left out. Hats and props
+     * stay, they are part of the shape. Returns what was set before, for {@link #silhouetteEnd}.
+     */
+    static long silhouetteBegin() {
+        long saved = ((long) hidden & 0xFF) | (((long) limbCap & 0xFF) << 8) | ((long) tierNow << 16)
+                | (CubeWriter.cullBack ? 1L << 24 : 0L);
+        hidden |= FACE_BIT | ITEMS_BIT | TRIMS_BIT | STIFF_BIT | BOX_BIT;
+        limbCap = BentLimb.TIER_BLOCKY;
+        tierNow = CROWD_FAR;
+        CubeWriter.cullBack = true;
+        return saved;
+    }
+
+    /** Puts back what {@link #silhouetteBegin} changed. */
+    static void silhouetteEnd(long saved) {
+        hidden = (int) (saved & 0xFF);
+        limbCap = (int) ((saved >> 8) & 0xFF);
+        tierNow = (int) ((saved >> 16) & 0xFF);
+        CubeWriter.cullBack = (saved & (1L << 24)) != 0;
+    }
+
     /** The villager is drawn; other renderers sharing the layers see nothing hidden. */
     static void end() {
         hidden = 0;
