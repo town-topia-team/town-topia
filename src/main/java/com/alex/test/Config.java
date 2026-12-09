@@ -67,6 +67,23 @@ public final class Config {
                             "first saw it. The village also needs six grown villagers.")
                     .defineInRange("firstRaidDays", 8, 0, 100);
 
+    private static final ModConfigSpec.IntValue VILLAGE_SIZE_MIN =
+            BUILDER
+                    .comment(
+                            "Smallest border a village's owner can pick with /village size, in chunks each way",
+                            "from the Town Hall. A smaller village still keeps the standard 9 chunks each way",
+                            "free of other villages, so it can always grow back.")
+                    .defineInRange("villageSizeMin", 5, 2, 9);
+
+    private static final ModConfigSpec.IntValue VILLAGE_SIZE_MAX =
+            BUILDER
+                    .comment(
+                            "Biggest border a village's owner can pick with /village size, in chunks each way",
+                            "from the Town Hall (the standard is 9). A bigger border never reaches into another",
+                            "village's. Villagers find their way over the whole border, so a big one costs more",
+                            "server time: 12 is about 1.7 times the standard.")
+                    .defineInRange("villageSizeMax", 12, 9, 24);
+
     private static final ModConfigSpec.BooleanValue FAR_VILLAGERS_AWAKE =
             BUILDER
                     .comment(
@@ -228,6 +245,16 @@ public final class Config {
     /** Village days before a village's first raid. */
     public static int firstRaidDays() {
         return SPEC.isLoaded() ? Math.clamp(FIRST_RAID_DAYS.getAsInt(), 0, 100) : 8;
+    }
+
+    /** Smallest border /village size allows, in chunks each way. */
+    public static int villageSizeMin() {
+        return SPEC.isLoaded() ? Math.clamp(VILLAGE_SIZE_MIN.getAsInt(), 2, 9) : 5;
+    }
+
+    /** Biggest border /village size allows, in chunks each way. */
+    public static int villageSizeMax() {
+        return SPEC.isLoaded() ? Math.clamp(VILLAGE_SIZE_MAX.getAsInt(), 9, 24) : 12;
     }
 
     /** Whether far villagers stay awake (FarAwake); {@code /villager farawake on|off} changes it live. */

@@ -331,7 +331,7 @@ public final class VillageManagerRegistry extends SavedData {
                     markVillageInactive(level, existingId, null);
                 }
                 if (findOverlappingActiveVillage(level, scan.doorPos(),
-                        existing.getGraphChunkRadius()) != null) {
+                        existing.getClaimChunkRadius()) != null) {
                     if (!wasPaused && inactiveVillages.contains(existingId)) logPaused(level, existing, movedTokenFailed());
                     return rejectTownHall(level, frame, "restore this Town Hall inside its own village in a valid room");
                 }
@@ -587,9 +587,25 @@ public final class VillageManagerRegistry extends SavedData {
         for (VillageManager other : villages.values()) {
             if (other == village || inactiveVillages.contains(other.getVillageId())) continue;
             if (dimMatch(other, level) && other.overlapsCandidateBounds(
-                    village.getBellPos(), village.getGraphChunkRadius())) return true;
+                    village.getBellPos(), village.getClaimChunkRadius())) return true;
         }
         return false;
+    }
+
+    /**
+     * The village whose claim {@code village}'s would share a chunk with if its border were {@code chunkRadius}
+     * chunks each way (its reserved square still counts when smaller), paused villages included; null for none.
+     */
+    @Nullable
+    public VillageManager resizeBlockedBy(VillageManager village, int chunkRadius) {
+        ServerLevel level = village.getLevel();
+        if (level == null || village.getBellPos() == null) return null;
+        int claim = Math.max(chunkRadius, village.getReservedChunkRadius());
+        for (VillageManager other : villages.values()) {
+            if (other == village || !dimMatch(other, level)) continue;
+            if (other.overlapsCandidateBounds(village.getBellPos(), claim)) return other;
+        }
+        return null;
     }
 
     /**
@@ -1143,6 +1159,7 @@ public final class VillageManagerRegistry extends SavedData {
             manager = new VillageManager(
                     villageId, pendingVillage.bell(), level);
             manager.setPersistentStateDirtyCallback(this::setDirty);
+            manager.setReservedChunkRadius(pendingVillage.reservedRadius());
             if (buildLater(pendingVillage)) {
                 // Asleep when the world was saved: its map waits until a
                 // player comes near, so the loading screen does not grow
@@ -1687,7 +1704,8 @@ public final class VillageManagerRegistry extends SavedData {
                 manager.lastSeenSpots(),
                 manager.lastSeenDimensions(),
                 dormancy.saveExtra(villageId),
-                manager.claim().save());
+                manager.claim().save(),
+                manager.getReservedChunkRadius());
     }
 
     /**

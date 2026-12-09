@@ -352,6 +352,7 @@ public class DynamicVillages {
         TestCommands.register(event.getDispatcher());
         com.alex.test.village.villagers.teacher.SchoolCommands.register(event.getDispatcher());
         com.alex.test.command.VillageNameCommands.register(event.getDispatcher());
+        com.alex.test.command.VillageSizeCommands.register(event.getDispatcher());
         com.alex.test.compat.waystones.WaystonesCompat.registerCommands(event.getDispatcher());
     }
 }

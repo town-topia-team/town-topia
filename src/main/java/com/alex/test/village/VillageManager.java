@@ -153,6 +153,14 @@ public final class VillageManager {
     private ServerLevel level;
     private ResourceKey<Level> dimension;
     private int graphChunkRadius = 9;
+    /**
+     * Chunks each way kept free of other villages even while the border is smaller
+     * ({@code /village size}), so the village can always grow back. The standard size
+     * for a new village; an old save keeps the border it was saved with.
+     */
+    private int reservedChunkRadius = 9;
+    /** A resize waits for its full map: then the land is learned again and borders are sent. */
+    private boolean resizePending;
 
     // =========================================================================
     // Core state
@@ -1021,6 +1029,14 @@ public final class VillageManager {
         long guardsDoneAt = System.nanoTime();
         buildings.scheduleExistingBuildingsScan();
         buildings.restoreSavedBuildings(sl, VillageBuildings.RESTORE_BUDGET_NANOS);
+        if (resizePending) {
+            // New border: the trees, crops and rooms are learned again, a slice per tick.
+            resizePending = false;
+            knowledgeBase.clearAll();
+            pendingKnowledgeScan = KnowledgeScanner.start(sl, navGraph, knowledgeBase, this::isProtectedTreePosition);
+            pendingKnowledgeScanNanos = 0L;
+            broadcastBounds();
+        }
         long restoreDoneAt = System.nanoTime();
         LOGGER.info("[VillageManager {}] NavGraph rebuilt (full) in {} ms over {} ticks: {} | after {} ms: "
                         + "building access {} ms ({}), guard posts {} ms, restore saved {} ms",
@@ -1699,20 +1715,50 @@ public final class VillageManager {
         int candidateMaxX = ((centerChunkX + chunkRadius + 1) << 4) - 1;
         int candidateMinZ = (centerChunkZ - chunkRadius) << 4;
         int candidateMaxZ = ((centerChunkZ + chunkRadius + 1) << 4) - 1;
-        if (navGraph == null) {
-            if (deferredInit == null) return contains(center);
-            // Not built yet: the square its map will cover.
-            int cx = effectiveOrigin().getX() >> 4;
-            int cz = effectiveOrigin().getZ() >> 4;
-            return candidateMaxX >= (cx - graphChunkRadius) << 4
-                    && candidateMinX <= ((cx + graphChunkRadius + 1) << 4) - 1
-                    && candidateMaxZ >= (cz - graphChunkRadius) << 4
-                    && candidateMinZ <= ((cz + graphChunkRadius + 1) << 4) - 1;
-        }
-        return candidateMaxX >= navGraph.getBoundsMinX()
-                && candidateMinX <= navGraph.getBoundsMaxX()
-                && candidateMaxZ >= navGraph.getBoundsMinZ()
-                && candidateMinZ <= navGraph.getBoundsMaxZ();
+        if (navGraph == null && deferredInit == null) return contains(center);
+        // The claimed square: the border, or the reserved square when that is bigger
+        // (a village made smaller keeps its standard square free of others).
+        int claim = getClaimChunkRadius();
+        int cx = effectiveOrigin().getX() >> 4;
+        int cz = effectiveOrigin().getZ() >> 4;
+        return candidateMaxX >= (cx - claim) << 4
+                && candidateMinX <= ((cx + claim + 1) << 4) - 1
+                && candidateMaxZ >= (cz - claim) << 4
+                && candidateMinZ <= ((cz + claim + 1) << 4) - 1;
+    }
+
+    /**
+     * Gives the village a border of {@code chunkRadius} chunks each way. The caller has checked the limits and
+     * that the new square overlaps no other village. The current map stays in use until the new one is drawn
+     * a slice per tick; then the village learns its land again and players get the new border.
+     */
+    public void resize(int chunkRadius) {
+        if (chunkRadius == graphChunkRadius) return;
+        int old = graphChunkRadius;
+        graphChunkRadius = chunkRadius;
+        markPersistentDataDirty();
+        LOGGER.info("[VillageManager {}] Border resized from {} to {} chunks each way (reserved {}).",
+                shortId(), old, chunkRadius, reservedChunkRadius);
+        if (navGraph == null || level == null) return; // drawn at the new size when it wakes
+        if (chunkRadius > old) ChunkPreloader.preloadClaim(level, effectiveOrigin(), chunkRadius);
+        // A build already going is for the old size.
+        pendingFullBuild = null;
+        fullBuildRequested = true;
+        resizePending = true;
+    }
+
+    /** Chunks each way no other village may come into: the border, or the reserved square when bigger. */
+    public int getClaimChunkRadius() {
+        return Math.max(graphChunkRadius, reservedChunkRadius);
+    }
+
+    public int getReservedChunkRadius() {
+        return reservedChunkRadius;
+    }
+
+    /** Set when the village is made or loaded, never by a resize. */
+    public void setReservedChunkRadius(int chunkRadius) {
+        reservedChunkRadius = chunkRadius;
     }
 
     /** Spawn position just inside the town hall belonging to this marker frame. */
