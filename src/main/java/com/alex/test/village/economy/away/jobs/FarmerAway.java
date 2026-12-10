@@ -281,7 +281,9 @@ public final class FarmerAway implements AwayJob {
             plot.harvest();
             harvests++;
             job();
-            if (plot.tilled()) {
+            // Only vanilla farmland rolls back to dirt, as live: a modded farmland (Farmer's Delight's rich soil
+            // farmland) keeps its own block.
+            if (plot.vanillaFarmland()) {
                 soilCarry += 1.0 - FarmerBalance.soilRetentionChance(level());
                 if (soilCarry >= 1.0) {
                     soilCarry -= 1.0;

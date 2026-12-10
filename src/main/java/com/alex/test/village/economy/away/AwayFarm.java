@@ -644,6 +644,9 @@ public final class AwayFarm {
             if (upper != null) upper = Blocks.AIR.defaultBlockState();
         }
 
+        /** Plain vanilla farmland: the only soil the harvest's dirt roll touches (live checks the same). */
+        public boolean vanillaFarmland() { return soil.is(Blocks.FARMLAND); }
+
         /** The soil goes back to dirt, as live's soil roll after a harvest. */
         public void toDirt() {
             soil = Blocks.DIRT.defaultBlockState();
