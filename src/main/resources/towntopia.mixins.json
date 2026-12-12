@@ -18,6 +18,7 @@
     "RaidsOmenRightsMixin",
     "ServerChunkCacheStallMixin",
     "ServerGamePacketListenerImplMixin",
+    "ServerPlaceRecipeMixin",
     "TrackedEntityAccessor"
   ],
   "client": [
