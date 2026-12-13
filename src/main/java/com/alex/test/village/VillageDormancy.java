@@ -201,6 +201,22 @@ final class VillageDormancy {
         }
     }
 
+    /** The village was deleted. */
+    void forget(UUID villageId) {
+        dormantVillages.remove(villageId);
+        reconcilingVillages.remove(villageId);
+        dormantSinceGameTime.remove(villageId);
+        dormantSinceEmpty.remove(villageId);
+        dormantSinceVillageTime.remove(villageId);
+        dormancyMissStreak.remove(villageId);
+        reconcilingTicksRemaining.remove(villageId);
+        catchUps.remove(villageId);
+        owedSkips.remove(villageId);
+        watchedTicks.remove(villageId);
+        ownerAwayTicks.remove(villageId);
+        watchSpots.remove(villageId);
+    }
+
     /** What {@link #restore} reads back, beside the dormant flags and dormantSince. */
     CompoundTag saveExtra(UUID villageId) {
         CompoundTag tag = new CompoundTag();

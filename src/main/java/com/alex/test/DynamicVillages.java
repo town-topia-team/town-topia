@@ -263,6 +263,8 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.raid.OmenRights.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.golem.GolemEvents.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.delete.VillageDelete.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.delete.DeletedVillages.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.GuardianAngel.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.ClericCastDemo.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.behavior.ButcherSharpenDemo.class);
@@ -352,6 +354,7 @@ public class DynamicVillages {
         TestCommands.register(event.getDispatcher());
         com.alex.test.village.villagers.teacher.SchoolCommands.register(event.getDispatcher());
         com.alex.test.command.VillageNameCommands.register(event.getDispatcher());
+        com.alex.test.village.delete.VillageDelete.register(event.getDispatcher());
         com.alex.test.compat.waystones.WaystonesCompat.registerCommands(event.getDispatcher());
     }
 }

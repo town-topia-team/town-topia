@@ -53,6 +53,15 @@ public final class Config {
                             "starts one. Villages nobody owns, or with village claims off, take anyone's omen.")
                     .define("badOmenNeedsRight", true);
 
+    private static final ModConfigSpec.BooleanValue VILLAGE_DELETE =
+            BUILDER
+                    .comment(
+                            "Operators (permission level 3) can delete the village they stand in with",
+                            "/village delete. It asks for a code, counts down, and writes a backup to",
+                            "deleted-villages in the world's folder first; /village delete restore puts",
+                            "a village back. Turned off, the command is gone.")
+                    .define("villageDelete", true);
+
     private static final ModConfigSpec.IntValue MAX_RAIDERS_ALIVE =
             BUILDER
                     .comment(
@@ -218,6 +227,11 @@ public final class Config {
     /** Whether a Bad Omen raid on an owned village needs the village's "Bring Bad Omen raids" right. */
     public static boolean badOmenNeedsRight() {
         return !SPEC.isLoaded() || BAD_OMEN_NEEDS_RIGHT.getAsBoolean();
+    }
+
+    /** Whether operators have {@code /village delete}. */
+    public static boolean villageDelete() {
+        return !SPEC.isLoaded() || VILLAGE_DELETE.getAsBoolean();
     }
 
     /** Most raiders of one raid alive at once. */

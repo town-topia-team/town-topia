@@ -1261,7 +1261,10 @@ public final class VillageManagerRegistry extends SavedData {
             manager.pauseForMissingTownHall();
             rememberedVillagersByVillage.put(
                     villageId, new LinkedHashSet<>(manager.getVillagerIds()));
-            if (why != null) logPaused(level, manager, why);
+            if (why != null) {
+                logPaused(level, manager, why);
+                com.alex.test.village.delete.VillageDelete.onPaused(level, manager);
+            }
         }
         missingSince.put(villageId, level.getGameTime());
         townHallLoadGrace.remove(villageId);
@@ -1597,6 +1600,49 @@ public final class VillageManagerRegistry extends SavedData {
         tag.putLong(TAG_EMPTY_SERVER_TICKS, dormancy.emptyServerTicks());
         tag.putBoolean(TAG_CLAIMS_ENABLED, claimsEnabled);
         return VillageRegistryCodec.write(tag, entries);
+    }
+
+    /** One village's saved entry, in the layout of {@link #save}; null when there is no such village. */
+    @Nullable
+    public CompoundTag saveVillage(UUID villageId) {
+        VillageManager manager = villages.get(villageId);
+        return manager == null ? null
+                : VillageRegistryCodec.write(new CompoundTag(), List.of(snapshotRuntimeVillage(manager)));
+    }
+
+    /**
+     * Forgets a village for good ({@code /village delete}). Its villagers and token frames in the world are the
+     * caller's to remove.
+     */
+    public void deleteVillage(UUID villageId) {
+        VillageManager manager = villages.remove(villageId);
+        if (manager == null) return;
+        townHallFrameVillages.remove(villageId);
+        townHallFrameByVillage.remove(villageId);
+        inactiveVillages.remove(villageId);
+        missingSince.remove(villageId);
+        rememberedMayorByVillage.remove(villageId);
+        rememberedVillagersByVillage.remove(villageId);
+        townHallLoadGrace.remove(villageId);
+        townHallTokenMissingTicks.remove(villageId);
+        townHallTokenWarned.remove(villageId);
+        townHallTokenGeneration.remove(villageId);
+        pendingVillagerUnbinds.values().removeIf(unbind -> villageId.equals(unbind.villageId()));
+        dormancy.forget(villageId);
+        manager.teardown();
+        setDirty();
+        com.alex.test.village.names.VillageNames.namesChanged();
+        if (manager.getLevel() != null) broadcastBounds(manager.getLevel(), null);
+        LOGGER.info("[Registry] Village {} was deleted.", shortId(villageId));
+    }
+
+    /** Puts a deleted village back from what {@link #saveVillage} gave. */
+    public void restoreVillage(ServerLevel level, CompoundTag saved) {
+        pending.addAll(VillageRegistryCodec.read(saved).villages());
+        initializePendingVillages(level);
+        setDirty();
+        com.alex.test.village.names.VillageNames.namesChanged();
+        broadcastBounds(level, null);
     }
 
     /** Ticks the server has run with nobody online, ever; see {@link VillageDormancy#countEmptyServerTick}. */
