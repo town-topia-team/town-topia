@@ -1006,20 +1006,27 @@ public final class FarmerManager {
 
         // A blocked stand is cooled down and another candidate is tried. Each
         // pass uses cached survey sets; only the selected tile gets a nav lookup.
+        // A field that had nowhere to stand STAND_TRIES times is left out of this
+        // request, so one sealed field never costs the farmer all the others.
         boolean triedGeneralSupplies = false;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        Map<UUID, Integer> blockedStands = new HashMap<>();
+        int blockedPerennials = 0;
+        int maxAttempts = FarmerWorkPolicy.STAND_TRIES * (farms.size() + 1);
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
             Candidate best = null;
             int waitingPlots = 0;
             if (forVillage != null) {
                 waitingPlots = plotsAwaitingPlanters(forVillage);
             } else {
                 for (FarmSite site : farms.values()) {
+                    if (FarmerWorkPolicy.outOfStandTries(blockedStands.getOrDefault(site.id, 0))) continue;
                     waitingPlots += waitingPlots(level, village.getGraph(), site, settings, now);
                 }
             }
             boolean plantAvailable = false;
             boolean retillAvailable = false;
             for (FarmSite site : farms.values()) {
+                if (FarmerWorkPolicy.outOfStandTries(blockedStands.getOrDefault(site.id, 0))) continue;
                 Candidate harvest = harvestCandidate(level, village.getGraph(), farmer, settings, site, now);
                 Candidate plant = plantCandidate(level, village.getGraph(), farmer, site, now,
                         plantableCrops, blankCrop);
@@ -1043,7 +1050,8 @@ public final class FarmerManager {
                 if (supplies != null) return supplies;
             }
             if (restore != null) best = restore;
-            FarmerPerennials.Candidate perennial = restore != null ? null
+            FarmerPerennials.Candidate perennial = restore != null
+                    || FarmerWorkPolicy.outOfStandTries(blockedPerennials) ? null
                     : perennials.bestCandidate(farmer.blockPosition(), settings, inventory,
                             target -> available(target, now), mayPlantBerries(farmer), leftToOthers,
                             farmWorkers);
@@ -1063,6 +1071,7 @@ public final class FarmerManager {
                             perennial.patch().kind, target, farmer.blockPosition()) != null;
                     skipTarget(target, busy, now);
                     noteSkipped(farmer, perennial.type(), target, busy, "");
+                    blockedPerennials++;
                     continue;
                 }
                 Job job = new Job(perennial.patch().id, perennial.type(), target.immutable(), stand,
@@ -1084,6 +1093,7 @@ public final class FarmerManager {
                 skipTarget(best.target, busy, now);
                 noteSkipped(farmer, best.type, best.target, busy,
                         best.site.cropField ? "" : ", notField site");
+                blockedStands.merge(best.site.id, 1, Integer::sum);
                 continue;
             }
             Job job = new Job(best.site.id, best.type, best.target.immutable(), stand,
