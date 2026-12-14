@@ -86,6 +86,8 @@ public final class FleeActivity extends Activity {
     private int cornerTicks;
     /** The building the brain found this villager in when a monster got in; null when it was not in one. */
     @Nullable private Building startedIn;
+    /** The meal a starving villager is having while it hides; null when it is not eating. */
+    @Nullable private EatActivity meal;
     /** This villager's own beat for its checks, so a crowd that fled together does not check together. */
     private int phase;
 
@@ -178,6 +180,7 @@ public final class FleeActivity extends Activity {
         int stamp = ctx.npc().getLastHurtByMobTimestamp();
         if (stamp == lastHitStamp) return;
         lastHitStamp = stamp;
+        stopMeal(ctx);
         threat = attacker;
         threatPos = attacker.position();
         clearTicks = 0;
@@ -242,7 +245,14 @@ public final class FleeActivity extends Activity {
     }
 
     private Status tickShelter(Context ctx) {
-        if (++ticks > MAX_SHELTER_FLEE_TICKS) return Status.DONE;
+        if (++ticks > MAX_SHELTER_FLEE_TICKS && meal == null) return Status.DONE;
+        // What it ran from has stood still and hurt nobody for a while, and nothing else is near: back to the day.
+        if (meal == null && (ticks + phase) % CHECK_TICKS == 0
+                && ctx.mgr().quietDangers().isQuiet(ctx.mgr(), threat) && !dangerNear(ctx)) {
+            ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " flee over: the "
+                    + threat.getName().getString() + " has not moved or hurt anyone for 30 s, keeping clear of it");
+            return Status.DONE;
+        }
         if (cornerIn != null) {
             if ((++cornerTicks + phase) % CHECK_TICKS == 0 && cornerOver()) endCorner(ctx, cornerMustRun());
             if (cornerIn != null) {
@@ -260,15 +270,42 @@ public final class FleeActivity extends Activity {
                 Building shelter = retreat.shelter();
                 if (shelter != null && shelter.isValid()) ShelterDoor.keepShut(ctx, shelter);
             }
-            ready = clearTicks >= ALL_CLEAR_TICKS || holdTicks >= MAX_HOLD_TICKS;
+            // The meal first, and to its end: the hiding is not over in the middle of it.
+            boolean eating = tickMeal(ctx);
+            ready = !eating && (clearTicks >= ALL_CLEAR_TICKS || holdTicks >= MAX_HOLD_TICKS);
+            if (!eating && !ready && (holdTicks + phase) % CHECK_TICKS == 0) startMeal(ctx);
         } else {
             // On the move again: the quiet has to start over once it is hiding.
             clearTicks = 0;
+            stopMeal(ctx);
         }
         if (retreat.tick(ctx, ready) != DefenderRetreat.Phase.DONE) return Status.RUNNING;
         // It is over because nothing has come near for a while: relief.
         if (clearTicks >= ALL_CLEAR_TICKS) ctx.brain().showBubble(ThoughtIcon.EMOTE_RELIEF, BUBBLE_TICKS, ctx.level());
         return Status.DONE;
+    }
+
+    /**
+     * A starving villager with food on it eats where it hides. The meal used to be an activity of its own, which
+     * ended the hiding; the next look at the monster ended the meal, and so on twice a second until it starved.
+     */
+    private void startMeal(Context ctx) {
+        var needs = ctx.brain().needs();
+        if (!needs.hungerRules().isCritical(needs) || ctx.npc().isEating() || EatActivity.findFoodSlot(ctx) < 0) return;
+        meal = EatActivity.whereItStands();
+    }
+
+    /** One tick of the meal; whether it is still going on. Only a hit, or a monster getting in, cuts it short. */
+    private boolean tickMeal(Context ctx) {
+        if (meal == null) return false;
+        if (meal.tickOuter(ctx) == Status.RUNNING) return true;
+        stopMeal(ctx);
+        return false;
+    }
+
+    private void stopMeal(Context ctx) {
+        if (meal != null) meal.stop(ctx);
+        meal = null;
     }
 
     /**
@@ -301,6 +338,7 @@ public final class FleeActivity extends Activity {
 
     /** A monster got into the building: an afraid bubble, and the guards hear of it. */
     private void onBreach(Context ctx, LivingEntity mob) {
+        stopMeal(ctx);
         clearTicks = 0;
         ctx.brain().rememberAndShow(MemoryTopic.DANGER, ThoughtIcon.STATUS_AFRAID, BUBBLE_TICKS, ctx.level());
         com.alex.test.village.villagers.guard.behavior.GuardAlertSystem.reportThreat(ctx, ctx.npc(), mob);
@@ -404,6 +442,7 @@ public final class FleeActivity extends Activity {
 
     @Override
     public void stop(Context ctx) {
+        stopMeal(ctx);
         if (retreat != null) retreat.cancel(ctx);
         ctx.npc().stopHurry();
         ctx.model().stopMoving();

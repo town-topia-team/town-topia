@@ -88,11 +88,15 @@ public final class ShelterWatch {
         return view;
     }
 
-    /** Whether any monster is within {@link #DANGER_RADIUS} of {@code pos}: for a villager hiding in the open. */
+    /**
+     * Whether any monster is within {@link #DANGER_RADIUS} of {@code pos}: for a villager hiding in the open.
+     * One that has stood still and hurt nobody for a while does not count ({@link QuietDangers}).
+     */
     public static boolean dangerNear(VillageManager mgr, ServerLevel level, Vec3 pos) {
         AABB box = new AABB(pos, pos).inflate(DANGER_RADIUS, DANGER_HEIGHT, DANGER_RADIUS);
         return !level.getEntitiesOfClass(Mob.class, box,
-                mob -> mob.isAlive() && GuardThreatRules.isHostileMonster(mgr, mob)).isEmpty();
+                mob -> mob.isAlive() && GuardThreatRules.isHostileMonster(mgr, mob)
+                        && !mgr.quietDangers().isQuiet(mgr, mob)).isEmpty();
     }
 
     private static View scan(VillageManager mgr, ServerLevel level, Building building) {
@@ -104,7 +108,9 @@ public final class ShelterWatch {
         for (Mob mob : mobs) {
             if (isOnFloor(building, mob.blockPosition())) return new View(mob, true);
         }
-        return new View(null, true);
+        boolean near = false;
+        for (Mob mob : mobs) near |= !mgr.quietDangers().isQuiet(mgr, mob);
+        return near ? new View(null, true) : View.CLEAR;
     }
 
     /**

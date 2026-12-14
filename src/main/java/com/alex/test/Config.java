@@ -53,6 +53,14 @@ public final class Config {
                             "starts one. Villages nobody owns, or with village claims off, take anyone's omen.")
                     .define("badOmenNeedsRight", true);
 
+    private static final ModConfigSpec.BooleanValue IGNORE_STILL_MONSTERS =
+            BUILDER
+                    .comment(
+                            "Villagers stop hiding from a monster that has not moved or hurt anyone for 30",
+                            "seconds, such as one stuck under a floor, and walk around it. Guards still fight",
+                            "it. Turned off, they hide for as long as it is near.")
+                    .define("ignoreStillMonsters", true);
+
     private static final ModConfigSpec.IntValue MAX_RAIDERS_ALIVE =
             BUILDER
                     .comment(
@@ -218,6 +226,11 @@ public final class Config {
     /** Whether a Bad Omen raid on an owned village needs the village's "Bring Bad Omen raids" right. */
     public static boolean badOmenNeedsRight() {
         return !SPEC.isLoaded() || BAD_OMEN_NEEDS_RIGHT.getAsBoolean();
+    }
+
+    /** Whether villagers carry on when a monster has stood still and hurt nobody for a while. */
+    public static boolean ignoreStillMonsters() {
+        return !SPEC.isLoaded() || IGNORE_STILL_MONSTERS.getAsBoolean();
     }
 
     /** Most raiders of one raid alive at once. */

@@ -253,6 +253,7 @@ public final class GuardAlertSystem {
                 : GuardThreatRules.isHostileMonster(manager, threat);
         if (!allowed) return false;
 
+        manager.quietDangers().hurtSomeone(threat);
         reportThreat(manager, level, threatened, threat, true, true);
         return true;
     }
@@ -274,6 +275,8 @@ public final class GuardAlertSystem {
             boolean prevalidated,
             boolean damageConfirmed) {
         if (!prevalidated) return;
+        // Its time standing still counts from here, whoever saw it: one only defenders see kept the bell alarm on.
+        manager.quietDangers().watch(manager, threat);
         long now = level.getGameTime();
         cleanup(manager, level, now);
 
@@ -376,6 +379,7 @@ public final class GuardAlertSystem {
     public static void reportPlayerThreat(
             VillageManager manager, ServerLevel level, ServerPlayer player, LivingEntity threat) {
         if (!GuardThreatRules.isHostileMonster(manager, threat)) return;
+        manager.quietDangers().hurtSomeone(threat);
 
         long now = level.getGameTime();
         cleanup(manager, level, now);
@@ -642,6 +646,7 @@ public final class GuardAlertSystem {
             boolean insideOnly = TOWER_ALARMS.contains(villageId) && manager.rules().towerAlarmEndsWhenClear();
             for (Threat threat : threats(manager)) {
                 if (insideOnly && (threat.monsterPos == null || !manager.contains(threat.monsterPos))) continue;
+                if (manager.quietDangers().isQuiet(threat.monsterId)) continue;
                 if (threat.active && now <= threat.expiresAt) {
                     VILLAGE_ALARM_UNTIL.put(villageId, now + ALERT_HOLD_TICKS);
                     break;
@@ -1411,6 +1416,10 @@ public final class GuardAlertSystem {
         List<Mob> seen = localThreats(manager, level, observer, radius, observerOnly);
         for (Mob monster : seen) {
             reportThreat(manager, level, observer, monster, true);
+        }
+        // The defenders hear of every one; a villager does not run from one that stands still and hurts nobody.
+        if (observerOnly) {
+            seen = seen.stream().filter(monster -> !manager.quietDangers().isQuiet(manager, monster)).toList();
         }
         return nearestOf(manager, observer, seen);
     }

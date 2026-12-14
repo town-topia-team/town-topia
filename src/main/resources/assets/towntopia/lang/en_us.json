@@ -202,6 +202,8 @@
   "towntopia.configuration.raidsEnabled.tooltip": "On: raids come to villages by themselves, as each village's Mayor allows.\nOff: no raid starts on its own anywhere on this server.",
   "towntopia.configuration.badOmenNeedsRight": "Bad Omen raids need the right",
   "towntopia.configuration.badOmenNeedsRight.tooltip": "On: in a village someone owns, only players its \"Bring Bad Omen raids\" row allows\n(Mayor > Land > Rights: Owner, Officers and Friends to start with) can start a Bad Omen raid,\nMinecraft's own raid included.\nOff: anyone's Bad Omen starts one.\nVillages nobody owns, or with village claims off, take anyone's omen.",
+  "towntopia.configuration.ignoreStillMonsters": "Villagers carry on near still monsters",
+  "towntopia.configuration.ignoreStillMonsters.tooltip": "On: villagers stop hiding from a monster that has not moved or hurt anyone for 30 seconds, and walk around it. Guards still fight it.\nOff: they hide for as long as it is near.",
   "towntopia.configuration.maxRaidersAlive": "Most raiders at once",
   "towntopia.configuration.maxRaidersAlive.tooltip": "How many raiders of one raid can be in the world at the same time.\nBigger raids come in more waves instead.\nLower it if big raids make the game lag.",
   "towntopia.configuration.firstRaidDays": "Days before the first raid",

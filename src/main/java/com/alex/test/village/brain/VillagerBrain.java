@@ -1375,7 +1375,8 @@ public final class VillagerBrain {
                 LivingEntity inside = in != null
                         ? com.alex.test.village.shelter.ShelterWatch.look(ctx.mgr(), ctx.level(), in).inside()
                         : null;
-                if (inside != null) {
+                // One that stands still and hurts nobody wakes nobody: they would run, find it harmless, and run again.
+                if (inside != null && !ctx.mgr().quietDangers().isQuiet(ctx.mgr(), inside)) {
                     diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → flee to shelter (monster inside the "
                             + in.getDisplayName() + " at " + in.getDoorPos().toShortString()
                             + ", avoided for 30 s)");
@@ -1457,8 +1458,8 @@ public final class VillagerBrain {
                 && hasFood
                 && !npc.isEating()
                 && !(current instanceof EatActivity)
-                // Not in the middle of running for shelter: once inside it may eat.
-                && !(current instanceof FleeActivity flee && flee.isToShelter() && !flee.isHiding())) {
+                // One fleeing to shelter eats where it hides, as part of the flee (FleeActivity.tickMeal).
+                && !(current instanceof FleeActivity flee && flee.isToShelter())) {
             diary.log(String.format("%s OVERRIDE → eat (CRITICAL hunger=%.1f)",
                     VillagerDiary.ts(ctx.level()), needs.hunger));
             return new EatActivity();

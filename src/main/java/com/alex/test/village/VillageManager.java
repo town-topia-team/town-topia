@@ -339,6 +339,9 @@ public final class VillageManager {
 
     /** Who stands in which building, for overcrowding; counted once a second. */
     private final VillageCrowding crowding = new VillageCrowding();
+    /** Monsters the village is afraid of that have not moved or hurt anyone for a while. */
+    private final com.alex.test.village.shelter.QuietDangers quietDangers =
+            new com.alex.test.village.shelter.QuietDangers();
     /** The cauldrons farmers wash in, and what refills remember about them. */
     private final com.alex.test.village.building.CauldronIndex cauldrons =
             new com.alex.test.village.building.CauldronIndex();
@@ -1120,6 +1123,7 @@ public final class VillageManager {
         // 6. Villager brains decide and execute their own activities.
         socialCoordinator.tick(this, sl);
         crowding.tick(sl, this);
+        quietDangers.tick(sl);
         mark = lap(TP_SOCIAL, mark);
 
         List<VillagerModel> brainSnapshot = new ArrayList<>(allVillagers.values());
@@ -3097,6 +3101,11 @@ public final class VillageManager {
 
     public VillagerModel getModel(UUID npcId) {
         return allVillagers.get(npcId);
+    }
+
+    /** Monsters that stand still and hurt nobody: villagers stop hiding from them. */
+    public com.alex.test.village.shelter.QuietDangers quietDangers() {
+        return quietDangers;
     }
 
     /** Headcounts per building for overcrowding. */
