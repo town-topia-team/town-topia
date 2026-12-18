@@ -216,7 +216,9 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
                 if (open.contains(next) || ores.contains(next) || seals.containsKey(next)
                         || !level.isLoaded(next)) continue;
                 BlockState state = level.getBlockState(next);
-                if (MinerActivity.isOre(state)) {
+                // Ore a player placed isn't the mine's: Miners get nothing from it (PlacedOre).
+                if (MinerActivity.isOre(state)
+                        && !com.alex.test.village.villagers.miner.PlacedOre.givesNothing(level, next)) {
                     ores.add(next);
                 } else if (state.is(Blocks.COBBLESTONE)) {
                     Boolean lava = fluidBehind(level, next);

@@ -16,6 +16,7 @@ import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.miner.MineShaftPlan;
 import com.alex.test.village.villagers.miner.MinerBalance;
 import com.alex.test.village.villagers.miner.PickaxeUtils;
+import com.alex.test.village.villagers.miner.PlacedOre;
 import com.alex.test.village.villagers.miner.behavior.GetPickaxeActivity;
 import com.alex.test.village.villagers.miner.behavior.MinerActivity;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
@@ -368,7 +369,8 @@ public final class MinerAway implements AwayJob {
                 BlockPos candidate = vein.peek();
                 BlockState state = mines.state(candidate);
                 if (!mine.setAside(candidate) && state != null && mine.rules().permitted(candidate)
-                        && MinerActivity.isOre(state) && hasOpenFace(candidate)) return candidate;
+                        && MinerActivity.isOre(state) && !PlacedOre.givesNothing(level, candidate)
+                        && hasOpenFace(candidate)) return candidate;
                 vein.poll();
             }
             mine.veinTaken(0);
@@ -415,14 +417,16 @@ public final class MinerAway implements AwayJob {
             ItemStack tool = pack.getSlot(slot);
             int ticks = MinerBalance.mineTicks(tool.getItem(), PickaxeUtils.efficiencyLevel(level, tool));
             int skill = skill();
-            BlockState source = MinerActivity.yieldSource(state, at.getY(), skill, random);
-            boolean ore = MinerActivity.isOre(source);
+            // Ore a player placed gives nothing (PlacedOre), as live.
+            boolean placedOre = PlacedOre.givesNothing(level, at);
+            BlockState source = placedOre ? state : MinerActivity.yieldSource(state, at.getY(), skill, random);
+            boolean ore = !placedOre && MinerActivity.isOre(source);
             // A player's pickaxe digs with its enchantments at their share, as live.
             ItemStack working = PlayerGear.effective(tool, random);
             int experience = ore ? EnchantmentHelper.processBlockExperience(level, working,
                     source.getBlock().getExpDrop(source, level, at, null, npc, working)) : 0;
             List<ItemStack> stacks = new ArrayList<>();
-            for (ItemStack drop : MinerActivity.yieldOf(level, at, source, npc, working)) {
+            for (ItemStack drop : placedOre ? List.<ItemStack>of() : MinerActivity.yieldOf(level, at, source, npc, working)) {
                 ItemStack yield = VillageItemOwnership.produce(drop, ctx.mgr);
                 if (!yield.isEmpty()) stacks.add(yield);
             }
@@ -568,7 +572,7 @@ public final class MinerAway implements AwayJob {
                 if (mine.rules().isPartOfShaft(side) || mine.rules().isProtected(side)
                         || !mine.rules().permitted(side)) continue;
                 BlockState state = mines.state(side);
-                if (state == null || !MinerActivity.isOre(state)) continue;
+                if (state == null || !MinerActivity.isOre(state) || PlacedOre.givesNothing(level, side)) continue;
                 if (!mine.rules().insideMine(side) || openToSky(side)) continue;
                 if (vein.contains(side) || mine.setAside(side)) continue;
                 vein.add(side.immutable());

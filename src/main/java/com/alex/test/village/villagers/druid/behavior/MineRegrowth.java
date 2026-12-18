@@ -169,6 +169,8 @@ public final class MineRegrowth {
         int kept = isTorch(state) && DruidBalance.keepsTorches(skillLevel) ? 1 : 0;
         BlockState grown = DruidBalance.regrownRock(skillLevel, pos.getY(), wallRock(level, pos), level.random);
         level.setBlock(pos, grown, 3);
+        // Regrown rock, ore or not, is the mine's own again (a player's ore dug here before is forgotten).
+        com.alex.test.village.villagers.miner.PlacedOre.noteRemoved(level, pos);
         // The village listens for player edits, not villager ones; without
         // this the nav graph would go on routing through solid rock.
         ctx.mgr().noteBlockChanged(pos);

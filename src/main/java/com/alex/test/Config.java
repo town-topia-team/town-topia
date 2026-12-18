@@ -75,6 +75,16 @@ public final class Config {
                             "the mod moves them itself. Turned off, they stand still out there like before.")
                     .define("farVillagersAwake", true);
 
+    private static final ModConfigSpec.BooleanValue PLACED_ORE_GIVES_NOTHING =
+            BUILDER
+                    .comment(
+                            "Ore a player placed (silk-touched ore put into a mine) gives a Miner nothing:",
+                            "it is dug out like rock so the tunnel goes on, but no ore, no experience,",
+                            "and Miners don't go out of their way for it. Without this, a player's ore",
+                            "came back as the village's own diamonds, emeralds and iron. Turned off,",
+                            "placed ore gives its usual yield again.")
+                    .define("placedOreGivesNothing", true);
+
     private static final ModConfigSpec.BooleanValue VILLAGE_WELCOME =
             BUILDER
                     .comment(
@@ -193,6 +203,11 @@ public final class Config {
     /** Whether buildings are sent to the maps of the village's people. */
     public static boolean mapBuildingPins() {
         return !SPEC.isLoaded() || MAP_BUILDING_PINS.getAsBoolean();
+    }
+
+    /** Whether ore a player placed gives a Miner nothing (PlacedOre). */
+    public static boolean placedOreGivesNothing() {
+        return !SPEC.isLoaded() || PLACED_ORE_GIVES_NOTHING.getAsBoolean();
     }
 
     /** Whether players see a village's name when they walk in. */

@@ -24,6 +24,7 @@ import com.alex.test.village.villagers.miner.MinerBalance;
 import com.alex.test.village.villagers.miner.OreBlocks;
 import com.alex.test.village.villagers.miner.OreHeights;
 import com.alex.test.village.villagers.miner.PickaxeUtils;
+import com.alex.test.village.villagers.miner.PlacedOre;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
@@ -1225,13 +1226,16 @@ public final class MinerActivity extends WorkActivity {
 
         // What the block counts as: itself, or for plain rock sometimes the
         // ore a scrap of it came from. Drops and experience both follow it.
-        BlockState source = yieldSource(state, pos.getY(), skill, level.random);
-        boolean ore = isOre(source);
+        // Ore a player placed gives nothing (PlacedOre): dug out like rock, no yield, no experience.
+        boolean placedOre = PlacedOre.givesNothing(level, pos);
+        BlockState source = placedOre ? state : yieldSource(state, pos.getY(), skill, level.random);
+        boolean ore = !placedOre && isOre(source);
         // A player's pickaxe digs with its enchantments at their share (PlayerGear).
         ItemStack working = com.alex.test.village.tokens.PlayerGear.effective(tool, level.random);
         int experience = ore ? EnchantmentHelper.processBlockExperience(level, working,
                 source.getBlock().getExpDrop(source, level, pos, null, ctx.npc(), working)) : 0;
-        List<ItemStack> drops = yieldOf(ctx, pos, state, source, working);
+        List<ItemStack> drops = placedOre ? List.of() : yieldOf(ctx, pos, state, source, working);
+        if (placedOre) diary(ctx, "MINE placed ore at " + pos.toShortString() + " dug out for nothing (a player put it there)");
 
         for (ItemStack drop : drops) {
             ItemStack yield = com.alex.test.village.tokens.VillageItemOwnership.produce(drop, ctx.mgr());
@@ -1252,6 +1256,7 @@ public final class MinerActivity extends WorkActivity {
         wearPickaxe(ctx, experience);
 
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        PlacedOre.noteRemoved(level, pos);
         level.playSound(null, pos, SoundEvents.STONE_BREAK, SoundSource.BLOCKS, 0.7f, 1.0f);
         // The village listens for player breaks, not villager ones, so the nav
         // graph would never learn the corridor exists and the miner could not
@@ -2520,7 +2525,7 @@ public final class MinerActivity extends WorkActivity {
             if (isPartOfShaft(side)) continue;
             if (isProtected(ctx, side)) continue;
             if (!permitted(ctx, side)) continue;
-            if (!isOre(ctx.level().getBlockState(side))) continue;
+            if (!wantedOre(ctx, side)) continue;
             // Only the mine's own rock. A vein by the doorway led the miner
             // back out, under the mine room and up the hillside, and every
             // ore it broke in the open got cobblestone set in the air beside it.
@@ -2544,7 +2549,7 @@ public final class MinerActivity extends WorkActivity {
             // With an open face only: a vein block sealed over since it was
             // queued would be mined through solid rock.
             if (!unreachable.contains(candidate) && permitted(ctx, candidate)
-                    && isOre(ctx.level().getBlockState(candidate))
+                    && wantedOre(ctx, candidate)
                     && hasOpenFace(ctx.level(), candidate)) return candidate;
             vein.poll();
         }
@@ -2576,7 +2581,7 @@ public final class MinerActivity extends WorkActivity {
                 // its own order (see collectVein): a side tunnel through them
                 // or to them dug a cell's head before the tile it is dug from.
                 if (isPartOfShaft(target)) break;
-                if (!isOre(ctx.level().getBlockState(target))) continue;
+                if (!wantedOre(ctx, target)) continue;
                 if (vein.contains(target)) break;
                 // Same bounds as a vein: inside the mine's rock, not out in the open.
                 if (!insideMine(target, 1) || openToSky(ctx.level(), target)) break;
@@ -2717,7 +2722,7 @@ public final class MinerActivity extends WorkActivity {
         ServerLevel level = ctx.level();
         if (!level.isLoaded(pos) || isPartOfShaft(pos)) return false;
         if (unreachable.contains(pos) || vein.contains(pos) || detour.contains(pos)) return false;
-        if (!isOre(level.getBlockState(pos))) return false;
+        if (!wantedOre(ctx, pos)) return false;
         if (isProtected(ctx, pos) || !permitted(ctx, pos)) return false;
         return insideMine(pos, 1) && !openToSky(level, pos) && hasOpenFace(level, pos);
     }
@@ -2964,6 +2969,11 @@ public final class MinerActivity extends WorkActivity {
         EnchantmentHelper.updateEnchantments(copy, enchantments ->
                 enchantments.removeIf(enchantment -> enchantment.is(Enchantments.SILK_TOUCH)));
         return copy;
+    }
+
+    /** Ore worth going for here: real ore, not ore a player placed (PlacedOre). */
+    private static boolean wantedOre(Context ctx, BlockPos pos) {
+        return isOre(ctx.level().getBlockState(pos)) && !PlacedOre.givesNothing(ctx.level(), pos);
     }
 
     public static boolean isOre(BlockState state) {
