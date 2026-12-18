@@ -13,7 +13,8 @@ import java.util.UUID;
 
 /**
  * Diorama Claims add-on: villages shown on its claim map (only on chunks nobody claimed there), as other people's
- * claims, so they cannot be edited from that screen. Display only: nothing is sent to the server.
+ * claims, so they cannot be edited from that screen. Your own village is left off, so its owner can still claim its
+ * land from the screen. Display only: nothing is sent to the server.
  * Not a public API: checked against Diorama Claims 0.3.0.
  */
 public final class ClaimsMapHook {
@@ -37,7 +38,7 @@ public final class ClaimsMapHook {
                 int i = row * size + col;
                 if (cells[i] >= 0) continue;
                 MapPayloads.Village v = ClientMaps.at(s.dimension(), s.centerX() - s.radius() + col, s.centerZ() - s.radius() + row);
-                if (v == null) continue;
+                if (v == null || v.rank() == 0) continue;   // 0 = you own it
                 Integer at = index.get(v.id());
                 if (at == null) {
                     at = grid.size();
