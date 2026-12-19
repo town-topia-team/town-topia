@@ -1625,7 +1625,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // Vanilla leaves MOVE_TO in JUMPING until the mob lands. A planned
             // ladder segment can be airborne for many rungs, so keep steering.
             if (ladderClimbTarget != null
-                    || level().getBlockState(blockPosition()).is(Blocks.LADDER)) {
+                    || level().getBlockState(blockPosition()).is(Blocks.LADDER)
+                    || com.alex.test.village.Hatches.isOverLadder(level(), blockPosition())) {
                 operation = Operation.MOVE_TO;
             }
         }
@@ -1851,7 +1852,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // climb has reached its rung. MoveToCommand owns ladder velocity so it
         // can stop at the selected exit; walking past a ladder stays level.
         BlockPos feet = blockPosition();
-        if (!level().isClientSide && level().getBlockState(feet).is(Blocks.LADDER)) {
+        if (!level().isClientSide && (level().getBlockState(feet).is(Blocks.LADDER)
+                || com.alex.test.village.Hatches.isOverLadder(level(), feet))) {
             // Keep vanilla's fall protection, though. A route cancelled mid-climb
             // (eating, a UI, a stuck re-path) clears the climb target, and the
             // villager used to free-fall the whole shaft and take damage below.

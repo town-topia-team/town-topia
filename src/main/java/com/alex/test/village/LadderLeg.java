@@ -15,6 +15,7 @@ import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 
@@ -63,6 +64,8 @@ final class LadderLeg extends MoveToCommand {
      * nudge settles within 0.03 of the aim, so 0.15 leaves a clear margin.
      */
     private static final double LADDER_PERCH_NUDGE = 0.15;
+    /** This near the middle of a ladder column under a hatch, the body is put on the middle. */
+    private static final double HATCH_SQUARE_UP = 0.08;
 
     /** [LadderLeg] lines: a ladder leg with no up or down movement this many ticks is a stall. */
     private static final int    LADDER_STALL_TICKS = 10;
@@ -142,7 +145,7 @@ final class LadderLeg extends MoveToCommand {
 
         // Opens only doors on the stretch being walked (a trapdoor at the top of a shaft, a gate
         // beside the foot of a ladder).
-        doorHandler.tick(npc, this::isDoorOnActiveSegment);
+        doorHandler.tick(npc, this::isDoorOnActiveSegment, this::isOnActiveSegment);
 
         BlockPos target = waypoints.get(currentWp);
         if (hasArrivedAt(npc, level, target)) {
@@ -441,6 +444,7 @@ final class LadderLeg extends MoveToCommand {
 
         npc.getNavigation().stop();
         npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, speed);
+        if (targetRung) squareUpUnderHatch(npc, level, target);
 
         boolean touchingLadder = isTouchingLadder(npc, level);
         double dx = npc.getX() - (previous.getX() + 0.5);
@@ -504,6 +508,26 @@ final class LadderLeg extends MoveToCommand {
     }
 
     /**
+     * A hatch's plate and the ladder's can stand on opposite sides of the column, which leaves a 0.6-wide
+     * body a hundredth of a block to spare: a villager two hundredths off the middle hung under the
+     * plate's edge. Within a nudge of the middle and with a hatch at its body or just above, it is
+     * put on the middle exactly.
+     */
+    private static void squareUpUnderHatch(PathfinderMob npc, ServerLevel level, BlockPos rung) {
+        double dx = rung.getX() + 0.5 - npc.getX();
+        double dz = rung.getZ() + 0.5 - npc.getZ();
+        if (dx == 0.0 && dz == 0.0 || Math.abs(dx) > HATCH_SQUARE_UP || Math.abs(dz) > HATCH_SQUARE_UP) return;
+        BlockPos feet = npc.blockPosition();
+        for (int dy = 0; dy <= 2; dy++) {
+            if (!Hatches.isOverLadder(level, feet.above(dy))) continue;
+            npc.setPos(rung.getX() + 0.5, npc.getY(), rung.getZ() + 0.5);
+            Vec3 motion = npc.getDeltaMovement();
+            npc.setDeltaMovement(0.0, motion.y, 0.0);
+            return;
+        }
+    }
+
+    /**
      * The ladder whose plate top the villager stands on while it should be going down to
      * {@code rung} below it, or null. Only that: standing on the ground, its feet cell no ladder,
      * the ladder straight under its feet in the rung's column, and its body over that plate.
@@ -512,7 +536,8 @@ final class LadderLeg extends MoveToCommand {
     private static BlockState ladderTopUnderFeet(PathfinderMob npc, ServerLevel level, BlockPos rung) {
         if (!npc.onGround() || rung.getY() >= npc.getY() - LADDER_Y_TOLERANCE) return null;
         BlockPos feet = npc.blockPosition();
-        if (isLadderAt(level, feet)) return null;
+        // A hatch's cell is a rung too, but its plate may stand on another side than the ladder's.
+        if (level.getBlockState(feet).is(Blocks.LADDER)) return null;
         BlockPos under = feet.below();
         if (under.getX() != rung.getX() || under.getZ() != rung.getZ()) return null;
         BlockState state = level.getBlockState(under);
@@ -672,6 +697,15 @@ final class LadderLeg extends MoveToCommand {
                 && passesDoor(target, waypoints.get(currentWp + 1), lowerDoorPos);
     }
 
+    /** One of the tiles of the stretch being walked: a hatch is opened only for a route through its own cell. */
+    private boolean isOnActiveSegment(BlockPos feet) {
+        List<BlockPos> waypoints = waypoints();
+        for (int i = Math.max(0, currentWp - 1); i <= currentWp + 1 && i < waypoints.size(); i++) {
+            if (waypoints.get(i).equals(feet)) return true;
+        }
+        return false;
+    }
+
     /** Each step of a leg is one tile, so a door is on it when it stands in either tile's column. */
     private static boolean passesDoor(BlockPos from, BlockPos to, BlockPos door) {
         for (BlockPos tile : new BlockPos[] { from, to }) {
@@ -692,7 +726,7 @@ final class LadderLeg extends MoveToCommand {
     }
 
     private static boolean isLadderAt(ServerLevel level, BlockPos pos) {
-        return level.getBlockState(pos).is(Blocks.LADDER);
+        return NavGraph.isRung(level, pos);
     }
 
     // -------------------------------------------------------------------------

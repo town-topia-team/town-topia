@@ -1,6 +1,7 @@
 package com.alex.test.village;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.mixin.TrapDoorBlockAccessor;
 import net.minecraft.world.entity.PathfinderMob;
 import java.util.HashSet;
 import java.util.Set;
@@ -12,12 +13,16 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
@@ -54,17 +59,28 @@ public final class RouteDoorHandler {
      * active route. This avoids touching doors the NPC merely walks past.
      */
     public void tick(PathfinderMob npc, Predicate<BlockPos> routeContainsDoor) {
+        tick(npc, routeContainsDoor, NO_HATCHES);
+    }
+
+    /**
+     * {@link #tick(PathfinderMob, Predicate)}, and hatches ({@link Hatches}): {@code routeTile} is true
+     * for a feet cell the route goes through near the body, so a trapdoor it only passes by stays shut.
+     */
+    public void tick(PathfinderMob npc, Predicate<BlockPos> routeContainsDoor, Predicate<BlockPos> routeTile) {
         // The look for doors to open reads 50 blocks, and a walker covers well
         // under a block in 3 ticks while doors open from 2.5 blocks away, so
         // every 3rd tick still opens them in time. The first call of a new
         // handler (a new walk) looks at once. Closing is checked every tick.
         if (ticksToNextDoorLook <= 0) {
             openRouteDoors(npc, routeContainsDoor);
+            if (routeTile != NO_HATCHES && WalkFeel.hatches && npc instanceof NpcEntity) openRouteHatches(npc, routeTile);
             ticksToNextDoorLook = DOOR_LOOK_EVERY_TICKS;
         }
         ticksToNextDoorLook--;
         closePassedDoors(npc);
     }
+
+    private static final Predicate<BlockPos> NO_HATCHES = tile -> false;
 
     private static final int DOOR_LOOK_EVERY_TICKS = 3;
     private int ticksToNextDoorLook;
@@ -78,6 +94,38 @@ public final class RouteDoorHandler {
                 tryUseRouteDoor(sl, base.offset(dx, 1, dz), base, npc, routeContainsDoor);
             }
         }
+    }
+
+    private void openRouteHatches(PathfinderMob npc, Predicate<BlockPos> routeTile) {
+        if (!(npc.level() instanceof ServerLevel sl)) return;
+        BlockPos base = npc.blockPosition();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                // From the floor under the feet (going down) to the cell over the head (climbing up).
+                for (int dy = -1; dy <= 2; dy++) {
+                    BlockPos pos = base.offset(dx, dy, dz);
+                    BlockState state = sl.getBlockState(pos);
+                    if (!(state.getBlock() instanceof TrapDoorBlock) || state.getValue(TrapDoorBlock.OPEN)) continue;
+                    if (!Hatches.isHatch(sl, pos, state)) continue;
+                    if (!isOnRoute(sl, pos, state, routeTile)) continue;
+                    setOpen(sl, pos, true, npc);
+                    // One found open stays open: only what this walk opened is shut behind it.
+                    openedDoors.add(pos);
+                }
+            }
+        }
+    }
+
+    /**
+     * True when the route goes through this hatch's cell, or close enough under it that the head
+     * needs the room: the rung right under a plate at the bottom of its cell, or the steps under it.
+     */
+    private static boolean isOnRoute(ServerLevel sl, BlockPos pos, BlockState state, Predicate<BlockPos> routeTile) {
+        if (routeTile.test(pos)) return true;
+        if (Hatches.isOverLadder(sl, pos)) {
+            return state.getValue(TrapDoorBlock.HALF) == Half.BOTTOM && routeTile.test(pos.below());
+        }
+        return routeTile.test(pos.below()) || routeTile.test(pos.below(2));
     }
 
     /**
@@ -133,6 +181,9 @@ public final class RouteDoorHandler {
         }
         return null;
     }
+
+    /** A hatch stays open while someone is on the ladder under it, looked at this far down. */
+    private static final int MAX_LADDER_UNDER_HATCH = 32;
 
     /** The most fence gates one tall gateway is taken to stack. */
     private static final int MAX_STACKED_GATES = 3;
@@ -243,7 +294,14 @@ public final class RouteDoorHandler {
     private static boolean isDoorwayOccupied(ServerLevel sl, BlockPos anchor, PathfinderMob walker) {
         AABB box = new AABB(anchor);
         // Both halves of a door.
-        if (sl.getBlockState(anchor).getBlock() instanceof DoorBlock) box = box.expandTowards(0, 1, 0);
+        BlockState state = sl.getBlockState(anchor);
+        if (state.getBlock() instanceof DoorBlock) box = box.expandTowards(0, 1, 0);
+        if (state.getBlock() instanceof TrapDoorBlock) {
+            // Whoever is still on the ladder or the steps under a hatch, or just stepping off.
+            int down = 1;
+            while (down < MAX_LADDER_UNDER_HATCH && sl.getBlockState(anchor.below(down + 1)).is(Blocks.LADDER)) down++;
+            box = box.expandTowards(0, -down, 0).expandTowards(0, 1, 0);
+        }
         return !sl.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e.isAlive() && (e == walker || e instanceof NpcEntity
                         || (e instanceof Player p && !p.isSpectator()))).isEmpty();
@@ -303,6 +361,15 @@ public final class RouteDoorHandler {
         BlockState state = sl.getBlockState(anchor);
         // Bug 5 (irondoors): no walker opens or shuts an iron door; only redstone does.
         if (!handOpens(state)) return;
+        if (state.getBlock() instanceof TrapDoorBlock) {
+            if (state.getValue(TrapDoorBlock.OPEN) == open || !Hatches.handOpens(state)) return;
+            sl.setBlock(anchor, state.setValue(TrapDoorBlock.OPEN, open), 10);
+            BlockSetType type = ((TrapDoorBlockAccessor) state.getBlock()).towntopia$type();
+            sl.playSound(null, anchor, open ? type.trapdoorOpen() : type.trapdoorClose(),
+                    SoundSource.BLOCKS, 1.0F, sl.getRandom().nextFloat() * 0.1F + 0.9F);
+            sl.gameEvent(npc, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, anchor);
+            return;
+        }
         if (state.getBlock() instanceof FenceGateBlock gate) {
             if (state.getValue(BlockStateProperties.OPEN) != open) {
                 sl.setBlock(anchor, state.setValue(BlockStateProperties.OPEN, open), 10);

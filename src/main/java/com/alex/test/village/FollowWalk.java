@@ -237,6 +237,7 @@ public final class FollowWalk extends MoveToCommand {
     /** Distance from the first tile's middle to each tile's, along the tiles (for the stuck catcher). */
     private final double[] tileArc;
     private final Predicate<BlockPos> routeDoorTest = this::isRouteDoorNear;
+    private final Predicate<BlockPos> routeHatchTest = this::isRouteTileNear;
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 
     private int sectionIndex;
@@ -545,7 +546,7 @@ public final class FollowWalk extends MoveToCommand {
     private Status tickJoin(PathfinderMob npc, ServerLevel level) {
         WalkBody.ladderTarget(npc, null);
         if (npc.getNavigation().isInProgress()) npc.getNavigation().stop();
-        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS);
+        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS, routeHatchTest);
         if (hopCooldown > 0) hopCooldown--;
         RouteTile first = tiles.get(0);
         double x = npc.getX(), z = npc.getZ();
@@ -623,7 +624,7 @@ public final class FollowWalk extends MoveToCommand {
     private Status tickLine(PathfinderMob npc, ServerLevel level) {
         WalkBody.ladderTarget(npc, null);
         if (npc.getNavigation().isInProgress()) npc.getNavigation().stop();
-        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS);
+        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS, routeHatchTest);
         if (hopCooldown > 0) hopCooldown--;
         boolean onGround = npc.onGround();
         boolean inWater = npc.isInWaterOrBubble();
@@ -1292,6 +1293,15 @@ public final class FollowWalk extends MoveToCommand {
                     && (anchor.getY() == f.getY() || anchor.getY() == f.getY() + 1)) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    /** A tile of the route near the body on the ground ahead: a hatch is opened only for one through it. */
+    private boolean isRouteTileNear(BlockPos feetCell) {
+        if (ladder != null) return false;
+        for (int k = Math.max(0, ahead - 2); k <= ahead + 3 && k < feet.size(); k++) {
+            if (kind[k] != FollowRoute.LADDER && feet.get(k).equals(feetCell)) return true;
         }
         return false;
     }

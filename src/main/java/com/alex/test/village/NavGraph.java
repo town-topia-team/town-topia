@@ -1387,7 +1387,9 @@ public final class NavGraph {
         boolean portal = feet.getBlock() instanceof DoorBlock
                 || feet.getBlock() instanceof FenceGateBlock;
         boolean openTrapdoor = isOpenTrapdoor(feet)
-                || isOpenTrapdoor(level.getBlockState(new BlockPos(x, surfY + 2, z)));
+                || isOpenTrapdoor(level.getBlockState(new BlockPos(x, surfY + 2, z)))
+                || Hatches.isHatch(level, new BlockPos(x, surfY + 1, z), feet)
+                || Hatches.isHatch(level, new BlockPos(x, surfY + 2, z));
         return new NavNode(x, z, surfY, standY(level, x, surfY, z), surf.getBlock(),
                 portal, false, false, false, openTrapdoor, isBesideCauldron(level, x, surfY + 1, z),
                 halfStepSides(level, x, surfY, z, surf), NavNode.portalKindOf(feet.getBlock()));
@@ -1496,6 +1498,8 @@ public final class NavGraph {
         // height inside the ladder column.
         if (!hasStepHeadroom(level, cur.x, cur.surfaceY, cur.z, cur.standY,
                 nx, entryY - 1, nz, entryY)) return null;
+        // Nor through the plate of an open trapdoor (or of a hatch once it is open) on that side.
+        if (crossesPlate(level, cur.x, cur.z, nx, nz, Math.max(cur.feetY, entryY))) return null;
 
         NavNode entry = obtainLadderNode(level, nodes, queue, nx, entryY, nz);
         cur.addNeighbour(entry);
@@ -1520,8 +1524,13 @@ public final class NavGraph {
         return level.getBlockState(new BlockPos(x, y, z)).is(Blocks.LADDER);
     }
 
+    /** A ladder, or a hatch straight above one ({@link Hatches}): the ladder goes on through it. */
+    static boolean isRung(Level level, BlockPos pos) {
+        return level.getBlockState(pos).is(Blocks.LADDER) || Hatches.isOverLadder(level, pos);
+    }
+
     private static boolean isClimbableRung(Level level, int x, int y, int z, int maxY) {
-        return y + 1 <= maxY && isLadder(level, x, y, z)
+        return y + 1 <= maxY && isRung(level, new BlockPos(x, y, z))
                 && isPassable(level, x, y, z)
                 && isPassable(level, x, y + 1, z);
     }
@@ -1660,6 +1669,8 @@ public final class NavGraph {
         // its collision shape is full height, so it read as a solid block to
         // stand on. Set in a floor it is a hole.
         if (isOpenTrapdoor(state)) return false;
+        // A hatch over a ladder or a staircase is a way through, shut or not.
+        if (Hatches.isHatch(level, pos, state)) return false;
         // A carpet, or a closed trapdoor lying on the floor, is not a floor of
         // its own: the block under it is. Counting it put every tile on a
         // carpet one block above the room's real floor — above the bed and
@@ -1695,6 +1706,8 @@ public final class NavGraph {
         // The same plate leaves the middle of the cell clear for a 0.6-wide
         // villager, and vanilla navigation walks past it too.
         if (isOpenTrapdoor(state)) return true;
+        // A hatch is opened on the way, like a door.
+        if (Hatches.isHatch(level, pos, state)) return true;
         // A floor covering is where the feet go, a step of a sixteenth or so up.
         if (floorCoveringHeight(level, x, y, z) >= 0) return true;
         // LadderBlock has a thin collision shape, so the generic shape test
@@ -1794,6 +1807,7 @@ public final class NavGraph {
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof TrapDoorBlock)) return -1;
         if (!state.getFluidState().isEmpty() || isOpenTrapdoor(state)) return -1;
+        if (Hatches.isHatch(level, pos, state)) return -1;
         VoxelShape shape = state.getCollisionShape(level, pos);
         if (shape.isEmpty()) return -1;
         if (shape.min(Direction.Axis.Y) > 1.0E-4) return -1;
@@ -1804,22 +1818,32 @@ public final class NavGraph {
 
     /** True when the step from {@code cur} to the neighbour walks through an open trapdoor's plate. */
     private static boolean crossesTrapdoorPlate(Level level, NavNode cur, int nx, int nFeetY, int nz) {
-        Direction step = nx > cur.x ? Direction.EAST : nx < cur.x ? Direction.WEST
-                : nz > cur.z ? Direction.SOUTH : Direction.NORTH;
-        int lo = Math.min(cur.feetY, nFeetY);
-        int hi = Math.max(cur.feetY, nFeetY) + 1;
-        for (int y = lo; y <= hi; y++) {
-            if (hasTrapdoorPlateOn(level, cur.x, y, cur.z, step)) return true;
+        int hi = Math.max(cur.feetY, nFeetY);
+        // Off a rung the body climbs to the landing's height first, over a plate in the floor.
+        return crossesPlate(level, cur.x, cur.z, nx, nz, cur.climb ? hi : Math.min(cur.feetY, nFeetY), hi);
+    }
+
+    private static boolean crossesPlate(Level level, int x, int z, int nx, int nz, int feetY) {
+        return crossesPlate(level, x, z, nx, nz, feetY, feetY);
+    }
+
+    /** A plate between the two columns, from feet height {@code lo} to the head over feet height {@code hi}. */
+    private static boolean crossesPlate(Level level, int x, int z, int nx, int nz, int lo, int hi) {
+        Direction step = nx > x ? Direction.EAST : nx < x ? Direction.WEST
+                : nz > z ? Direction.SOUTH : Direction.NORTH;
+        for (int y = lo; y <= hi + 1; y++) {
+            if (hasTrapdoorPlateOn(level, x, y, z, step)) return true;
             if (hasTrapdoorPlateOn(level, nx, y, nz, step.getOpposite())) return true;
         }
         return false;
     }
 
-    /** True when an open trapdoor in this cell has its plate on the given side. */
+    /** True when an open trapdoor in this cell, or a hatch once opened, has its plate on the given side. */
     private static boolean hasTrapdoorPlateOn(Level level, int x, int y, int z, Direction side) {
-        BlockState state = level.getBlockState(new BlockPos(x, y, z));
+        BlockPos pos = new BlockPos(x, y, z);
+        BlockState state = level.getBlockState(pos);
         // Opened, the plate swings to the edge opposite the way it faces.
-        return isOpenTrapdoor(state) && state.getValue(TrapDoorBlock.FACING).getOpposite() == side;
+        return (isOpenTrapdoor(state) || Hatches.isHatch(level, pos, state)) && Hatches.openPlateSide(state) == side;
     }
 
     private static boolean isVanillaImpassable(BlockState state) {

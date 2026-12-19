@@ -18,7 +18,8 @@
     "RaidsOmenRightsMixin",
     "ServerChunkCacheStallMixin",
     "ServerGamePacketListenerImplMixin",
-    "TrackedEntityAccessor"
+    "TrackedEntityAccessor",
+    "TrapDoorBlockAccessor"
   ],
   "client": [
     "BufferSourceAccessor",

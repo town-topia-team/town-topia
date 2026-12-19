@@ -350,7 +350,7 @@ final class FollowRoute {
     /**
      * Judges the step from {@code from} to the side-by-side {@code to} from the collision shapes
      * of both columns, across the body's width, the way {@link StepRules#classify} expects.
-     * Doors and gates count as open: the door code opens them before the body gets there.
+     * Doors, gates and hatches count as open: the door code opens them before the body gets there.
      */
     static Step step(ServerLevel level, CollisionContext ctx, Map<Long, List<AABB>> columns,
                      NavNode from, NavNode to, double height) {
@@ -432,7 +432,8 @@ final class FollowRoute {
             pos.set(x, y, z);
             BlockState state = level.getBlockState(pos);
             if (state.isAir()) continue;
-            if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock) continue;
+            if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock
+                    || Hatches.isHatch(level, pos, state)) continue;
             VoxelShape shape = state.getCollisionShape(level, pos, ctx);
             if (shape.isEmpty()) continue;
             for (AABB b : shape.toAabbs()) out.add(b.move(x, y, z));

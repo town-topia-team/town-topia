@@ -78,6 +78,13 @@ public final class WalkFeel {
      */
     public static volatile boolean ladderLedge = true;
     /**
+     * Trapdoors over a ladder or a staircase are ways through, opened on the way and shut behind the
+     * villager ({@link Hatches}). Off: a shut one is a floor and an open one set in the floor hole
+     * over a ladder ends the ladder, so whoever was above could not come down. The map changes only
+     * as the land round it is read again.
+     */
+    public static volatile boolean hatches = true;
+    /**
      * A rung standing on a low floor (a bottom slab) counts as reached, and as
      * climbable, from that floor, half a block under the rung. Off, the
      * villager stood under the ladder and never went up.
@@ -662,6 +669,7 @@ public final class WalkFeel {
         if (ladderPerch) on.append(" ladderperch");
         if (ladderChain) on.append(" ladderchain");
         if (ladderLedge) on.append(" ladderledge");
+        if (hatches) on.append(" hatches");
         if (ladderSlab) on.append(" ladderslab");
         if (ladderBlame) on.append(" ladderblame");
         if (ladderFace) on.append(" ladderface");
