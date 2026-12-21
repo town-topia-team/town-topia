@@ -351,6 +351,59 @@ public final class EveningPlanner {
         return pick(w, reroll);
     }
 
+    /** The plan a favourite stands for. */
+    public static Plan favouritePlan(Favourite favourite) {
+        return switch (favourite) {
+            case TAVERN_REGULAR -> Plan.TAVERN;
+            case BOOKWORM       -> Plan.LIBRARY;
+            case VISITOR        -> Plan.VISIT;
+            case HOMEBODY       -> Plan.HOME;
+        };
+    }
+
+    /** Whether tonight's favourite is open to this villager: the village has it (weight above 0) and it can get there. */
+    public static boolean favouriteOpen(double[] weights, Favourite favourite,
+                                        boolean tavernReachable, boolean libraryReachable) {
+        Plan plan = favouritePlan(favourite);
+        return weights[index(plan)] > 0 && usable(plan, tavernReachable, libraryReachable);
+    }
+
+    /**
+     * Tonight's plan with a favourite that sticks. On {@code chance} percent of
+     * nights ({@code favouriteRoll} in [0, 1) below it) the villager simply goes
+     * to its favourite, where the village has one and it can get there. On the
+     * other nights it does something else for a change: the weighted roll with
+     * the favourite left out. A chance of 0, or a favourite the village lacks,
+     * is the plain {@link #rollPlan}.
+     */
+    public static Plan rollWithFavourite(double[] weights, Favourite favourite, int chance,
+                                         boolean tavernReachable, boolean libraryReachable,
+                                         double favouriteRoll, double roll, double reroll) {
+        if (chance <= 0 || !favouriteOpen(weights, favourite, tavernReachable, libraryReachable)) {
+            return rollPlan(weights, tavernReachable, libraryReachable, roll, reroll);
+        }
+        Plan favouritePlan = favouritePlan(favourite);
+        if (favouriteRoll * 100.0 < chance) return favouritePlan;
+        double[] w = weights.clone();
+        w[index(favouritePlan)] = 0;
+        if (!tavernReachable) w[W_TAVERN] = 0;
+        if (!libraryReachable) w[W_LIBRARY] = 0;
+        double left = 0;
+        for (double x : w) left += Math.max(0, x);
+        // Nothing else this village offers tonight: the favourite after all.
+        if (left <= 0) return favouritePlan;
+        return pick(w, roll);
+    }
+
+    private static int index(Plan plan) {
+        return switch (plan) {
+            case TAVERN  -> W_TAVERN;
+            case LIBRARY -> W_LIBRARY;
+            case VISIT   -> W_VISIT;
+            default      -> W_HOME;
+        };
+    }
+
     /** Nights a HOME roll keeps the villager home after tonight: 0, or 1-3 with a 25% chance. */
     public static int homebodyNights(int roll100, int nightsRoll) {
         if (roll100 >= HOMEBODY_CHANCE) return 0;

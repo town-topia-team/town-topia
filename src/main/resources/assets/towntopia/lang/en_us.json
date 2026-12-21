@@ -206,6 +206,8 @@
   "towntopia.configuration.maxRaidersAlive.tooltip": "How many raiders of one raid can be in the world at the same time.\nBigger raids come in more waves instead.\nLower it if big raids make the game lag.",
   "towntopia.configuration.firstRaidDays": "Days before the first raid",
   "towntopia.configuration.firstRaidDays.tooltip": "Village days before a village's first raid.\nThe village also needs six grown villagers.",
+  "towntopia.configuration.favouriteEveningChance": "Evenings at their favourite (%)",
+  "towntopia.configuration.favouriteEveningChance.tooltip": "Percent of evenings a villager spends at its favourite: the tavern, the library,\nvisiting neighbours or a quiet night in. The other evenings it does something else for a change.\nA library takes every reader who calls it a favourite, as far as its room and seats allow.\n0: favourites only lean the nightly roll, as before.",
   "towntopia.configuration.generatedVillagesBecomeDynamic": "Generated villages become TownTopia villages",
   "towntopia.configuration.generatedVillagesBecomeDynamic.tooltip": "On: brand-new villages from world generation get our villagers and set themselves up when you come near.\nOff: new villages stay vanilla, and villages still waiting get their vanilla villagers back.\nVillages already set up stay as they are.",
   "towntopia.configuration.limbStyle": "Villager limb style",

@@ -12,7 +12,8 @@ import java.util.UUID;
  * and can be unit tested without Minecraft.
  *
  * <p>Three caps keep a library quiet, whichever is lowest wins: never more
- * than {@value #MAX_VILLAGE_SHARE} of the village; no more than the room holds
+ * than {@value #MAX_VILLAGE_SHARE} of the village, plus the readers who call it
+ * their favourite; no more than the room holds
  * before it feels crowded ({@link com.alex.test.village.stats.CrowdingBalance},
  * {@value com.alex.test.village.stats.CrowdingBalance#TILES_PER_VILLAGER} tiles
  * each, less anyone else inside); and no more than its usable seats and
@@ -37,11 +38,19 @@ public final class LibraryPlan {
      * for another reason, like the enchanter at work), and its usable spots
      * (chairs with a shelf in view plus standing places beside a shelf).
      */
-    public record Limits(int villageSize, int roomFits, int spots) {}
+    public record Limits(int villageSize, int roomFits, int spots, int regulars) {
+        public Limits(int villageSize, int roomFits, int spots) {
+            this(villageSize, roomFits, spots, 0);
+        }
+    }
 
-    /** The most visitors the village and the room allow: the library is full at this many. */
+    /**
+     * The most visitors the village and the room allow: the library is full at
+     * this many. Readers who call it their favourite ({@code regulars}) come on
+     * top of the village's share, so only the room and its spots hold them back.
+     */
     public static int cap(Limits limits) {
-        int village = villageCap(limits.villageSize());
+        int village = villageCap(limits.villageSize()) + Math.max(0, limits.regulars());
         return Math.max(0, Math.min(Math.min(village, limits.roomFits()), limits.spots()));
     }
 
