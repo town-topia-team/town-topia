@@ -119,7 +119,7 @@ final class SettingsTab extends MayorPart {
         } else if (section == Section.PROFESSIONS) {
             professions.render(graphics, mouseX, mouseY);
         } else if (raidsOpen) {
-            raids.render(graphics);
+            raids.render(graphics, mouseX, mouseY);
         } else {
             rules.render(graphics, mouseX, mouseY);
         }
@@ -147,8 +147,8 @@ final class SettingsTab extends MayorPart {
         if (section == Section.THEME) return screen.theme().mouseClicked(mouseX, mouseY, button);
         if (section == Section.PERFORMANCE) return screen.performance().mouseClicked(mouseX, mouseY);
         if (section == Section.PROFESSIONS) return professions.mouseClicked(mouseX, mouseY, button);
-        // The Raids page: only its "< Village rules" link does anything.
-        if (raidsOpen) return raids.mouseClicked(mouseX, mouseY);
+        // The Raids page: its "< Village rules" link and the Difficulty button.
+        if (raidsOpen) return raids.mouseClicked(mouseX, mouseY, button);
         return rules.mouseClicked(mouseX, mouseY, button);
     }
 

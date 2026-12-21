@@ -58,6 +58,39 @@ public final class RaidMath {
         return Math.max(MIN_BUDGET, Math.min(raw, cap));
     }
 
+    /**
+     * A village's Hard or Very hard raid: the budget times {@code scale}, but never more than {@code cap}
+     * points, and never less than the normal budget (a raid already over the cap stays as it was).
+     */
+    public static int hardBudget(int budget, double scale, int cap) {
+        if (scale <= 1.0) return budget;
+        int scaled = (int) Math.round(budget * scale);
+        return Math.max(budget, Math.min(scaled, cap));
+    }
+
+    /** The night horde: this many of the dead per raid budget point, and per point of the village's defense. */
+    public static final double HORDE_PER_BUDGET = 1.5;
+    public static final double HORDE_PER_DEFENSE = 1.5;
+    /** Past about 36 of the dead the horde grows with the square root, so it levels off for big villages. */
+    public static final double HORDE_LEVEL_OFF = 6.0;
+
+    /**
+     * How many of the dead a night horde brings, before the village's raid difficulty and the cap:
+     * 1.5 per Normal budget point plus 1.5 per point of defense, levelling off past about 36
+     * (6 x its square root). A young village meets a handful (9 with no guards), four or five guards
+     * about 50, an established village about 75, a strong military 100 or more. Never fewer than 3.
+     */
+    public static double hordeBase(int budget, double defense) {
+        double raw = Math.max(0, budget) * HORDE_PER_BUDGET + Math.max(0.0, defense) * HORDE_PER_DEFENSE;
+        return Math.max(3.0, Math.min(raw, HORDE_LEVEL_OFF * Math.sqrt(raw)));
+    }
+
+    /** The horde for a village on a raid difficulty of {@code scale}, at most {@code max}, at least 3. */
+    public static int hordeSize(int budget, double defense, double scale, int max) {
+        int size = (int) Math.round(hordeBase(budget, defense) * Math.max(1.0, scale));
+        return Math.max(3, Math.min(Math.max(3, max), size));
+    }
+
     /** 1 under 15 threat, 2 up to 35, 3 above: which raiders can come. */
     public static int tier(int threat) {
         if (threat < 15) return 1;

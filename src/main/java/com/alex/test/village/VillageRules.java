@@ -1,6 +1,7 @@
 package com.alex.test.village;
 
 import com.alex.test.village.log.VillageLog;
+import com.alex.test.village.raid.RaidDifficulty;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.nbt.CompoundTag;
 
@@ -59,6 +60,7 @@ public final class VillageRules {
     private static final String TAG_TOWER_ALARM_ENDS_WHEN_CLEAR = "towerAlarmEndsWhenClear";
     private static final String TAG_BIRTHS_ENABLED = "birthsEnabled";
     private static final String TAG_RAID_FREQUENCY = "raidFrequency";
+    private static final String TAG_RAID_DIFFICULTY = "raidDifficulty";
     private static final String TAG_RAID_STATE = "raidState";
     private static final String TAG_DEFENDER_TEAMS = "defenderTeams";
     private static final String TAG_VILLAGE_LOG = "villageLog";
@@ -71,6 +73,7 @@ public final class VillageRules {
     private boolean towerAlarmEndsWhenClear = true;
     private boolean birthsEnabled = true;
     private RaidFrequency raidFrequency = RaidFrequency.DEFAULT;
+    private RaidDifficulty raidDifficulty = RaidDifficulty.DEFAULT;
     private DefenderTeamRules defenderTeams = DefenderTeamRules.DEFAULT;
     /**
      * The raid in progress and the raid schedule, as {@link
@@ -155,6 +158,15 @@ public final class VillageRules {
         raidFrequency = value != null ? value : RaidFrequency.DEFAULT;
     }
 
+    /** How hard raids are here; Hard and Very hard make them bigger. */
+    public RaidDifficulty raidDifficulty() {
+        return raidDifficulty;
+    }
+
+    public void setRaidDifficulty(RaidDifficulty value) {
+        raidDifficulty = value != null ? value : RaidDifficulty.DEFAULT;
+    }
+
     public CompoundTag raidState() {
         return raidState;
     }
@@ -208,6 +220,7 @@ public final class VillageRules {
         tag.putBoolean(TAG_TOWER_ALARM_ENDS_WHEN_CLEAR, towerAlarmEndsWhenClear);
         tag.putBoolean(TAG_BIRTHS_ENABLED, birthsEnabled);
         tag.putString(TAG_RAID_FREQUENCY, raidFrequency.name());
+        if (raidDifficulty != RaidDifficulty.DEFAULT) tag.putString(TAG_RAID_DIFFICULTY, raidDifficulty.name());
         if (!raidState.isEmpty()) tag.put(TAG_RAID_STATE, raidState.copy());
         tag.put(TAG_DEFENDER_TEAMS, defenderTeams.save());
         if (!log.isEmpty()) tag.put(TAG_VILLAGE_LOG, log.save());
@@ -237,6 +250,8 @@ public final class VillageRules {
         if (tag.contains(TAG_RAID_FREQUENCY)) {
             raidFrequency = RaidFrequency.byName(tag.getString(TAG_RAID_FREQUENCY));
         }
+        raidDifficulty = tag.contains(TAG_RAID_DIFFICULTY)
+                ? RaidDifficulty.byName(tag.getString(TAG_RAID_DIFFICULTY)) : RaidDifficulty.DEFAULT;
         defenderTeams = tag.contains(TAG_DEFENDER_TEAMS, net.minecraft.nbt.Tag.TAG_COMPOUND)
                 ? DefenderTeamRules.load(tag.getCompound(TAG_DEFENDER_TEAMS)) : DefenderTeamRules.DEFAULT;
         raidState = tag.contains(TAG_RAID_STATE, net.minecraft.nbt.Tag.TAG_COMPOUND)

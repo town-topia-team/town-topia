@@ -5,6 +5,7 @@ import com.alex.test.client.ClientRaidInfo;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.MayorStatsMenu;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.raid.RaidDifficulty;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -39,17 +40,24 @@ public final class RaidPayloads {
 
     public static void register(PayloadRegistrar registrar) {
         registrar.playToServer(RequestInfo.TYPE, RequestInfo.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> answer(payload.mayorId(), ctx.player(), null)));
+                (payload, ctx) -> ctx.enqueueWork(() -> answer(payload.mayorId(), ctx.player(), null, null)));
         registrar.playToServer(SetFrequency.TYPE, SetFrequency.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> answer(payload.mayorId(), ctx.player(),
-                        RaidFrequency.byIndex(payload.frequency()))));
+                        RaidFrequency.byIndex(payload.frequency()), null)));
+        registrar.playToServer(SetDifficulty.TYPE, SetDifficulty.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> answer(payload.mayorId(), ctx.player(), null,
+                        RaidDifficulty.byIndex(payload.difficulty()))));
         registrar.playToClient(Info.TYPE, Info.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> ClientRaidInfo.set(payload.mayorId(),
-                        payload.frequency(), payload.status(), payload.fame(), payload.totals(), payload.bestOmen(), payload.history())));
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    ClientRaidInfo.set(payload.mayorId(), payload.frequency(), payload.status(), payload.fame(),
+                            payload.totals(), payload.bestOmen(), payload.history());
+                    ClientRaidInfo.setDifficulty(payload.mayorId(), payload.difficulty(), payload.hardAllowed());
+                }));
     }
 
-    /** Sets the frequency first when one is given, then sends the village's raid line back. */
-    private static void answer(int mayorId, Player sender, @Nullable RaidFrequency set) {
+    /** Sets the frequency or difficulty first when one is given, then sends the village's raid line back. */
+    private static void answer(int mayorId, Player sender, @Nullable RaidFrequency set,
+                               @Nullable RaidDifficulty setDifficulty) {
         MayorEntity mayor = mayorFor(mayorId, sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
@@ -61,10 +69,17 @@ public final class RaidPayloads {
             village.markPersistentDataDirty();
             if (player.level() instanceof ServerLevel level) village.raids().onFrequencyChanged(level);
         }
+        // A raid already planned keeps its size; the next one is planned at the new difficulty.
+        if (setDifficulty != null && setDifficulty != village.rules().raidDifficulty()
+                && com.alex.test.Config.hardRaidsAllowed() && ModPayloads.mayManage(player, village)) {
+            village.rules().setRaidDifficulty(setDifficulty);
+            village.markPersistentDataDirty();
+        }
         PacketDistributor.sendToPlayer(player, new Info(mayorId,
                 village.rules().raidFrequency().ordinal(), village.raids().statusLine(),
                 village.raids().fame(), village.raids().totalsLine(), village.raids().bestOmenWon(),
-                village.raids().historyLines()));
+                village.raids().historyLines(), village.raids().difficulty().ordinal(),
+                com.alex.test.Config.hardRaidsAllowed()));
     }
 
     /** The Mayor the sender really has open and is standing by. Also used by {@link PerformancePayloads}. */
@@ -112,6 +127,22 @@ public final class RaidPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** "Raids should be this hard" ({@link RaidDifficulty} ordinal). */
+    public record SetDifficulty(int mayorId, int difficulty) implements CustomPacketPayload {
+        public static final Type<SetDifficulty> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "raid_set_difficulty"));
+        public static final StreamCodec<FriendlyByteBuf, SetDifficulty> CODEC = new StreamCodec<>() {
+            @Override public SetDifficulty decode(FriendlyByteBuf buffer) {
+                return new SetDifficulty(buffer.readVarInt(), buffer.readVarInt());
+            }
+            @Override public void encode(FriendlyByteBuf buffer, SetDifficulty payload) {
+                buffer.writeVarInt(payload.mayorId());
+                buffer.writeVarInt(payload.difficulty());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     /**
      * The village's raid setting, one line on how things stand, and the Raids
      * page: fame, totals and the last raids (newest first). The lines go as
@@ -119,7 +150,7 @@ public final class RaidPayloads {
      * translates them.
      */
     public record Info(int mayorId, int frequency, Component status, int fame, Component totals, int bestOmen,
-                       java.util.List<Component> history) implements CustomPacketPayload {
+                       java.util.List<Component> history, int difficulty, boolean hardAllowed) implements CustomPacketPayload {
         public static final Type<Info> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "raid_info"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
@@ -133,7 +164,9 @@ public final class RaidPayloads {
                 int lines = Math.min(buffer.readVarInt(), 32);
                 java.util.List<Component> history = new java.util.ArrayList<>();
                 for (int i = 0; i < lines; i++) history.add(TEXT.decode(buffer));
-                return new Info(mayorId, frequency, status, fame, totals, bestOmen, history);
+                int difficulty = buffer.readVarInt();
+                boolean hardAllowed = buffer.readBoolean();
+                return new Info(mayorId, frequency, status, fame, totals, bestOmen, history, difficulty, hardAllowed);
             }
             @Override public void encode(RegistryFriendlyByteBuf buffer, Info payload) {
                 buffer.writeVarInt(payload.mayorId());
@@ -145,6 +178,8 @@ public final class RaidPayloads {
                 int lines = Math.min(payload.history().size(), 32);
                 buffer.writeVarInt(lines);
                 for (int i = 0; i < lines; i++) TEXT.encode(buffer, payload.history().get(i));
+                buffer.writeVarInt(payload.difficulty());
+                buffer.writeBoolean(payload.hardAllowed());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
