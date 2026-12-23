@@ -265,7 +265,7 @@ public final class CraftingBubbles {
             float bob = BOB_AMPLITUDE * Mth.sin(time / BOB_PERIOD * Mth.TWO_PI);
             pose.pushPose();
             pose.translate(x - camera.x, y - camera.y + bob, z - camera.z);
-            pose.mulPose(minecraft.getEntityRenderDispatcher().cameraOrientation());
+            pose.mulPose(ViewFrame.facing());
             scale *= bubble.size;
             pose.scale(scale, scale, scale);
             draw(minecraft, level, pose, buffers, bubble, height, (int) (alpha * 255f), station);
@@ -288,7 +288,7 @@ public final class CraftingBubbles {
         // Item shaders shade by the way a face points, and a face turned with the camera went dull
         // from most sides. Every face is lit as if the item lay face up under the sky instead: the
         // side towards the player is the bright one, from every angle.
-        pose.last().normal().rotationX(-Mth.HALF_PI);
+        pose.last().normal().set(ViewFrame.view()).rotateX(-Mth.HALF_PI);
         // As it looks in an inventory slot: tools and food flat, blocks from their corner.
         minecraft.getItemRenderer().renderStatic(bubble.item, ItemDisplayContext.GUI, LightTexture.FULL_BRIGHT,
                 OverlayTexture.NO_OVERLAY, pose, buffers, level, (int) station.asLong());

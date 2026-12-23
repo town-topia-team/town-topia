@@ -622,13 +622,15 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             }
         }
         Vector3f fist = poseStack.last().pose().transformPosition(new Vector3f());
-        poseStack.last().pose().setTranslation(fist.x, fist.y + ORB_LIFT, fist.z);
+        Vector3f lift = ViewFrame.toView(new Vector3f(0f, ORB_LIFT, 0f));
+        poseStack.last().pose().setTranslation(fist.x + lift.x, fist.y + lift.y, fist.z + lift.z);
         HealingOrbRenderer.drawAt(poseStack, bufferSource, entity.tickCount + partialTick, ORB_HAND_SIZE);
         poseStack.popPose();
         // The pose is camera-relative: add the camera back to tell the entity
         // where in the world its sparkles belong.
         net.minecraft.world.phys.Vec3 camera = net.minecraft.client.Minecraft.getInstance()
                 .gameRenderer.getMainCamera().getPosition();
+        ViewFrame.toWorld(fist);
         entity.noteHandOrbDrawn(camera.add(fist.x, fist.y + ORB_LIFT, fist.z));
     }
 

@@ -132,7 +132,7 @@ public final class ThoughtBubbleRenderer {
 
         poseStack.pushPose();
         poseStack.translate(0.0f, headroom + HEAD_CLEARANCE + bob, 0.0f);
-        poseStack.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
+        poseStack.mulPose(ViewFrame.facing());
         poseStack.scale(scale, scale, scale);
 
         float width  = BUBBLE_WIDTH;

@@ -1873,8 +1873,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             inner.uv2(LightTexture.FULL_BRIGHT);
             return this;
         }
+        // The view is squashed flat, and 1.20.1 leaves the directions too short after that (1.21 does not): chests went dark.
         @Override public VertexConsumer normal(float x, float y, float z) {
-            inner.normal(x, y, z);
+            float full = full(x, y, z);
+            inner.normal(x * full, y * full, z * full);
             return this;
         }
         @Override public void endVertex() {
@@ -1883,7 +1885,13 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         // Models write whole vertices this way: kept whole, so a BufferBuilder's fast path still runs.
         @Override public void vertex(float x, float y, float z, float r, float g, float b, float a, float u, float v,
                                      int overlay, int light, float nx, float ny, float nz) {
-            inner.vertex(x, y, z, r * red, g * green, b * blue, a, u, v, overlay, LightTexture.FULL_BRIGHT, nx, ny, nz);
+            float full = full(nx, ny, nz);
+            inner.vertex(x, y, z, r * red, g * green, b * blue, a, u, v, overlay, LightTexture.FULL_BRIGHT,
+                    nx * full, ny * full, nz * full);
+        }
+        private static float full(float x, float y, float z) {
+            float length = (float) Math.sqrt(x * x + y * y + z * z);
+            return length > 0f ? 1f / length : 0f;
         }
         @Override public void defaultColor(int r, int g, int b, int a) {
             inner.defaultColor((int) (r * red), (int) (g * green), (int) (b * blue), a);

@@ -98,7 +98,7 @@ public final class ConstructionSiteOutline {
         if (level == null || minecraft.options.hideGui) return;
         Vec3 camera = event.getCamera().getPosition();
         if (tape) drawTape(minecraft, level, event, camera);
-        else drawNames(minecraft, event.getCamera(), camera);
+        else drawNames(minecraft, event.getPoseStack(), camera);
     }
 
     // =========================================================================
@@ -300,10 +300,9 @@ public final class ConstructionSiteOutline {
     // =========================================================================
 
     /** Each order's name over its site, facing the camera, readable from afar; within {@link #NAME_RANGE}. */
-    private static void drawNames(Minecraft minecraft, net.minecraft.client.Camera camera, Vec3 at) {
+    private static void drawNames(Minecraft minecraft, PoseStack pose, Vec3 at) {
         net.minecraft.client.gui.Font font = minecraft.font;
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        PoseStack pose = new PoseStack();
         for (BuildOrderPayloads.SiteRow site : sites) {
             double x = site.origin().getX() + site.sizeX() / 2.0 - at.x;
             double y = site.origin().getY() + site.sizeY() + 0.6 - at.y;
@@ -313,7 +312,7 @@ public final class ConstructionSiteOutline {
             float scale = 0.025F * (float) Math.max(1.0, distance / 12.0);
             pose.pushPose();
             pose.translate(x, y, z);
-            pose.mulPose(camera.rotation());
+            pose.mulPose(ViewFrame.facing());
             pose.scale(scale, -scale, scale);
             String text = site.name();
             font.drawInBatch(text, -font.width(text) / 2.0F, 0, 0xFFE8B040, false, pose.last().pose(), buffers,

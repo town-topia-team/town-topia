@@ -64,7 +64,7 @@ public final class MerchantStockLayer<T extends GeoAnimatable> extends BlockAndI
         float s = (float) (MerchantStock.itemWidthPx(kindOf.apply(animatable), MerchantStock.spotNumber(bone.getName())) / 16);
         pose.translate(0, s / 32 + 0.002F, 0);       // its underside on the spot (a flat item is 1/16 thick)
         if (animatable instanceof net.minecraft.world.entity.Entity e) {     // where it lies, for its price line
-            org.joml.Vector3f v = pose.last().pose().transformPosition(new org.joml.Vector3f());   // camera-relative
+            org.joml.Vector3f v = ViewFrame.toWorld(pose.last().pose().transformPosition(new org.joml.Vector3f()));   // camera-relative
             net.minecraft.world.phys.Vec3 cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
             MerchantRugPrices.note(e, MerchantStock.spotNumber(bone.getName()), cam.add(v.x(), v.y(), v.z()));
         }

@@ -794,7 +794,7 @@ final class CookProps {
 
         /** Writes the faces under {@link #POSE} and {@link #NORMALS}; {@code glow}: every side as bright as a top. */
         void write(VertexConsumer out, int[] food, boolean glow, int light, int overlay) {
-            if (glow) NORMAL.set(0f, 1f, 0f);
+            if (glow) ViewFrame.toView(NORMAL.set(0f, 1f, 0f));
             for (int q = 0, k = 0; q < tints.length; q++) {
                 int colour = tints[q] >= 0 && tints[q] < food.length ? food[tints[q]] : -1;
                 float alpha = (colour >>> 24) / 255f, red = (colour >> 16 & 255) / 255f, green = (colour >> 8 & 255) / 255f,

@@ -292,8 +292,10 @@ public class DynamicVillages {
         ModEffects.register(modEventBus);
         ModCreativeModeTabs.register(modEventBus);
 
-        // Custom payload types, codecs and server-side handlers. 1.20.1 has no payload event: the channel opens here.
+        // Custom payload types, codecs and server-side handlers. 1.20.1 has no payload event: the channel opens here,
+        // after every type is added (its version counts them).
         ModPayloads.register(new com.alex.test.network.compat.RegisterPayloadHandlersEvent());
+        com.alex.test.network.compat.Net.open();
         // ./gradlew runData: settings-screen text into en_us.json for translators.
         modEventBus.addListener(com.alex.test.datagen.SettingsLangData::gather);
         // The One Probe's look-at lines. Jade and WTHIT find theirs on their own (TownTopiaJade, waila_plugins.json);

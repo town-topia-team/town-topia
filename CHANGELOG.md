@@ -158,6 +158,14 @@ Newest update first. Each section can be pasted as the CurseForge changelog for 
 - Villagers no longer keep a white outline after being stuck.
 - Sleeve edges no longer smear across the elbow when some villagers bend their arms.
 
+### Different in this Forge 1.20.1 version
+
+- Some items do not exist in Minecraft 1.20.1. The auction has a conduit in place of the heavy core, the Mid merchant's
+  rare find is a nautilus shell in place of a trial key, and nobody sells maps to trial chambers.
+- The Night Peddler's Ominous Bottle is a drinkable potion of Bad Omen.
+- The Diorama claims map add-on is not supported here. Diorama itself, Xaero's maps and JourneyMap are.
+- Everyone on a server needs the same TownTopia version as the server.
+
 ## 0.1.5
 
 ### New

@@ -301,7 +301,7 @@ final class CartographerProps {
         poseStack.pushPose();
         poseStack.translate(at.position.x, at.position.y, at.position.z);
         poseStack.mulPose(at.turn);
-        poseStack.scale(at.scale.x, at.scale.y, at.scale.z);
+        ViewFrame.squash(poseStack, at.scale.x, at.scale.y, at.scale.z);
         if (model == POST) {
             poseStack.translate(-0.5f, -0.5f, -0.5f);
             Minecraft.getInstance().getBlockRenderer().renderSingleBlock(post(npc.getMainHandItem()), poseStack, buffers, light, overlay);

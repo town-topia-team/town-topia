@@ -57,6 +57,8 @@ public final class Net {
 
     private static final List<Entry<?>> BY_INDEX = new ArrayList<>();
     private static final Map<ResourceLocation, Entry<?>> BY_TYPE = new HashMap<>();
+    /** The versions the registrars were asked for, in order. */
+    private static final List<String> VERSIONS = new ArrayList<>();
     private static SimpleChannel channel;
 
     /** The local player on a client; set by the client setup so this class never loads client classes. */
@@ -64,11 +66,14 @@ public final class Net {
 
     private Net() {}
 
-    static void open(String version) {
-        if (channel != null) return;
+    static void version(String version) { VERSIONS.add(version); }
+
+    /** Opens the channel, once every payload is added: Forge reads the version here and never asks again. */
+    public static void open() {
+        if (channel != null) throw new IllegalStateException("towntopia:main is open already");
+        String protocol = protocol();
         channel = NetworkRegistry.newSimpleChannel(
-                new ResourceLocation(DynamicVillages.MODID, "main"), () -> protocol(version),
-                remote -> protocol(version).equals(remote), remote -> protocol(version).equals(remote));
+                new ResourceLocation(DynamicVillages.MODID, "main"), () -> protocol, protocol::equals, protocol::equals);
         channel.messageBuilder(Message.class, 0)
                 .encoder(Net::write)
                 .decoder(Net::read)
@@ -77,14 +82,14 @@ public final class Net {
     }
 
     /**
-     * The channel's version: ours plus a number made from every payload id in order. Payloads are told apart by their
+     * The channel's version: the registrars' versions plus a number made from every payload id in order. Payloads are told apart by their
      * place in the list, so a game with other messages (an older or newer TownTopia) must be refused at the door:
-     * it would read one message as another. Raise {@code version} when a payload's contents change.
+     * it would read one message as another. Raise a registrar's version when a payload's contents change.
      */
-    private static String protocol(String version) {
+    private static String protocol() {
         int ids = 1;
         for (Entry<?> entry : BY_INDEX) ids = 31 * ids + entry.type().id().toString().hashCode();
-        return version + "-" + Integer.toHexString(ids);
+        return String.join(".", VERSIONS) + "-" + Integer.toHexString(ids);
     }
 
     /** Whether the player's game takes our messages (false for a machine's stand-in player). */
@@ -95,6 +100,7 @@ public final class Net {
 
     static <T extends CustomPacketPayload> void add(CustomPacketPayload.Type<T> type,
             StreamCodec<? super FriendlyByteBuf, T> codec, PayloadRegistrar.Handler<T> handler, Direction direction) {
+        if (channel != null) throw new IllegalStateException("Payload added after the channel opened: " + type.id());
         if (BY_TYPE.containsKey(type.id())) {
             throw new IllegalStateException("Payload registered twice: " + type.id());
         }

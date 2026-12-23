@@ -88,20 +88,20 @@ public final class MerchantAuctionBoard {
         // the post: an oak fence post, a little thinner
         pose.pushPose();
         pose.translate(0.1, 0, 0.1);
-        pose.scale(0.8f, 1.0f, 0.8f);
+        ViewFrame.squash(pose, 0.8f, 1.0f, 0.8f);
         pose.translate(-0.5, 0, -0.5);
         blocks.renderSingleBlock(Blocks.OAK_FENCE.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
         pose.popPose();
         // the board: a thin plank panel on top, a dark frame behind
         pose.pushPose();
         pose.translate(0, 0.95, 0);
-        pose.scale(0.85f, 0.6f, 0.08f);
+        ViewFrame.squash(pose, 0.85f, 0.6f, 0.08f);
         pose.translate(-0.5, 0, -0.5);
         blocks.renderSingleBlock(Blocks.SPRUCE_PLANKS.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
         pose.popPose();
         pose.pushPose();
         pose.translate(0, 1.0, 0.04);
-        pose.scale(0.72f, 0.5f, 0.02f);
+        ViewFrame.squash(pose, 0.72f, 0.5f, 0.02f);
         pose.translate(-0.5, 0, -0.5);
         blocks.renderSingleBlock(Blocks.BIRCH_PLANKS.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
         pose.popPose();

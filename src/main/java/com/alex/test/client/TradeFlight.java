@@ -120,7 +120,8 @@ public final class TradeFlight {
 
     private static boolean inWorld(Vector3f fromCamera, LivingEntity figure) {
         Vec3 camera = camera();
-        return figure.distanceToSqr(camera.x + fromCamera.x, camera.y + fromCamera.y, camera.z + fromCamera.z) < REACH_SQ;
+        Vector3f at = ViewFrame.toWorld(new Vector3f(fromCamera));
+        return figure.distanceToSqr(camera.x + at.x, camera.y + at.y, camera.z + at.z) < REACH_SQ;
     }
 
     private static void put(Matrix4f root, CookPropTracks.Placed placed, DealFlight.Spot into) {
@@ -130,10 +131,11 @@ public final class TradeFlight {
     /** {@code frame}: whose directions and size {@code turn} and {@code size} are in; {@code fromCamera}: the place. */
     private static void put(Matrix4f frame, Vector3f fromCamera, Quaternionf turn, float size, DealFlight.Spot into) {
         Vec3 camera = camera();
-        into.x = camera.x + fromCamera.x;
-        into.y = camera.y + fromCamera.y;
-        into.z = camera.z + fromCamera.z;
-        frame.getNormalizedRotation(TO).mul(turn);
+        Vector3f at = ViewFrame.toWorld(new Vector3f(fromCamera));
+        into.x = camera.x + at.x;
+        into.y = camera.y + at.y;
+        into.z = camera.z + at.z;
+        ViewFrame.turnInWorld(frame, TO).mul(turn);
         into.turnX = TO.x;
         into.turnY = TO.y;
         into.turnZ = TO.z;

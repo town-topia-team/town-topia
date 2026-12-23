@@ -4,7 +4,6 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.entity.HealingOrbEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -43,7 +42,7 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
         poseStack.pushPose();
         // Centred on the orb's own position, not its hitbox's middle: it leaves
         // from exactly where the palm orb was, and lands where it is aimed.
-        poseStack.mulPose(entityRenderDispatcher.cameraOrientation());
+        poseStack.mulPose(ViewFrame.facing());
         draw(poseStack, buffers, orb.tickCount + partialTick, 1f);
         poseStack.popPose();
         super.render(orb, yaw, partialTick, poseStack, buffers, packedLight);
@@ -58,9 +57,9 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
         Vector3f centre = poseStack.last().pose().transformPosition(new Vector3f());
         poseStack.pushPose();
         PoseStack.Pose pose = poseStack.last();
-        pose.pose().identity().translate(centre)
-                .rotate(Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
-        pose.normal().identity();
+        // 1.20.1's poses are in the camera's own frame: unturned is facing the camera already.
+        pose.pose().identity().translate(centre);
+        pose.normal().set(ViewFrame.view());
         draw(poseStack, buffers, time, size);
         poseStack.popPose();
     }

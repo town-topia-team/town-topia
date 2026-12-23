@@ -17,8 +17,7 @@ out
 build
 .gradle
 
-# other
-eclipse
+# game folders made by the run tasks
 run
 runs
 run-data
@@ -26,37 +25,15 @@ run-test
 run-render
 run-shots
 run-shots-server
-run-checks
-__pycache__
-
 repo
-
-# local MCP server config (machine-specific absolute paths)
-.mcp.json
-
-# Generated artefacts and asset sources: large, and reproducible from the
-# tools in tools/. Kept out so the repo stays clonable.
-output
-mixamo
 logs
-*.mp4
 
-# preview pictures from the animation tools (renders to look at, not inputs)
-tools/*/baked/*.png
-tools/*/preview_*.png
-tools/eat/*.png
-tools/shield/shots/
-
-# file-copy backups made before each change
-backups/
-
-# Java crash reports (written into whatever folder a crashing JVM started in)
+# Java crash reports
 hs_err_pid*.log
 replay_pid*.log
 
-# work logs and compile argfiles from coding sessions
-.superpowers/
-javac.*.args
-
 # ./gradlew runData bookkeeping
 src/generated/resources/.cache/
+
+# extra game folder made by the checkServer run
+run-checks
