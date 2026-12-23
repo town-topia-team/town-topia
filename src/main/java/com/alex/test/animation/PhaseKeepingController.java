@@ -2,8 +2,11 @@ package com.alex.test.animation;
 
 import java.util.Map;
 import software.bernie.geckolib.core.animatable.GeoAnimatable;
+import software.bernie.geckolib.core.animation.Animation;
 import software.bernie.geckolib.core.animation.AnimationController;
 import software.bernie.geckolib.core.animation.AnimationState;
+import software.bernie.geckolib.core.animation.EasingType;
+import software.bernie.geckolib.core.object.PlayState;
 import software.bernie.geckolib.core.state.BoneSnapshot;
 import software.bernie.geckolib.core.animatable.model.CoreGeoBone;
 import software.bernie.geckolib.core.animatable.model.CoreGeoModel;
@@ -18,28 +21,69 @@ import software.bernie.geckolib.core.animatable.model.CoreGeoModel;
  * one that started at its start time: speed x (time since start) - blend in.
  */
 public class PhaseKeepingController<T extends GeoAnimatable> extends FastController<T> {
+
+    /**
+     * Somebody else's clock for this track's clips: the lumberjack's tree is one long row of clips that must follow
+     * each other without a blend or a lost tick ({@link LumberShowPlayer}). Its clips start and end in the same pose,
+     * so a new one is simply shown where it is; only the first is blended into, over the clock's own ease in.
+     */
+    public interface Drive {
+        /** Asked first each frame: true when this frame is drawn by this clock. */
+        boolean frame(float partialTick);
+
+        /** The first clip is still being eased into. */
+        boolean easingIn();
+
+        /** Ticks into the ease in (which takes {@code easeTicks}), or else into the clip, never quite its end. */
+        double tick(double easeTicks);
+    }
+
+    private final Drive drive;
+    /** This frame is the drive's. */
+    private boolean driving;
+
     /** process() began in the blend in: the reset that ends it carries the overshoot. */
     private boolean endingTransition;
     /** Ticks the next clip start is late by (0: none); see {@link #startLate}. */
     private double startLate;
+    /** How the next blend in moves (null: at an even pace); see {@link #blendWith}. */
+    @javax.annotation.Nullable private EasingType blendEasing;
 
-    public PhaseKeepingController(T animatable, String name, int transitionTicks, AnimationStateHandler<T> handler) {
+    public PhaseKeepingController(T animatable, String name, int transitionTicks, Drive drive,
+                                  AnimationStateHandler<T> handler) {
         super(animatable, name, transitionTicks, handler);
+        this.drive = drive;
+        this.overrideEasingTypeFunction = mob -> animationState == State.TRANSITIONING ? blendEasing : null;
+    }
+
+    /** The pace of the blend in, until told otherwise; the clip's own keys are left alone. */
+    public void blendWith(@javax.annotation.Nullable EasingType easing) {
+        blendEasing = easing;
     }
 
     /**
      * Call with forceAnimationReset: the clip should have started {@code ticks} ago (it was
      * started while the mob was not drawn), so it is shown that far on, its blend in cut short
-     * or skipped. Keep it under blend in + the clip's length. Only the bongo clips use it.
+     * or skipped. A clip that does not loop has to be under blend in + its length.
      */
     public void startLate(double ticks) {
         startLate = Math.max(0, ticks);
+    }
+
+    /** The ticks into its running clip, read elsewhere each frame, or NaN while it keeps its own time; see {@link #ledBy}. */
+    @javax.annotation.Nullable private java.util.function.DoubleSupplier leader;
+
+    /** For a clip that has to stay in step with one on another track ({@link CarryStep}). It is blended into as always. */
+    public PhaseKeepingController<T> ledBy(java.util.function.DoubleSupplier leader) {
+        this.leader = leader;
+        return this;
     }
 
     @Override
     public void process(CoreGeoModel<T> model, AnimationState<T> state, Map<String, CoreGeoBone> bones,
                         Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         endingTransition = animationState == State.TRANSITIONING && !shouldResetTick;
+        driving = drive.frame(state.getPartialTick());
         try {
             super.process(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
         } finally {
@@ -47,8 +91,42 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
         }
     }
 
+    /** A clip that follows another in a driven row (or is first seen halfway) is shown at once, with no blend in. */
+    @Override
+    protected PlayState handleAnimationState(AnimationState<T> state) {
+        PlayState result = super.handleAnimationState(state);
+        if (driving && result == PlayState.CONTINUE && !drive.easingIn()
+                && justStartedTransition && shouldResetTick && !animationQueue.isEmpty()) {
+            currentAnimation = animationQueue.poll();
+            animationState = State.RUNNING;
+            justStartedTransition = false;
+            shouldResetTick = false;
+        }
+        return result;
+    }
+
+    /** {@link #adjustTick} on a driven frame. */
+    private double drivenTick(double tick) {
+        boolean blending = animationState == State.TRANSITIONING;
+        if (shouldResetTick) {
+            shouldResetTick = false;
+            tickOffset = tick;
+            if (blending) return 0;   // GeckoLib takes the new clip and the pose to blend from on a 0
+        }
+        if (!drive.easingIn()) return blending ? transitionLength : drive.tick(transitionLength);
+        // never 0 again, nor the whole of it: either would start or end the blend
+        return blending ? Math.max(1e-3, Math.min(drive.tick(transitionLength), transitionLength - 1e-3)) : 0;
+    }
+
     @Override
     protected double adjustTick(double tick) {
+        if (driving) return drivenTick(tick);
+        double led = leader == null || animationState != State.RUNNING || currentAnimation == null ? Double.NaN : leader.getAsDouble();
+        if (!Double.isNaN(led)) {
+            shouldResetTick = endingTransition = false;
+            tickOffset = tick - led / Math.max(0.1, animationSpeedModifier.apply(animatable));
+            return led;
+        }
         // A new clip starting late: its start time is moved back, but this first call still
         // returns 0 so GeckoLib takes the clip and its blend-from pose as usual.
         if (shouldResetTick && startLate > 0 && animationState == State.TRANSITIONING) {
@@ -68,6 +146,8 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
                 if (endingTransition) {
                     endingTransition = false;
                     if (elapsed >= transitionLength) carry = elapsed - transitionLength;
+                    // Out of sight for longer than the loop since the blend in began: still in time with its start.
+                    if (carry >= length && currentAnimation.loopType() == Animation.LoopType.LOOP) carry %= length;
                 } else if (elapsed >= length) {
                     carry = elapsed % length;
                 }

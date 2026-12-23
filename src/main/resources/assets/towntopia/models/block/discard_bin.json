@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "bottom": "minecraft:block/barrel_bottom",
+    "side": "towntopia:block/discard_bin_side",
+    "top": "towntopia:block/discard_bin_top"
+  }
+}

@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -184,7 +186,7 @@ final class FollowRoute {
 
         CollisionContext ctx = CollisionContext.of(npc);
         double height = npc.getBbHeight();
-        Map<Long, List<AABB>> columns = new HashMap<>();
+        Map<Long, Column> columns = new HashMap<>();
         List<BlockPos> feet = new ArrayList<>(usable);
         List<RouteTile> tiles = new ArrayList<>(usable);
         boolean[] stair = new boolean[usable];
@@ -350,15 +352,17 @@ final class FollowRoute {
     /**
      * Judges the step from {@code from} to the side-by-side {@code to} from the collision shapes
      * of both columns, across the body's width, the way {@link StepRules#classify} expects.
-     * Doors and gates count as open: the door code opens them before the body gets there.
+     * Doors and gates count as open: the door code opens them before the body gets there. So do
+     * hatches in the cells the body passes through; a shut one under both feet cells is the floor.
      */
-    static Step step(ServerLevel level, CollisionContext ctx, Map<Long, List<AABB>> columns,
+    static Step step(ServerLevel level, CollisionContext ctx, Map<Long, Column> columns,
                      NavNode from, NavNode to, double height) {
         int dx = to.x - from.x, dz = to.z - from.z;
         double fromStand = from.standY;
         int base = Mth.floor(fromStand);
-        List<AABB> fromBoxes = column(level, ctx, columns, from.x, from.z, base);
-        List<AABB> toBoxes = column(level, ctx, columns, to.x, to.z, base);
+        int throughLo = Math.min(from.feetY, to.feetY), throughHi = Math.max(from.feetY, to.feetY) + 1;
+        List<AABB> fromBoxes = column(level, ctx, columns, from.x, from.z, base).boxes(throughLo, throughHi, from.surfaceY);
+        List<AABB> toBoxes = column(level, ctx, columns, to.x, to.z, base).boxes(throughLo, throughHi, to.surfaceY);
 
         double cx = from.x + 0.5, cz = from.z + 0.5;
         double reach = fromStand + StepRules.JUMP_UP + EPS;
@@ -421,24 +425,63 @@ final class FollowRoute {
      * {@code base + COLUMN_SPAN}, read once per build: each tile's column serves the step into
      * it and the step out of it.
      */
-    private static List<AABB> column(ServerLevel level, CollisionContext ctx, Map<Long, List<AABB>> columns,
-                                     int x, int z, int base) {
+    private static Column column(ServerLevel level, CollisionContext ctx, Map<Long, Column> columns,
+                                 int x, int z, int base) {
         long key = BlockPos.asLong(x, base, z);
-        List<AABB> known = columns.get(key);
+        Column known = columns.get(key);
         if (known != null) return known;
         List<AABB> out = new ArrayList<>();
+        List<AABB> hatches = null;
+        IntList hatchYs = null;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int y = base - COLUMN_SPAN; y <= base + COLUMN_SPAN; y++) {
             pos.set(x, y, z);
             BlockState state = level.getBlockState(pos);
             if (state.isAir()) continue;
             if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock) continue;
+            boolean hatch = Hatches.isHatch(level, pos, state);
             VoxelShape shape = state.getCollisionShape(level, pos, ctx);
             if (shape.isEmpty()) continue;
-            for (AABB b : shape.toAabbs()) out.add(b.move(x, y, z));
+            for (AABB b : shape.toAabbs()) {
+                if (!hatch) {
+                    out.add(b.move(x, y, z));
+                    continue;
+                }
+                if (hatches == null) {
+                    hatches = new ArrayList<>();
+                    hatchYs = new IntArrayList();
+                }
+                hatches.add(b.move(x, y, z));
+                hatchYs.add(y);
+            }
         }
-        columns.put(key, out);
-        return out;
+        Column made = new Column(out, hatches, hatchYs);
+        columns.put(key, made);
+        return made;
+    }
+
+    /**
+     * One column's collision boxes, read once per build. Hatches ({@link Hatches}) are kept apart:
+     * a step counts one as open in the cells its body passes through, where the door code opens
+     * it first, and as the floor it is anywhere else (a shut hatch walked across).
+     */
+    record Column(List<AABB> solid, @Nullable List<AABB> hatches, @Nullable IntList hatchYs) {
+        /**
+         * The boxes for a step whose body passes through feet cells {@code lo} to head cell
+         * {@code hi}, over a tile in this column whose floor is at {@code floorY}: a shut hatch
+         * that is that floor stays, even level with the other tile's feet.
+         */
+        List<AABB> boxes(int lo, int hi, int floorY) {
+            if (hatches == null) return solid;
+            List<AABB> all = null;
+            for (int i = 0; i < hatches.size(); i++) {
+                int y = hatchYs.getInt(i);
+                if (y >= lo && y <= hi && y != floorY) continue;
+                if (all == null) all = new ArrayList<>(solid);
+                all.add(hatches.get(i));
+            }
+            return all != null ? all : solid;
+        }
     }
 
     private static boolean overlaps(AABB b, double minX, double maxX, double minZ, double maxZ) {
@@ -450,18 +493,31 @@ final class FollowRoute {
      * {@link RouteLine#FLAT} of {@code nearStand} that is no stair, door, ladder, trapdoor, water
      * or cell the walk was told to keep out of. {@code strict} (a step-by-step re-plan after a
      * stuck) answers no everywhere, so the line keeps to the route's own tiles. Answers are kept
-     * for the walk, since the box test asks about the same columns often.
+     * for the walk, since the box test asks about the same columns often. {@code roads}: the road tiles the line keeps
+     * to (Cartographer round 10), or none.
      */
-    static OpenArea area(NavGraph graph, Set<Long> excluded, boolean strict) {
+    static OpenArea area(NavGraph graph, Set<Long> excluded, boolean strict, RoadTiles roads) {
         if (strict) return (x, z, nearStand) -> false;
         Map<AreaKey, Boolean> seen = new HashMap<>();
-        return (x, z, nearStand) -> {
+        OpenArea ground = (x, z, nearStand) -> {
             AreaKey key = new AreaKey(x, z, (int) Math.round(nearStand * 16.0));
             Boolean known = seen.get(key);
             if (known != null) return known;
             boolean open = isOpen(graph, excluded, x, z, nearStand);
             seen.put(key, open);
             return open;
+        };
+        if (roads.isEmpty()) return ground;
+        return new OpenArea() {
+            @Override public boolean open(int x, int z, double nearStand) { return ground.open(x, z, nearStand); }
+            @Override public boolean hasRoads() { return true; }
+            @Override public boolean road(int x, int z, double nearStand) {
+                int hi = Mth.floor(nearStand + RouteLine.FLAT) + 1;
+                for (int feetY = Mth.floor(nearStand - RouteLine.FLAT); feetY <= hi; feetY++) {
+                    if (roads.has(x, feetY, z)) return true;
+                }
+                return false;
+            }
         };
     }
 

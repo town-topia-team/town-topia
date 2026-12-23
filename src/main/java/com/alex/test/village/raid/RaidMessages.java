@@ -27,7 +27,7 @@ import java.util.function.Predicate;
  * moment, each as much as their own Town alerts setting asks for, and the
  * raid horn.
  */
-final class RaidMessages {
+public final class RaidMessages {
 
     static final String MARK_WARNING = "⚠";
     static final String MARK_ATTACK = "⚔";
@@ -120,14 +120,14 @@ final class RaidMessages {
      * whole phrase ("to the north", "from the north"), so a translation can
      * use its own preposition and case.
      */
-    enum Compass {
+    public enum Compass {
         NEARBY, NORTH, NORTH_EAST, EAST, SOUTH_EAST, SOUTH, SOUTH_WEST, WEST, NORTH_WEST,
         /** The village has no centre to measure from. */
         EDGE
     }
 
     /** Where {@code to} lies from {@code from}. */
-    static Compass compass(BlockPos from, BlockPos to) {
+    public static Compass compass(BlockPos from, BlockPos to) {
         double dx = to.getX() - from.getX();
         double dz = to.getZ() - from.getZ();
         if (dx * dx + dz * dz < 1) return Compass.NEARBY;
@@ -147,7 +147,7 @@ final class RaidMessages {
     }
 
     /** "to the north", "nearby", "at the edge of the village": where something is. */
-    static MutableComponent toward(Compass compass) {
+    public static MutableComponent toward(Compass compass) {
         return switch (compass) {
             case NEARBY -> Tr.c("chat.dynamicvillages.raid.to.nearby", "nearby");
             case NORTH -> Tr.c("chat.dynamicvillages.raid.to.north", "to the north");

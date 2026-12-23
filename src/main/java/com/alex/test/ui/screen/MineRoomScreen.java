@@ -338,8 +338,15 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         for (MineShaftPlan.End end : mine.ends()) {
             BlockPos at = end.at();
             boolean nextMine = end.why() == MineShaftPlan.Stop.NEXT_MINE;
+            boolean digSite = end.why() == MineShaftPlan.Stop.DIG_SITE;
             view.addBox(at.getX() + 0.38, at.getY(), at.getZ() + 0.38, at.getX() + 0.62, at.getY() + 1.3,
-                    at.getZ() + 0.62, nextMine ? NEXT_MINE : BORDER, at, null, 0, true);
+                    at.getZ() + 0.62, nextMine || digSite ? NEXT_MINE : BORDER, at, null, 0, true);
+            if (digSite) {
+                tip(at, Tr.c("screen.dynamicvillages.mine.view.stop_dig_site", "Stops here: a Dig Site"),
+                        Tr.lines("screen.dynamicvillages.mine.view.stop_dig_site.tip",
+                                "A Dig Site is above or here.\nThe mine stays out from under it."));
+                continue;
+            }
             tip(at, nextMine ? Tr.c("screen.dynamicvillages.mine.view.stop_next_mine", "Stops here: the next mine's rock")
                             : Tr.c("screen.dynamicvillages.mine.view.stop_border", "Stops here: the village border"),
                     nextMine ? Tr.lines("screen.dynamicvillages.mine.view.stop_next_mine.tip",
@@ -481,6 +488,9 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         if (!mine.undug().isEmpty()) entries.add(new KeyEntry(UNDUG, Tr.s("screen.dynamicvillages.mine.key.undug", "Not dug yet")));
         if (mine.ends().stream().anyMatch(end -> end.why() == MineShaftPlan.Stop.NEXT_MINE)) {
             entries.add(new KeyEntry(NEXT_MINE, Tr.s("screen.dynamicvillages.mine.key.next_mine", "Next mine")));
+        }
+        if (mine.ends().stream().anyMatch(end -> end.why() == MineShaftPlan.Stop.DIG_SITE)) {
+            entries.add(new KeyEntry(NEXT_MINE, Tr.s("screen.dynamicvillages.mine.key.dig_site", "Dig Site")));
         }
         if (mine.ends().stream().anyMatch(end -> end.why() == MineShaftPlan.Stop.BORDER)) {
             entries.add(new KeyEntry(BORDER, Tr.s("screen.dynamicvillages.mine.key.border", "Village border")));

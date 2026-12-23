@@ -110,7 +110,9 @@ public final class VillagerLabels {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, camera));
         if (block.getType() != HitResult.Type.MISS
                 && block.getLocation().distanceToSqr(eye) < hit.getLocation().distanceToSqr(eye)) return null;
-        return (NpcEntity) hit.getEntity();
+        // Never trust the filter alone: another mod can swap in a hit that fails it (Create: Power
+        // Grid 0.6.2 returns its hanging wire here). A plain cast then crashed the game.
+        return hit.getEntity() instanceof NpcEntity npc ? npc : null;
     }
 
     @SubscribeEvent

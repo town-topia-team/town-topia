@@ -157,6 +157,19 @@ public final class CraftingStation {
         return false;
     }
 
+    /**
+     * Every tick of a job whose clip lays the work on the real block: back onto the very middle of {@code stand} when
+     * something nudged him off it, and square to {@code block}. {@link #settle} may leave him 2 px off.
+     */
+    public static void holdPlace(NpcEntity npc, @Nullable BlockPos stand, BlockPos block) {
+        if (stand != null) {
+            double x = stand.getX() + 0.5, z = stand.getZ() + 0.5;
+            double off = npc.distanceToSqr(x, npc.getY(), z);
+            if (off > 1.0E-4 && off < 1) npc.setPos(x, npc.getY(), z);
+        }
+        face(npc, block);
+    }
+
     /** Turn body and head square to {@code block} and look down at its top. */
     public static void face(NpcEntity npc, BlockPos block) {
         Vec3 dir = Vec3.atCenterOf(block).subtract(npc.position());

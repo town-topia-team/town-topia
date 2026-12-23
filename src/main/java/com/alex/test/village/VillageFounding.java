@@ -131,10 +131,14 @@ public final class VillageFounding {
     private static List<ItemStack> starterGoods(VillageManager village) {
         List<ItemStack> goods = new ArrayList<>();
         goods.add(new ItemStack(Items.BREAD, STARTER_BREAD));
-        goods.add(new ItemStack(ModItems.STORAGE_ROOM.get()));
-        goods.add(new ItemStack(ModItems.TWO_BED_HOUSE.get()));
-        goods.add(new ItemStack(ModItems.LUMBERJACK_TOKEN.get()));
-        goods.add(new ItemStack(ModItems.FARMER_TOKEN.get()));
+        // A town founded with a Charter (realms) gets the bread only: its tokens carry the realm's stamp and
+        // would work in every town of it, so each Charter would hand the capital four free tokens.
+        if (village.realmId().equals(village.getVillageId())) {
+            goods.add(new ItemStack(ModItems.STORAGE_ROOM.get()));
+            goods.add(new ItemStack(ModItems.TWO_BED_HOUSE.get()));
+            goods.add(new ItemStack(ModItems.LUMBERJACK_TOKEN.get()));
+            goods.add(new ItemStack(ModItems.FARMER_TOKEN.get()));
+        }
         for (ItemStack stack : goods) {
             // No cook made it: Poor Man's Bread (VillageFood).
             com.alex.test.village.tokens.VillageFood.markVillagerMade(stack);

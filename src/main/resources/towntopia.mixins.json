@@ -22,16 +22,21 @@
     "VillagerLeadNoDropMixin",
     "PlayerSpectateNpcMixin",
     "RaidsOmenMixin",
+    "RaidsOmenRightsMixin",
     "ServerChunkCacheStallMixin",
     "ServerEntityTickMixin",
     "ServerGamePacketListenerImplMixin",
+    "ServerPlaceRecipeMixin",
     "TrackedEntityAccessor",
+    "TrapDoorBlockAccessor",
     "WitchPotionMixin"
   ],
   "client": [
     "BufferSourceAccessor",
+    "CatLieAccessor",
     "ClientEntityTickMixin",
     "EntityDangerGlowMixin",
+    "FoxSleepInvoker",
     "LevelRendererAccessor",
     "LevelRendererEntityMixin",
     "RenderTypeDrawMixin"

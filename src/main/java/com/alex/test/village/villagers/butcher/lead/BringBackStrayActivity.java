@@ -5,10 +5,12 @@ import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.building.RanchBuilding;
+import com.alex.test.village.villagers.butcher.behavior.ButcherMoves;
 import com.alex.test.village.villagers.rancher.RanchClaims;
 import com.alex.test.village.villagers.rancher.RanchHappenings;
 import com.alex.test.village.villagers.rancher.RanchHappenings.GaveUp;
 import com.alex.test.village.villagers.rancher.RanchRoundUp;
+import com.alex.test.village.villagers.rancher.RanchStepUp;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -41,9 +43,11 @@ import java.util.List;
  */
 public final class BringBackStrayActivity extends Activity {
 
-    private enum Phase { GO, LEAD, WALK_BACK, SETTLE }
+    private enum Phase { GO, PUT_ON, LEAD, WALK_BACK, SETTLE }
 
     private static final double REACH_SQ = 6.25;
+    /** As {@code ButcherActivity.LET_GO_SQ}: putting the lead on, it lets one that ambles off go only this far away. */
+    private static final double LET_GO_SQ = 9.0;
     private static final int MAX_REPATHS = 4;
     private static final float CHASE_SPEED = 0.6f;
     private static final float LEAD_SPEED = 0.45f;
@@ -84,10 +88,15 @@ public final class BringBackStrayActivity extends Activity {
     @Nullable private BlockPos releaseTile;
     @Nullable private LeadDoorways doorways;
     private boolean leading;
+    /** Putting the lead on (ButcherMoves), butcher and rancher alike; null when it is not at it. */
+    @Nullable private ButcherMoves.LeadOn leadOn;
+    private int putOns;
     private boolean steppedIn;
     /** The villager's last steps on the walk over, for a lead put on from a distance. */
     private final Footsteps footsteps = new Footsteps();
     private boolean farLead;
+    /** The last walk ended beside it but out of reach: the next one goes onto its very tile. */
+    private boolean closeUp;
     private int repaths;
     private int waitTicks;
     private int walkBacks;
@@ -123,6 +132,7 @@ public final class BringBackStrayActivity extends Activity {
         RanchClaims.claim(animal.getUUID(), ctx.npc().getUUID(), ctx.level().getGameTime());
         return switch (phase) {
             case GO -> tickGo(ctx);
+            case PUT_ON -> tickPutOn(ctx);
             case LEAD -> tickLead(ctx);
             case WALK_BACK -> tickWalkBack(ctx);
             case SETTLE -> tickSettle(ctx);
@@ -140,7 +150,14 @@ public final class BringBackStrayActivity extends Activity {
             }
             return Status.FAILED;
         }
-        if (ctx.npc().distanceToSqr(animal) <= REACH_SQ) return startLead(ctx);
+        if (ctx.npc().distanceToSqr(animal) <= REACH_SQ) {
+            // One that would not stand for it twice gets the lead at once, and so does one behind a fence: no arms through the rails.
+            if (++putOns > 2 || RanchStepUp.isFencedOff(ctx.npc(), animal)) return startLead(ctx);
+            if (move != null) { move.stop(ctx); move = null; }
+            leadOn = new ButcherMoves.LeadOn(animal);
+            phase = Phase.PUT_ON;
+            return Status.RUNNING;
+        }
         footsteps.record(ctx.npc());
         if (move != null) {
             Status status = move.tickOuter(ctx);
@@ -153,7 +170,12 @@ public final class BringBackStrayActivity extends Activity {
             }
             move.stop(ctx);
             move = null;
-            if (status == Status.FAILED && ++repaths > MAX_REPATHS) {
+            // Two tiles off counts as arrived but can be out of reach: on to its very tile then, or he stands there for good.
+            boolean beside = com.alex.test.village.NavGraph.feetCell(ctx.npc()).distSqr(animal.blockPosition()) <= 4.0;
+            boolean noCloser = beside && closeUp;
+            closeUp |= beside;
+            if (noCloser && !farLead && footsteps.canLeadFromHere(ctx.npc(), animal)
+                    || status == Status.FAILED && ++repaths > MAX_REPATHS) {
                 // No way up to it (stuck in a hole, behind a fence corner):
                 // the lead goes on from here if it is in sight and near enough.
                 if (!farLead && footsteps.canLeadFromHere(ctx.npc(), animal)) {
@@ -166,7 +188,34 @@ public final class BringBackStrayActivity extends Activity {
             return Status.RUNNING;
         }
         chaseDest = animal.blockPosition();
-        move = new MoveActivity(chaseDest, CHASE_SPEED);
+        move = new MoveActivity(chaseDest, CHASE_SPEED, closeUp, closeUp);
+        return Status.RUNNING;
+    }
+
+    /** Up to the animal's face and the lead over its head, the real rope on in the middle of it. */
+    private Status tickPutOn(Context ctx) {
+        if (!leading) {
+            boolean fetchable = roundUp
+                    ? RanchRoundUp.fetchable(ranch, animal, range)
+                    : RanchStrays.fetchable(ranch, animal);
+            if (!fetchable || ctx.npc().distanceToSqr(animal) > LET_GO_SQ) {
+                leadOn = null;
+                ButcherMoves.stop(ctx.npc());
+                phase = Phase.GO; // moved off, or tickGo ends it
+                return Status.RUNNING;
+            }
+            if (leadOn.tick(ctx.npc()) == ButcherMoves.LeadOn.Step.BUSY) return Status.RUNNING;
+            Status started = startLead(ctx);
+            if (leading) phase = Phase.PUT_ON;
+            return started;
+        }
+        Status safety = leadSafety(ctx);
+        if (safety != null) return safety;
+        if (LedAnimals.tickWalk(ctx.npc(), animal) == LeadWalk.Result.LOST) return lost(ctx);
+        if (leadOn.tick(ctx.npc()) == ButcherMoves.LeadOn.Step.DONE) {
+            leadOn = null;
+            phase = Phase.LEAD;
+        }
         return Status.RUNNING;
     }
 
@@ -203,6 +252,7 @@ public final class BringBackStrayActivity extends Activity {
         int behind = walk == null ? 0 : walk.crumbsBehind();
         if (result == LeadWalk.Result.TOO_FAR || behind >= WAIT_BEHIND || (waitTicks > 0 && behind > RESUME_BEHIND)) {
             ctx.model().holdStillForCare();
+            ButcherMoves.leading(ctx.npc(), animal, waitTicks);
             if (++waitTicks >= WAIT_LIMIT) {
                 if (walkBacks >= MAX_WALK_BACKS) return giveUp(ctx, GaveUp.KEEP_UP, "it could not keep up");
                 // Walk back to it once and lead it on from there.
@@ -217,6 +267,7 @@ public final class BringBackStrayActivity extends Activity {
             return Status.RUNNING;
         }
         waitTicks = 0;
+        ButcherMoves.leading(ctx.npc(), animal, 0);
         if (releaseTile == null) releaseTile = releaseTile(false);
         if (move == null) move = new MoveActivity(releaseTile, LEAD_SPEED, true);
         Status status = move.tickOuter(ctx);
@@ -239,6 +290,7 @@ public final class BringBackStrayActivity extends Activity {
         LeadWalk.Result result = LedAnimals.tickWalk(ctx.npc(), animal);
         if (result == LeadWalk.Result.LOST) return lost(ctx);
         if (result == LeadWalk.Result.STUCK) return giveUp(ctx, GaveUp.STUCK, "it got stuck");
+        ButcherMoves.leading(ctx.npc(), animal, 0);
         boolean close = ctx.npc().distanceToSqr(animal) <= REACH_SQ;
         Status status = close ? Status.DONE : move == null ? Status.FAILED : move.tickOuter(ctx);
         if (status == Status.RUNNING) return Status.RUNNING;
@@ -285,6 +337,7 @@ public final class BringBackStrayActivity extends Activity {
             }
         }
 
+        ButcherMoves.leading(ctx.npc(), animal, settleTicks);
         settleTicks++;
         // The villager is in the pen and the animal still outside after 5 s:
         // it is put in (tried once a second until it fits somewhere).
@@ -363,6 +416,8 @@ public final class BringBackStrayActivity extends Activity {
                 ? "RANCH brought a new " + animalName() + " into the pen"
                 : "RANCH brought the " + animalName() + " home");
         note(ctx, roundUp ? RanchHappenings.Kind.ROUNDED_UP : RanchHappenings.Kind.BROUGHT_BACK, GaveUp.NONE);
+        // Only a stray it led home itself: a new animal rounded up is not "brought back".
+        if (!roundUp) com.alex.test.village.brain.DiaryWork.count(ctx, "STRAYS", 1);
         return Status.DONE;
     }
 
@@ -476,6 +531,7 @@ public final class BringBackStrayActivity extends Activity {
     @Override
     public void stop(Context ctx) {
         if (leading) giveUp(ctx, GaveUp.CALLED_AWAY, "interrupted");
+        else if (leadOn != null) ButcherMoves.stop(ctx.npc());
         if (move != null) { move.stop(ctx); move = null; }
         closeDoorways(ctx);
         RanchClaims.release(animal.getUUID(), ctx.npc().getUUID());
@@ -494,6 +550,7 @@ public final class BringBackStrayActivity extends Activity {
     }
 
     private static void showNothing(Context ctx) {
+        ButcherMoves.stop(ctx.npc());
         LeadSupply.putAway(ctx.npc());
         ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
     }

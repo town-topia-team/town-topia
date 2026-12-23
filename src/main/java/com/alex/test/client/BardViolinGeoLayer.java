@@ -43,8 +43,8 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
 
     private static final ResourceLocation MODEL =
             new ResourceLocation(DynamicVillages.MODID, "geo/bard_violin.geo.json");
-    private static final ResourceLocation TEXTURE =
-            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_violin.png");
+    private static final VillagerTheme.Prop TEXTURE = new VillagerTheme.Prop(
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_violin.png"));
 
     /** The violin and bow bones of the last baked model, rebuilt when a resource reload bakes a new one. */
     private static BakedGeoModel bakedFor;
@@ -98,7 +98,7 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             partBones.add(part);
             partsLight = packedLight;
         } else {
-            drawCubes(poseStack, part, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)), packedLight);
+            drawCubes(poseStack, part, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity)))), packedLight);
         }
         poseStack.popPose();
     }
@@ -110,7 +110,7 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                        int packedLight, int packedOverlay) {
         if (partPoses.isEmpty()) return;
         if (partsFor == entity) {
-            VertexConsumer out = bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE));
+            VertexConsumer out = bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity))));
             for (int i = 0; i < partPoses.size(); i++) {
                 drawCubes(DrawBatching.at(partPoses.get(i)), partBones.get(i), out, partsLight);
             }

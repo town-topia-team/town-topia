@@ -331,6 +331,19 @@ public abstract class Building {
         return new BlockPos(maxX + 1, maxY + 3, maxZ + 1);
     }
 
+    /** False before the room has any tiles (its box is still empty). */
+    public boolean hasShell() {
+        return minX <= maxX && minZ <= maxZ;
+    }
+
+    /**
+     * Whether this x, z is inside the box {@link #isNearRoom} covers, at any height (village claims: a village's own
+     * building past its protected square stays locked, ClaimLock). No allocation: asked on every block action there.
+     */
+    public boolean shellHoldsXZ(int x, int z) {
+        return hasShell() && x >= minX - 1 && x <= maxX + 1 && z >= minZ - 1 && z <= maxZ + 1;
+    }
+
     /**
      * Re-runs the room BFS and functional-block scan after a block change.
      * Updates {@link #isValid} and returns the new validity state.

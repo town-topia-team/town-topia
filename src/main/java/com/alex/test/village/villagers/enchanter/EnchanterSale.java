@@ -70,7 +70,7 @@ public final class EnchanterSale extends Activity {
     @Nullable
     public static EnchanterSale next(Context ctx) {
         VisitorEntity merchant = MerchantTransactions.openMerchant(ctx.level(), ctx.mgr());
-        if (merchant == null) return null;
+        if (merchant == null || !merchant.takesNewSale()) return null;
         NpcEntity partner = merchant.tradeTalkPartner(ctx.level().getGameTime());
         if (partner != null && partner != ctx.npc()) return null;
         InventoryManager inv = ctx.npc().getInventory();
@@ -187,7 +187,7 @@ public final class EnchanterSale extends Activity {
         }
 
         merchant = MerchantTransactions.openMerchant(ctx.level(), ctx.mgr());
-        if (merchant == null) return Status.FAILED;
+        if (merchant == null || step == Step.APPROACH && !merchant.takesNewSale()) return Status.FAILED;
         long now = ctx.level().getGameTime();
         NpcEntity partner = merchant.tradeTalkPartner(now);
         if (partner != null && partner != ctx.npc()) {
@@ -223,6 +223,7 @@ public final class EnchanterSale extends Activity {
         if (talk != null && talk.tickOuter(ctx) == Status.RUNNING) return Status.RUNNING;
         if (talk != null) talk.stop(ctx);
         talk = null;
+        merchant.letGo(ctx.npc());
         return sold ? Status.DONE : Status.FAILED;
     }
 
@@ -315,6 +316,8 @@ public final class EnchanterSale extends Activity {
         if (sub != null) { sub.stop(ctx); sub = null; }
         stopMove(ctx);
         if (talk != null) { talk.stop(ctx); talk = null; }
+        // At once: with a player at his window the merchant would count as taken for minutes.
+        if (merchant != null) merchant.letGo(ctx.npc());
         ctx.npc().clearDisplayItem();
     }
 }

@@ -46,7 +46,9 @@ public final class RaidNavCount {
         /** Round 5: a big body's stretch along its map route (WideMapWalk, switch raidbig). */
         BIG_LEG("big-body stretches"),
         /** Raider pathfinding round 5a: a short swim to a dry map tile (RaiderMapWalk, switch raidwater). */
-        SWIM("swim ashore");
+        SWIM("swim ashore"),
+        /** The Raiding Thief, on its way in, home or after a foe ({@link ThiefWalk}). */
+        THIEF("thief");
 
         final String label;
 
@@ -79,6 +81,8 @@ public final class RaidNavCount {
     enum FightEvent {
         STARTED("started"),
         HANDED("handed to the attack close up"),
+        /** Raiders reach the village, round 2 ({@code raidletgo}): out of reach for 6 s, left alone. */
+        LET_GO("let go, out of reach"),
         GAVE_UP("given to Minecraft for 10 s");
 
         final String label;

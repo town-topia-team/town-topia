@@ -1,0 +1,15 @@
+{
+  "_help": "Names on the Credits page (Mayor window, poppy button by Wiki). team = who worked on the mod, one card per kind of work under Made by (icon = any item id, e.g. minecraft:painting); a role with no names is hidden. patreon and kofi = supporters, one name each, as they want it shown. An empty link hides its button. The button only shows when at least one list has a name.",
+  "links": {
+    "patreon": "https://www.patreon.com/cw/TownTopia",
+    "kofi": "https://ko-fi.com/towntopia"
+  },
+  "team": [
+    {"role": "Creators", "icon": "minecraft:bell", "names": ["UrEasyKill76", "Heragoga"]},
+    {"role": "Developer", "icon": "minecraft:redstone", "names": ["anthony_au"]},
+    {"role": "Artists", "icon": "minecraft:painting", "names": ["Mello", "nightmarish_king", "flyguy8518", "maxis7910", "neerak"]},
+    {"role": "Builder", "icon": "minecraft:bricks", "names": ["ZalithYT"]}
+  ],
+  "patreon": ["anthony_au", "RogueSoundwave"],
+  "kofi": ["Crystallizedclouds", "zlotyjan", "Tiger Luka", "Troy Clennton"]
+}

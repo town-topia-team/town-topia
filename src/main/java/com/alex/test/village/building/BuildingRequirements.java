@@ -43,6 +43,8 @@ public final class BuildingRequirements {
             case ARCHERY_RANGE -> Tr.c("building.dynamicvillages.archery_range", "Archery Range");
             case WATCHTOWER -> Tr.c("building.dynamicvillages.watchtower", "Watchtower");
             case MAGE_TOWER -> Tr.c("building.dynamicvillages.mage_tower", "Mage Tower");
+            case DIG_SITE -> Tr.c("building.dynamicvillages.dig_site", "Dig Site");
+            case MAP_ROOM -> Tr.c("building.dynamicvillages.map_room", "Map Room");
         };
     }
 
@@ -76,10 +78,17 @@ public final class BuildingRequirements {
                     "side branches: set 0-12 blocks under Mayor > Settings > Professions > Miner; nearby mines "
                             + "may shorten them (optional)");
             case TAVERN -> List.of(
-                    "note blocks and jukeboxes as performance stages");
+                    "a note block or jukebox as the bard's stage; keep free floor beside it for the band",
+                    "chairs at tables, where guests sit, toast and play dice (optional)",
+                    "a row of blocks with floor beside it as a bar (optional)",
+                    "open floor, so more guests can stand and dance (optional)",
+                    "beds as guest beds, so visiting merchants and nomads stay the night (optional)");
             case LIBRARY -> List.of(
                     "bookshelves",
                     "enchanting tables as work stations");
+            case MAP_ROOM -> List.of(
+                    "cartography tables, one per Cartographer",
+                    "open floor beside each table to stand on");
             case SCHOOL -> List.of("lecterns as teaching stations, one per teacher",
                     "chairs facing a lectern as desks (optional)");
             case STALL -> List.of("a walled room behind a door, or open ground in front of the token",
@@ -91,6 +100,15 @@ public final class BuildingRequirements {
                     "a Captain token to give it a captain (optional)");
             case RANCH -> List.of(
                     "walkable pen tiles; larger pens support more animals");
+            case DIG_SITE -> List.of(
+                    "a dug pit of at least " + com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_PIT_TILES
+                            + " blocks of ground, one spot at least " + com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_DEPTH
+                            + " blocks deep; room for one Delver per "
+                            + com.alex.test.village.villagers.relichunter.RelicHunterBalance.PIT_TILES_PER_HUNTER,
+                    "flat ground inside the fence or walls beside the pit, where the Delver hangs a ladder",
+                    "a crafting table and a furnace on that flat ground, for bricks, ladders and pots (optional)",
+                    "a grindstone on that flat ground, to grind spare stone into gravel, sand and flint (optional)",
+                    "a deeper pit gives better finds, up to 10 blocks deep (optional)");
             case ARCHERY_RANGE -> List.of(
                     "a fenced yard with a gate, or a room with walls, a roof and a door",
                     "target blocks, each with " + (int) ArcheryRangeBuilding.MIN_LANE + " to "
@@ -128,6 +146,9 @@ public final class BuildingRequirements {
         return switch (type) {
             case RANCH ->
                     "a fully fenced pen with a gate; hang the token beside the gate";
+            case DIG_SITE ->
+                    "a dug pit inside a fence or walls (any blocks at least a slab high) with a fence gate or a "
+                            + "wooden door; hang the token on the outside, beside the entrance. No roof needed";
             case ARCHERY_RANGE ->
                     "a fully fenced yard with a gate (outdoor), or a walled, roofed room with a door "
                             + "(indoor); hang the token beside the gate or the door. "

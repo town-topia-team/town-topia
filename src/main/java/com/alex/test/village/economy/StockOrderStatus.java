@@ -9,6 +9,7 @@ import com.alex.test.village.building.ForgeBuilding;
 import com.alex.test.village.building.KitchenBuilding;
 import com.alex.test.village.building.KitchenStations;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.villagers.blacksmith.SmithPlace;
 import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
 import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSchema;
 import com.alex.test.village.villagers.cook.CookPlanner;
@@ -46,8 +47,11 @@ public final class StockOrderStatus {
     /**
      * The blacksmiths or cooks of a village, and the building they work in; for
      * cooks also every kitchen, worked as one ({@link VillageKitchens}).
+     *
+     * @param tableLevel best level among the smiths who have a smithing table to work at, by the rule they
+     *                   go by themselves ({@link SmithPlace#tableForge}); 0 when none has
      */
-    private record Makers(int count, int onDuty, int bestLevel, @Nullable Building building,
+    private record Makers(int count, int onDuty, int bestLevel, int tableLevel, @Nullable Building building,
                           @Nullable KitchenStations kitchens) {}
 
     public static StorageRoomPayloads.StockStatus build(ServerLevel level, @Nullable VillageManager village,
@@ -163,10 +167,10 @@ public final class StockOrderStatus {
         if (maker == Profession.BLACKSMITH) {
             BlacksmithActivity.OrderInfo info = BlacksmithActivity.orderInfo(item);
             if (info == null) return "The blacksmith does not make this";
-            if (!(smiths.building() instanceof ForgeBuilding forge)) return "Needs a forge";
+            if (!(smiths.building() instanceof ForgeBuilding)) return "Needs a forge";
             if (smiths.count() == 0) return "No blacksmith in the village";
             if (smiths.bestLevel() < info.level()) return "Needs a level " + info.level() + " blacksmith";
-            if (info.smithingTable() && forge.getSmithingTablePos() == null) {
+            if (info.smithingTable() && smiths.tableLevel() < info.level()) {
                 return "Needs a smithing table in the forge";
             }
             if (smiths.onDuty() == 0) return "The blacksmith is off duty";
@@ -207,7 +211,7 @@ public final class StockOrderStatus {
             }
             if (building != null) break;
         }
-        int count = 0, onDuty = 0, best = 0;
+        int count = 0, onDuty = 0, best = 0, withTable = 0;
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc == null || npc.getProfession() != profession) continue;
@@ -219,6 +223,10 @@ public final class StockOrderStatus {
                 }
             } else if (profession == Profession.BLACKSMITH) {
                 best = Math.max(best, model.brain().blacksmithSkillLevel());
+                ForgeBuilding forge = SmithPlace.forgeOf(village, model.npcId);
+                if (forge != null && SmithPlace.tableForge(village, forge) != null) {
+                    withTable = Math.max(withTable, model.brain().blacksmithSkillLevel());
+                }
                 if (ProfessionSettings.of(npc, BlacksmithSettingsSchema.SCHEMA)
                         .getBool(BlacksmithSettingsSchema.WORK_ENABLED)) onDuty++;
             } else {
@@ -226,7 +234,7 @@ public final class StockOrderStatus {
                 if (CookSettings.of(npc).works()) onDuty++;
             }
         }
-        return new Makers(count, onDuty, Math.max(1, best), building,
+        return new Makers(count, onDuty, Math.max(1, best), withTable, building,
                 profession == Profession.COOK ? VillageKitchens.of(village) : null);
     }
 

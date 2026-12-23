@@ -91,6 +91,40 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     public static boolean timeChecks;
     public static long checkNanos;
 
+    /** How far from the rest pose this track draws a clip's upper body, by the clip's name (talk moves); null: as the clip is. */
+    @Nullable
+    private java.util.function.ToDoubleBiFunction<T, String> sizer;
+    /** ... for the clip now, and for the bone now: 1, or less for a bone {@code TalkMoves.sized} names. */
+    private double clipSize = 1, boneSize = 1;
+    /** The bone is moved less too, not only turned less. */
+    private boolean sizesPlace;
+
+    /** See {@link #sizer}. Done on the clip's own angles, before any blend, so blends in and out start from what was shown. */
+    public FastController<T> sizedBy(java.util.function.ToDoubleBiFunction<T, String> sizer) {
+        this.sizer = sizer;
+        return this;
+    }
+
+    private void sizeClip(Animation clip) {
+        this.boneSize = 1;
+        this.clipSize = this.sizer == null ? 1 : this.sizer.applyAsDouble(this.animatable, clip.name());
+    }
+
+    private void sizeBone(String bone) {
+        this.boneSize = this.clipSize == 1 || !com.alex.test.village.social.TalkMoves.sized(bone) ? 1 : this.clipSize;
+        this.sizesPlace = this.boneSize != 1 && com.alex.test.village.social.TalkMoves.sizedPlace(bone);
+    }
+
+    /** {@code point} drawn {@link #boneSize} of the way from the channel's last key, which in a talk move is the rest pose. */
+    private AnimationPoint sized(List<Keyframe<IValue>> frames, AnimationPoint point, boolean isRotation, Axis axis) {
+        if (!isRotation && !this.sizesPlace) return point;
+        this.foundFrame = com.alex.test.compat.J21.last(frames);
+        double rest = point(isRotation, axis).animationEndValue();
+        return new AnimationPoint(point.keyFrame(), point.currentTick(), point.transitionLength(),
+                rest + (point.animationStartValue() - rest) * this.boneSize,
+                rest + (point.animationEndValue() - rest) * this.boneSize);
+    }
+
     public FastController(T animatable, String name, int transitionTicks, AnimationStateHandler<T> handler) {
         super(animatable, name, transitionTicks, handler);
     }
@@ -104,6 +138,11 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         } finally {
             checkNanos += System.nanoTime() - start;
         }
+    }
+
+    /** The blend in this track gives its next clip, in clip ticks. */
+    public double blendInTicks() {
+        return this.transitionLength;
     }
 
     /** GeckoLib's processor sets this before each {@link #process}; the client's fast processor calls this. */
@@ -182,6 +221,12 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
                              Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         double adjustedTick = adjustTick(seekTime);
         this.lastModel = model;
+        java.util.Set<String> swap = lastApplied;   // what this track showed last frame: a new clip blends from that
+        lastApplied = nowApplied;
+        nowApplied = swap;
+        nowApplied.clear();
+        if (seekTime - lastSeek > 2 || seekTime < lastSeek) lastApplied.clear();   // not drawn for a while: that pose is old
+        lastSeek = seekTime;
 
         if (this.animationState == State.TRANSITIONING && adjustedTick >= this.transitionLength) {
             this.shouldResetTick = true;
@@ -240,8 +285,10 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
             if (this.currentAnimation != null) {
                 setAnimTime(0);
+                sizeClip(this.currentAnimation.animation());
 
                 for (BoneAnimation boneAnimation : this.currentAnimation.animation().boneAnimations()) {
+                    sizeBone(boneAnimation.boneName());
                     BoneSnapshot boneSnapshot = this.boneSnapshots.get(boneAnimation.boneName());
                     CoreGeoBone bone = bones.get(boneAnimation.boneName());
 
@@ -321,9 +368,11 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         Animation clip = this.currentAnimation.animation();
         BoneAnimation[] boneAnimations = clip.boneAnimations();
         searchFor(clip);
+        sizeClip(clip);
 
         for (int b = 0; b < boneAnimations.length; b++) {
             BoneAnimation boneAnimation = boneAnimations[b];
+            sizeBone(boneAnimation.boneName());
             CoreGeoBone bone = bones.get(boneAnimation.boneName());
 
             if (bone == null) {
@@ -447,13 +496,15 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     /** GeckoLib's {@code getAnimationPointAtTick(frames, 0, ...)} for a blend's target: a plain walk. */
     private AnimationPoint pointAtStart(List<Keyframe<IValue>> frames, boolean isRotation, Axis axis) {
         scan(frames, 0);
-        return point(isRotation, axis);
+        AnimationPoint point = point(isRotation, axis);
+        return this.boneSize == 1 ? point : sized(frames, point, isRotation, axis);
     }
 
     /** GeckoLib's {@code getAnimationPointAtTick}, its key found by {@link #search}. */
     private AnimationPoint pointAt(List<Keyframe<IValue>> frames, double tick, boolean isRotation, Axis axis, int slot) {
         search(frames, tick, slot);
-        return point(isRotation, axis);
+        AnimationPoint point = point(isRotation, axis);
+        return this.boneSize == 1 ? point : sized(frames, point, isRotation, axis);
     }
 
     /** The point for {@link #foundFrame} / {@link #foundStart}, as GeckoLib builds it. */
@@ -569,18 +620,69 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         }
     }
 
-    /** GeckoLib 4.8.4's private {@code saveSnapshotsForAnimation}, unchanged. */
+    /**
+     * GeckoLib 4.8.4's private {@code saveSnapshotsForAnimation}. Changed: a track that was playing last frame blends into
+     * its next clip from what IT showed ({@link #own}), not from the shared snapshot. The tracks registered before this one
+     * (the walk/sit base) have already written this frame's pose there, so a clip following a clip on the same track
+     * (dice lean-in to throw, a mood to its sit-up) dipped back to the plain sitting pose for the blend (12-21).
+     */
     private void saveSnapshotsForAnimation(AnimationProcessor.QueuedAnimation animation, Map<String, BoneSnapshot> snapshots) {
         for (BoneSnapshot snapshot : snapshots.values()) {
             if (animation.animation().boneAnimations() != null) {
                 for (BoneAnimation boneAnimation : animation.animation().boneAnimations()) {
                     if (boneAnimation.boneName().equals(snapshot.getBone().getName())) {
-                        this.boneSnapshots.put(boneAnimation.boneName(), BoneSnapshot.copy(snapshot));
+                        BoneSnapshot mine = lastApplied.contains(boneAnimation.boneName()) ? own.get(boneAnimation.boneName()) : null;
+                        BoneSnapshot from = BoneSnapshot.copy(mine != null ? mine : snapshot);
+                        if (wideSwings(animation.animation()) || this.searchClip != null && wideSwings(this.searchClip))
+                            turnTheShortWay(from, boneAnimation);
+                        this.boneSnapshots.put(boneAnimation.boneName(), from);
 
                         break;
                     }
                 }
             }
         }
+    }
+
+    /** The guard's, the smith's, the readers' and the talk clips: their arms go right round over the shoulder. */
+    private static boolean wideSwings(Animation clip) {
+        return clip.name().startsWith(GuardClips.PREFIX) || clip.name().startsWith("smith_") || clip.name().startsWith("lib_") || TalkClips.isTalk(clip.name());
+    }
+
+    /**
+     * Into, between and out of the guard's and the smith's clips (12-22): one pose can be written as three angles in more than one way
+     * (x + 180, 180 - y, z + 180, and whole turns more), and those clips swing the arms far enough to end in another way of
+     * writing than the next clip starts in. The blend runs angle by angle, so the arm whirled round on its way to the very
+     * same pose. The start of the blend is rewritten in the way nearest to where it goes: the same pose, the short way.
+     */
+    private static void turnTheShortWay(BoneSnapshot from, BoneAnimation to) {
+        KeyframeStack<Keyframe<IValue>> turn = to.rotationKeyFrames();
+        if (turn.xKeyframes().isEmpty() || turn.yKeyframes().isEmpty() || turn.zKeyframes().isEmpty()) return;
+        BoneSnapshot rest = from.getBone().getInitialSnapshot();
+        if (rest == null) return;
+        double x = turn.xKeyframes().get(0).startValue().get() + rest.getRotX();
+        double y = turn.yKeyframes().get(0).startValue().get() + rest.getRotY();
+        double z = turn.zKeyframes().get(0).startValue().get() + rest.getRotZ();
+        double[] near = EulerForms.nearest(from.getRotX(), from.getRotY(), from.getRotZ(), x, y, z);
+        from.updateRotation((float) near[0], (float) near[1], (float) near[2]);
+    }
+
+    /** What this track itself put on each bone the last time it was applied (the processor fills it; reused, no garbage). */
+    private final Map<String, BoneSnapshot> own = new java.util.HashMap<>();
+    /** The bones this track moved in the frame before this one, and in this one so far (two sets swapped, no garbage). */
+    private java.util.Set<String> lastApplied = new java.util.HashSet<>(), nowApplied = new java.util.HashSet<>();
+    private double lastSeek = Double.NEGATIVE_INFINITY;
+
+    /** The fast processor, right after applying this track's values to {@code bone} ({@code snapshot} holds them now). */
+    public void noteApplied(CoreGeoBone bone, BoneSnapshot snapshot) {
+        nowApplied.add(bone.getName());
+        BoneSnapshot mine = own.get(bone.getName());
+        if (mine == null) {
+            own.put(bone.getName(), BoneSnapshot.copy(snapshot));
+            return;
+        }
+        mine.updateRotation(snapshot.getRotX(), snapshot.getRotY(), snapshot.getRotZ());
+        mine.updateOffset(snapshot.getOffsetX(), snapshot.getOffsetY(), snapshot.getOffsetZ());
+        mine.updateScale(snapshot.getScaleX(), snapshot.getScaleY(), snapshot.getScaleZ());
     }
 }

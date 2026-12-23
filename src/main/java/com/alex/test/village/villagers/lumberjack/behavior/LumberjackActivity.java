@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.lumberjack.behavior;
 
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.knowledge.KnowledgeBase;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
@@ -57,6 +58,8 @@ public final class LumberjackActivity extends WorkActivity {
     private static final double NEAR_TREE_SQ = 100.0;
 
     private int     treesChopped;
+    /** The last chop that was counted. */
+    private ChopTreeActivity counted;
     private BlockPos claimedTree;
     private BlockPos claimedAxeUpgradeStorage;
     private TreeStructure claimedStructure;
@@ -128,6 +131,7 @@ public final class LumberjackActivity extends WorkActivity {
         TreeStructure resumed = ctx.mgr().getClaimedTreeJob(ctx.model().npcId);
         if (resumed == null) return false;
         if (!settings.isTreeEnabled(resumed.treeTypeId())
+                || !ctx.mgr().mayCutTree(resumed)
                 || !LumberjackBigTrees.mayFell(resumed, AxeUtils.hasBigTreeAxe(ctx.npc()))) {
             ctx.mgr().releaseTreeJob(resumed.base(), ctx.model().npcId);
         } else if (!ctx.level().hasChunkAt(resumed.base())) {
@@ -221,18 +225,15 @@ public final class LumberjackActivity extends WorkActivity {
 
         if (phase == Phase.CHOP && chopActivity != null) {
             Status s = chopActivity.tickOuter(ctx);
+            // Counted as soon as it is cleared away: his ending goes on for some seconds, and the world may close in them.
+            if (s == Status.DONE || (s == Status.RUNNING && chopActivity.isCleared())) countTree(ctx);
             if (s == Status.RUNNING) return Status.RUNNING;
 
-            int logsFromTree = chopActivity.logsCollected();
             chopActivity.stop(ctx);
             chopActivity = null;
 
             boolean choppedTree = s == Status.DONE;
-            if (choppedTree) {
-                treesChopped++;
-                ctx.brain().onLumberjackTreeFelled(ctx, logsFromTree);
-            }
-            else if (claimedTree != null) {
+            if (!choppedTree && claimedTree != null) {
                 failedTrees.add(claimedTree);
                 ctx.mgr().blacklistTreeTemporarily(
                         claimedTree, ctx.level().getGameTime());
@@ -382,6 +383,14 @@ public final class LumberjackActivity extends WorkActivity {
         return Status.RUNNING;
     }
 
+    /** The felled tree {@link #chopActivity} is at counts for him (day's work, XP), once. */
+    private void countTree(Context ctx) {
+        if (counted == chopActivity) return;
+        counted = chopActivity;
+        treesChopped++;
+        ctx.brain().onLumberjackTreeFelled(ctx, chopActivity.logsCollected());
+    }
+
     @Override
     protected void doStop(Context ctx) {
         if (getAxeActivity  != null) { getAxeActivity.stop(ctx);  getAxeActivity  = null; }
@@ -391,7 +400,14 @@ public final class LumberjackActivity extends WorkActivity {
             preTaskHungerActivity.stop(ctx);
             preTaskHungerActivity = null;
         }
-        if (chopActivity    != null) { chopActivity.stop(ctx);    chopActivity    = null; }
+        if (chopActivity != null) {
+            // Called away after the tree fell, before he had planted or rested: it is felled all the same.
+            NpcEntity npc = ctx.npc();
+            boolean felled = chopActivity.isFelled() && npc != null && npc.isAlive() && !npc.isRemoved();
+            chopActivity.stop(ctx);
+            if (felled) countTree(ctx);
+            chopActivity = null;
+        }
         if (moveActivity    != null) { moveActivity.stop(ctx);    moveActivity    = null; }
         // Keep the owner-aware tree job across temporary activity switches.
         // VillageManager releases it explicitly on completion/failure/unload/death.
@@ -517,6 +533,7 @@ public final class LumberjackActivity extends WorkActivity {
 
         LumberjackSettings settings = LumberjackSettings.of(ctx.npc());
         if (!settings.works() || !settings.isTreeEnabled(claimedStructure.treeTypeId())
+                || !ctx.mgr().mayCutTree(claimedStructure)
                 || !LumberjackBigTrees.mayFell(claimedStructure, AxeUtils.hasBigTreeAxe(ctx.npc()))) {
             releaseTree(ctx);
             return false;
@@ -557,8 +574,10 @@ public final class LumberjackActivity extends WorkActivity {
 
         List<BlockPos> candidates = new ArrayList<>(
                 ctx.mgr().getKnowledge().get(KnowledgeBase.Category.TREE));
+        // Trees outside the lumber areas drawn on the village map are no candidates at all (Cartographer round 4).
         candidates.removeIf(pos ->
-                ctx.mgr().isResourceClaimed(pos)
+                !ctx.mgr().mayCutTreeNear(pos)
+                        || ctx.mgr().isResourceClaimed(pos)
                         || failedTrees.contains(pos)
                         || skippedThisSearch.contains(pos)
                         || ctx.mgr().isTreeTemporarilyBlacklisted(
@@ -602,7 +621,7 @@ public final class LumberjackActivity extends WorkActivity {
                 }
                 continue;
             }
-            if (!settings.isTreeEnabled(structure.treeTypeId())) {
+            if (!settings.isTreeEnabled(structure.treeTypeId()) || !ctx.mgr().mayCutTree(structure)) {
                 skippedThisSearch.add(pos);
                 continue;
             }

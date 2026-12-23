@@ -18,10 +18,13 @@ import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.MineBuilding;
+import com.alex.test.village.building.DigSiteBuilding;
+import com.alex.test.village.villagers.relichunter.DigSites;
 import com.alex.test.village.social.ConversationScript;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.druid.DruidBalance;
+import com.alex.test.village.villagers.druid.DruidMoves;
 import com.alex.test.village.villagers.druid.settings.DruidSettingsSchema;
 import com.alex.test.village.villagers.farmer.FarmerManager;
 import com.alex.test.village.villagers.lumberjack.behavior.TreeApproachPlanner;
@@ -32,6 +35,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -50,14 +55,15 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.ArrayList;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The Druid's working day: magic, in three duties, in this order -- push the
  * village's crops along, grow its saplings into trees, and grow worked-out
  * mines back into rock.
  *
- * <p>Every duty is done in the same unit, a <em>step</em> (one crop stage,
- * one sapling stage, one mine block), and a step costs as many dances as the
+ * <p>Every duty is done in the same unit, a <em>step</em> (two crop stages,
+ * one sapling stage, a few mine blocks), and a step costs as many dances as the
  * druid's level says, or for a sapling its band's time; see
  * {@link DruidBalance}. Each duty has its own
  * allowance per work session, so one continuous stint gets round all three
@@ -76,8 +82,12 @@ public final class DruidActivity extends WorkActivity {
 
     /** Crop steps per work session -- an accelerant for the fields, not a replacement for growth. */
     private static final int MAX_CROP_STEPS_PER_SESSION = 60;
-    /** Saplings grown into trees per work session. */
-    private static final int MAX_TREES_PER_SESSION = 8;
+    /**
+     * Saplings grown into trees per work session, 8 until 12-21. After these the
+     * other mines and fields get their turn. A druid with nothing else to do
+     * starts a new session a second later: the tree time slows it, not this.
+     */
+    private static final int MAX_TREES_PER_SESSION = 3;
     /*
      * Mine blocks have no per-session cap. Thirty-two used to end every visit
      * after a few minutes, and a miner dug those back out in about as long, so
@@ -101,6 +111,11 @@ public final class DruidActivity extends WorkActivity {
     private static final int NEW_TREE_MAP_WAIT_TICKS = 60;
     /** How far round the new tree's base the map has to be up to date before the druid walks on. */
     private static final int NEW_TREE_MAP_RADIUS = 6;
+    /** Sliding the last bit onto the middle of its tile, so that its hands land on what it works on: blocks a tick, and within how far. */
+    private static final double CENTRE_SPEED = 0.03;
+    private static final double CENTRE_RANGE = 0.4;
+    /** Steps at a mine or Dig Site between two shrugs. */
+    private static final int MIN_STEPS_TO_SHRUG = 5, MAX_STEPS_TO_SHRUG = 7;
     /** How often a sapling dance checks the sapling is still there (vanilla may grow it): once a second. */
     private static final int SAPLING_CHECK_TICKS = 20;
 
@@ -112,10 +127,28 @@ public final class DruidActivity extends WorkActivity {
      * Blocks a mine visit grows back before the druid hands the mine to a
      * miner who asked. A miner always asks now, and handing over at once made
      * the two take turns a block at a time: one block grown, the miner back
-     * in, the block dug, the mine empty again. Sixteen is a minute or two of
-     * dancing, well inside the miner's wait.
+     * in, the block dug, the mine empty again. Sixteen is about a minute of
+     * dancing at most, well inside the miner's wait.
      */
     private static final int MIN_BLOCKS_BEFORE_HANDOFF = 16;
+    /**
+     * The same for a mine that was worked out when the visit began: the miner
+     * has nothing else to dig there, and at 16 the two can swap over and over
+     * without the mine ever filling (12-21: 63 of 132 visits in the city
+     * world's diaries ended at exactly 16; they do not say which of those
+     * mines were worked out). 48 takes a novice 3.7 minutes,
+     * inside the miner's five-minute wait (MinerHandoff.MAX_WAIT_TICKS); 64
+     * would not fit.
+     */
+    private static final int WORKED_OUT_HANDOFF_BLOCKS = 48;
+    /**
+     * The same for a Dig Site that was dug out when the visit began. At 16 the
+     * Relic Hunter asked it back at once, brushed the 16 and the druid came for
+     * 16 more, forever: the pit never filled and both walked to and fro.
+     * Sixty-four is five to eight minutes of growing; the Relic Hunter works
+     * the workshop on the rim meanwhile.
+     */
+    private static final int DUG_OUT_HANDOFF_BLOCKS = 64;
     /** How long to wait for a player or villager to leave the tunnel before trying elsewhere. */
     private static final int OCCUPIED_GIVE_UP_TICKS = 600;
     /** Thought-bubble cadence of the handover chat; the same as ordinary conversations. */
@@ -131,7 +164,17 @@ public final class DruidActivity extends WorkActivity {
 
     private static final float WALK_SPEED = VillagerModel.WALK_SPEED;
 
-    private enum Duty { CROP, SAPLING, MINE }
+    private enum Duty {
+        CROP(false), SAPLING(false), MINE(true), DIG_SITE(true);
+
+        /**
+         * Its blocks grow back into a place people walk into. A player with the druid's screen open
+         * does not stop it there, on its way or between steps: it turns to the player when the job is over.
+         */
+        final boolean fillsPlace;
+
+        Duty(boolean fillsPlace) { this.fillsPlace = fillsPlace; }
+    }
 
     /** Where the other druids are working, and what kind of job they are on; built once per choice. */
     private record Crowd(List<BlockPos> spots, int onCrop, int onOther) {
@@ -166,8 +209,15 @@ public final class DruidActivity extends WorkActivity {
     @Nullable private MineShaftPlan plan;
     private long minePlanRevision = -1;
     @Nullable private MineReservations.Border minePlanBorder;
-    /** Mine cells still to grow back on this visit, deepest first. */
+    /** This visit began on a worked-out mine: it stays for {@link #WORKED_OUT_HANDOFF_BLOCKS} before handing it back. */
+    private boolean mineWasWorkedOut;
+    /** Mine blocks still to grow back on this visit, deepest first. */
     private final Deque<BlockPos> mineBlocks = new ArrayDeque<>();
+    @Nullable private DigSiteBuilding digSite;
+    /** This visit began on a dug-out pit: it stays for {@link #DUG_OUT_HANDOFF_BLOCKS} before handing it back. */
+    private boolean digSiteWasDugOut;
+    /** Dig Site cells still to fill on this visit, lowest first. */
+    private final Deque<BlockPos> digBlocks = new ArrayDeque<>();
     @Nullable private BlockPos stand;
     @Nullable private Vec3 lookTarget;
     @Nullable private MoveActivity move;
@@ -185,11 +235,17 @@ public final class DruidActivity extends WorkActivity {
     @Nullable private Vec3 newTreeLook;
     private long newTreeWaitUntil;
     private boolean newTreeIdle;
+    /** The map knows the new tree; what is left is the druid looking it up. */
+    private boolean newTreeKnown;
+    /** Work tick the druid has done looking its new tree up. */
+    private long proudUntil;
     /**
      * The first half of a tree is done and the second has not started: the
      * druid is not called away here, so a tree it started always stands.
      */
     private boolean betweenHalves;
+    /** Someone stood on the sapling as the tree was to come up: once they are off it, one more heave and it stands. */
+    private boolean treeHeld;
     /** This crop or mine step's finish sound has played (led before the step ends); reset each step. */
     private boolean finishCued;
     /** Ticks left in the current step's dances; above zero the druid is mid-step. */
@@ -197,6 +253,25 @@ public final class DruidActivity extends WorkActivity {
     /** The current step's full length in ticks, for paying the dances of a step cut short. */
     private int stepTicks;
     private int stepDances;
+    /** The current step as its moves were planned, and those moves ({@link DruidMoves}); none for a crop, which it dances for. */
+    @Nullable private DruidMoves.Step moveStep;
+    private List<DruidMoves.Piece> moves = List.of();
+    private int nextMove;
+    /**
+     * Ticks this job was given, what the moves are timed by. Not game time: a sad druid loses one tick in four, and
+     * its clips run that much slower (NpcEntity.workClipSpeed), so counted here a hit still lands as the thing grows.
+     */
+    private long workTicks;
+    /** Game time of the last tick of a step: a gap means something held the druid up. */
+    private long lastStepTickAt;
+    /** Work tick the last hit (tree up, rock slammed shut) has run out; the druid finishes it before it turns to anything else. */
+    private long hitEndsAt;
+    /** The move it is in, when that started and how fast it plays: where its hands are now. Null before its first one. */
+    @Nullable private DruidMoves.Piece playing;
+    private long moveStartedAt;
+    private int stepsToShrug = MIN_STEPS_TO_SHRUG;
+    /** More game ticks than this between two ticks of a step and the druid was held up; a sad one skips one, so 2 is normal. */
+    private static final int HELD_UP_TICKS = 2;
     private int waitTicks;
 
     private int cropSteps;
@@ -218,12 +293,16 @@ public final class DruidActivity extends WorkActivity {
 
     @Override
     protected Status doTick(Context ctx) {
+        workTicks++;
         if (!settings(ctx).getBool(DruidSettingsSchema.WORK_ENABLED)) return Status.DONE;
 
-        if (handoffMiner != null && danceTimer <= 0
-                && (duty != Duty.MINE || visitBlocks >= MIN_BLOCKS_BEFORE_HANDOFF)) {
-            return handOver(ctx);
-        }
+        boolean handOver = handoffMiner != null && danceTimer <= 0
+                && (duty != Duty.MINE || visitBlocks
+                        >= (mineWasWorkedOut ? WORKED_OUT_HANDOFF_BLOCKS : MIN_BLOCKS_BEFORE_HANDOFF));
+        // The arms are still up from the last hit: that is played out first,
+        // half a second at most. The next step here plans itself round it.
+        if (danceTimer <= 0 && (duty == null || handOver) && isHitRunning(ctx)) return Status.RUNNING;
+        if (handOver) return handOver(ctx);
 
         if (sub != null) {
             Status status = sub.tickOuter(ctx);
@@ -263,6 +342,8 @@ public final class DruidActivity extends WorkActivity {
             beginStep(ctx);
             return Status.RUNNING;
         }
+        // Its own moves hold until something ends them, unlike the dance.
+        if (ctx.npc().getAnimation().isDruidWork()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         return chooseNext(ctx);
     }
 
@@ -274,6 +355,7 @@ public final class DruidActivity extends WorkActivity {
         if (exitPath != null) haltExit(ctx);
         newTree = null;
         newTreeLook = null;
+        hitEndsAt = 0L;
         endJob(ctx);
         releaseField(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -296,21 +378,13 @@ public final class DruidActivity extends WorkActivity {
     }
 
     /**
-     * Mid-dance. A player opening the druid's screen does not cut the magic
-     * short: the brain lets the step finish, and in the tick {@link #tickDance}
-     * leaves between steps it stops the druid and turns it to the player.
+     * Mid-dance: the magic is not cut short, and in the tick {@link #tickDance}
+     * leaves between steps the druid stops and turns to the player. A job that
+     * fills a place ({@link Duty#fillsPlace}) runs to its end first.
      */
-    public boolean isPerformingMagic() {
-        return danceTimer > 0;
-    }
-
-    /**
-     * On a mine job, from the walk there until it ends. An open screen does
-     * not stop the druid between steps here; it turns to the player once the
-     * job is over.
-     */
-    public boolean isRegrowingMine() {
-        return duty == Duty.MINE;
+    @Override
+    public boolean carriesOnWithScreenOpen() {
+        return danceTimer > 0 || (duty != null && duty.fillsPlace);
     }
 
     // =========================================================================
@@ -382,6 +456,9 @@ public final class DruidActivity extends WorkActivity {
         // it grows back, and the gap while the miner is away is the druid's
         // only chance at it. Other mines wait their turn after crops and saplings.
         if (mines && startMineJob(ctx, true)) return started(ctx, "a mine");
+        // A Dig Site with nothing left to brush, the same way.
+        boolean digSites = settings.getBool(DruidSettingsSchema.REFILL_DIG_SITES_ENABLED);
+        if (digSites && startDigSiteJob(ctx, true)) return started(ctx, "a dig site");
         boolean cropsOn = settings.getBool(DruidSettingsSchema.TEND_CROPS_ENABLED)
                 && cropSteps < MAX_CROP_STEPS_PER_SESSION;
         boolean saplingsOn = settings.getBool(DruidSettingsSchema.GROW_SAPLINGS_ENABLED)
@@ -396,6 +473,7 @@ public final class DruidActivity extends WorkActivity {
         if (cropsFirst && cropsOn && startCropJob(ctx, crowd, false)) return started(ctx, "crops");
         if (saplingsOn && startSaplingJob(ctx, crowd)) return started(ctx, "saplings");
         if (mines && startMineJob(ctx, false)) return started(ctx, "a mine");
+        if (digSites && startDigSiteJob(ctx, false)) return started(ctx, "a dig site");
         if (!cropsFirst && cropsOn && startCropJob(ctx, crowd, false)) return started(ctx, "crops");
         // Every other kind of work is done or off: crops in a field another
         // druid holds are better than standing idle. The crowd penalty still
@@ -473,9 +551,9 @@ public final class DruidActivity extends WorkActivity {
 
     private Status finishSession(Context ctx) {
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        // Torches taken out of a mine go to the storage room, where the
-        // miner restocks from.
-        if (carriesTorches(ctx) && DepositActivity.countDepositable(ctx) > 0) {
+        // Torches taken out of a mine and rungs grown over at a Dig Site go to
+        // the storage room, where the miner and the Relic Hunter restock from.
+        if (carriesReturns(ctx) && DepositActivity.countDepositable(ctx) > 0) {
             sub = new DepositActivity();
             return Status.RUNNING;
         }
@@ -545,7 +623,8 @@ public final class DruidActivity extends WorkActivity {
             lastDuty = duty;
             sapling = target;
             stand = spot;
-            lookTarget = target.centre();
+            // Of a square, the one beside it: the middle is out of its reach.
+            lookTarget = target.nearest(spot);
             goToStand(ctx);
             return true;
         }
@@ -596,6 +675,7 @@ public final class DruidActivity extends WorkActivity {
         plan = bestPlan;
         minePlanRevision = reservations.revision();
         minePlanBorder = MineReservations.Border.of(ctx.mgr());
+        mineWasWorkedOut = bestScan.workedOut();
         mineBlocks.clear();
         mineBlocks.addAll(bestScan.blocks());
         visitBlocks = 0;
@@ -603,6 +683,49 @@ public final class DruidActivity extends WorkActivity {
         stand = spot;
         BlockPos mouth = best.mouth();
         lookTarget = new Vec3(mouth.getX() + 0.5, mouth.getY() + 1.0, mouth.getZ() + 0.5);
+        goToStand(ctx);
+        return true;
+    }
+
+    /**
+     * A Dig Site to fill back up ({@link DigSiteRefill}): with {@code dugOutOnly},
+     * only one with nothing left to brush. The one with the most to fill wins.
+     */
+    private boolean startDigSiteJob(Context ctx, boolean dugOutOnly) {
+        DigSiteBuilding best = null;
+        List<BlockPos> bestCells = null;
+        for (Building building : ctx.mgr().getBuildings()) {
+            if (!(building instanceof DigSiteBuilding candidate)) continue;
+            BlockPos key = candidate.getDoorPos();
+            if (unreachable.contains(key)
+                    || ctx.mgr().getClaims().isClaimedByOther(key, ctx.model().npcId)
+                    || !DigSiteRefill.wanted(ctx, candidate, dugOutOnly)) {
+                continue;
+            }
+            List<BlockPos> cells = DigSiteRefill.scan(ctx.level(), candidate);
+            if (cells.isEmpty()) continue;
+            if (bestCells == null || cells.size() > bestCells.size()) {
+                best = candidate;
+                bestCells = cells;
+            }
+        }
+        if (best == null) return false;
+        BlockPos spot = DigSiteRefill.standSpot(ctx, best);
+        if (spot == null || !claim(ctx, best.getDoorPos())) {
+            unreachable.add(best.getDoorPos());
+            return false;
+        }
+        duty = Duty.DIG_SITE;
+        lastDuty = duty;
+        digSite = best;
+        digSiteWasDugOut = com.alex.test.village.villagers.relichunter.behavior.RelicHunterActivity
+                .dugOut(ctx.level(), ctx.mgr(), best);
+        digBlocks.clear();
+        digBlocks.addAll(bestCells);
+        visitBlocks = 0;
+        stand = spot;
+        lookTarget = DigSiteRefill.lookTarget(best);
+        DigSites.druidHolds(best, ctx.level().getGameTime() + FIELD_HOLD_TICKS);
         goToStand(ctx);
         return true;
     }
@@ -700,9 +823,16 @@ public final class DruidActivity extends WorkActivity {
                 }
                 // A tree takes its band's time, not a count of dances.
                 ticks = DruidBalance.saplingStageTicks(level, sapling.twoByTwo());
+                if (treeHeld) {
+                    if (!saplingIsClear(ctx)) return;
+                    ticks = DruidMoves.lastHeaveTicks();
+                }
             }
             case MINE -> {
                 if (!readyForNextBlock(ctx)) return;
+            }
+            case DIG_SITE -> {
+                if (!readyForNextFill(ctx)) return;
             }
         }
         // Clients hum from here. A tree's stays on through the one-tick gap
@@ -712,14 +842,126 @@ public final class DruidActivity extends WorkActivity {
             case CROP -> NpcEntity.DruidCast.CROPS;
             case SAPLING -> NpcEntity.DruidCast.TREE;
             case MINE -> NpcEntity.DruidCast.MINE;
+            case DIG_SITE -> NpcEntity.DruidCast.MINE;
         });
         // Experience is per dance, so time spent on a tree pays the same
         // per second as time spent on crops or mines.
         stepDances = Math.max(1, Math.round(ticks / (float) DruidBalance.DANCE_TICKS));
         stepTicks = ticks;
         danceTimer = ticks;
-        ctx.npc().setAnimation(VillagerAnimationState.DANCE);
-        lookAtTarget(ctx);
+        lastStepTickAt = ctx.level().getGameTime();
+        if (duty == Duty.CROP) {
+            moveStep = null;
+            moves = List.of();
+            ctx.npc().setAnimation(VillagerAnimationState.DANCE);
+            lookAtTarget(ctx);
+        } else {
+            planMoves(ctx, ticks);
+            treeHeld = false;
+            faceWork(ctx);
+            holdMoves(ctx);
+        }
+    }
+
+    // =========================================================================
+    // The moves of a step (looks only; the step's length never depends on them)
+    // =========================================================================
+
+    /** Lays the step's moves out so that the hit lands as the tree, the rock or the earth grows. */
+    private void planMoves(Context ctx, int ticks) {
+        // Straight on from the step before, or from a walk, a wait or a chat?
+        boolean goesOn = ctx.npc().getAnimation().isDruidWork();
+        int tail = goesOn ? (int) Math.max(0L, hitEndsAt - workTicks) : 0;
+        boolean ends = false;
+        boolean shrug = false;
+        DruidMoves.Job job = DruidMoves.Job.MINE;
+        if (duty == Duty.SAPLING && sapling != null) {
+            // On its knees it only reaches a sapling that grows on its own level.
+            job = !treeHeld && stand != null && stand.getY() == sapling.base().getY()
+                    ? DruidMoves.Job.TREE : DruidMoves.Job.TREE_STANDING;
+            ends = DruidSaplings.nextStageMakesTree(ctx.level(), sapling);
+        } else {
+            if (duty == Duty.DIG_SITE) job = DruidMoves.Job.DIG_SITE;
+            if (goesOn && --stepsToShrug <= 0) {
+                shrug = true;
+                stepsToShrug = Mth.nextInt(ctx.npc().getRandom(), MIN_STEPS_TO_SHRUG, MAX_STEPS_TO_SHRUG);
+            }
+        }
+        moveStep = new DruidMoves.Step(job, ticks, !goesOn, ends, tail, shrug);
+        moves = DruidMoves.plan(moveStep, ThreadLocalRandom.current());
+        nextMove = 0;
+    }
+
+    /**
+     * A cleric held the druid up in the middle of a step: it stood idle meanwhile, so what is left of the step begins
+     * with an opening again and ends in its hit, a few seconds longer if that is what it takes.
+     */
+    private void resumeMoves(Context ctx) {
+        if (moveStep == null) return;
+        moveStep = DruidMoves.resumed(moveStep, danceTimer);
+        moves = DruidMoves.plan(moveStep, ThreadLocalRandom.current());
+        nextMove = 0;
+        stepTicks = moveStep.ticks();
+        danceTimer = stepTicks;
+        finishCued = false;
+        // Held after the finish sound: the hum had stopped, and the tree is a few seconds off again.
+        if (duty == Duty.SAPLING) ctx.npc().setDruidCast(NpcEntity.DruidCast.TREE);
+    }
+
+    /** Starts the moves due by now, and holds the running one: whatever cut in gives way to it again. */
+    private void holdMoves(Context ctx) {
+        int elapsed = stepTicks - danceTimer;
+        NpcEntity npc = ctx.npc();
+        boolean started = false;
+        while (nextMove < moves.size() && moves.get(nextMove).start() <= elapsed) {
+            nextMove++;
+            started = true;
+        }
+        if (nextMove == 0) return;   // the end of the last step's hit
+        DruidMoves.Piece piece = moves.get(nextMove - 1);
+        if (!started) {
+            npc.setAnimation(piece.clip());
+            return;
+        }
+        // A new sequence each time: that is what starts a clip from its first frame on the client.
+        npc.startWorkAnimation(piece.clip(), piece.speed());
+        playing = piece;
+        moveStartedAt = workTicks;
+        if (piece.clip().druidHitTick() >= 0) {
+            hitEndsAt = workTicks + DruidMoves.pieceTicks(piece.clip());
+        }
+    }
+
+    /** The last hit has landed and its end still shows. */
+    private boolean isHitRunning(Context ctx) {
+        return ctx.npc().getAnimation().druidHitTick() >= 0 && workTicks < hitEndsAt;
+    }
+
+    /**
+     * Square to its work and in the middle of its tile: the hands of its moves
+     * land where the thing should be, not where the druid happens to look.
+     */
+    private void faceWork(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (stand != null) {
+            Vec3 off = new Vec3(stand.getX() + 0.5 - npc.getX(), 0.0, stand.getZ() + 0.5 - npc.getZ());
+            double dist = off.length();
+            if (dist > 0.01 && dist < CENTRE_RANGE) {
+                npc.move(MoverType.SELF, dist <= CENTRE_SPEED ? off : off.scale(CENTRE_SPEED / dist));
+            }
+        }
+        if (lookTarget != null) face(npc, lookTarget);
+    }
+
+    /** Turns the whole druid to {@code at}; clients turn it there smoothly (NpcEntity.createBodyControl). */
+    private static void face(NpcEntity npc, Vec3 at) {
+        double dx = at.x - npc.getX();
+        double dz = at.z - npc.getZ();
+        if (dx * dx + dz * dz < 1.0e-4) return;
+        float yaw = Mth.wrapDegrees((float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f);
+        npc.setYRot(yaw);
+        npc.setYBodyRot(yaw);
+        npc.setYHeadRot(yaw);
     }
 
     /**
@@ -733,7 +975,7 @@ public final class DruidActivity extends WorkActivity {
         }
         if (!refreshMinePlan(ctx)) return false;
         if (MineRegrowth.someoneInside(ctx, plan)) {
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            if (!isHitRunning(ctx)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             lookAtTarget(ctx);
             if (++waitTicks > OCCUPIED_GIVE_UP_TICKS) {
                 diary(ctx, "DRUID gave up waiting for the mine at "
@@ -753,6 +995,72 @@ public final class DruidActivity extends WorkActivity {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Whether the Dig Site visit can go on to another block. Waits, standing
+     * idle, while anyone is in the pit; hands the site back to a Relic Hunter
+     * who wants it once the visit has filled its minimum.
+     */
+    private boolean readyForNextFill(Context ctx) {
+        if (digSite == null || !digSite.isValid()) {
+            endJob(ctx);
+            return false;
+        }
+        long now = ctx.level().getGameTime();
+        int handoff = digSiteWasDugOut ? DUG_OUT_HANDOFF_BLOCKS : MIN_BLOCKS_BEFORE_HANDOFF;
+        if (DigSites.wantedBack(digSite, now) && visitBlocks >= handoff) {
+            diary(ctx, "DRUID left the dig site at " + digSite.getDoorPos().toShortString()
+                    + " to a delver");
+            DigSites.druidYields(digSite, now + YIELDED_MINE_TICKS);
+            endJob(ctx);
+            if (!isHitRunning(ctx)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            return false;
+        }
+        // Renewed each step, so the hold only lapses if the druid is gone.
+        DigSites.druidHolds(digSite, now + FIELD_HOLD_TICKS);
+        if (DigSiteRefill.someoneInside(ctx, digSite)) {
+            if (!isHitRunning(ctx)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            lookAtTarget(ctx);
+            if (++waitTicks > OCCUPIED_GIVE_UP_TICKS) {
+                diary(ctx, "DRUID gave up waiting for the dig site at "
+                        + digSite.getDoorPos().toShortString() + " to empty");
+                unreachable.add(digSite.getDoorPos());
+                endJob(ctx);
+            }
+            return false;
+        }
+        waitTicks = 0;
+        while (!digBlocks.isEmpty() && !DigSiteRefill.canFill(ctx.level(), digBlocks.peekFirst())) {
+            digBlocks.pollFirst();
+        }
+        if (digBlocks.isEmpty()) {
+            endJob(ctx);
+            return false;
+        }
+        return true;
+    }
+
+    private void finishDigSiteStep(Context ctx, boolean twice) {
+        if (digSite == null) { endJob(ctx); return; }
+        int wanted = twice ? 2 : 1;
+        int grown = 0;
+        while (grown < wanted && !digBlocks.isEmpty()) {
+            BlockPos pos = digBlocks.pollFirst();
+            if (!DigSiteRefill.canFill(ctx.level(), pos)) continue;
+            // Never into something standing there; the cell waits for another visit.
+            if (MineRegrowth.hasEntityAt(ctx.level(), pos)) continue;
+            int rung = DigSiteRefill.fill(ctx, digSite, pos);
+            if (rung > 0) {
+                // The rung grown over goes back to storage, where the Relic Hunter fetches ladders.
+                ItemStack ladder = VillageItemOwnership.produce(new ItemStack(Items.LADDER, rung), ctx.mgr());
+                if (!ctx.npc().getInventory().addItem(ladder)) ItemLossLog.drop(ctx, ladder, "dig site rung, pack full");
+            }
+            if (grown == 0 && !finishCued) mineFinishCue(ctx, pos);
+            grown++;
+        }
+        if (grown >= 2 && lookTarget != null) DruidEffects.doubleStep(ctx.level(), lookTarget);
+        visitBlocks += grown;
     }
 
     /**
@@ -783,12 +1091,20 @@ public final class DruidActivity extends WorkActivity {
     }
 
     private Status tickDance(Context ctx) {
+        long now = ctx.level().getGameTime();
+        if (duty != Duty.CROP && now - lastStepTickAt > HELD_UP_TICKS) resumeMoves(ctx);
+        lastStepTickAt = now;
         danceTimer--;
         // Held every tick: setting the state it already has costs nothing, and
         // holding it stops NpcEntity's 60-tick auto-return from dropping the
         // druid to IDLE part-way through a longer bout.
-        ctx.npc().setAnimation(VillagerAnimationState.DANCE);
-        lookAtTarget(ctx);
+        if (duty == Duty.CROP) {
+            ctx.npc().setAnimation(VillagerAnimationState.DANCE);
+            lookAtTarget(ctx);
+        } else {
+            faceWork(ctx);
+            holdMoves(ctx);
+        }
         danceEffects(ctx);
         // Vanilla can grow the sapling itself (a random tick). Noticed within
         // a second, that ends the dance the way a tree the druid grew does,
@@ -799,18 +1115,27 @@ public final class DruidActivity extends WorkActivity {
             saplingGoneMidDance(ctx);
             return Status.RUNNING;
         }
+        // Or it took the first of its two stages by itself: then the tree
+        // stands at the end of this half, and the moves have to get there.
+        if (duty == Duty.SAPLING && sapling != null && moveStep != null && !moveStep.ends()
+                && danceTimer > 0 && danceTimer % SAPLING_CHECK_TICKS == 0
+                && DruidSaplings.nextStageMakesTree(ctx.level(), sapling)) {
+            moves = DruidMoves.endNow(moves, moveStep, stepTicks - danceTimer, ThreadLocalRandom.current());
+            moveStep = new DruidMoves.Step(moveStep.job(), stepTicks, moveStep.opening(), true, 0, false);
+        }
         // The finish sound leads the tree by a moment, so it lands as the tree
         // pops; the hum fades out under it.
         if (duty == Duty.SAPLING && sapling != null && danceTimer == DruidSounds.leadTicks()
-                && DruidSaplings.nextStageMakesTree(ctx.level(), sapling)) {
+                && DruidSaplings.nextStageMakesTree(ctx.level(), sapling)
+                && !DruidSaplings.someoneOn(ctx, sapling)) {
             DruidSounds.treeFinishCue(ctx.level(), sapling.centre());
             ctx.npc().setDruidCast(NpcEntity.DruidCast.NONE);
         }
-        // Crops: only the stage that makes the crop fully grown, and the hum
+        // Crops: only the step that makes the crop fully grown, and the hum
         // fades under it. Mines: every block, if the next one can still grow;
         // the hum carries on.
         if (duty == Duty.CROP && !finishCued && danceTimer == DruidSounds.cropLeadTicks()
-                && nextStageRipens(ctx)) {
+                && stepRipensCrop(ctx)) {
             cropFinishCue(ctx);
         }
         if (duty == Duty.MINE && !finishCued && danceTimer == DruidSounds.mineLeadTicks()
@@ -833,8 +1158,8 @@ public final class DruidActivity extends WorkActivity {
         // step here, in the same tick, kept it mid-step every time the brain
         // looked, and it worked the mine all night. The same gap lets an open
         // screen stop it and turn it to face the player. The next step or job
-        // starts on the next tick; DANCE is left set, so a druid that carries
-        // straight on does not restart its looping clip.
+        // starts on the next tick; the clip is left on, so a druid that carries
+        // straight on neither restarts its dance nor cuts the end off a hit.
         return Status.RUNNING;
     }
 
@@ -848,21 +1173,58 @@ public final class DruidActivity extends WorkActivity {
             // The mouth, not the block being grown: that is often deep in
             // the tunnel, and a stream through solid rock would look wrong.
             case MINE -> lookTarget;
+            case DIG_SITE -> lookTarget;
         };
         if (target == null) return;
         DruidEffects.Kind kind = switch (duty) {
             case CROP -> DruidEffects.Kind.CROP;
             case SAPLING -> DruidEffects.Kind.SAPLING;
             case MINE -> DruidEffects.Kind.MINE;
+            case DIG_SITE -> DruidEffects.Kind.MINE;
         };
-        DruidEffects.danceTick(ctx.level(), ctx.npc(), kind, target, ctx.brain().druidSkillLevel());
+        int skill = ctx.brain().druidSkillLevel();
+        if (duty == Duty.CROP) {
+            DruidEffects.danceTick(ctx.level(), ctx.npc(), kind, target, skill);
+        } else if (playing != null) {
+            float clipTick = (workTicks - moveStartedAt) * playing.speed()
+                    - VillagerAnimationState.WORK_BLEND_TICKS;
+            VillagerAnimationState clip = playing.clip();
+            if (clip == VillagerAnimationState.DRUID_MINE_SLAM && Math.round(clipTick) == clip.druidHitTick()) {
+                DruidEffects.stamp(ctx.level(), ctx.npc());
+            }
+            DruidEffects.moveTick(ctx.level(), ctx.npc(), kind, target, skill, clip, clipTick, workTicks);
+        }
+    }
+
+    /**
+     * Asked by every job as its step ends, before anything grows: the place is still there and nobody has walked
+     * into it during the step. No: nothing grows, and the next step waits for them. No default, so a new kind of
+     * job has to answer too.
+     */
+    private boolean mayGrowNow(Context ctx) {
+        return switch (duty) {
+            case CROP -> true;
+            // The first of its two stages is still a sapling: nobody is in its way.
+            case SAPLING -> sapling == null || !DruidSaplings.nextStageMakesTree(ctx.level(), sapling)
+                    || !DruidSaplings.someoneOn(ctx, sapling);
+            // The plan first: it may have changed during the step, and a paused mine ends the job.
+            case MINE -> plan == null || (refreshMinePlan(ctx)
+                    && (mineBlocks.isEmpty() || !MineRegrowth.someoneInside(ctx, plan)));
+            case DIG_SITE -> digSite == null
+                    || (digSite.isValid() && !DigSiteRefill.someoneInside(ctx, digSite));
+        };
     }
 
     private void finishStep(Context ctx, int level, boolean twice) {
+        if (!mayGrowNow(ctx)) {
+            treeHeld = duty == Duty.SAPLING;
+            return;
+        }
         switch (duty) {
             case CROP -> finishCropStep(ctx, twice);
             case SAPLING -> finishSaplingStep(ctx);
             case MINE -> finishMineStep(ctx, level, twice);
+            case DIG_SITE -> finishDigSiteStep(ctx, twice);
         }
     }
 
@@ -873,12 +1235,13 @@ public final class DruidActivity extends WorkActivity {
         if (state != null && state.getBlock() instanceof CropBlock crop
                 && crop.getAge(state) < crop.getMaxAge()) {
             int age = crop.getAge(state);
-            int nextAge = Math.min(crop.getMaxAge(), age + (twice ? 2 : 1));
+            int stages = DruidBalance.CROP_STAGES_PER_STEP;
+            int nextAge = Math.min(crop.getMaxAge(), age + (twice ? stages * 2 : stages));
             ctx.level().setBlock(tile, crop.getStateForAge(nextAge), 3);
-            // A master's double from two short of full had no warning: its sound now.
+            // A master's double that ripens it from further off had no warning: its sound now.
             if (nextAge == crop.getMaxAge() && !finishCued) cropFinishCue(ctx);
             // Only a real double gets the flourish, not one capped at full grown.
-            DruidEffects.cropGrown(ctx.level(), tile, nextAge - age >= 2);
+            DruidEffects.cropGrown(ctx.level(), tile, nextAge - age > stages);
             cropSteps++;
             diary(ctx, "DRUID tended crop at " + tile.toShortString() + " -> age " + nextAge);
         }
@@ -919,12 +1282,34 @@ public final class DruidActivity extends WorkActivity {
     }
 
     /**
+     * Whether the tree that was held back can come up now. Waits, standing idle,
+     * while someone is on the sapling, as at an occupied mine.
+     */
+    private boolean saplingIsClear(Context ctx) {
+        // The arms come down first.
+        if (isHitRunning(ctx)) return false;
+        if (!DruidSaplings.someoneOn(ctx, sapling)) {
+            waitTicks = 0;
+            return true;
+        }
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        lookAtTarget(ctx);
+        if (++waitTicks > OCCUPIED_GIVE_UP_TICKS) {
+            diary(ctx, "DRUID gave up waiting for someone to step off the sapling at "
+                    + sapling.base().toShortString());
+            if (claimed != null) unreachable.add(claimed);
+            endJob(ctx);
+        }
+        return false;
+    }
+
+    /**
      * The sapling vanished mid-dance. The dances so far still count; if a
      * tree stands there now, vanilla grew it, and the druid ends as if it had.
      */
     private void saplingGoneMidDance(Context ctx) {
         DruidSaplings.Target target = sapling;
-        int danced = Math.round((stepTicks - danceTimer) / (float) DruidBalance.DANCE_TICKS);
+        int danced = Math.max(0, stepDances - Math.round(danceTimer / (float) DruidBalance.DANCE_TICKS));
         if (danced > 0) {
             ctx.brain().onDruidDances(ctx, danced);
             workedThisSession = true;
@@ -943,6 +1328,8 @@ public final class DruidActivity extends WorkActivity {
      */
     private void treeStood(Context ctx, DruidSaplings.Target target, boolean byItself) {
         Vec3 centre = target.centre();
+        // The trunk in front of it: turned to the middle of a 2x2, its hands would go into the bark.
+        Vec3 ahead = lookTarget != null ? lookTarget : centre;
         // Still humming means the cue has not played yet.
         if (ctx.npc().getDruidCast() == NpcEntity.DruidCast.TREE) DruidSounds.treeFinishCue(ctx.level(), centre);
         DruidEffects.treeGrown(ctx.level(), centre, target.twoByTwo());
@@ -955,17 +1342,18 @@ public final class DruidActivity extends WorkActivity {
         beginExit(ctx);
         if (WalkFeel.newTree) {
             newTree = target.base();
-            newTreeLook = centre.add(0.0, 1.5, 0.0);
+            newTreeLook = ahead.add(0.0, 1.5, 0.0);
             newTreeWaitUntil = ctx.level().getGameTime() + NEW_TREE_MAP_WAIT_TICKS;
             newTreeIdle = false;
+            newTreeKnown = false;
         }
     }
 
     private void finishMineStep(Context ctx, int level, boolean twice) {
         if (plan == null) { endJob(ctx); return; }
-        if (!refreshMinePlan(ctx)) return;
         if (mineBlocks.isEmpty()) { endJob(ctx); return; }
-        int wanted = twice ? 2 : 1;
+        int perStep = DruidBalance.mineBlocksPerStep(level);
+        int wanted = twice ? perStep * 2 : perStep;
         int grown = 0;
         int kept = 0;
         while (grown < wanted && !mineBlocks.isEmpty()) {
@@ -975,14 +1363,14 @@ public final class DruidActivity extends WorkActivity {
             // for another visit.
             if (MineRegrowth.hasEntityAt(ctx.level(), pos)) continue;
             kept += MineRegrowth.fill(ctx, pos, level);
-            // One sound per step, even when two blocks grow. Normally led
+            // One sound per step, however many blocks grow. Normally led
             // in tickDance; here only when the lead was longer than the step.
             if (grown == 0 && !finishCued) mineFinishCue(ctx, pos);
             grown++;
         }
-        // At the mouth, where it can be seen; the blocks themselves are often
-        // deep in the tunnel behind rock.
-        if (grown >= 2 && lookTarget != null) DruidEffects.doubleStep(ctx.level(), lookTarget);
+        // Only a real double gets the flourish. At the mouth, where it can be
+        // seen; the blocks themselves are often deep in the tunnel behind rock.
+        if (grown > perStep && lookTarget != null) DruidEffects.doubleStep(ctx.level(), lookTarget);
         visitBlocks += grown;
         if (kept > 0) {
             visitTorches += kept;
@@ -993,11 +1381,13 @@ public final class DruidActivity extends WorkActivity {
         }
     }
 
-    /** The crop is one stage short of fully grown, so this step ripens it. */
-    private boolean nextStageRipens(Context ctx) {
+    /** The crop is no more stages short of fully grown than a step gives, so this step ripens it. */
+    private boolean stepRipensCrop(Context ctx) {
         if (cropTile == null) return false;
         BlockState state = ctx.level().getBlockState(cropTile);
-        return state.getBlock() instanceof CropBlock crop && crop.getAge(state) == crop.getMaxAge() - 1;
+        if (!(state.getBlock() instanceof CropBlock crop)) return false;
+        int left = crop.getMaxAge() - crop.getAge(state);
+        return left > 0 && left <= DruidBalance.CROP_STAGES_PER_STEP;
     }
 
     private void cropFinishCue(Context ctx) {
@@ -1007,8 +1397,9 @@ public final class DruidActivity extends WorkActivity {
         ctx.npc().setDruidCast(NpcEntity.DruidCast.NONE);
     }
 
-    /** A block of this visit would grow if the step ended now: the same test {@link #finishMineStep} makes. */
+    /** A block of this visit would grow if the step ended now: as {@link #mayGrowNow} and {@link #finishMineStep} test it. */
     private boolean nextMineBlockCanGrow(Context ctx) {
+        if (plan == null || MineRegrowth.someoneInside(ctx, plan)) return false;
         for (BlockPos pos : mineBlocks) {
             if (MineRegrowth.canRegrow(ctx.level(), pos) && !MineRegrowth.hasEntityAt(ctx.level(), pos)) {
                 return true;
@@ -1036,6 +1427,15 @@ public final class DruidActivity extends WorkActivity {
                     + mine.mouth().toShortString()
                     + (visitTorches > 0 ? ", kept " + visitTorches + " torch(es)" : ""));
         }
+        if (duty == Duty.DIG_SITE && digSite != null) {
+            if (visitBlocks > 0) {
+                diary(ctx, "DRUID filled " + visitBlocks + " block(s) of the dig site at "
+                        + digSite.getDoorPos().toShortString());
+            }
+            DigSites.druidLeaves(digSite);
+        }
+        digSite = null;
+        digBlocks.clear();
         if (claimed != null) {
             ctx.mgr().getClaims().release(claimed, ctx.model().npcId);
             claimed = null;
@@ -1055,7 +1455,11 @@ public final class DruidActivity extends WorkActivity {
         settling = false;
         waitTicks = 0;
         danceTimer = 0;
+        moveStep = null;
+        moves = List.of();
+        nextMove = 0;
         betweenHalves = false;
+        treeHeld = false;
         finishCued = false;
         // Every way out of a job (done, blocked, gone, stopped) ends here.
         ctx.npc().setDruidCast(NpcEntity.DruidCast.NONE);
@@ -1220,7 +1624,8 @@ public final class DruidActivity extends WorkActivity {
                 npc.teleportTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5);
             }
         }
-        npc.setAnimation(VillagerAnimationState.IDLE);
+        // The arms come down first; a tree vanilla grew has nothing to play out.
+        if (!isHitRunning(ctx)) npc.setAnimation(VillagerAnimationState.IDLE);
         exitPath = path;
         exitIndex = 1;
         exitStallTicks = 0;
@@ -1232,6 +1637,7 @@ public final class DruidActivity extends WorkActivity {
         List<BlockPos> path = exitPath;
         List<SoundEvent> cut = new ArrayList<>(0);
         clearLeavesOnBody(ctx, cut);
+        if (npc.getAnimation().isDruidWork()) npc.setAnimation(VillagerAnimationState.IDLE);
         while (exitIndex < path.size() && isOnCell(npc, path.get(exitIndex))) {
             exitIndex++;
             exitStallTicks = 0;
@@ -1264,9 +1670,10 @@ public final class DruidActivity extends WorkActivity {
     }
 
     /**
-     * Stands facing the tree just grown until the village map has re-read the
-     * ground round it (about a second, {@code NavDirtyTracker.markSoon}), at
-     * most {@link #NEW_TREE_MAP_WAIT_TICKS}. The next walk used to be planned
+     * Stands facing the tree just grown, looks it up to its crown, and waits
+     * until the village map has re-read the ground round it (about a second,
+     * {@code NavDirtyTracker.markSoon}), at most {@link #NEW_TREE_MAP_WAIT_TICKS}
+     * from the moment the tree stood. The next walk used to be planned
      * in the very next tick, on a map that still showed the sapling's tile as
      * open grass: it went straight through the new trunk and was cut there as
      * a stuck (10-18). Runs after the walk out from under the canopy.
@@ -1275,25 +1682,33 @@ public final class DruidActivity extends WorkActivity {
      */
     private boolean tickNewTreeWait(Context ctx) {
         BlockPos tree = newTree;
+        NpcEntity npc = ctx.npc();
         long now = ctx.level().getGameTime();
-        boolean timedOut = now >= newTreeWaitUntil;
-        if (tree == null || !WalkFeel.newTree || timedOut
-                || !ctx.mgr().isNavCatchingUpNear(tree, NEW_TREE_MAP_RADIUS)) {
-            if (tree != null) {
-                long waited = now - (newTreeWaitUntil - NEW_TREE_MAP_WAIT_TICKS);
-                diary(ctx, "DRUID waited " + waited + " ticks for the map to learn the tree at "
-                        + tree.toShortString() + (timedOut ? "; walking on before it did" : ""));
-            }
-            newTree = null;
-            newTreeLook = null;
-            return false;
-        }
         if (!newTreeIdle) {
             newTreeIdle = true;
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            proudUntil = workTicks + DruidMoves.pieceTicks(VillagerAnimationState.DRUID_TREE_PROUD);
+            npc.startWorkAnimation(VillagerAnimationState.DRUID_TREE_PROUD, 1f);
         }
-        Vec3 look = newTreeLook;
-        if (look != null) ctx.npc().getLookControl().setLookAt(look.x, look.y, look.z, 30f, 30f);
+        if (!newTreeKnown) {
+            boolean timedOut = now >= newTreeWaitUntil;
+            if (tree == null || !WalkFeel.newTree || timedOut
+                    || !ctx.mgr().isNavCatchingUpNear(tree, NEW_TREE_MAP_RADIUS)) {
+                newTreeKnown = true;
+                if (tree != null) {
+                    long waited = now - (newTreeWaitUntil - NEW_TREE_MAP_WAIT_TICKS);
+                    diary(ctx, "DRUID waited " + waited + " ticks for the map to learn the tree at "
+                            + tree.toShortString() + (timedOut ? "; walking on before it did" : ""));
+                }
+            }
+        }
+        // A cleric's hold ends the proud look: it does not start over, so there is nothing left to wait for.
+        if (newTreeKnown && (workTicks >= proudUntil || npc.getAnimation() != VillagerAnimationState.DRUID_TREE_PROUD)) {
+            newTree = null;
+            newTreeLook = null;
+            npc.setAnimation(VillagerAnimationState.IDLE);
+            return false;
+        }
+        if (newTreeLook != null) face(npc, newTreeLook);
         return true;
     }
 
@@ -1373,9 +1788,9 @@ public final class DruidActivity extends WorkActivity {
         return ProfessionSettings.of(ctx.npc(), DruidSettingsSchema.SCHEMA);
     }
 
-    private static boolean carriesTorches(Context ctx) {
+    private static boolean carriesReturns(Context ctx) {
         for (ItemStack stack : ctx.npc().getInventory().getSlots()) {
-            if (stack.is(Items.TORCH)) return true;
+            if (stack.is(Items.TORCH) || stack.is(Items.LADDER)) return true;
         }
         return false;
     }
@@ -1386,6 +1801,7 @@ public final class DruidActivity extends WorkActivity {
             case CROP -> "crop at " + (cropTile == null ? "?" : cropTile.toShortString());
             case SAPLING -> "sapling at " + (sapling == null ? "?" : sapling.base().toShortString());
             case MINE -> "mine at " + (mine == null ? "?" : mine.mouth().toShortString());
+            case DIG_SITE -> "dig site at " + (digSite == null ? "?" : digSite.getDoorPos().toShortString());
         };
     }
 
@@ -1405,7 +1821,8 @@ public final class DruidActivity extends WorkActivity {
     private static WorkReason druidIdle(ProfessionSettings settings) {
         boolean any = settings.getBool(DruidSettingsSchema.TEND_CROPS_ENABLED)
                 || settings.getBool(DruidSettingsSchema.GROW_SAPLINGS_ENABLED)
-                || settings.getBool(DruidSettingsSchema.REGROW_MINES_ENABLED);
+                || settings.getBool(DruidSettingsSchema.REGROW_MINES_ENABLED)
+                || settings.getBool(DruidSettingsSchema.REFILL_DIG_SITES_ENABLED);
         return any ? WorkReason.ALL_WELL : WorkReason.TASK_SWITCHED_OFF;
     }
 
@@ -1440,6 +1857,15 @@ public final class DruidActivity extends WorkActivity {
                 }
                 MineShaftPlan candidatePlan = MineReservations.planFor(candidate, reservations, ctx.mgr());
                 if (!MineRegrowth.scan(ctx, candidatePlan).blocks().isEmpty()) return true;
+            }
+        }
+        if (settings.getBool(DruidSettingsSchema.REFILL_DIG_SITES_ENABLED)) {
+            for (Building building : ctx.mgr().getBuildings()) {
+                if (!(building instanceof DigSiteBuilding site)) continue;
+                if (ctx.mgr().getClaims().isClaimedByOther(site.getDoorPos(), ctx.model().npcId)) continue;
+                if (DigSiteRefill.wanted(ctx, site, false) && !DigSiteRefill.scan(ctx.level(), site).isEmpty()) {
+                    return true;
+                }
             }
         }
         return WorkTrouble.because(druidIdle(settings));

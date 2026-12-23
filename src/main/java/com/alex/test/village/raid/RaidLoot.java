@@ -28,14 +28,17 @@ import java.util.List;
  * they came from. A looter killed gives them back to that container; one that
  * gets home puts them in the camp's war chest.
  *
- * <p>Never taken: village tokens, the guide book, enchanted gear and named
- * items. Raids steal, they do not ruin.
+ * <p>A looter never takes village tokens, the guide book, enchanted gear and
+ * named items. The Raiding Thief ({@link #pocket}) takes anything, but only half
+ * of a pile, and each pile only once a raid.
  */
 public final class RaidLoot {
 
     private static final String TAG = "dynamicvillages_loot";
     private static final String TAG_SOURCE = "source";
     private static final String TAG_ITEMS = "items";
+    /** The Raiding Thief's bag only: where each stack came from, in the order of the stacks. */
+    private static final String TAG_SOURCES = "sources";
 
     private RaidLoot() {}
 
@@ -106,6 +109,83 @@ public final class RaidLoot {
         return total;
     }
 
+    /** Names the pile in {@code slot}: the same one from both halves of a chest that share their contents. */
+    private static String pile(StorageInventory inventory, BlockPos pos, int slot) {
+        Object key = inventory.key();
+        return (key instanceof BlockPos at ? at.toShortString() : key instanceof java.util.UUID ? key.toString()
+                : pos.toShortString()) + "#" + slot;
+    }
+
+    /** Whether the container at {@code pos} holds a pile for the Raiding Thief: anything, except from the piles in {@code robbed}. */
+    static boolean hasPile(ServerLevel level, BlockPos pos, boolean foodOnly, java.util.Set<String> robbed) {
+        StorageInventory inventory = StorageContainers.inventory(level, pos);
+        if (inventory == null) return false;
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            if (pocketable(inventory.peek(slot), foodOnly) && !robbed.contains(pile(inventory, pos, slot))) return true;
+        }
+        return false;
+    }
+
+    /** The Raiding Thief takes anything; in a hungry raid any food. */
+    private static boolean pocketable(ItemStack stack, boolean foodOnly) {
+        return !stack.isEmpty() && (!foodOnly || VillageItemOwnership.isVillagerFood(stack));
+    }
+
+    /** Emeralds' worth of what it carries. */
+    static double carriedValue(Mob looter, ServerLevel level) {
+        double total = 0;
+        for (ItemStack stack : carried(looter, level)) total += value(stack);
+        return total;
+    }
+
+    /**
+     * The Raiding Thief puts half of the most valuable pile of the container at {@code pos} in its bag, on top of what is
+     * in it already; what a looter would leave alone (tokens, named and enchanted things, filled boxes) goes last: never from a pile in {@code robbed}, and no more than {@code left} emeralds' worth (but always one
+     * item). False when there was nothing (more) to take.
+     */
+    static boolean pocket(ServerLevel level, Mob thief, BlockPos pos, boolean foodOnly, double left, java.util.Set<String> robbed) {
+        StorageInventory inventory = StorageContainers.inventory(level, pos);
+        if (inventory == null) return false;
+        int best = -1;
+        double bestValue = -1;
+        boolean bestPlain = false;
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            ItemStack stack = inventory.peek(slot);
+            if (!pocketable(stack, foodOnly) || robbed.contains(pile(inventory, pos, slot))) continue;
+            double value = value(stack);
+            boolean plain = stealable(stack, false);
+            if (best < 0 || (plain == bestPlain ? value > bestValue : plain)) {
+                bestPlain = plain;
+                bestValue = value;
+                best = slot;
+            }
+        }
+        if (best < 0) return false;
+        ItemStack peek = inventory.peek(best);
+        // One normal stack at most: a modded slot can hold more than an item stack may save.
+        int share = ThiefMath.share(peek.getCount(), bestValue / peek.getCount(), left);
+        ItemStack taken = inventory.take(best, Math.min(share, peek.getMaxStackSize()));
+        if (taken.isEmpty()) return false;
+        robbed.add(pile(inventory, pos, best));
+        CompoundTag data = thief.getPersistentData();
+        CompoundTag tag = data.contains(TAG, Tag.TAG_COMPOUND) ? data.getCompound(TAG) : new CompoundTag();
+        ListTag items = tag.getList(TAG_ITEMS, Tag.TAG_COMPOUND);
+        long[] sources = java.util.Arrays.copyOf(tag.getLongArray(TAG_SOURCES), items.size() + 1);
+        sources[items.size()] = pos.asLong();
+        items.add(taken.save(new net.minecraft.nbt.CompoundTag()));
+        tag.put(TAG_ITEMS, items);
+        tag.putLongArray(TAG_SOURCES, sources);
+        tag.putLong(TAG_SOURCE, pos.asLong());
+        data.put(TAG, tag);
+        return true;
+    }
+
+    /** How many stacks a looter carries. */
+    static int stacks(Mob looter) {
+        CompoundTag data = looter.getPersistentData();
+        return data.contains(TAG, Tag.TAG_COMPOUND) ? data.getCompound(TAG).getList(TAG_ITEMS, Tag.TAG_COMPOUND).size() : 0;
+    }
+
     /** The stacks a looter carries (copies). */
     public static List<ItemStack> carried(Mob looter, ServerLevel level) {
         List<ItemStack> stacks = new ArrayList<>();
@@ -142,9 +222,11 @@ public final class RaidLoot {
      * Returns the stacks given back.
      */
     public static int giveBack(ServerLevel level, Mob looter) {
+        CompoundTag tag = looter.getPersistentData().getCompound(TAG);
+        if (tag.contains(TAG_SOURCES, Tag.TAG_LONG_ARRAY)) return emptyBagBack(level, looter, tag);
         List<ItemStack> stacks = carried(looter, level);
         if (stacks.isEmpty()) return 0;
-        BlockPos source = BlockPos.of(looter.getPersistentData().getCompound(TAG).getLong(TAG_SOURCE));
+        BlockPos source = BlockPos.of(tag.getLong(TAG_SOURCE));
         StorageInventory inventory = level.hasChunk(source.getX() >> 4, source.getZ() >> 4)
                 ? StorageContainers.inventory(level, source) : null;
         for (ItemStack stack : stacks) {
@@ -157,6 +239,31 @@ public final class RaidLoot {
         }
         clear(looter);
         return stacks.size();
+    }
+
+    /** {@link #giveBack} for the Raiding Thief's bag: each stack into the container it came from. */
+    private static int emptyBagBack(ServerLevel level, Mob thief, CompoundTag tag) {
+        ListTag items = tag.getList(TAG_ITEMS, Tag.TAG_COMPOUND);
+        long[] sources = tag.getLongArray(TAG_SOURCES);
+        java.util.Set<BlockPos> filled = new java.util.LinkedHashSet<>();
+        int back = 0;
+        for (int i = 0; i < items.size(); i++) {
+            ItemStack stack = ItemStack.of(items.getCompound(i));
+            if (stack.isEmpty()) continue;
+            back++;
+            BlockPos source = i < sources.length ? BlockPos.of(sources[i]) : null;
+            StorageInventory inventory = source != null && level.hasChunk(source.getX() >> 4, source.getZ() >> 4)
+                    ? StorageContainers.inventory(level, source) : null;
+            ItemStack left = inventory != null ? inventory.insert(stack, false) : stack;
+            if (!left.isEmpty()) thief.spawnAtLocation(left, 0.5F);
+            if (inventory != null) filled.add(source);
+        }
+        for (BlockPos source : filled) {
+            level.sendParticles(ParticleTypes.HAPPY_VILLAGER, source.getX() + 0.5, source.getY() + 1.1,
+                    source.getZ() + 0.5, 6, 0.3, 0.2, 0.3, 0.0);
+        }
+        clear(thief);
+        return back;
     }
 
     /**

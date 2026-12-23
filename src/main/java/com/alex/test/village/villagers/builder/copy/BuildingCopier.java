@@ -210,7 +210,8 @@ public final class BuildingCopier {
                 for (int x = x0; x <= x1; x++) {
                     BlockState state = scanner.state(x, y, z);
                     if (state == null) continue;
-                    // The piano and its bench are never copied: several blocks placed as one, which the Builder cannot place.
+                    // The piano and its bench are never copied: several blocks placed as one, which the
+                    // Builder cannot place (ZalithPianoBlock.isPianoOrBench).
                     if (ZalithPianoBlock.isPianoOrBench(state)) state = Blocks.AIR.defaultBlockState();
                     boolean inShapeBox = x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY
                             && z >= shape.minZ && z <= shape.maxZ;

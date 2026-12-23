@@ -58,6 +58,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         this.renderLayers.addLayer(new BardViolinGeoLayer<>(this));
         this.renderLayers.addLayer(new BardFluteGeoLayer<>(this));
         this.renderLayers.addLayer(new BardGuitarGeoLayer<>(this));
+        this.renderLayers.addLayer(new EnchanterEyesLayer<>(this));
     }
 
     @Override
@@ -284,6 +285,12 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         return Math.min(DrawBatching.nameDistance, full);
     }
 
+    /** One on a trip waits below the world: nothing of it is drawn, no bubble, no thing in its hand. */
+    @Override
+    public boolean shouldRender(NpcEntity entity, net.minecraft.client.renderer.culling.Frustum frustum, double x, double y, double z) {
+        return !entity.isOnTrip() && super.shouldRender(entity, frustum, x, y, z);
+    }
+
     /**
      * A villager's name shows only while the player looks at it ({@link VillagerLabels}).
      * With {@code /villagerstatus on}, every villager in reach shows its name and what it is
@@ -473,8 +480,9 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
 
     private List<GeoRenderLayer<NpcEntity>> layersFor(GeoBone bone) {
         List<GeoRenderLayer<NpcEntity>> all = getRenderLayers();
-        // A resource reload bakes new bones; the old ones are dropped once the map grows.
-        if (layersByBoneVersion != boneUseVersion || layersByBoneCount != all.size() || layersByBone.size() > 1024) {
+        // A resource reload bakes new bones; the old ones are dropped once the map grows. London's and Rustic's rigs are
+        // about 1400 bones each: a limit under that emptied it every frame in a town with most jobs in sight.
+        if (layersByBoneVersion != boneUseVersion || layersByBoneCount != all.size() || layersByBone.size() > 4096) {
             layersByBone.clear();
             layersByBoneVersion = boneUseVersion;
             layersByBoneCount = all.size();

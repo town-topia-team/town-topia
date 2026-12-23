@@ -87,7 +87,9 @@ public final class MineShaftPlan {
         /** The village map ends there: past it no miner has anywhere to stand. */
         BORDER,
         /** The rock there is closer to another mine's corridor. */
-        NEXT_MINE
+        NEXT_MINE,
+        /** A Dig Site is above or there, down to its dig limit: the mine never undercuts the pit. */
+        DIG_SITE
     }
 
     /** Why {@code pos} may not be part of the shaft, or null when it may. */

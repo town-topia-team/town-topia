@@ -125,6 +125,8 @@ public final class WorkJournal {
         if (count <= 0 || item == Items.AIR) return;
         // A spare tool handed back is not today's work (MadeToday's rule).
         if (new ItemStack(item).isDamageableItem() && npc.getProfession() != Profession.BLACKSMITH) return;
+        // The Tradesman puts what it could not sell back where it came from: only what it earned is new.
+        if (npc.getProfession() == Profession.TRADESMAN && item != Items.EMERALD) return;
         DiaryBook.add(npc, dayTime, "BANK", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString(), Integer.toString(count));
         long today = EveningSchedule.dayIndex(dayTime);
         CompoundTag data = npc.getBrainData();

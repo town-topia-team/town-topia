@@ -38,8 +38,8 @@ public class BardGuitarGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
 
     private static final ResourceLocation MODEL =
             new ResourceLocation(DynamicVillages.MODID, "geo/bard_guitar.geo.json");
-    private static final ResourceLocation TEXTURE =
-            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_guitar.png");
+    private static final VillagerTheme.Prop TEXTURE = new VillagerTheme.Prop(
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_guitar.png"));
 
     /** The guitar bone of the last baked model, rebuilt when a resource reload bakes a new one. */
     private static BakedGeoModel bakedFor;
@@ -84,7 +84,7 @@ public class BardGuitarGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             partFor = entity;
             partLight = packedLight;
         } else {
-            drawCubes(poseStack, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)), packedLight);
+            drawCubes(poseStack, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity)))), packedLight);
         }
         poseStack.popPose();
     }
@@ -96,7 +96,7 @@ public class BardGuitarGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                        int packedLight, int packedOverlay) {
         if (partPose == null) return;
         if (partFor == entity) {
-            drawCubes(DrawBatching.at(partPose), bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)), partLight);
+            drawCubes(DrawBatching.at(partPose), bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity)))), partLight);
         }
         partPose = null;
         partFor = null;

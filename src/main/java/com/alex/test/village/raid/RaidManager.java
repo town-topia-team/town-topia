@@ -171,6 +171,8 @@ public final class RaidManager {
                          int stacksLost, int omenLevel) {}
 
     private final VillageManager village;
+    /** Where raiders came in and villagers fell, for the village map (Cartographer round 6). */
+    private final RaidTrace trace = new RaidTrace();
     private boolean loaded;
     private int timer;
     private int checks;
@@ -227,13 +229,13 @@ public final class RaidManager {
     private long lastWaveAt;
     private long retreatSince;
     private final Map<UUID, RaiderKind> alive = new LinkedHashMap<>();
+    /** A warband's Raiding Thieves (12-22): never in {@link #alive}, so they change nothing about its waves or its breaking. */
+    private final RaidThieves thieves = new RaidThieves(this);
     /** Emeralds' worth looters may carry off in this raid, and what they have taken so far. */
     private double lootCap;
     private double stolenValue;
     /** Stacks carried off to the camp for good. */
     private int stacksLost;
-    /** Raiders able to lead that did not: every third of them (the first, the fourth...) loots. */
-    private int nonLeaders;
     private boolean lootAlarmSent;
     /** The warband's scout during the warning day, where it stands, and whether it was beaten in time. */
     @Nullable private UUID scoutId;
@@ -342,9 +344,21 @@ public final class RaidManager {
     private long resumeAt = -1;
     private final Map<UUID, Long> missingSince = new HashMap<>();
     @Nullable private ServerBossEvent bar;
+    // Raiders reach the village (12-21): the walk-in maps, and where a wave comes from while its camp
+    // (or every side) is outside the running world, with the time that was last looked for.
+    private final RaidWays ways;
+    @Nullable private BlockPos edgeSpot;
+    /** Where the last wave came from, and whether that was the edge in place of its camp or sides. Not saved: for chat. */
+    @Nullable private BlockPos waveOrigin;
+    private boolean waveAtEdge;
+    private long edgeLookedAt = Long.MIN_VALUE / 2;
+    /** When the last wave came and how many tiles it had to walk, until its first raider is at a door (-1: it is). */
+    private long wavePlacedAt = -1;
+    private int waveWalk;
 
     public RaidManager(VillageManager village) {
         this.village = village;
+        this.ways = new RaidWays(village);
     }
 
     // =========================================================================
@@ -404,9 +418,66 @@ public final class RaidManager {
         return entity instanceof PathfinderMob raider && isTracking(raider);
     }
 
+    /** The ids of this village's raiders right now (as {@link #isRaider}): look each up, no entity scan. */
+    public java.util.List<UUID> raiderIds() {
+        java.util.List<UUID> out = new ArrayList<>();
+        if (isActive()) out.addAll(alive.keySet());
+        if (isActive()) out.addAll(thieves.ids());
+        if (challengeActive) out.addAll(challengeRaiders);
+        return out;
+    }
+
     boolean isTracking(PathfinderMob raider) {
-        return (isActive() && alive.containsKey(raider.getUUID()))
+        return (isActive() && (alive.containsKey(raider.getUUID()) || thieves.has(raider)))
                 || (challengeActive && challengeRaiders.contains(raider.getUUID()));
+    }
+
+    /** This raid's Raiding Thieves. */
+    RaidThieves thieves() {
+        return thieves;
+    }
+
+    /** The thieves' numbers are saved with the raid's. */
+    void markDirty() {
+        dirty();
+    }
+
+    /** Stacks a thief brought to the camp: gone for good, like a looter's. */
+    void noteStolen(int stacks, double worth) {
+        stacksLost += stacks;
+        stolenValue += worth;
+        dirty();
+    }
+
+    /** Emeralds' worth this raid may still carry off ({@link #LOOT_SHARE}); what is in a thief's bag now is not yet taken off it. */
+    double lootLeft() {
+        return lootCap - stolenValue;
+    }
+
+    /** A thief left with the retreat. */
+    void noteThiefAway() {
+        // Running from a fallen Warlord is a rout, not a getaway.
+        if (!warlordDown) escaped++;
+        dirty();
+    }
+
+    /**
+     * A Raiding Thief of this raid, not yet in the world: by the camp's fire, or where the waves come in while the
+     * camp is outside the running world. Null: no room for it now.
+     */
+    @Nullable
+    RaidThief createThief(ServerLevel level) {
+        if (raidId == null) return null;
+        // In a Bad Omen raid from the side it will run back to, not from the next wave's.
+        BlockPos origin = omenRaid() && camp != null && level.isPositionEntityTicking(camp) ? camp : spawnOrigin(level);
+        if (origin == null) return null;
+        List<BlockPos> ground = groundFor(RaiderKind.THIEF, origin);
+        if (origin.equals(camp)) {
+            List<BlockPos> byTheFire = ground.stream().filter(at -> at.distSqr(origin) <= 20).toList();
+            if (!byTheFire.isEmpty()) ground = byTheFire;
+        }
+        return RaidSpawner.create(level, RaiderKind.THIEF, origin, ground, village.getVillageId(), raidId, generation,
+                false, false) instanceof RaidThief thief ? thief : null;
     }
 
     /** A raid of ours or a challenge raid is being fought here now. */
@@ -508,6 +579,21 @@ public final class RaidManager {
         return village.rules().raidFrequency();
     }
 
+    /**
+     * The Night Peddler sold the village's whereabouts (docs/features/visitors/2026-12-19-night-peddler.plan.md R6): the
+     * next raid one day sooner, never before tomorrow; nothing when raids are off or one is under way. True if moved.
+     */
+    public boolean bringNextRaidSooner(ServerLevel level) {
+        ensureLoaded();
+        if (frequency() == RaidFrequency.OFF || stage != Stage.IDLE || schedule.nextRaidDay() < 0) return false;
+        long tomorrow = currentDay(level) + 1;
+        long sooner = Math.max(tomorrow, schedule.nextRaidDay() - 1);
+        if (sooner >= schedule.nextRaidDay()) return false;
+        schedule.restore(schedule.firstDay(), sooner);
+        village.markPersistentDataDirty();
+        return true;
+    }
+
     // =========================================================================
     // Ticking
     // =========================================================================
@@ -542,8 +628,15 @@ public final class RaidManager {
             dirty();
         }
 
+        ways.forgetUnused(now);
+        RaidStandoff.forgetGone();
         if (challengeActive) tickChallenge(level, day);
         if (stage != Stage.IDLE && level.getDifficulty() == Difficulty.PEACEFUL) {
+            // Already beaten and on the run: that win stands.
+            if (stage == Stage.RETREAT && retreatBeaten) {
+                finish(level, day, true, null);
+                return;
+            }
             // Peaceful takes the raiders away without a fight: the raid is off, not a free win.
             callOffOrLose(level, day, Tr.c("chat.dynamicvillages.raid.peaceful", "The world turned peaceful: the raid is off."));
             return;
@@ -562,7 +655,10 @@ public final class RaidManager {
         }
         switch (stage) {
             case IDLE -> {
-                if (near && schedule.isDue(day, frequency()) && canRaid(level)) beginWarning(level, day, -1, null);
+                // The walk-in map first (a second or two): the warning names a side raiders can walk in from.
+                if (near && schedule.isDue(day, frequency()) && canRaid(level) && !waysPending(level)) {
+                    beginWarning(level, day, -1, null);
+                }
             }
             case WARNING -> {
                 // The Bad Omen raid is the player's choice: the Mayor's setting never calls it off.
@@ -612,6 +708,12 @@ public final class RaidManager {
             }
             case ASSAULT, RETREAT -> tickFight(level, day, now, near);
         }
+        if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON && fighting()) {
+            int[] doors = RaidCamp.builtBox(village);
+            boolean found = doors != null && trace.watch(level, doors, alive.keySet());
+            if (doors != null && challengeActive) found |= trace.watch(level, doors, challengeRaiders);
+            if (found) dirty();
+        }
         if (checks % TROPHY_CHECK_EVERY == 0) checkTrophyWall(level);
         updateBar(level);
     }
@@ -645,6 +747,138 @@ public final class RaidManager {
         if (steps <= 0) return;
         fame = (int) Math.max(0, fame - steps);
         fameDecayDay += steps * FAME_FADE_DAYS;
+    }
+
+    // =========================================================================
+    // Where raids come from (raiders reach the village, 12-21)
+    // =========================================================================
+
+    /** Tries before a spot is looked for the old way although there is ground to walk in from (none of it usable now). */
+    private static final int WAY_TRIES = 15;
+    /** A wave's spot outside its camp is looked for this often. */
+    private static final long EDGE_LOOK_TICKS = 100L;
+
+    /** Something reads the walk-in maps during a fight. */
+    private static boolean wantsWays() {
+        return com.alex.test.village.WalkFeel.raidWayIn || com.alex.test.village.WalkFeel.raidLegsIn;
+    }
+
+    /** Round 1 ({@code raidwayin}): the walk-in maps are being made: wait a check, then choose. */
+    private boolean waysPending(ServerLevel level) {
+        return com.alex.test.village.WalkFeel.raidWayIn && ways.fresh(level, false) == RaidWays.State.WAIT;
+    }
+
+    /** For the test commands, which start a raid in one tick: the walk-in maps now. */
+    private void waysNow(ServerLevel level) {
+        if (com.alex.test.village.WalkFeel.raidWayIn) ways.fresh(level, true);
+    }
+
+    /**
+     * Round 1: the walk-in map this raid's spots are picked on: that of its own raiders, or when it has no
+     * ground outside (a walled village and the dead, who open no gate) the other kind's: they then come up to
+     * the wall at the gate. Null: none at all (no village map, or sealed off): spots are found the old way.
+     */
+    @Nullable
+    private WayIn spotWay() {
+        if (!com.alex.test.village.WalkFeel.raidWayIn) return null;
+        boolean opensDoors = faction != RaidFaction.HORDE && faction != RaidFaction.RIDERS;
+        WayIn own = ways.of(opensDoors);
+        if (own != null && !own.places().isEmpty()) return own;
+        WayIn other = ways.of(!opensDoors);
+        return other != null && !other.places().isEmpty() ? other : null;
+    }
+
+    /**
+     * Round 1: the best spot to come from towards {@code angle} ({@link RaidSpots}); null when there is none now.
+     * {@code anywhere}: among the houses too, rather than none.
+     */
+    @Nullable
+    private RaidCamp.Spot waySpot(ServerLevel level, double angle, boolean forCamp, List<BlockPos> apart,
+                                  @Nullable BlockPos nearest, boolean anywhere) {
+        WayIn way = spotWay();
+        return way == null ? null : RaidSpots.pick(level, village, way, angle, forCamp, apart, nearest, anywhere);
+    }
+
+    /** Round 1: a random side, but one raiders can walk in from, so the warning tells the truth. */
+    private double pickAngle(ServerLevel level, RandomGenerator rng) {
+        double angle = rng.nextDouble() * Math.PI * 2;
+        RaidCamp.Spot spot = waySpot(level, angle, !usesSides(), List.of(), null, false);
+        BlockPos centre = spot == null ? null : RaidCamp.builtCentre(village);
+        return centre == null ? angle
+                : Math.atan2(spot.pos().getZ() - centre.getZ(), spot.pos().getX() - centre.getX());
+    }
+
+    /**
+     * Round 1: the camp, or every side, is outside the running world (the player is at the far end of a big
+     * village, or it runs a short way only): the wave comes in at the edge nearest it, instead of waiting for
+     * somebody to come nearer. Not saved. Null when there is no such place either, or the switch is off.
+     */
+    @Nullable
+    private BlockPos edgeOrigin(ServerLevel level) {
+        if (!com.alex.test.village.WalkFeel.raidWayIn) return null;
+        BlockPos usual = usesSides() ? (sides.isEmpty() ? null : sides.get(wavesSent % sides.size())) : camp;
+        if (usual == null) return null;
+        long now = level.getGameTime();
+        if (now >= edgeLookedAt && now - edgeLookedAt < EDGE_LOOK_TICKS) {
+            return edgeSpot != null && level.isPositionEntityTicking(edgeSpot) ? edgeSpot : null;
+        }
+        if (waysPending(level)) return null;
+        edgeLookedAt = now;
+        RaidCamp.Spot spot = waySpot(level, 0, false, List.of(), usual, true);
+        edgeSpot = spot == null ? null : spot.pos();
+        return edgeSpot;
+    }
+
+    /** The walk-in map of {@code raider}'s kind, as last made; null when there is none (yet). */
+    @Nullable
+    WayIn wayOf(PathfinderMob raider) {
+        return ways.of(opensDoors(raider));
+    }
+
+    /** Illagers and witches open doors and gates, but not the big ones; the dead and riders open nothing. */
+    private static boolean opensDoors(PathfinderMob raider) {
+        return raider instanceof Raider && !(raider instanceof net.minecraft.world.entity.monster.Ravager)
+                && !(raider instanceof com.alex.test.village.raid.warlord.RaidWarlord);
+    }
+
+    /** As {@link #opensDoors(PathfinderMob)}, before there is one. */
+    private static boolean opensDoors(RaiderKind kind) {
+        return switch (kind) {
+            case PILLAGER, VINDICATOR, WITCH, EVOKER, THIEF -> true;
+            default -> false;
+        };
+    }
+
+    /** The ground round {@code origin} a raider of {@code kind} can walk in from; empty with the switch off or no map. */
+    private List<BlockPos> groundFor(RaiderKind kind, BlockPos origin) {
+        if (!com.alex.test.village.WalkFeel.raidWayIn) return List.of();
+        WayIn way = ways.of(opensDoors(kind));
+        // The dead or a ravager outside a wall: their own map ends inside it, the others' goes on out here.
+        if (way == null || way.distance(origin) < 0) way = ways.of(!opensDoors(kind));
+        return way == null ? List.of() : way.groundNear(origin, GROUND_XZ, GROUND_Y);
+    }
+
+    private static final int GROUND_XZ = 6;
+    private static final int GROUND_Y = 3;
+
+    /** Log only: the wave's first raider at a door, and how long the walk took. */
+    void noteAtDoor(PathfinderMob raider) {
+        if (wavePlacedAt < 0 || !isTracking(raider)) return;
+        LOGGER.info("[RaidWay] {} is the first of wave {} at a door, {} s after it came ({} tiles to walk)",
+                raider.getType().toShortString(), wavesSent, (raider.level().getGameTime() - wavePlacedAt) / 20, waveWalk);
+        wavePlacedAt = -1;
+    }
+
+    /** Log only: where a wave came from, seen from the village and from the players. */
+    private void noteWave(ServerLevel level, BlockPos origin) {
+        WayIn way = spotWay();
+        waveWalk = way == null ? -1 : way.distance(origin);
+        wavePlacedAt = level.getGameTime();
+        LOGGER.info("[RaidWay] wave {} came at {}: {} tiles to walk to a door ({} blocks straight), {} chunks from the nearest player (at most {}){}",
+                wavesSent, origin.toShortString(), waveWalk, way == null ? "?" : Math.round(way.straightToDoor(origin)),
+                com.alex.test.village.visitors.NomadArrivalSites.nearestPlayerChunkDistance(level, origin),
+                com.alex.test.village.visitors.NomadArrivalSites.maxSpawnChunks(level),
+                origin.equals(edgeSpot) ? ", in place of its camp or sides, which are out of reach" : "");
     }
 
     /** Whether a raid may start here now (the schedule already says one is due). */
@@ -710,6 +944,7 @@ public final class RaidManager {
         villagersAtStart = census.villagers();
         lootCap = Math.max(1.0, census.wealth() * LOOT_SHARE);
         sizeWord = RaidMath.sizeWord(budget, defense);
+        int robbers = faction == RaidFaction.WARBAND ? ThiefMath.thieves(raidsSeen, tier) : 0;
         if (faction == RaidFaction.HORDE) {
             boolean[] terrain = hordeTerrain(level);
             waves = new ArrayList<>(RaidPlanner.planHorde(budget, tier, com.alex.test.Config.maxRaidersAlive(), rng, terrain[0], terrain[1]));
@@ -724,14 +959,15 @@ public final class RaidManager {
             twists.clear();
         } else {
             twists.clear();
-            twists.addAll(RaidTwist.roll(tier, rng));
+            twists.addAll(RaidTwist.roll(tier, robbers > 0, rng));
             waves = planWarband(rng);
         }
         totalPlanned = 0;
         for (List<RaiderKind> wave : waves) totalPlanned += wave.size();
+        thieves.plan(robbers);
         raidId = UUID.randomUUID();
         generation++;
-        campAngle = rng.nextDouble() * Math.PI * 2;
+        campAngle = pickAngle(level, rng);
         attackDay = day + 1;
         stage = Stage.WARNING;
         // Quiet scouts: no word of them until their camp goes up.
@@ -765,6 +1001,7 @@ public final class RaidManager {
      * blocks (taken down by the caller) or the stage.
      */
     private void resetRaidState(ServerLevel level) {
+        trace.clear();
         freeCaptive(level, false, null);
         snatcherId = null;
         captiveId = null;
@@ -778,7 +1015,6 @@ public final class RaidManager {
         sides.clear();
         stolenValue = 0;
         stacksLost = 0;
-        nonLeaders = 0;
         lootAlarmSent = false;
         twistsRevealed = false;
         curfewSent = false;
@@ -800,6 +1036,7 @@ public final class RaidManager {
         campTries = 0;
         alive.clear();
         missingSince.clear();
+        thieves.clear();
         scoutId = null;
         scoutPost = null;
         scoutDown = false;
@@ -807,6 +1044,11 @@ public final class RaidManager {
         omenGlowAt = -1;
         omenSidesRetried = false;
         omenWarned = false;
+        edgeSpot = null;
+        edgeLookedAt = Long.MIN_VALUE / 2;
+        waveOrigin = null;
+        waveAtEdge = false;
+        wavePlacedAt = -1;
     }
 
     /** The warband's waves for the current budget and tier, with the siege beast twist applied. */
@@ -822,7 +1064,7 @@ public final class RaidManager {
     }
 
     /** The "Hungry" twist: looters take only food, from storage rooms and kitchens. */
-    private boolean hungry() {
+    boolean hungry() {
         return twists.contains(RaidTwist.HUNGRY);
     }
 
@@ -861,7 +1103,7 @@ public final class RaidManager {
                 case NIGHT_ATTACK -> Tr.c("chat.dynamicvillages.raid.twist.night_attack", "they will attack after dark");
                 case SIEGE_BEAST -> Tr.c("chat.dynamicvillages.raid.twist.siege_beast", "a ravager leads the first wave");
                 case ELITE_GEAR -> Tr.c("chat.dynamicvillages.raid.twist.elite_gear", "some of them carry enchanted weapons");
-                case HUNGRY -> Tr.c("chat.dynamicvillages.raid.twist.hungry", "their looters are after your food");
+                case HUNGRY -> Tr.c("chat.dynamicvillages.raid.twist.hungry", "their thief is after your food");
                 case QUIET_SCOUTS -> Tr.c("chat.dynamicvillages.raid.twist.quiet_scouts", "they sent no scout");
             });
         }
@@ -918,11 +1160,12 @@ public final class RaidManager {
      * makes the raid smaller and tells how big it is.
      */
     private void sendScout(ServerLevel level) {
-        RaidCamp.Spot spot = RaidCamp.findSpot(level, village, campAngle, RaidCamp.MIN_OUT, RaidCamp.MAX_OUT);
+        RaidCamp.Spot spot = waySpot(level, campAngle, false, List.of(), null, false);
+        if (spot == null) spot = RaidCamp.findSpot(level, village, campAngle, RaidCamp.MIN_OUT, RaidCamp.MAX_OUT);
         if (spot == null) spot = RaidCamp.findSpot(level, village, campAngle, RaidCamp.NEAR_MIN_OUT, RaidCamp.NEAR_MAX_OUT);
         if (spot == null) return;
-        PathfinderMob scout = RaidSpawner.create(level, RaiderKind.PILLAGER, spot.pos(), village.getVillageId(),
-                raidId, generation, false, false);
+        PathfinderMob scout = RaidSpawner.create(level, RaiderKind.PILLAGER, spot.pos(),
+                groundFor(RaiderKind.PILLAGER, spot.pos()), village.getVillageId(), raidId, generation, false, false);
         if (scout == null) return;
         scout.setCustomName(Tr.c("entity.towntopia.raid_scout", "Scout"));
         scoutId = scout.getUUID();
@@ -969,6 +1212,7 @@ public final class RaidManager {
      */
     private void beginHorde(ServerLevel level, long day, long now) {
         if (sides.isEmpty()) {
+            if (waysPending(level)) return;
             campTries++;
             // Past the usual tries (nowhere found, or not loaded yet): still looking, once
             // every 10 s, until the give-up deadline says so in chat. Calling it off here
@@ -992,11 +1236,27 @@ public final class RaidManager {
      * (running part of the world only), and adds the ones found to {@link #sides}.
      */
     private void findSides(ServerLevel level, int count) {
+        // Round 1 (raidwayin): only ground the raiders can walk in from, at the edge of the running world.
+        // The first tries take nothing else; a side that finds no place 48 blocks from the others is left out.
+        if (spotWay() != null) {
+            for (int i = 0; i < count; i++) {
+                RaidCamp.Spot spot = waySpot(level, sideAngle(level, i, count), false, sides, null,
+                        campTries > WAY_TRIES);
+                // Every side was looked at for the first one already: none now.
+                if (spot == null && sides.isEmpty()) break;
+                if (spot != null) sides.add(spot.pos());
+            }
+            if (!sides.isEmpty() || campTries <= WAY_TRIES) return;
+        }
         for (int i = 0; i < count; i++) {
-            double angle = campAngle + i * (Math.PI * 2 / count) + (level.random.nextDouble() - 0.5) * 0.6;
-            RaidCamp.Spot spot = RaidCamp.findSpot(level, village, angle, RaidCamp.NEAR_MIN_OUT, RaidCamp.NEAR_MAX_OUT);
+            RaidCamp.Spot spot = RaidCamp.findSpot(level, village, sideAngle(level, i, count),
+                    RaidCamp.NEAR_MIN_OUT, RaidCamp.NEAR_MAX_OUT);
             if (spot != null) sides.add(spot.pos());
         }
+    }
+
+    private double sideAngle(ServerLevel level, int side, int count) {
+        return campAngle + side * (Math.PI * 2 / count) + (level.random.nextDouble() - 0.5) * 0.6;
     }
 
     /** Where the camp is, or will be, seen from the village: one way, or two for a raid from several sides. */
@@ -1024,6 +1284,8 @@ public final class RaidManager {
 
     /** "from the north", "from the north and from the east": where the raiders come from, for chat. */
     private Component from() {
+        BlockPos centre = waveAtEdge && waveOrigin != null ? RaidCamp.builtCentre(village) : null;
+        if (centre != null) return RaidMessages.from(RaidMessages.compass(centre, waveOrigin));
         List<RaidMessages.Compass> ways = bearings();
         if (ways.size() == 1) return RaidMessages.from(ways.get(0));
         return Tr.c("chat.dynamicvillages.raid.two_ways", "%1$s and %2$s",
@@ -1032,20 +1294,15 @@ public final class RaidManager {
 
     /** True when the camp went up (or the raid was given up for want of a spot). */
     private boolean setUpCamp(ServerLevel level, long day, long clock, long now) {
+        if (waysPending(level)) return false;
         campTries++;
         // Past the usual tries: still looking, once every 10 s, until the give-up deadline.
         if (campTries > CAMP_TRIES_MAX && campTries % 10 != 0) return false;
-        boolean close = campTries > CAMP_TRIES_NEAR;
-        RaidCamp.Spot spot = RaidCamp.findSpot(level, village, campAngle,
-                close ? RaidCamp.NEAR_MIN_OUT : RaidCamp.MIN_OUT, close ? RaidCamp.NEAR_MAX_OUT : RaidCamp.MAX_OUT,
-                faction == RaidFaction.KIDNAPPERS);
-        // Raider pathfinding round 3 (raidcampin): nothing far out joins the village (a big village's
-        // map can end there): closer in, taken only when that one joins.
-        if (com.alex.test.village.WalkFeel.raidCampIn && !close && (spot == null || !spot.joined())) {
-            RaidCamp.Spot near = RaidCamp.findSpot(level, village, campAngle, RaidCamp.NEAR_MIN_OUT,
-                    RaidCamp.NEAR_MAX_OUT, faction == RaidFaction.KIDNAPPERS);
-            if (near != null && near.joined()) spot = near;
-        }
+        // Round 1 (raidwayin): on ground the raiders can walk in from, at the edge of the running world. There is
+        // such ground but none of it will do just now (the players are too far or too near): the first tries wait.
+        RaidCamp.Spot spot = waySpot(level, campAngle, true, List.of(), null, campTries > WAY_TRIES);
+        if (spot == null && spotWay() != null && campTries <= WAY_TRIES) return false;
+        if (spot == null) spot = oldCampSpot(level);
         if (spot == null) {
             if (campTries == CAMP_TRIES_MAX) {
                 LOGGER.info("[Raid {}] no camp spot found after {} tries; still looking", shortId(), campTries);
@@ -1092,10 +1349,28 @@ public final class RaidManager {
                             : Tr.c("chat.dynamicvillages.raid.lookout_twists", "Lookout %1$s counts %2$s in %3$s; %4$s.",
                                     lookout, raiders(totalPlanned), wavesText(waves.size()), twistText()), camp);
         }
-        LOGGER.info("[Raid {}] camp at {} ({} tents, {} blocks)", shortId(), camp.toShortString(),
-                spot.tents() ? "with" : "no", campBlocks.size());
+        WayIn campWay = spotWay();
+        LOGGER.info("[Raid {}] camp at {} ({} tents, {} blocks), {} tiles to walk to a door", shortId(), camp.toShortString(),
+                spot.tents() ? "with" : "no", campBlocks.size(), campWay == null ? "?" : campWay.distance(camp));
         dirty();
         return true;
+    }
+
+    /** A camp spot as before 12-21: random ones towards {@link #campAngle}, joined to the village when one is. */
+    @Nullable
+    private RaidCamp.Spot oldCampSpot(ServerLevel level) {
+        boolean close = campTries > CAMP_TRIES_NEAR;
+        RaidCamp.Spot spot = RaidCamp.findSpot(level, village, campAngle,
+                close ? RaidCamp.NEAR_MIN_OUT : RaidCamp.MIN_OUT, close ? RaidCamp.NEAR_MAX_OUT : RaidCamp.MAX_OUT,
+                faction == RaidFaction.KIDNAPPERS);
+        // Raider pathfinding round 3 (raidcampin): nothing far out joins the village (a big village's
+        // map can end there): closer in, taken only when that one joins.
+        if (com.alex.test.village.WalkFeel.raidCampIn && !close && (spot == null || !spot.joined())) {
+            RaidCamp.Spot near = RaidCamp.findSpot(level, village, campAngle, RaidCamp.NEAR_MIN_OUT,
+                    RaidCamp.NEAR_MAX_OUT, faction == RaidFaction.KIDNAPPERS);
+            if (near != null && near.joined()) spot = near;
+        }
+        return spot;
     }
 
     private void tickCamp(ServerLevel level, long day, long clock, long now, boolean near) {
@@ -1117,7 +1392,7 @@ public final class RaidManager {
                         Tr.c("chat.dynamicvillages.raid.horde_again", "The night horde is still out there. It comes again in 2 minutes."),
                         null);
             }
-            if (now >= resumeAt && campTicking(level)) {
+            if (now >= resumeAt && !waysPending(level) && campTicking(level)) {
                 attackDay = day;
                 horn(level, now);
             }
@@ -1133,7 +1408,7 @@ public final class RaidManager {
                                 : Tr.c("chat.dynamicvillages.raid.still_camped.warband",
                                         "The warband is still camped %s. They attack again in 2 minutes.", toward()), camp);
             }
-            if (now >= resumeAt && campTicking(level)) horn(level, now);
+            if (now >= resumeAt && !waysPending(level) && campTicking(level)) horn(level, now);
             return;
         }
         // A window that passed without an attack (the camp was out of reach): call the curfew again next time.
@@ -1151,7 +1426,8 @@ public final class RaidManager {
                 default -> Tr.c("chat.dynamicvillages.raid.curfew.warband", "The warband is about to attack: everyone indoors!");
             });
         }
-        if (attackDayCome && attackHour && campOldEnough && campTicking(level)) {
+        // The walk-in maps again (forgotten since the camp went up): the wave is put on ground that leads in.
+        if (attackDayCome && attackHour && campOldEnough && !waysPending(level) && campTicking(level)) {
             horn(level, now);
         }
     }
@@ -1174,16 +1450,19 @@ public final class RaidManager {
 
     /**
      * Where the next wave comes from, if that is in the running part of the
-     * world: the warband's camp, or the next of the horde's sides that is.
+     * world: the warband's camp, or the next of the horde's sides that is; else
+     * the edge of the running world nearest them ({@link #edgeOrigin}).
      */
     @Nullable
     private BlockPos spawnOrigin(ServerLevel level) {
-        if (!usesSides()) return camp != null && level.isPositionEntityTicking(camp) ? camp : null;
+        if (!usesSides()) {
+            return camp != null && level.isPositionEntityTicking(camp) ? camp : edgeOrigin(level);
+        }
         for (int i = 0; i < sides.size(); i++) {
             BlockPos side = sides.get((wavesSent + i) % sides.size());
             if (level.isPositionEntityTicking(side)) return side;
         }
-        return null;
+        return edgeOrigin(level);
     }
 
     private void horn(ServerLevel level, long now) {
@@ -1206,51 +1485,53 @@ public final class RaidManager {
             firstHornFailed = false;
             return;
         }
+        // Where the raiders are seen: this wave's own ground when that is not the camp.
+        BlockPos seen = (waveAtEdge || faction == RaidFaction.CHALLENGE) && waveOrigin != null ? waveOrigin : camp;
         // The Bad Omen raid's horn is no warning to the village: someone has to see the
         // raiders and ring a bell (or the player rings it first).
         if (faction != RaidFaction.CHALLENGE) GuardAlertSystem.soundAlarm(village, level);
         if (faction == RaidFaction.CHALLENGE) {
-            RaidMessages.horn(village, level, camp, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.0F);
+            RaidMessages.horn(village, level, seen, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.0F);
             // The first wave only comes from the first side; the others follow.
             BlockPos centre = RaidCamp.builtCentre(village);
             RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                     waves.size() == 1
                             ? Tr.c("chat.dynamicvillages.raid.omen_here_one", "The Bad Omen raid is here, coming %s!",
-                                    RaidMessages.from(centre == null ? RaidMessages.Compass.EDGE : RaidMessages.compass(centre, camp)))
+                                    RaidMessages.from(centre == null ? RaidMessages.Compass.EDGE : RaidMessages.compass(centre, seen)))
                             : Tr.c("chat.dynamicvillages.raid.omen_here", "The Bad Omen raid is here! %1$s waves, the first %2$s.",
                                     waves.size(),
-                                    RaidMessages.from(centre == null ? RaidMessages.Compass.EDGE : RaidMessages.compass(centre, camp))),
-                    camp);
+                                    RaidMessages.from(centre == null ? RaidMessages.Compass.EDGE : RaidMessages.compass(centre, seen))),
+                    seen);
         } else if (faction == RaidFaction.KIDNAPPERS) {
-            RaidMessages.horn(village, level, camp, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.3F);
+            RaidMessages.horn(village, level, seen, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.3F);
             RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                     again ? Tr.c("chat.dynamicvillages.raid.horn_again.kidnappers",
                                     "The kidnappers try again, %s! Keep everyone indoors.", from())
                             : Tr.c("chat.dynamicvillages.raid.horn.kidnappers", "Kidnappers are coming %s! Keep everyone indoors.",
-                                    from()), camp);
+                                    from()), seen);
         } else if (faction == RaidFaction.RIDERS) {
-            RaidMessages.horn(village, level, camp, net.minecraft.sounds.SoundEvents.SKELETON_HORSE_AMBIENT, 0.8F);
+            RaidMessages.horn(village, level, seen, net.minecraft.sounds.SoundEvents.SKELETON_HORSE_AMBIENT, 0.8F);
             RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                     again ? Tr.c("chat.dynamicvillages.raid.horn_again.riders", "The riders are back, %s! Get the farmers indoors.",
                                     from())
                             : Tr.c("chat.dynamicvillages.raid.horn.riders", "Skeleton riders are riding in %s! Get the farmers indoors.",
-                                    from()), camp);
+                                    from()), seen);
         } else if (faction == RaidFaction.HORDE) {
-            RaidMessages.horn(village, level, camp, net.minecraft.sounds.SoundEvents.ZOMBIE_AMBIENT, 0.6F);
+            RaidMessages.horn(village, level, seen, net.minecraft.sounds.SoundEvents.ZOMBIE_AMBIENT, 0.6F);
             RaidMessages.important(village, level, RaidMessages.MARK_DEATH, ChatFormatting.RED,
                     again ? Tr.c("chat.dynamicvillages.raid.horn_again.horde", "The night horde is back, %s! Hold out until sunrise.",
                                     from())
                             : Tr.c("chat.dynamicvillages.raid.horn.horde", "The night horde is coming %s! Hold out until sunrise.",
-                                    from()), camp);
+                                    from()), seen);
         } else {
-            RaidMessages.horn(village, level, camp, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.0F);
+            RaidMessages.horn(village, level, seen, net.minecraft.sounds.SoundEvents.RAID_HORN.value(), 1.0F);
             RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                     again ? Tr.c("chat.dynamicvillages.raid.horn_again.warband", "The warband attacks again %s!", from())
-                            : Tr.c("chat.dynamicvillages.raid.horn.warband", "The warband is attacking %s!", from()), camp);
+                            : Tr.c("chat.dynamicvillages.raid.horn.warband", "The warband is attacking %s!", from()), seen);
             if (!twistsRevealed && !twists.isEmpty()) {
                 twistsRevealed = true;
                 RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
-                        Tr.c("chat.dynamicvillages.raid.watch_out", "Watch out: %s.", twistText()), camp);
+                        Tr.c("chat.dynamicvillages.raid.watch_out", "Watch out: %s.", twistText()), seen);
             }
         }
         // Only the first horn: one that sounds again after a pull back is the same raid.
@@ -1283,9 +1564,9 @@ public final class RaidManager {
             }
             boolean warband = faction == RaidFaction.WARBAND || omen;
             boolean lead = warband && leaderId == null && !leaderDown && kind.canLead();
-            boolean looter = warband && !lead && kind.canLead() && ++nonLeaders % 3 == 1;
             PathfinderMob raider = kind.boss() ? placeWarlord(level, origin)
-                    : RaidSpawner.create(level, kind, origin, village.getVillageId(), raidId, generation, lead, looter);
+                    : RaidSpawner.create(level, kind, origin, groundFor(kind, origin), village.getVillageId(), raidId,
+                            generation, lead, false);
             if (raider instanceof com.alex.test.village.raid.warlord.RaidWarlord warlord) warlord.setOmenLevel(omenLevel);
             // Elite gear: every third raider of the raid is better armed (not the Warlord: armour would not show on it).
             if (raider != null && !kind.boss() && twists.contains(RaidTwist.ELITE_GEAR) && (totalSpawned++ % 3 == 0)) {
@@ -1311,11 +1592,14 @@ public final class RaidManager {
             totalPlanned = Math.max(0, totalPlanned - 1);
         }
         lastWaveSize = spawned;
+        waveOrigin = origin;
+        waveAtEdge = origin.equals(edgeSpot);
+        if (spawned > 0) noteWave(level, origin);
         if (spawned > 0 && wavesSent > 1) {
             BlockPos centre = RaidCamp.builtCentre(village);
             RaidMessages.detail(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                     faction == RaidFaction.HORDE ? Tr.c("chat.dynamicvillages.raid.more_dead", "More of the dead are coming")
-                            : omen ? Tr.c("chat.dynamicvillages.raid.omen_wave", "Wave %1$s of %2$s is coming %3$s.",
+                            : omen || waveAtEdge ? Tr.c("chat.dynamicvillages.raid.omen_wave", "Wave %1$s of %2$s is coming %3$s.",
                                     wavesSent, waves.size(),
                                     RaidMessages.from(centre == null ? RaidMessages.Compass.EDGE : RaidMessages.compass(centre, origin)))
                             : Tr.c("chat.dynamicvillages.raid.camp_wave", "Wave %1$s of %2$s is coming from the camp",
@@ -1351,8 +1635,8 @@ public final class RaidManager {
         }
         for (BlockPos at : tries) {
             if (!level.isPositionEntityTicking(at)) continue;
-            PathfinderMob warlord = RaidSpawner.create(level, RaiderKind.WARLORD, at, village.getVillageId(), raidId,
-                    generation, false, false);
+            PathfinderMob warlord = RaidSpawner.create(level, RaiderKind.WARLORD, at, groundFor(RaiderKind.WARLORD, at),
+                    village.getVillageId(), raidId, generation, false, false);
             if (warlord != null) return warlord;
         }
         LOGGER.warn("[Raid {}] no room anywhere for the Warlord: the last wave comes without it", shortId());
@@ -1360,7 +1644,10 @@ public final class RaidManager {
     }
 
     private void tickFight(ServerLevel level, long day, long now, boolean near) {
+        // The walk-in maps follow walls built and broken during the fight, about a minute behind.
+        if (near && wantsWays()) ways.keepUp(level);
         pruneAlive(level, now);
+        thieves.tick(level, now, stage == Stage.ASSAULT, near);
         if (!near) {
             if (noPlayerSince < 0) {
                 noPlayerSince = now;
@@ -1368,7 +1655,9 @@ public final class RaidManager {
                 // No camp to pull back to: the raiders wait longer, then leave (a defeat if it went badly).
                 // Fleeing a fallen Warlord with nobody about, it is still the win it was.
                 if (stage == Stage.RETREAT) {
-                    if (alive.isEmpty() || now - retreatSince >= RETREAT_LIMIT_TICKS) finish(level, day, retreatBeaten, null);
+                    if (alive.isEmpty() && thieves.count() == 0 || now - retreatSince >= RETREAT_LIMIT_TICKS) {
+                        finish(level, day, retreatBeaten, null);
+                    }
                 } else if (now - noPlayerSince >= OMEN_AWAY_TICKS) {
                     callOffOrLose(level, day, Tr.c("chat.dynamicvillages.raid.omen_nobody_stayed",
                             "Nobody stayed to face the Bad Omen raid: the raiders left."));
@@ -1382,7 +1671,9 @@ public final class RaidManager {
         noPlayerSince = -1;
 
         if (stage == Stage.RETREAT) {
-            if (alive.isEmpty() || now - retreatSince >= RETREAT_LIMIT_TICKS) finish(level, day, retreatBeaten, null);
+            if (alive.isEmpty() && thieves.count() == 0 || now - retreatSince >= RETREAT_LIMIT_TICKS) {
+                finish(level, day, retreatBeaten, null);
+            }
             return;
         }
 
@@ -1423,7 +1714,7 @@ public final class RaidManager {
                 || (leaderDown && beaten >= Math.ceil(LEADER_BREAK_SHARE * total))) {
             beginRetreat(level, now, true);
         } else if (alive.isEmpty() && wavesSent >= waves.size()) {
-            finish(level, day, true, null);
+            winOrChase(level, day, now);
         } else if (now - hornAt >= (riders ? RIDER_LIMIT_TICKS : ASSAULT_LIMIT_TICKS)) {
             beginRetreat(level, now, false);
         } else if (wavesSent < waves.size() && campTicking(level) && roomForNextWave()
@@ -1468,7 +1759,7 @@ public final class RaidManager {
     // =========================================================================
 
     /** The Bad Omen raid is on (counting down or fighting). */
-    private boolean omenRaid() {
+    boolean omenRaid() {
         return stage != Stage.IDLE && faction == RaidFaction.CHALLENGE;
     }
 
@@ -1499,7 +1790,7 @@ public final class RaidManager {
         // A vanilla raid is being run here: never two raids at once.
         if (challengeActive) return refuseOmen(player, null);
         boolean ours = omenRaid();
-        if (ours && stage == Stage.ASSAULT) {
+        if (ours && isActive()) {
             return refuseOmen(player, Tr.c("chat.dynamicvillages.raid.omen_refused.already_here",
                     "The raid is already here. Your Bad Omen waits for the next one."));
         }
@@ -1538,6 +1829,8 @@ public final class RaidManager {
         raidId = UUID.randomUUID();
         generation++;
         campAngle = rng.nextDouble() * Math.PI * 2;
+        // Its sides are looked for at the horn, in 30 s: the walk-in maps are ready by then.
+        waysPending(level);
         stage = Stage.WARNING;
         useOmen(player, omen, OMEN_EFFECT_TICKS);
         // No alarm: the omen is on the player, and the villagers cannot know of it.
@@ -1602,6 +1895,7 @@ public final class RaidManager {
                 omenLevel, com.alex.test.Config.maxRaidersAlive(), rng));
         twists.clear();
         if (omenLevel >= RaidOmenMath.MAX_LEVEL) twists.add(RaidTwist.ELITE_GEAR);
+        thieves.plan(ThiefMath.omenThieves(omenLevel));
         totalPlanned = 0;
         for (List<RaiderKind> wave : waves) totalPlanned += wave.size();
     }
@@ -1638,6 +1932,7 @@ public final class RaidManager {
     /** The countdown is over: find the sides and sound the horn; no sides for 30 checks and the omen is handed back. */
     private void omenHorn(ServerLevel level, long day, long now) {
         if (sides.isEmpty()) {
+            if (waysPending(level)) return;
             campTries++;
             findSides(level, OMEN_SIDES);
             if (sides.isEmpty()) {
@@ -1662,7 +1957,7 @@ public final class RaidManager {
     /**
      * The Bad Omen raid's fight, once a second with a player near: it only ends
      * when every wave is beaten (a win) or the village could not hold (a defeat).
-     * It never breaks, retreats or runs out of time.
+     * It never breaks or runs out of time.
      */
     private void tickOmenFight(ServerLevel level, long day, long now) {
         int defendersNow = RaidCensus.defendersAlive(village);
@@ -1682,12 +1977,14 @@ public final class RaidManager {
             RaidMessages.important(village, level, RaidMessages.MARK_DEATH, ChatFormatting.RED,
                     Tr.c("chat.dynamicvillages.raid.omen_brink", "One more loss and the village falls!"), null);
         }
+        letFrozenLootersGo(level);
         if (!alive.isEmpty()) {
+            dropLost(level, now);
             glowStragglers(level, now);
             return;
         }
         if (wavesSent >= waves.size()) {
-            finish(level, day, true, null);
+            winOrChase(level, day, now);
             return;
         }
         if (waveClearedAt < 0) {
@@ -1706,13 +2003,15 @@ public final class RaidManager {
             if (!omenSidesRetried) {
                 omenSidesRetried = true;
                 sides.clear();
+                // The one look: with the last resorts at once.
+                campTries = WAY_TRIES + 1;
                 findSides(level, OMEN_SIDES);
                 if (!sides.isEmpty()) camp = sides.get(0);
             }
             if (!campTicking(level)) {
                 RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN,
                         Tr.c("chat.dynamicvillages.raid.omen_rest_never_came", "The rest of the raid never came."), null);
-                finish(level, day, true, null);
+                winOrChase(level, day, now);
                 return;
             }
         }
@@ -1729,6 +2028,59 @@ public final class RaidManager {
     /** The village has fallen to the Bad Omen raid: its defenders are spent and 30% of its villagers dead. */
     private boolean omenLost() {
         return RaidOmenMath.lost(deaths, villagersAtStart, defendersAtStart, RaidCensus.defendersAlive(village));
+    }
+
+    /** Raiders reach the village, round 4 (12-21): when the last few of a wave count as lost. */
+    private static final int LOST_MOST = 3;
+    private static final int LOST_AFTER_WAVE_TICKS = 5 * 60 * 20;
+    private static final int LOST_TICKS = 2 * 60 * 20;
+    private static final double LOST_PLAYER_NEAR = 32.0;
+    /** A looter this many tiles from the nearest door is out of the village. */
+    private static final int LOOTER_OUT = 32;
+
+    /**
+     * Round 4: a Bad Omen raid's looter runs back to the side it came from, now at the edge of the running world.
+     * The player gone the other way, it froze on the way there with its goods, and the wave was never over: out
+     * of the village and out of the running world, it has got away.
+     */
+    private void letFrozenLootersGo(ServerLevel level) {
+        if (!com.alex.test.village.WalkFeel.raidLost) return;
+        for (UUID id : new ArrayList<>(alive.keySet())) {
+            if (!(level.getEntity(id) instanceof PathfinderMob raider) || !RaidLoot.isCarrying(raider)) continue;
+            BlockPos at = raider.blockPosition();
+            if (!raider.isAlive() || level.isPositionEntityTicking(at)) continue;
+            WayIn way = wayOf(raider);
+            int left = way == null ? -1 : way.distance(at);
+            // Off that ground (an upper floor, a roof) it may still be at the houses.
+            boolean out = left >= 0 ? left >= LOOTER_OUT
+                    : way != null ? way.straightToDoor(at) >= LOOTER_OUT : !village.contains(at);
+            if (out) onRaiderEscaped(raider);
+        }
+    }
+
+    /**
+     * Round 4 (switch {@code raidlost}): the Bad Omen raid has no time limit, so one raider stuck down a hole
+     * or frozen outside the running world kept it from ever ending. Five minutes into a wave (they have glowed
+     * for two), of its last three: one that got at nobody and got no nearer for two minutes, with no player near,
+     * leaves. It counts as neither beaten nor escaped. A whole wave of three or fewer waits twice as long, and
+     * the Warlord never goes: a village walled off from everyone does not win by waiting.
+     */
+    private void dropLost(ServerLevel level, long now) {
+        int after = alive.size() < lastWaveSize ? LOST_AFTER_WAVE_TICKS : 2 * LOST_AFTER_WAVE_TICKS;
+        if (!com.alex.test.village.WalkFeel.raidLost || alive.size() > LOST_MOST || now - lastWaveAt < after) return;
+        for (Map.Entry<UUID, RaiderKind> entry : new ArrayList<>(alive.entrySet())) {
+            if (entry.getValue().boss() || !(level.getEntity(entry.getKey()) instanceof PathfinderMob raider)) continue;
+            if (ensureOrders(raider).gotNowhereFor(now) < LOST_TICKS) continue;
+            if (level.getNearestPlayer(raider, LOST_PLAYER_NEAR) != null) continue;
+            LOGGER.info("[RaidWay] a {} got nowhere for {} s at {} ({} tiles to walk to a door): it leaves the raid",
+                    entry.getValue().label(), LOST_TICKS / 20, raider.blockPosition().toShortString(),
+                    wayOf(raider) == null ? "?" : wayOf(raider).distance(raider.blockPosition()));
+            alive.remove(entry.getKey());
+            totalPlanned = Math.max(0, totalPlanned - 1);
+            if (RaidLoot.isCarrying(raider)) RaidLoot.giveBack(level, raider);
+            RaidSpawner.discardWithMount(raider);
+            dirty();
+        }
     }
 
     /** A few raiders left for three minutes: they glow (as in Minecraft's raids) so they can be found. */
@@ -1761,7 +2113,7 @@ public final class RaidManager {
             if (!entity.isAlive() || entity.isRemoved()) {
                 gone.add(id);
             } else if (entity instanceof PathfinderMob raider) {
-                ensureOrders(raider);
+                ensureOrders(raider).check(now);
             }
         }
         for (UUID id : gone) {
@@ -1780,13 +2132,25 @@ public final class RaidManager {
         scout.goalSelector.addGoal(RaidScoutGoal.PRIORITY, new RaidScoutGoal(scout, scoutPost, watch));
     }
 
-    private void ensureOrders(PathfinderMob raider) {
-        ensureOrders(raider, RaidMarchGoal.PRIORITY);
+    /** Vanilla's leader of a patrol standing its ground; the class is not open to us, so it is known by name. */
+    private static final String HOLD_GROUND = Raider.class.getName() + "$HoldGroundAttackGoal";
+
+    private RaidMarchGoal ensureOrders(PathfinderMob raider) {
+        return ensureOrders(raider, RaidMarchGoal.PRIORITY);
     }
 
-    private void ensureOrders(PathfinderMob raider, int priority) {
+    private RaidMarchGoal ensureOrders(PathfinderMob raider, int priority) {
         for (WrappedGoal goal : raider.goalSelector.getAvailableGoals()) {
-            if (goal.getGoal() instanceof RaidMarchGoal) return;
+            if (goal.getGoal() instanceof RaidMarchGoal march) return march;
+        }
+        // Raiders reach the village, round 2 (raidletgo): our banner leaders count as patrol leaders, and one
+        // of those stands still at a foe over 10 blocks off, pointing at it. In a raid it fights like the rest.
+        if (com.alex.test.village.WalkFeel.raidLetGo) {
+            // Stopped first: a goal taken out while it runs keeps the legs for itself.
+            for (WrappedGoal goal : raider.goalSelector.getAvailableGoals()) {
+                if (goal.getGoal().getClass().getName().equals(HOLD_GROUND)) goal.stop();
+            }
+            raider.goalSelector.removeAllGoals(goal -> goal.getClass().getName().equals(HOLD_GROUND));
         }
         // A witch's random stroll sits at 2, ahead of the march (it wandered off every
         // few seconds); the march still gives way to its attack when it has a target.
@@ -1817,6 +2181,7 @@ public final class RaidManager {
             ground.setCanOpenDoors(true);
             raider.goalSelector.addGoal(2, new net.minecraft.world.entity.ai.goal.OpenDoorGoal(raider, false));
         }
+        return march;
     }
 
     private void drainWellbeing() {
@@ -1825,7 +2190,17 @@ public final class RaidManager {
         }
     }
 
+    /**
+     * Every raider is beaten: the raid is over. With a thief still out there it is once that one is caught or gone:
+     * it runs for it, and the village has a minute to catch it.
+     */
+    private void winOrChase(ServerLevel level, long day, long now) {
+        if (thieves.anyOut(level)) beginRetreat(level, now, true);
+        else finish(level, day, true, null);
+    }
+
     private void beginRetreat(ServerLevel level, long now, boolean broke) {
+        boolean chase = broke && alive.isEmpty() && thieves.anyOut(level);
         stage = Stage.RETREAT;
         retreatSince = now;
         retreatBeaten = broke;
@@ -1837,13 +2212,19 @@ public final class RaidManager {
             text = broke ? Tr.c("chat.dynamicvillages.raid.retreat.kidnappers_broke",
                             "The kidnappers have failed and run back to their camp.")
                     : Tr.c("chat.dynamicvillages.raid.retreat.kidnappers", "The kidnappers give up and slink back to their camp.");
+        } else if (chase) {
+            text = faction == RaidFaction.CHALLENGE
+                    ? Tr.c("chat.dynamicvillages.raid.retreat.thief_omen",
+                            "The raiders are beaten, but a raiding thief is still about and runs for it!")
+                    : Tr.c("chat.dynamicvillages.raid.retreat.thief",
+                            "The warband is beaten, but a raiding thief is still about and runs for the camp!");
         } else {
             text = broke ? Tr.c("chat.dynamicvillages.raid.retreat.warband_broke",
                             "The warband is breaking! The raiders are running back to their camp.")
                     : Tr.c("chat.dynamicvillages.raid.retreat.warband", "The warband gives up and pulls back to its camp.");
         }
-        // A Bad Omen raid only retreats when its Warlord falls, which has its own line.
-        if (faction != RaidFaction.CHALLENGE) {
+        // A Bad Omen raid only retreats when its Warlord falls, which has its own line, or for the last thief.
+        if (faction != RaidFaction.CHALLENGE || chase) {
             RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN, text, null);
         }
         LOGGER.info("[Raid {}] retreat ({}): {} beaten, {} left", shortId(), broke ? "broke" : "time up",
@@ -1866,6 +2247,7 @@ public final class RaidManager {
         if (!alive.isEmpty()) rest.add(new ArrayList<>(alive.values()));
         for (int i = wavesSent; i < waves.size(); i++) rest.add(waves.get(i));
         discardTracked(level, true);
+        thieves.backToCamp(level);
         generation++;
         if (rest.isEmpty()) {
             finish(level, day, true, null);
@@ -1887,6 +2269,7 @@ public final class RaidManager {
         if (captiveId != null) freeCaptive(level, false, null);
         recallScout(level);
         discardTracked(level, true);
+        thieves.discardAll(level, true);
         // Horde and riders have their own win rules (spec 6.2, 6.3): surviving the night, or
         // the riders' time running out, is how those raids normally end, not giving up.
         RaidResult result = forced != null ? forced : switch (faction) {
@@ -1894,8 +2277,8 @@ public final class RaidManager {
                     : RaidResult.grade(true, deaths, stacksLost, taken, villagersAtStart);
             case RIDERS -> deaths > 1 || animalsKilled + cropsLost / 12 >= 10 ? RaidResult.DEFEAT
                     : RaidResult.grade(true, deaths, outskirtsDamage(), taken, villagersAtStart);
-            case CHALLENGE -> RaidOmenMath.grade(broke, deaths, stacksLost, omenLost());
-            default -> RaidResult.grade(broke, deaths, stacksLost + outskirtsDamage(), taken, villagersAtStart);
+            case CHALLENGE -> RaidOmenMath.grade(broke, deaths, RaidResult.lossOf(stacksLost), omenLost());
+            default -> RaidResult.grade(broke, deaths, RaidResult.lossOf(stacksLost) + outskirtsDamage(), taken, villagersAtStart);
         };
         for (VillagerModel model : village.getVillagers()) {
             if (model.brain() != null) model.brain().needs().addWellbeing(result.moodChange());
@@ -1910,6 +2293,7 @@ public final class RaidManager {
         if (result.isWin()) raidsWon++;
         if (omen && result.isWin()) bestOmenWon = Math.max(bestOmenWon, finishedOmen);
         record.add(0, new Record(day, faction, result, beaten, deaths, escaped, stacksLost, finishedOmen));
+        trace.close(day);
         while (record.size() > RECORD_SIZE) record.remove(record.size() - 1);
 
         List<Component> parts = new ArrayList<>();
@@ -1918,6 +2302,11 @@ public final class RaidManager {
                     : Tr.c("chat.dynamicvillages.raid.over.zombies_beaten", "%s zombies beaten", beaten));
         } else {
             parts.add(raidersBeaten(beaten));
+        }
+        int caught = thieves.caught();
+        if (caught > 0) {
+            parts.add(caught == 1 ? Tr.c("chat.dynamicvillages.raid.over.thief_caught_one", "%s thief caught", caught)
+                    : Tr.c("chat.dynamicvillages.raid.over.thief_caught", "%s thieves caught", caught));
         }
         if (stacksLost > 0) parts.add(stacksStolen(stacksLost));
         if (animalsKilled > 0) {
@@ -2080,7 +2469,9 @@ public final class RaidManager {
                     com.alex.test.village.building.StorageContainers.inventory(level, chest);
             if (inventory != null) {
                 for (ItemStack emeralds : RaidEmeralds.make(village, RaidMath.warChestEmeralds(budget, result))) {
-                    inventory.insert(emeralds, false);
+                    ItemStack over = inventory.insert(emeralds, false);
+                    // Full of stolen goods: on the ground beside it.
+                    if (!over.isEmpty()) net.minecraft.world.level.block.Block.popResource(level, chest.above(), over);
                 }
             }
             RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN,
@@ -2126,6 +2517,7 @@ public final class RaidManager {
         freeCaptive(level, false, null);
         recallScout(level);
         discardTracked(level, false);
+        thieves.discardAll(level, false);
         if (message != null) {
             RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.YELLOW, message, null);
         }
@@ -2147,6 +2539,7 @@ public final class RaidManager {
         generation++;
         alive.clear();
         missingSince.clear();
+        thieves.clear();
         waves = new ArrayList<>();
         wavesSent = 0;
         leaderId = null;
@@ -2206,6 +2599,7 @@ public final class RaidManager {
             BlockPos door = building.getDoorPos();
             if (door != null && !skip.contains(door) && door.distSqr(from) > MARCH_ARRIVED_SQ) doors.add(door);
         }
+        doors = doorsWalkedTo(raider, doors);
         // Riders keep to the outskirts: pens and ranches, and the outer half of the village.
         if (faction == RaidFaction.RIDERS && !doors.isEmpty()) {
             BlockPos centre = RaidCamp.builtCentre(village);
@@ -2222,8 +2616,29 @@ public final class RaidManager {
             doors = outskirts;
         }
         if (doors.isEmpty()) return com.alex.test.village.WalkFeel.raidNear ? nearMarchTarget(raider, from, skip) : null;
-        doors.sort(Comparator.comparingDouble(door -> door.distSqr(from)));
+        BlockPos first = firstDoorOnFoot(raider, from);
+        doors.sort(Comparator.comparingDouble(door -> door.distSqr(first)));
         return doors.get(raider.getRandom().nextInt(Math.min(MARCH_TARGET_CHOICES, doors.size())));
+    }
+
+    /** Round 1 ({@code raidwayin}): of {@code doors}, those this raider can walk to; all of them when that is none, or not known. */
+    private List<BlockPos> doorsWalkedTo(PathfinderMob raider, List<BlockPos> doors) {
+        WayIn way = com.alex.test.village.WalkFeel.raidWayIn ? wayOf(raider) : null;
+        // Off that ground itself (the dead outside a wall): the doors outside the wall are as good as any.
+        if (way == null || way.distance(raider.blockPosition()) < 0) return doors;
+        List<BlockPos> reached = new ArrayList<>();
+        for (BlockPos door : doors) if (way.leadsTo(door)) reached.add(door);
+        return reached.isEmpty() ? doors : reached;
+    }
+
+    /**
+     * Round 1: the door the raider's walk in ends at: doors near that one are near on foot. Those near as the crow
+     * flies could be across the river it has to walk round. {@code from} itself when it is not known.
+     */
+    private BlockPos firstDoorOnFoot(PathfinderMob raider, BlockPos from) {
+        WayIn way = com.alex.test.village.WalkFeel.raidWayIn ? wayOf(raider) : null;
+        BlockPos first = way == null ? null : way.doorFrom(from);
+        return first == null ? from : first;
     }
 
     /**
@@ -2241,7 +2656,9 @@ public final class RaidManager {
             if (door != null && !skip.contains(door)) doors.add(door);
         }
         if (doors.isEmpty()) return null;
-        doors.sort(Comparator.comparingDouble(door -> door.distSqr(from)));
+        doors = doorsWalkedTo(raider, doors);
+        BlockPos first = firstDoorOnFoot(raider, from);
+        doors.sort(Comparator.comparingDouble(door -> door.distSqr(first)));
         return doors.get(raider.getRandom().nextInt(Math.min(MARCH_TARGET_CHOICES, doors.size())));
     }
 
@@ -2283,7 +2700,7 @@ public final class RaidManager {
      * chest: its looters drop the goods where they get away (null).
      */
     @Nullable
-    private BlockPos warChest() {
+    BlockPos warChest() {
         return omenRaid() ? null : RaidCamp.warChest(campBlocks);
     }
 
@@ -2371,6 +2788,13 @@ public final class RaidManager {
                 onScoutDown(level);
             } else {
                 scoutId = null;
+            }
+            return;
+        }
+        // A thief is no fighter: it brings the warband no nearer to breaking.
+        if (thieves.onDeath(level, raider)) {
+            if (killer instanceof com.alex.test.entity.NpcEntity npc && npc.getProfession().isDefender()) {
+                fighters.add(npc.getNpcId());
             }
             return;
         }
@@ -2464,6 +2888,7 @@ public final class RaidManager {
         if (faction != RaidFaction.CHALLENGE) return "no Bad Omen raid here (start one with /vtest raid omen 1)";
         if (stage != Stage.ASSAULT) return "the Bad Omen raid is not fighting yet";
         if (wavesSent >= waves.size()) return "the last wave is already here";
+        waysNow(level);
         discardTracked(level, true);
         wavesSent = waves.size() - 1;
         if (!spawnNextWave(level)) return "the last wave could not be placed";
@@ -2487,9 +2912,10 @@ public final class RaidManager {
     }
 
     /** A villager died: counted when it belongs here and a raid is on. */
-    public void onVillagerDeath(UUID npcId) {
+    public void onVillagerDeath(UUID npcId, BlockPos where) {
         if (!fighting() || village.getModel(npcId) == null) return;
         deaths++;
+        trace.fell(where);
         dirty();
     }
 
@@ -2501,6 +2927,8 @@ public final class RaidManager {
             ensureScoutOrders(raider);
             return Adoption.ADOPTED;
         }
+        // The Raiding Thief has its orders in it ({@link ThiefGoal}).
+        if (isActive() && thieves.has(raider)) return Adoption.ADOPTED;
         if (!isActive() || !alive.containsKey(raider.getUUID())) return Adoption.STALE;
         ensureOrders(raider);
         return Adoption.ADOPTED;
@@ -2562,6 +2990,8 @@ public final class RaidManager {
         // A target picked before the grab would last: target goals do not check again.
         for (UUID id : alive.keySet()) {
             if (level.getEntity(id) instanceof net.minecraft.world.entity.Mob mob && mob.getTarget() == victim) {
+                // Stopped: a goal that remembers whom it was after would set the captive again.
+                for (WrappedGoal goal : mob.targetSelector.getAvailableGoals()) goal.stop();
                 mob.setTarget(null);
             }
         }
@@ -2831,6 +3261,14 @@ public final class RaidManager {
                         + "Hang it in an item frame there.", name), at);
     }
 
+    /** Fame lost (the Night Peddler bought one of its raid trophies: word of it gets round). */
+    public void loseFame(int amount) {
+        ensureLoaded();
+        if (amount <= 0 || fame <= 0) return;
+        fame = Math.max(0, fame - amount);
+        dirty();
+    }
+
     /** Each different trophy hung in the Town Hall adds fame, once. */
     private void checkTrophyWall(ServerLevel level) {
         for (RaidFaction kind : RaidTrophies.hungInTownHall(village, level)) {
@@ -2862,10 +3300,8 @@ public final class RaidManager {
         UUID id = raider.getUUID();
         if (challengeRaiders.add(id)) {
             RaidSpawner.Tagged tag = RaidSpawner.tagOf(raider);
-            boolean looter = tag != null && challengeTag != null && challengeTag.equals(tag.raidId())
-                    ? tag.looter()
-                    : !raider.isPatrolLeader() && raider.getType() != net.minecraft.world.entity.EntityType.RAVAGER
-                            && ++nonLeaders % 3 == 1;
+            // Nobody steals in this one any more; one tagged before the Raiding Thief came stays a looter.
+            boolean looter = tag != null && challengeTag != null && challengeTag.equals(tag.raidId()) && tag.looter();
             RaidSpawner.tag(raider, village.getVillageId(), challengeTag, generation, RaidSpawner.kindOf(raider), looter);
             if (challengeCamp == null) challengeCamp = raider.blockPosition().immutable();
             dirty();
@@ -2883,6 +3319,7 @@ public final class RaidManager {
         challengeTag = UUID.randomUUID();
         challengeCamp = null;
         challengeRaiders.clear();
+        trace.clear();
         RaidCensus census = RaidCensus.of(village, level);
         villagersAtStart = census.villagers();
         lootCap = Math.max(1.0, census.wealth() * LOOT_SHARE);
@@ -2891,7 +3328,6 @@ public final class RaidManager {
         beaten = 0;
         deaths = 0;
         escaped = 0;
-        nonLeaders = 0;
         lootAlarmSent = false;
         fighters.clear();
         twists.clear();
@@ -2916,9 +3352,13 @@ public final class RaidManager {
             finishChallenge(level, day, raid.isVictory(), false);
             return;
         }
+        if (wantsWays()) ways.keepUp(level);
+        long now = level.getGameTime();
         challengeRaiders.removeIf(id -> {
             Entity entity = level.getEntity(id);
-            if (entity instanceof PathfinderMob raider && raider.isAlive()) ensureOrders(raider, CHALLENGE_GOAL_PRIORITY);
+            if (entity instanceof PathfinderMob raider && raider.isAlive()) {
+                ensureOrders(raider, CHALLENGE_GOAL_PRIORITY).check(now);
+            }
             return entity != null && !entity.isAlive();
         });
     }
@@ -2954,6 +3394,7 @@ public final class RaidManager {
         raidsSeen++;
         if (result.isWin()) raidsWon++;
         record.add(0, new Record(day, RaidFaction.CHALLENGE, result, beaten, deaths, escaped, stacksLost, 0));
+        trace.close(day);
         while (record.size() > RECORD_SIZE) record.remove(record.size() - 1);
         List<Component> parts = new ArrayList<>();
         parts.add(raidersBeaten(beaten));
@@ -3019,6 +3460,11 @@ public final class RaidManager {
             progress = Math.min(1.0F, ticksLeft / (float) OMEN_COUNTDOWN_TICKS);
         } else if (faction == RaidFaction.CHALLENGE) {
             mark = "⚔ ";
+            if (stage == Stage.RETREAT) {
+                // Whoever has not come yet never will; a thief still out there counts.
+                left = alive.size() + thieves.count();
+                progress = totalPlanned <= 0 ? 0.0F : Math.min(1.0F, left / (float) totalPlanned);
+            }
             text = Tr.c("chat.dynamicvillages.raid.bar.omen", "Bad Omen %1$s · wave %2$s of %3$s · %4$s left",
                     RaidOmenMath.roman(omenLevel), wave, waves.size(), left);
         } else if (faction == RaidFaction.HORDE) {
@@ -3045,8 +3491,9 @@ public final class RaidManager {
             }
         } else if (stage == Stage.RETREAT) {
             mark = "⚔ ";
-            text = Tr.c("chat.dynamicvillages.raid.bar.warband_retreat", "Illager warband · running back to camp · %s left",
-                    alive.size());
+            int running = alive.size() + thieves.count();
+            text = Tr.c("chat.dynamicvillages.raid.bar.warband_retreat", "Illager warband · running back to camp · %s left", running);
+            progress = totalPlanned <= 0 ? 0.0F : Math.min(1.0F, running / (float) totalPlanned);
         } else {
             mark = "⚔ ";
             text = Tr.c("chat.dynamicvillages.raid.bar.warband", "Illager warband · wave %1$s of %2$s · %3$s left",
@@ -3089,6 +3536,7 @@ public final class RaidManager {
         if (challengeActive) return "a Bad Omen raid is on";
         if (RaidCamp.builtCentre(village) == null) return "the village has no buildings to raid";
         long day = currentDay(level);
+        waysNow(level);
         beginWarning(level, day, forcedBudget, forced);
         attackDay = day;
         if (faction == RaidFaction.HORDE) {
@@ -3104,6 +3552,24 @@ public final class RaidManager {
         return stage == Stage.ASSAULT ? null : "no raider could be placed at the camp";
     }
 
+    /**
+     * For testing: this raid's Raiding Thief sets off now. Starts a warband raid when none is on, and brings a thief
+     * along when the raid has none (a village's first). Null on success, else why not.
+     */
+    @Nullable
+    public String thiefNow(ServerLevel level) {
+        ensureLoaded();
+        if (stage == Stage.IDLE) {
+            String problem = startNow(level, RaidFaction.WARBAND, -1);
+            if (problem != null) return problem;
+        }
+        if (faction != RaidFaction.WARBAND && faction != RaidFaction.CHALLENGE) {
+            return "only a warband or a Bad Omen raid brings a thief, and this raid is another kind";
+        }
+        if (stage != Stage.ASSAULT) return "the raid is not attacking (" + stage + "): /vtest raid next moves it on";
+        return thieves.sendAllNow(level) ? null : "no room for the thief, nothing to steal in a storage room near you, or this raid has stolen its share";
+    }
+
     /** Starts the warning now. Null on success, else why not. */
     @Nullable
     public String warnNow(ServerLevel level, @Nullable RaidFaction forced) {
@@ -3112,6 +3578,7 @@ public final class RaidManager {
         if (stage != Stage.IDLE) return "a raid is already on (" + stage + ")";
         if (challengeActive) return "a Bad Omen raid is on";
         if (RaidCamp.builtCentre(village) == null) return "the village has no buildings to raid";
+        waysNow(level);
         beginWarning(level, currentDay(level), -1, forced);
         return null;
     }
@@ -3123,6 +3590,7 @@ public final class RaidManager {
         long day = currentDay(level);
         long now = level.getGameTime();
         Stage before = stage;
+        if (before == Stage.WARNING || before == Stage.CAMP) waysNow(level);
         boolean horde = faction == RaidFaction.HORDE || faction == RaidFaction.CHALLENGE;
         String result = nextStageFrom(level, day, now);
         if (result != null) return result;
@@ -3168,10 +3636,12 @@ public final class RaidManager {
             cancel(level, day, null);
             return null;
         }
+        // What is in a thief's bag now is lost, and counts below.
+        thieves.discardAll(level, true);
         // "win" is a win whatever the faction's own rules would say about the losses so far.
         RaidResult graded = faction == RaidFaction.CHALLENGE && stage != Stage.IDLE
-                ? RaidOmenMath.grade(true, deaths, stacksLost, omenLost())
-                : RaidResult.grade(true, deaths, stacksLost + outskirtsDamage(), taken, villagersAtStart);
+                ? RaidOmenMath.grade(true, deaths, RaidResult.lossOf(stacksLost), omenLost())
+                : RaidResult.grade(true, deaths, RaidResult.lossOf(stacksLost) + outskirtsDamage(), taken, villagersAtStart);
         finish(level, day, true, win ? (graded == RaidResult.DEFEAT ? RaidResult.COSTLY : graded) : RaidResult.DEFEAT);
         return null;
     }
@@ -3199,6 +3669,7 @@ public final class RaidManager {
                     .append(" scout=").append(scoutId == null ? (scoutDown ? "beaten" : "none") : "out")
                     .append(" stolen=").append(String.format("%.1f/%.1f", stolenValue, lootCap))
                     .append(" stacksLost=").append(stacksLost)
+                    .append(" thieves=").append(thieves.status(village.getLevel()))
                     .append(" leaderDown=").append(leaderDown)
                     .append(" warlord=").append(warlordDown ? "down" : warlordId != null ? "up" : "none")
                     .append(" camp=").append(camp == null ? "none" : camp.toShortString());
@@ -3207,6 +3678,8 @@ public final class RaidManager {
                         .append(" deathLimit=").append(RaidOmenMath.deathLimit(villagersAtStart))
                         .append(" defenders=").append(RaidCensus.defendersAlive(village)).append("/").append(defendersAtStart);
             }
+            WayIn way = spotWay();
+            out.append(" wayIn=").append(way == null ? "none" : way.size() + " tiles, " + way.places().size() + " places");
         }
         if (bestOmenWon > 0) out.append(" bestOmenWon=").append(bestOmenWon);
         if (!campBlocks.isEmpty()) out.append(" campBlocks=").append(campBlocks.size()).append(" packUpDay=").append(packUpDay);
@@ -3243,6 +3716,31 @@ public final class RaidManager {
             lines.add(RaidMessages.joined(parts, " · "));
         }
         return lines;
+    }
+
+    /**
+     * What the village map may show. Never more than the village was told: a warned side, but not of a night horde
+     * (nobody says from where) nor of quiet scouts, and the camp once it stands. Nothing while raiders are about, and
+     * nothing of a Bad Omen raid before it.
+     */
+    public com.alex.test.village.cartography.MapRaids forMap(List<com.alex.test.village.cartography.MapRaids.Spot> posts) {
+        ensureLoaded();
+        int from = -1;
+        List<com.alex.test.village.cartography.MapRaids.Spot> campSpot = List.of();
+        boolean ours = faction != RaidFaction.CHALLENGE && faction != RaidFaction.HORDE;
+        if (ours && stage == Stage.CAMP && camp != null) {
+            campSpot = com.alex.test.village.cartography.MapRaids.Spot.of(List.of(camp));
+        } else if (ours && stage == Stage.WARNING && !twists.contains(RaidTwist.QUIET_SCOUTS)) {
+            RaidMessages.Compass side = bearings().get(0);
+            if (side != RaidMessages.Compass.EDGE && side != RaidMessages.Compass.NEARBY) {
+                from = side.ordinal() - RaidMessages.Compass.NORTH.ordinal();
+            }
+        }
+        List<Component> history = trace.hasPast() ? historyLines() : List.of();
+        return new com.alex.test.village.cartography.MapRaids(from, campSpot, fighting(),
+                history.isEmpty() ? Component.empty() : history.get(0),
+                com.alex.test.village.cartography.MapRaids.Spot.of(trace.pastWays()),
+                com.alex.test.village.cartography.MapRaids.Spot.of(trace.pastFallen()), posts);
     }
 
     /** "3 raids won, 1 lost" over the village's whole life. */
@@ -3317,7 +3815,9 @@ public final class RaidManager {
                             ? Tr.c("screen.dynamicvillages.mayor.raids.status.assault.taken", "%s has been taken to the kidnappers' camp!", captiveNameAtStart())
                             : Tr.c("screen.dynamicvillages.mayor.raids.status.assault.kidnappers", "Kidnappers are in the village!"))
                     : Tr.c("screen.dynamicvillages.mayor.raids.status.assault.warband", "Under attack!");
-            case RETREAT -> Tr.c("screen.dynamicvillages.mayor.raids.status.retreat", "The raiders are running back to their camp.");
+            case RETREAT -> faction == RaidFaction.CHALLENGE
+                    ? Tr.c("screen.dynamicvillages.mayor.raids.status.retreat.omen", "The last of the raiders are running away.")
+                    : Tr.c("screen.dynamicvillages.mayor.raids.status.retreat", "The raiders are running back to their camp.");
         };
         if (record.isEmpty()) return now;
         return Tr.c("screen.dynamicvillages.mayor.raids.status.last_raid", "%1$s Last raid: %2$s.", now,
@@ -3366,7 +3866,6 @@ public final class RaidManager {
             tag.putInt("beaten", beaten);
             tag.putInt("deaths", deaths);
             tag.putInt("escaped", escaped);
-            tag.putInt("nonLeaders", nonLeaders);
         }
         tag.putInt("raidsSeen", raidsSeen);
         tag.putInt("raidsWon", raidsWon);
@@ -3382,6 +3881,8 @@ public final class RaidManager {
         for (BlockPos side : sides) sideList.add(net.minecraft.nbt.LongTag.valueOf(side.asLong()));
         tag.put("sides", sideList);
         tag.put("campBlocks", RaidCamp.save(campBlocks));
+        CompoundTag marks = trace.save();
+        if (!marks.isEmpty()) tag.put("trace", marks);
         tag.putLong("packUpDay", packUpDay);
         if (camp != null) tag.putLong("camp", camp.asLong());
         ListTag records = new ListTag();
@@ -3435,7 +3936,6 @@ public final class RaidManager {
         tag.putDouble("lootCap", lootCap);
         tag.putDouble("stolenValue", stolenValue);
         tag.putInt("stacksLost", stacksLost);
-        tag.putInt("nonLeaders", nonLeaders);
         tag.putBoolean("lootAlarmSent", lootAlarmSent);
         if (scoutId != null) tag.putUUID("scout", scoutId);
         if (scoutPost != null) tag.putLong("scoutPost", scoutPost.asLong());
@@ -3473,6 +3973,7 @@ public final class RaidManager {
             raiders.add(raider);
         }
         tag.put("alive", raiders);
+        tag.put("thieves", thieves.save());
         return tag;
     }
 
@@ -3503,7 +4004,6 @@ public final class RaidManager {
             beaten = tag.getInt("beaten");
             deaths = tag.getInt("deaths");
             escaped = tag.getInt("escaped");
-            nonLeaders = tag.getInt("nonLeaders");
         }
         raidsSeen = tag.getInt("raidsSeen");
         raidsWon = tag.getInt("raidsWon");
@@ -3512,6 +4012,7 @@ public final class RaidManager {
         generation = tag.getInt("generation");
         campBlocks.clear();
         campBlocks.addAll(RaidCamp.load(tag, "campBlocks"));
+        trace.load(tag.getCompound("trace"));
         packUpDay = tag.contains("packUpDay") ? tag.getLong("packUpDay") : Long.MIN_VALUE;
         camp = tag.contains("camp") ? BlockPos.of(tag.getLong("camp")) : null;
         record.clear();
@@ -3589,7 +4090,6 @@ public final class RaidManager {
         lootCap = tag.getDouble("lootCap");
         stolenValue = tag.getDouble("stolenValue");
         stacksLost = tag.getInt("stacksLost");
-        nonLeaders = tag.getInt("nonLeaders");
         lootAlarmSent = tag.getBoolean("lootAlarmSent");
         scoutId = tag.hasUUID("scout") ? tag.getUUID("scout") : null;
         scoutPost = tag.contains("scoutPost") ? BlockPos.of(tag.getLong("scoutPost")) : null;
@@ -3628,6 +4128,9 @@ public final class RaidManager {
             RaiderKind kind = RaiderKind.byName(raider.getString("kind"));
             if (raider.hasUUID("id") && kind != null) alive.put(raider.getUUID("id"), kind);
         }
+        thieves.load(tag.getCompound("thieves"));
+        // Announced before the Raiding Thief came, when looters were the hungry ones: nobody in this raid steals.
+        if ((stage == Stage.WARNING || stage == Stage.CAMP) && thieves.none()) twists.remove(RaidTwist.HUNGRY);
         // A camp-stage raid without a camp (lost to an old save) goes back to its warning.
         if ((stage == Stage.CAMP || isActive()) && camp == null) stage = Stage.WARNING;
     }

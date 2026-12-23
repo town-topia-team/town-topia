@@ -29,11 +29,23 @@ public final class VillageItemTooltipEvents {
                     "Build a floor 5+ blocks high.\nAdd a ladder or stairs up to it.\n"
                             + "Hang this in a frame on that floor,\nnear the middle."));
         }
-        // What the tavern is for besides the bard: visitors' evenings and guest beds.
+        // How to build it and what to put inside (12-21): the registration chat says the rest.
         if (event.getItemStack().is(ModItems.TAVERN.get())) {
             addLines(event, Tr.s("tooltip.dynamicvillages.tavern",
-                    "Build a room with a door and a note block.\nHang this in a frame next to the door.\n"
-                            + "Visitors spend their evenings here.\nBeds inside are guest beds for them."));
+                    "Build a room with a door and a note block,\nand hang this in a frame next to the door.\n"
+                            + "Add chairs at tables, a bar and guest beds.\nKeep open floor by the note block for the band."));
+        }
+        if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON && event.getItemStack().is(ModItems.MAP_ROOM.get())) {
+            addLines(event, Tr.s("tooltip.dynamicvillages.map_room",
+                    "Build a room with a door.\nPut a cartography table inside, with\nfree floor beside it.\nHang this in a frame next to the door."));
+        }
+        if (event.getItemStack().is(ModItems.DIG_SITE.get())) {
+            addLines(event, Tr.s("tooltip.dynamicvillages.dig_site",
+                    "Fence or wall in a yard with a gate or door.\nDig a pit inside, %1$s or bigger and %2$s deep.\n"
+                            + "Leave flat ground around the pit.\nHang this outside, right next to the entrance.",
+                    com.alex.test.village.chat.PlacementHelp.example(
+                            com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_PIT_TILES),
+                    com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_DEPTH));
         }
         if (event.getItemStack().is(ModItems.ARCHERY_RANGE.get())) {
             addLines(event, Tr.s("tooltip.dynamicvillages.archery_range",
@@ -49,6 +61,12 @@ public final class VillageItemTooltipEvents {
             addLines(event, Tr.s("tooltip.dynamicvillages.plain_emerald.desc",
                     "Only emeralds your village earned,\nwith its green name and ID, buy tokens."));
         }
+        // A Charter (realms): an unbound Town Hall token with a realm note.
+        if (binding == null && Charter.hasNote(event.getItemStack())) {
+            addLines(event, Tr.s("tooltip.dynamicvillages.charter",
+                    "Founds a new town in your realm.\nHang it in a new Town Hall, away from your towns.\n"
+                            + "Only the realm's owner can found with it."));
+        }
         if (binding == null) return;
         // Meal lines only on the village's own food: a vanilla item stays vanilla.
         addMealLine(event);
@@ -58,7 +76,8 @@ public final class VillageItemTooltipEvents {
                 binding.townHallId().toString().substring(0, 8)).withStyle(ChatFormatting.GREEN));
         if (emerald) {
             addLines(event, Tr.s("tooltip.dynamicvillages.village_emerald",
-                    "Spend it at this village's Mayor.\nOther villages' Mayors will not take it."));
+                    "Spend it at this village's Mayor,\nor at any town of the same realm.\n"
+                            + "Other villages' Mayors will not take it."));
         }
         if (VillageTokenBinding.isMarkedReplaced(event.getItemStack())) {
             event.getToolTip().add(2, Tr.c("tooltip.dynamicvillages.replaced_token",

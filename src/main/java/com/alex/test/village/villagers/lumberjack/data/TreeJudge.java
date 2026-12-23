@@ -43,7 +43,7 @@ public final class TreeJudge {
      * most); two or three tall mangroves grown together can.
      */
     public static final int MAX_LEAVES = 1024;
-    static final int MAX_HORIZONTAL_RADIUS = 12;
+    public static final int MAX_HORIZONTAL_RADIUS = 12;
     /**
      * How far above the base the tree may reach. Mega jungles grow to 31 and
      * mega spruces to 29; this used to be 24, and the flood fill quietly

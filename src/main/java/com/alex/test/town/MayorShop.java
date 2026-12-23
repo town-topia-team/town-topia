@@ -104,7 +104,7 @@ public final class MayorShop {
      * Structures first, then jobs — the order a village actually grows in, so
      * scrolling the shop reads like a build order rather than an inventory.
      */
-    private static final List<CatalogueEntry> CATALOGUE = List.of(
+    private static final List<CatalogueEntry> EVERYTHING = List.of(
             // --- Structures -------------------------------------------------
             // 10-10: Tektopia-style prices. Buildings carry the cost (a Tavern
             // 45, a 2 Bed House 6), workers are cheap (3 to 15), nothing below
@@ -129,6 +129,8 @@ public final class MayorShop {
             new CatalogueEntry(ModItems.TAVERN, "Tavern", 36, false),
             new CatalogueEntry(ModItems.LIBRARY, "Library", 30, false),
             new CatalogueEntry(ModItems.MAGE_TOWER, "Mage Tower", 32, false),
+            new CatalogueEntry(ModItems.DIG_SITE, "Dig Site", 20, false),
+            new CatalogueEntry(ModItems.MAP_ROOM, "Map Room", 24, false),
 
             // --- Jobs -------------------------------------------------------
             new CatalogueEntry(ModItems.LUMBERJACK_TOKEN, "Lumberjack", 3, true),
@@ -143,6 +145,8 @@ public final class MayorShop {
                     ButcheryBuilding.class, "Butchery"),
             new CatalogueEntry(ModItems.MINER_TOKEN, "Miner", 4, true,
                     MineBuilding.class, "Mine"),
+            new CatalogueEntry(ModItems.RELIC_HUNTER_TOKEN, "Delver", 3, true,
+                    com.alex.test.village.building.DigSiteBuilding.class, "Dig Site"),
             // Archers defend without one; the range is where they practise and fletch.
             new CatalogueEntry(ModItems.ARCHER_TOKEN, "Archer", 5, true,
                     ArcheryRangeBuilding.class, "Archery Range",
@@ -162,11 +166,19 @@ public final class MayorShop {
                     ForgeBuilding.class, "Forge"),
             new CatalogueEntry(ModItems.TEACHER_TOKEN, "Teacher", 8, true,
                     SchoolBuilding.class, "School"),
+            new CatalogueEntry(ModItems.CARTOGRAPHER_TOKEN, "Cartographer", 8, true,
+                    com.alex.test.village.building.MapRoomBuilding.class, "Map Room"),
             new CatalogueEntry(ModItems.BUILDER_TOKEN, "Builder", 4, true),
             new CatalogueEntry(ModItems.CLERIC_TOKEN, "Cleric", 12, true),
             new CatalogueEntry(ModItems.DRUID_TOKEN, "Druid", 10, true),
             new CatalogueEntry(ModItems.ENCHANTER_TOKEN, "Enchanter", 15, true,
                     LibraryBuilding.class, "Library"));
+
+    /** What is really for sale: without the Cartographer's two tokens while that job is switched off. */
+    private static final List<CatalogueEntry> CATALOGUE = EVERYTHING.stream()
+            .filter(entry -> com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
+                    || entry.item() != ModItems.MAP_ROOM && entry.item() != ModItems.CARTOGRAPHER_TOKEN)
+            .toList();
 
     // -------------------------------------------------------------------------
     // Pricing
@@ -182,7 +194,31 @@ public final class MayorShop {
         for (Building building : village.getBuildings()) {
             if (building.isValid() && !(building instanceof TownHallBuilding)) size++;
         }
+        // Realms (plan docs/features/economy/2026-12-19-linked-villages.plan.md): prices count every town of
+        // the realm, so a small new town does not sell the capital cheap tokens. None for a realm of one.
+        for (VillageManager town : otherRealmTowns(village)) size += savedTownSize(town);
         return size;
+    }
+
+    /**
+     * Another town of the realm counted from its saved facts: its villagers and its saved buildings (the Town
+     * Hall left out). Saved, not live, because a far town's map is often not built (asleep since the server
+     * started) and then has no live buildings at all.
+     */
+    private static int savedTownSize(VillageManager town) {
+        int size = town.getVillagers().size();
+        for (VillageManager.SavedBuilding saved : town.getSavedBuildings()) {
+            if (!"town_hall".equals(saved.type())) size++;
+        }
+        return size;
+    }
+
+    /** The other towns of {@code village}'s realm, paused ones too; empty for a realm of one. */
+    private static List<VillageManager> otherRealmTowns(VillageManager village) {
+        if (!((Object) village.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return List.of();
+        List<VillageManager> towns = VillageManagerRegistry.get(level.getServer()).realmTowns(village.realmId());
+        towns.remove(village);
+        return towns;
     }
 
     /** What {@code basePrice} costs in a village of {@code size} that has none of it yet. */
@@ -243,7 +279,81 @@ public final class MayorShop {
                     entry.profession(),
                     hintFor(entry, village, owned)));
         }
+        if (charterRefusal(village, buyer) == null) {
+            offers.add(new TradeOfferEntry(
+                    BuiltInRegistries.ITEM.getKey(ModItems.TOWN_HALL.get()).toString(),
+                    "Charter",
+                    charterPrice(village, size),
+                    false,
+                    "founds a new town in your realm, sharing its emeralds, tokens and goods: hang it in a new Town Hall"));
+        }
         return List.copyOf(offers);
+    }
+
+    // -------------------------------------------------------------------------
+    // The Charter (realms, docs/features/economy/2026-12-19-linked-villages.plan.md)
+    // -------------------------------------------------------------------------
+
+    /** A Charter's price in a realm of size 0 with one town; it grows with the realm's size, as tokens do. */
+    public static final int CHARTER_BASE_PRICE = 40;
+
+    /**
+     * What a Charter costs: the base, grown with the realm's size like any token (at most
+     * {@link #MAX_PRICE_MULTIPLIER} times), then doubled for every town the realm has past the first.
+     */
+    public static int charterPrice(VillageManager village, int size) {
+        int towns = 1 + otherRealmTowns(village).size();
+        double multiplier = Math.min(MAX_PRICE_MULTIPLIER, multiplierAt(size)) * Math.pow(2, Math.max(0, towns - 1));
+        return Math.max(1, (int) Math.ceil(CHARTER_BASE_PRICE * multiplier - 1e-9));
+    }
+
+    /**
+     * Why {@code buyer} may not buy a Charter here, or null when they may: claims on, Charters allowed
+     * ({@code Config.maxRealmTowns} over 1), the buyer owns this village and so the realm (every town agrees),
+     * the realm is under its town limit, and they carry no unused Charter for it already.
+     */
+    @Nullable
+    public static String charterRefusal(@Nullable VillageManager village, @Nullable Player buyer) {
+        if (village == null || buyer == null
+                || !((Object) village.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return "The Mayor has no village to found a town for.";
+        }
+        VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
+        int most = com.alex.test.Config.maxRealmTowns();
+        if (most <= 1) return "Charters are turned off on this server.";
+        if (!registry.claimsEnabled()) return "Charters need village claims, which are off in this world.";
+        if (!village.claim().isOwner(buyer.getUUID())) return "Only the village's owner can buy a Charter.";
+        UUID realmId = village.realmId();
+        if (!buyer.getUUID().equals(registry.realmOwner(realmId))) {
+            return "Only the owner of every town in this realm can buy a Charter.";
+        }
+        int towns = registry.realmTowns(realmId).size();
+        if (towns >= most) return "This realm already has " + towns + " towns, the most allowed.";
+        if (countMatching(buyer.getInventory(), stack -> {
+            com.alex.test.village.tokens.Charter.Note note = com.alex.test.village.tokens.Charter.read(stack);
+            return note != null && note.realmId().equals(realmId);
+        }) > 0) {
+            return "You already carry a Charter for this realm.";
+        }
+        return null;
+    }
+
+    /** Sells a Charter, paid in the realm's emeralds like any token. */
+    private static Purchase buyCharter(Player player, VillageManager village) {
+        int held = villageEmeralds(player.getInventory(), village);
+        String refusal = charterRefusal(village, player);
+        if (refusal != null) return new Purchase(false, refusal, 0, held);
+        int price = charterPrice(village, villageSize(village));
+        if (held < price) {
+            return new Purchase(false, "Not enough emeralds from this realm: a Charter costs " + price
+                    + ", you have " + held + ".", price, held);
+        }
+        UUID realmId = village.realmId();
+        takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
+        ItemStack charter = com.alex.test.village.tokens.Charter.make(village, player.getUUID());
+        if (!player.getInventory().add(charter)) player.drop(charter, false);
+        return new Purchase(true, "Bought a Charter for " + price + " emeralds. Hang it in a new Town Hall"
+                + " away from your towns to found one.", price, held - price);
     }
 
     // -------------------------------------------------------------------------
@@ -266,7 +376,18 @@ public final class MayorShop {
             if (profession != null) {
                 for (var model : village.getVillagers()) {
                     var npc = model.puppet();
-                    if (npc != null && npc.getProfession() == profession) count++;
+                    // On a trip he still has the job, or his token got cheaper meanwhile.
+                    if (npc != null ? npc.getProfession() == profession
+                            : profession == com.alex.test.village.villagers.core.Profession.CARTOGRAPHER && village.isOnTrip(model.npcId)) count++;
+                }
+                // Realms: a job token works in every town of the realm, so the other towns' workers count too.
+                // Only those with a loaded body: a villager's job is kept on its body, nowhere else.
+                for (VillageManager town : otherRealmTowns(village)) {
+                    for (var model : town.getVillagers()) {
+                        var npc = model.puppet();
+                        if (npc != null ? npc.getProfession() == profession
+                                : profession == com.alex.test.village.villagers.core.Profession.CARTOGRAPHER && town.isOnTrip(model.npcId)) count++;
+                    }
                 }
             }
         } else {
@@ -279,6 +400,15 @@ public final class MayorShop {
             } else if (type != null) {
                 for (Building building : village.getBuildings()) {
                     if (building.isValid() && isOfType(building, type)) count++;
+                }
+                // The realm's other towns (saved, see savedTownSize). Guard posts are counted in this town only:
+                // they come from loaded frames, which a far town has none of.
+                ItemStack token = new ItemStack(item);
+                for (VillageManager town : otherRealmTowns(village)) {
+                    for (VillageManager.SavedBuilding saved : town.getSavedBuildings()) {
+                        if (com.alex.test.village.tokens.ItemFrameTokenRegistry
+                                .savedTypeMatches(saved.type(), token)) count++;
+                    }
                 }
             }
         }
@@ -312,6 +442,8 @@ public final class MayorShop {
             case ARCHERY_RANGE -> building instanceof ArcheryRangeBuilding;
             case WATCHTOWER -> building instanceof com.alex.test.village.building.WatchtowerBuilding;
             case MAGE_TOWER -> building instanceof com.alex.test.village.building.MageTowerBuilding;
+            case DIG_SITE -> building instanceof com.alex.test.village.building.DigSiteBuilding;
+            case MAP_ROOM -> building instanceof com.alex.test.village.building.MapRoomBuilding;
             default -> false;
         };
     }
@@ -373,6 +505,10 @@ public final class MayorShop {
             return new Purchase(false, "The Mayor has no active Town Hall.", 0,
                     villageEmeralds(player.getInventory(), village));
         }
+        // The Charter row sells a Town Hall token with a realm note; no catalogue line has the Town Hall.
+        if (BuiltInRegistries.ITEM.getKey(ModItems.TOWN_HALL.get()).toString().equals(itemId)) {
+            return buyCharter(player, village);
+        }
         CatalogueEntry entry = find(itemId);
         if (entry == null) {
             return new Purchase(false, "The Mayor does not sell that.", 0,
@@ -407,8 +543,9 @@ public final class MayorShop {
 
         ItemStack bought = new ItemStack(entry.item().get());
         VillageTokenBinding.bind(bought, village);
-        UUID villageId = village.getVillageId();
-        takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, villageId), price);
+        // The realm's emeralds (for a village not founded with a Charter: its own), as villageEmeralds counted.
+        UUID realmId = village.realmId();
+        takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
         if (!player.getInventory().add(bought)) player.drop(bought, false);
         // Every Barracks comes with the captain who will lead it.
         boolean withCaptain = entry.item().get() == ModItems.BARRACKS.get();
@@ -450,14 +587,16 @@ public final class MayorShop {
                 && !registry.isReplacedTownHallToken(stack)) > 0) {
             return new Purchase(false, "You already carry this village's Town Hall token.", 0, held);
         }
-        UUID villageId = village.getVillageId();
-        int payable = replacementEmeralds(inventory, villageId);
+        // Paid with the realm's goods (for a village not founded with a Charter: its own); the token itself
+        // still names this village (issueTownHallToken).
+        UUID realmId = village.realmId();
+        int payable = replacementEmeralds(inventory, realmId);
         if (withEmeralds && payable < REPLACEMENT_TOWN_HALL_EMERALDS) {
             return new Purchase(false, "Not enough emeralds: a new token costs "
                     + REPLACEMENT_TOWN_HALL_EMERALDS + ", you have " + payable + ".", 0, held);
         }
-        if (!withEmeralds && (replacementLogs(inventory, villageId) < REPLACEMENT_TOWN_HALL_LOGS
-                || replacementCraftingTables(inventory, villageId) < 1)) {
+        if (!withEmeralds && (replacementLogs(inventory, realmId) < REPLACEMENT_TOWN_HALL_LOGS
+                || replacementCraftingTables(inventory, realmId) < 1)) {
             return new Purchase(false, "You need " + REPLACEMENT_TOWN_HALL_LOGS
                     + " logs and 1 crafting table.", 0, held);
         }
@@ -468,12 +607,12 @@ public final class MayorShop {
         }
         if (withEmeralds) {
             takeMatching(inventory, stack -> stack.is(CURRENCY)
-                    && payableForReplacement(stack, villageId), REPLACEMENT_TOWN_HALL_EMERALDS);
+                    && payableForReplacement(stack, realmId), REPLACEMENT_TOWN_HALL_EMERALDS);
         } else {
             takeMatching(inventory, stack -> stack.is(ItemTags.LOGS)
-                    && payableForReplacement(stack, villageId), REPLACEMENT_TOWN_HALL_LOGS);
+                    && payableForReplacement(stack, realmId), REPLACEMENT_TOWN_HALL_LOGS);
             takeMatching(inventory, stack -> stack.is(Items.CRAFTING_TABLE)
-                    && payableForReplacement(stack, villageId), 1);
+                    && payableForReplacement(stack, realmId), 1);
         }
         if (!inventory.add(token)) player.drop(token, false);
         String where = townHall != null ? "at " + townHall.toShortString() : "at the Town Hall";
@@ -485,6 +624,7 @@ public final class MayorShop {
      * What a replacement token may be paid with: the player's own plain items,
      * or the paused village's own (green, with its ID). Another village's
      * goods are not taken. Reads item data only, so the screen counts alike.
+     * {@code villageId}: the paused village's realm ID (its own ID unless a Charter founded it).
      */
     public static boolean payableForReplacement(ItemStack stack, @Nullable UUID villageId) {
         if (!VillageTokenBinding.isBound(stack)) return true;
@@ -555,7 +695,10 @@ public final class MayorShop {
         return null;
     }
 
-    /** An emerald stamped with this village's ID: the only kind the Mayor's shop takes. */
+    /**
+     * An emerald stamped with this ID: the only kind the Mayor's shop takes. Callers pass the village's realm ID
+     * ({@code VillageManager.realmId()}), which for a village not founded with a Charter is its own ID.
+     */
     public static boolean isVillageEmerald(ItemStack stack, @Nullable UUID villageId) {
         if (villageId == null || !stack.is(CURRENCY)) return false;
         VillageTokenBinding binding = VillageTokenBinding.read(stack);
@@ -568,7 +711,15 @@ public final class MayorShop {
     }
 
     public static int villageEmeralds(Inventory inventory, @Nullable VillageManager village) {
-        return village == null ? 0 : villageEmeralds(inventory, village.getVillageId());
+        return village == null ? 0 : villageEmeralds(inventory, village.realmId());
+    }
+
+    /** Takes this many of the village's own emeralds from the player; false, and nothing taken, when they carry fewer. */
+    public static boolean pay(Player player, VillageManager village, int price) {
+        UUID realmId = village.realmId();
+        if (realmId == null || villageEmeralds(player.getInventory(), realmId) < price) return false;
+        takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
+        return true;
     }
 
     /** Emeralds anywhere in the player's inventory, hotbar and offhand included. */

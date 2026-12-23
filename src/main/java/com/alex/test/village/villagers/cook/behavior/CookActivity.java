@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.cook.behavior;
 
+import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.ClaimsRegistry;
@@ -7,6 +8,7 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.DepositActivity;
 import com.alex.test.village.brain.EveningSchedule;
@@ -215,8 +217,8 @@ public final class CookActivity extends WorkActivity {
     /** The heat station a dish just finished on, so the next dish in hand for it goes on straight away. */
     @Nullable private HeatSource lastHeat;
 
-    // The cook's moves (docs/plans/2026-10-24-cook-animations.md): only the
-    // looks. A batch takes exactly as long as before; CookMoves lays its
+    // The cook's moves (docs/features/cook/2026-12-21-cook-animations-redo.plan.md):
+    // only the looks. A batch takes exactly as long as before; CookMoves lays its
     // moves inside it and tickProcessing starts each one on its tick.
 
     /** The batch under way's moves, in time order. May be read-only: walked by index, never changed. */
@@ -225,18 +227,29 @@ public final class CookActivity extends WorkActivity {
     private int nextPiece;
     /** Ticks the batch under way lasts, so its ticks can be counted from its start. */
     private int batchTicks;
-    /** Batch tick the furnace block lights on (the fuel goes in during cook_fire_light); -1 for none. */
+    /** Batch tick the furnace block lights on (the fuel goes in during cook_fuel_in); -1 for none. */
     private int lightTick = -1;
-    /** The fuel the batch under way burned, shown in the fist while it goes in; null when none was. */
+    /** Campfire: batch tick the food in the pan turns from raw to cooked, while it is in the air; -1 for none. */
+    private int cookedTick = -1;
+    /** The loop playing as the batch under way ends, which the next batch goes on with; null for none. */
+    @Nullable private CookMoves.Running running;
+    /** Batches this visit to the station set out to make: a stew is chopped in its first half, stirred in its second. */
+    private int visitBatches;
+    /** How many of them he will really get to before he carries enough: the last one gets the dish's ending. */
+    private int expectedBatches;
+    /** The fuel the batch under way burned, shown while it goes in; null when none was. */
     @Nullable private Item burnedFuel;
-    /** The batch under way ends with the dish held up (the last of a showpiece). */
+    /** The batch under way ends with the dish held up (the last of a showpiece, when there is time for it). */
     private boolean presenting;
-    /** A batch has started this shift: only the first rolls its sleeves up. */
-    private boolean shiftStarted;
-    /** The last batch came out one extra: the next one opens with the chef's kiss. */
+    /** The last batch came out one extra: the next one opens with the chef's kiss, unless he leaves the station first. */
     private boolean kissNext;
-    /** cook_wait_station is playing while this cook waits for a busy station. */
+    /** Game time his shrug is over by, seen through or not. */
+    private long shrugUntil;
+    private static final int SHRUG_TICKS = 40;
+    /** cook_heat_stand is playing while this cook waits for a busy station. */
     private boolean waitClip;
+    /** The top of the cook's hat above the floor, in blocks: the bubble over its station floats above it. */
+    private static final float HAT_TOP = 2.55f;
     /** A waiting cook turns to the station only when it is this close, as it looks over at it ({@link CraftingStation}). */
     private static final double WAIT_FACE_DIST_SQ = 12.0 * 12.0;
 
@@ -246,6 +259,11 @@ public final class CookActivity extends WorkActivity {
 
     @Override
     protected Status doTick(Context ctx) {
+        // A shrug holds the legs too, so he stands it out (it ends itself): walking off he glided.
+        if (ctx.level().getGameTime() < shrugUntil && ctx.npc().getAnimation() == VillagerAnimationState.SHRUG) {
+            return Status.RUNNING;
+        }
+
         if (!CookSettings.of(ctx.npc()).works() && workTimer <= 0 && sub == null) {
             return depositOrFinish(ctx);
         }
@@ -336,6 +354,12 @@ public final class CookActivity extends WorkActivity {
 
     public boolean isProcessingBatch() {
         return workTimer > 0;
+    }
+
+    /** The batch in hand is finished before it turns to the player. */
+    @Override
+    public boolean carriesOnWithScreenOpen() {
+        return isProcessingBatch();
     }
 
     @Override
@@ -587,10 +611,11 @@ public final class CookActivity extends WorkActivity {
         switch (workStation.acquire(ctx)) {
             case WAIT -> {
                 waiting = true;
-                // Arms folded, foot tapping, a finger wagged at the station.
+                // Arms folded, foot tapping; no item, or his peel would lean on the oven already.
                 if (!waitClip) {
                     waitClip = true;
-                    ctx.npc().startWorkAnimation(VillagerAnimationState.COOK_WAIT_STATION, 1f);
+                    ctx.npc().setCookProp(ItemStack.EMPTY);
+                    ctx.npc().startWorkAnimation(VillagerAnimationState.COOK_HEAT_STAND, 1f);
                 }
                 if (ctx.npc().blockPosition().distSqr(station) <= WAIT_FACE_DIST_SQ) {
                     CraftingStation.face(ctx.npc(), station);
@@ -599,25 +624,27 @@ public final class CookActivity extends WorkActivity {
             }
             case GIVE_UP -> {
                 waitClip = false;
-                ctx.npc().setAnimation(VillagerAnimationState.SHRUG);
+                shrug(ctx);
                 diary(ctx, "COOK gave up waiting for station " + station);
                 abandonRecipe(ctx);
-                return depositOrFinish(ctx);
+                blockedAtStation = true; // to storage or done, once the shrug is over
+                return Status.RUNNING;
             }
             case MINE -> endWaitClip(ctx);
         }
 
-        // Worked from inside the room it stands in.
+        // Worked from inside the room it stands in, a furnace or smoker from in front of its mouth.
         KitchenBuilding room = kitchen.kitchenOf(station);
         stand = room == null ? null : recipe.needsFurnace()
-                ? room.getWalkTargetBeside(station, ctx.mgr().getGraph(), ctx.npc().blockPosition())
+                ? room.getStandBeside(ctx.level(), station, ctx.mgr().getGraph(), ctx.npc().blockPosition())
                 : workStation.standFor(ctx, room);
         if (stand == null) {
             diary(ctx, "COOK no stand beside station " + station);
             abandonRecipe(ctx);
             return Status.RUNNING;
         }
-        if (ctx.npc().blockPosition().distSqr(stand) <= 2.25) {
+        // On the tile itself, not just near it: the furnace may stand between him and the tile before its mouth.
+        if (NavGraph.feetCell(ctx.npc()).equals(stand)) {
             settling = true;
         } else {
             move = new MoveActivity(stand, VillagerModel.WALK_SPEED, true);
@@ -653,13 +680,16 @@ public final class CookActivity extends WorkActivity {
         pieces = List.of();
         nextPiece = 0;
         lightTick = -1;
+        cookedTick = -1;
+        running = null;
+        visitBatches = 0;
         burnedFuel = null;
         presenting = false;
         ctx.npc().setCookProp(ItemStack.EMPTY);
         if (!keepStation) releaseStation(ctx);
     }
 
-    /** Stops cook_wait_station, if it plays: the cook got the station, or the wait ended another way. */
+    /** Stops cook_heat_stand, if it plays for a wait: the cook got the station, or the wait ended another way. */
     private void endWaitClip(Context ctx) {
         if (!waitClip) return;
         waitClip = false;
@@ -667,6 +697,8 @@ public final class CookActivity extends WorkActivity {
     }
 
     private void releaseStation(Context ctx) {
+        // The kiss is for the batch right after the bonus dish, not for one across the room.
+        kissNext = false;
         if (workStation != null) {
             workStation.release(ctx);
             workStation = null;
@@ -679,6 +711,10 @@ public final class CookActivity extends WorkActivity {
 
     private void beginProcessing(Context ctx) {
         if (recipe == null || station == null) return;
+        if (!stationThere(ctx)) {
+            leaveGoneStation(ctx);
+            return;
+        }
         if (!canContinueRecipe(ctx, recipe, order)) {
             abandonRecipe(ctx);
             return;
@@ -697,12 +733,14 @@ public final class CookActivity extends WorkActivity {
         CraftingStation.face(ctx.npc(), station);
         // Cook on what the last visit left in the fire first.
         if (CookPlanner.burnsFuel(heat)) fuelCredit += takeWarmth(ctx, station);
-        if (!startBatch(ctx, true)) {
+        visitBatches = itemsToProcess;
+        expectedBatches = Math.min(visitBatches, batchesUntilFull(ctx, recipe));
+        if (!startBatch(ctx)) {
             abandonRecipe(ctx);
-            ctx.npc().setAnimation(VillagerAnimationState.SHRUG);
+            shrug(ctx);
             return;
         }
-        // A cold furnace or smoker lights when cook_fire_light puts the fuel in
+        // A cold furnace or smoker lights when cook_fuel_in puts the fuel in
         // (tickProcessing); a warm one, or a campfire, lights now as before.
         if (heat != null && lightTick < 0) lightFurnace(ctx, true);
         diary(ctx, "COOK " + itemName(recipe.result()) + " x" + itemsToProcess
@@ -714,9 +752,8 @@ public final class CookActivity extends WorkActivity {
     /**
      * Feeds the fire if the batch needs it, then lays out the batch's moves and
      * starts the first. False only when the fire needs fuel and none is left.
-     * {@code firstOfVisit}: the first batch since the cook stepped up to the station.
      */
-    private boolean startBatch(Context ctx, boolean firstOfVisit) {
+    private boolean startBatch(Context ctx) {
         burnedFuel = null;
         if (CookPlanner.burnsFuel(heat)) {
             if (!ensureHeat(ctx)) return false;
@@ -725,67 +762,80 @@ public final class CookActivity extends WorkActivity {
         int level = ctx.brain().cookSkillLevel();
         int stationTicks = CookPlanner.stationTicks(heat);
         workTimer = CookBalance.batchTicks(level, stationTicks);
-        planMoves(ctx, firstOfVisit);
+        planMoves(ctx);
         return true;
     }
 
     /**
      * The batch's moves ({@link CookMoves#plan}), laid inside {@link #workTimer}
-     * without changing it: sleeves up on the shift's first batch, the chef's kiss
-     * after a batch that came out one extra, the fuel lit (first batch of a visit)
-     * or fed (later) when one is burned, and the dish held up on the last batch
-     * of a showpiece. The moves due at tick 0 start now.
+     * without changing it: the chef's kiss after a batch that came out one extra,
+     * the fuel going in when one was burned, the dish's own moves, and the dish
+     * held up on the last batch of a showpiece. The moves due at tick 0 start now.
      */
-    private void planMoves(Context ctx, boolean firstOfVisit) {
-        String result = itemName(recipe.result());
-        CookMoves.Opener opener = !shiftStarted ? CookMoves.Opener.SLEEVES
-                : kissNext ? CookMoves.Opener.KISS : CookMoves.Opener.NONE;
-        shiftStarted = true;
-        kissNext = false;
-        presenting = CookMoves.isShowpiece(result) && itemsToProcess == 1;
+    private void planMoves(Context ctx) {
         batchTicks = workTimer;
+        int done = visitBatches - itemsToProcess;
+        // The plate stands on an oven's top, so not where a chimney or a second oven does.
+        boolean clearTop = heat == null || station != null && ctx.level().getBlockState(station.above()).isAir();
         // RandomGenerator needs only nextLong(): the villager's own random serves.
-        pieces = CookMoves.plan(moveStation(heat), CookMoves.tableClip(result), batchTicks,
-                burnedFuel != null && firstOfVisit, burnedFuel != null && !firstOfVisit,
-                opener, presenting, ctx.npc().getRandom()::nextLong);
+        CookMoves.Plan plan = CookMoves.plan(new CookMoves.Batch(moveStation(heat), itemName(recipe.result()),
+                        batchTicks, done, Math.max(done + 1, expectedBatches), burnedFuel != null, kissNext, clearTop),
+                running, ctx.npc().getRandom()::nextLong);
+        kissNext = false;
+        pieces = plan.pieces();
         nextPiece = 0;
-        lightTick = -1;
-        for (CookMoves.Piece piece : pieces) {
-            if (piece.clip() != VillagerAnimationState.COOK_FIRE_LIGHT) continue;
-            // The block lights when the fuel goes into its mouth: the clip's moment,
-            // after the blend in, both played at the piece's speed.
-            lightTick = piece.start() + (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS
-                    + VillagerAnimationState.COOK_FIRE_LIGHT_IN_TICKS) / piece.speed());
-            break;
-        }
+        // The block lights when the fuel goes into its mouth.
+        lightTick = plan.fuelInTick();
+        cookedTick = plan.cookedTick();
+        running = plan.running();
+        presenting = plan.plays(VillagerAnimationState.COOK_SHOW_PLATE);
         startDueMoves(ctx, 0);
     }
 
-    /** Starts every move of {@link #pieces} due by batch tick {@code elapsed}, with what it holds. */
+    /** Starts every move of {@link #pieces} due by batch tick {@code elapsed}, with what it shows. */
     private void startDueMoves(Context ctx, int elapsed) {
         while (nextPiece < pieces.size() && pieces.get(nextPiece).start() <= elapsed) {
             CookMoves.Piece piece = pieces.get(nextPiece++);
-            // Every move through startWorkAnimation, a repeat of the same clip
+            // First the item, then the clip: its first frame never shows the last move's.
+            ctx.npc().setCookProp(propFor(piece.clip(), elapsed));
+            // A loop from the batch before just goes on, unless something else cut in.
+            if (piece.goesOn() && ctx.npc().getAnimation() == piece.clip()) continue;
+            // Every other move through startWorkAnimation, a repeat of the same clip
             // too: its new sequence is what restarts the clip on the client.
             ctx.npc().startWorkAnimation(piece.clip(), piece.speed());
-            ctx.npc().setCookProp(propFor(piece.clip()));
+        }
+    }
+
+    /** A pause (a cleric held him mid batch) ends a loop, or puts it back at full speed: it goes on at its own. */
+    private void keepLoop(Context ctx) {
+        if (nextPiece == 0) return;
+        CookMoves.Piece piece = pieces.get(nextPiece - 1);
+        VillagerAnimationState shown = ctx.npc().getAnimation();
+        if (piece.clip().isCookLoop() && (shown == VillagerAnimationState.IDLE
+                || shown == piece.clip() && ctx.npc().getWorkAnimationSpeed() != piece.speed())) {
+            ctx.npc().startWorkAnimation(piece.clip(), piece.speed());
         }
     }
 
     /**
-     * What a move shows in the fist (drawn only, never taken from the pack): the
-     * fuel going in, the raw food going on, the dish coming out or held up, the
-     * cane being pressed; nothing for the rest (spoon, knife and bowl are drawn
-     * by the clip itself).
+     * The item a move shows at batch tick {@code elapsed} (drawn only, never taken
+     * from the pack): the fuel going in, the raw food going in, the food in the pan,
+     * raw then cooked, and the dish at the table, coming out or held up; nothing for
+     * the rest. The clips draw their tools themselves, coloured and shaped by it.
      */
-    private ItemStack propFor(VillagerAnimationState clip) {
+    private ItemStack propFor(VillagerAnimationState clip, int elapsed) {
         if (recipe == null) return ItemStack.EMPTY;
         return switch (clip) {
-            case COOK_FIRE_LIGHT, COOK_FIRE_FEED -> burnedFuel == null ? ItemStack.EMPTY : new ItemStack(burnedFuel);
-            case COOK_LOAD, COOK_CAMP_LAY -> mainInput(recipe);
-            case COOK_TAKE, COOK_CAMP_TAKE, COOK_PRESENT, COOK_COOKIES, COOK_GILD -> new ItemStack(recipe.result());
-            case COOK_PRESS_CANE -> new ItemStack(Items.SUGAR_CANE);
-            default -> ItemStack.EMPTY;
+            // Any wood is the clip's own billet, which it draws for an oak log.
+            case COOK_FUEL_IN -> burnedFuel == null ? ItemStack.EMPTY
+                    : new ItemStack(CookPlanner.isWood(burnedFuel) ? Items.OAK_LOG : burnedFuel);
+            // The waits show no food, only the peel leaning on the oven, and that only with an item.
+            case COOK_PEEL_IN, COOK_HEAT_PEEK, COOK_HEAT_STAND, COOK_SMOKE_WAVE -> mainInput(recipe);
+            // Raw until its first toss; from the second batch on it stays cooked, or it would turn raw again in the pan.
+            case COOK_PAN_SHAKE, COOK_PAN_FLIP -> elapsed < cookedTick && itemsToProcess == visitBatches
+                    ? mainInput(recipe) : cookedInPan(recipe);
+            case COOK_PEEL_OUT, COOK_SHOW_PLATE -> new ItemStack(recipe.result());
+            default -> clip.isCookTable() ? new ItemStack(recipe.result()) : ItemStack.EMPTY;
         };
     }
 
@@ -795,6 +845,11 @@ public final class CookActivity extends WorkActivity {
             if (item != Items.BOWL) return new ItemStack(item);
         }
         return ItemStack.EMPTY;
+    }
+
+    /** What lies in the pan once cooked: the dish, but the stew's meat (its bowl would be tossed as well). */
+    private static ItemStack cookedInPan(Recipe recipe) {
+        return new ItemStack(recipe.result() == Items.RABBIT_STEW ? Items.COOKED_RABBIT : recipe.result());
     }
 
     /** The kind of station the moves are planned for; a blast furnace plays the furnace's. */
@@ -823,16 +878,41 @@ public final class CookActivity extends WorkActivity {
         return true;
     }
 
+    private boolean stationThere(Context ctx) {
+        return KitchenBuilding.isStation(ctx.level().getBlockState(station), heat);
+    }
+
+    /**
+     * The table or oven went while he walked to it or under his hands: nothing is used for this batch, and the kitchen is
+     * read again, since a piston, an explosion or a command tells it nothing and he would come straight back.
+     */
+    private void leaveGoneStation(Context ctx) {
+        ctx.mgr().noteBlockChanged(station);
+        furnaceLit = false;
+        takeWarmth(ctx, station); // its heat went with it
+        fuelCredit = 0;
+        stopAtStation(ctx);
+        lastHeat = null;
+        releaseStation(ctx);
+    }
+
     private Status tickProcessing(Context ctx) {
+        if (station != null && !stationThere(ctx)) {
+            leaveGoneStation(ctx);
+            return Status.RUNNING;
+        }
         if (station != null) CraftingStation.face(ctx.npc(), station);
+        if (recipe != null) CraftingBubble.working(ctx.level(), station, recipe.result(), HAT_TOP);
         workTimer--;
         int elapsed = batchTicks - workTimer;
         if (lightTick >= 0 && elapsed >= lightTick) {
             lightTick = -1;
             lightFurnace(ctx, true);
         }
+        if (elapsed == cookedTick && recipe != null) ctx.npc().setCookProp(cookedInPan(recipe));
         if (workTimer > 0) {
             startDueMoves(ctx, elapsed);
+            keepLoop(ctx);
             return Status.RUNNING;
         }
 
@@ -863,6 +943,7 @@ public final class CookActivity extends WorkActivity {
             return Status.RUNNING;
         }
         ctx.npc().getInventory().addItem(cooked);
+        CraftingBubble.made(ctx.level(), station, cooked, HAT_TOP);
         if (order != null && order.once()) {
             StockReserves.get(ctx.level().getServer()).onMade(ctx.mgr().getVillageId(), order.row(),
                     ctx.npc().getNpcId(), recipe.result(), cooked.getCount());
@@ -874,21 +955,37 @@ public final class CookActivity extends WorkActivity {
                 SoundSource.NEUTRAL, 0.6f, 1.0f);
         workedThisSession = true;
         ctx.brain().onCookBatchCompleted(ctx, recipe.result());
-        // One extra: the next batch opens with the chef's kiss. A plain dish
-        // gets a small nod (a held-up showpiece already ends on its bow).
+        // Bowls, sugar, charcoal and planks are for its own dishes: no dish of the day.
+        if (!CookPlanner.isSideJob(recipe.result())) {
+            com.alex.test.village.brain.DiaryWork.made(ctx, "DISH", recipe.result(), amount);
+        }
+        // One extra: the next batch opens with the chef's kiss.
         if (amount > recipe.outputPerBatch()) kissNext = true;
-        else if (!presenting) ctx.npc().nod();
         itemsToProcess--;
         boolean more = itemsToProcess > 0 && canContinueRecipe(ctx, recipe, order)
                 && craftableBatches(ctx, recipe, 1, order != null) > 0
                 && productsCarried(ctx) < CookBalance.carryItems(ctx.brain().cookSkillLevel());
-        if (more && startBatch(ctx, false)) {
+        if (more && startBatch(ctx)) {
             return Status.RUNNING;
         }
+        boolean shown = presenting; // stopAtStation forgets it
         stopAtStation(ctx);
-        // Another batch was wanted and the fire had no fuel for it.
-        if (more) ctx.npc().setAnimation(VillagerAnimationState.SHRUG);
+        if (more) {
+            // Another batch was wanted and the fire had no fuel for it: the station is free while he shrugs.
+            lastHeat = null;
+            releaseStation(ctx);
+            shrug(ctx);
+        } else if (!shown) {
+            // The visit's last batch: a small nod, unless the dish was just held up for show.
+            ctx.npc().nod();
+        }
         return Status.RUNNING;
+    }
+
+    /** Gave up waiting, or no fuel: he shrugs, and goes on once it is over. */
+    private void shrug(Context ctx) {
+        ctx.npc().setAnimation(VillagerAnimationState.SHRUG);
+        shrugUntil = ctx.level().getGameTime() + SHRUG_TICKS;
     }
 
     private void stopAtStation(Context ctx) {
@@ -1323,6 +1420,18 @@ public final class CookActivity extends WorkActivity {
     }
 
     /** Finished dishes carried, counted the way DepositActivity will bank them. */
+    /** Batches of this dish until he carries enough and stops, whatever was planned. */
+    private static int batchesUntilFull(Context ctx, Recipe recipe) {
+        int each = recipe.outputPerBatch();
+        for (var input : recipe.inputsPerBatch().entrySet()) {
+            // A bowl or sugar he made himself leaves his hands again.
+            if (ProfessionSupplyRules.isProfessionProduct(ctx.npc(), new ItemStack(input.getKey()))) each -= input.getValue();
+        }
+        if (each <= 0) return Integer.MAX_VALUE;
+        int room = CookBalance.carryItems(ctx.brain().cookSkillLevel()) - productsCarried(ctx);
+        return Math.max(1, (room + each - 1) / each);
+    }
+
     private static int productsCarried(Context ctx) {
         int total = 0;
         InventoryManager inv = ctx.npc().getInventory();

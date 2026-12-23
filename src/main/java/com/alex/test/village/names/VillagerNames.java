@@ -18,9 +18,9 @@ import java.util.function.Predicate;
  */
 public final class VillagerNames {
 
-    /** First names. "Mello", "Arven" and "Gwyn" are asked for by name; keep them. */
+    /** First names. "Mello", "Arven" and "Gwyn" are asked for by name, "Rogue" and "Wave" are for a supporter; keep them. */
     static final List<String> FIRST_NAMES = unique(
-            "Mello", "Arven", "Gwyn",
+            "Mello", "Arven", "Gwyn", "Rogue", "Wave",
             "Alder", "Arden", "Ash", "Avery", "Bailey", "Bram", "Briar", "Brook", "Cass", "Cedar",
             "Clay", "Corin", "Dale", "Darcy", "Eden", "Ellis", "Ember", "Emery", "Fen", "Finch",
             "Flint", "Frost", "Glen", "Hale", "Harper", "Hayden", "Heath", "Hollis", "Jory", "Jules",
@@ -49,8 +49,9 @@ public final class VillagerNames {
             "Wade", "Wells", "West", "Whit", "Wilder", "Willow", "Wim", "Winter", "Wylie", "Yael",
             "Yew", "Yuri", "Zane", "Zephyr", "Zuri");
 
-    /** Last names: trades, fields and places, kept short so screens have room. */
+    /** Last names: trades, fields and places, kept short so screens have room. "Rogue" and "Wave" are for a supporter; keep them. */
     static final List<String> LAST_NAMES = unique(
+            "Rogue", "Wave",
             "Ashford", "Ashdown", "Ambrose", "Appleby", "Barley", "Barrow", "Beckett", "Bellamy", "Bingley", "Birchell",
             "Blackwood", "Brackley", "Bramble", "Briarwood", "Brooke", "Bunting", "Burrow", "Butler", "Calloway", "Carver",
             "Chandler", "Clayton", "Cobbler", "Copper", "Coppice", "Crabtree", "Cressly", "Croft", "Dalton", "Dapple",

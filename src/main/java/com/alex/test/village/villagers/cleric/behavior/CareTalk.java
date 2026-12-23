@@ -6,11 +6,14 @@ import com.alex.test.entity.NpcUiInteractionHandler;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.TalkActor;
 import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.social.ConversationScript;
 import com.alex.test.village.social.MemoryTopic;
+import com.alex.test.village.social.TalkPart;
 import com.alex.test.village.social.ThoughtBubbles;
 import com.alex.test.village.social.ThoughtIcon;
+import com.alex.test.village.stats.WellbeingSystem;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
@@ -19,7 +22,9 @@ import java.util.List;
  * A short chat the cleric has with a villager it came to look after: both
  * stop, face each other and take turns with thought bubbles, the way two
  * villagers talk. The villager's own activity is paused for it, not dropped
- * (VillagerBrain#requestCareHold), so it carries on afterwards.
+ * (VillagerBrain#requestCareHold), so it carries on afterwards. Both talk with their hands as in any talk (TalkActor).
+ * With the food in the right hand the cleric makes talk_ask (both palms up and out: here, take it) and the villager
+ * talk_thanks (that hand goes to the heart and out again); the thing stays drawn, and either listens with his hands down.
  *
  * <pre>
  *   bringing food:  cleric  hello
@@ -57,6 +62,11 @@ final class CareTalk {
     private int lastLine = -1;
     private boolean delivered;
     private boolean broken;
+    /** What the cleric and the other do with their bodies; made on the first tick. */
+    private TalkActor clerics, partners;
+    /** A player is near enough to see it. */
+    private boolean seen;
+    private static final double SEEN_RANGE = 32.0;
 
     private CareTalk(Kind kind, NpcEntity partner, VillagerBrain partnerBrain, ConversationScript script,
                      ItemStack gift, float cheer) {
@@ -95,7 +105,9 @@ final class CareTalk {
     boolean begin(Activity.Context ctx) {
         ctx.model().stopMoving();
         ctx.npc().setRunning(false);
-        return partnerBrain.requestCareHold(ctx.npc(), script.durationTicks() + 20);
+        // A sad cleric's chat runs slower, like all it does (VillagerBrain skips one work tick in four).
+        int lasts = ctx.npc().isSad() ? Math.round(script.durationTicks() / WellbeingSystem.SAD_WORK_PACE) : script.durationTicks();
+        return partnerBrain.requestCareHold(ctx.npc(), lasts + 20);
     }
 
     /** Whether the chat ran to its end and did what it came for. */
@@ -111,12 +123,26 @@ final class CareTalk {
             broken = true;
             return true;
         }
+        if (clerics == null) {
+            clerics = new TalkActor(cleric, partner);
+            partners = new TalkActor(partner, cleric);
+            long square = ctx.level().getGameTime() + TalkActor.turnTicks(cleric, partner);
+            clerics.waitUntil(square);
+            partners.waitUntil(square);
+        }
         cleric.holdStillForAnimation();
         NpcUiInteractionHandler.faceEntity(cleric, partner, true);
         int index = script.indexAt(ticks);
         if (index >= 0 && index != lastLine) {
             lastLine = index;
             present(ctx, index);
+        }
+        if (seen) {
+            clerics.tick();
+            partners.tick();
+        } else {
+            clerics.rest();
+            partners.rest();
         }
         return ++ticks >= script.durationTicks();
     }
@@ -129,12 +155,6 @@ final class CareTalk {
         listener.clearBubble();
         speaker.showBubble(line.icon(), true, LINE_TICKS + LINGER_TICKS);
         ThoughtBubbles.huh(speaker, ctx.level(), line.icon(), 0.8f);
-        speaker.setAnimation(switch (line.icon()) {
-            case EMOTE_GREETING -> VillagerAnimationState.WAVE;
-            case EMOTE_QUESTION -> VillagerAnimationState.THINK;
-            case STATUS_SAD, STATUS_NO_FOOD, STATUS_STARVING -> VillagerAnimationState.SHRUG;
-            default -> VillagerAnimationState.ARM_ON_HIP;
-        });
 
         long now = ctx.level().getGameTime();
         if (kind == Kind.FEED && line.icon() == ThoughtIcon.TOPIC_FOOD) {
@@ -147,6 +167,18 @@ final class CareTalk {
             partnerBrain.needs().addWellbeing(cheer);
             partnerBrain.remember(MemoryTopic.CARED_FOR, ctx.level());
         }
+
+        // Last: what is in the hand by now decides the moves (TalkMoves.withThing).
+        seen = ctx.level().hasNearbyAlivePlayer(cleric.getX(), cleric.getY(), cleric.getZ(), SEEN_RANGE);
+        if (seen) {
+            (line.initiator() ? clerics : partners).say(line.icon(), null, nextLineOf(ctx, index, line.initiator()));
+            (line.initiator() ? partners : clerics).hear(line.icon(), nextLineOf(ctx, index, !line.initiator()));
+        }
+    }
+
+    /** Game time until which that side has for its move in line {@code index}. */
+    private long nextLineOf(Activity.Context ctx, int index, boolean initiator) {
+        return ctx.level().getGameTime() + TalkPart.freeUntil(script, index, initiator, script.durationTicks()) - ticks;
     }
 
     /**
@@ -180,6 +212,7 @@ final class CareTalk {
     void stop(Activity.Context ctx) {
         NpcEntity cleric = ctx.npc();
         partnerBrain.releaseCareHold(cleric);
+        if (partners != null) partners.rest();
         cleric.clearBubble();
         cleric.clearDisplayItem();
         if (cleric.getAnimation() != VillagerAnimationState.IDLE) cleric.setAnimation(VillagerAnimationState.IDLE);

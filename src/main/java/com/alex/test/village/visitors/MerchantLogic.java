@@ -89,8 +89,16 @@ public final class MerchantLogic {
         if (village == null) return;
 
         State state = STATES.computeIfAbsent(visitor, ignored -> new State());
-        // Talking business with the tradesman: stand still and face it.
         var tradesman = visitor.tradeTalkPartner(level.getGameTime());
+        // At his stall (project 2 R4): the visit walks him; the Tradesman counts as a customer (back to his counter).
+        if (visitor.stallVisit().running()) {
+            if (tradesman != null) visitor.getLookControl().setLookAt(tradesman, 30f, 30f);
+            // on his way and held by a talk: his walk stops too, its stuck help would nudge him about
+            if (visitor.stallVisit().waitsForTalk()) MerchantStallRun.stopWalking(visitor);
+            else MerchantStallRun.drive(visitor, level, village);
+            return;
+        }
+        // Talking business with the tradesman: stand still and face it.
         if (tradesman != null) {
             WALK.clear(visitor);
             visitor.getMoveControl().setWantedPosition(visitor.getX(), visitor.getY(), visitor.getZ(), 0);
@@ -99,6 +107,9 @@ public final class MerchantLogic {
             return;
         }
         MerchantStallBuilding stall = stallFor(village);
+        // Walked in: his stall goes up (or he is sent to walk in again first); else he trades as before.
+        if (visitor.hasArrivedForTrading()
+                && MerchantStallRun.tryStart(visitor, level, village, stall, state.standPos)) return;
         if (stall != null && stall.isOpenAir()) {
             tickOpenStall(visitor, level, village, stall, state);
             return;

@@ -44,6 +44,11 @@ public final class WalkBody {
         if (mob instanceof NpcEntity npc) npc.setWalkEndEase(pace);
     }
 
+    /** Whether it goes at road pace this tick ({@link RoadPace}): the legs keep up (villagers only). */
+    public static void roadPace(PathfinderMob mob, boolean on) {
+        if (mob instanceof NpcEntity npc) npc.setRoadPace(on);
+    }
+
     /** True when the villager is hurrying (its run gait). Another mob: false, see the class note. */
     public static boolean isRunning(PathfinderMob mob) {
         return mob instanceof NpcEntity npc && npc.isRunning();

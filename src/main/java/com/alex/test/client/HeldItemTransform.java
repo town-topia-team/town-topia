@@ -151,18 +151,24 @@ public final class HeldItemTransform implements Tunable {
      */
     public static final Adjust BOW_CARRY = new Adjust("bowcarry", 0f, 0f, 0f, 0f, 0f, 0f, 1f);
 
+    /** The Cartographer's road shovel between two strokes of work, held as a player holds it (CartographerProps). */
+    public static final Adjust MAP_SHOVEL_HOLD = new Adjust("mapshovel", 0f, 0f, 0f, 0f, 0f, 0f, 1f);
+
     /**
-     * The Smith's Hammer drawing out a bar at the anvil (smith_anvil_draw), held like the bow above: all
-     * zero is a player's hold, which the clip was solved for in tools/anvil. A nudge here moves the hammer
-     * off the bar the sketch aimed at; tune in the sketch and re-bake instead. {@code /helditem smithhammer}.
+     * The tavern tankard (a display-only prop, so it takes the layer's centred grip). Unlike the other
+     * centred items its offsets count too, so {@code /helditem tankard offset} moves it in the fist
+     * (HeldItemGeoLayer). Set in the tavern sketch (tools/tavern, R2 12-19): the fist round the handle and the
+     * tankard 14 degrees off upright in both the sitting and the standing pose; the clips are keyed for these numbers.
      */
-    public static final Adjust SMITH_HAMMER_HOLD = new Adjust("smithhammer", 0f, 0f, 0f, 0f, 0f, 0f, 1f);
+    public static final Adjust TANKARD = new Adjust("tankard", -1.6f, 1.9f, -2.7f, 36f, -122f, 65f, 1f);
 
     private static final List<Adjust> ADJUSTMENTS =
-            List.of(SWORD, AXE, PICKAXE, SHOVEL, HOE, OTHER, SHIELD, BOW_AIM, BOW_CARRY, SMITH_HAMMER_HOLD);
+            java.util.stream.Stream.of(SWORD, AXE, PICKAXE, SHOVEL, HOE, OTHER, SHIELD, BOW_AIM, BOW_CARRY, MAP_SHOVEL_HOLD, TANKARD)
+                    .filter(tool -> tool != MAP_SHOVEL_HOLD || com.alex.test.village.villagers.cartographer.CartographerSwitch.ON).toList();
 
     /** The adjustment for whatever is being held, chosen by the item's own tag. */
     public static Adjust adjustFor(ItemStack stack) {
+        if (stack.is(com.alex.test.ModItems.TANKARD.get())) return TANKARD;
         if (stack.is(ItemTags.SWORDS)) return SWORD;
         if (stack.is(ItemTags.AXES)) return AXE;
         if (stack.is(ItemTags.PICKAXES)) return PICKAXE;

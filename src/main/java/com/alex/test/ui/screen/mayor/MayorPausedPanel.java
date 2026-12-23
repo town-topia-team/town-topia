@@ -229,7 +229,8 @@ final class MayorPausedPanel {
         var player = Minecraft.getInstance().player;
         if (player == null) return new Payment(0, 0, 0);
         Inventory inventory = player.getInventory();
-        UUID villageId = menu.pausedVillageId();
+        // Counted in the paused village's realm stamp, as the server takes it (its own ID for a realm of one).
+        UUID villageId = menu.realmId();
         return new Payment(MayorShop.replacementEmeralds(inventory, villageId),
                 MayorShop.replacementLogs(inventory, villageId),
                 MayorShop.replacementCraftingTables(inventory, villageId));

@@ -45,6 +45,8 @@ public final class VillageWelcome {
     /** Player + village -> game time of the last welcome, and of the last "Leaving". */
     private static final Map<String, Long> LAST_WELCOME = new HashMap<>();
     private static final Map<String, Long> LAST_LEAVING = new HashMap<>();
+    /** Whether the lines were on at the last check: turned back on, where everyone stands is only noted. */
+    private static boolean wasOn;
 
     private VillageWelcome() {}
 
@@ -57,9 +59,17 @@ public final class VillageWelcome {
         boolean leaving = Config.villageLeaving();
         if (!welcome && !leaving) {
             INSIDE.clear();
+            wasOn = false;
             return;
         }
         VillageManagerRegistry registry = VillageManagerRegistry.get(server);
+        if (!wasOn) {
+            // Just turned on (or the server just started): note where everyone is, as at login, so the
+            // players already inside a village aren't all welcomed at once.
+            wasOn = true;
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) note(player);
+            return;
+        }
         long now = server.overworld().getGameTime();
         long again = Config.villageWelcomeRepeatSeconds() * 20L;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -203,6 +213,7 @@ public final class VillageWelcome {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         INSIDE.clear();
+        wasOn = false;
         LAST_WELCOME.clear();
         LAST_LEAVING.clear();
     }

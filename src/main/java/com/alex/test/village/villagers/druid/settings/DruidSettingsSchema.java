@@ -20,6 +20,7 @@ public final class DruidSettingsSchema {
     public static final String TEND_CROPS_ENABLED = "tend_crops_enabled";
     public static final String GROW_SAPLINGS_ENABLED = "grow_saplings_enabled";
     public static final String REGROW_MINES_ENABLED = "regrow_mines_enabled";
+    public static final String REFILL_DIG_SITES_ENABLED = "refill_dig_sites_enabled";
 
     public static final SettingsSchema SCHEMA = new SettingsSchema(
             Profession.DRUID,
@@ -41,7 +42,11 @@ public final class DruidSettingsSchema {
                             SettingsSchema.Row.behaviorToggle(
                                     REGROW_MINES_ENABLED, "Mine Refilling", true)
                                     .describedAs("ON: turns dug out mine tunnels back\ninto rock, so the miner can dig\n"
-                                            + "them again.")))));
+                                            + "them again."),
+                            SettingsSchema.Row.behaviorToggle(
+                                    REFILL_DIG_SITES_ENABLED, "Dig Site Refilling", true)
+                                    .describedAs("ON: grows earth back into a dug out\nDig Site, so the Delver can\n"
+                                            + "brush it again.")))));
 
     private DruidSettingsSchema() {}
 }

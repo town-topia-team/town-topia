@@ -18,13 +18,23 @@ import java.util.UUID;
 public final class ClientVillageNames {
 
     private static Map<UUID, VillageNameSync.Entry> names = Map.of();
+    /** The list being received, part by part; becomes {@link #names} with the last part. */
+    private static Map<UUID, VillageNameSync.Entry> incoming = new HashMap<>();
 
     private ClientVillageNames() {}
 
+    /** One part of the list from the server ({@link VillageNameSync.Names}). */
+    public static void receive(List<VillageNameSync.Entry> entries, boolean first, boolean last) {
+        if (first) incoming = new HashMap<>();
+        for (VillageNameSync.Entry entry : entries) incoming.put(entry.villageId(), entry);
+        if (last) {
+            names = Map.copyOf(incoming);
+            incoming = new HashMap<>();
+        }
+    }
+
     public static void set(List<VillageNameSync.Entry> entries) {
-        Map<UUID, VillageNameSync.Entry> fresh = new HashMap<>();
-        for (VillageNameSync.Entry entry : entries) fresh.put(entry.villageId(), entry);
-        names = Map.copyOf(fresh);
+        receive(entries, true, true);
     }
 
     /** The village's entry, or null when the server has not said (yet). */
@@ -46,6 +56,12 @@ public final class ClientVillageNames {
         return entry == null ? 0L : entry.foundedAt();
     }
 
+    /** Whether the founding date is a calendar day an operator set (false when not known). */
+    public static boolean foundedDateOnly(@Nullable UUID villageId) {
+        VillageNameSync.Entry entry = get(villageId);
+        return entry != null && entry.foundedDateOnly();
+    }
+
     /** The name the owner gave the village, "" for none or not known. */
     public static String customName(@Nullable UUID villageId) {
         VillageNameSync.Entry entry = get(villageId);
@@ -61,5 +77,6 @@ public final class ClientVillageNames {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         names = Map.of();
+        incoming = new HashMap<>();
     }
 }

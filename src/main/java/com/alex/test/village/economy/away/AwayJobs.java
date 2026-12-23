@@ -4,7 +4,7 @@ import com.alex.test.village.villagers.core.Profession;
 
 /**
  * Which away job each profession does, and in what order the village works
- * each day: farmer, lumberjack and miner first (others use their goods), then
+ * each day: farmer, lumberjack, miner and relic hunter first (others use their goods), then
  * rancher, butcher, cook, smith, enchanter, teacher, then everyone else. Cook
  * before smith: food first.
  *
@@ -35,7 +35,9 @@ public final class AwayJobs {
         /** Round 10: writes the books the village's tools want ({@code jobs/EnchanterAway}). */
         ENCHANTER,
         /** Round 11: the school days away, to its own class ({@code jobs/TeacherAway}). */
-        TEACHER
+        TEACHER,
+        /** 12-06: brushes the shared Dig Sites ({@code jobs/RelicHunterAway}). */
+        RELIC_HUNTER
     }
 
     private AwayJobs() {}
@@ -51,22 +53,23 @@ public final class AwayJobs {
             case BLACKSMITH -> Kind.BLACKSMITH;
             case ENCHANTER -> Kind.ENCHANTER;
             case TEACHER -> Kind.TEACHER;
+            case RELIC_HUNTER -> Kind.RELIC_HUNTER;
             case NONE, GUARD, BUILDER, BARD,
-                 CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE -> Kind.EAT_ONLY;
+                 CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER -> Kind.EAT_ONLY;
         };
     }
 
     /** Place in each day's work order, lowest first. */
     public static int order(Profession profession) {
         return switch (profession) {
-            case FARMER, LUMBERJACK, MINER -> 0;
+            case FARMER, LUMBERJACK, MINER, RELIC_HUNTER -> 0;
             case RANCHER -> 1;
             case BUTCHER -> 2;
             case COOK -> 3;
             case BLACKSMITH -> 4;
             case ENCHANTER -> 5;
             case TEACHER -> 6;
-            case NONE, GUARD, BUILDER, BARD, CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE -> 7;
+            case NONE, GUARD, BUILDER, BARD, CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER -> 7;
         };
     }
 }

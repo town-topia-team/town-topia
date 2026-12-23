@@ -137,9 +137,10 @@ public final class DruidCastSound {
         SINGERS.clear();
     }
 
-    /** Dancing on a job, and that job's finish sound has not started yet. */
+    /** Dancing on a crop or in one of its own moves on a job, and that job's finish sound has not started yet. */
     private static boolean isHumming(NpcEntity npc) {
-        return npc.getDruidCast() != DruidCast.NONE && npc.getAnimation() == VillagerAnimationState.DANCE;
+        return npc.getDruidCast() != DruidCast.NONE
+                && (npc.getAnimation() == VillagerAnimationState.DANCE || npc.getAnimation().isDruidWork());
     }
 
     /** Another druid heard here is mid-phrase. */

@@ -105,6 +105,10 @@ public final class SocialCoordinator {
                     aSide.evening(false);
                     bSide.evening(false);
                 }
+                TalkTouches touches = TalkTouches.of(script, duration, na, nb,
+                        housemates(mgr, a, b), !chattedToday(a, b, level), false, false);
+                aSide.touches(touches);
+                bSide.touches(touches);
                 a.brain().forceActivity(aSide);
                 b.brain().forceActivity(bSide);
 
@@ -128,14 +132,22 @@ public final class SocialCoordinator {
                 : ConversationScripts.between(g.brain().memory(), ng.getProfession(),
                         h.brain().memory(), nh.getProfession(), level.getGameTime(), ng.getRandom());
         int duration = script.durationTicks();
-        g.brain().forceActivity(new ConverseActivity(nh, true, duration, true, false, script).evening(long_));
-        h.brain().forceActivity(new ConverseActivity(ng, false, duration, true, false, script).evening(long_));
+        TalkTouches touches = TalkTouches.of(script, duration, ng, nh, false, true, long_, false);
+        g.brain().forceActivity(new ConverseActivity(nh, true, duration, true, false, script).evening(long_).touches(touches));
+        h.brain().forceActivity(new ConverseActivity(ng, false, duration, true, false, script).evening(long_).touches(touches));
     }
 
     /** Housemates (same home), or two villagers who already talked today. */
     private static boolean familiar(VillageManager mgr, VillagerModel a, VillagerModel b, ServerLevel level) {
+        return chattedToday(a, b, level) || housemates(mgr, a, b);
+    }
+
+    private static boolean chattedToday(VillagerModel a, VillagerModel b, ServerLevel level) {
         long day = EveningSchedule.dayIndex(level.getDayTime());
-        if (a.brain().chattedTodayWith(b.npcId, day) || b.brain().chattedTodayWith(a.npcId, day)) return true;
+        return a.brain().chattedTodayWith(b.npcId, day) || b.brain().chattedTodayWith(a.npcId, day);
+    }
+
+    private static boolean housemates(VillageManager mgr, VillagerModel a, VillagerModel b) {
         com.alex.test.village.building.Building homeA = mgr.getAssignedBedBuilding(a.npcId);
         com.alex.test.village.building.Building homeB = mgr.getAssignedBedBuilding(b.npcId);
         return homeA != null && homeB != null && homeA.getItemFrameId().equals(homeB.getItemFrameId());

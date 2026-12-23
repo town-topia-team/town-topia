@@ -28,8 +28,12 @@ import java.util.UUID;
  */
 public final class RanchBuilding extends EnclosureBuilding {
 
-    /** Traditional recommended pen size; any non-empty closed pen now registers. */
-    public static final int REQUIRED_TILES = 12;
+    /**
+     * Fewest tiles a pen needs to work: room for 3 of each kind, so a pair can
+     * breed with space for the baby. A smaller pen keeps its token but stays
+     * off, the way a house needs its space.
+     */
+    public static final int REQUIRED_TILES = 24;
 
     /**
      * Animals the pen supports per species: one per this many tiles.
@@ -53,6 +57,12 @@ public final class RanchBuilding extends EnclosureBuilding {
         return functionalBlocks.size() >= REQUIRED_TILES;
     }
 
+    /** Registered, reachable and at least {@link #REQUIRED_TILES} tiles. */
+    @Override
+    public boolean isValid() {
+        return super.isValid() && navMeshBlocks.size() >= REQUIRED_TILES;
+    }
+
     /** How many animals of one species this pen supports. */
     public int capacityPerSpecies() {
         return Math.max(2, navMeshBlocks.size() / TILES_PER_ANIMAL);
@@ -74,7 +84,7 @@ public final class RanchBuilding extends EnclosureBuilding {
     }
 
     /**
-     * Every living animal inside the pen. Queried from the entity index each
+     * Every living animal inside the pen, but a preview's. Queried from the entity index each
      * time — animals move constantly, so caching would only ever be wrong.
      */
     public List<Animal> animalsInside(ServerLevel level) {
@@ -83,7 +93,7 @@ public final class RanchBuilding extends EnclosureBuilding {
         AABB box = new AABB(minX, minY - 1, minZ, maxX + 1, maxY + 2, maxZ + 1);
         List<Animal> inside = new ArrayList<>();
         for (Animal animal : level.getEntitiesOfClass(Animal.class, box)) {
-            if (!animal.isAlive()) continue;
+            if (!animal.isAlive() || com.alex.test.village.villagers.rancher.RanchPreviewAnimal.isOne(animal)) continue;
             BlockPos feet = animal.blockPosition();
             // The AABB is the pen's bounding box, which can cover ground just
             // outside an L-shaped fence — verify against the actual tiles.

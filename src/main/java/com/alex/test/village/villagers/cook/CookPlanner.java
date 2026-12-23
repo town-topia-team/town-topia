@@ -353,7 +353,7 @@ public final class CookPlanner {
         return 0.0;
     }
 
-    private static boolean isWood(Item item) {
+    public static boolean isWood(Item item) {
         return is(item, ItemTags.LOGS) || is(item, ItemTags.PLANKS);
     }
 

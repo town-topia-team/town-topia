@@ -134,7 +134,7 @@ final class LogTab extends MayorPart {
             case DEATH -> Filter.DEATHS;
             case BIRTH, GREW_UP, JOINED, TAKEN, JOB -> Filter.VILLAGERS;
             case RAID, RAID_WON, RAID_LOST, RAID_LEFT -> Filter.RAIDS;
-            case BUILDING, BUILDING_LOST, TOWN_HALL -> Filter.BUILDINGS;
+            case BUILDING, BUILDING_LOST, TOWN_HALL, MAP -> Filter.BUILDINGS;
         };
     }
 
@@ -210,6 +210,7 @@ final class LogTab extends MayorPart {
             case BUILDING -> Items.BRICKS;
             case BUILDING_LOST -> Items.BARRIER;
             case TOWN_HALL -> Items.BELL;
+            case MAP -> Items.FILLED_MAP;
         };
     }
 

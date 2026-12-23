@@ -1,5 +1,6 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.village.NavNode;
 import com.alex.test.village.WalkFeel;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.core.BlockPos;
@@ -14,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -94,10 +96,39 @@ final class RaidMarchGoal extends Goal {
     private int legSince;
     /** Bugs B3/B4: the last leg ask found no way (or only a half path): the next is a side leg (90 degrees). */
     private boolean legBlocked;
+    /** Raiders reach the village, round 2 ({@code raidletgo}): a foe it cannot get at is let go. */
+    private final RaidStandoff standoff;
+    /** Round 4 ({@code raidlost}): where it last got to, how near a door that was (tiles to walk), and since when. */
+    private Vec3 restAt = Vec3.ZERO;
+    private double least = Double.MAX_VALUE;
+    private long restSince = -1;
+    private static final double GOT_SOMEWHERE_SQ = 6.0 * 6.0;
+    private static final double NEARER = 3.0;
+    /** Off the ground that leads in: further than any tile on it. */
+    private static final double OFF_THE_WAY = 10_000.0;
+    /** Round 3 ({@code raidlegsin}): legs along the walk-in map that found no path, in a row. */
+    private int wayMisses;
+    /** Round 3: two of them (a gap the horse does not fit): the old legs until this tick, not the same gap again. */
+    private int noWayUntil = Integer.MIN_VALUE;
+    private static final int NO_WAY_TICKS = 12 * 20;
+    /**
+     * Round 3: it has been at the village's doors. The way in leads to the nearest one, and from there it would be
+     * led back to that one each time it set out for the next.
+     */
+    private boolean beenIn;
+    /** Round 3: a leg that ends this near (squared) goes nowhere; one that is over this soon went nowhere. */
+    private static final double NO_LEG_SQ = 3.0 * 3.0;
+    private static final int NO_LEG_TICKS = 3;
+    /** Round 3: a leg this many tiles along the way in; after one with no path, this many. */
+    private static final int WAY_LEG = 14;
+    private static final int WAY_LEG_SHORT = 6;
+    /** Round 3: this few tiles from a door, the march goal itself is walked to. */
+    private static final int WAY_NEAR = 12;
 
     RaidMarchGoal(PathfinderMob raider, RaidManager raid) {
         this.raider = raider;
         this.raid = raid;
+        this.standoff = new RaidStandoff(raider);
         this.mapWalk = new RaiderMapWalk(raider, raid);
         this.wideWalk = raider instanceof com.alex.test.village.raid.warlord.RaidWarlord warlord
                 ? warlord.wideWalk() : new WideMapWalk(raider, raid::village);
@@ -107,6 +138,40 @@ final class RaidMarchGoal extends Goal {
     /** Round 4: {@link RaidApproachGoal} walks the same map walk (the two never run together). */
     RaiderMapWalk mapWalk() {
         return mapWalk;
+    }
+
+    /** Once a second from its raid, whichever goal has the raider. The Warlord sees to itself ({@code WarlordUnstuck}). */
+    void check(long now) {
+        standoff.check(now, !raid.isRetreating() && !RaidLoot.isCarrying(raider) && !raid.isSnatcher(raider)
+                && !RaidKidnap.isCaptor(raider) && !(raider instanceof com.alex.test.village.raid.warlord.RaidWarlord));
+        boolean lost = WalkFeel.raidLost && raid.omenRaid();
+        if (!lost && (beenIn || !WalkFeel.raidLegsIn)) return;
+        WayIn way = raid.wayOf(raider);
+        int left = way == null ? -1 : way.distance(raider.blockPosition());
+        if (left >= 0 && left <= WAY_NEAR) beenIn = true;
+        if (lost && raider.level() instanceof ServerLevel level) noteProgress(level, now, way, left);
+    }
+
+    /**
+     * Round 4: it got somewhere when it gets at a foe (not when it only sees one), or is nearer a door than ever.
+     * Among the houses, carrying goods out, or with no map to tell, getting about is enough. Pacing the wrong
+     * bank of a river is not. Outside the running world it stands frozen, the foe it had included.
+     */
+    private void noteProgress(ServerLevel level, long now, @Nullable WayIn way, int left) {
+        double toDoor = way == null ? 0 : left >= 0 ? left : OFF_THE_WAY + way.straightToDoor(raider.blockPosition());
+        boolean about = way == null || left >= 0 && left <= WAY_NEAR || RaidLoot.isCarrying(raider);
+        boolean fights = level.isPositionEntityTicking(raider.blockPosition()) && standoff.getsAtFoe();
+        if (restSince < 0 || fights || way != null && toDoor <= least - NEARER
+                || about && raider.position().distanceToSqr(restAt) > GOT_SOMEWHERE_SQ) {
+            restAt = raider.position();
+            least = way == null ? Double.MAX_VALUE : toDoor;
+            restSince = now;
+        }
+    }
+
+    /** Round 4 ({@code raidlost}): ticks since it last got at a foe or anywhere. */
+    long gotNowhereFor(long now) {
+        return restSince < 0 ? 0 : now - restSince;
     }
 
     /** Round 5: the big-body walk, for {@link RaidApproachGoal} too. */
@@ -139,6 +204,7 @@ final class RaidMarchGoal extends Goal {
         checkFrom = null;
         legGoal = null;
         legBlocked = false;
+        wayMisses = 0;
     }
 
     @Override
@@ -172,6 +238,7 @@ final class RaidMarchGoal extends Goal {
             return;
         }
         if (goal == null || raider.distanceToSqr(Vec3.atBottomCenterOf(goal)) <= ARRIVED_SQ) {
+            if (goal != null) raid.noteAtDoor(raider);
             goal = raid.pickMarchTarget(raider, skippedDoors());
             repath = 0;
         }
@@ -272,7 +339,8 @@ final class RaidMarchGoal extends Goal {
         // Bug B2 (10-23): no other door was taken, so a two-stuck give-up really is Minecraft's walk now.
         mapWalk.countHandover();
         // Round 5: the Warlord and ravagers (never looters) by map route.
-        if (site != RaidNavCount.Site.LOOT && wideWalk.tick(to, speed, WideMapWalk.Goal.PLACE)) return;
+        if (site != RaidNavCount.Site.LOOT && wideWalk.tick(to, speed, !marchesIn(to, site) ? WideMapWalk.Goal.PLACE
+                : beenIn ? WideMapWalk.Goal.DOOR : WideMapWalk.Goal.VILLAGE)) return;
         if (WalkFeel.raidLegs || WalkFeel.raidHalfPath) {
             minecraftLeg(to, speed, site);
             return;
@@ -299,6 +367,13 @@ final class RaidMarchGoal extends Goal {
     private void minecraftLeg(BlockPos to, double speed, RaidNavCount.Site site) {
         PathNavigation nav = raider.getNavigation();
         boolean sameGoal = to.equals(legGoal);
+        if (WalkFeel.raidLegsIn && sameGoal && !lastAskFailed && nav.isDone() && raider.tickCount - legSince < NO_LEG_TICKS) {
+            // Over as soon as it began: a path to where it stands. As good as none: waited out, then a side leg.
+            lastAskFailed = true;
+            legBlocked = true;
+            repath = REPATH_TICKS;
+            return;
+        }
         if (WalkFeel.raidLegs) {
             // Walking a leg toward this goal: walk it on (stuck, Minecraft drops the path: done).
             if (sameGoal && !lastAskFailed && !nav.isDone() && raider.tickCount - legSince < LEG_MAX_TICKS) return;
@@ -308,8 +383,13 @@ final class RaidMarchGoal extends Goal {
         }
         repath = REPATH_TICKS;
         Vec3 dest = Vec3.atBottomCenterOf(to);
+        if (!sameGoal) wayMisses = 0;
         boolean side = WalkFeel.raidLegs && legBlocked && sameGoal;
-        if (raider.distanceToSqr(dest) > DIRECT_SQ || side) {
+        Vec3 along = WalkFeel.raidLegsIn && !beenIn && raider.tickCount >= noWayUntil && marchesIn(to, site)
+                ? legAlongWay() : null;
+        if (along != null) {
+            dest = along;
+        } else if (raider.distanceToSqr(dest) > DIRECT_SQ || side) {
             Vec3 leg;
             if (WalkFeel.raidLegs) {
                 leg = RaidLegs.pickLeg(raider, dest, side);
@@ -323,11 +403,42 @@ final class RaidMarchGoal extends Goal {
         Path path = WalkFeel.raidHalfPath ? RaidLegs.far(raider, n -> n.createPath(x, y, z, 1)) : nav.createPath(x, y, z, 1);
         // B3: no full way: not walked into the wall nearest the spot.
         if (WalkFeel.raidHalfPath && RaidLegs.isHalf(path)) path = null;
+        // A leg along the way that ends across the fence from its tile is no leg, however near it ends.
+        if (along != null && path != null && !path.canReach()) path = null;
         lastAskFailed = !nav.moveTo(path, speed);
         legGoal = to.immutable();
         legSince = raider.tickCount;
         legBlocked = lastAskFailed;
+        // Two legs along the way in with no path: the old kind (side legs) for a while, then the way in again.
+        if (along == null || !lastAskFailed) {
+            wayMisses = 0;
+        } else if (++wayMisses >= 2) {
+            wayMisses = 0;
+            noWayUntil = raider.tickCount + NO_WAY_TICKS;
+        }
         RaidNavCount.note(site, raider, !lastAskFailed);
+    }
+
+    /** Marching on the village: not home, not to a chest, not back to the camp the kidnappers guard. */
+    private boolean marchesIn(BlockPos to, RaidNavCount.Site site) {
+        return site == RaidNavCount.Site.MARCH && !to.equals(raid.campCentre());
+    }
+
+    /**
+     * Raiders reach the village, round 3 (12-21, switch {@code raidlegsin}): the end of the next leg when
+     * the raider follows its walk-in map: up to 14 tiles on along the way in, round the river or the cliff
+     * the straight line runs into. Null when it is nearly at a door, far from any ground that leads in, the
+     * way is shut in front of it (a wall gone up since) or the map is not known: the leg is then picked as before.
+     */
+    @Nullable
+    private Vec3 legAlongWay() {
+        WayIn way = raid.wayOf(raider);
+        if (way == null) return null;
+        List<NavNode> ahead = way.ahead(raider.blockPosition(), wayMisses == 0 ? WAY_LEG : WAY_LEG_SHORT);
+        if (ahead.isEmpty() || way.distance(ahead.get(0)) <= WAY_NEAR) return null;
+        NavNode end = ahead.get(ahead.size() - 1);
+        Vec3 at = new Vec3(end.x + 0.5, end.standY, end.z + 0.5);
+        return raider.distanceToSqr(at) < NO_LEG_SQ ? null : at;
     }
 
     /**

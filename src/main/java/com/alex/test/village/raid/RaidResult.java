@@ -24,7 +24,7 @@ public enum RaidResult {
     /**
      * @param beaten     the raiders were all beaten or broke and ran, rather than giving up at the time limit
      * @param deaths     villagers killed during the raid
-     * @param stacksLost stacks carried off for good
+     * @param stacksLost what was carried off for good, as {@link #lossOf} counts it
      * @param taken      villagers carried off and not rescued
      * @param villagers  grown villagers when the raid began
      */
@@ -35,6 +35,14 @@ public enum RaidResult {
         if (beaten && deaths == 0 && stacksLost == 0) return FLAWLESS;
         if (deaths <= 1 && stacksLost <= 1) return VICTORY;
         return COSTLY;
+    }
+
+    /**
+     * What {@code stacks} stolen stacks weigh when a raid is judged: up to one full bag of the Raiding Thief counts as a
+     * single one (such a win is still a Victory), more as they are.
+     */
+    public static int lossOf(int stacks) {
+        return stacks <= 0 ? 0 : stacks <= ThiefMath.BAG_STACKS ? 1 : stacks;
     }
 
     public String label() { return label; }

@@ -67,12 +67,30 @@ public final class Net {
     static void open(String version) {
         if (channel != null) return;
         channel = NetworkRegistry.newSimpleChannel(
-                new ResourceLocation(DynamicVillages.MODID, "main"), () -> version, version::equals, version::equals);
+                new ResourceLocation(DynamicVillages.MODID, "main"), () -> protocol(version),
+                remote -> protocol(version).equals(remote), remote -> protocol(version).equals(remote));
         channel.messageBuilder(Message.class, 0)
                 .encoder(Net::write)
                 .decoder(Net::read)
                 .consumerMainThread(Net::handle)
                 .add();
+    }
+
+    /**
+     * The channel's version: ours plus a number made from every payload id in order. Payloads are told apart by their
+     * place in the list, so a game with other messages (an older or newer TownTopia) must be refused at the door:
+     * it would read one message as another. Raise {@code version} when a payload's contents change.
+     */
+    private static String protocol(String version) {
+        int ids = 1;
+        for (Entry<?> entry : BY_INDEX) ids = 31 * ids + entry.type().id().toString().hashCode();
+        return version + "-" + Integer.toHexString(ids);
+    }
+
+    /** Whether the player's game takes our messages (false for a machine's stand-in player). */
+    public static boolean reaches(ServerPlayer player) {
+        return channel != null && player.connection != null && player.connection.connection.channel() != null
+                && channel.isRemotePresent(player.connection.connection);
     }
 
     static <T extends CustomPacketPayload> void add(CustomPacketPayload.Type<T> type,

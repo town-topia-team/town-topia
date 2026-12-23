@@ -85,6 +85,9 @@ public final class ProfessionSupplyRules {
             // end of its tunnel every morning with nothing to light it.
             case MINER -> stack.is(net.minecraft.tags.ItemTags.PICKAXES)
                     || stack.is(Items.TORCH);
+            // Its brush, the ladders it hangs in the pit and the sticks it makes them from
+            // (the pickaxe is a tool requirement, above).
+            case RELIC_HUNTER -> stack.is(Items.BRUSH) || stack.is(Items.LADDER) || stack.is(Items.STICK);
             default -> false;
         };
     }
@@ -118,9 +121,15 @@ public final class ProfessionSupplyRules {
             // What these professions exist to bank: the tradesman sells surplus
             // for emeralds, the enchanter binds enchantments into books.
             case TRADESMAN -> stack.is(Items.EMERALD);
+            // Apples from the leaves it cuts: without this they counted as its own lunch, filled the
+            // 16 food it carries and never reached storage.
+            case LUMBERJACK -> stack.is(Items.APPLE);
             case ENCHANTER -> stack.is(Items.ENCHANTED_BOOK);
             case RANCHER -> stack.is(Items.MILK_BUCKET) || stack.is(Items.EGG)
                     || stack.is(net.minecraft.tags.ItemTags.WOOL) || stack.is(Items.LEATHER);
+            case RELIC_HUNTER -> stack.is(net.minecraft.tags.ItemTags.DECORATED_POT_SHERDS)
+                    || stack.is(Items.CLAY_BALL) || stack.is(Items.BRICK) || stack.is(Items.DECORATED_POT)
+                    || stack.is(Items.FLOWER_POT) || stack.is(Items.BRICKS);
             case BLACKSMITH -> stack.is(Items.LEATHER_HELMET) || stack.is(Items.LEATHER_CHESTPLATE)
                     || stack.is(Items.LEATHER_LEGGINGS) || stack.is(Items.LEATHER_BOOTS)
                     || stack.is(Items.IRON_HELMET) || stack.is(Items.IRON_CHESTPLATE)
@@ -148,11 +157,15 @@ public final class ProfessionSupplyRules {
             case COOK, BLACKSMITH,
                  BUILDER, BARD, CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN,
                  CHILD -> List.of();
+            // Only while the map has a path to dig; without one the rest of the work goes on.
+            case CARTOGRAPHER -> List.of(com.alex.test.village.villagers.cartographer.behavior.GetShovelActivity.REQUIREMENT);
             case ARCHER -> List.of(
                     GetBowActivity.BOW_REQUIREMENT, GetArrowsActivity.ARROW_REQUIREMENT);
             // Reagents are fetched by the mage's own activity between fights; it
             // casts its bolt without them, so nothing here can strand it.
             case MAGE -> List.of();
+            case RELIC_HUNTER -> List.of(com.alex.test.village.villagers.relichunter.BrushSupply.REQUIREMENT,
+                    com.alex.test.village.villagers.relichunter.PickaxeSupply.REQUIREMENT);
             case NONE -> List.of();
         };
     }

@@ -2,9 +2,11 @@ package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -24,6 +26,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -32,10 +35,11 @@ import java.util.Set;
  * The villagers' own armor: whatever is in the head, chest, legs and feet slots,
  * drawn with the guard armor models instead of vanilla's.
  *
- * <p>Models are {@code geo/armor/guard_<piece>.geo.json} and textures
- * {@code textures/entity/armor/guard/<material>_<piece>.png}, both made by
- * {@code tools/armor/build_guard_armor.py} from the Blockbench files in
- * {@code tools/armor/source}. Each armor bone is drawn when the renderer reaches
+ * <p>Every skin set has its own, and a captain's differs from a guard's ({@link Look});
+ * which set's a villager wears is {@link VillagerTheme#armorFor}. Models are
+ * {@code geo/armor/<look>_<piece>.geo.json} and textures
+ * {@code textures/entity/armor/<look>/<material>_<piece>.png}, all made by
+ * {@code tools/armor/GuardArmor.java}. Each armor bone is drawn when the renderer reaches
  * the villager bone it rides on, in that bone's frame. Arm and leg pieces go
  * through {@link BentLimb#renderWorn} so they bend with the limb.
  *
@@ -45,7 +49,7 @@ import java.util.Set;
  *
  * <p>Detail by size on screen ({@link DetailCull}): the pieces are built of panels
  * one model pixel thick, plus trims, rivets and straps that are one pixel across in
- * two directions (58 of the 135 cubes). Far off, those trims are left out
+ * two directions. Far off, those trims are left out
  * ({@link #isTrim}); the panels never are, since they cover the villager underneath.
  * From mid range ({@link DetailCull#boxArmor}) each arm and leg piece is one plain box
  * ({@link ArmorFarModel}) that still bends with the limb; smaller still, those pieces are
@@ -61,12 +65,76 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
 
         final EquipmentSlot slot;
         final String name;
-        final ResourceLocation model;
 
         Piece(EquipmentSlot slot, String name) {
             this.slot = slot;
             this.name = name;
-            this.model = new ResourceLocation(DynamicVillages.MODID, "geo/armor/guard_" + name + ".geo.json");
+        }
+    }
+
+    /**
+     * What the armor looks like: one look per skin set for the guards, and one for that set's captain. A look may
+     * have only a helmet and a chestplate of its own; legs and boots are then the look's given here.
+     */
+    private enum Look {
+        /** Modern, the default: combat helmet with goggles, plate vest with pouches, knee pads. */
+        PATROL(null),
+        PATROL_CAPTAIN(PATROL),
+        /** Victorian English: the police helmet in metal, breastplate over the coat. */
+        CONSTABLE(null),
+        /** Its captain: plumed cavalry helmet, cross belt. */
+        HORSE_GUARD(null),
+        /** Victorian London: silver star and comb on the helmet, an oilskin cape, a lantern on the belt. */
+        BOBBY(CONSTABLE),
+        /** Its captain, in a red coat: black plume, a star on the breastplate. */
+        LIFE_GUARD(HORSE_GUARD),
+        /** Rustic: kettle hat, chest plate strapped on over the tabard. */
+        FOOTMAN(null),
+        FOOTMAN_CAPTAIN(FOOTMAN);
+
+        /** Per piece ({@link Piece#ordinal}): the look whose files it uses, and its model. */
+        private final Look[] from = new Look[Piece.values().length];
+        private final ResourceLocation[] models = new ResourceLocation[Piece.values().length];
+        /** Per material, its textures by piece: plate at {@code 2 * ordinal}, leather's overlay after it. */
+        private final Map<String, ResourceLocation[]> textures = new HashMap<>();
+        private final String folder = name().toLowerCase(Locale.ROOT);
+
+        Look(@Nullable Look legs) {
+            for (Piece piece : Piece.values()) {
+                boolean top = piece == Piece.HELMET || piece == Piece.CHESTPLATE;
+                Look look = legs == null || top ? this : legs;
+                from[piece.ordinal()] = look;
+                models[piece.ordinal()] = new ResourceLocation(DynamicVillages.MODID,
+                        "geo/armor/" + look.folder + "_" + piece.name + ".geo.json");
+            }
+        }
+
+        static Look of(VillagerTheme set, boolean captain) {
+            return switch (set) {
+                case CLASSIC -> captain ? HORSE_GUARD : CONSTABLE;
+                case LONDON -> captain ? LIFE_GUARD : BOBBY;
+                case MODERN -> captain ? PATROL_CAPTAIN : PATROL;
+                case RUSTIC -> captain ? FOOTMAN_CAPTAIN : FOOTMAN;
+            };
+        }
+
+        ResourceLocation model(Piece piece) {
+            return models[piece.ordinal()];
+        }
+
+        /** No text built per call: each material's textures are named once and kept. */
+        ResourceLocation texture(String material, Piece piece, boolean overlay) {
+            Look look = from[piece.ordinal()];
+            ResourceLocation[] named = look.textures.get(material);
+            if (named == null) look.textures.put(material, named = new ResourceLocation[Piece.values().length * 2]);
+            int slot = piece.ordinal() * 2 + (overlay ? 1 : 0);
+            ResourceLocation texture = named[slot];
+            if (texture == null) {
+                texture = new ResourceLocation(DynamicVillages.MODID, "textures/entity/armor/"
+                        + look.folder + "/" + material + "_" + piece.name + (overlay ? "_overlay" : "") + ".png");
+                named[slot] = texture;
+            }
+            return texture;
         }
     }
 
@@ -101,8 +169,6 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     /** Materials with their own textures; anything else wears iron's. */
     private static final Set<String> MATERIALS = Set.of("leather", "chainmail", "iron", "gold", "diamond", "netherite");
 
-    /** Per material, its textures by piece: plate at {@code 2 * ordinal}, leather's overlay after it. */
-    private static final Map<String, ResourceLocation[]> TEXTURES = new HashMap<>();
     /** Each armor item's material name, worked out once. Render thread only. */
     private static final Map<Item, String> MATERIAL_OF = new java.util.IdentityHashMap<>();
 
@@ -117,9 +183,6 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
      */
     private record ArmorBone(GeoBone bone, List<GeoCube> withoutTrims, List<GeoCube> far, List<GeoCube> farWithTrims,
                              List<GeoCube> standIn) {}
-
-    /** Armor bones whose biggest panel stays apart in the stand-in box ({@link ArmorFarModel#standIn}): the helmet's cap. */
-    private static final Set<String> STAND_IN_KEEPS_BIGGEST = Set.of("armor_head");
 
     /** A cube this thin across its middle size, in model pixels, is a trim ({@link #isTrim}). */
     private static final double TRIM_SIZE = 1.05;
@@ -165,10 +228,15 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         }
         boolean trimsOff = DetailCull.dropsArmorTrims();
         PoseStack.Pose kept = null;
+        Look look = null;
         for (Part part : parts) {
             ItemStack stack = entity.getItemBySlot(part.piece().slot);
             if (stack.isEmpty() || !(stack.getItem() instanceof ArmorItem armor)) continue;
-            ArmorBone armorBone = armorBone(part.piece(), part.bone());
+            if (look == null) {
+                boolean captain = entity.getProfession() == Profession.CAPTAIN;
+                look = Look.of(VillagerTheme.armorFor(getTextureResource(entity), captain), captain);
+            }
+            ArmorBone armorBone = armorBone(look.model(part.piece()), part.bone());
             if (armorBone == null) continue;
             if (countedFor != entity || countedFrame != VillagerFrameStats.frame()) {
                 countedFor = entity;
@@ -191,8 +259,8 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                     ? 0xFF000000 | (stack.getItem() instanceof net.minecraft.world.item.DyeableLeatherItem dyed
                             ? dyed.getColor(stack) : 0xA06540) // 1.20.1 keeps the dye on the item, default leather brown
                     : 0xFFFFFFFF;
-            ResourceLocation plate = texture(material, part.piece(), false);
-            ResourceLocation studs = leather ? texture(material, part.piece(), true) : null;
+            ResourceLocation plate = look.texture(material, part.piece(), false);
+            ResourceLocation studs = leather ? look.texture(material, part.piece(), true) : null;
             boolean shimmer = stack.hasFoil();
 
             if (later) {
@@ -234,23 +302,29 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             pendingFor = null;
             return;
         }
+        OutlineBufferSource outline = VillageAlertOutlineLayer.buffers(entity);
         for (int pass = PASS_BASE; pass <= PASS_GLINT; pass++) {
             groupTextures.clear();
             for (Pending piece : pending) {
                 if (piece.pass() == pass && !groupTextures.contains(piece.texture())) groupTextures.add(piece.texture());
             }
             for (ResourceLocation texture : groupTextures) {
-                VertexConsumer out = bufferSource.getBuffer(texture == null
-                        ? RenderType.armorEntityGlint() : RenderType.armorCutoutNoCull(texture));
-                for (Pending piece : pending) {
-                    if (piece.pass() != pass || !Objects.equals(piece.texture(), texture)) continue;
-                    DrawBatching.moveTo(replay, piece.pose());
-                    draw(replay, entity, piece.bone(), piece.part(), piece.cubes(), out, piece.light(), piece.colour());
-                }
+                drawPending(entity, pass, texture, bufferSource.getBuffer(texture == null
+                        ? RenderType.armorEntityGlint() : RenderType.armorCutoutNoCull(texture)));
+                if (outline != null && pass == PASS_BASE)
+                    drawPending(entity, pass, texture, outline.getBuffer(RenderType.outline(texture)));
             }
         }
         pending.clear();
         pendingFor = null;
+    }
+
+    private void drawPending(T entity, int pass, @Nullable ResourceLocation texture, VertexConsumer out) {
+        for (Pending piece : pending) {
+            if (piece.pass() != pass || !Objects.equals(piece.texture(), texture)) continue;
+            DrawBatching.moveTo(replay, piece.pose());
+            draw(replay, entity, piece.bone(), piece.part(), piece.cubes(), out, piece.light(), piece.colour());
+        }
     }
 
     private void draw(PoseStack poseStack, T entity, GeoBone bone, Part part, List<GeoCube> cubes,
@@ -288,12 +362,13 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             CubeWriter.draw(renderer, poseStack, cube, buffer, packedLight, overlay, colour);
     }
 
-    private static ArmorBone armorBone(Piece piece, String name) {
-        BakedGeoModel model = GeckoLibCache.getBakedModels().get(piece.model);
+    private static ArmorBone armorBone(ResourceLocation file, String name) {
+        BakedGeoModel model = GeckoLibCache.getBakedModels().get(file);
         if (model == null) return null;
         Map<String, ArmorBone> bones = BONES.get(model);
         if (bones == null) {
-            if (BONES.size() > 8) BONES.clear();   // old bakes from earlier resource reloads
+            // Old bakes from earlier resource reloads: every look together has 24 models.
+            if (BONES.size() > 4 * Look.values().length * Piece.values().length) BONES.clear();
             bones = new HashMap<>();
             for (GeoBone b : model.topLevelBones()) {
                 List<GeoCube> withoutTrims = new ArrayList<>();
@@ -304,7 +379,8 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 List<GeoCube> far = box == null ? List.copyOf(withoutTrims) : box;
                 List<GeoCube> farWithTrims = box == null ? b.getCubes() : new ArrayList<>(far);
                 if (box != null) farWithTrims.addAll(ArmorFarModel.outside(trims, box.get(0)));
-                List<GeoCube> standIn = ArmorFarModel.standIn(withoutTrims, STAND_IN_KEEPS_BIGGEST.contains(b.getName()));
+                List<GeoCube> standIn = b.getName().equals("armor_head")
+                        ? ArmorFarModel.standInHelmet(withoutTrims) : ArmorFarModel.standIn(withoutTrims);
                 bones.put(b.getName(), new ArmorBone(b, List.copyOf(withoutTrims), far, List.copyOf(farWithTrims),
                         standIn == null ? List.copyOf(withoutTrims) : standIn));
             }
@@ -334,19 +410,6 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         String material = MATERIALS.contains(name) ? name : "iron";
         MATERIAL_OF.put(armor, material);
         return material;
-    }
-
-    /** No text built per call: each material's textures are made once and kept. */
-    private static ResourceLocation texture(String material, Piece piece, boolean overlay) {
-        ResourceLocation[] textures = TEXTURES.computeIfAbsent(material, m -> new ResourceLocation[Piece.values().length * 2]);
-        int slot = piece.ordinal() * 2 + (overlay ? 1 : 0);
-        ResourceLocation texture = textures[slot];
-        if (texture == null) {
-            texture = new ResourceLocation(DynamicVillages.MODID, "textures/entity/armor/guard/"
-                    + material + "_" + piece.name + (overlay ? "_overlay" : "") + ".png");
-            textures[slot] = texture;
-        }
-        return texture;
     }
 
     /** Same torso rule as {@link CapeGeoLayer}: {@code hips} on base_villager, {@code body} on the old rig. */

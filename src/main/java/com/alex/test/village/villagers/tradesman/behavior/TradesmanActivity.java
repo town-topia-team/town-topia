@@ -8,7 +8,9 @@ import com.alex.test.entity.NpcUiInteractionHandler;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.visitors.TravelerCamp;
 import com.alex.test.village.visitors.TravelerGatheringSpots;
+import com.alex.test.village.visitors.TravelerLifecycleRules;
 import com.alex.test.entity.visitor.VisitorEntity;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.animation.VillagerAnimationState;
@@ -32,6 +34,7 @@ import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.supplies.CarryReserve;
 import com.alex.test.village.villagers.supplies.ProfessionSupplyRules;
 import com.alex.test.village.villagers.tradesman.SellBox;
+import com.alex.test.village.villagers.tradesman.behavior.TradeMoves.Say;
 import com.alex.test.village.villagers.tradesman.TradesmanLedger;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSettingsSchema;
@@ -48,7 +51,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -94,7 +96,7 @@ import java.util.UUID;
 public final class TradesmanActivity extends WorkActivity {
 
     /** Ticks per line of the sales talk, the same pace as any villager conversation. */
-    private static final int TALK_LINE_TICKS = 40;
+    static final int TALK_LINE_TICKS = 40;
     private static final int QUICK_LINE_TICKS = 28;
     private static final float QUICK_TRADE_CHANCE = 0.3f;
     /** Among longer wood trades, some include a hands-on inspection. */
@@ -103,12 +105,20 @@ public final class TradesmanActivity extends WorkActivity {
     private static final String TAG_GREETINGS = "TradesmanGreetings";
     private static final int TRADESMAN_GREETED = 1;
     private static final int MERCHANT_GREETED = 2;
+    /** Saved per tradesman: the move he haggled with last, so the next talk does not begin with it again. */
+    private static final String TAG_LAST_HAGGLE = "TradesmanLastHaggle";
+    /** The same for the move he praised his last good with. */
+    private static final String TAG_LAST_PRAISE = "TradesmanLastPraise";
+    /** A player this near as a talk begins sees it acted out (as near as anybody sees a talk at all, ConverseActivity). */
+    private static final double ACTED_RANGE = 32.0;
     /** Chance the merchant haggles over a good before agreeing (cosmetic: the price is fixed). */
     private static final float HAGGLE_CHANCE = 0.4f;
     /** Talking distance, flat: just under one block to two and a half, as villagers stand to chat. */
     private static final double TALK_MIN_DIST_SQ = 0.81;
     private static final double TALK_MAX_DIST_SQ = 6.25;
     private static final double TALK_MAX_HEIGHT = 0.9;
+    /** The two hand things over: he walks on until this near (2.1 blocks), if his way brings him there. */
+    private static final double TRADE_DIST_SQ = 4.41;
     /** Ticks the merchant keeps a good it just bought in its hand. */
     private static final int MERCHANT_HOLD_TICKS = 40;
     /** Empty pack slots kept free while loading, so the payment always has somewhere to go. */
@@ -119,8 +129,11 @@ public final class TradesmanActivity extends WorkActivity {
     private static final int MAX_APPROACH_ATTEMPTS = 3;
     /** Walks at a sell box barrel before giving up on it. */
     private static final int MAX_BOX_ATTEMPTS = 2;
-    /** How close the tradesman must stand to reach into a barrel. */
-    private static final double BOX_REACH_SQ = 9.0;
+    /** Ticks he steps on to the middle of the cell he walked to, while its edge is no good. */
+    private static final int MAX_MIDDLE_STEPS = 30;
+    /** So near a barrel he has a move at (3 blocks, squared) the merchant wipes it no more, for as many ticks at a time. */
+    private static final double KEEP_CLEAR_SQ = 9.0;
+    private static final int KEEP_CLEAR_TICKS = 5;
     /**
      * Longest wait, loaded, for a merchant talking with another tradesman.
      */
@@ -133,6 +146,9 @@ public final class TradesmanActivity extends WorkActivity {
     private static final int UNREACHABLE_TICKS = 6_000;
     /** Ticks a hasWork answer is reused: it scans every storage chest. */
     private static final int HAS_WORK_CACHE_TICKS = 20;
+
+    /** Nearer to the merchant than this (squared) he does not set off, he is there. */
+    private static final double SETS_OFF_SQ = 16.0;
 
     /** Per tradesman: item → game time it may be tried again. Transient; a reload clears it. */
     private static final Map<UUID, Map<Item, Long>> NO_SALE_UNTIL = new HashMap<>();
@@ -179,6 +195,11 @@ public final class TradesmanActivity extends WorkActivity {
      */
     private boolean bankBeforeLoading = true;
     private int approachAttempts;
+    /** The cell he walked to last to talk to the merchant; null: he has not set off. */
+    @Nullable private BlockPos approachSpot;
+    private final CounterWait counterWait = new CounterWait();
+    /** Ticks he has stepped on to the middle of the cell his last walk was to. */
+    private int middleSteps;
     private int waitTicks;
     private boolean walkedToWaitSpot;
 
@@ -197,34 +218,85 @@ public final class TradesmanActivity extends WorkActivity {
     private final List<BlockPos> boxQueue = new ArrayList<>();
     @Nullable private BlockPos boxTarget;
     private int boxAttempts;
+    /** The cell he walked to last to reach into {@link #boxTarget}; null: he has not set off. */
+    @Nullable private BlockPos boxStand;
+    /** Cells he stood in and did not reach {@link #boxTarget} from. */
+    private final Set<BlockPos> boxStandsTried = new HashSet<>();
     /** The box return was started on the way out; finish the session after it. */
     private boolean finishAfterBoxReturn;
+    /** His move at {@link #boxTarget}, planned or on; null: he works there the plain way. */
+    @Nullable private BarrelAct barrelAct;
+    /** Looked for a move at {@link #boxTarget} already. Once each: whatever stops it, the plain way is next. */
+    private boolean barrelActTried;
+    /** Where he had a move at {@link #boxTarget}: from there he reaches it without one too, even at the merchant's counter. */
+    @Nullable private BlockPos barrelActStand;
+
+    /** The move he makes on his own, standing where he is (setting off, waiting, writing); null for none. */
+    @Nullable private VillagerAnimationState solo;
+    /** World time it is over. */
+    private long soloUntil;
+    /** World time he goes through his goods next while he waits; 0: he has not begun to wait. */
+    private long sortAt;
 
     private enum TalkStyle { QUICK, STANDARD, INSPECTION }
 
-    /** A sales turn, its displayed good, and the quiet pause before it. */
-    private record TalkLine(boolean merchantSpeaks, ThoughtIcon icon, @Nullable Item closes,
-                            @Nullable Item shows, int pauseTicks) {
-        TalkLine(boolean merchantSpeaks, ThoughtIcon icon, @Nullable Item closes) {
-            this(merchantSpeaks, icon, closes, null, 0);
+    /**
+     * A sales turn: what is said, the good it is about (null for a hello and the thanks), which one of the talk that is
+     * (1 for the first), whether the merchant takes it into his hand for a look, and the quiet pause before it.
+     */
+    private record TalkLine(boolean merchantSpeaks, Say say, @Nullable Item good, int goodNumber,
+                            boolean inspectsGoods, int pauseTicks) {
+        static TalkLine hello(boolean merchant) {
+            return new TalkLine(merchant, Say.HELLO, null, 0, false, 0);
         }
 
-        TalkLine(boolean merchantSpeaks, ThoughtIcon icon, @Nullable Item closes, @Nullable Item shows) {
-            this(merchantSpeaks, icon, closes, shows, 0);
+        static TalkLine thanks() {
+            return new TalkLine(false, Say.THANKS, null, 0, false, 0);
+        }
+
+        static TalkLine about(Item good, int goodNumber, Say say) {
+            return new TalkLine(say.merchants(), say, good, goodNumber, false, 0);
+        }
+
+        TalkLine withInspection() {
+            return new TalkLine(merchantSpeaks, say, good, goodNumber, true, pauseTicks);
         }
 
         TalkLine withPause(int ticks) {
-            return new TalkLine(merchantSpeaks, icon, closes, shows, ticks);
+            return new TalkLine(merchantSpeaks, say, good, goodNumber, inspectsGoods, ticks);
         }
 
-        boolean inspectsGoods() {
-            return merchantSpeaks && shows != null;
+        ThoughtIcon icon() {
+            return switch (say) {
+                case HELLO -> ThoughtIcon.EMOTE_GREETING;
+                case SHOW -> topicFor(good);
+                case ASK -> ThoughtIcon.EMOTE_QUESTION;
+                case PRICE, COUNTER -> ThoughtIcon.TOPIC_TRADING;
+                case DOUBT -> ThoughtIcon.EMOTE_DOUBT;
+                case REFUSE -> ThoughtIcon.EMOTE_DISAGREE;
+                case IDEA -> ThoughtIcon.EMOTE_IDEA;
+                case PRIDE -> ThoughtIcon.EMOTE_PRIDE;
+                case AGREE -> ThoughtIcon.EMOTE_AGREE;
+                case THANKS -> ThoughtIcon.EMOTE_GRATITUDE;
+            };
+        }
+
+        /** The good whose sale closes as this line begins. */
+        @Nullable Item closes() { return say == Say.AGREE ? good : null; }
+
+        /** The good to be seen in the speaker's hand. */
+        @Nullable Item shows() { return say == Say.SHOW || inspectsGoods ? good : null; }
+
+        TradeMoves.Line moved() {
+            return new TradeMoves.Line(merchantSpeaks, say, good == null ? null : kindOf(good), goodNumber);
         }
     }
 
     @Nullable private List<TalkLine> talk;
     @Nullable private VisitorEntity talkingMerchant;
     @Nullable private ConverseActivity salesConversation;
+    /** Acts the talk out on the two; null: a talk with the usual gestures and the goods in their hands. */
+    @Nullable private TradeActor actor;
     private int talkLineTicks = TALK_LINE_TICKS;
     /** A sale closed during the current talk; a talk that sold nothing is not repeated. */
     private boolean soldThisTalk;
@@ -270,6 +342,7 @@ public final class TradesmanActivity extends WorkActivity {
 
     @Override
     protected Status doTick(Context ctx) {
+        keepBarrelClear(ctx);
         if (sub != null) {
             Status status = sub.tickOuter(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
@@ -287,7 +360,13 @@ public final class TradesmanActivity extends WorkActivity {
         if (move != null) {
             if (phase == Phase.TO_MERCHANT) {
                 VisitorEntity nearby = merchant(ctx);
-                if (nearby != null && !busyWithAnother(ctx, nearby) && talkPlaced(ctx, nearby)) {
+                if (nearby == null || nearby.isFleeing()) {
+                    // He packs up, left, or runs from danger: no need to finish the walk to him.
+                    move.stop(ctx);
+                    move = null;
+                    return approachMerchant(ctx);
+                }
+                if (!busyWithAnother(ctx, nearby) && nearEnough(ctx, nearby) && talkPlaced(ctx, nearby)) {
                     move.stop(ctx);
                     move = null;
                     return startTalk(ctx, nearby);
@@ -301,9 +380,15 @@ public final class TradesmanActivity extends WorkActivity {
                     move.stop(ctx);
                     move = null;
                     phase = Phase.TO_MERCHANT;
-                    approachAttempts = 0;
+                    approachAnew();
                     return Status.RUNNING;
                 }
+            }
+            if (barrelAct != null && barrelAct.late(ctx)) {
+                move.stop(ctx);
+                move = null;
+                endBarrelAct(ctx);
+                return Status.RUNNING;
             }
             Status status = move.tickOuter(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
@@ -311,6 +396,15 @@ public final class TradesmanActivity extends WorkActivity {
             move = null;
             // Arrived or not, the next step re-measures the distance.
             return Status.RUNNING;
+        }
+
+        // Setting off or writing, he finishes first; what he does while he waits is tickWait's.
+        if (solo != null && phase != Phase.WAITING) {
+            if (soloRuns(ctx)) {
+                ctx.npc().holdStillForAnimation();
+                return Status.RUNNING;
+            }
+            endSolo(ctx);
         }
 
         return switch (phase) {
@@ -328,6 +422,8 @@ public final class TradesmanActivity extends WorkActivity {
         if (talk != null) endTalk(ctx, merchant(ctx));
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
+        endBarrelAct(ctx);
+        endSolo(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
     }
@@ -335,6 +431,48 @@ public final class TradesmanActivity extends WorkActivity {
     @Override
     public boolean isMovingPhase() {
         return move != null;
+    }
+
+    // =========================================================================
+    // Moves he makes alone, for a player near
+    // =========================================================================
+
+    /** A player is near enough to see what he does. Asked as a move begins; with nobody there he works as fast as ever. */
+    static boolean watched(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        return ctx.level().hasNearbyAlivePlayer(npc.getX(), npc.getY(), npc.getZ(), ACTED_RANGE);
+    }
+
+    /** Somebody looks on, and the merchant (null: it does not matter) stays long enough for it to cost no sale. */
+    private static boolean timeToAct(Context ctx, @Nullable VisitorEntity merchant) {
+        return watched(ctx) && (merchant == null || timeLeft(ctx, merchant) > SoloMoves.HURRY);
+    }
+
+    private void playSolo(Context ctx, VillagerAnimationState clip) {
+        solo = clip;
+        soloUntil = ctx.level().getGameTime() + SoloMoves.ticks(clip);
+        ctx.model().stopMoving();
+        ctx.npc().setAnimation(clip);
+    }
+
+    /** Over too once something else took his body (a player's window). */
+    private boolean soloRuns(Context ctx) {
+        return solo != null && ctx.level().getGameTime() < soloUntil && ctx.npc().getAnimation() == solo;
+    }
+
+    private void endSolo(Context ctx) {
+        if (solo != null) ctx.npc().setCookProp(ItemStack.EMPTY);
+        solo = null;
+        if (ctx.npc().getAnimation().isTrade()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+    }
+
+    /** Loaded: off to the merchant, his pack hoisted first if there is a way to go. */
+    private Status setOff(Context ctx, VisitorEntity merchant) {
+        phase = Phase.TO_MERCHANT;
+        approachAnew();
+        if (ctx.npc().distanceToSqr(merchant) > SETS_OFF_SQ && timeToAct(ctx, merchant))
+            playSolo(ctx, VillagerAnimationState.TRADE_LOADUP);
+        return Status.RUNNING;
     }
 
     // =========================================================================
@@ -365,9 +503,7 @@ public final class TradesmanActivity extends WorkActivity {
                     return Status.RUNNING;
                 }
             } else {
-                phase = Phase.TO_MERCHANT;
-                approachAttempts = 0;
-                return Status.RUNNING;
+                return setOff(ctx, merchant);
             }
         }
 
@@ -397,11 +533,7 @@ public final class TradesmanActivity extends WorkActivity {
             }
         }
 
-        if (!talkItems(ctx, merchant, goods(ctx, merchant)).isEmpty()) {
-            phase = Phase.TO_MERCHANT;
-            approachAttempts = 0;
-            return Status.RUNNING;
-        }
+        if (!talkItems(ctx, merchant, goods(ctx, merchant)).isEmpty()) return setOff(ctx, merchant);
         // Nothing left to sell: bank and rest, so a pack storage cannot take
         // does not bring the tradesman back to the chests every few seconds.
         if (!soldThisSession) blockMerchant(ctx);
@@ -442,10 +574,11 @@ public final class TradesmanActivity extends WorkActivity {
      * @return true when there is something to take and the walk has started
      */
     private boolean startBoxTake(Context ctx, VisitorEntity merchant) {
-        // Out of emeralds: the box is left as it is, not cleared into storage.
-        if (boxBlocked(ctx) || merchant.purse() == 0) return false;
         MerchantStallBuilding stall = SellBox.stall(ctx.mgr());
         if (stall == null) return false;
+        SellBox.barrels(ctx.level(), stall).forEach(barrel -> BarrelAct.shutForgotten(ctx, barrel));
+        // Out of emeralds: the box is left as it is, not cleared into storage.
+        if (boxBlocked(ctx) || merchant.purse() == 0) return false;
         Map<Item, Integer> inBox = SellBox.goods(ctx.level(), ctx.mgr(), stall);
         if (inBox.isEmpty()) return false;
 
@@ -466,8 +599,7 @@ public final class TradesmanActivity extends WorkActivity {
             boxClearPlan.clear();
             return false;
         }
-        boxTarget = boxQueue.remove(0);
-        boxAttempts = 0;
+        headFor(boxQueue.remove(0));
         boxClearedThisTake = 0;
         phase = Phase.BOX_TAKE;
         return true;
@@ -528,49 +660,28 @@ public final class TradesmanActivity extends WorkActivity {
     private Status tickBoxTake(Context ctx) {
         VisitorEntity merchant = merchant(ctx);
         if (merchant == null) {
-            resetBoxTake();
+            resetBoxTake(ctx);
             return depositOrFinish(ctx);
         }
         if (boxTarget == null) return finishBoxTake(ctx);
-        if (!nearBarrel(ctx, boxTarget)) {
-            if (boxAttempts++ >= MAX_BOX_ATTEMPTS) {
-                diary(ctx, "TRADESMAN could not reach the sell box at " + boxTarget.toShortString());
-                blockBox(ctx);
-                return finishBoxTake(ctx);
+        switch (barrelStep(ctx, merchant, false)) {
+            case BUSY -> { return Status.RUNNING; }
+            case HAND_OVER -> {
+                ItemStack first = takeFromBox(ctx, merchant);
+                ctx.npc().setCookProp(first);
+                if (!first.isEmpty()) return Status.RUNNING;        // held up, looked at, into the pack
+                endBarrelAct(ctx);                                  // a player was quicker: nothing to hold up
             }
-            walkToBarrel(ctx, boxTarget);
-            return Status.RUNNING;
-        }
-
-        Container box = SellBox.container(ctx.level(), boxTarget);
-        if (box != null) {
-            for (Map.Entry<Item, Integer> entry : boxPlan.entrySet()) {
-                Item item = entry.getKey();
-                int lot = lotFor(ctx, merchant, item);
-                int room = haulRoom(ctx, item);
-                int wanted = Math.min(entry.getValue(), room - room % lot);
-                if (wanted <= 0) continue;
-                int taken = SellBox.take(box, item, wanted, ctx.mgr(), ctx.npc().getInventory());
-                if (taken <= 0) continue;
-                entry.setValue(entry.getValue() - taken);
-                addBoxGoods(ctx, item, taken);
-                diary(ctx, "TRADESMAN took " + taken + "x " + item.getDescriptionId() + " from the sell box");
+            case DONE -> endBarrelAct(ctx);
+            case OFF -> {
+                if (!atBarrel(ctx, boxTarget)) {
+                    if (goesToBarrel(ctx)) return Status.RUNNING;
+                    diary(ctx, "TRADESMAN could not reach the sell box at " + boxTarget.toShortString());
+                    blockBox(ctx);
+                    return finishBoxTake(ctx);
+                }
+                takeFromBox(ctx, merchant);
             }
-            // After the lots, so a wanted good's whole lots stay with the sale
-            // and only the odd units short of a lot go to storage.
-            for (Map.Entry<Item, Integer> entry : boxClearPlan.entrySet()) {
-                Item item = entry.getKey();
-                int wanted = Math.min(entry.getValue(), haulRoom(ctx, item));
-                if (wanted <= 0) continue;
-                int taken = SellBox.take(box, item, wanted, ctx.mgr(), ctx.npc().getInventory());
-                if (taken <= 0) continue;
-                entry.setValue(entry.getValue() - taken);
-                boxClearedThisTake += taken;
-                diary(ctx, "TRADESMAN took " + taken + "x " + item.getDescriptionId()
-                        + " from the sell box for storage ("
-                        + (offerFor(merchant, item) != null ? "less than half a stack" : "not wanted today") + ")");
-            }
-            sparkle(ctx, boxTarget);
         }
         boxPlan.values().removeIf(left -> left <= 0);
         boxClearPlan.values().removeIf(left -> left <= 0);
@@ -582,12 +693,139 @@ public final class TradesmanActivity extends WorkActivity {
             Container nextBox = SellBox.container(ctx.level(), next);
             if (nextBox != null && (holdsAny(ctx, nextBox, boxPlan.keySet())
                     || holdsAny(ctx, nextBox, boxClearPlan.keySet()))) {
-                boxTarget = next;
-                boxAttempts = 0;
+                headFor(next);
                 return Status.RUNNING;
             }
         }
         return finishBoxTake(ctx);
+    }
+
+    /** The barrel he works at next. */
+    private void headFor(BlockPos barrel) {
+        boxTarget = barrel;
+        boxAttempts = 0;
+        boxStand = null;
+        boxStandsTried.clear();
+        barrelActTried = false;
+        barrelActStand = null;
+    }
+
+    /**
+     * With a player near he works at {@link #boxTarget} with a move of his, if one fits how it stands there. OFF: there
+     * is none, or it broke off before anything changed places: the plain way, from where he can reach it, at once.
+     */
+    private BarrelAct.Step barrelStep(Context ctx, @Nullable VisitorEntity merchant, boolean paying) {
+        // Whose goods lie there: also a merchant he has given up walking to.
+        VisitorEntity atStall = MerchantTransactions.openMerchant(ctx.level(), ctx.mgr());
+        if (!barrelActTried) {
+            barrelActTried = true;
+            boolean something = paying ? boxEmeralds(ctx) > 0 : !firstInBox(ctx, merchant).isEmpty();
+            if (something && timeToAct(ctx, merchant)) barrelAct = BarrelAct.plan(ctx, boxTarget, paying, atStall, plainWay(ctx, boxTarget));
+            if (barrelAct != null && !barrelAct.arrived(ctx)) {
+                move = stallMove(ctx, barrelAct.stand());
+                return BarrelAct.Step.BUSY;
+            }
+        }
+        if (barrelAct == null) return BarrelAct.Step.OFF;
+        if (barrelAct.arrived(ctx)) barrelActStand = barrelAct.stand();
+        BarrelAct.Step step = barrelAct.tick(ctx, atStall, () -> firstInBox(ctx, merchant));
+        if (step != BarrelAct.Step.OFF) return step;
+        boolean handedOver = barrelAct.handedOver();
+        endBarrelAct(ctx);
+        return handedOver ? BarrelAct.Step.DONE : BarrelAct.Step.OFF;
+    }
+
+    /** With a move of his ahead or on at the barrel that is the merchant's counter: no wiping it now, their heads would meet. */
+    private void keepBarrelClear(Context ctx) {
+        if (boxTarget == null || boxTarget.distToCenterSqr(ctx.npc().position()) > KEEP_CLEAR_SQ) return;
+        if (barrelAct == null && (barrelActTried || !watched(ctx))) return;
+        VisitorEntity atStall = MerchantTransactions.openMerchant(ctx.level(), ctx.mgr());
+        var plan = atStall == null ? null : atStall.stallVisit().plan();
+        if (plan == null) return;
+        var counter = plan.frame().barrel();
+        if (counter.x() == boxTarget.getX() && counter.z() == boxTarget.getZ()) atStall.stallVisit().keepBarrelClear(KEEP_CLEAR_TICKS);
+    }
+
+    private void endBarrelAct(Context ctx) {
+        if (barrelAct == null) return;
+        barrelAct.end(ctx);
+        barrelAct = null;
+    }
+
+    /** How far he has to go to reach into {@code barrel}, in blocks: 0 from where he stands. */
+    private static double plainWay(Context ctx, BlockPos barrel) {
+        if (nearBarrel(ctx, barrel)) return 0;
+        BlockPos stand = barrelStand(ctx, barrel, Set.of());
+        return stand == null ? 0 : Math.sqrt(stand.distToCenterSqr(ctx.npc().position()));
+    }
+
+    /** What {@link #takeFromBox} would take first as things are, one of it, to be shown; empty: it would take nothing. */
+    private ItemStack firstInBox(Context ctx, VisitorEntity merchant) {
+        Container box = SellBox.container(ctx.level(), boxTarget);
+        if (box == null) return ItemStack.EMPTY;
+        for (Map.Entry<Item, Integer> entry : boxPlan.entrySet()) {
+            int lot = lotFor(ctx, merchant, entry.getKey()), room = haulRoom(ctx, entry.getKey());
+            ItemStack found = Math.min(entry.getValue(), room - room % lot) <= 0 ? ItemStack.EMPTY : oneIn(ctx, box, entry.getKey());
+            if (!found.isEmpty()) return found;
+        }
+        for (Map.Entry<Item, Integer> entry : boxClearPlan.entrySet()) {
+            ItemStack found = Math.min(entry.getValue(), haulRoom(ctx, entry.getKey())) <= 0 ? ItemStack.EMPTY : oneIn(ctx, box, entry.getKey());
+            if (!found.isEmpty()) return found;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /** A copy of one {@code item} of the village's in {@code box}, or empty. */
+    private static ItemStack oneIn(Context ctx, Container box, Item item) {
+        for (int slot = 0; slot < box.getContainerSize(); slot++) {
+            ItemStack stack = box.getItem(slot);
+            if (stack.is(item) && VillageItemOwnership.mayTrade(stack, ctx.mgr())) return stack.copyWithCount(1);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * Takes what is planned out of {@link #boxTarget} into the pack.
+     *
+     * @return one of the first good that really came out, only to be shown; empty if none did
+     */
+    private ItemStack takeFromBox(Context ctx, VisitorEntity merchant) {
+        ItemStack first = ItemStack.EMPTY;
+        Container box = SellBox.container(ctx.level(), boxTarget);
+        if (box != null) {
+            for (Map.Entry<Item, Integer> entry : boxPlan.entrySet()) {
+                Item item = entry.getKey();
+                int lot = lotFor(ctx, merchant, item);
+                int room = haulRoom(ctx, item);
+                int wanted = Math.min(entry.getValue(), room - room % lot);
+                if (wanted <= 0) continue;
+                ItemStack one = oneIn(ctx, box, item);
+                int taken = SellBox.take(box, item, wanted, ctx.mgr(), ctx.npc().getInventory());
+                if (taken <= 0) continue;
+                if (first.isEmpty()) first = one;
+                entry.setValue(entry.getValue() - taken);
+                addBoxGoods(ctx, item, taken);
+                diary(ctx, "TRADESMAN took " + taken + "x " + item.getDescriptionId() + " from the sell box");
+            }
+            // After the lots, so a wanted good's whole lots stay with the sale
+            // and only the odd units short of a lot go to storage.
+            for (Map.Entry<Item, Integer> entry : boxClearPlan.entrySet()) {
+                Item item = entry.getKey();
+                int wanted = Math.min(entry.getValue(), haulRoom(ctx, item));
+                if (wanted <= 0) continue;
+                ItemStack one = oneIn(ctx, box, item);
+                int taken = SellBox.take(box, item, wanted, ctx.mgr(), ctx.npc().getInventory());
+                if (taken <= 0) continue;
+                if (first.isEmpty()) first = one;
+                entry.setValue(entry.getValue() - taken);
+                boxClearedThisTake += taken;
+                diary(ctx, "TRADESMAN took " + taken + "x " + item.getDescriptionId()
+                        + " from the sell box for storage ("
+                        + (offerFor(merchant, item) != null ? "less than half a stack" : "not wanted today") + ")");
+            }
+            sparkle(ctx, boxTarget);
+        }
+        return first;
     }
 
     /**
@@ -598,7 +836,7 @@ public final class TradesmanActivity extends WorkActivity {
      */
     private Status finishBoxTake(Context ctx) {
         boolean cleared = boxClearedThisTake > 0;
-        resetBoxTake();
+        resetBoxTake(ctx);
         if (cleared && DepositActivity.countDepositable(ctx) > 0) {
             sub = new DepositActivity();
             finishAfterSub = false;
@@ -606,7 +844,8 @@ public final class TradesmanActivity extends WorkActivity {
         return Status.RUNNING;
     }
 
-    private void resetBoxTake() {
+    private void resetBoxTake(Context ctx) {
+        endBarrelAct(ctx);
         boxPlan.clear();
         boxClearPlan.clear();
         boxClearedThisTake = 0;
@@ -623,6 +862,7 @@ public final class TradesmanActivity extends WorkActivity {
     private Status startBoxReturn(Context ctx, boolean finishing) {
         finishAfterBoxReturn = finishing;
         MerchantStallBuilding stall = SellBox.stall(ctx.mgr());
+        if (stall != null) SellBox.barrels(ctx.level(), stall).forEach(barrel -> BarrelAct.shutForgotten(ctx, barrel));
         List<BlockPos> barrels = stall == null ? List.of() : accessibleBarrels(ctx, stall);
         if (barrels.isEmpty() || boxBlocked(ctx)) {
             if (boxReturnPending(ctx)) diary(ctx, "TRADESMAN could not return to the sell box; banking its goods in storage");
@@ -633,8 +873,7 @@ public final class TradesmanActivity extends WorkActivity {
         for (BlockPos pos : barrels) {
             if (pos.distSqr(ctx.npc().blockPosition()) < nearest.distSqr(ctx.npc().blockPosition())) nearest = pos;
         }
-        boxTarget = nearest;
-        boxAttempts = 0;
+        headFor(nearest);
         phase = Phase.BOX_RETURN;
         return Status.RUNNING;
     }
@@ -644,27 +883,41 @@ public final class TradesmanActivity extends WorkActivity {
             clearBox(ctx);
             return afterBoxReturn(ctx);
         }
-        if (!nearBarrel(ctx, boxTarget)) {
-            if (boxAttempts++ >= MAX_BOX_ATTEMPTS) {
-                diary(ctx, "TRADESMAN could not reach the sell box at " + boxTarget.toShortString()
-                        + "; banking its goods in storage");
-                blockBox(ctx);
-                clearBox(ctx);
-                return afterBoxReturn(ctx);
+        switch (barrelStep(ctx, openMerchant(ctx), true)) {
+            case BUSY -> { return Status.RUNNING; }
+            case HAND_OVER -> {
+                payIntoBox(ctx);
+                return Status.RUNNING;                              // pouch home, a slap on the rim
             }
-            walkToBarrel(ctx, boxTarget);
-            return Status.RUNNING;
+            case DONE -> { return afterBoxReturn(ctx); }
+            case OFF -> { }
         }
+        if (!atBarrel(ctx, boxTarget)) {
+            if (goesToBarrel(ctx)) return Status.RUNNING;
+            diary(ctx, "TRADESMAN could not reach the sell box at " + boxTarget.toShortString()
+                    + "; banking its goods in storage");
+            blockBox(ctx);
+            clearBox(ctx);
+            return afterBoxReturn(ctx);
+        }
+        payIntoBox(ctx);
+        return afterBoxReturn(ctx);
+    }
 
+    /** Emeralds he carries that belong in the sell box. */
+    private static int boxEmeralds(Context ctx) { return Math.min(boxOwed(ctx), countItem(ctx, Items.EMERALD)); }
+
+    /** Puts what belongs in the sell box into {@link #boxTarget} and the other barrels he reaches from here. */
+    private void payIntoBox(Context ctx) {
         MerchantStallBuilding stall = SellBox.stall(ctx.mgr());
         List<BlockPos> reachable = new ArrayList<>();
         reachable.add(boxTarget);
         if (stall != null) {
             for (BlockPos pos : SellBox.barrels(ctx.level(), stall)) {
-                if (!pos.equals(boxTarget) && nearBarrel(ctx, pos)) reachable.add(pos);
+                if (!pos.equals(boxTarget) && atBarrel(ctx, pos)) reachable.add(pos);
             }
         }
-        int emeralds = Math.min(boxOwed(ctx), countItem(ctx, Items.EMERALD));
+        int emeralds = boxEmeralds(ctx);
         int returnedEmeralds = emeralds - putInBoxes(ctx, reachable, Items.EMERALD, emeralds);
         int returnedGoods = 0;
         for (Map.Entry<Item, Integer> entry : boxGoods(ctx).entrySet()) {
@@ -679,10 +932,10 @@ public final class TradesmanActivity extends WorkActivity {
         if (returnedEmeralds < emeralds) diary(ctx, "TRADESMAN sell box full; banking the rest in storage");
         sparkle(ctx, boxTarget);
         clearBox(ctx);
-        return afterBoxReturn(ctx);
     }
 
     private Status afterBoxReturn(Context ctx) {
+        endBarrelAct(ctx);
         boxTarget = null;
         phase = Phase.LOADING;
         if (finishAfterBoxReturn) {
@@ -734,32 +987,65 @@ public final class TradesmanActivity extends WorkActivity {
                 && barrelWithinReach(ctx, ctx.npc().position(), ctx.npc().getEyePosition(), pos);
     }
 
-    private void walkToBarrel(Context ctx, BlockPos barrel) {
-        BlockPos stand = barrelStand(ctx, barrel);
-        if (stand != null) move = stallMove(ctx, stand);
+    /** {@link #nearBarrel}, or beside it where a move of his has taken him. */
+    private boolean atBarrel(Context ctx, BlockPos pos) {
+        return nearBarrel(ctx, pos) || NavGraph.feetCell(ctx.npc()).equals(barrelActStand)
+                && barrelWithinReach(ctx, ctx.npc().position(), ctx.npc().getEyePosition(), pos);
+    }
+
+    /**
+     * On his way to where he reaches into {@link #boxTarget}; false: he has tried and gives it up. A cell he stood in and
+     * did not reach from is not tried again.
+     */
+    private boolean goesToBarrel(Context ctx) {
+        if (stepsToMiddle(ctx, boxStand)) return true;
+        if (boxStand != null && (middleSteps > 0 || NavGraph.feetCell(ctx.npc()).equals(boxStand))) boxStandsTried.add(boxStand);
+        boxStand = boxAttempts++ >= MAX_BOX_ATTEMPTS ? null : barrelStand(ctx, boxTarget, boxStandsTried);
+        if (boxStand == null) return false;
+        middleSteps = 0;
+        move = stallMove(ctx, boxStand);
+        return true;
+    }
+
+    /**
+     * His last walk was to {@code cell} and ended as soon as his feet were over its edge: he steps on to its middle, from
+     * where it was chosen, before that try counts as failed. False: he is there, or not near it, or it takes too long.
+     */
+    private boolean stepsToMiddle(Context ctx, @Nullable BlockPos cell) {
+        if (cell == null) return false;
+        NpcEntity npc = ctx.npc();
+        double x = cell.getX() + 0.5, z = cell.getZ() + 0.5, off = npc.distanceToSqr(x, npc.getY(), z);
+        if (off < 0.01 || off > 1 || NavGraph.feetCell(npc).getY() != cell.getY() || middleSteps >= MAX_MIDDLE_STEPS) return false;
+        middleSteps++;
+        npc.getMoveControl().setWantedPosition(x, npc.getY(), z, 0.4);
+        return true;
     }
 
     private static List<BlockPos> accessibleBarrels(Context ctx, MerchantStallBuilding stall) {
         List<BlockPos> accessible = new ArrayList<>();
         for (BlockPos barrel : SellBox.barrels(ctx.level(), stall)) {
-            if (nearBarrel(ctx, barrel) || barrelStand(ctx, barrel) != null) accessible.add(barrel);
+            if (nearBarrel(ctx, barrel) || barrelStand(ctx, barrel, Set.of()) != null) accessible.add(barrel);
         }
         return accessible;
     }
 
+    /** Where he stands to reach into {@code barrel}, none of {@code tried}: the nearest of the best ({@link BoxReach}). */
     @Nullable
-    private static BlockPos barrelStand(Context ctx, BlockPos barrel) {
+    private static BlockPos barrelStand(Context ctx, BlockPos barrel, Set<BlockPos> tried) {
         NavGraph graph = ctx.mgr().getGraph();
         if (graph == null) return null;
         BlockPos best = null;
+        boolean bestAnywhere = false;
         double bestDistance = Double.MAX_VALUE;
         for (NavNode node : graph.nodesInBox(barrel, 3, 2)) {
-            if (!usableStand(ctx, node)) continue;
+            if (tried.contains(node.feetPos()) || !usableStand(ctx, node)) continue;
             Vec3 feet = new Vec3(node.x + 0.5, node.standY, node.z + 0.5);
             if (!barrelWithinReach(ctx, feet, feet.add(0, ctx.npc().getEyeHeight(), 0), barrel)) continue;
+            boolean anywhere = BoxReach.fromAnywhereIn(node.x, node.standY, node.z, barrel.getX(), barrel.getY(), barrel.getZ());
             double distance = feet.distanceToSqr(ctx.npc().position());
-            if (distance < bestDistance && ctx.model().canReach(graph, node.feetPos())) {
+            if (BoxReach.better(anywhere, distance, bestAnywhere, bestDistance) && ctx.model().canReach(graph, node.feetPos())) {
                 best = node.feetPos();
+                bestAnywhere = anywhere;
                 bestDistance = distance;
             }
         }
@@ -767,7 +1053,7 @@ public final class TradesmanActivity extends WorkActivity {
     }
 
     private static boolean barrelWithinReach(Context ctx, Vec3 feet, Vec3 eye, BlockPos barrel) {
-        if (feet.distanceToSqr(Vec3.atCenterOf(barrel)) > BOX_REACH_SQ) return false;
+        if (!BoxReach.from(feet.x, feet.y, feet.z, barrel.getX(), barrel.getY(), barrel.getZ())) return false;
         HitResult hit = ctx.level().clip(new ClipContext(eye, Vec3.atCenterOf(barrel),
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ctx.npc()));
         return hit.getType() == HitResult.Type.MISS
@@ -898,19 +1184,26 @@ public final class TradesmanActivity extends WorkActivity {
 
     private Status approachMerchant(Context ctx) {
         VisitorEntity merchant = merchant(ctx);
-        if (merchant == null) return depositOrFinish(ctx);
+        if (merchant == null) {
+            if (talk != null) endTalk(ctx, talkingMerchant);
+            return depositOrFinish(ctx);
+        }
+        // He runs from danger: nobody walks after him. The load stays for when he is back.
+        if (merchant.isFleeing()) return endKeepingHaul();
 
         // Trade with the actual visitor, including one whose final stall step
         // has not completed. Its arrival flag is not a conversation position.
         if (busyWithAnother(ctx, merchant)) {
             phase = Phase.WAITING;
             waitTicks = 0;
+            sortAt = 0;
             walkedToWaitSpot = false;
             return Status.RUNNING;
         }
 
         if (talk != null && talkingMerchant != merchant) endTalk(ctx, talkingMerchant);
         if (talkPlaced(ctx, merchant)) return startTalk(ctx, merchant);
+        if (stepsToMiddle(ctx, approachSpot) || waitsAtCounter(ctx, merchant)) return Status.RUNNING;
         if (approachAttempts >= MAX_APPROACH_ATTEMPTS) {
             diary(ctx, "TRADESMAN could not reach the merchant at "
                     + merchant.blockPosition().toShortString());
@@ -918,9 +1211,28 @@ public final class TradesmanActivity extends WorkActivity {
             return endKeepingHaul();
         }
         approachAttempts++;
-        BlockPos spot = spotBeside(ctx, merchant);
-        if (spot != null) move = stallMove(ctx, spot);
+        middleSteps = 0;
+        approachSpot = spotBeside(ctx, merchant);
+        if (approachSpot != null) move = stallMove(ctx, approachSpot);
         return Status.RUNNING;
+    }
+
+    /** The next walk to the merchant is a new one: all its tries, and all its time to wait. */
+    private void approachAnew() {
+        approachAttempts = 0;
+        approachSpot = null;
+        counterWait.reset();
+    }
+
+    /** At the counter before the merchant he called there: he waits, facing him, and that is no try ({@link CounterWait}). */
+    private boolean waitsAtCounter(Context ctx, VisitorEntity merchant) {
+        NpcEntity npc = ctx.npc();
+        if (!CounterWait.onHisWay(merchant.phase()) || !merchant.isCounterSpot(NavGraph.feetCell(npc))) return false;
+        boolean walking = merchant.getDeltaMovement().horizontalDistanceSqr() > 1.0E-4;
+        if (!counterWait.goesOn(ctx.level().getGameTime(), npc.distanceTo(merchant), walking)) return false;
+        merchant.callToCounter(npc, counterWait.until());
+        if (npc.hasLineOfSight(merchant)) NpcUiInteractionHandler.faceEntity(npc, merchant, true);
+        return true;
     }
 
     /** The merchant is talking business with another tradesman right now. */
@@ -929,10 +1241,21 @@ public final class TradesmanActivity extends WorkActivity {
         return partner != null && partner != ctx.npc();
     }
 
+    /**
+     * Near enough to stop walking: he goes on past the first spot from where they could talk, to where they can hand
+     * things over. Not after a merchant on the move, nor on a second try: then any spot will do.
+     */
+    private boolean nearEnough(Context ctx, VisitorEntity merchant) {
+        double dx = merchant.getX() - ctx.npc().getX(), dz = merchant.getZ() - ctx.npc().getZ();
+        return dx * dx + dz * dz <= TRADE_DIST_SQ || approachAttempts > 1
+                || merchant.getDeltaMovement().horizontalDistanceSqr() > 1.0E-4;
+    }
+
     /** Standing where two people talk: same level, a block or two apart. */
     private static boolean talkPlaced(Context ctx, VisitorEntity b) {
         NpcEntity a = ctx.npc();
-        return allowedStand(ctx, NavGraph.feetCell(a)) && ConverseActivity.wellPlaced(a, b)
+        BlockPos feet = NavGraph.feetCell(a);
+        return (allowedStand(ctx, feet) || b.isCounterSpot(feet)) && ConverseActivity.wellPlaced(a, b)
                 && a.hasLineOfSight(b) && b.hasLineOfSight(a);
     }
 
@@ -945,6 +1268,8 @@ public final class TradesmanActivity extends WorkActivity {
     public static BlockPos spotBeside(Context ctx, VisitorEntity merchant) {
         var graph = ctx.mgr().getGraph();
         if (graph == null) return null;
+        BlockPos counter = counterSpot(ctx, merchant, graph);
+        if (counter != null) return counter;
         BlockPos center = merchant.blockPosition();
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
@@ -966,12 +1291,33 @@ public final class TradesmanActivity extends WorkActivity {
         return best;
     }
 
+    /**
+     * At his stall (project 2 R5): the customer's side of his counter, middle first, one a villager can stand on and
+     * reach; he is told someone comes, so he heads back to his counter. Null: not at a stall, or no such spot.
+     */
+    @Nullable
+    private static BlockPos counterSpot(Context ctx, VisitorEntity merchant, NavGraph graph) {
+        for (BlockPos spot : merchant.stallVisit().customerSpots()) {
+            for (NavNode node : graph.nodesInBox(spot, 0, 1)) {
+                if (node.x != spot.getX() || node.z != spot.getZ()) continue;
+                if (!node.isRoutable() || node.climb || !NavGraph.hasStandingRoom(ctx.level(), node)) continue;
+                // someone else selling to him already stands there (a second tradesman, the enchanter): the next spot
+                if (!ctx.level().getEntities(ctx.npc(), new net.minecraft.world.phys.AABB(node.feetPos()),
+                        other -> other.isAlive() && other != merchant).isEmpty()) continue;
+                if (!ctx.model().canReach(graph, node.feetPos())) continue;
+                merchant.callToCounter(ctx.npc(), ctx.level().getGameTime() + CounterWait.TICKS);
+                return node.feetPos();
+            }
+        }
+        return null;
+    }
+
     private static boolean clearSight(Context ctx, Vec3 from, Vec3 to) {
         return ctx.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, ctx.npc())).getType() == HitResult.Type.MISS;
     }
 
-    private static boolean allowedStand(Context ctx, BlockPos feet) {
+    static boolean allowedStand(Context ctx, BlockPos feet) {
         for (Building building : ctx.mgr().getBuildings()) {
             if (building instanceof MerchantStallBuilding stall && !stall.isOpenAir()
                     && !TravelerGatheringSpots.isExteriorStand(ctx.level(), feet, stall)) return false;
@@ -980,8 +1326,12 @@ public final class TradesmanActivity extends WorkActivity {
     }
 
     private static boolean usableStand(Context ctx, NavNode node) {
-        return node.isRoutable() && !node.climb && allowedStand(ctx, node.feetPos())
-                && NavGraph.hasStandingRoom(ctx.level(), node)
+        return node.isRoutable() && !node.climb && allowedStand(ctx, node.feetPos()) && freeCell(ctx, node);
+    }
+
+    /** He could stand there, whoever's ground it is, and nobody does. */
+    static boolean freeCell(Context ctx, NavNode node) {
+        return node.isRoutable() && !node.climb && NavGraph.hasStandingRoom(ctx.level(), node)
                 && ctx.level().getEntities(ctx.npc(), ctx.npc().getBoundingBox().move(
                     node.x + 0.5 - ctx.npc().getX(), node.standY - ctx.npc().getY(),
                     node.z + 0.5 - ctx.npc().getZ()), other -> other.isAlive()).isEmpty();
@@ -993,6 +1343,8 @@ public final class TradesmanActivity extends WorkActivity {
         NavGraph graph = ctx.mgr().getGraph();
         for (Building building : ctx.mgr().getBuildings()) {
             if (!(building instanceof MerchantStallBuilding stall) || stall.isOpenAir()) continue;
+            // the merchant's counter inside it (project 2 R5): this stall stays open to the walk
+            if (stall.isInRoom(goal) || stall.getNavMeshBlocks().contains(goal)) continue;
             var bounds = stall.roomBox();
             BlockPos center = BlockPos.containing(bounds.getCenter());
             int radius = (int) Math.ceil(Math.max(bounds.getXsize(), bounds.getZsize()) / 2) + 1;
@@ -1010,16 +1362,23 @@ public final class TradesmanActivity extends WorkActivity {
 
     private Status tickWait(Context ctx) {
         VisitorEntity merchant = merchant(ctx);
-        if (merchant == null) return depositOrFinish(ctx);
+        if (merchant == null) {
+            endSolo(ctx);
+            return depositOrFinish(ctx);
+        }
         if (!busyWithAnother(ctx, merchant)) {
+            // Free: off to him, unless the good in his hands is all but back in the pack.
+            if (soloRuns(ctx) && soloUntil - ctx.level().getGameTime() <= SoloMoves.SOON) return Status.RUNNING;
+            endSolo(ctx);
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             phase = Phase.TO_MERCHANT;
-            approachAttempts = 0;
+            approachAnew();
             return Status.RUNNING;
         }
         if (++waitTicks > MAX_WAIT_TICKS) {
             diary(ctx, "TRADESMAN gave up waiting for the merchant");
             markUnreachable(ctx, merchant);
+            endSolo(ctx);
             return endKeepingHaul();
         }
         if (!walkedToWaitSpot) {
@@ -1030,10 +1389,36 @@ public final class TradesmanActivity extends WorkActivity {
                 return Status.RUNNING;
             }
         }
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        showWaiting(ctx, merchant);
         if (ctx.npc().hasLineOfSight(merchant))
             NpcUiInteractionHandler.faceEntity(ctx.npc(), merchant, true);
         return Status.RUNNING;
+    }
+
+    /** With a player near he waits with folded arms, and now and then goes through a good he carries; else he just stands. */
+    private void showWaiting(Context ctx, VisitorEntity merchant) {
+        if (soloRuns(ctx)) return;
+        long now = ctx.level().getGameTime();
+        boolean sort = sortAt > 0 && now >= sortAt;
+        if (!sort && ctx.npc().getAnimation() == VillagerAnimationState.TRADE_WAIT) return;
+        endSolo(ctx);
+        if (!watched(ctx)) {
+            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            return;
+        }
+        var random = ctx.npc().getRandom();
+        if (sort || sortAt == 0) sortAt = now + SoloMoves.untilNextSort(random::nextLong);
+        if (sort) {
+            List<Item> items = talkItems(ctx, merchant, goods(ctx, merchant));
+            ItemStack good = items.isEmpty() ? ItemStack.EMPTY : carriedCopy(ctx, items.get(random.nextInt(items.size())));
+            if (!good.isEmpty()) {
+                sortAt += SoloMoves.ticks(VillagerAnimationState.TRADE_SORT);
+                playSolo(ctx, VillagerAnimationState.TRADE_SORT);
+                ctx.npc().setCookProp(good);
+                return;
+            }
+        }
+        ctx.npc().setAnimation(VillagerAnimationState.TRADE_WAIT);
     }
 
     /** Wait off the entrance lane; open-air stalls may use their interior tiles. */
@@ -1068,6 +1453,10 @@ public final class TradesmanActivity extends WorkActivity {
      * good the tradesman shows it and names its price. Quick trades skip the
      * questions; longer ones may include wood inspection or bargaining.
      * The sale of a good still closes on the merchant's "agree" line.
+     *
+     * <p>With a player near it is acted out ({@link TradeMoves}, {@link TradeActor}); its moves take longer than its
+     * lines, so the pauses grow. With nobody there, or a merchant who has to go before it would be over, it keeps
+     * the pace and the gestures of any talk, and sells as much in a day as it always did.
      */
     private Status startTalk(Context ctx, VisitorEntity merchant) {
         if (busyWithAnother(ctx, merchant) || !talkPlaced(ctx, merchant)) {
@@ -1082,7 +1471,7 @@ public final class TradesmanActivity extends WorkActivity {
             faceForTalk(ctx, merchant);
             merchant.holdForTradeTalk(ctx.npc(), ctx.level().getGameTime() + TALK_LINE_TICKS + 20);
             int index = salesConversation != null ? salesConversation.currentLine() : -1;
-            if (index >= 0 && index < talk.size()) {
+            if (actor == null && index >= 0 && index < talk.size()) {
                 showTalkGoods(ctx, merchant, index);
             }
             return Status.RUNNING;
@@ -1094,10 +1483,13 @@ public final class TradesmanActivity extends WorkActivity {
             phase = Phase.LOADING;
             fetchesThisHaul = 0;
             boxCheckedThisHaul = false;
+            if (soldThisTalk && timeToAct(ctx, merchant)) playSolo(ctx, VillagerAnimationState.TRADE_LEDGER);
+            soldThisTalk = false;
             if (boxReturnPending(ctx)) return startBoxReturn(ctx, false);
             bankBeforeLoading = true;
             return Status.RUNNING;
         }
+        if (merchant.isClosingUp()) return depositOrFinish(ctx);
 
         // Claim the merchant at once, so a second tradesman waits its turn.
         merchant.holdForTradeTalk(ctx.npc(), ctx.level().getGameTime() + TALK_LINE_TICKS + 20);
@@ -1114,26 +1506,30 @@ public final class TradesmanActivity extends WorkActivity {
         talkLineTicks = style == TalkStyle.QUICK ? QUICK_LINE_TICKS : TALK_LINE_TICKS;
         talk = new ArrayList<>();
         int greeted = greetingsToday(ctx).getInt(merchant.getUUID().toString());
-        if ((greeted & TRADESMAN_GREETED) == 0) {
-            talk.add(new TalkLine(false, ThoughtIcon.EMOTE_GREETING, null));
-        }
-        if ((greeted & MERCHANT_GREETED) == 0) {
-            talk.add(new TalkLine(true, ThoughtIcon.EMOTE_GREETING, null));
-        }
-        for (Item item : carried) {
-            talk.add(new TalkLine(false, topicFor(item), null, item));
+        if ((greeted & TRADESMAN_GREETED) == 0) talk.add(TalkLine.hello(false));
+        if ((greeted & MERCHANT_GREETED) == 0) talk.add(TalkLine.hello(true));
+        CompoundTag brainData = ctx.npc().getBrainData();
+        String lastHaggle = brainData.getString(TAG_LAST_HAGGLE);
+        List<Say> haggle = null;
+        for (int number = 1; number <= carried.size(); number++) {
+            Item item = carried.get(number - 1);
+            talk.add(TalkLine.about(item, number, Say.SHOW));
             if (style != TalkStyle.QUICK) {
                 // The merchant borrows only a display copy. The real wood stays
                 // in the tradesman's pack until the eventual agreement line.
-                boolean inspect = style == TalkStyle.INSPECTION && isWood(item);
-                talk.add(new TalkLine(true, ThoughtIcon.EMOTE_QUESTION, null, inspect ? item : null));
+                TalkLine ask = TalkLine.about(item, number, Say.ASK);
+                talk.add(style == TalkStyle.INSPECTION && isWood(item) ? ask.withInspection() : ask);
             }
-            talk.add(new TalkLine(false, ThoughtIcon.TOPIC_TRADING, null));
-            if (style != TalkStyle.QUICK && random.nextFloat() < HAGGLE_CHANCE)
-                appendHaggling(talk, item, random);
-            talk.add(new TalkLine(true, ThoughtIcon.EMOTE_AGREE, item));
+            talk.add(TalkLine.about(item, number, Say.PRICE));
+            if (style != TalkStyle.QUICK && random.nextFloat() < HAGGLE_CHANCE) {
+                // Cosmetic bargaining: every way of it still leads to the same priced agreement.
+                List<List<Say>> ways = TradeMoves.haggles(lastHaggle, haggle);
+                haggle = ways.get(random.nextInt(ways.size()));
+                for (Say say : haggle) talk.add(TalkLine.about(item, number, say));
+            }
+            talk.add(TalkLine.about(item, number, Say.AGREE));
         }
-        talk.add(new TalkLine(false, ThoughtIcon.EMOTE_GRATITUDE, null));
+        talk.add(TalkLine.thanks());
         for (int i = 0; i < talk.size(); i++) {
             int pause = 0;
             if (i > 0) {
@@ -1145,17 +1541,67 @@ public final class TradesmanActivity extends WorkActivity {
             talk.set(i, talk.get(i).withPause(pause));
         }
         soldThisTalk = false;
+        List<Integer> pauses = talk.stream().map(TalkLine::pauseTicks).toList();
+        actor = null;
+        NpcEntity seller = ctx.npc();
+        if (watched(ctx) && !handsFull(merchant)) {
+            List<TradeMoves.Line> lines = talk.stream().map(TalkLine::moved).toList();
+            List<TradeMoves.Move> moves = TradeMoves.of(lines, style == TalkStyle.QUICK, lastHaggle,
+                    brainData.getString(TAG_LAST_PRAISE), random::nextLong);
+            List<Integer> longer = TradeTalkTiming.pauses(talkLineTicks, TradeMoves.wants(moves), pauses);
+            int ticks = TradeTalkTiming.total(talkLineTicks, longer);
+            // A sad villager skips one tick of his work in four (VillagerBrain), so his talk takes a third longer.
+            if (TradeTalkTiming.fits(seller.isSad() ? ticks * 4 / 3 : ticks, timeLeft(ctx, merchant))) {
+                pauses = longer;
+                actor = new TradeActor(seller, (answer, good) -> merchant.talk(answer, seller, good),
+                        new TradeScene(lines, moves));
+                String haggled = TradeMoves.lastHaggle(moves);
+                if (haggled != null) brainData.putString(TAG_LAST_HAGGLE, haggled);
+                String praised = TradeMoves.lastPraise(moves);
+                if (praised != null) brainData.putString(TAG_LAST_PRAISE, praised);
+            }
+        }
         ConversationScript script = new ConversationScript(talk.stream()
                 .map(line -> new ConversationScript.Line(!line.merchantSpeaks(), line.icon())).toList(),
-                talkLineTicks, talk.stream().map(TalkLine::pauseTicks).toList(), List.of("trading"));
+                talkLineTicks, pauses, List.of("trading"));
         salesConversation = ConverseActivity.business(merchant, script,
-                (lineCtx, index) -> beginSalesLine(lineCtx, merchant, index));
+                (lineCtx, index) -> beginSalesLine(lineCtx, merchant, index), actor == null ? null : acting(actor));
         phase = Phase.TALKING;
         ctx.model().stopMoving();
         faceForTalk(ctx, merchant);
         diary(ctx, "TRADESMAN talking business with the merchant: " + carried.size() + " good(s), "
-                + style + ", " + script.startTick(script.size()) + " ticks");
+                + style + (actor == null ? "" : " acted out") + ", " + script.startTick(script.size()) + " ticks");
         return Status.RUNNING;
+    }
+
+    /** He hangs his sign or lays out his goods: he sells and buys as ever, but he cannot catch a good or flick an emerald. */
+    private static boolean handsFull(VisitorEntity merchant) {
+        return switch (merchant.phase()) {
+            case SIGN_UP, UNPACK -> true;
+            default -> false;
+        };
+    }
+
+    /** Ticks until the merchant leaves or goes to his camp for the evening. */
+    private static long timeLeft(Context ctx, VisitorEntity merchant) {
+        long leaves = merchant.getDepartureAtGameTime();
+        return TradeTalkTiming.left(leaves < 0 ? Long.MAX_VALUE : leaves - ctx.level().getGameTime(),
+                Math.floorMod(ctx.level().getDayTime(), TravelerLifecycleRules.DAY_TICKS), TravelerCamp.CAMP_FROM_CLOCK);
+    }
+
+    /** What the conversation asks of {@code actor}, line by line, after {@link #beginSalesLine} has settled each. */
+    private ConverseActivity.BusinessActing acting(TradeActor actor) {
+        return new ConverseActivity.BusinessActing() {
+            @Override
+            public int act(Context ctx, int index, ThoughtIcon icon) {
+                TalkLine line = talk.get(index);
+                boolean fellThrough = line.closes() != null && icon != line.icon();
+                return actor.act(index, fellThrough, line.say() == Say.SHOW ? carriedCopy(ctx, line.good()) : null);
+            }
+
+            @Override
+            public int next(Context ctx) { return actor.next(); }
+        };
     }
 
     private static boolean isWood(Item item) {
@@ -1163,51 +1609,44 @@ public final class TradesmanActivity extends WorkActivity {
         return stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS);
     }
 
-    /** Cosmetic bargaining: every branch still leads to the same priced agreement. */
-    private static void appendHaggling(List<TalkLine> lines, Item item, RandomSource random) {
-        switch (random.nextInt(3)) {
-            case 0 -> {
-                lines.add(new TalkLine(true, ThoughtIcon.EMOTE_DOUBT, null));
-                lines.add(new TalkLine(false, ThoughtIcon.EMOTE_IDEA, null));
-            }
-            case 1 -> {
-                lines.add(new TalkLine(true, ThoughtIcon.EMOTE_DISAGREE, null));
-                lines.add(new TalkLine(false, ThoughtIcon.TOPIC_TRADING, null));
-                lines.add(new TalkLine(true, ThoughtIcon.EMOTE_DOUBT, null));
-                lines.add(new TalkLine(false, ThoughtIcon.EMOTE_IDEA, null));
-            }
-            default -> {
-                lines.add(new TalkLine(true, ThoughtIcon.EMOTE_QUESTION, null));
-                lines.add(new TalkLine(false, topicFor(item), null, item));
-                lines.add(new TalkLine(true, ThoughtIcon.EMOTE_DOUBT, null));
-                lines.add(new TalkLine(false, ThoughtIcon.EMOTE_PRIDE, null));
-            }
-        }
-    }
-
-    /** Keep a display copy visible through this turn and its following pause. */
+    /** Not acted out: keep a display copy visible through this turn and its following pause. */
     private void showTalkGoods(Context ctx, VisitorEntity merchant, int index) {
         TalkLine line = talk.get(index);
         if (line.shows() == null) return;
         int nextPause = index + 1 < talk.size() ? talk.get(index + 1).pauseTicks() : 0;
         NpcEntity holder = line.merchantSpeaks() ? merchant : ctx.npc();
+        if (holder == merchant) ctx.npc().clearDisplayItem();      // one good, not one in the hand of each
         holdForTalk(ctx, holder, carriedCopy(ctx, line.shows()), talkLineTicks + nextPause + 20);
     }
 
     private Status tickTalk(Context ctx) {
-        VisitorEntity merchant = merchant(ctx);
+        VisitorEntity merchant = openMerchant(ctx);
         if (merchant == null || talk == null || salesConversation == null || merchant != talkingMerchant) {
             endTalk(ctx, merchant);
             return depositOrFinish(ctx);
         }
+        if (merchant.isFleeing()) {
+            endTalk(ctx, merchant);
+            return endKeepingHaul();
+        }
         // Stop the exchange before another line or payment whenever the pair
         // loses its spacing, floor, visibility, or exclusive merchant claim.
         if (busyWithAnother(ctx, merchant) || !talkPlaced(ctx, merchant)) {
+            if (merchant.isClosingUp()) {
+                // He waited for the talk as long as he could and walks to his goods or home: not after him.
+                endTalk(ctx, merchant);
+                return depositOrFinish(ctx);
+            }
             salesConversation.pausePlayback();
             clearTalkPresentation(ctx, merchant);
             phase = Phase.TO_MERCHANT;
-            approachAttempts = 0;
+            approachAnew();
             return Status.RUNNING;
+        }
+        if (!merchant.staysForTalk() && !settling()) {
+            // He has heard him out as long as he could and turns to his goods: no more deals behind his back.
+            endTalk(ctx, merchant);
+            return depositOrFinish(ctx);
         }
         long now = ctx.level().getGameTime();
         merchant.holdForTradeTalk(ctx.npc(), now + TALK_LINE_TICKS + 20);
@@ -1224,6 +1663,12 @@ public final class TradesmanActivity extends WorkActivity {
             return startTalk(ctx, merchant);
         }
         return Status.RUNNING;
+    }
+
+    /** The line that closes a sale is on: goods and emeralds have changed places, only the show of it goes on. */
+    private boolean settling() {
+        int line = salesConversation.currentLine();
+        return line >= 0 && line < talk.size() && talk.get(line).closes() != null;
     }
 
     /** The current day's greetings survive new work activities and entity reloads. */
@@ -1254,14 +1699,19 @@ public final class TradesmanActivity extends WorkActivity {
         // Show the goods and the money: the tradesman holds up the good it
         // names; on the sale the emerald comes into its hand and the good goes
         // into the merchant's for a moment. Display copies only, never in a pack.
-        if (index > 0 && talk.get(index - 1).inspectsGoods()) merchant.clearDisplayItem();
-        showTalkGoods(ctx, merchant, index);
+        // Acted out, the moves have all of that in them.
+        if (actor == null) {
+            if (index > 0 && talk.get(index - 1).inspectsGoods()) merchant.clearDisplayItem();
+            showTalkGoods(ctx, merchant, index);
+        }
         if (line.closes() != null) {
             ItemStack good = carriedCopy(ctx, line.closes());
             if (completeSale(ctx, merchant, line.closes())) {
                 soldThisTalk = true;
-                holdForTalk(ctx, ctx.npc(), carriedCopy(ctx, Items.EMERALD), talkLineTicks + 20);
-                holdForTalk(ctx, merchant, good, MERCHANT_HOLD_TICKS);
+                if (actor == null) {
+                    holdForTalk(ctx, ctx.npc(), carriedCopy(ctx, Items.EMERALD), talkLineTicks + 20);
+                    holdForTalk(ctx, merchant, good, MERCHANT_HOLD_TICKS);
+                }
             } else {
                 icon = ThoughtIcon.EMOTE_DISAGREE;
             }
@@ -1282,18 +1732,20 @@ public final class TradesmanActivity extends WorkActivity {
         talkingMerchant = null;
         salesConversation = null;
         clearTalkPresentation(ctx, merchant);
+        actor = null;
     }
 
+    /** Takes everything the talk shows off both of them. An acted one goes on from there with him just listening. */
     private void clearTalkPresentation(Context ctx, @Nullable VisitorEntity merchant) {
+        if (actor != null) actor.breakOff();
         ctx.npc().clearDisplayItem();
         ctx.npc().clearBubble();
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        if (merchant != null && merchant.tradeTalkPartner(ctx.level().getGameTime()) == ctx.npc()) {
-            merchant.clearBubble();
-            merchant.clearDisplayItem();
-            merchant.setAnimation(VillagerAnimationState.IDLE);
-            merchant.holdForTradeTalk(ctx.npc(), 0L);
-        }
+        // His side too, even when his hold has lapsed meanwhile; only another seller who has him by now keeps his own talk.
+        if (merchant == null || !merchant.endTalk(ctx.npc())) return;
+        merchant.clearBubble();
+        if (!merchant.isReadingLetter()) merchant.clearDisplayItem();
+        merchant.holdForTradeTalk(ctx.npc(), 0L);
     }
 
     /**
@@ -1321,9 +1773,10 @@ public final class TradesmanActivity extends WorkActivity {
     /** The conversation topic a good belongs to, for the tradesman's opening line about it. */
     private static ThoughtIcon topicFor(Item item) {
         ItemStack stack = new ItemStack(item);
-        if (stack.is(net.minecraft.tags.ItemTags.LOGS) || stack.is(net.minecraft.tags.ItemTags.PLANKS)
-                || stack.is(net.minecraft.tags.ItemTags.SAPLINGS) || item == Items.APPLE || item == Items.STICK)
+        if (stack.is(net.minecraft.tags.ItemTags.LOGS) || stack.is(net.minecraft.tags.ItemTags.PLANKS))
             return ThoughtIcon.TOPIC_WOOD;
+        if (stack.is(net.minecraft.tags.ItemTags.SAPLINGS)) return ThoughtIcon.TOPIC_NATURE;
+        if (item == Items.APPLE) return ThoughtIcon.TOPIC_FOOD;
         if (item == Items.EGG || item == Items.LEATHER || item == Items.FEATHER || item == Items.RABBIT_HIDE
                 || stack.is(net.minecraft.tags.ItemTags.WOOL))
             return ThoughtIcon.TOPIC_LIVESTOCK;
@@ -1341,6 +1794,15 @@ public final class TradesmanActivity extends WorkActivity {
             return ThoughtIcon.TOPIC_LEARNING;
         if (VillageItemOwnership.isVillagerFood(stack)) return ThoughtIcon.TOPIC_FOOD;
         return ThoughtIcon.TOPIC_STORAGE;
+    }
+
+    /** How he praises it: knocks on it, sniffs at it, or polishes it on his sleeve. */
+    static TradeMoves.Good kindOf(Item item) {
+        return switch (topicFor(item)) {
+            case TOPIC_WOOD, TOPIC_SMITHING, TOPIC_MINING -> TradeMoves.Good.HARD;
+            case TOPIC_FOOD, TOPIC_FARMING -> TradeMoves.Good.FOOD;
+            default -> TradeMoves.Good.OTHER;
+        };
     }
 
     /**
@@ -1447,6 +1909,7 @@ public final class TradesmanActivity extends WorkActivity {
                     + " (last lot at " + MerchantPricing.format(lastCents) + " a stack)");
         }
         soldThisSession = true;
+        com.alex.test.village.brain.DiaryWork.count(ctx, "EARNED", emeralds);
         ctx.brain().remember(MemoryTopic.TRADED, ctx.level());
         return true;
     }
@@ -1689,9 +2152,16 @@ public final class TradesmanActivity extends WorkActivity {
     // Village queries
     // =========================================================================
 
-    /** The visiting merchant while it is trading and this tradesman can reach it, or null. */
+    /** The visiting merchant while this tradesman may begin a sale with it, or null: also when it is packing up. */
     @Nullable
     private static VisitorEntity merchant(Context ctx) {
+        VisitorEntity merchant = openMerchant(ctx);
+        return merchant == null || merchant.isClosingUp() ? null : merchant;
+    }
+
+    /** The visiting merchant while it is trading and this tradesman can reach it, or null: a talk that is on goes on with it. */
+    @Nullable
+    private static VisitorEntity openMerchant(Context ctx) {
         VisitorEntity merchant = MerchantTransactions.openMerchant(ctx.level(), ctx.mgr());
         return merchant == null || isUnreachable(ctx, merchant) ? null : merchant;
     }
@@ -1735,6 +2205,36 @@ public final class TradesmanActivity extends WorkActivity {
         HAS_WORK_CACHE.put(id, new long[]{now + HAS_WORK_CACHE_TICKS, work ? 1 : 0,
                 work ? 0 : (merchant == null ? WorkReason.WAITING_FOR_MERCHANT : WorkReason.NONE).ordinal()});
         return work;
+    }
+
+    /** What {@link #startSaleNow} found: READY, he sets off; else why he cannot. */
+    public enum SaleNow { READY, AT_IT_ALREADY, NEEDS_HIS_TIME, SWITCHED_OFF, NO_MERCHANT, MERCHANT_LEAVING, NOTHING_TO_SELL }
+
+    /**
+     * For {@code /villager tradesman sale}: he goes to sell now, the ordinary way, without the rests he takes after a
+     * try that came to nothing. Whether these are his working hours is the caller's to ask.
+     */
+    public static SaleNow startSaleNow(Context ctx) {
+        Activity now = ctx.brain().currentActivity();
+        if (now instanceof TradesmanActivity) return SaleNow.AT_IT_ALREADY;
+        var needs = ctx.brain().needs();
+        if (!SaleCall.may(now == null ? null : now.name(), needs.hungerRules().isLow(needs), ctx.npc().isSleeping()))
+            return SaleNow.NEEDS_HIS_TIME;
+        UUID id = ctx.npc().getUUID();
+        MERCHANT_BLOCKED_UNTIL.remove(id);
+        MERCHANT_UNREACHABLE.remove(id);
+        BOX_UNREACHABLE_UNTIL.remove(id);
+        NO_SALE_UNTIL.remove(id);
+        HAS_WORK_CACHE.remove(id);
+        if (!workEnabled(ctx)) return SaleNow.SWITCHED_OFF;
+        VisitorEntity merchant = openMerchant(ctx);
+        if (merchant == null) return SaleNow.NO_MERCHANT;
+        if (!merchant.takesNewSale()) return SaleNow.MERCHANT_LEAVING;
+        List<Good> goods = goods(ctx, merchant);
+        if (goods.isEmpty() && !boxHasWork(ctx, merchant) && talkItems(ctx, merchant, goods).isEmpty())
+            return SaleNow.NOTHING_TO_SELL;
+        ctx.brain().forceActivity(new TradesmanActivity());
+        return SaleNow.READY;
     }
 
     // =========================================================================

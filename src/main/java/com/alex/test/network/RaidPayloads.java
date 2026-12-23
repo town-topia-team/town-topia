@@ -3,7 +3,7 @@ package com.alex.test.network;
 import com.alex.test.DynamicVillages;
 import com.alex.test.client.ClientRaidInfo;
 import com.alex.test.entity.mayor.MayorEntity;
-import com.alex.test.ui.MayorStatsMenu;
+import com.alex.test.town.MayorBook;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.network.FriendlyByteBuf;
@@ -48,11 +48,12 @@ public final class RaidPayloads {
 
     /** Sets the frequency first when one is given, then sends the village's raid line back. */
     private static void answer(int mayorId, Player sender, @Nullable RaidFrequency set) {
-        MayorEntity mayor = mayorFor(mayorId, sender);
+        MayorEntity mayor = set == null ? MayorBook.looking(mayorId, sender) : MayorBook.changing(mayorId, sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         if (village == null) return;
-        village.raids().markMayorUsed();
+        // Only meeting the Mayor lets raids come, not reading about the village in the book.
+        if (MayorBook.reaches(player, mayor, false)) village.raids().markMayorUsed();
         // Village claims round 7a: refused, the answer below still puts the page back to the real choice.
         if (set != null && set != village.rules().raidFrequency() && ModPayloads.mayManage(player, village)) {
             village.rules().setRaidFrequency(set);
@@ -63,20 +64,6 @@ public final class RaidPayloads {
                 village.rules().raidFrequency().ordinal(), village.raids().statusLine(),
                 village.raids().fame(), village.raids().totalsLine(), village.raids().bestOmenWon(),
                 village.raids().historyLines()));
-    }
-
-    /** The Mayor the sender really has open and is standing by. Also used by {@link PerformancePayloads}. */
-    @Nullable
-    static MayorEntity mayorFor(int mayorId, Player sender) {
-        if (!(sender instanceof ServerPlayer player)
-                || !(player.containerMenu instanceof MayorStatsMenu menu)
-                || menu.mayorId() != mayorId
-                || !(player.level().getEntity(mayorId) instanceof MayorEntity mayor)
-                || !mayor.isAlive()
-                || player.distanceToSqr(mayor) >= 64.0) {
-            return null;
-        }
-        return mayor;
     }
 
     /** "What are this village's raids doing?" */

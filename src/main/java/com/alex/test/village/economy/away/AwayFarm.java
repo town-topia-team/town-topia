@@ -75,8 +75,8 @@ import java.util.Set;
  *
  * <p>Each day: the work hours grow first ({@link #startDay}, with the
  * druids' help), the farmers take their turns, then the rest of the day grows
- * ({@link #endDay}). A druid's help is live's: an age a step on a growing
- * {@code CropBlock}, steps at its dance time.
+ * ({@link #endDay}). A druid's help is live's: two ages a step on a growing
+ * {@code CropBlock} ({@code DruidBalance.CROP_STAGES_PER_STEP}), steps at its dance time.
  */
 public final class AwayFarm {
 
@@ -86,6 +86,8 @@ public final class AwayFarm {
     static final int DRUID_STEPS_PER_DAY = 60;
     /** Walk to the next crop between druid steps (my call). */
     static final int DRUID_WALK_TICKS = 40;
+    /** Blocks one druid grows back into dug-out Dig Sites a day: one live visit (DruidActivity.DUG_OUT_HANDOFF_BLOCKS). */
+    static final int DRUID_DIG_SITE_BLOCKS_PER_DAY = 64;
     /** Seeded loot rolls averaged for a crop's drops: the same every run. */
     private static final int LOOT_SAMPLES = 32;
     private static final long LOOT_SEED = 0x5EEDL;
@@ -110,6 +112,9 @@ public final class AwayFarm {
     private final List<Glow> glows = new ArrayList<>();
     private final List<AwayVillager> druids = new ArrayList<>();
     private int druidTurn;
+    /** The run's Dig Sites, for the druids' refill (set after READ); null: none read. */
+    @Nullable private AwayDigSites digSites;
+    int digSiteBlocks;
     // The Tilling switch (round 4 of its plan), read at READ while every body still holds
     // the real villager: other farmers' packs mid-run would be their away copies or not.
     /** Farmers that till for the village (Planting off, Tilling on) with a hoe when you left. */
@@ -369,9 +374,11 @@ public final class AwayFarm {
     }
 
     /**
-     * Each working druid with Crop Growing on: one session's steps, an age a
+     * Each working druid with Crop Growing on: one session's steps, two ages a
      * step on a growing crop (live {@code finishCropStep}), the crops taken in
-     * turn so no one tile gets them all. Druids do no other away work yet.
+     * turn so no one tile gets them all. Before the crops, as live, a dug-out
+     * Dig Site gets one visit's earth ({@link #DRUID_DIG_SITE_BLOCKS_PER_DAY},
+     * Dig Site Refilling on); the crops get the steps left. Druids do no other away work yet.
      */
     private void druidHelp(AwayDays.Day day) {
         List<Plot> growing = new ArrayList<>();
@@ -380,24 +387,28 @@ public final class AwayFarm {
                 growing.add(plot);
             }
         }
-        if (growing.isEmpty()) return;
         for (AwayVillager druid : druids) {
             if (druid.starved() || !druid.bodyHere()) continue;
             NpcEntity npc = druid.body();
-            if (!AwayVillager.workEnabled(npc)
-                    || !ProfessionSettings.of(npc, DruidSettingsSchema.SCHEMA).getBool(DruidSettingsSchema.TEND_CROPS_ENABLED)) {
-                continue;
-            }
+            if (!AwayVillager.workEnabled(npc)) continue;
+            ProfessionSettings settings = ProfessionSettings.of(npc, DruidSettingsSchema.SCHEMA);
             int skill = druid.model().brain().druidSkillLevel();
             int stepTicks = DruidBalance.dancesPerStep(skill) * DruidBalance.DANCE_TICKS + DRUID_WALK_TICKS;
-            int steps = (int) Math.min(DRUID_STEPS_PER_DAY, Math.floor(day.workTicks() * AwayClock.AWAY_PACE / stepTicks));
-            // The top band's second age on 1 step in 20, as an average.
+            int daySteps = (int) Math.floor(day.workTicks() * AwayClock.AWAY_PACE / stepTicks);
+            if (digSites != null && settings.getBool(DruidSettingsSchema.REFILL_DIG_SITES_ENABLED)) {
+                int grown = digSites.druidRefill(Math.min(daySteps, DRUID_DIG_SITE_BLOCKS_PER_DAY), day.index());
+                digSiteBlocks += grown;
+                daySteps -= grown;
+            }
+            if (growing.isEmpty() || !settings.getBool(DruidSettingsSchema.TEND_CROPS_ENABLED)) continue;
+            int steps = Math.min(DRUID_STEPS_PER_DAY, daySteps);
+            // The top band's double step, 1 in 20, as an average.
             if (DruidBalance.band(skill) == 5) steps += (int) Math.floor(steps * DruidBalance.DOUBLE_STEP_CHANCE);
             for (int done = 0; done < steps && !growing.isEmpty(); done++) {
                 Plot plot = growing.get(druidTurn++ % growing.size());
                 CropBlock crop = (CropBlock) plot.state.getBlock();
                 int age = crop.getAge(plot.state);
-                plot.state = crop.getStateForAge(age + 1);
+                plot.state = crop.getStateForAge(Math.min(crop.getMaxAge(), age + DruidBalance.CROP_STAGES_PER_STEP));
                 druidSteps++;
                 if (!(plot.state.getBlock() instanceof CropBlock grown) || grown.getAge(plot.state) >= grown.getMaxAge()) {
                     growing.remove(plot);
@@ -644,6 +655,9 @@ public final class AwayFarm {
             if (upper != null) upper = Blocks.AIR.defaultBlockState();
         }
 
+        /** Plain vanilla farmland: the only soil the harvest's dirt roll touches (live checks the same). */
+        public boolean vanillaFarmland() { return soil.is(Blocks.FARMLAND); }
+
         /** The soil goes back to dirt, as live's soil roll after a harvest. */
         public void toDirt() {
             soil = Blocks.DIRT.defaultBlockState();
@@ -876,6 +890,11 @@ public final class AwayFarm {
     // =========================================================================
     // Helpers
     // =========================================================================
+
+    /** The run's Dig Sites, read after the fields: the druids' turn refills the dug-out ones. */
+    void useDigSites(AwayDigSites sites) {
+        this.digSites = sites;
+    }
 
     /** For the log and the preview. */
     int caneGrown() {

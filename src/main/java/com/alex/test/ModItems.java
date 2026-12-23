@@ -1,7 +1,9 @@
 package com.alex.test;
 
 import com.alex.test.village.tokens.VillageTokenItem;
+import com.alex.test.village.villagers.cartographer.CartographerSwitch;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
@@ -135,9 +137,36 @@ public final class ModItems {
     public static final RegistryObject<Item> MAGE_TOWER =
             ITEMS.register("mage_tower", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
 
+    /** A pit with a ring and a gate, where Relic Hunters dig (DigSiteBuilding). */
+    public static final RegistryObject<Item> DIG_SITE =
+            ITEMS.register("dig_site", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+
+    public static final RegistryObject<Item> RELIC_HUNTER_TOKEN =
+            ITEMS.register("relic_hunter_token", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+
+    /** The Cartographers' room: a cartography table each (MapRoomBuilding). */
+    public static final RegistryObject<Item> MAP_ROOM = cartographerToken("map_room");
+
+    public static final RegistryObject<Item> CARTOGRAPHER_TOKEN = cartographerToken("cartographer_token");
+
+    /**
+     * One of the Cartographer's two tokens. While the job is switched off ({@link CartographerSwitch}) there is no such
+     * item, not even for {@code /give}: ask the switch before {@code get()}, which fails then.
+     */
+    private static RegistryObject<Item> cartographerToken(String name) {
+        if (!CartographerSwitch.ON) {
+            return RegistryObject.create(new ResourceLocation(DynamicVillages.MODID, name), Registries.ITEM, DynamicVillages.MODID);
+        }
+        return ITEMS.register(name, () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+    }
+
     /** Starter guide, given once on first join; opens as a one-page vanilla book. */
     public static final RegistryObject<Item> GUIDE_BOOK =
             ITEMS.register("guide_book", () -> new GuideBookItem(new Item.Properties().stacksTo(1)));
+
+    /** The Mayor's window in your pocket, taken for free at the Mayor (MayorsBookItem). No recipe. */
+    public static final RegistryObject<Item> MAYORS_BOOK =
+            ITEMS.register("mayors_book", () -> new MayorsBookItem(new Item.Properties().stacksTo(1)));
 
     /** Raid trophies (see RaidTrophyItem): hung in the Town Hall, they add fame. */
     public static final RegistryObject<Item> WARBAND_TROPHY =
@@ -160,14 +189,19 @@ public final class ModItems {
             ITEMS.register("warlord_helm", () -> new com.alex.test.village.raid.warlord.WarlordHelmItem(
                     new Item.Properties().stacksTo(1).fireResistant()));
 
+    /** Sold by the Night Peddler: handed to a merchant, who believes it or spots the fake (MerchantLetter). */
+    public static final RegistryObject<Item> FORGED_LETTER =
+            ITEMS.register("forged_letter", () -> new com.alex.test.village.visitors.ForgedLetterItem(
+                    new Item.Properties().stacksTo(16)));
+
     /** Given by the Builder's desk to place a blueprint in the world; gone once the spot is confirmed. */
     public static final RegistryObject<Item> BUILDER_PLAN =
             ITEMS.register("builder_plan", () -> new com.alex.test.village.villagers.builder.plan.BuilderPlanItem(
                     new Item.Properties().stacksTo(1)));
 
     /**
-     * The Blacksmith's hammer: drawn in its hand while it forges, mends or breaks down
-     * at the anvil (HeldItemGeoLayer). A prop only; never given out or put in a pack.
+     * The Blacksmith's hammer. In its hand it is the prop smith_prop/hammer (client CookProps), cut from this item's
+     * model by tools/smith/VanillaProps.java: change the model and run that again. Never given out or put in a pack.
      */
     public static final RegistryObject<Item> SMITH_HAMMER =
             ITEMS.register("smith_hammer", () -> new Item(new Item.Properties().stacksTo(1)));
@@ -183,9 +217,23 @@ public final class ModItems {
             ITEMS.register("cook_knife", () -> new Item(new Item.Properties().stacksTo(1)));
 
     /**
-     * The Blacksmith's tongs and the hot bar in them: drawn in its left hand while it draws out a bar
-     * at the anvil (client SmithTongs, models from tools/art/SmithTongsModel.java). Props only, like the
-     * hammer; never given out or put in a pack.
+     * The wooden tankard tavern guests hold (village/brain/TavernLife): a display-only prop in the
+     * main hand, renewed while the guest is settled and gone within 2 s of leaving. Never given out
+     * or put in a pack; in no creative tab.
+     */
+    public static final RegistryObject<Item> TANKARD =
+            ITEMS.register("tankard", () -> new Item(new Item.Properties().stacksTo(1)));
+
+    /**
+     * The die tavern guests throw (village/brain/TavernDice): drawn only by HeldItemGeoLayer.renderDie, in the fist and on
+     * the table. Never given out or put in a pack; in no creative tab.
+     */
+    public static final RegistryObject<Item> TAVERN_DIE =
+            ITEMS.register("tavern_die", () -> new Item(new Item.Properties().stacksTo(1)));
+
+    /**
+     * The Blacksmith's old tongs and hot bar, drawn nowhere since 12-22 (its new ones are smith_prop/, client CookProps).
+     * Still registered because 0.1.4 had them: an id a world knows is not taken away.
      */
     public static final RegistryObject<Item> SMITH_TONGS =
             ITEMS.register("smith_tongs", () -> new Item(new Item.Properties().stacksTo(1)));
@@ -204,6 +252,10 @@ public final class ModItems {
 
     public static final Map<String, RegistryObject<Item>> SMALL_CHAIR_VARIANTS =
             registerChairItems("small_wooden_chair", wood -> ModBlocks.SMALL_CHAIR_VARIANTS.get(wood).get());
+
+    /** The Discard Bin (storage plan 12-21 round 7). */
+    public static final RegistryObject<Item> DISCARD_BIN =
+            ITEMS.register("discard_bin", () -> new com.alex.test.block.DiscardBinItem(ModBlocks.DISCARD_BIN.get(), new Item.Properties()));
 
     public static final RegistryObject<Item> ZALITH_PIANO =
             ITEMS.register("zalith_piano", () -> new BlockItem(ModBlocks.ZALITH_PIANO.get(), new Item.Properties()));

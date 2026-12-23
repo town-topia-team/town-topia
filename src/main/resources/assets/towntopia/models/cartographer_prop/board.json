@@ -1,0 +1,30 @@
+{
+  "credit": "TownTopia cartographer prop, made by tools/cartographer/CartoPropsModel.java",
+  "texture_size": [64, 64],
+  "textures": {"0": "towntopia:item/cartographer_props", "particle": "towntopia:item/cartographer_props"},
+  "elements": [
+    {"from": [3, 8, 4], "to": [13, 8.6, 12], "faces": {
+      "north": {"uv": [5.25, 5, 5.5, 5.25], "texture": "#0"},
+      "east": {"uv": [5.25, 5, 5.5, 5.25], "texture": "#0"},
+      "south": {"uv": [5.25, 5, 5.5, 5.25], "texture": "#0"},
+      "west": {"uv": [5.25, 5, 5.5, 5.25], "texture": "#0"},
+      "up": {"uv": [2.75, 5, 5.25, 7], "texture": "#0"},
+      "down": {"uv": [2.75, 7, 5.25, 5], "texture": "#0"}
+    }},
+    {"from": [4, 8.6, 4.8], "to": [12, 8.75, 11.4], "faces": {
+      "north": {"uv": [6.25, 0, 6.5, 0.25], "texture": "#0"},
+      "east": {"uv": [6.25, 0, 6.5, 0.25], "texture": "#0"},
+      "south": {"uv": [6.25, 0, 6.5, 0.25], "texture": "#0"},
+      "west": {"uv": [6.25, 0, 6.5, 0.25], "texture": "#0"},
+      "up": {"uv": [6, 5, 10, 8.25], "texture": "#0"}
+    }},
+    {"from": [6.5, 8.6, 3.8], "to": [9.5, 9.3, 5.2], "faces": {
+      "north": {"uv": [5.5, 5, 5.75, 5.25], "texture": "#0"},
+      "east": {"uv": [5.5, 5, 5.75, 5.25], "texture": "#0"},
+      "south": {"uv": [5.5, 5, 5.75, 5.25], "texture": "#0"},
+      "west": {"uv": [5.5, 5, 5.75, 5.25], "texture": "#0"},
+      "up": {"uv": [5.5, 5, 5.75, 5.25], "texture": "#0"},
+      "down": {"uv": [5.75, 5, 6, 5.25], "texture": "#0"}
+    }}
+  ]
+}

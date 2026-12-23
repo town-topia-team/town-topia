@@ -46,6 +46,7 @@ final class VillageRegistryCodec {
     private static final String TAG_BELL_Y  = "bellY";
     private static final String TAG_BELL_Z  = "bellZ";
     private static final String TAG_RADIUS  = "radius";
+    private static final String TAG_RESERVED_RADIUS = "reserved_radius";
     private static final String TAG_DIMENSION = "dimension";
     private static final String TAG_FRAME_VILLAGE = "townHallFrameVillage";
     private static final String TAG_TOWN_HALL_FRAME = "townHallFrame";
@@ -87,6 +88,8 @@ final class VillageRegistryCodec {
     private static final String TAG_WORK_SPOT_X = "workSpotX";
     private static final String TAG_WORK_SPOT_Y = "workSpotY";
     private static final String TAG_WORK_SPOT_Z = "workSpotZ";
+    /** A building's box, {minX, minZ, maxX, maxZ}: its village's claim locks it until the building is back. */
+    private static final String TAG_SHELL = "shell";
     /** Pre-rework founding queue; read for old saves, no longer written. */
     private static final String TAG_NOMAD_WELCOME = "nomadWelcome";
     private static final String TAG_ACTIVE_NOMADS = "activeNomads";
@@ -130,6 +133,8 @@ final class VillageRegistryCodec {
             com.alex.test.village.building.ArcheryRangeBuilding.SAVED_TYPE,
             com.alex.test.village.building.WatchtowerBuilding.SAVED_TYPE,
             com.alex.test.village.building.MageTowerBuilding.SAVED_TYPE,
+            com.alex.test.village.building.DigSiteBuilding.SAVED_TYPE,
+            com.alex.test.village.building.MapRoomBuilding.SAVED_TYPE,
             com.alex.test.village.building.ArcheryRangeBuilding.ROOM_SAVED_TYPE);
 
     private VillageRegistryCodec() {}
@@ -175,14 +180,23 @@ final class VillageRegistryCodec {
             /** Away bookkeeping: empty-server and village clocks at dormancy, a catch-up part done. */
             CompoundTag dormancyExtra,
             /** Who owns the village, as {@code VillageClaim.save} wrote it; empty when nobody does. */
-            CompoundTag claim) {
+            CompoundTag claim,
+            /** Chunks each way kept free of other villages while the border is smaller (/village size). */
+            int reservedRadius) {
 
+        /** The new border; the reserved square grows with it, never shrinks. */
         SavedVillage withRadius(int newRadius) {
             return new SavedVillage(id, dimension, bell, newRadius, townHallFrameVillage, townHallFrameId,
                     inactive, missingSince, dormant, reconciling, dormantSince, mayorId, villagerIds, buildings,
                     bedAssignments, nomadSchedule, legacyNomadWelcome, activeNomads, merchantState, farmState,
                     minerSideBranchDistance, villageRules, mineSettings, townHallTokenGeneration, captainIds,
-                    knownNames, lastSeenSpots, lastSeenDimensions, dormancyExtra, claim);
+                    knownNames, lastSeenSpots, lastSeenDimensions, dormancyExtra, claim,
+                    Math.max(reservedRadius, newRadius));
+        }
+
+        /** Chunks each way no other village may come into: the border, or the reserved square when bigger. */
+        int claimRadius() {
+            return Math.max(radius, reservedRadius);
         }
     }
 
@@ -233,6 +247,7 @@ final class VillageRegistryCodec {
         entry.putInt(TAG_BELL_Y, bell.getY());
         entry.putInt(TAG_BELL_Z, bell.getZ());
         entry.putInt(TAG_RADIUS, radius);
+        entry.putInt(TAG_RESERVED_RADIUS, village.reservedRadius());
         entry.putString(TAG_DIMENSION, dimension.location().toString());
         entry.putBoolean(TAG_FRAME_VILLAGE, frameVillage);
         if (townHallFrameId != null) entry.putUUID(TAG_TOWN_HALL_FRAME, townHallFrameId);
@@ -280,6 +295,10 @@ final class VillageRegistryCodec {
                 buildingTag.putInt(TAG_WORK_SPOT_X, building.workSpot().getX());
                 buildingTag.putInt(TAG_WORK_SPOT_Y, building.workSpot().getY());
                 buildingTag.putInt(TAG_WORK_SPOT_Z, building.workSpot().getZ());
+            }
+            if (building.shell() != null) {
+                VillageManager.Shell shell = building.shell();
+                buildingTag.putIntArray(TAG_SHELL, new int[] {shell.minX(), shell.minZ(), shell.maxX(), shell.maxZ()});
             }
             buildingsTag.add(buildingTag);
         }
@@ -329,6 +348,7 @@ final class VillageRegistryCodec {
         entry.putInt(TAG_MERCHANT_FOUNDING_LEFT, merchantState.foundingVisitsLeft());
         entry.putLong(TAG_MERCHANT_PENDING_AT, merchantState.pendingArrivalAt());
         entry.putLong(TAG_MERCHANT_PENDING_CANCEL, merchantState.pendingCancelAt());
+        if (!merchantState.wishes().isEmpty()) entry.putString("merchantWishes", String.join(",", merchantState.wishes()));
         CompoundTag farmState = village.farmState();
         if (farmState != null && !farmState.isEmpty()) entry.put(TAG_FARMS, farmState.copy());
         return entry;
@@ -339,6 +359,14 @@ final class VillageRegistryCodec {
     // =========================================================================
 
     static Loaded read(CompoundTag tag) {
+        return read(tag, true);
+    }
+
+    /**
+     * @param growOldGenerated false for a single village read on its own (a deleted village put back): growing it
+     *        here could only be checked against itself, so it waits for the next load, where every neighbour counts
+     */
+    static Loaded read(CompoundTag tag, boolean growOldGenerated) {
         List<SavedVillage> villages = new ArrayList<>();
         ListTag list = tag.getList(TAG_ENTRIES, Tag.TAG_COMPOUND);
         int loadedDataVersion = tag.contains(TAG_DATA_VERSION) ? tag.getInt(TAG_DATA_VERSION) : 0;
@@ -449,7 +477,9 @@ final class VillageRegistryCodec {
                     entry.contains(TAG_MERCHANT_PENDING_AT)
                             ? entry.getLong(TAG_MERCHANT_PENDING_AT) : -1L,
                     entry.contains(TAG_MERCHANT_PENDING_CANCEL)
-                            ? entry.getLong(TAG_MERCHANT_PENDING_CANCEL) : -1L);
+                            ? entry.getLong(TAG_MERCHANT_PENDING_CANCEL) : -1L,
+                    entry.getString("merchantWishes").isEmpty() ? List.of()
+                            : List.of(entry.getString("merchantWishes").split(",")));
             ResourceLocation dimensionId = entry.contains(TAG_DIMENSION)
                     ? ResourceLocation.tryParse(entry.getString(TAG_DIMENSION))
                     : Level.OVERWORLD.location();
@@ -490,9 +520,11 @@ final class VillageRegistryCodec {
                             ? entry.getCompound(TAG_DORMANCY_EXTRA) : new CompoundTag(),
                     // Older saves have none: the village has no owner until someone claims it.
                     entry.contains(TAG_CLAIM, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_CLAIM) : new CompoundTag()));
+                            ? entry.getCompound(TAG_CLAIM) : new CompoundTag(),
+                    // Older saves have none: the border they were saved with is what they hold.
+                    entry.contains(TAG_RESERVED_RADIUS) ? entry.getInt(TAG_RESERVED_RADIUS) : radius));
         }
-        if (growOldGeneratedVillages(villages)) migrated = true;
+        if (growOldGenerated && growOldGeneratedVillages(villages)) migrated = true;
         return new Loaded(villages, migrated, loadedVillagers);
     }
 
@@ -509,7 +541,9 @@ final class VillageRegistryCodec {
         boolean grew = false;
         for (int i = 0; i < villages.size(); i++) {
             SavedVillage village = villages.get(i);
-            if (village.radius() != OLD_GENERATED_RADIUS) continue;
+            // An old generated village holds only its own small square. One an owner made small with /village size
+            // still holds the full one: that size was picked, and growing it here undid it at every restart.
+            if (village.radius() != OLD_GENERATED_RADIUS || village.reservedRadius() != OLD_GENERATED_RADIUS) continue;
             // Against the others as they are now, so two neighbours never both grow into each other.
             SavedVillage neighbour = null;
             for (int j = 0; j < villages.size() && neighbour == null; j++) {
@@ -522,6 +556,8 @@ final class VillageRegistryCodec {
                         + "overlap village {}.", id, neighbour.id().toString().substring(0, 8));
                 continue;
             }
+            // An owned one keeps its lock at the old size: the ring it grows into may hold a neighbour's house.
+            com.alex.test.village.claims.VillageClaim.fixLockInSave(village.claim(), OLD_GENERATED_RADIUS);
             villages.set(i, village.withRadius(full));
             grew = true;
             DynamicVillages.LOGGER.info("[Registry] Village {} border grown from {} to {} chunks each way.",
@@ -533,7 +569,7 @@ final class VillageRegistryCodec {
     /** True when {@code village}, claiming {@code radius} chunks each way, would share a chunk with {@code other}. */
     private static boolean squaresTouch(SavedVillage village, int radius, SavedVillage other) {
         if (!village.dimension().equals(other.dimension())) return false;
-        int reach = radius + other.radius();
+        int reach = Math.max(radius, village.reservedRadius()) + other.claimRadius();
         return Math.abs((village.bell().getX() >> 4) - (other.bell().getX() >> 4)) <= reach
                 && Math.abs((village.bell().getZ() >> 4) - (other.bell().getZ() >> 4)) <= reach;
     }
@@ -573,7 +609,17 @@ final class VillageRegistryCodec {
                 tag.contains(TAG_WORK_SPOT_X, Tag.TAG_INT) && tag.contains(TAG_WORK_SPOT_Y, Tag.TAG_INT)
                         && tag.contains(TAG_WORK_SPOT_Z, Tag.TAG_INT)
                         ? new BlockPos(tag.getInt(TAG_WORK_SPOT_X), tag.getInt(TAG_WORK_SPOT_Y), tag.getInt(TAG_WORK_SPOT_Z))
-                        : null);
+                        : null,
+                loadShell(tag));
+    }
+
+    /** A saved building's box; null in older saves, or a broken one. */
+    @Nullable
+    private static VillageManager.Shell loadShell(CompoundTag tag) {
+        if (!tag.contains(TAG_SHELL, Tag.TAG_INT_ARRAY)) return null;
+        int[] box = tag.getIntArray(TAG_SHELL);
+        if (box.length != 4 || box[0] > box[2] || box[1] > box[3]) return null;
+        return new VillageManager.Shell(box[0], box[1], box[2], box[3]);
     }
 
     private static int housingCapacityForType(String type) {

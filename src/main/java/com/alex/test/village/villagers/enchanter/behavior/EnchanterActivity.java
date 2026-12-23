@@ -10,15 +10,19 @@ import com.alex.test.village.villagers.enchanter.EnchanterTrance;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageDays;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
+import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.DepositActivity;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.MoveActivity;
+import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.LibraryBuilding;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.stats.WellbeingSystem;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.enchanter.BookFitting;
@@ -26,24 +30,28 @@ import com.alex.test.village.villagers.enchanter.BookOrders;
 import com.alex.test.village.villagers.enchanter.EnchantBooks;
 import com.alex.test.village.villagers.enchanter.EnchantNeeds;
 import com.alex.test.village.villagers.enchanter.EnchanterBalance;
+import com.alex.test.village.villagers.enchanter.EnchanterMoves;
 import com.alex.test.village.villagers.enchanter.EnchanterSale;
 import com.alex.test.village.villagers.enchanter.settings.EnchanterSettingsSchema;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 /**
@@ -73,15 +81,16 @@ public final class EnchanterActivity extends WorkActivity {
 
     /** Shelves further than this from the table send no glyphs; they would fly in from across the room. */
     private static final double GLYPH_RANGE_SQ = 8.0 * 8.0;
-    /** Ticks between glyphs drawn into the table while it works. */
+    /** Ticks between glyphs drawn into the open book while it writes. */
     private static final int GLYPH_INTERVAL = 3;
-    /** Ticks between page turns while reading or working. */
-    private static final int PAGE_SOUND_INTERVAL = 70;
+
     /** How long a wish list stays fresh: it reads every worker's pack and every chest. */
     private static final int PLAN_TTL_TICKS = 200;
     /** Books worth of materials fetched in one trip, at most. */
     private static final int MAX_BATCH = 3;
     private static final float WALK_SPEED = VillagerModel.WALK_SPEED;
+    /** Its hat's top above its feet, in blocks: the item bubble hangs over that, not before its hands and book. */
+    private static final float HAT_TOP = 2.75f;
 
     private static final String TAG_BOOK_DAY = "EnchanterBookDay";
     private static final String TAG_BOOKS_TODAY = "EnchanterBooksToday";
@@ -91,6 +100,9 @@ public final class EnchanterActivity extends WorkActivity {
     private static final int MAX_UNSOLD = 2;
     /** A sale that fell through waits this long before the next try. */
     private static final int SALE_RETRY_TICKS = 20 * 60;
+    private static final String TAG_READ_RETRY = "EnchanterReadRetryAt";
+    /** No shelf to read at, or none it can reach: this long before it tries again while it waits. */
+    private static final int READ_RETRY_TICKS = 20 * 60;
 
     private enum Step { STUDY, ENCHANT, PAPER, BIND }
 
@@ -100,28 +112,44 @@ public final class EnchanterActivity extends WorkActivity {
     /** What happens when the walk ends, and then while {@link #workTimer} runs. */
     @Nullable private Step step;
     private int workTimer;
-    /** Ticks into the book being written; a calmer ponder loop plays every {@link #PONDER_EVERY}. */
+    /** Which move it makes, reading or writing; null at the paper and the binding, one move each. */
+    @Nullable private EnchanterMoves moves;
+    /** Ticks into the book being written. */
     private int writtenTicks;
-    /** Ticks left of the clap after a book; the enchanter stands still for it. */
+    /** Ticks left of shutting a finished book and putting it away; the enchanter stands still for it. */
     private int finishTimer;
-    private static final int PONDER_EVERY = 500;
-    private static final int PONDER_TICKS = 73;
-    private static final int FINISH_TICKS = 37;
-    /** How often the trance's blindness is topped up, and how long each top-up lasts. */
-    private static final int BLIND_INTERVAL = 10;
-    private static final int BLIND_TICKS = 30;
-    /** Players inside the trance (in at IN_RANGE, out past OUT_RANGE), for this book. */
-    private final java.util.Set<UUID> entranced = new java.util.HashSet<>();
+    /** With less than this left of a book no trance starts any more. */
+    private static final int ENDING_TICKS = 120;
+    /** Where the open book hangs before it (blocks: up, ahead), and how far Minecraft's flying letters sink on their way there. */
+    private static final double BOOK_UP = 1.35, BOOK_AHEAD = 0.65, LETTERS_SINK = 1.2;
+    /**
+     * How often the trance's darkness is topped up, and how long each top-up
+     * lasts. Vanilla Darkness starts to lift in its last 22 ticks, so what is
+     * left at the next top-up has to stay well over that or it flickers.
+     */
+    private static final int DARK_INTERVAL = 10;
+    private static final int DARK_TICKS = 50;
+    /** Players near this book, and whether each is in its trance. */
+    private final Map<UUID, EnchanterTrance.Hold> entranced = new HashMap<>();
     /** The enchanting table this enchanter holds for the session. */
     @Nullable private BlockPos table;
-    /** The shelf it reads at. */
+    /** The shelf it reads at, and whether it is two blocks high with it right before it: the book comes out of the upper one. */
     @Nullable private BlockPos shelf;
+    private boolean tallShelf;
+    /** The tile it works from, and once it has walked there, the last step onto its middle, turning square to the work. */
+    @Nullable private BlockPos tile;
+    @Nullable private CraftingStation place;
     @Nullable private EnchantNeeds.Wish wish;
     /** Read up for the next book already. */
     private boolean studied;
     private boolean workedThisSession;
     /** The trip under way only banks finished books: a failed one is no reason to stop. */
     private boolean bankingOnly;
+    /** Free time, not work: one read at a shelf while it waits for lapis or blank books. No table, nothing written. */
+    private boolean waiting;
+    /** The library it reads in while it waits, and its count of ticks there while sad. */
+    @Nullable private LibraryBuilding waitingIn;
+    private int sadTicks;
 
     /** A wish list, when it was made, and the settings it was made under. */
     private record CachedPlan(long time, int settings, EnchantNeeds.Plan plan) {}
@@ -135,15 +163,83 @@ public final class EnchanterActivity extends WorkActivity {
      */
     private static final Map<UUID, EnchantNeeds.Wish> WRITING = new HashMap<>();
 
+    /** {@code /vtest enchanter}: WRITE holds the book open for good, FINISH lets this one end, DAY does one of each job in turn. */
+    public enum TestWriting { WRITE, FINISH, DAY }
+
+    /** Enchanters under test: they write pretend books, which cost and make nothing. */
+    private static final Map<UUID, TestWriting> TEST_WRITING = new HashMap<>();
+    /** A held book never gets closer to done than this (longer than the trance needs to let go). */
+    private static final int TEST_HOLD_TICKS = 200;
+    /** Set back by this much each time: whole rounds of the glyphs (3), so they go on. */
+    private static final int TEST_HOLD_STEP = 210;
+    /** After FINISH the book is done this soon. */
+    private static final int TEST_FINISH_TICKS = 100;
+    /** DAY: paper, a binding, reading up, a book, and from the start again. */
+    private static final Step[] TEST_DAY = {Step.PAPER, Step.BIND, Step.STUDY, Step.ENCHANT};
+    private int testDay;
+
+    /** Sets or (null) ends the test writing of the enchanter {@code npcId}. */
+    public static void setTestWriting(UUID npcId, @Nullable TestWriting mode) {
+        if (mode == null) TEST_WRITING.remove(npcId);
+        else TEST_WRITING.put(npcId, mode);
+    }
+
+    public static boolean isTestWriting(UUID npcId) {
+        return TEST_WRITING.containsKey(npcId);
+    }
+
+    /** The server stopped: the next world starts without test writers. */
+    public static void clearTestWriting() {
+        TEST_WRITING.clear();
+    }
+
     // =========================================================================
     // WorkActivity contract
     // =========================================================================
 
+    /**
+     * Whether it is stuck for lapis or blank books, by the reason its last work check left, and could read meanwhile.
+     * Not when it is only done for the day or every tool is covered: that is time off.
+     */
+    public static boolean readsWhileWaiting(Context ctx) {
+        return shortOfSupplies(ctx.npc()) && VillagerBrain.isWorkHours(ctx)
+                && ctx.level().getGameTime() >= ctx.npc().getBrainData().getLong(TAG_READ_RETRY);
+    }
+
+    private static boolean shortOfSupplies(NpcEntity npc) {
+        WorkReason why = WorkTrouble.noted(npc);
+        return why == WorkReason.NEEDS_LAPIS || why == WorkReason.NEEDS_BOOKS;
+    }
+
+    /** One read at a shelf, for {@code LeisureActivity}: over when the book is back on the shelf. */
+    public static EnchanterActivity whileWaiting() {
+        EnchanterActivity reading = new EnchanterActivity();
+        reading.waiting = true;
+        return reading;
+    }
+
+    /** At the shelf with a book, or about to take one: free time lets it finish. */
+    public boolean isReading() {
+        return waiting && (workTimer > 0 || place != null);
+    }
+
+    @Override
+    public String name() {
+        return waiting ? "read" : super.name();
+    }
+
     @Override
     protected Status doTick(Context ctx) {
+        // The seal comes before anything else: the walk to storage with the new
+        // book used to start first, so it was never seen to the end.
+        if (finishTimer > 0) {
+            tickFinish(ctx);
+            return Status.RUNNING;
+        }
+
         // Bail out on the disabled switch only when nothing is in flight, so a
         // villager mid-walk or mid-book finishes cleanly.
-        if (sub == null && move == null && workTimer == 0
+        if (!waiting && sub == null && move == null && place == null && workTimer == 0
                 && !settings(ctx).getBool(EnchanterSettingsSchema.WORK_ENABLED)) {
             status(ctx, STATUS_OFF);
             return depositOrFinish(ctx);
@@ -151,12 +247,17 @@ public final class EnchanterActivity extends WorkActivity {
 
         // With no forge in the village, a worker brings its book here: served
         // between two steps; a walk under way is dropped and chosen again.
-        if (sub == null && workTimer == 0 && BookFitting.hasCustomer(ctx)) {
+        // While it waits for lapis the brain ends its reading for a customer.
+        if (!waiting && sub == null && workTimer == 0 && BookFitting.hasCustomer(ctx)) {
             Activity serve = BookFitting.serve(ctx);
             if (serve != null) {
                 if (move != null) {
                     move.stop(ctx);
                     move = null;
+                    step = null;
+                }
+                if (place != null) {
+                    place = null;
                     step = null;
                 }
                 sub = serve;
@@ -200,6 +301,7 @@ public final class EnchanterActivity extends WorkActivity {
             move.stop(ctx);
             move = null;
             if (status == Status.FAILED) {
+                if (waiting) return noReading(ctx);
                 if (step == Step.STUDY) {
                     // A shelf it cannot reach is no reason to skip the book.
                     diary(ctx, "ENCHANTER could not reach the shelf " + shelf + "; reading at the table");
@@ -211,21 +313,54 @@ public final class EnchanterActivity extends WorkActivity {
                 step = null;
                 return depositOrFinish(ctx);
             }
+            arrive(ctx);
+            return Status.RUNNING;
+        }
+
+        if (place != null) {
+            if (!place.settle(ctx, tile)) return Status.RUNNING;
+            place = null;
             begin(ctx);
             return Status.RUNNING;
         }
 
-        if (finishTimer > 0) {
-            tickFinish(ctx);
-            return Status.RUNNING;
-        }
-
         if (workTimer > 0) {
-            tickWork(ctx);
+            if (!waiting || readOn(ctx)) tickWork(ctx);
             return Status.RUNNING;
         }
 
-        return chooseNext(ctx);
+        return waiting ? chooseReading(ctx) : chooseNext(ctx);
+    }
+
+    /** Free time by the shelves: walks to one and reads there once. */
+    private Status chooseReading(Context ctx) {
+        if (studied) return Status.DONE;
+        waitingIn = findLibrary(ctx);
+        shelf = waitingIn == null ? null : pickShelf(ctx, waitingIn);
+        if (shelf == null) return noReading(ctx);
+        walkTo(ctx, waitingIn, shelf, Step.STUDY);
+        return step == null ? noReading(ctx) : Status.RUNNING;
+    }
+
+    private static Status noReading(Context ctx) {
+        ctx.npc().getBrainData().putLong(TAG_READ_RETRY, ctx.level().getGameTime() + READ_RETRY_TICKS);
+        return Status.DONE;
+    }
+
+    /**
+     * Each tick of reading in its free time; false for one that is skipped. The brain skips a sad villager's work ticks to
+     * match its slower clips, but not its free time, so that is done here. When the lapis has come it has it, puts the
+     * book back and is off to work.
+     */
+    private boolean readOn(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (npc.isSad() && ++sadTicks % 4 == 0) return false;
+        // As good for its mood as the stroll it would be on.
+        ctx.brain().needs().addWellbeing(WellbeingSystem.WANDER_GAIN);
+        if (tallShelf && moves != null && moves.now() == VillagerAnimationState.ENCH_STUDY && !shortOfSupplies(npc)) {
+            workTimer = Math.min(workTimer, EnchanterMoves.ticks(VillagerAnimationState.ENCH_AHA) + 1);
+        }
+        return true;
     }
 
     @Override
@@ -233,6 +368,7 @@ public final class EnchanterActivity extends WorkActivity {
         WRITING.remove(ctx.model().npcId);
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
+        place = null;
         workTimer = 0;
         finishTimer = 0;
         step = null;
@@ -261,6 +397,17 @@ public final class EnchanterActivity extends WorkActivity {
             status(ctx, library.getEnchantingTables().isEmpty()
                     ? "No enchanting table in the library" : "Every enchanting table is in use");
             return depositOrFinish(ctx);
+        }
+        if (isTestWriting(ctx.model().npcId)) {
+            wish = null;   // no wish: finishBook takes nothing and makes nothing
+            Step next = TEST_WRITING.get(ctx.model().npcId) == TestWriting.DAY
+                    ? TEST_DAY[testDay++ % TEST_DAY.length] : Step.ENCHANT;
+            if (next == Step.STUDY) {
+                shelf = pickShelf(ctx, library);
+                if (shelf == null) return Status.RUNNING;   // no shelf to read at: the next one
+                return walkTo(ctx, library, shelf, next);
+            }
+            return walkTo(ctx, library, table, next);
         }
         ProfessionSettings settings = settings(ctx);
         boolean makeBooks = settings.getBool(EnchanterSettingsSchema.MAKE_BOOKS);
@@ -448,12 +595,13 @@ public final class EnchanterActivity extends WorkActivity {
             return depositOrFinish(ctx);
         }
         step = next;
+        tile = stand;
         // All the way onto the tile: "near" (2 blocks, or a tile off) was measured through walls, so it could
         // study or write outside the library (as the smith did outside the forge, 10-25).
         if (NavGraph.feetCell(ctx.npc()).equals(stand)) {
-            begin(ctx);
+            arrive(ctx);
         } else {
-            ctx.npc().setActivityLabel("work");
+            if (!waiting) ctx.npc().setActivityLabel("work");
             move = new MoveActivity(stand, WALK_SPEED, true);
         }
         return Status.RUNNING;
@@ -463,65 +611,123 @@ public final class EnchanterActivity extends WorkActivity {
     // Working
     // =========================================================================
 
+    /** On its tile: its hands meet the table or the shelf only from the middle of it, square to the block. */
+    private void arrive(Context ctx) {
+        BlockPos at = step == Step.STUDY ? shelf : table;
+        if (at == null || step == Step.STUDY && !tallShelf) begin(ctx);
+        else place = new CraftingStation(at);
+    }
+
     private void begin(Context ctx) {
         if (step == null) return;
         int skill = ctx.brain().enchanterSkillLevel();
         NpcEntity npc = ctx.npc();
         ctx.model().stopMoving();
+        // Known before its first book too: outside these walls all of its work is softer (EnchanterSound.roomShare)
+        LibraryBuilding room = waiting ? waitingIn : libraryWith(ctx, table);
+        npc.setEnchantingRoom(room == null ? null : room.roomBox());
         switch (step) {
             case STUDY -> {
                 workTimer = EnchanterBalance.studyTicks(skill);
-                npc.setAnimation(VillagerAnimationState.READ);
+                moves = tallShelf ? EnchanterMoves.reading() : EnchanterMoves.readingInHand();
+                nextMove(npc);
                 if (shelf != null) look(ctx, shelf);
-                npc.setActivityLabel("study");
+                npc.setActivityLabel(waiting ? "library" : "study");
             }
             case ENCHANT -> {
+                boolean test = wish == null && isTestWriting(ctx.model().npcId);
                 // The walk takes time: another trip could have used the book or lapis.
-                if (wish == null || countItem(ctx, Items.BOOK) < 1
+                if (!test && (wish == null || countItem(ctx, Items.BOOK) < 1
                         || countItem(ctx, Items.LAPIS_LAZULI) < EnchanterBalance.lapisFor(wish.bookLevel())
-                        || !settings(ctx).isAllowed(EnchanterSettingsSchema.ALLOWED_ENCHANTMENTS, wish.kind().id())) {
+                        || !settings(ctx).isAllowed(EnchanterSettingsSchema.ALLOWED_ENCHANTMENTS, wish.kind().id()))) {
                     step = null;
                     return;
                 }
-                workTimer = EnchanterBalance.tableTicks(skill, wish.bookLevel());
-                npc.setAnimation(VillagerAnimationState.ENCHANT_WEAVE);
+                workTimer = test ? TEST_WRITING.get(ctx.model().npcId) == TestWriting.DAY
+                        ? EnchanterBalance.tableTicks(skill, 1) : TEST_HOLD_TICKS
+                        : EnchanterBalance.tableTicks(skill, wish.bookLevel());
+                moves = EnchanterMoves.writing(test ? 4 : wish.bookLevel());
+                nextMove(npc);
                 writtenTicks = 0;
                 entranced.clear();
-                LibraryBuilding room = libraryWith(ctx, table);
-                npc.setEnchantingRoom(room == null ? null : room.roomBox());
                 npc.setEnchanting(true);
                 look(ctx, table);
+                if (test) {
+                    npc.setActivityLabel("work");
+                    return;
+                }
                 npc.setActivityLabel("enchant " + EnchantBooks.name(wish.kind(), wish.bookLevel()));
                 diary(ctx, "ENCHANTER writing " + wish.describe() + " at " + table.toShortString());
             }
             case PAPER -> {
                 workTimer = EnchanterBalance.PAPER_TICKS;
-                npc.setAnimation(VillagerAnimationState.CRAFTING);
+                startJob(npc, VillagerAnimationState.ENCH_PAPER);
                 look(ctx, table);
                 npc.setActivityLabel("make paper");
             }
             case BIND -> {
                 workTimer = EnchanterBalance.BIND_TICKS;
-                npc.setAnimation(VillagerAnimationState.CRAFTING);
+                startJob(npc, VillagerAnimationState.ENCH_BIND);
                 look(ctx, table);
                 npc.setActivityLabel("bind book");
             }
         }
     }
 
+    /** On with reading or writing: a new move when the one before is over. */
+    private void nextMove(NpcEntity npc) {
+        if (moves != null && moves.tick(workTimer, ThreadLocalRandom.current())) {
+            npc.startWorkAnimation(moves.now(), 1f);
+        }
+    }
+
+    /** One move for the whole job, over when its time is, sad or not. */
+    private void startJob(NpcEntity npc, VillagerAnimationState move) {
+        moves = null;
+        npc.startWorkAnimation(move, EnchanterMoves.speedFor(move, workTimer));
+    }
+
+    /**
+     * Checked every tick: a player opening its screen, or a cleric, resets the pose to idle, and it used to stand idle for
+     * the rest of the work. A one-move job starts over only if it still fits.
+     */
+    private void keepMoving(NpcEntity npc) {
+        nextMove(npc);
+        VillagerAnimationState pose = npc.getAnimation();
+        if (moves != null) {
+            if (pose == moves.now()) return;
+            moves.interrupted(ThreadLocalRandom.current());
+            npc.startWorkAnimation(moves.now(), 1f);
+        } else if (!pose.isEnchanterWork()) {
+            VillagerAnimationState job = step == Step.PAPER ? VillagerAnimationState.ENCH_PAPER : VillagerAnimationState.ENCH_BIND;
+            if (EnchanterMoves.speedFor(job, workTimer) > FASTEST_JOB) return;
+            startJob(npc, job);
+        }
+    }
+
+    /**
+     * On its tile and square to its table or shelf, whoever it was turned to or pushed by: the book hangs straight ahead of
+     * it. At a low shelf it reads from where it stands, only turned to it.
+     */
+    private void holdPlace(NpcEntity npc) {
+        BlockPos at = step == Step.STUDY ? shelf : table;
+        if (at != null) CraftingStation.holdPlace(npc, step == Step.STUDY && !tallShelf ? null : tile, at);
+    }
+
+    /** A job begun again half way is played at most this much faster. */
+    private static final float FASTEST_JOB = 2f;
+
     private void tickWork(Context ctx) {
         workTimer--;
         // Not stopMoving(): that also resets the pose to idle, every tick.
         ctx.npc().getNavigation().stop();
+        holdPlace(ctx.npc());
+        if (step == Step.ENCHANT && wish == null) holdTestBook(ctx);
+        if (workTimer > 0) keepMoving(ctx.npc());
         if (step == Step.ENCHANT) {
             writtenTicks++;
-            if (writtenTicks % BLIND_INTERVAL == 0) blindNearby(ctx);
-            int phase = writtenTicks % PONDER_EVERY;
-            if (writtenTicks >= PONDER_EVERY && phase == 0) {
-                ctx.npc().setAnimation(VillagerAnimationState.ENCHANT_PONDER);
-            } else if (writtenTicks >= PONDER_EVERY && phase == PONDER_TICKS) {
-                ctx.npc().setAnimation(VillagerAnimationState.ENCHANT_WEAVE);
-            }
+            if (workTimer <= ENDING_TICKS) ctx.npc().setEnchantEnding(true);
+            if (writtenTicks % DARK_INTERVAL == 0) darkenNearby(ctx);
         }
         if (step == Step.ENCHANT && table != null) {
             if (workTimer % GLYPH_INTERVAL == 0) drawGlyphs(ctx);
@@ -531,20 +737,21 @@ public final class EnchanterActivity extends WorkActivity {
         } else if (table != null) {
             look(ctx, table);
         }
-        if (workTimer % PAGE_SOUND_INTERVAL == PAGE_SOUND_INTERVAL / 2
-                && (step == Step.STUDY || step == Step.ENCHANT)) {
-            ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.BOOK_PAGE_TURN,
-                    SoundSource.NEUTRAL, 0.6f, 0.9f + ctx.npc().getRandom().nextFloat() * 0.2f);
+        if (step != null && step != Step.STUDY) {
+            CraftingBubble.working(ctx.level(), table, step == Step.ENCHANT ? Items.ENCHANTED_BOOK
+                    : step == Step.PAPER ? Items.PAPER : Items.BOOK, HAT_TOP);
         }
+        // Pages, quill and thuds: each client plays them by the move it shows (EnchanterCues).
         if (workTimer > 0) return;
 
         Step done = step;
         step = null;
         ctx.npc().setEnchanting(false);
         if (done == Step.ENCHANT) {
-            // Everyone sees the clap; the glyph puff lands on it (tickFinish).
-            ctx.npc().setAnimation(VillagerAnimationState.ENCHANT_FINISH);
-            finishTimer = FINISH_TICKS;
+            // The book is slammed shut; each client chimes when it sees the covers meet (EnchanterMoments).
+            NpcEntity npc = ctx.npc();
+            npc.startWorkAnimation(VillagerAnimationState.ENCH_SEAL, 1f);
+            finishTimer = EnchanterMoves.ticks(VillagerAnimationState.ENCH_SEAL);
         } else {
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }
@@ -557,48 +764,50 @@ public final class EnchanterActivity extends WorkActivity {
         }
     }
 
-    /**
-     * The trance's darkness: players close to the writing enchanter get a
-     * short Blindness, topped up while they stay, so it clears within about a
-     * second once they step back past OUT_RANGE. Creative players too;
-     * spectators see the trance without it.
-     */
-    private void blindNearby(Context ctx) {
-        NpcEntity npc = ctx.npc();
-        double out = EnchanterTrance.OUT_RANGE;
-        for (net.minecraft.server.level.ServerPlayer player : ctx.level().players()) {
-            UUID id = player.getUUID();
-            double dist = player.distanceTo(npc);
-            boolean near = player.isAlive() && !player.isSpectator()
-                    && dist <= (entranced.contains(id) ? out : EnchanterTrance.IN_RANGE);
-            if (!near) {
-                entranced.remove(id);
-                continue;
-            }
-            entranced.add(id);
-            player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-                    net.minecraft.world.effect.MobEffects.BLINDNESS, BLIND_TICKS, 0, true, false, false));
+
+    /** A pretend book for {@code /vtest enchanter}: held open, or brought to its end soon. */
+    private void holdTestBook(Context ctx) {
+        TestWriting mode = TEST_WRITING.get(ctx.model().npcId);
+        if (mode == TestWriting.WRITE) {
+            if (workTimer < TEST_HOLD_TICKS) workTimer += TEST_HOLD_STEP;
+        } else if (mode == TestWriting.FINISH) {
+            workTimer = Math.min(workTimer, TEST_FINISH_TICKS);
+            if (workTimer == 0) TEST_WRITING.put(ctx.model().npcId, TestWriting.WRITE);   // then on with the next
         }
     }
 
-    /** The clap after a book: a puff of glyphs and the table's chime when the hands meet. */
+    /**
+     * The trance's darkness: players close enough for the book to take the
+     * enchanter ({@link EnchanterTrance.Hold}, the same rule their own game shows
+     * it by) get a short Darkness, topped up while they stay. It eases in and out
+     * by itself, about two seconds after they step back, and leaves the enchanter
+     * in sight. Creative players too; spectators see the trance without it.
+     */
+    private void darkenNearby(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        for (net.minecraft.server.level.ServerPlayer player : ctx.level().players()) {
+            UUID id = player.getUUID();
+            int stage = player.isSpectator() ? EnchanterTrance.FREE
+                    : entranced.computeIfAbsent(id, key -> new EnchanterTrance.Hold()).update(npc, player, DARK_INTERVAL);
+            if (stage == EnchanterTrance.FREE) entranced.remove(id);
+            if (stage != EnchanterTrance.TAKEN || !entranced.get(id).lookedAt()) continue;
+            player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.DARKNESS, DARK_TICKS, 0, true, false, false));
+        }
+    }
+
+    /** The seal after a book: slammed shut, held up, tucked away. Over at once when the pose was taken from it. */
     private void tickFinish(Context ctx) {
         finishTimer--;
         ctx.npc().getNavigation().stop();
         if (table != null) look(ctx, table);
-        if (finishTimer == FINISH_TICKS - VillagerAnimationState.FINISH_CLAP_TICKS) {
-            NpcEntity npc = ctx.npc();
-            ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE,
-                    SoundSource.NEUTRAL, 0.8f, 1.0f);
-            ctx.level().sendParticles(ParticleTypes.ENCHANT, npc.getX(), npc.getY() + 1.6, npc.getZ(),
-                    40, 0.4, 0.4, 0.4, 0.6);
-        }
+        if (ctx.npc().getAnimation() != VillagerAnimationState.ENCH_SEAL) finishTimer = 0;
         if (finishTimer == 0) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
     }
 
     /**
-     * Glyphs drawn into the table from the library's shelves, the way a
-     * vanilla table pulls them from the shelves around it while it works.
+     * Glyphs drawn from the library's shelves into the open book before it, the way a vanilla table pulls them from the
+     * shelves around it. The word it reaches for is each client's own ({@code EnchanterMoments}).
      */
     private void drawGlyphs(Context ctx) {
         LibraryBuilding library = findLibrary(ctx);
@@ -607,20 +816,22 @@ public final class EnchanterActivity extends WorkActivity {
         for (BlockPos pos : library.getBookshelves()) {
             if (pos.distSqr(table) <= GLYPH_RANGE_SQ) near.add(pos);
         }
-        var random = ctx.npc().getRandom();
-        double x = table.getX() + 0.5, y = table.getY() + 2.0, z = table.getZ() + 0.5;
+        NpcEntity npc = ctx.npc();
+        var random = npc.getRandom();
+        double yaw = Math.toRadians(npc.yBodyRot);
+        double x = npc.getX() - Math.sin(yaw) * BOOK_AHEAD, y = npc.getY() + BOOK_UP + LETTERS_SINK,
+                z = npc.getZ() + Math.cos(yaw) * BOOK_AHEAD;
         for (int i = 0; i < 2; i++) {
             if (near.isEmpty()) {
-                ctx.level().sendParticles(ParticleTypes.ENCHANT, x, y - 1.0, z, 3, 0.4, 0.4, 0.4, 0.0);
+                ctx.level().sendParticles(ParticleTypes.ENCHANT, x, y - 0.6, z, 3, 0.4, 0.3, 0.4, 0.0);
                 return;
             }
             BlockPos from = near.get(random.nextInt(near.size()));
             // Count 0: the offsets are the particle's velocity, which for the
-            // enchant glyph means "start there and fly into the table".
+            // enchant glyph means "start there and fly here".
             ctx.level().sendParticles(ParticleTypes.ENCHANT, x, y, z, 0,
-                    from.getX() - table.getX() + random.nextFloat() - 0.5,
-                    from.getY() - table.getY() - random.nextFloat() - 1.0,
-                    from.getZ() - table.getZ() + random.nextFloat() - 0.5, 1.0);
+                    from.getX() + random.nextFloat() - x, from.getY() + random.nextFloat() - y,
+                    from.getZ() + random.nextFloat() - z, 1.0);
         }
     }
 
@@ -645,17 +856,13 @@ public final class EnchanterActivity extends WorkActivity {
         if (!ctx.npc().getInventory().addItem(book)) {
             com.alex.test.village.brain.ItemLossLog.drop(ctx.npc(), book, "enchanted book with a full pack");
         }
+        CraftingBubble.made(ctx.level(), table, book, HAT_TOP);
         countBook(ctx);
         workedThisSession = true;
         PLANS.remove(ctx.model().npcId);
         ctx.brain().onEnchanterExperience(ctx, EnchanterBalance.EXPERIENCE_PER_BOOK);
+        com.alex.test.village.brain.DiaryWork.count(ctx, "BOOKS", 1);
 
-        if (table != null) {
-            ctx.level().playSound(null, table, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.NEUTRAL, 0.8f, 1.0f);
-            ctx.level().playSound(null, table, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 0.7f, 1.2f);
-            ctx.level().sendParticles(ParticleTypes.ENCHANT, table.getX() + 0.5, table.getY() + 1.2,
-                    table.getZ() + 0.5, 30, 0.5, 0.4, 0.5, 0.6);
-        }
         diary(ctx, "ENCHANTER wrote " + written.describe() + (saved ? " (lapis saved)" : "")
                 + " | today " + booksToday(ctx) + "/" + EnchanterBalance.booksPerDay(skill));
 
@@ -667,23 +874,21 @@ public final class EnchanterActivity extends WorkActivity {
     }
 
     private void finishPaper(Context ctx) {
-        if (countItem(ctx, Items.SUGAR_CANE) < 3) return;
+        if (isTestWriting(ctx.model().npcId) || countItem(ctx, Items.SUGAR_CANE) < 3) return;
         consumeItems(ctx, Items.SUGAR_CANE, 3);
         give(ctx, new ItemStack(Items.PAPER, 3));
-        ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.VILLAGER_WORK_CARTOGRAPHER,
-                SoundSource.NEUTRAL, 0.7f, 1.0f);
+        CraftingBubble.made(ctx.level(), table, new ItemStack(Items.PAPER), HAT_TOP);
         ctx.brain().onEnchanterExperience(ctx, EnchanterBalance.EXPERIENCE_PER_BINDING);
         workedThisSession = true;
         diary(ctx, "ENCHANTER pressed 3 sugar cane into paper");
     }
 
     private void finishBinding(Context ctx) {
-        if (countItem(ctx, Items.PAPER) < 3 || countItem(ctx, Items.LEATHER) < 1) return;
+        if (isTestWriting(ctx.model().npcId) || countItem(ctx, Items.PAPER) < 3 || countItem(ctx, Items.LEATHER) < 1) return;
         consumeItems(ctx, Items.PAPER, 3);
         consumeItems(ctx, Items.LEATHER, 1);
         give(ctx, new ItemStack(Items.BOOK));
-        ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.VILLAGER_WORK_LIBRARIAN,
-                SoundSource.NEUTRAL, 0.7f, 1.0f);
+        CraftingBubble.made(ctx.level(), table, new ItemStack(Items.BOOK), HAT_TOP);
         ctx.brain().onEnchanterExperience(ctx, EnchanterBalance.EXPERIENCE_PER_BINDING);
         workedThisSession = true;
         diary(ctx, "ENCHANTER bound a book");
@@ -743,12 +948,41 @@ public final class EnchanterActivity extends WorkActivity {
         table = null;
     }
 
-    /** A shelf to read at: a random one, so it wanders the library a little. */
+    /**
+     * A shelf to read at: a random one, so it wanders the library a little. One it can stand right before, with another on
+     * top of it, if the library has any: there it takes the book out and puts it back. Best with no wall at its left, where
+     * it leans out along the backs. Never one somebody already stands at.
+     */
     @Nullable
-    private static BlockPos pickShelf(Context ctx, LibraryBuilding library) {
-        List<BlockPos> shelves = library.getBookshelves();
+    private BlockPos pickShelf(Context ctx, LibraryBuilding library) {
+        // The list is as old as the library's last scan: a shelf taken down since is no shelf.
+        List<BlockPos> shelves = new ArrayList<>(library.getBookshelves());
+        shelves.removeIf(pos -> !ctx.level().getBlockState(pos).is(Blocks.BOOKSHELF));
         if (shelves.isEmpty()) return null;
-        return shelves.get(ctx.npc().getRandom().nextInt(shelves.size()));
+        Set<BlockPos> all = new HashSet<>(shelves);
+        List<BlockPos> tall = new ArrayList<>(), roomy = new ArrayList<>();
+        for (BlockPos pos : shelves) {
+            if (!all.contains(pos.above())) continue;
+            BlockPos stand = library.getWalkTargetBeside(pos, ctx.mgr().getGraph(), ctx.npc().blockPosition());
+            if (stand == null || somebodyAt(ctx, stand)) continue;
+            tall.add(pos);
+            Direction facing = Direction.fromDelta(pos.getX() - stand.getX(), 0, pos.getZ() - stand.getZ());
+            if (facing == null) continue;
+            BlockPos head = stand.relative(facing.getCounterClockWise()).above();
+            if (ctx.level().getBlockState(head).getCollisionShape(ctx.level(), head).isEmpty()) roomy.add(pos);
+        }
+        tallShelf = !tall.isEmpty();
+        List<BlockPos> from = !roomy.isEmpty() ? roomy : tallShelf ? tall : shelves;
+        return from.get(ctx.npc().getRandom().nextInt(from.size()));
+    }
+
+    /** Whether another villager stands on {@code tile}, or close enough to bump into. */
+    private static boolean somebodyAt(Context ctx, BlockPos tile) {
+        for (VillagerModel other : ctx.mgr().getVillagers()) {
+            if (other == ctx.model() || other.puppet() == null) continue;
+            if (other.puppet().blockPosition().distSqr(tile) < 1) return true;
+        }
+        return false;
     }
 
     // =========================================================================
@@ -1038,6 +1272,7 @@ public final class EnchanterActivity extends WorkActivity {
      * one). Leaves the reason in the enchanter's status when the answer is no.
      */
     public static boolean hasWork(Context ctx) {
+        if (isTestWriting(ctx.model().npcId)) return true;
         ProfessionSettings settings = settings(ctx);
         if (!settings.getBool(EnchanterSettingsSchema.WORK_ENABLED)) {
             // Switched off: it makes nothing, but what it carries (lapis, blank

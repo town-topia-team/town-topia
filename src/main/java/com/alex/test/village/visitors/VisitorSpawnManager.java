@@ -44,9 +44,9 @@ public final class VisitorSpawnManager {
                              long departureAt, long visitEndedAt,
                              int morningsSinceVisit, long lastMorningDay,
                              int foundingVisitsLeft, long pendingArrivalAt,
-                             long pendingCancelAt) {
+                             long pendingCancelAt, List<String> wishes) {
         public static SavedState empty() {
-            return new SavedState(false, null, -1L, -1L, 0, -1L, 0, -1L, -1L);
+            return new SavedState(false, null, -1L, -1L, 0, -1L, 0, -1L, -1L, List.of());
         }
     }
 
@@ -103,7 +103,25 @@ public final class VisitorSpawnManager {
     public SavedState savedState() {
         return new SavedState(initialized, activeMerchantId, activeDepartureAt,
                 visitEndedAt, morningsSinceVisit, lastMorningDay, foundingVisitsLeft,
-                pendingArrivalAt, pendingCancelAt);
+                pendingArrivalAt, pendingCancelAt, wishes);
+    }
+
+    /** What the last merchant asked the next one to be brought (plan part D), item ids. */
+    private List<String> wishes = List.of();
+
+    public void setWishes(List<String> next) {
+        wishes = List.copyOf(next);
+        village.markPersistentDataDirty();
+    }
+
+    /** The wishes for the merchant whose list is being made now; cleared, as they are his. */
+    public List<String> takeWishes() {
+        List<String> out = wishes;
+        if (!out.isEmpty()) {
+            wishes = List.of();
+            village.markPersistentDataDirty();
+        }
+        return out;
     }
 
     public long pendingArrivalAt() { return pendingArrivalAt; }
@@ -149,6 +167,7 @@ public final class VisitorSpawnManager {
         foundingVisitsLeft = Math.max(0, restored.foundingVisitsLeft());
         pendingArrivalAt = restored.pendingArrivalAt();
         pendingCancelAt = restored.pendingCancelAt();
+        wishes = restored.wishes() == null ? List.of() : List.copyOf(restored.wishes());
         if (activeMerchantId == null) activeDepartureAt = -1L;
         else if (activeDepartureAt < 0L) {
             DynamicVillages.LOGGER.warn("[VillageManager {}] Cleared corrupt active merchant {} "
@@ -504,14 +523,30 @@ public final class VisitorSpawnManager {
     }
 
     /**
+     * Which merchant comes to {@code village} (Mini, Mid, Large): by its villagers and chance, a room stall tilting it
+     * toward the richer ones ({@link com.alex.test.entity.merchant.MerchantOdds}).
+     */
+    public static com.alex.test.entity.merchant.MerchantKind rollKind(ServerLevel level, VillageManager village) {
+        com.alex.test.village.building.MerchantStallBuilding stall = MerchantLogic.stallFor(village);
+        boolean room = stall != null && !stall.isOpenAir();
+        return com.alex.test.entity.merchant.MerchantOdds.pick(village.getVillagerIds().size(), room,
+                level.random.nextInt(100));
+    }
+
+    /**
      * The purse a merchant brings (MarketMemory.purseFor) and, on one of a new
      * village's founding visits, welcome prices: everything pays double, up to
      * the price table's ceiling, so the first stall and tradesman come sooner.
      */
     private void fillPurse(ServerLevel level, VisitorEntity visitor) {
         int villagers = village.getVillagerIds().size();
+        com.alex.test.entity.merchant.MerchantKind kind = rollKind(level, village);
+        visitor.setMerchantKind(kind);
+        visitor.rollWares();
         int purse = com.alex.test.village.economy.MarketMemory.get(level.getServer())
                 .newPurse(village.getVillageId(), villagers);
+        // the Mini brings less, the Large more (project 2 R2); an unlimited purse (-1) stays unlimited
+        if (purse > 0) purse = Math.max(1, (int) Math.round(purse * com.alex.test.entity.merchant.MerchantOdds.purseFactor(kind)));
         visitor.setPurse(purse);
         visitor.setWelcomeVisit(foundingVisitsLeft > 0);
         DynamicVillages.LOGGER.info("[VillageManager {}] Merchant brings {} emeralds{}.", shortId(), purse,

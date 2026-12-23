@@ -169,6 +169,8 @@ public final class MineRegrowth {
         int kept = isTorch(state) && DruidBalance.keepsTorches(skillLevel) ? 1 : 0;
         BlockState grown = DruidBalance.regrownRock(skillLevel, pos.getY(), wallRock(level, pos), level.random);
         level.setBlock(pos, grown, 3);
+        // Regrown rock, ore or not, is the mine's own again (a player's ore dug here before is forgotten).
+        com.alex.test.village.villagers.miner.PlacedOre.noteRemoved(level, pos);
         // The village listens for player edits, not villager ones; without
         // this the nav graph would go on routing through solid rock.
         ctx.mgr().noteBlockChanged(pos);
@@ -199,7 +201,10 @@ public final class MineRegrowth {
     /**
      * Where the druid stands to regrow {@code mine}: just outside the mouth,
      * one tile to the side of the approach, so the doorway itself stays free
-     * for the miner and the player. The approach tile is the fallback.
+     * for the miner and the player. A step back from the rock when there is
+     * room: right against it, the wall beside the way in is so close that every
+     * push of its moves went into the stone. Only when neither side has that room
+     * does it stand right beside the way in, and else on the approach tile.
      */
     @Nullable
     static BlockPos standSpot(Activity.Context ctx, MineBuilding mine) {
@@ -208,10 +213,15 @@ public final class MineRegrowth {
         Direction direction = mine.shaftDirection();
         BlockPos approach = MineBuilding.approachTiles(graph, mine.mouth(), direction)
                 .iterator().next();
+        BlockPos close = null;
         for (Direction side : new Direction[] {direction.getClockWise(), direction.getCounterClockWise()}) {
             NavNode beside = graph.nearestRoutable(approach.relative(side), 0, 1);
-            if (beside != null) return beside.feetPos();
+            if (beside == null) continue;
+            NavNode back = graph.nearestRoutable(beside.feetPos().relative(direction.getOpposite()), 0, 0);
+            if (back != null) return back.feetPos();
+            if (close == null) close = beside.feetPos();
         }
+        if (close != null) return close;
         NavNode front = graph.nearestRoutable(approach, 1, 1);
         return front == null ? null : front.feetPos();
     }

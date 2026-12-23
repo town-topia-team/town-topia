@@ -81,6 +81,8 @@ public final class EatActivity extends Activity {
     private final Set<Item> servedThisMeal = new HashSet<>();
     /** The evening meal: a proper meal, a dessert if one is carried, and the place counts. */
     private final boolean dinner;
+    /** Eaten on the spot, with no walk to a chair. */
+    private final boolean stayPut;
     /** Breakfast, lunch or dinner, rather than a snack; set when the meal is served. */
     private boolean properMeal;
     private boolean placeJoyGiven;
@@ -93,14 +95,24 @@ public final class EatActivity extends Activity {
     }
 
     public EatActivity(boolean dinner) {
+        this(dinner, false);
+    }
+
+    private EatActivity(boolean dinner, boolean stayPut) {
         this.dinner = dinner;
+        this.stayPut = stayPut;
+    }
+
+    /** A meal eaten right where the villager stands, never walking to a chair: for one hiding from a monster. */
+    static EatActivity whereItStands() {
+        return new EatActivity(false, true);
     }
 
     @Override
     protected void start(Context ctx) {
         ctx.model().stopMoving();
         // Already sitting (say, hungry while waiting in the tavern): eat right there.
-        if (!ctx.npc().isChairSeated()) chair = pickChair(ctx);
+        if (!stayPut && !ctx.npc().isChairSeated()) chair = pickChair(ctx);
         if (chair != null) {
             VillageChairs.claim(ctx.level(), chair.pos(), ctx.npc().getUUID());
         } else {

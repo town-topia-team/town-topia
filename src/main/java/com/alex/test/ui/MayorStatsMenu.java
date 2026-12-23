@@ -50,6 +50,12 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     @Nullable
     private final UUID villageId;
     /**
+     * The stamp the shop and the new Town Hall token take payment in: the running (or paused) village's realm ID,
+     * its own ID unless a Charter founded it (plan docs/features/economy/2026-12-19-linked-villages.plan.md).
+     */
+    @Nullable
+    private final UUID realmId;
+    /**
      * The running village has no owner and claims are on: the screen shows only the Claim page
      * ({@code VillageClaims.showsClaimPage}). Never with {@link #paused}, whose page comes first.
      */
@@ -71,6 +77,11 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     /** A paused village: its ID, so payment is counted as the server counts it, and where its token goes. */
     public record PausedVillage(UUID villageId, BlockPos townHall) {}
 
+    /** This player and the Mayor's Book: whether it opened this window, and whether they had one before. */
+    private MayorBookInfo book;
+    /** A book was asked for in this window (client): the button stops glowing. */
+    private boolean bookAsked;
+
     /** Last purchase outcome, rendered on the shop tab. Client-side only. */
     private String status = "";
     private boolean statusSuccess;
@@ -78,7 +89,8 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     public MayorStatsMenu(int id, Inventory inventory, MayorEntity mayor,
                           MayorStatsSnapshot snapshot, @Nullable PausedVillage paused, int townAlerts,
                           boolean everyInjury, @Nullable UUID villageId, boolean unclaimed,
-                          @Nullable com.alex.test.village.claims.LandView land) {
+                          @Nullable com.alex.test.village.claims.LandView land, @Nullable UUID realmId,
+                          MayorBookInfo book) {
         super(DynamicVillages.MAYOR_STATS_MENU.get(), id);
         this.mayor = mayor;
         this.mayorId = mayor.getId();
@@ -89,6 +101,8 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         this.villageId = villageId;
         this.unclaimed = unclaimed && paused == null;
         this.land = land;
+        this.realmId = realmId;
+        this.book = book;
     }
 
     public MayorStatsMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
@@ -103,6 +117,8 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         this.villageId = buffer.readBoolean() ? buffer.readUUID() : null;
         this.unclaimed = buffer.readBoolean();
         this.land = buffer.readBoolean() ? com.alex.test.village.claims.LandView.read(buffer) : null;
+        this.realmId = buffer.readBoolean() ? buffer.readUUID() : null;
+        this.book = MayorBookInfo.read(buffer);
     }
 
     public void writeClientData(FriendlyByteBuf buffer) {
@@ -120,6 +136,68 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         buffer.writeBoolean(unclaimed);
         buffer.writeBoolean(land != null);
         if (land != null) land.write(buffer);
+        buffer.writeBoolean(realmId != null);
+        if (realmId != null) buffer.writeUUID(realmId);
+        book.write(buffer);
+    }
+
+    /** The keys of the problems this window's Overview was sent with ({@code VillageProblems}); server only. */
+    private java.util.Set<String> problemsListed = java.util.Set.of();
+
+    public java.util.Set<String> problemsListed() {
+        return problemsListed;
+    }
+
+    public void setProblemsListed(java.util.Set<String> keys) {
+        problemsListed = java.util.Set.copyOf(keys);
+    }
+
+    /** Opened by the Mayor's Book: nothing is sold here and no room opens from it. */
+    public boolean byBook() {
+        return book.byBook();
+    }
+
+    /** This player has had a Mayor's Book, or just asked for one here. */
+    public boolean bookTaken() {
+        return book.taken() || bookAsked;
+    }
+
+    /** The first steps the village had done when this window opened ({@code FirstStep} bits). */
+    public int stepsDone() {
+        return book.stepsDone();
+    }
+
+    /** The ones finished since this player last read the list. */
+    public int stepsNew() {
+        return book.stepsNew();
+    }
+
+    /** The ones that cannot be done here as things are set now, so the list leaves them out. */
+    public int stepsOff() {
+        return book.stepsOff();
+    }
+
+    /** A step was finished while the window stood open: told to both sides' copies. */
+    public void applySteps(int done, int fresh) {
+        book = book.withSteps(done, fresh);
+    }
+
+    /** This player put the first steps away; on the client's copy as with births. */
+    public boolean stepsHidden() {
+        return book.stepsHidden();
+    }
+
+    public void setStepsHiddenLocally(boolean hidden) {
+        book = book.withHidden(hidden);
+    }
+
+    /** The world's day time when this player last looked at this Overview, before this window opened; -1 never. */
+    public long lastLook() {
+        return book.lastLook();
+    }
+
+    public void markBookAsked() {
+        bookAsked = true;
     }
 
     /** The running village has no owner yet: the screen shows only the Claim page. */
@@ -190,6 +268,12 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     @Nullable
     public UUID villageId() {
         return villageId;
+    }
+
+    /** The stamp payment is counted in (the village's realm ID); null when the Mayor has no village. */
+    @Nullable
+    public UUID realmId() {
+        return realmId;
     }
 
     /** Where the paused village's token goes; null while the village runs. */
@@ -303,12 +387,13 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
 
     @Override
     public boolean stillValid(Player player) {
-        return mayor == null || (mayor.isAlive() && player.distanceToSqr(mayor) < 64.0);
+        return mayor == null || com.alex.test.town.MayorBook.reaches(player, mayor, book.byBook());
     }
 
     @Override
     public boolean isForNpc(NpcEntity npc) {
-        return mayor == npc;
+        // By book the Mayor is not being talked to: it walks on and does not turn its head.
+        return mayor == npc && !book.byBook();
     }
 
     @Override

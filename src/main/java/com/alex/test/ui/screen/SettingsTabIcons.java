@@ -49,6 +49,8 @@ final class SettingsTabIcons {
         return switch (profession) {
             case ARCHER -> Items.BOW;
             case MAGE -> Items.AMETHYST_SHARD;
+            case RELIC_HUNTER -> Items.BRUSH;
+            case CARTOGRAPHER -> Items.MAP;
             case BUILDER -> Items.BRICKS;
             case BARD -> Items.NOTE_BLOCK;
             case BLACKSMITH -> Items.ANVIL;

@@ -81,6 +81,22 @@ public final class DiaryNews {
         }
     }
 
+    /**
+     * The Night Peddler left near {@code at} (plan 2026-12-19-night-peddler R8): villagers awake then and near (guards
+     * on watch, night owls) write it down: {@code code} is PEDDLER_SEEN, PEDDLER_CHASED or PEDDLER_TRADED.
+     */
+    public static void onPeddler(VillageManager village, ServerLevel level, BlockPos at, String code) {
+        try {
+            for (VillagerModel member : List.copyOf(village.getVillagers())) {
+                NpcEntity npc = member.puppet();
+                if (npc == null || !npc.isAlive() || npc.isSleeping() || npc.level() != level || !near(npc, at)) continue;
+                write(npc, level, code, member.brain().isDefender() ? "FIGHT" : "-", List.of());
+            }
+        } catch (RuntimeException failed) {
+            LOGGER.debug("[DiaryNews] skipped a peddler line: {}", failed.toString());
+        }
+    }
+
     /** The book's word for a log kind, or null when it is no news for a villager's diary. */
     @Nullable
     private static String codeOf(VillageLog.Kind kind, Component line) {
@@ -89,6 +105,8 @@ public final class DiaryNews {
             // Only a new building or one ready to use: not "can be reached again" or one that stopped.
             case BUILDING -> {
                 String key = line.getContents() instanceof TranslatableContents t ? t.getKey() : "";
+                // Storage plan 12-21 round 10: the storage rooms are nearly full and the village has no Discard Bin.
+                if (key.endsWith(".storage_full")) yield "STORAGE_FULL";
                 yield key.endsWith(".registered") || key.endsWith(".ready") ? "BUILDING" : null;
             }
             default -> null;

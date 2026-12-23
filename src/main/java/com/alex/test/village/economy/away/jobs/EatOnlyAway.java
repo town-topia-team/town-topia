@@ -37,13 +37,14 @@ public final class EatOnlyAway implements AwayJob {
             case MAGE -> "mage (its mana fills by time already)";
             case BARD -> "bard (plays for listeners)";
             case CLERIC -> "cleric (its heals are in the day's health)";
-            case DRUID -> "druid (its crop help is in the fields' growth)";
+            case DRUID -> "druid (its crop help and Dig Site refill are done each morning)";
             case TRADESMAN -> "tradesman (no merchant visits a sleeping village)";
             case BUILDER -> "builder (builds wait for you)";
+            case CARTOGRAPHER -> "cartographer (the map waits for you)";
             case CHILD -> "child (its school days count when you are back)";
             case NONE -> "jobless";
             // Jobs with an away file of their own never get here.
-            case FARMER, COOK, RANCHER, BUTCHER, LUMBERJACK, MINER, BLACKSMITH, ENCHANTER, TEACHER ->
+            case FARMER, COOK, RANCHER, BUTCHER, LUMBERJACK, MINER, BLACKSMITH, ENCHANTER, TEACHER, RELIC_HUNTER ->
                     profession.displayName().toLowerCase(java.util.Locale.ROOT);
         };
     }

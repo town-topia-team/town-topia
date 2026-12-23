@@ -4,6 +4,7 @@ import com.alex.test.Tr;
 import com.alex.test.village.building.ArcheryRangeBuilding;
 import com.alex.test.village.building.BuildingRequirements;
 import com.alex.test.village.building.WatchtowerBuilding;
+import com.alex.test.village.villagers.relichunter.RelicHunterBalance;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -45,7 +46,15 @@ public final class PlacementHelp {
                           @javax.annotation.Nullable MutableComponent fix) {}
 
     public static boolean covers(TokenType type) {
-        return type == TokenType.WATCHTOWER || type == TokenType.ARCHERY_RANGE;
+        // The Dig Site since 12-21: "the pit is only 0 tiles" was missed by a player with no hole dug yet.
+        return type == TokenType.WATCHTOWER || type == TokenType.ARCHERY_RANGE || type == TokenType.DIG_SITE;
+    }
+
+    /** A plain example size for {@code tiles} blocks of ground, nearly square: 20 is "5 by 4". */
+    public static String example(int tiles) {
+        int wide = (int) Math.ceil(Math.sqrt(Math.max(1, tiles)));
+        int long_ = (int) Math.ceil(Math.max(1, tiles) / (double) wide);
+        return wide + " by " + long_;
     }
 
     /** The plain words for a failure; {@code low} matters only for a tower that is too low. */
@@ -131,6 +140,47 @@ public final class PlacementHelp {
             case ROOM_NOT_ASSIGNED:
                 return new Problem(Tr.c("chat.dynamicvillages.placement.room_taken", "another building's door already uses this room"),
                         Tr.c("chat.dynamicvillages.placement.room_taken.fix", "Give the range its own room and its own door."));
+            // The Dig Site (12-21): a fence or walls round a dug pit, entered by a gate or a wooden door.
+            case DIG_SITE_NO_ENTRANCE:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_no_entrance", "there is no gate or door next to the token"),
+                        Tr.c("chat.dynamicvillages.placement.dig_no_entrance.fix", "Hang the token on the fence or wall right next to a fence gate or a wooden door."));
+            case DIG_SITE_IRON_DOOR:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_iron_door", "the door next to the token is an iron door"),
+                        Tr.c("chat.dynamicvillages.placement.dig_iron_door.fix", "Villagers can't open iron doors. Use a wooden door or a fence gate."));
+            case DIG_SITE_BLOCKED_ENTRANCE:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_entrance_blocked", "the spot just inside the gate or door is blocked"),
+                        Tr.c("chat.dynamicvillages.placement.dig_entrance_blocked.fix", "Clear the ground and 2 blocks of space just inside the entrance (at %s).", where));
+            case DIG_SITE_GATE_OVER_DROP:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_over_drop", "the gate or door opens straight over the pit"),
+                        Tr.c("chat.dynamicvillages.placement.dig_over_drop.fix", "Leave flat ground just inside the entrance (at %s), and dig the pit further in.", where));
+            case DIG_SITE_OPEN_OR_TOO_LARGE:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_open", "the fence has a gap, or the yard is too big"),
+                        Tr.c("chat.dynamicvillages.placement.dig_open.fix", "Close every gap with fences, walls or any blocks at least a slab high, and keep the yard to %s blocks of ground or less, about 20 by 25.",
+                                RelicHunterBalance.MAX_INSIDE_TILES));
+            case DIG_SITE_TOO_SMALL:
+                if (count <= 0) {
+                    return new Problem(Tr.c("chat.dynamicvillages.placement.dig_no_pit", "there is no pit dug inside yet"),
+                            Tr.c("chat.dynamicvillages.placement.dig_no_pit.fix", "Dig a hole inside the fence: %1$s blocks of ground or more (%2$s is enough) and %3$s blocks deep. Leave flat ground around it.",
+                                    required, example(required), RelicHunterBalance.MIN_DEPTH));
+                }
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_small", "the pit is only %1$s blocks of ground, and it needs %2$s", count, required),
+                        Tr.c("chat.dynamicvillages.placement.dig_small.fix", "Make the hole %s blocks of ground wider. Only ground lower than the flat ground around it counts.",
+                                Math.max(1, required - count)));
+            case DIG_SITE_TOO_SHALLOW:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_shallow", "the pit is only %1$s blocks deep, and it needs %2$s", count, required),
+                        Tr.c("chat.dynamicvillages.placement.dig_shallow.fix", "Dig at least one spot of the pit %s blocks below the flat ground around it.", required));
+            case DIG_SITE_UNREACHABLE:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_unreachable", "villagers can't get to the gate or door"),
+                        Tr.c("chat.dynamicvillages.placement.dig_unreachable.fix", "Make a path from the village to the outside of the entrance (at %s).", where));
+            case DIG_SITE_CANNOT_ENTER:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_cannot_enter", "villagers can't get onto the flat ground inside"),
+                        Tr.c("chat.dynamicvillages.placement.dig_cannot_enter.fix", "Make sure nothing blocks the entrance (at %s), and leave flat ground just inside it.", where));
+            case DIG_SITE_SHARED:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_shared", "another building's entrance is inside this yard"),
+                        Tr.c("chat.dynamicvillages.placement.dig_shared.fix", "One Dig Site per fenced yard. Move the other token (its entrance is at %s) or give each its own yard.", where));
+            case DIG_SITE_NO_LADDER_SPOT:
+                return new Problem(Tr.c("chat.dynamicvillages.placement.dig_no_ladder", "no flat ground touches the pit's edge"),
+                        Tr.c("chat.dynamicvillages.placement.dig_no_ladder.fix", "Leave flat ground right beside the pit, inside the fence, where the Delver can hang a ladder."));
             default:
                 return new Problem(null, null);
         }
@@ -172,6 +222,13 @@ public final class PlacementHelp {
      * as components, so each step is translated for each player.
      */
     private static List<Component> stepLines(TokenType type) {
+        if (type == TokenType.DIG_SITE) {
+            return List.of(Tr.c("chat.dynamicvillages.placement.recipe.dig_site",
+                    "How to build a Dig Site:\n1. Fence or wall in a yard, with a fence gate or a wooden door.\n"
+                            + "2. Dig a pit inside: %1$s blocks of ground or more, %2$s blocks deep. Leave flat ground around it.\n"
+                            + "3. Put the token in an item frame on the outside of the fence, right next to the gate or door.",
+                    RelicHunterBalance.MIN_PIT_TILES, RelicHunterBalance.MIN_DEPTH).withStyle(ChatFormatting.YELLOW));
+        }
         MutableComponent text = type == TokenType.WATCHTOWER
                 ? Tr.c("chat.dynamicvillages.placement.recipe.tower",
                         "How to build a watchtower:\n1. Build a floor at least %s blocks above the ground.\n"
@@ -201,6 +258,14 @@ public final class PlacementHelp {
                  ROOM_UNSAFE_LEDGE -> 3;
             case RANCH_GATE_UNREACHABLE, RANCH_CANNOT_ENTER_GATE, RANCH_NO_REACHABLE_TILES,
                  ROOM_UNREACHABLE -> 4;
+            // The Dig Site, in the order its check runs (12-21): entrance, yard, pit wide, pit deep, way in, ladder.
+            case DIG_SITE_NO_ENTRANCE, DIG_SITE_IRON_DOOR -> 1;
+            case DIG_SITE_BLOCKED_ENTRANCE, DIG_SITE_GATE_OVER_DROP, DIG_SITE_OPEN_OR_TOO_LARGE -> 2;
+            case DIG_SITE_TOO_SMALL -> 3;
+            case DIG_SITE_TOO_SHALLOW -> 4;
+            case DIG_SITE_UNREACHABLE, DIG_SITE_CANNOT_ENTER -> 5;
+            case DIG_SITE_SHARED -> 6;
+            case DIG_SITE_NO_LADDER_SPOT -> 7;
             default -> 0;
         };
     }

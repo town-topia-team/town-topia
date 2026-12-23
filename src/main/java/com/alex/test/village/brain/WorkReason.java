@@ -110,7 +110,23 @@ public enum WorkReason {
     /** Teacher, grey: no children to teach. */
     NO_PUPILS(Tone.DOING, null),
     /** Tradesman, grey: no merchant in the village to trade with. */
-    WAITING_FOR_MERCHANT(Tone.DOING, Items.EMERALD);
+    WAITING_FOR_MERCHANT(Tone.DOING, Items.EMERALD),
+
+    // Relic Hunter (docs/features/relic-hunter).
+    /** No brush, and none in storage: the Blacksmith makes them from copper, a feather and a stick. */
+    NEEDS_BRUSH(Tone.WAITING, Items.BRUSH),
+    /** The pit needs a ladder to get down, and there are no ladders or sticks to make them. */
+    NEEDS_LADDERS(Tone.WAITING, Items.LADDER),
+    /** Its Dig Site has no soil left to brush (stone, or the dig limit). */
+    DIG_SITE_DUG_OUT(Tone.WAITING, Items.DIRT),
+    /** Grey: a druid is growing earth back into its Dig Site. */
+    DIG_SITE_REFILLING(Tone.DOING, Items.MOSS_BLOCK),
+    /** Every place at the Dig Sites is taken (one Relic Hunter per 16 pit tiles). */
+    DIG_SITE_FULL(Tone.WAITING, Items.BRUSH),
+
+    // Cartographer (docs/features/cartographer): what the player drew on the village map.
+    /** Lumberjack: trees stand, but none in the areas it may cut in. */
+    NO_TREES_IN_AREA(Tone.WAITING, Items.FILLED_MAP);
 
     /** How the villager screen colours it: grey all is well, gold waiting on the player, red something is broken. */
     public enum Tone { DOING, WAITING, STUCK }

@@ -912,6 +912,13 @@ public final class FarmerActivity extends WorkActivity {
             // XP for every till, plant and harvest of any crop: full for the
             // day's first 24, a fifth after; bone meal and compost give none.
             if (paysExperience(completedType)) ctx.brain().onFarmerJob(ctx);
+            switch (completedType) {   // its diary's line about the day's work
+                case HARVEST, HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES ->
+                        com.alex.test.village.brain.DiaryWork.count(ctx, "HARVEST", 1);
+                case PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH ->
+                        com.alex.test.village.brain.DiaryWork.count(ctx, "PLANTED", 1);
+                default -> { }
+            }
         } else {
             ctx.mgr().farmers().reportFailure(ctx.model().npcId, job, ctx.level().getGameTime());
         }
@@ -935,6 +942,8 @@ public final class FarmerActivity extends WorkActivity {
     private boolean performJob(Context ctx, FarmerManager.Job current) {
         if (!FarmerSettings.of(ctx.npc()).works() || !jobAllowed(ctx, current)
                 || !ctx.mgr().farmers().validateJob(ctx.level(), current)) return false;
+        // Marked "Keep clear" since he set out.
+        if (FarmerManager.breaksNewGround(current.type()) && ctx.mgr().keepsClear(current.target())) return false;
         return switch (current.type()) {
             case TILL, RETILL -> till(ctx, current);
             case PLANT, PLANT_CANE -> plant(ctx, current.target(), current.plantingItem());
@@ -1061,6 +1070,7 @@ public final class FarmerActivity extends WorkActivity {
             level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(ctx.npc(), emptied));
             level.playSound(null, pos, SoundEvents.COMPOSTER_EMPTY, SoundSource.BLOCKS, 1f, 1f);
             ctx.npc().getInventory().addItem(meal);
+            com.alex.test.village.brain.CraftingBubble.made(level, pos, meal);
             compostDone = true;
             diary(ctx, "FARM emptied composter at " + pos.toShortString() + " -> 1 bone meal");
             return compostLeft > 0 ? FarmerCompost.TICKS_PER_ITEM : 0;
@@ -1401,8 +1411,12 @@ public final class FarmerActivity extends WorkActivity {
         return move != null || pickPoint != null || supplySub;
     }
 
-    /** Finish a tile action already in progress before attending to an open UI. */
-    public boolean isPerformingTileAction() {
+    /**
+     * Finish a tile action already in progress before attending to an open UI.
+     * Travel and supply runs pause at once, so the farmer faces the player while walking.
+     */
+    @Override
+    public boolean carriesOnWithScreenOpen() {
         if (workTimer <= 0 || job == null) return false;
         return switch (job.type()) {
             case TILL, RETILL, PLANT, PLANT_CANE,

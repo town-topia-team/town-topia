@@ -47,6 +47,8 @@ public final class PairDanceActivity extends Activity {
         NpcEntity npc = ctx.npc();
         if (npc.isSleeping()) npc.stopSleeping();
         if (npc.isChairSeated()) npc.standUpFromChair();
+        // The kick line lays an arm across the partner's back: no tankard in that hand.
+        TavernLife.putAway(npc);
     }
 
     @Override

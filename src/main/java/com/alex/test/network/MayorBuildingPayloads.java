@@ -5,22 +5,31 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.client.BuildingLocateHighlight;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.ui.ButcheryRoomMenu;
+import com.alex.test.ui.DigSiteRoomMenu;
 import com.alex.test.ui.HouseRoomMenu;
 import com.alex.test.ui.MayorStatsMenu;
 import com.alex.test.ui.MineRoomMenu;
 import com.alex.test.ui.RanchRoomMenu;
 import com.alex.test.ui.StorageRoomMenu;
+import com.alex.test.ui.TavernRoomMenu;
+import com.alex.test.ui.VillageMapMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.BarracksBuilding;
 import com.alex.test.village.building.ButcheryBuilding;
 import com.alex.test.village.building.ButcheryRoomAccess;
+import com.alex.test.village.building.DigSiteBuilding;
+import com.alex.test.village.building.DigSiteRoomAccess;
 import com.alex.test.village.building.MineBuilding;
 import com.alex.test.village.building.MineRoomAccess;
 import com.alex.test.village.building.RanchBuilding;
 import com.alex.test.village.building.RanchRoomAccess;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.building.MapRoomAccess;
+import com.alex.test.village.building.MapRoomBuilding;
+import com.alex.test.village.building.TavernBuilding;
+import com.alex.test.village.building.TavernRoomAccess;
 import com.alex.test.village.villagers.guard.behavior.GuardPostRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -38,7 +47,7 @@ import com.alex.test.network.compat.PayloadRegistrar;
 import javax.annotation.Nullable;
 import java.util.UUID;
 
-/** Messages of the Mayor's building overview: locating a building, opening a house, storage room, mine, Butchery or Ranch. */
+/** Messages of the Mayor's building overview: locating a building, opening a house, storage room, mine, Butchery, Ranch, Dig Site or Tavern. */
 public final class MayorBuildingPayloads {
     private MayorBuildingPayloads() {}
 
@@ -159,7 +168,55 @@ public final class MayorBuildingPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** From a house, storage, mine, Butchery or Ranch screen the Mayor opened: go back to the Mayor's screen. */
+    /** Open a Dig Site's window from the Mayor, wherever the pit is (12-21). */
+    public record OpenDigSite(int mayorId, UUID siteId) implements CustomPacketPayload {
+        public static final Type<OpenDigSite> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "mayor_open_dig_site"));
+        public static final StreamCodec<FriendlyByteBuf, OpenDigSite> CODEC = new StreamCodec<>() {
+            @Override public OpenDigSite decode(FriendlyByteBuf buf) {
+                return new OpenDigSite(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenDigSite payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.siteId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Tavern's window from the Mayor, wherever the Tavern is (12-21). */
+    public record OpenTavern(int mayorId, UUID tavernId) implements CustomPacketPayload {
+        public static final Type<OpenTavern> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "mayor_open_tavern"));
+        public static final StreamCodec<FriendlyByteBuf, OpenTavern> CODEC = new StreamCodec<>() {
+            @Override public OpenTavern decode(FriendlyByteBuf buf) {
+                return new OpenTavern(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenTavern payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.tavernId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open the village's map from the Mayor: for a Map Room of the Buildings list, or from the Land tab (no room). */
+    public record OpenMap(int mayorId, java.util.Optional<UUID> roomId) implements CustomPacketPayload {
+        public static final Type<OpenMap> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "mayor_open_map"));
+        public static final StreamCodec<FriendlyByteBuf, OpenMap> CODEC = new StreamCodec<>() {
+            @Override public OpenMap decode(FriendlyByteBuf buf) {
+                return new OpenMap(buf.readVarInt(), buf.readOptional(b -> b.readUUID()));
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenMap payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeOptional(payload.roomId(), (b, id) -> b.writeUUID(id));
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** From a house, storage, mine, Butchery, Ranch, Dig Site, Tavern or map screen the Mayor opened: go back to the Mayor's screen. */
     public record BackToMayor(int mayorId) implements CustomPacketPayload {
         public static final Type<BackToMayor> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "mayor_back_from_house"));
@@ -177,7 +234,8 @@ public final class MayorBuildingPayloads {
     public static void register(PayloadRegistrar registrar) {
         registrar.playToServer(Locate.TYPE, Locate.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
-            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            // Looking also works by the Mayor's Book; the rooms below open only at the Mayor.
+            MayorEntity mayor = com.alex.test.town.MayorBook.looking(payload.mayorId(), player);
             VillageManager village = mayor == null ? null : mayor.resolveManager();
             if (village == null) return;
             locate(player, village, payload);
@@ -273,13 +331,64 @@ public final class MayorBuildingPayloads {
             }
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_ranch_is_no_longer", "That Ranch is no longer registered."));
         }));
+        registrar.playToServer(OpenDigSite.TYPE, OpenDigSite.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof DigSiteBuilding site && site.getItemFrameId().equals(payload.siteId())) {
+                    DigSiteRoomAccess.open(player, village, site, mayor);
+                    mayor.markUiOpened(player);
+                    return;
+                }
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_dig_site_is_no_longer", "That Dig Site is no longer registered."));
+        }));
+        registrar.playToServer(OpenTavern.TYPE, OpenTavern.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof TavernBuilding tavern && tavern.getItemFrameId().equals(payload.tavernId())) {
+                    TavernRoomAccess.open(player, village, tavern, mayor);
+                    mayor.markUiOpened(player);
+                    return;
+                }
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_tavern_is_no_longer", "That Tavern is no longer registered."));
+        }));
+        registrar.playToServer(OpenMap.TYPE, OpenMap.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
+                    || !(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            MapRoomBuilding room = null;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof MapRoomBuilding one
+                        && payload.roomId().isPresent() && one.getItemFrameId().equals(payload.roomId().get())) room = one;
+            }
+            if (payload.roomId().isPresent() && room == null) {
+                player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_map_room_is_no_longer", "That Map Room is no longer registered."));
+                return;
+            }
+            // From the Land tab: whenever the village has a map, even with its Map Room gone, so nothing drawn on it is out of reach.
+            if (room == null && com.alex.test.village.cartography.VillageMaps.find(village) == null) return;
+            MapRoomAccess.open(player, village, room, mayor);
+            mayor.markUiOpened(player);
+        }));
         registrar.playToServer(BackToMayor.TYPE, BackToMayor.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
             int openedBy = player.containerMenu instanceof HouseRoomMenu house ? house.mayorId()
                     : player.containerMenu instanceof StorageRoomMenu storage ? storage.mayorId()
                     : player.containerMenu instanceof MineRoomMenu mine ? mine.mayorId()
                     : player.containerMenu instanceof ButcheryRoomMenu butchery ? butchery.mayorId()
-                    : player.containerMenu instanceof RanchRoomMenu ranch ? ranch.mayorId() : -1;
+                    : player.containerMenu instanceof RanchRoomMenu ranch ? ranch.mayorId()
+                    : player.containerMenu instanceof DigSiteRoomMenu dig ? dig.mayorId()
+                    : player.containerMenu instanceof TavernRoomMenu tavern ? tavern.mayorId()
+                    : player.containerMenu instanceof VillageMapMenu map ? map.mayorId() : -1;
             if (openedBy < 0 || openedBy != payload.mayorId()) return;
             MayorEntity mayor = nearMayor(player, payload.mayorId());
             if (mayor == null) {
@@ -321,8 +430,9 @@ public final class MayorBuildingPayloads {
 
     private static void send(ServerPlayer player, BlockPos min, BlockPos max, BlockPos door, String name) {
         PacketDistributor.sendToPlayer(player, new Highlight(min, max, door, HIGHLIGHT_TICKS));
-        player.sendSystemMessage(Component.literal(name + " at " + door.getX() + ", " + door.getY() + ", "
-                + door.getZ() + " has been outlined for 30 seconds in green"));
+        player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.located_building",
+                "%1$s at %2$s, %3$s, %4$s is outlined in green for 30 seconds.",
+                name, door.getX(), door.getY(), door.getZ()));
     }
 
     /** The Mayor whose screen the player has open, within reach. */

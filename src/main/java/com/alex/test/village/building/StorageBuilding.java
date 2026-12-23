@@ -2,6 +2,8 @@ package com.alex.test.village.building;
 
 import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
+import com.alex.test.block.DiscardBinBlock;
+import com.alex.test.block.DiscardBinBlockEntity;
 import com.alex.test.LegacyModId;
 import com.mojang.logging.LogUtils;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
@@ -153,6 +155,7 @@ public final class StorageBuilding extends Building {
         furnaceBlocks.clear();
         stonecutterBlocks.clear();
         composterBlocks.clear();
+        discardBlocks.clear();
 
         for (int x = minX - 1; x <= maxX + 1; x++) {
             for (int y = minY - 1; y <= maxY + 12; y++) {
@@ -163,8 +166,15 @@ public final class StorageBuilding extends Building {
                     // Only count furniture that can be used from this room's own
                     // nav tiles. This prevents stacked rooms with overlapping X/Z
                     // from stealing each other's chests/crafting tables.
+                    // A Discard Bin (storage plan 12-21 round 7) is never storage: kept apart, so no
+                    // deposit, withdraw, count or raider ever reaches it. Checked first, by block type.
+                    if (DiscardBinBlock.isBin(state)) {
+                        if (isStorageContainerInRoom(level, pos) && canUseChest(level, pos)) discardBlocks.add(pos);
+                        continue;
+                    }
                     if (StorageContainers.isStorageContainer(level, pos)
                             && isStorageContainerInRoom(level, pos) && canUseChest(level, pos)) {
+                        clearOldDiscardMark(level, pos);
                         functionalBlocks.add(pos);
                         // A double chest is one container: when only one half faces the room,
                         // the other half is storage too.
@@ -1772,6 +1782,56 @@ public final class StorageBuilding extends Building {
         }
         entity.setChanged();
         rememberSettings(pos, entity);
+    }
+
+    // =========================================================================
+    // Discard bins (storage plan 12-21 round 7: the Discard Bin block)
+    // =========================================================================
+    // A Discard Bin block inside the room is kept in discardBlocks, never in functionalBlocks, so
+    // every villager path that reads the room's containers skips it without being told. The dawn
+    // clear-out (StorageLimits) empties it and then puts what is over a limit in it. It is not a
+    // chest or barrel, so StorageContainers.inventory never reads it: binInventories does.
+    // Round 3 marked chests as bins instead (DISCARD_KEY): a chest still carrying that mark is
+    // storage again, and the scan wipes the mark the first time it meets it.
+
+    private static final String OLD_DISCARD_KEY = "dynamicvillages:storage_discard";
+    private final Set<BlockPos> discardBlocks = new LinkedHashSet<>();
+
+    /** This room's Discard Bins. Not storage: villagers never use them. */
+    public Set<BlockPos> getDiscardBlocks() {
+        return java.util.Collections.unmodifiableSet(discardBlocks);
+    }
+
+    /** Whether {@code pos} is one of this room's Discard Bins. */
+    public boolean isDiscardBin(BlockPos pos) {
+        return discardBlocks.contains(pos);
+    }
+
+    /** The bins' contents. */
+    public List<StorageInventory> discardInventories(ServerLevel level) {
+        return binInventories(level, discardBlocks);
+    }
+
+    /** The contents of the Discard Bins at {@code positions}; anything else there is left out. */
+    public static List<StorageInventory> binInventories(ServerLevel level, Iterable<BlockPos> positions) {
+        List<StorageInventory> result = new ArrayList<>();
+        for (BlockPos pos : positions) {
+            if (level.getBlockEntity(pos) instanceof DiscardBinBlockEntity bin) {
+                result.add(new StorageInventory.OfContainer(bin));
+            }
+        }
+        return result;
+    }
+
+    /** A chest marked as a bin by round 3's button: wipe the mark, so it is plain storage from now on. */
+    private void clearOldDiscardMark(ServerLevel level, BlockPos pos) {
+        var entity = settingsEntity(level, pos);
+        if (entity == null || !entity.getPersistentData().contains(OLD_DISCARD_KEY)) return;
+        entity.getPersistentData().remove(OLD_DISCARD_KEY);
+        entity.setChanged();
+        rememberSettings(pos, entity);
+        LOGGER.info("[StorageBuilding] container at {} was marked as a Discard bin by an older version; it is storage again.",
+                pos.toShortString());
     }
 
     // =========================================================================

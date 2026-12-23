@@ -57,7 +57,9 @@ public final class VanillaNavCount {
         /** Traveller fleeing outside the village (TravelerThreatResponse). */
         WILD_FLEE("wild-flee"),
         /** Kidnapped villager led to the raid camp (RaidManager). */
-        CAPTIVE("captive");
+        CAPTIVE("captive"),
+        /** Night Peddler walking to his dark spot or running off (NightPeddlerEntity, 12-19). */
+        PEDDLER("peddler");
 
         final String label;
 

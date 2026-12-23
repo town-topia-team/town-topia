@@ -29,9 +29,9 @@ import java.util.List;
 /**
  * {@code /villager sharpen}: a butcher with no brain at a grindstone of its
  * own, sharpening on a loop, for looking at the visit without waiting a day
- * for a worn sword. Each round is the real one: same clip, same length
- * ({@link ButcherActivity#SHARPEN_TICKS}), same sound and sparks
- * ({@link ButcherActivity#grindstoneEffects}). The sword is never repaired.
+ * for a worn sword. Each round is the real one: same clips (the wheel, then a
+ * look at the edge), same length ({@link ButcherActivity#SHARPEN_TICKS}), same
+ * sounds and sparks ({@link ButcherMoves#effects}). The sword is never repaired.
  *
  * <p>The grindstone is put down only on an empty spot and taken up again by
  * {@code /villager sharpen stop}; one that was already there is left alone.
@@ -161,9 +161,15 @@ public final class ButcherSharpenDemo {
         if (demo.ticks == 0) {
             // The sword comes out and the clip starts from its first frame, as at the real wheel.
             butcher.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
-            butcher.setAnimation(VillagerAnimationState.CRAFTING);
+            butcher.startWorkAnimation(VillagerAnimationState.BUTCHER_GRIND, 1f);
+        } else if (demo.ticks == VillagerAnimationState.BUTCHER_GRIND_TICKS) {
+            butcher.startWorkAnimation(VillagerAnimationState.BUTCHER_CHECK_EDGE, 1f);
+        } else {
+            boolean grinding = demo.ticks < VillagerAnimationState.BUTCHER_GRIND_TICKS;
+            ButcherMoves.effects(demo.level, demo.grindstone, butcher,
+                    grinding ? VillagerAnimationState.BUTCHER_GRIND : VillagerAnimationState.BUTCHER_CHECK_EDGE,
+                    grinding ? demo.ticks : demo.ticks - VillagerAnimationState.BUTCHER_GRIND_TICKS);
         }
-        if (demo.ticks % 10 == 0) ButcherActivity.grindstoneEffects(demo.level, demo.grindstone);
         if (++demo.ticks >= ButcherActivity.SHARPEN_TICKS) {
             butcher.setAnimation(VillagerAnimationState.IDLE);
             butcher.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);

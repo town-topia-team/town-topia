@@ -57,7 +57,7 @@ public final class VillageCrowding {
             if (tiles.isEmpty()) continue;
             int count = 0;
             for (NpcEntity npc : level.getEntitiesOfClass(NpcEntity.class, building.roomBox())) {
-                if (!npc.isAlive() || npc.isRemoved()) continue;
+                if (!npc.isAlive() || npc.isRemoved() || npc.isPreviewPuppet()) continue;
                 if (!isInside(npc, tiles)) continue;
                 if (whereIs.containsKey(npc.getNpcId())) continue;
                 VillagerModel model = village.getModel(npc.getNpcId());

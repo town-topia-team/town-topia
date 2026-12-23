@@ -23,17 +23,19 @@ import com.alex.test.village.villagers.teacher.SchoolClasses;
 import com.alex.test.village.villagers.teacher.SchoolDay;
 import com.alex.test.village.villagers.teacher.SchoolSeats;
 import com.alex.test.village.villagers.teacher.SchoolSubjects;
+import com.alex.test.village.villagers.teacher.TeachMoves;
 import com.alex.test.village.villagers.teacher.TeacherBalance;
 import com.alex.test.village.villagers.teacher.settings.TeacherSettingsSchema;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.InteractionHand;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LecternBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -68,6 +70,10 @@ import java.util.UUID;
  *       A village without children gets this once a day as lesson preparation.</li>
  * </ul>
  *
+ * <p>What it is seen doing are the moves of {@link TeachMoves}: they are started here one after the
+ * other ({@link #play}), and the villager stands in the middle of its tile, square to the class, the
+ * child or the lectern, for as long as they last ({@link #hold}).
+ *
  * <p>Each lesson unit pays every child in class ({@link PupilRecord}, at most a
  * day's limit) and the teacher its own experience (its 1..100 track).
  */
@@ -85,13 +91,13 @@ public final class TeacherActivity extends WorkActivity {
     /** After-school marking, or lesson preparation in a village without children. */
     private static final int MARKING_TICKS = 1200;
     private static final int MARKING_RECHECK_TICKS = 100;
-    private static final int RING_TICKS = 50;
+
     /** The bell counts as rung for this part of the day if it rang this soon after it began. */
     private static final int BELL_GRACE_TICKS = 200;
     /** A field trip goes no further than this from the school door. */
     private static final int TRIP_RANGE = 64;
     private static final int TRIP_GATHER_TICKS = 600;
-    private static final int TRIP_WATCH_TICKS = 1200;
+
     /** A workplace counts as busy, worth more as a trip, with one of its workers this near its door. */
     private static final int TRIP_WORKER_NEAR = 16;
     /** The class watches a worker from this far off, so it does not stand in the way. */
@@ -101,12 +107,29 @@ public final class TeacherActivity extends WorkActivity {
     /** Two teachers in one school: the bell counts as rung for both this soon after. */
     private static final int SHARED_BELL_TICKS = 40;
     private static final int YARD_DISTANCE = 3;
+    /** Behind the lectern with the class this near straight ahead (degrees), it stands square to the lectern. */
+    private static final float SQUARE_TO_LECTERN = 60f;
+    /** It turns this far from its lectern to the child that asks: further round, it would lean over the lectern's corner. */
+    private static final float TURN_TO_CHILD = 35f;
+    /** How fast it slides to its spot under a move that begins (blocks a tick), and from how far. */
+    private static final double CENTRE_SPEED = 0.04, CENTRE_RANGE = 0.75;
+    /** A walk can end most of a block short: the last step to the middle of the tile, how near is enough and for how long at most. */
+    private static final double STEP_NEAR = 0.12, STEP_FAR = 1.3;
+    private static final int STEP_TICKS = 20;
+    /** A standing child is met where it stands, this far off the middle of its tile (blocks). */
+    private static final double CHILD_OFF_MIDDLE = 0.3;
+    /** The child's floor may be this much higher or lower for a hand on its shoulder. */
+    private static final double SAME_FLOOR = 0.2;
 
-    private enum State { TO_BELL, RING, TO_STAND, CLASS, TO_YARD, YARD, TRIP_OUT, TRIP_WAIT, TRIP_WATCH, MARKING }
+    /** RING_OUT: the bell for lunch or home, where it stands; the class is over at its stroke. */
+    private enum State { TO_BELL, RING, TO_STAND, CLASS, TO_YARD, YARD, TRIP_OUT, TRIP_WAIT, TRIP_WATCH, RING_OUT, MARKING }
 
     private enum Stage { EXPLAIN, READ_ALOUD, WALK_ROWS, QUESTION, QUIET_WORK }
 
     @Nullable private MoveActivity move;
+    /** Where that walk goes, and the ticks of the last step onto the middle of it (0: not stepping). */
+    private BlockPos walkGoal = BlockPos.ZERO;
+    private int stepTicks;
     @Nullable private SchoolBuilding school;
     @Nullable private SchoolClasses.ClassKey key;
     @Nullable private BlockPos stand;
@@ -130,7 +153,6 @@ public final class TeacherActivity extends WorkActivity {
     private int level = 1;
 
     private int unitTimer = UNIT_TICKS;
-    private int ringTicks;
     private int stateTicks;
     private int emptyTicks;
     private int waitedTicks;
@@ -139,6 +161,8 @@ public final class TeacherActivity extends WorkActivity {
     private boolean taughtThisSession;
     private int lastPaidCount = -1;
     private Vec3 lookAt = Vec3.ZERO;
+    /** The middle of its class's seats. */
+    private Vec3 classCentre = Vec3.ZERO;
 
     @Nullable private Stage stage;
     private int stageTicks;
@@ -146,6 +170,18 @@ public final class TeacherActivity extends WorkActivity {
     @Nullable private UUID stageKid;
     /** WALK_ROWS: 0 walking over, 1 beside the child, 2 walking back. */
     private int rowStep;
+
+    /** The moves being played, the ticks since the first began, and the next one to start; null for none. */
+    @Nullable private TeachMoves.Plan moves;
+    private int moveTicks;
+    private int nextMove;
+    /** Where it stands and which way it faces while they last. */
+    private Vec3 holdSpot = Vec3.ZERO;
+    private float holdYaw;
+    /** The last way it explained this lesson's thing; -1 before the first. */
+    private int lastScene = -1;
+    /** The stage before ran to its end, the lesson's thing and the stick still up: the next can go straight on from there. */
+    private boolean thingInHand;
 
     // =========================================================================
     // WorkActivity contract
@@ -164,10 +200,10 @@ public final class TeacherActivity extends WorkActivity {
             pauseAWhile(ctx, "cannot get into its school");
             return;
         }
-        SchoolSeats.Layout layout = SchoolSeats.layout(ctx.level(), ctx.mgr().getGraph(), school,
-                key.lectern(), SchoolSeats.otherLecternsInUse(ctx.level(), school, key.lectern()));
+        List<BlockPos> otherClasses = SchoolSeats.otherLecternsInUse(ctx.level(), school, key.lectern());
+        SchoolSeats.Layout layout = SchoolSeats.layout(ctx.level(), ctx.mgr().getGraph(), school, key.lectern(), otherClasses);
         stand = layout.teacherStand();
-        lookAt = layout.classCentre();
+        lookAt = classCentre = layout.classCentre();
         if (stand == null) {
             pauseAWhile(ctx, "no room to stand beside lectern " + key.lectern().toShortString());
             key = null;
@@ -181,6 +217,8 @@ public final class TeacherActivity extends WorkActivity {
         boolean pupils = SchoolClasses.anyPupilFor(ctx, school, key);
         if (!phase.atSchool() || !pupils) {
             state = State.MARKING;
+            // Not among a colleague's pupils: the lectern's reading side may be in the middle of their rows.
+            if (!phase.atSchool() || otherClasses.isEmpty()) stand = markingSpot(ctx);
             walkTo(ctx, stand);
             diary(ctx, "TEACHER heading to lectern " + key.lectern().toShortString()
                     + (pupils ? " to mark today's work" : " to prepare lessons (no children)"));
@@ -218,6 +256,7 @@ public final class TeacherActivity extends WorkActivity {
         }
         stateTicks++;
         indoors = isIndoors(ctx);
+        if (state == State.RING_OUT) return tickRingOut(ctx);
         if (state == State.MARKING) return tickMarking(ctx);
 
         SchoolClasses.open(ctx.level(), key, me(ctx));
@@ -236,14 +275,12 @@ public final class TeacherActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
-        if (move != null) {
-            Status status = move.tickOuter(ctx);
+        if (move != null || stepTicks > 0) {
+            Status status = tickWalk(ctx);
             if (status == Status.RUNNING) {
                 if (state == State.TRIP_OUT) payUnit(ctx);
                 return Status.RUNNING;
             }
-            move.stop(ctx);
-            move = null;
             if (status == Status.FAILED && state != State.CLASS) {
                 return arriveFailed(ctx);
             }
@@ -266,20 +303,24 @@ public final class TeacherActivity extends WorkActivity {
 
     @Override
     public void doStop(Context ctx) {
-        if (move != null) { move.stop(ctx); move = null; }
+        endWalk(ctx);
         if (key != null) SchoolClasses.close(ctx.level(), key, me(ctx));
-        ctx.npc().clearDisplayItem();
+        stopMoves(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
     }
 
     @Override
     public boolean isMovingPhase() {
-        return move != null;
+        return move != null || stepTicks > 0;
     }
 
-    /** A class is open (in its seats, out at recess or on a trip): it carries on while a player looks. */
-    public boolean isHoldingClass() {
+    /**
+     * A class is open (in its seats, out at recess or on a trip): it carries on while a player looks.
+     * A teacher that stopped to face the player let the class time out, and the children left.
+     */
+    @Override
+    public boolean carriesOnWithScreenOpen() {
         return key != null && state != State.MARKING;
     }
 
@@ -312,7 +353,7 @@ public final class TeacherActivity extends WorkActivity {
 
     @Nullable
     private Status onPhaseChange(Context ctx, SchoolDay.Phase was, SchoolDay.Phase now) {
-        if (move != null) { move.stop(ctx); move = null; }
+        endWalk(ctx);
         endStage(ctx);
         boolean onTrip = state == State.TRIP_OUT || state == State.TRIP_WAIT || state == State.TRIP_WATCH;
         switch (now) {
@@ -349,24 +390,16 @@ public final class TeacherActivity extends WorkActivity {
                     if (state == State.TO_STAND) walkTo(ctx, stand);
                 }
             }
-            case LUNCH -> {
-                ringNow(ctx);
-                diary(ctx, "TEACHER lunch bell, class off until " + SchoolDay.clock(SchoolDay.LESSON_3_START));
-                return finish(ctx);
-            }
-            case AFTER, OFF -> {
-                ringNow(ctx);
-                SchoolClasses.close(ctx.level(), key, me(ctx));
-                diary(ctx, "TEACHER home bell");
-                proudOrSad(ctx);
-                if (!SchoolClasses.preparedOn(ctx.npc(), today(ctx)) && now == SchoolDay.Phase.AFTER
-                        && isAtSchool(ctx)) {
-                    state = State.MARKING;
-                    stateTicks = 0;
-                    walkTo(ctx, stand);
-                    return Status.RUNNING;
+            case LUNCH, AFTER, OFF -> {
+                if (!ringsTheBell(ctx)) {
+                    classOver(ctx);
+                    return afterClass(ctx);
                 }
-                return finish(ctx);
+                state = State.RING_OUT;
+                stateTicks = 0;
+                ctx.model().stopMoving();
+                play(ctx, TeachMoves.single(VillagerAnimationState.TEACH_BELL_HOME, 1), bellYaw(ctx));
+                return Status.RUNNING;
             }
             default -> { }
         }
@@ -392,6 +425,7 @@ public final class TeacherActivity extends WorkActivity {
     }
 
     private void beginLesson(Context ctx) {
+        lastScene = -1;
         Profession subject = SchoolSubjects.pick(ctx.mgr(), ctx.npc().getRandom(),
                 settings(ctx).getBool(TeacherSettingsSchema.VILLAGE_NEEDS));
         SchoolClasses.setSubject(ctx.level(), key, subject);
@@ -438,34 +472,74 @@ public final class TeacherActivity extends WorkActivity {
     private void startRinging(Context ctx) {
         state = State.RING;
         stateTicks = 0;
-        ringTicks = 0;
         ctx.model().stopMoving();
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        ctx.npc().holdDisplayItem(new ItemStack(Items.BELL), ctx.level().getGameTime() + RING_TICKS + 5);
+        play(ctx, TeachMoves.single(VillagerAnimationState.TEACH_BELL, 1), bellYaw(ctx));
     }
 
     private Status tickRing(Context ctx) {
-        if (ringTicks % 16 == 0 && ringTicks < 40) {
-            ctx.npc().swing(InteractionHand.MAIN_HAND);
-            ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.BELL_BLOCK,
-                    SoundSource.NEUTRAL, 1.6f, 1.5f);
-        }
-        if (++ringTicks < RING_TICKS) return Status.RUNNING;
-        ctx.npc().clearDisplayItem();
+        boolean ringing = tickMoves(ctx);
+        if (ringing) return Status.RUNNING;
+        stopMoves(ctx);
+        // It may be standing on its own tile already: no walk then to take the bell's last pose away.
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         SchoolClasses.bellRung(ctx.level(), key.school());
         diary(ctx, "TEACHER rang the bell");
         goOn(ctx, afterBell);
         return Status.RUNNING;
     }
 
-    /** One quick ring where it stands: lunch and home time. */
-    private void ringNow(Context ctx) {
-        if (!ringsTheBell(ctx)) return;
-        ctx.npc().holdDisplayItem(new ItemStack(Items.BELL), ctx.level().getGameTime() + 30);
-        ctx.npc().swing(InteractionHand.MAIN_HAND);
-        ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.BELL_BLOCK,
-                SoundSource.NEUTRAL, 1.6f, 1.5f);
-        SchoolClasses.bellRung(ctx.level(), key.school());
+    /** One stroke where it stands, for lunch or for home, and a wave after the children, who are off at the stroke. */
+    private Status tickRingOut(Context ctx) {
+        boolean ringing = tickMoves(ctx);
+        if (moveTicks == TeachMoves.HOME_BELL_RING) {
+            SchoolClasses.bellRung(ctx.level(), key.school());
+            classOver(ctx);
+        }
+        if (ringing) return Status.RUNNING;
+        stopMoves(ctx);
+        return afterClass(ctx);
+    }
+
+    /** Lunch or home time: the class is off. */
+    private void classOver(Context ctx) {
+        SchoolClasses.close(ctx.level(), key, me(ctx));
+        if (phase == SchoolDay.Phase.LUNCH) {
+            diary(ctx, "TEACHER lunch bell, class off until " + SchoolDay.clock(SchoolDay.LESSON_3_START));
+        } else {
+            diary(ctx, "TEACHER home bell");
+            proudOrSad(ctx);
+        }
+    }
+
+    /** The class is off: today's marking if it is still to do, else its own time. */
+    private Status afterClass(Context ctx) {
+        if (phase == SchoolDay.Phase.AFTER && !SchoolClasses.preparedOn(ctx.npc(), today(ctx)) && isAtSchool(ctx)) {
+            state = State.MARKING;
+            stateTicks = 0;
+            stand = markingSpot(ctx);
+            walkTo(ctx, stand);
+            return Status.RUNNING;
+        }
+        return finish(ctx);
+    }
+
+    /**
+     * Which way it rings: to the class or the yard, at the door into the school; but the bell swings out most of two
+     * blocks to its right, so another way if a wall is there.
+     */
+    private float bellYaw(Context ctx) {
+        BlockPos at = ctx.npc().blockPosition();
+        float first = isAt(ctx, school.entryTile(), 2) ? school.getInteriorDirection().toYRot() : yawTo(ctx, lookAt);
+        for (int turn = 0; turn < 4; turn++) {
+            Direction to = Direction.fromYRot(first + 90f * turn);
+            BlockPos right = at.relative(to.getClockWise()).above();
+            if (isOpen(ctx, right) && isOpen(ctx, right.relative(to))) return turn == 0 ? first : to.toYRot();
+        }
+        return first;
+    }
+
+    private static boolean isOpen(Context ctx, BlockPos pos) {
+        return ctx.level().getBlockState(pos).getCollisionShape(ctx.level(), pos).isEmpty();
     }
 
     /**
@@ -510,10 +584,37 @@ public final class TeacherActivity extends WorkActivity {
     // =========================================================================
 
     private void walkTo(Context ctx, BlockPos where) {
-        if (move != null) move.stop(ctx);
-        ctx.npc().clearDisplayItem();
+        endWalk(ctx);
+        stopMoves(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        walkGoal = where;
         move = new MoveActivity(where, VillagerModel.WALK_SPEED, false, true);
+    }
+
+    private void endWalk(Context ctx) {
+        if (move != null) move.stop(ctx);
+        move = null;
+        stepTicks = 0;
+    }
+
+    /** The walk, then the last step onto the middle of the tile it was for. */
+    private Status tickWalk(Context ctx) {
+        if (move != null) {
+            Status status = move.tickOuter(ctx);
+            if (status == Status.RUNNING) return Status.RUNNING;
+            endWalk(ctx);
+            if (status == Status.FAILED) return Status.FAILED;
+        }
+        NpcEntity npc = ctx.npc();
+        double x = walkGoal.getX() + 0.5, z = walkGoal.getZ() + 0.5, dx = x - npc.getX(), dz = z - npc.getZ();
+        double far = Math.sqrt(dx * dx + dz * dz);
+        if (far > STEP_NEAR && far < STEP_FAR && ++stepTicks <= STEP_TICKS) {
+            npc.getMoveControl().setWantedPosition(x, npc.getY(), z, 0.5);
+            return Status.RUNNING;
+        }
+        if (stepTicks > 0) npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), 0.0);
+        stepTicks = 0;
+        return Status.DONE;
     }
 
     private void arrived(Context ctx) {
@@ -539,7 +640,6 @@ public final class TeacherActivity extends WorkActivity {
                 // A walk along the rows ended.
                 if (stage == Stage.WALK_ROWS) rowArrived(ctx);
             }
-            case MARKING -> ctx.npc().setAnimation(VillagerAnimationState.READ);
             default -> { }
         }
     }
@@ -608,10 +708,7 @@ public final class TeacherActivity extends WorkActivity {
 
     private void tickReadingHour(Context ctx) {
         if (stage != null) endStage(ctx);
-        if (ctx.npc().getAnimation() != VillagerAnimationState.READ) {
-            ctx.npc().clearDisplayItem();
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
-        }
+        keepLooping(ctx, VillagerAnimationState.TEACH_READ_QUIET, classYaw(ctx, SchoolClasses.pupilsIn(ctx.level(), key)));
         SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.READING, null, 40);
     }
 
@@ -625,22 +722,21 @@ public final class TeacherActivity extends WorkActivity {
                 walkTo(ctx, stand);
                 return;
             }
+            thingInHand = stage == Stage.EXPLAIN && moves != null
+                    && ctx.npc().getAnimation() == com.alex.test.compat.J21.last(moves.pieces()).clip();
             nextStage(ctx, here);
             return;
         }
+        tickMoves(ctx);
         switch (stage) {
-            case EXPLAIN -> faceClass(ctx, here);
-            case READ_ALOUD -> lookDown(ctx);
-            case QUIET_WORK -> lookAtLectern(ctx);
+            case EXPLAIN, READ_ALOUD, QUIET_WORK -> { }
             case QUESTION -> {
-                lookAtKid(ctx, stageKid);
-                if (stageTicks == 40) ctx.npc().nod();
+                if (stageTicks == TeachMoves.QUESTION_NOD) ctx.npc().nod();
                 if (stageTicks == stageLength - 1) answered(ctx, stageKid);
             }
             case WALK_ROWS -> {
                 if (rowStep == 1) {
-                    lookAtKid(ctx, stageKid);
-                    if (stageTicks % 60 == 30) ctx.npc().nod();
+                    if (stageTicks == TeachMoves.WAKE_TAP) wake(ctx, stageKid);
                 } else if (rowStep == 2) {
                     // Back at the lectern after the walk.
                     stageLength = 0;
@@ -650,6 +746,7 @@ public final class TeacherActivity extends WorkActivity {
     }
 
     private void nextStage(Context ctx, List<UUID> here) {
+        boolean goesOn = thingInHand;
         endStage(ctx);
         rollDaydreams(ctx, here);
         int roll = ctx.npc().getRandom().nextInt(100);
@@ -665,29 +762,25 @@ public final class TeacherActivity extends WorkActivity {
         stageTicks = 0;
         stageKid = null;
         NpcEntity npc = ctx.npc();
-        long now = ctx.level().getGameTime();
         switch (next) {
-            case EXPLAIN -> {
-                stageLength = 160 + npc.getRandom().nextInt(140);
-                Profession subject = SchoolClasses.subject(ctx.level(), key);
-                npc.holdDisplayItem(new ItemStack(SchoolSubjects.prop(subject)), now + stageLength);
-                npc.setAnimation(VillagerAnimationState.ARM_ON_HIP);
-                SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.EXPLAIN, null, stageLength);
-            }
+            case EXPLAIN -> beginExplain(ctx, here, goesOn);
             case READ_ALOUD -> {
-                stageLength = 200 + npc.getRandom().nextInt(100);
-                npc.setAnimation(VillagerAnimationState.READ);
+                play(ctx, TeachMoves.reading(VillagerAnimationState.TEACH_READ_ALOUD, npc.getRandom()::nextInt), classYaw(ctx, here));
+                stageLength = moves.ticks();
                 SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.READ_ALOUD, null, stageLength);
             }
             case QUIET_WORK -> {
-                stageLength = 200 + npc.getRandom().nextInt(100);
-                npc.setAnimation(VillagerAnimationState.READ);
+                // The class works on its own: it marks at its lectern or reads, and keeps an eye on them.
+                VillagerAnimationState clip = npc.getRandom().nextBoolean() ? markingClip(ctx) : VillagerAnimationState.TEACH_READ_QUIET;
+                play(ctx, TeachMoves.reading(clip, npc.getRandom()::nextInt),
+                        clip == VillagerAnimationState.TEACH_READ_QUIET ? classYaw(ctx, here) : lecternYaw(ctx));
+                stageLength = moves.ticks();
                 SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.QUIET_WORK, null, stageLength);
             }
             case QUESTION -> {
                 stageKid = pickKid(ctx, here, false);
-                stageLength = 70;
-                npc.setAnimation(VillagerAnimationState.IDLE);
+                play(ctx, TeachMoves.single(VillagerAnimationState.TEACH_QUESTION, 1), childYaw(ctx, here, stageKid));
+                stageLength = moves.ticks();
                 SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.QUESTION, stageKid, stageLength);
                 VillagerModel kid = stageKid != null ? ctx.mgr().getModel(stageKid) : null;
                 if (kid != null) kid.brain().showIcon(ThoughtIcon.EMOTE_QUESTION, 50, ctx.level());
@@ -696,9 +789,10 @@ public final class TeacherActivity extends WorkActivity {
                 stageKid = pickKid(ctx, here, true);
                 BlockPos beside = stageKid != null ? besideKid(ctx, stageKid) : null;
                 if (beside == null) {
+                    // No room beside the child: it explains some more instead.
                     stage = Stage.EXPLAIN;
-                    stageLength = 160;
-                    npc.setAnimation(VillagerAnimationState.ARM_ON_HIP);
+                    stageKid = null;
+                    beginExplain(ctx, here, goesOn);
                     return;
                 }
                 stageLength = 600;
@@ -709,9 +803,18 @@ public final class TeacherActivity extends WorkActivity {
         }
     }
 
+    /** The lesson's thing in one hand, the stick in the other: shows it, explains it, acts the job out. */
+    private void beginExplain(Context ctx, List<UUID> here, boolean goesOn) {
+        lastScene = TeachMoves.nextScene(lastScene, ctx.npc().getRandom()::nextInt);
+        play(ctx, TeachMoves.explain(thingPath(ctx), lastScene, goesOn), classYaw(ctx, here));
+        stageLength = moves.ticks();
+        SchoolClasses.setCue(ctx.level(), key, SchoolClasses.CueKind.EXPLAIN, null, stageLength);
+    }
+
     private void endStage(Context ctx) {
+        thingInHand = false;
         if (stage == null) return;
-        ctx.npc().clearDisplayItem();
+        stopMoves(ctx);
         if (ctx.npc().getAnimation() != VillagerAnimationState.IDLE) {
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }
@@ -721,19 +824,54 @@ public final class TeacherActivity extends WorkActivity {
 
     /** A walk along the rows ended: beside the child, or back at the lectern. */
     private void rowArrived(Context ctx) {
-        if (rowStep == 0) {
-            rowStep = 1;
-            stageTicks = 0;
-            stageLength = 120;
-            ctx.npc().setAnimation(VillagerAnimationState.THINK);
-            if (stageKid != null && SchoolClasses.isDaydreaming(ctx.level(), stageKid)) {
-                SchoolClasses.wakeUp(ctx.level(), stageKid);
-                VillagerModel kid = ctx.mgr().getModel(stageKid);
-                if (kid != null) kid.brain().showIcon(ThoughtIcon.EMOTE_SURPRISED, 40, ctx.level());
-            }
-        } else {
+        if (rowStep != 0) {
             stageLength = 0;
+            return;
         }
+        stageTicks = 0;
+        NpcEntity kid = puppet(ctx, stageKid);
+        Direction to = kid != null ? towardsBeside(ctx, kid) : null;
+        if (to == null) {
+            // The way was blocked, or the child got up: back to the lectern.
+            rowStep = 2;
+            stageLength = 600;
+            walkTo(ctx, stand);
+            return;
+        }
+        rowStep = 1;
+        boolean dreaming = SchoolClasses.isDaydreaming(ctx.level(), stageKid), seated = kid.isChairSeated();
+        double floor = seated && kid.seatedChairPos() != null ? kid.seatedChairPos().getY() : kid.getY();
+        VillagerAnimationState clip = Math.abs(floor - ctx.npc().getY()) > SAME_FLOOR ? VillagerAnimationState.TEACH_READ_QUIET
+                : dreaming ? seated ? VillagerAnimationState.TEACH_WAKE : VillagerAnimationState.TEACH_WAKE_STAND
+                : seated ? VillagerAnimationState.TEACH_LEAN_IN : VillagerAnimationState.TEACH_LEAN_IN_STAND;
+        play(ctx, TeachMoves.single(clip, 1), to.toYRot());
+        // One block from where the child really is: its hand comes down on that shoulder.
+        BlockPos tile = ctx.npc().blockPosition();
+        holdSpot = new Vec3(
+                Mth.clamp(kid.getX() - to.getStepX(), tile.getX() + 0.5 - CHILD_OFF_MIDDLE, tile.getX() + 0.5 + CHILD_OFF_MIDDLE), 0,
+                Mth.clamp(kid.getZ() - to.getStepZ(), tile.getZ() + 0.5 - CHILD_OFF_MIDDLE, tile.getZ() + 0.5 + CHILD_OFF_MIDDLE));
+        stageLength = moves.ticks();
+    }
+
+    /** From the tile it stands on to the child's, when that is right beside it; else null. */
+    @Nullable
+    private static Direction towardsBeside(Context ctx, NpcEntity kid) {
+        BlockPos from = NavGraph.feetCell(ctx.npc()), at = tileOf(kid);
+        for (Direction d : Direction.Plane.HORIZONTAL) if (from.relative(d).equals(at)) return d;
+        return null;
+    }
+
+    /** The child's chair, or the tile it stands on (on a slab that is not its blockPosition). */
+    private static BlockPos tileOf(NpcEntity kid) {
+        return kid.isChairSeated() && kid.seatedChairPos() != null ? kid.seatedChairPos() : NavGraph.feetCell(kid);
+    }
+
+    /** The second tap on the shoulder: a daydreaming child is back with the class. */
+    private void wake(Context ctx, @Nullable UUID kidId) {
+        if (kidId == null || !SchoolClasses.isDaydreaming(ctx.level(), kidId)) return;
+        SchoolClasses.wakeUp(ctx.level(), kidId);
+        VillagerModel kid = ctx.mgr().getModel(kidId);
+        if (kid != null) kid.brain().showIcon(ThoughtIcon.EMOTE_SURPRISED, 40, ctx.level());
     }
 
     /** A child the teacher turns to: one daydreaming first when walking the rows. */
@@ -756,8 +894,7 @@ public final class TeacherActivity extends WorkActivity {
         NpcEntity puppet = kid != null ? kid.puppet() : null;
         NavGraph graph = ctx.mgr().getGraph();
         if (puppet == null || graph == null) return null;
-        BlockPos at = puppet.isChairSeated() && puppet.seatedChairPos() != null
-                ? puppet.seatedChairPos() : puppet.blockPosition();
+        BlockPos at = tileOf(puppet);
         for (Direction d : Direction.Plane.HORIZONTAL) {
             BlockPos tile = at.relative(d);
             if (!school.getNavMeshBlocks().contains(tile)) continue;
@@ -773,7 +910,7 @@ public final class TeacherActivity extends WorkActivity {
         for (VillagerModel m : ctx.mgr().getVillagers()) {
             NpcEntity other = m.puppet();
             if (other != null && other != ctx.npc() && other.isAlive()
-                    && other.blockPosition().equals(tile)) return true;
+                    && NavGraph.feetCell(other).equals(tile)) return true;
         }
         return false;
     }
@@ -834,6 +971,7 @@ public final class TeacherActivity extends WorkActivity {
         }
         if (paid > 0) {
             taughtThisSession = true;
+            com.alex.test.village.brain.DiaryWork.most(ctx, "TAUGHT", paid);
             ctx.brain().onTeacherUnit(ctx, TeacherBalance.unitWeight(paid));
             level = ctx.brain().teacherSkillLevel();
         }
@@ -869,12 +1007,9 @@ public final class TeacherActivity extends WorkActivity {
 
     private Status tickYard(Context ctx) {
         // Watch the children play.
-        if (--centreTimer <= 0) {
-            centreTimer = 20;
-            SchoolClasses.Recess recess = SchoolClasses.recess(ctx.level(), key);
-            if (recess != null) lookAt = Vec3.atCenterOf(recess.centre);
-        }
-        ctx.npc().getLookControl().setLookAt(lookAt.x, lookAt.y, lookAt.z, 20f, 20f);
+        SchoolClasses.Recess recess = SchoolClasses.recess(ctx.level(), key);
+        if (recess != null) lookAt = Vec3.atCenterOf(recess.centre);
+        keepLooping(ctx, VillagerAnimationState.TEACH_WATCH, yawTo(ctx, lookAt));
         return Status.RUNNING;
     }
 
@@ -1060,27 +1195,18 @@ public final class TeacherActivity extends WorkActivity {
             if (here >= all || stateTicks >= TRIP_GATHER_TICKS) {
                 state = State.TRIP_WATCH;
                 stateTicks = 0;
-                Profession subject = SchoolClasses.subject(ctx.level(), key);
-                ctx.npc().holdDisplayItem(new ItemStack(SchoolSubjects.prop(subject)),
-                        ctx.level().getGameTime() + TRIP_WATCH_TICKS);
-                ctx.npc().setAnimation(VillagerAnimationState.ARM_ON_HIP);
+                play(ctx, TeachMoves.trip(thingPath(ctx)), workerYaw(ctx));
                 diary(ctx, "TEACHER field trip: " + here + " child(ren) watching");
             }
             return Status.RUNNING;
         }
-        // Watching: face the worker (or the workplace), now and then turn to the children.
-        if (stateTicks % 200 < 140) {
-            NpcEntity worker = tripWorkerPuppet(ctx);
-            if (worker != null) ctx.npc().getLookControl().setLookAt(worker, 20f, 20f);
-            else ctx.npc().getLookControl().setLookAt(Vec3.atCenterOf(tripLook));
-        } else {
-            faceClass(ctx, SchoolClasses.pupilsIn(ctx.level(), key));
+        // Watching: shows them the worker (or the workplace), then turns to the children and explains.
+        if (moves != null && (moves.turnsAt(moveTicks) || !moves.toClass(moveTicks) && moveTicks % 20 == 0)) {
+            holdYaw = moves.toClass(moveTicks) ? yawTo(ctx, classMiddle(ctx, SchoolClasses.pupilsIn(ctx.level(), key))) : workerYaw(ctx);
         }
-        if (stateTicks < TRIP_WATCH_TICKS) return Status.RUNNING;
+        if (tickMoves(ctx)) return Status.RUNNING;
         diary(ctx, "TEACHER field trip over, back to school");
         SchoolClasses.setMode(ctx.level(), key, SchoolClasses.Mode.CLASS);
-        ctx.npc().clearDisplayItem();
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         state = State.TO_STAND;
         walkTo(ctx, stand);
         return Status.RUNNING;
@@ -1091,23 +1217,16 @@ public final class TeacherActivity extends WorkActivity {
     // =========================================================================
 
     private Status tickMarking(Context ctx) {
-        if (move != null) {
-            Status status = move.tickOuter(ctx);
+        if (move != null || stepTicks > 0) {
+            Status status = tickWalk(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
-            move.stop(ctx);
-            move = null;
             if (status == Status.FAILED) {
                 pauseAWhile(ctx, "could not reach its spot " + stand.toShortString());
                 return finish(ctx);
             }
             stateTicks = 0;
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
-            return Status.RUNNING;
         }
-        lookAtLectern(ctx);
-        if (ctx.npc().getAnimation() != VillagerAnimationState.READ) {
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
-        }
+        keepLooping(ctx, markingClip(ctx), lecternYaw(ctx));
         if (stateTicks % MARKING_RECHECK_TICKS == 0 && phaseNow(ctx).atSchool()
                 && SchoolClasses.anyPupilFor(ctx, school, key)) {
             diary(ctx, "TEACHER a child can come now, opening class");
@@ -1128,39 +1247,159 @@ public final class TeacherActivity extends WorkActivity {
     private void faceClass(Context ctx, List<UUID> here) {
         if (--centreTimer <= 0) {
             centreTimer = 20;
-            double x = 0, y = 0, z = 0;
-            int n = 0;
-            for (UUID id : here) {
-                VillagerModel model = ctx.mgr().getModel(id);
-                NpcEntity pupil = model != null ? model.puppet() : null;
-                if (pupil == null) continue;
-                Vec3 eye = pupil.getEyePosition();
-                x += eye.x; y += eye.y; z += eye.z;
-                n++;
-            }
-            if (n > 0) lookAt = new Vec3(x / n, y / n, z / n);
+            classMiddle(ctx, here);
         }
         ctx.npc().getLookControl().setLookAt(lookAt.x, lookAt.y, lookAt.z, 20f, 20f);
     }
 
-    private void lookAtKid(Context ctx, @Nullable UUID kidId) {
-        VillagerModel kid = kidId != null ? ctx.mgr().getModel(kidId) : null;
-        NpcEntity puppet = kid != null ? kid.puppet() : null;
-        if (puppet != null) ctx.npc().getLookControl().setLookAt(puppet, 20f, 20f);
+    /** The middle of the children who are here, else of their seats. */
+    private Vec3 classMiddle(Context ctx, List<UUID> here) {
+        double x = 0, y = 0, z = 0;
+        int n = 0;
+        for (UUID id : here) {
+            NpcEntity pupil = puppet(ctx, id);
+            if (pupil == null) continue;
+            Vec3 eye = pupil.getEyePosition();
+            x += eye.x; y += eye.y; z += eye.z;
+            n++;
+        }
+        lookAt = n > 0 ? new Vec3(x / n, y / n, z / n) : classCentre;
+        return lookAt;
     }
 
-    private void lookAtLectern(Context ctx) {
-        BlockPos lectern = key.lectern();
-        ctx.npc().getLookControl().setLookAt(lectern.getX() + 0.5, lectern.getY() + 0.9,
-                lectern.getZ() + 0.5, 20f, 20f);
+    @Nullable
+    private static NpcEntity puppet(Context ctx, @Nullable UUID id) {
+        VillagerModel model = id != null ? ctx.mgr().getModel(id) : null;
+        return model != null ? model.puppet() : null;
     }
 
-    private void lookDown(Context ctx) {
+    private static float yawTo(Context ctx, Vec3 at) {
+        double dx = at.x - ctx.npc().getX(), dz = at.z - ctx.npc().getZ();
+        if (dx * dx + dz * dz < 1.0e-4) return ctx.npc().getYRot();
+        return Mth.wrapDegrees((float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90f);
+    }
+
+    private float lecternYaw(Context ctx) {
+        // From the middle of its tile: it may still have a step to go to it.
+        BlockPos at = NavGraph.feetCell(ctx.npc()), lectern = key.lectern();
+        if (at.distManhattan(lectern) != 1 || at.getY() != lectern.getY()) return yawTo(ctx, Vec3.atCenterOf(lectern));
+        return Direction.getNearest(lectern.getX() - at.getX(), 0, lectern.getZ() - at.getZ()).toYRot();
+    }
+
+    /** To the class: square to its lectern when they sit beyond it. */
+    private float classYaw(Context ctx, List<UUID> here) {
+        float there = yawTo(ctx, classMiddle(ctx, here));
+        if (!NavGraph.feetCell(ctx.npc()).equals(stand)) return there;
+        float lectern = lecternYaw(ctx);
+        return Math.abs(Mth.wrapDegrees(there - lectern)) <= SQUARE_TO_LECTERN ? lectern : there;
+    }
+
+    /** To the child that asks, not far round from where it teaches. */
+    private float childYaw(Context ctx, List<UUID> here, @Nullable UUID kidId) {
+        float square = classYaw(ctx, here);
+        NpcEntity kid = puppet(ctx, kidId);
+        if (kid == null) return square;
+        return square + Mth.clamp(Mth.wrapDegrees(yawTo(ctx, kid.position()) - square), -TURN_TO_CHILD, TURN_TO_CHILD);
+    }
+
+    private float workerYaw(Context ctx) {
+        NpcEntity worker = tripWorkerPuppet(ctx);
+        return yawTo(ctx, worker != null ? worker.position() : Vec3.atCenterOf(tripLook));
+    }
+
+    /** Where it marks: on the lectern's reading side (the class is gone, it may stand on theirs), else where it teaches. */
+    private BlockPos markingSpot(Context ctx) {
+        BlockState lectern = ctx.level().getBlockState(key.lectern());
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null || !(lectern.getBlock() instanceof LecternBlock)) return stand;
+        BlockPos side = key.lectern().relative(lectern.getValue(LecternBlock.FACING));
+        NavNode node = school.getNavMeshBlocks().contains(side) ? graph.nodeAt(side.getX(), side.getY(), side.getZ()) : null;
+        return node != null && node.isRoutable() ? side : stand;
+    }
+
+    /**
+     * Bent over the lectern with a quill when it stands where a reader would (the lectern may be turned any way, or it at
+     * its side); a book lying there already is the one it writes in. Else it reads.
+     */
+    private VillagerAnimationState markingClip(Context ctx) {
+        BlockState lectern = ctx.level().getBlockState(key.lectern());
+        if (!(lectern.getBlock() instanceof LecternBlock)
+                || !NavGraph.feetCell(ctx.npc()).equals(key.lectern().relative(lectern.getValue(LecternBlock.FACING)))) {
+            return VillagerAnimationState.TEACH_READ_QUIET;
+        }
+        return lectern.getValue(LecternBlock.HAS_BOOK) ? VillagerAnimationState.TEACH_MARK_OWN : VillagerAnimationState.TEACH_MARK;
+    }
+
+    // =========================================================================
+    // Its moves
+    // =========================================================================
+
+    /** The lesson's thing by its registry path. */
+    private String thingPath(Context ctx) {
+        return BuiltInRegistries.ITEM.getKey(SchoolSubjects.prop(SchoolClasses.subject(ctx.level(), key))).getPath();
+    }
+
+    /** Starts {@code plan} on the tile it stands on, facing {@code yaw}. */
+    private void play(Context ctx, TeachMoves.Plan plan, float yaw) {
+        moves = plan;
+        moveTicks = 0;
+        nextMove = 0;
+        BlockPos tile = ctx.npc().blockPosition();
+        holdSpot = new Vec3(tile.getX() + 0.5, 0, tile.getZ() + 0.5);
+        holdYaw = yaw;
+        startDue(ctx);
+        hold(ctx);
+    }
+
+    /** One tick of them; false once the last is over. */
+    private boolean tickMoves(Context ctx) {
+        if (moves == null) return false;
+        moveTicks++;
+        startDue(ctx);
+        if (ctx.npc().getAnimation() == VillagerAnimationState.IDLE) {
+            // Somebody else had it for a moment (a cleric, a preview): the running move again.
+            nextMove--;
+            startDue(ctx);
+        }
+        hold(ctx);
+        return moveTicks < moves.ticks();
+    }
+
+    private void startDue(Context ctx) {
         NpcEntity npc = ctx.npc();
-        double yaw = Math.toRadians(npc.getYRot());
-        Vec3 eye = npc.getEyePosition();
-        npc.getLookControl().setLookAt(eye.x - Math.sin(yaw) * 0.7, eye.y - 0.7, eye.z + Math.cos(yaw) * 0.7,
-                20f, 20f);
+        while (nextMove < moves.pieces().size() && moves.pieces().get(nextMove).start() <= moveTicks) {
+            VillagerAnimationState clip = moves.pieces().get(nextMove++).clip();
+            npc.setCookProp(clip.showsLessonThing()
+                    ? new ItemStack(SchoolSubjects.prop(SchoolClasses.subject(ctx.level(), key))) : ItemStack.EMPTY);
+            npc.startWorkAnimation(clip, 1f);
+        }
+    }
+
+    /** {@code clip} (a loop) over and over, facing {@code yaw}; put back if something ended it. */
+    private void keepLooping(Context ctx, VillagerAnimationState clip, float yaw) {
+        if (moves != null && ctx.npc().getAnimation() == clip) {
+            holdYaw = yaw;
+            hold(ctx);
+        } else {
+            play(ctx, TeachMoves.single(clip, 1), yaw);
+        }
+    }
+
+    /** In the middle of its tile and square to what it does; clients turn it there smoothly (NpcEntity.createBodyControl). */
+    private void hold(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        Vec3 off = new Vec3(holdSpot.x - npc.getX(), 0, holdSpot.z - npc.getZ());
+        double far = off.length();
+        if (far > 0.01 && far < CENTRE_RANGE) npc.move(MoverType.SELF, far <= CENTRE_SPEED ? off : off.scale(CENTRE_SPEED / far));
+        npc.setYRot(holdYaw);
+        npc.setYBodyRot(holdYaw);
+        npc.setYHeadRot(holdYaw);
+    }
+
+    /** No more moves; what it held goes with them. The caller says what it does next. */
+    private void stopMoves(Context ctx) {
+        moves = null;
+        ctx.npc().setCookProp(ItemStack.EMPTY);
     }
 
     // =========================================================================
@@ -1170,10 +1409,6 @@ public final class TeacherActivity extends WorkActivity {
     private Status finish(Context ctx) {
         if (key != null) SchoolClasses.close(ctx.level(), key, me(ctx));
         endStage(ctx);
-        ctx.npc().clearDisplayItem();
-        if (ctx.npc().getAnimation() == VillagerAnimationState.READ) {
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        }
         return taughtThisSession ? Status.DONE : Status.FAILED;
     }
 
@@ -1202,12 +1437,12 @@ public final class TeacherActivity extends WorkActivity {
 
     /** On the school's floor (or its doorway tile). */
     private boolean isIndoors(Context ctx) {
-        BlockPos at = ctx.npc().blockPosition();
+        BlockPos at = NavGraph.feetCell(ctx.npc());
         return school.getNavMeshBlocks().contains(at) || at.equals(school.entryTile());
     }
 
     private boolean isAtSchool(Context ctx) {
-        return school.getNavMeshBlocks().contains(ctx.npc().blockPosition())
+        return school.getNavMeshBlocks().contains(NavGraph.feetCell(ctx.npc()))
                 || isAt(ctx, school.entryTile(), 2);
     }
 

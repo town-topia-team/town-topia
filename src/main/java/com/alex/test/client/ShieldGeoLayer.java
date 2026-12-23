@@ -15,10 +15,11 @@ import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
-import software.bernie.geckolib.util.RenderUtils;
+
 
 /**
- * Draws a guard's or captain's shield while it is raised.
+ * Draws a guard's or captain's shield: raised, and lowered on the arm while the sword is out
+ * ({@link NpcEntity#showsShieldOnArm}).
  *
  * <p>The shield is placed by the {@code shield} bone of the model
  * ({@code geo/base_villager.json}, under the left forearm), so it can be moved
@@ -73,7 +74,10 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         GeoBone lower = BentLimb.lowerOf(bone);
         GeoBone shieldBone = lower != null ? childNamed(lower, SHIELD_BONE) : null;
         if (shieldBone == null) return;
-        if (!entity.showsShieldUp()) return;
+        // Lowered it goes with the sword: put away with it for a meal, a book, a wash, a nap.
+        // In a talk never, not even beside a sword he holds up for the other to see.
+        if (!entity.showsShieldUp() && !(entity.showsShieldOnArm() && !entity.makesTalkMove()
+                && HeldItemGeoLayer.displayedStack(entity).is(net.minecraft.tags.ItemTags.SWORDS))) return;
         // Counted on the shield's own arm only (it was counted on every bone before).
         if (DetailCull.hidesItems()) {                 // too small on screen for a shield
             VillagerFrameStats.detailExtra();
@@ -89,11 +93,8 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         poseStack.pushPose();
         poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
         poseStack.mulPose(grip.rotation());
-        // The bone's own move, in the forearm's frame (GeckoLib keys x negated). Clips whose
-        // elbow spin was taken out (tools/ElbowUntwist.java) key it to keep the shield in place.
-        poseStack.translate(-shieldBone.getPosX() / 16f, shieldBone.getPosY() / 16f, shieldBone.getPosZ() / 16f);
-        // The bone's own turn, as set in Blockbench (GeckoLib's order: Z, Y, X).
-        RenderUtils.rotateMatrixAroundBone(poseStack, shieldBone);
+        // The bone's own move and turn as the guard's clips key them, or the lowered carry (GuardHold).
+        GuardHold.SHIELD.apply(poseStack, entity, shieldBone, partialTick);
         poseStack.translate(tune.offsetX() / 16f, tune.offsetY() / 16f, tune.offsetZ() / 16f);
         poseStack.mulPose(Axis.XP.rotationDegrees(tune.rotX()));
         poseStack.mulPose(Axis.YP.rotationDegrees(tune.rotY()));

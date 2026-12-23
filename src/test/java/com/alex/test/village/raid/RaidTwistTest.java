@@ -17,7 +17,7 @@ class RaidTwistTest {
     void tierOneGetsAtMostOneSmallTwist() {
         Random rng = new Random(77);
         for (int run = 0; run < 400; run++) {
-            List<RaidTwist> twists = RaidTwist.roll(1, rng);
+            List<RaidTwist> twists = RaidTwist.roll(1, true, rng);
             assertTrue(twists.size() <= 1);
             assertFalse(twists.contains(RaidTwist.SIEGE_BEAST));
             assertFalse(twists.contains(RaidTwist.ELITE_GEAR));
@@ -28,7 +28,7 @@ class RaidTwistTest {
     void eliteGearOnlyAtTierThree() {
         Random rng = new Random(77);
         for (int run = 0; run < 400; run++) {
-            assertFalse(RaidTwist.roll(2, rng).contains(RaidTwist.ELITE_GEAR));
+            assertFalse(RaidTwist.roll(2, true, rng).contains(RaidTwist.ELITE_GEAR));
         }
     }
 
@@ -37,7 +37,7 @@ class RaidTwistTest {
         boolean sawTwo = false;
         Random rng = new Random(77);
         for (int run = 0; run < 400; run++) {
-            List<RaidTwist> twists = RaidTwist.roll(3, rng);
+            List<RaidTwist> twists = RaidTwist.roll(3, true, rng);
             assertTrue(twists.size() <= 2);
             assertEquals(twists.size(), new HashSet<>(twists).size());
             sawTwo |= twists.size() == 2;
@@ -49,7 +49,7 @@ class RaidTwistTest {
     void aboutHalfOfRaidsHaveATwist() {
         Random rng = new Random(9);
         int with = 0;
-        for (int i = 0; i < 4000; i++) if (!RaidTwist.roll(2, rng).isEmpty()) with++;
+        for (int i = 0; i < 4000; i++) if (!RaidTwist.roll(2, true, rng).isEmpty()) with++;
         assertTrue(with > 1700 && with < 2300, "with " + with);
     }
 
@@ -57,8 +57,17 @@ class RaidTwistTest {
     void everyTwistCanCome() {
         Set<RaidTwist> seen = new HashSet<>();
         Random rng = new Random(2);
-        for (int i = 0; i < 4000; i++) seen.addAll(RaidTwist.roll(3, rng));
+        for (int i = 0; i < 4000; i++) seen.addAll(RaidTwist.roll(3, true, rng));
         assertEquals(Set.of(RaidTwist.values()), seen);
+    }
+
+    @Test
+    void withoutAThiefNobodyIsAfterTheFood() {
+        Set<RaidTwist> seen = new HashSet<>();
+        Random rng = new Random(2);
+        for (int i = 0; i < 4000; i++) seen.addAll(RaidTwist.roll(3, false, rng));
+        assertFalse(seen.contains(RaidTwist.HUNGRY));
+        assertEquals(RaidTwist.values().length - 1, seen.size());
     }
 
     @Test

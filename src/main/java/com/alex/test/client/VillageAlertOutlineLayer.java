@@ -21,6 +21,20 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
         super(renderer);
     }
 
+    /**
+     * Where a villager is drawn for its outline; null when it has none now. {@link GuardArmorGeoLayer} draws the armor
+     * there too (12-22), or the line runs across the helmet instead of round it: that layer comes after this one, so
+     * the colour set in {@link #render} still holds.
+     */
+    @Nullable
+    static OutlineBufferSource buffers(NpcEntity villager) {
+        if (!VillageAlertOutline.isActive(villager)) return null;
+        // Iris shaders draw each mob once from the sun too; that copy would glow off to one side.
+        if (IrisShadowPass.active()) return null;
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.levelRenderer.shouldShowEntityOutlines() ? minecraft.renderBuffers().outlineBufferSource() : null;
+    }
+
     /** None: the outline redraws the whole villager from {@link #render}. */
     @Override
     public boolean usesBone(software.bernie.geckolib.cache.object.GeoBone bone) {
@@ -32,14 +46,10 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
                        @Nullable RenderType renderType, MultiBufferSource bufferSource,
                        @Nullable VertexConsumer buffer, float partialTick,
                        int packedLight, int packedOverlay) {
-        if (!VillageAlertOutline.isActive(villager)) return;
-        // Iris shaders draw each mob once from the sun too; that copy would glow off to one side.
-        if (IrisShadowPass.active()) return;
+        OutlineBufferSource outlineBuffers = buffers(villager);
+        if (outlineBuffers == null) return;
 
         Minecraft minecraft = Minecraft.getInstance();
-        if (!minecraft.levelRenderer.shouldShowEntityOutlines()) return;
-
-        OutlineBufferSource outlineBuffers = minecraft.renderBuffers().outlineBufferSource();
         if (VillageAlertOutline.isRedAlertActive(villager)) {
             double phase = (minecraft.level.getGameTime() + partialTick) * Math.PI / 10.0;
             double brightness = (Math.sin(phase) + 1.0) / 2.0;

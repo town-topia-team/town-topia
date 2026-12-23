@@ -48,13 +48,21 @@ public final class RancherBalance {
     public static final int MASTER_LEVEL = 100;
 
     /**
-     * Ticks at an animal per job: 50 at level 1, 30 at 100. Long enough for the
-     * blend in, one whole swing and {@link #FINISH_TICKS}; at 24 / 12 the swing
-     * was cut before it landed and read as a try that failed.
+     * Ticks at an animal per job: 70 at level 1, 40 at 100. The blend in, the
+     * whole 3 second clip once and {@link #FINISH_TICKS}: at 50 / 30, made for
+     * a shorter swing, the clips ran at up to 2.6 times their pace.
      */
-    private static final int ACT_TICKS_START = 50;
-    private static final int ACT_TICKS_END = 30;
-    /** Ticks the job runs on past the swing's last frame, for the client drawing behind. */
+    private static final int ACT_TICKS_START = 70;
+    private static final int ACT_TICKS_END = 40;
+    /**
+     * Ticks between a walk's end and the job at the animal, on average: the
+     * step beside it and the turns ({@code RanchStepUp}), from 1.5 to 3 blocks
+     * off, any way round. Feeding is quicker: straight on, and the animal turns
+     * meanwhile. For the away calculator; worked out again in RanchStandTest.
+     */
+    public static final int STEP_UP_TICKS = 25;
+    public static final int FEED_STEP_UP_TICKS = 18;
+    /** Ticks the job runs on past the clip's last frame, for the client drawing behind. */
     private static final int FINISH_TICKS = 4;
     /** Chance of one more wool per shear at level 100: average 2 → 2.5. */
     private static final double MAX_EXTRA_WOOL_CHANCE = 0.5;
@@ -66,7 +74,17 @@ public final class RancherBalance {
     /** Chance a combed cow gives a second leather from Fine Hides. */
     public static final double SECOND_HIDE_CHANCE = 0.25;
 
+    /** Feathers that come with each collected egg: a chicken drops loose ones while laying. */
+    public static final int FEATHERS_PER_EGG = 1;
+    /** No feathers come with eggs while the village's storage holds this many: a stack is plenty. */
+    public static final int FEATHER_STORAGE_STOP = 64;
+
     private RancherBalance() {}
+
+    /** Whether an egg brings a feather, given the feathers the village has stored and the rancher carries. */
+    public static boolean featherWithEgg(int stored) {
+        return stored < FEATHER_STORAGE_STOP;
+    }
 
     static double progress(int level) {
         return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
@@ -81,12 +99,20 @@ public final class RancherBalance {
      * Speed for a work clip {@code cycleTicks} long so the blend in and one
      * whole loop play in the job's time, less {@link #FINISH_TICKS} (the client
      * draws a few ticks behind the server). GeckoLib plays the blend at the
-     * clip's speed too, so both are paced together: 1.22x at level 1, 2.15x at
-     * 100 for the 48-tick chop, inside {@code NpcEntity.startWorkAnimation}'s 3x cap.
+     * clip's speed too, so both are paced together: 1.03x at level 1, 1.89x at
+     * 100 for the 60-tick ranch clips, inside {@code NpcEntity.startWorkAnimation}'s 3x cap.
      */
     public static float clipSpeed(int level, int cycleTicks) {
         int playback = Math.max(1, actTicks(level) - FINISH_TICKS);
         return (cycleTicks + VillagerAnimationState.WORK_BLEND_TICKS) / (float) playback;
+    }
+
+    /**
+     * Ticks from a work clip's start, its blend in included, to the frame
+     * {@code clipTicks} into it, at that speed: when the wool really comes off.
+     */
+    public static int ticksTo(int clipTicks, float speed) {
+        return Math.round((VillagerAnimationState.WORK_BLEND_TICKS + clipTicks) / speed);
     }
 
     /** Chance one shear gives one more wool than the vanilla 1–3. */

@@ -3,10 +3,8 @@ package com.alex.test.village.brain;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
-import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.server.level.ServerLevel;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +45,7 @@ public final class TavernDances {
     private static final int MUSIC_GAP_TICKS = 40;
 
     private static final class Tavern {
-        long playedAt = Long.MIN_VALUE;
+        long playedAt = Long.MIN_VALUE / 2;   // half: now - this must not overflow (the first dance then never waited)
         long nextAllowedAt = Long.MIN_VALUE;
     }
 
@@ -97,7 +95,13 @@ public final class TavernDances {
         NpcEntity na = a.puppet(), nb = b.puppet();
         if (na == null || nb == null) return;
 
-        PairDance.Spot spot = PairDance.findSpot(level, tavern.getNavMeshBlocks(), tavern.getDoorPos(),
+        // Off the tables (12-21): a dance floor square never takes in a table top.
+        java.util.Set<net.minecraft.core.BlockPos> floor = new java.util.HashSet<>();
+        com.alex.test.village.NavGraph graph = ctx.mgr().getGraph();
+        for (net.minecraft.core.BlockPos t : tavern.getNavMeshBlocks()) {
+            if (!com.alex.test.village.TableTops.isTop(level, graph, t)) floor.add(t);
+        }
+        PairDance.Spot spot = PairDance.findSpot(level, floor, tavern.getDoorPos(),
                 ctx.npc().blockPosition(), List.of(na.getUUID(), nb.getUUID()),
                 new java.util.Random(level.getRandom().nextLong()));
         if (spot == null) {
@@ -124,23 +128,11 @@ public final class TavernDances {
         return dance;
     }
 
+    /** The shared guest rules ({@link TavernMoments#freeGuests}) with the dance's numbers; never the bard playing. */
     private static List<VillagerModel> candidates(Activity.Context ctx, Building tavern) {
-        long dayTime = ctx.level().getDayTime();
-        List<VillagerModel> out = new ArrayList<>();
-        for (VillagerModel m : ctx.mgr().getVillagers()) {
-            NpcEntity npc = m.puppet();
-            if (npc == null || !npc.isAlive() || npc == ctx.npc()) continue;
-            if (!(m.brain().currentActivity() instanceof EveningActivity e)
-                    || e.mode() != EveningActivity.Mode.TAVERN || e.venue() != tavern
-                    || !e.isHangingAround() || e.settledTicks() < SETTLED_TICKS) continue;
-            Profession p = npc.getProfession();
-            if (p == Profession.BARD || p == Profession.CHILD || p.isDefender()) continue;
-            if (npc.isEating() || npc.isSleeping()) continue;
-            if (m.brain().needs().hungerRules().isCritical(m.brain().needs())) continue;
-            if (m.brain().eveningTicksUntilLeave(dayTime) < STAYING_TICKS) continue;
-            if (PairDance.of(ctx.level(), npc.getUUID()) != null) continue;
-            out.add(m);
-        }
+        List<VillagerModel> out = TavernMoments.freeGuests(ctx, tavern, SETTLED_TICKS, STAYING_TICKS);
+        // nor anyone in a toast, an arm wrestle or a dice game: the dance would break it off for the others
+        out.removeIf(m -> m.puppet() == ctx.npc() || TavernMoments.inPair(m.puppet()));
         return out;
     }
 

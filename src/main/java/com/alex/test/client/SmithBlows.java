@@ -19,84 +19,117 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Client: the clink and a burst of sparks on the tick the smith's hammer lands on the bar while it draws one
- * out (smith_anvil_draw), timed from this client's own clip as the lumberjack's thunks are
- * (NpcEntity.tickChopBites). The server used to play the clinks on its own clock, a few ticks early (round 4
- * of docs/plans/2026-10-24-blacksmith-anvil-redo.md). The blows and where the hammer meets the bar come from
- * the sketch (tools/anvil, {@code __anvil.report("smith_anvil_draw")}): a re-bake that moves them changes both.
- * Each job starts the clip afresh (BlacksmithActivity: a new work sequence), so the count starts with it.
- * Off screen GeckoLib does not start the new clip, so the clinks keep the old one's beat until he is seen.
+ * Client: the clink and a burst of sparks on the tick the smith's hammer lands (at the furnace: the ore falling in, the
+ * shovel in the coals, the tongs on the ingot), timed from this client's own clip as the
+ * lumberjack's thunks are (LumberSights); the server's clock would be a few ticks early. When and where each blow lands is
+ * in the clip's own file ({@link CookPropTracks.Clip#blows}, written by tools/smith). Each job starts its clip afresh
+ * (a new work sequence), so the count starts with it. Off screen GeckoLib does not start the new clip: the clinks then go
+ * by the tick it came in.
  */
 public final class SmithBlows {
 
-    /** The blows, in clip ticks: 0.60, 1.40, 2.20, 3.40, 4.20, 5.00 s. */
-    private static final int[] HITS = {12, 28, 44, 68, 84, 100};
-    /** Where the hammer's lowest corner meets the bar at each blow, px from his feet: right, up, ahead. */
-    private static final float[][] AT = {
-            {4.04f, 16.93f, 16.54f}, {4.26f, 16.92f, 17.10f}, {6.40f, 17.00f, 17.20f},
-            {4.04f, 17.28f, 16.55f}, {4.26f, 17.25f, 17.13f}, {6.41f, 17.33f, 17.27f}};
-    /** The server's old clink: ANVIL_PLACE, quiet and high. */
+    /** The clink: ANVIL_PLACE, quiet and high. */
     private static final float VOLUME = 0.4f, PITCH = 1.35f;
+    /** A blow this soft lands on the bare anvil. */
+    private static final float TAP = 0.2f;
     private static final int SPARKS = 10;
     /** As far as Minecraft draws particles from (LevelRenderer: 32 blocks). */
     private static final double SPARK_RANGE_SQR = 32 * 32;
     private static final ResourceLocation DOT = new ResourceLocation("glow");
 
-    /** Per smith drawing out a bar: blows heard, and the clip start they were counted from. */
+    /** Per smith hammering: blows heard, and the clip start they were counted from. */
     private static final Map<NpcEntity, int[]> HEARD = new WeakHashMap<>();
 
     private SmithBlows() {}
 
     /** Every client tick of every villager (NpcEntity.tick). */
     public static void tick(NpcEntity smith) {
-        if (smith.getAnimation() != VillagerAnimationState.SMITH_ANVIL_DRAW || !smith.isAlive()) {
+        VillagerAnimationState state = smith.getAnimation();
+        CookPropTracks.Blow[] blows = smith.isAlive() ? blows(state) : NONE;
+        if (blows.length == 0) {
             if (!HEARD.isEmpty()) HEARD.remove(smith);
             return;
         }
-        int start = smith.workClipStartTick();
-        int landed = blowsBefore(smith.workClipTicks(0f) - VillagerAnimationState.WORK_BLEND_TICKS);
+        int start = smith.smithClipStartTick();
+        float clip = (float) ((smith.tickCount - start) * smith.workClipSpeed()) - VillagerAnimationState.WORK_BLEND_TICKS;
+        if (state == VillagerAnimationState.SMITH_TEND && clip > 0) clip %= VillagerAnimationState.cycleTicks(state);   // the one that loops
+        int landed = blowsBefore(blows, clip);
         int[] heard = HEARD.get(smith);
         // only the blow that has just landed: when he starts, a new clip starts or it jumps (seen again), catch up quietly
         boolean play = heard != null && heard[1] == start && landed == heard[0] + 1;
         if (heard == null) HEARD.put(smith, heard = new int[2]);
         heard[0] = landed;
         heard[1] = start;
-        if (play) strike(smith, (landed - 1) % HITS.length);
+        if (play) strike(smith, state, blows[landed - 1]);
     }
 
-    /** Blows landed by this clip time (ticks after the blend in), counting every loop. */
-    private static int blowsBefore(float clip) {
-        if (clip < 0) return 0;
-        int cycle = VillagerAnimationState.cycleTicks(VillagerAnimationState.SMITH_ANVIL_DRAW);
-        int loops = (int) (clip / cycle);
-        float inLoop = clip - loops * cycle;
-        int n = loops * HITS.length;
-        for (int hit : HITS) if (hit <= inLoop) n++;
+    private static final CookPropTracks.Blow[] NONE = {};
+
+    private static CookPropTracks.Blow[] blows(VillagerAnimationState state) {
+        CookPropTracks.Clip clip = state.isSmithProps() ? CookPropTracks.of(state) : null;
+        return clip == null ? NONE : clip.blows();
+    }
+
+    /** Blows landed by this clip time (ticks after the blend in). */
+    private static int blowsBefore(CookPropTracks.Blow[] blows, float clip) {
+        int n = 0;
+        for (CookPropTracks.Blow blow : blows) if (blow.time() * 20f <= clip + 0.01f) n++;
         return n;
     }
 
-    private static void strike(NpcEntity smith, int blow) {
-        float[] at = AT[blow];
+    private static void strike(NpcEntity smith, VillagerAnimationState state, CookPropTracks.Blow blow) {
         double yaw = Math.toRadians(smith.yBodyRot);
-        double right = at[0] / 16.0, ahead = at[2] / 16.0;
+        double right = blow.x() / 16.0, ahead = -blow.z() / 16.0;
         double x = smith.getX() - Math.sin(yaw) * ahead - Math.cos(yaw) * right;
-        double y = smith.getY() + at[1] / 16.0;
+        double y = smith.getY() + blow.y() / 16.0;
         double z = smith.getZ() + Math.cos(yaw) * ahead - Math.sin(yaw) * right;
+        if (state == VillagerAnimationState.SMITH_NETHERITE) {   // pressed on with both hands: no hammer
+            smith.level().playLocalSound(x, y, z, SoundEvents.SMITHING_TABLE_USE, SoundSource.BLOCKS, 0.7f, 1f, false);
+            sparks(x, y, z, smith.getRandom(), 2.2f);
+            return;
+        }
+        if (state == VillagerAnimationState.SMITH_BOOK) {        // the magic sealed in with his fist
+            // as at the enchanter's table; the amethyst's own chime can hardly be heard (volume 0.2 in Minecraft's sounds.json)
+            smith.level().playLocalSound(x, y, z, SoundEvents.AMETHYST_BLOCK_HIT, SoundSource.BLOCKS, 1f, 1.1f, false);
+            return;
+        }
         RandomSource random = smith.getRandom();
+        if (atFurnace(smith, state, blow.power(), x, y, z, (random.nextFloat() - 0.5f) * 0.1f)) return;
+        boolean last = blow.power() >= 1f;   // the one that finishes the piece: deeper, louder, twice the sparks
         smith.level().playLocalSound(x, y, z, SoundEvents.ANVIL_PLACE, SoundSource.BLOCKS,
-                VOLUME, PITCH + (random.nextFloat() - 0.5f) * 0.1f, false);
-        sparks(x, y, z, random);
+                VOLUME * (last ? 1.4f : 0.4f + 0.6f * blow.power()),
+                (last ? PITCH - 0.25f : PITCH) + (random.nextFloat() - 0.5f) * 0.1f, false);
+        if (blow.power() <= TAP) return;     // the hammer bouncing on the bare anvil while he turns the bar: it rings, no sparks
+        sparks(x, y, z, random, last ? 2.2f : blow.power());
+    }
+
+    /** His three moves at the furnace: sounds only. About as loud as his lighter clinks (measured from Minecraft's own files). */
+    private static boolean atFurnace(NpcEntity smith, VillagerAnimationState state, float power, double x, double y, double z, float pitch) {
+        switch (state) {
+            case SMITH_STOKE ->      // a piece of ore comes down on the coals
+                    smith.level().playLocalSound(x, y, z, SoundEvents.NETHER_ORE_PLACE, SoundSource.BLOCKS, 0.7f * power, 1.2f + pitch, false);
+            case SMITH_TEND -> {     // the shovel goes in and the fire flares up; raked back it only scrapes
+                boolean in = power >= 0.5f;
+                smith.level().playLocalSound(x, y, z, SoundEvents.SHOVEL_FLATTEN, SoundSource.BLOCKS,
+                        in ? 0.6f + 0.4f * power : 0.5f, (in ? 0.95f : 0.8f) + pitch, false);
+                if (in) smith.level().playLocalSound(x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 0.2f * power, 0.65f + pitch, false);
+            }
+            case SMITH_TAKE_OUT ->   // the tongs shut on the ingot, and let go of it on his palm
+                    smith.level().playLocalSound(x, y, z, SoundEvents.LANTERN_PLACE, SoundSource.BLOCKS, 0.7f * power, (power > 0.5f ? 1.3f : 1.6f) + pitch, false);
+            default -> { return false; }
+        }
+        return true;
     }
 
     /** A burst off the bar, as the sketch's: half yellow, half orange, fewer on Decreased, none on Minimal. */
-    private static void sparks(double x, double y, double z, RandomSource random) {
+    private static void sparks(double x, double y, double z, RandomSource random, float power) {
         Minecraft mc = Minecraft.getInstance();
         ParticleStatus status = mc.options.particles().get();
         if (status == ParticleStatus.MINIMAL || mc.level == null
                 || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(x, y, z) > SPARK_RANGE_SQR) return;
         if (!(mc.getTextureManager().getTexture(TextureAtlas.LOCATION_PARTICLES) instanceof TextureAtlas atlas)) return;
         TextureAtlasSprite dot = atlas.getSprite(DOT);
-        int count = status == ParticleStatus.DECREASED ? SPARKS / 3 : SPARKS;
+        int count = Math.round((status == ParticleStatus.DECREASED ? SPARKS / 3 : SPARKS) * power);
         for (int i = 0; i < count; i++) {
             double turn = random.nextDouble() * Math.PI * 2, out = 0.03 + random.nextDouble() * 0.05;
             mc.particleEngine.add(new Spark(mc.level, x, y, z, Math.cos(turn) * out,

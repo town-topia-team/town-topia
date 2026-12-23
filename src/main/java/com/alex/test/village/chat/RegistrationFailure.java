@@ -31,13 +31,26 @@ public enum RegistrationFailure {
     RANCH_GATE_UNREACHABLE("{building} not registered: the fenced area is enclosed, but villagers cannot reach the outside of its gate at {x}, {y}, {z}."),
     RANCH_CANNOT_ENTER_GATE("{building} not registered: villagers can reach the gate at {x}, {y}, {z}, but cannot pass into the fenced area."),
     RANCH_NO_REACHABLE_TILES("{building} not registered: villagers can enter the gate, but there is no reachable place to stand inside the fenced area."),
+    RANCH_TOO_SMALL("{building} not registered: the pen has only {count} of the {required} tiles it needs."),
 
     MINE_UNREACHABLE("Mine not registered: villagers have no reachable place to stand at the mine entrance near {x}, {y}, {z}."),
     STALL_TOO_FEW_TILES("Merchant Stall not registered: the area in front of the token has only {count} of the {required} reachable tiles needed."),
     GUARD_POST_UNREACHABLE("Guard Post not registered: villagers cannot reach a patrol position near this token."),
     TOWER_NO_PLATFORM("Watchtower not registered: there is no floor a villager can stand on within 3 blocks of the token."),
     TOWER_UNREACHABLE("Watchtower not registered: villagers cannot get up to the platform. Give it stairs or a ladder."),
-    TOWER_TOO_LOW("Watchtower not registered: the platform is only {count} blocks above the ground around it. It needs {required}.");
+    TOWER_TOO_LOW("Watchtower not registered: the platform is only {count} blocks above the ground around it. It needs {required}."),
+
+    DIG_SITE_GATE_OVER_DROP("Dig Site not registered: the entrance opens straight over the pit at {x}, {y}, {z}. Leave flat ground just inside the entrance."),
+    DIG_SITE_OPEN_OR_TOO_LARGE("Dig Site not registered: the wall or fence around the pit has a gap, or holds more than 512 tiles. Close it with any blocks at least a slab high."),
+    DIG_SITE_TOO_SMALL("Dig Site not registered: the pit is only {count} tiles. It needs {required}."),
+    DIG_SITE_TOO_SHALLOW("Dig Site not registered: the pit is only {count} blocks deep. Dig one spot at least {required} deep."),
+    DIG_SITE_NO_LADDER_SPOT("Dig Site not registered: no part of the pit touches flat ground inside the ring, so there is nowhere to hang a ladder."),
+    DIG_SITE_SHARED("Dig Site not registered: another building's entrance at {x}, {y}, {z} is inside this ring. One Dig Site per ring."),
+    DIG_SITE_IRON_DOOR("Dig Site not registered: villagers cannot open the iron door beside the token. Use a wooden door or a fence gate."),
+    DIG_SITE_NO_ENTRANCE("Dig Site not registered: no fence gate or wooden door was found beside the token."),
+    DIG_SITE_BLOCKED_ENTRANCE("Dig Site not registered: villagers cannot stand just inside the entrance at {x}, {y}, {z}."),
+    DIG_SITE_UNREACHABLE("Dig Site not registered: villagers cannot reach the entrance at {x}, {y}, {z} from the village."),
+    DIG_SITE_CANNOT_ENTER("Dig Site not registered: villagers can reach the entrance at {x}, {y}, {z}, but cannot get onto the flat ground inside.");
 
     private final String template;
 
@@ -101,6 +114,8 @@ public enum RegistrationFailure {
                     "%1$s not registered: villagers can reach the gate at %2$s, %3$s, %4$s, but cannot pass into the fenced area.", args);
             case RANCH_NO_REACHABLE_TILES -> Tr.c("chat.dynamicvillages.failure.ranch_no_reachable_tiles",
                     "%1$s not registered: villagers can enter the gate, but there is no reachable place to stand inside the fenced area.", args);
+            case RANCH_TOO_SMALL -> Tr.c("chat.dynamicvillages.failure.ranch_too_small",
+                    "%1$s not registered: the pen has only %5$s of the %6$s tiles it needs.", args);
             case MINE_UNREACHABLE -> Tr.c("chat.dynamicvillages.failure.mine_unreachable",
                     "Mine not registered: villagers have no reachable place to stand at the mine entrance near %2$s, %3$s, %4$s.", args);
             case STALL_TOO_FEW_TILES -> Tr.c("chat.dynamicvillages.failure.stall_too_few_tiles",
@@ -113,6 +128,28 @@ public enum RegistrationFailure {
                     "Watchtower not registered: villagers cannot get up to the platform. Give it stairs or a ladder.", args);
             case TOWER_TOO_LOW -> Tr.c("chat.dynamicvillages.failure.tower_too_low",
                     "Watchtower not registered: the platform is only %5$s blocks above the ground around it. It needs %6$s.", args);
+            case DIG_SITE_GATE_OVER_DROP -> Tr.c("chat.dynamicvillages.failure.dig_site_gate_over_drop",
+                    "Dig Site not registered: the entrance opens straight over the pit at %2$s, %3$s, %4$s. Leave flat ground just inside the entrance.", args);
+            case DIG_SITE_OPEN_OR_TOO_LARGE -> Tr.c("chat.dynamicvillages.failure.dig_site_open_or_too_large",
+                    "Dig Site not registered: the wall or fence around the pit has a gap, or holds more than 512 tiles. Close it with any blocks at least a slab high.", args);
+            case DIG_SITE_TOO_SMALL -> Tr.c("chat.dynamicvillages.failure.dig_site_too_small",
+                    "Dig Site not registered: the pit is only %5$s tiles. It needs %6$s.", args);
+            case DIG_SITE_TOO_SHALLOW -> Tr.c("chat.dynamicvillages.failure.dig_site_too_shallow",
+                    "Dig Site not registered: the pit is only %5$s blocks deep. Dig one spot at least %6$s deep.", args);
+            case DIG_SITE_NO_LADDER_SPOT -> Tr.c("chat.dynamicvillages.failure.dig_site_no_ladder_spot",
+                    "Dig Site not registered: no part of the pit touches flat ground inside the ring, so there is nowhere to hang a ladder.", args);
+            case DIG_SITE_SHARED -> Tr.c("chat.dynamicvillages.failure.dig_site_shared",
+                    "Dig Site not registered: another building's entrance at %2$s, %3$s, %4$s is inside this ring. One Dig Site per ring.", args);
+            case DIG_SITE_IRON_DOOR -> Tr.c("chat.dynamicvillages.failure.dig_site_iron_door",
+                    "Dig Site not registered: villagers cannot open the iron door beside the token. Use a wooden door or a fence gate.", args);
+            case DIG_SITE_NO_ENTRANCE -> Tr.c("chat.dynamicvillages.failure.dig_site_no_entrance",
+                    "Dig Site not registered: no fence gate or wooden door was found beside the token.", args);
+            case DIG_SITE_BLOCKED_ENTRANCE -> Tr.c("chat.dynamicvillages.failure.dig_site_blocked_entrance",
+                    "Dig Site not registered: villagers cannot stand just inside the entrance at %2$s, %3$s, %4$s.", args);
+            case DIG_SITE_UNREACHABLE -> Tr.c("chat.dynamicvillages.failure.dig_site_unreachable",
+                    "Dig Site not registered: villagers cannot reach the entrance at %2$s, %3$s, %4$s from the village.", args);
+            case DIG_SITE_CANNOT_ENTER -> Tr.c("chat.dynamicvillages.failure.dig_site_cannot_enter",
+                    "Dig Site not registered: villagers can reach the entrance at %2$s, %3$s, %4$s, but cannot get onto the flat ground inside.", args);
         };
     }
 }

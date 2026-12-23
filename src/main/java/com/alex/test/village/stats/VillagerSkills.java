@@ -17,6 +17,8 @@ import com.alex.test.village.villagers.guard.GuardBalance;
 import com.alex.test.village.villagers.lumberjack.LumberjackBalance;
 import com.alex.test.village.villagers.miner.MinerBalance;
 import com.alex.test.village.villagers.rancher.RancherBalance;
+import com.alex.test.village.villagers.relichunter.RelicHunterBalance;
+import com.alex.test.village.villagers.cartographer.CartographerBalance;
 import net.minecraft.nbt.CompoundTag;
 
 import java.util.EnumMap;
@@ -191,6 +193,18 @@ public final class VillagerSkills {
                     && xp >= RancherBalance.experienceForLevel(level + 1)) level++;
             return level;
         }
+        if (profession == Profession.RELIC_HUNTER) {
+            int level = 1;
+            while (level < RelicHunterBalance.MAX_LEVEL
+                    && xp >= RelicHunterBalance.experienceForLevel(level + 1)) level++;
+            return level;
+        }
+        if (profession == Profession.CARTOGRAPHER) {
+            int level = 1;
+            while (level < CartographerBalance.MAX_LEVEL
+                    && xp >= CartographerBalance.experienceForLevel(level + 1)) level++;
+            return level;
+        }
         if (xp <= 0f) return 0;
         int level = (int) Math.sqrt(xp / XP_PER_FIRST_LEVEL);
         return Math.min(MAX_LEVEL, level);
@@ -234,6 +248,10 @@ public final class VillagerSkills {
         if (profession == Profession.TEACHER) return 1f;
         // Rancher skill sets its own time at each animal (see RancherBalance).
         if (profession == Profession.RANCHER) return 1f;
+        // Relic Hunter skill sets its own brushing time (see RelicHunterBalance).
+        if (profession == Profession.RELIC_HUNTER) return 1f;
+        // Cartographer skill opens new things to draw and lets it see further (see CartographerBalance).
+        if (profession == Profession.CARTOGRAPHER) return 1f;
         return 1f + MAX_SPEED_BONUS * level(profession) / (float) MAX_LEVEL;
     }
 
@@ -259,7 +277,8 @@ public final class VillagerSkills {
                 || profession == Profession.BLACKSMITH || profession == Profession.ARCHER
                 || profession == Profession.CLERIC || profession == Profession.ENCHANTER
                 || profession == Profession.TEACHER || profession == Profession.MAGE
-                || profession == Profession.BUTCHER || profession == Profession.RANCHER;
+                || profession == Profession.BUTCHER || profession == Profession.RANCHER
+                || profession == Profession.RELIC_HUNTER || profession == Profession.CARTOGRAPHER;
     }
 
     // =========================================================================
@@ -294,7 +313,9 @@ public final class VillagerSkills {
                 ? ClericBalance.MAX_LEVEL : profession == Profession.ENCHANTER
                 ? EnchanterBalance.MAX_LEVEL : profession == Profession.TEACHER
                 ? TeacherBalance.MAX_LEVEL : profession == Profession.RANCHER
-                ? RancherBalance.MAX_LEVEL : MAX_LEVEL)) return false;
+                ? RancherBalance.MAX_LEVEL : profession == Profession.RELIC_HUNTER
+                ? RelicHunterBalance.MAX_LEVEL : profession == Profession.CARTOGRAPHER
+                ? CartographerBalance.MAX_LEVEL : MAX_LEVEL)) return false;
         experience.merge(profession,
                 amount * learningSpeed(profession, before), Float::sum);
         return level(profession) > before;
@@ -392,6 +413,18 @@ public final class VillagerSkills {
     public void setRancherLevelAtLeast(int level) {
         experience.merge(Profession.RANCHER,
                 RancherBalance.experienceForLevel(level), Math::max);
+    }
+
+    /** Preserves a relic hunter's visible skill. */
+    public void setRelicHunterLevelAtLeast(int level) {
+        experience.merge(Profession.RELIC_HUNTER,
+                RelicHunterBalance.experienceForLevel(level), Math::max);
+    }
+
+    /** Preserves a cartographer's visible skill. */
+    public void setCartographerLevelAtLeast(int level) {
+        experience.merge(Profession.CARTOGRAPHER,
+                CartographerBalance.experienceForLevel(level), Math::max);
     }
 
     /** Keeps a mage's rolled or recruited level as the floor of its track. */

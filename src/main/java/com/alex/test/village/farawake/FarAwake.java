@@ -468,6 +468,8 @@ public final class FarAwake {
         for (VillagerModel model : mgr.getVillagers()) {
             NpcEntity puppet = model.puppet();
             if (puppet != null && puppet.isAlive() && !puppet.isRemoved()) continue;
+            // Out in the world: VillageTrips brings him home.
+            if (mgr.isOnTrip(model.npcId)) continue;
             // Unknown, in another dimension, or already being searched for in the save files.
             BlockPos spot = model.lastSeenSpot();
             if (spot == null || model.lastSeenDimension() != null || model.lookingForBody()) continue;

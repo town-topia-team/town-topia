@@ -3,6 +3,7 @@ package com.alex.test.ui.screen.mayor;
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import com.alex.test.client.VillagerTheme;
+import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -11,6 +12,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
+import java.util.List;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
 
@@ -31,6 +33,9 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  * in the world (the set in use with the player's changes): no greying, no Use, a gold arrow on each skin changed, and
  * the top line says which set is in use and how many changes.
  *
+ * <p>Two buttons over the grid switch it to the set's armor ({@link Section}, 12-22): the guards' and the captain's
+ * side by side, a row of materials to see them in, and the same button, marks and changes as a skin's.
+ *
  * <p>Drawing and clicks work out every spot from the same few methods and the same scroll, so they always agree.
  */
 final class ThemePackView extends MayorPart {
@@ -42,10 +47,19 @@ final class ThemePackView extends MayorPart {
     private static final int PAD = 6;
     private static final int STAGE_W = 160;
     private static final int SCROLLBAR_W = 3;
-    /** A small villager's tile: at least this wide (its name under it), the villager's box, then the name. */
+    /** Under the Skins and Armor buttons. */
+    private static final int SECTION_GAP = 3;
+    /** A small villager's tile: at least this wide (its name under it) and this high, the villager's box, then the name. */
     private static final int MIN_TILE_W = 52;
-    private static final int TILE_H = 78;
-    private static final int TILE_BOX_H = 62;
+    private static final int MIN_TILE_H = 66;
+    private static final int MAX_TILE_H = 78;
+    private static final int TILE_NAME_H = 16;
+    /** Between the two armors, and between them and the materials under them. */
+    private static final int ARMOR_GAP = 4;
+    private static final int MATERIAL_SIZE = 20;
+    private static final int MATERIAL_STEP = 22;
+    /** An armor's villager is at most this many times as tall as it is wide, so its arms stay inside. */
+    private static final float ARMOR_ASPECT = 2.4F;
     /** Over a skin the set has not painted: the villager shows through, darker. */
     private static final int GREYED = 0xA0141414;
     private static final int BAR_W = 80;
@@ -105,15 +119,26 @@ final class ThemePackView extends MayorPart {
     }
 
     /** What the button under the big villager does to the skin shown. */
-    private enum Action { LEAVE_OUT, PUT_BACK, WEAR, STOP_WEARING }
+    private enum Action {
+        LEAVE_OUT, PUT_BACK, WEAR, STOP_WEARING,
+        /** An armor on the set in use's page while some guards wear another set's clothes, and so its armor: all wear this one. */
+        GIVE_TO_ALL
+    }
+
+    /** What the left side lists. */
+    private enum Section { SKINS, ARMOR }
 
     private final VillagerPreview preview = new VillagerPreview();
+    /** Kept for the next set opened from its card, so the same armor can be compared from set to set. */
+    private Section section = Section.SKINS;
     /** The set whose page is open (on "Your look": the set in use, kept up to date by {@link #follow}); null while closed. */
     @Nullable private VillagerTheme set;
     /** The "Your look" page: every skin as villagers in the world wear it. */
     private boolean yourLook;
     /** The job and skin on the stage, an index in {@link VillagerPreview#ENTRIES}; kept for the next set opened. */
     private int shown;
+    /** The same for {@link Section#ARMOR}, an index in {@link VillagerPreview#ARMORS}. */
+    private int shownArmor;
     /** The grid's first row in sight. */
     private int scrollRow;
     /** The big villager's turn and tip in degrees; kept while the window is open, also for another set or skin. */
@@ -143,7 +168,10 @@ final class ThemePackView extends MayorPart {
     void open(@Nullable VillagerTheme set, int entry) {
         yourLook = set == null;
         this.set = set != null ? set : VillagerTheme.current();
-        if (entry >= 0 && entry < VillagerPreview.ENTRIES.size()) shown = entry;
+        if (entry >= 0 && entry < VillagerPreview.ENTRIES.size()) {
+            shown = entry;
+            section = Section.SKINS;
+        }
         turning = false;
         undoAskedMs = NO_PRESS;
         scrollRow = 0;
@@ -196,6 +224,32 @@ final class ThemePackView extends MayorPart {
         return top() + BODY_TOP + PAD;
     }
 
+    /** The small villagers, or the armors, start under the section buttons. */
+    private int tilesTop() {
+        return gridTop() + SUBNAV_H + SECTION_GAP;
+    }
+
+    private int tilesH() {
+        return bodyBottom() - PAD - tilesTop();
+    }
+
+    /** The section buttons share the tiles' width. */
+    private int sectionW() {
+        return (columns() * tileW() - 2 - ARMOR_GAP) / 2;
+    }
+
+    private int sectionX(Section each) {
+        return gridX() + each.ordinal() * (sectionW() + ARMOR_GAP);
+    }
+
+    @Nullable
+    private Section sectionAt(double mouseX, double mouseY) {
+        for (Section each : Section.values()) {
+            if (inside(mouseX, mouseY, sectionX(each), gridTop(), sectionW(), SUBNAV_H)) return each;
+        }
+        return null;
+    }
+
     /** The tiles' width all together: up to the scrollbar, which sits in the gap before the stage. */
     private int gridW() {
         return stageX() - PAD - SCROLLBAR_W - 2 - gridX();
@@ -211,7 +265,12 @@ final class ThemePackView extends MayorPart {
 
     /** Whole rows only: three on the full window, two on the shortest. */
     private int visibleRows() {
-        return Math.max(1, (bodyBottom() - PAD - gridTop()) / TILE_H);
+        return Math.max(1, tilesH() / MIN_TILE_H);
+    }
+
+    /** The rows share the height there is: 73 on the full window, 67 on the shortest. */
+    private int tileH() {
+        return Math.min(MAX_TILE_H, tilesH() / visibleRows());
     }
 
     private int maxScroll() {
@@ -224,7 +283,7 @@ final class ThemePackView extends MayorPart {
     }
 
     private int tileY(int index) {
-        return gridTop() + (index / columns() - scrollRow) * TILE_H;
+        return tilesTop() + (index / columns() - scrollRow) * tileH();
     }
 
     /** The entries in sight: from the first row shown, as many whole rows as fit. */
@@ -239,9 +298,63 @@ final class ThemePackView extends MayorPart {
     /** The tile under the mouse, or -1. */
     private int tileAt(double mouseX, double mouseY) {
         for (int i = firstShown(); i < endShown(); i++) {
-            if (inside(mouseX, mouseY, tileX(i), tileY(i), tileW() - 2, TILE_H - 2)) return i;
+            if (inside(mouseX, mouseY, tileX(i), tileY(i), tileW() - 2, tileH() - 2)) return i;
         }
         return -1;
+    }
+
+    /** The materials' row under the two armors. */
+    private int materialsY() {
+        return bodyBottom() - PAD - MATERIAL_SIZE;
+    }
+
+    private int materialX(int index) {
+        int rowW = VillagerPreview.Material.values().length * MATERIAL_STEP - (MATERIAL_STEP - MATERIAL_SIZE);
+        return gridX() + (columns() * tileW() - 2 - rowW) / 2 + index * MATERIAL_STEP;
+    }
+
+    private int armorH() {
+        return materialsY() - ARMOR_GAP - tilesTop();
+    }
+
+    /** The armor under the mouse, or -1. An armor is as wide as the section button over it. */
+    private int armorAt(double mouseX, double mouseY) {
+        for (int i = 0; i < VillagerPreview.ARMORS.size(); i++) {
+            if (inside(mouseX, mouseY, armorX(i), tilesTop(), sectionW(), armorH())) return i;
+        }
+        return -1;
+    }
+
+    private int armorX(int index) {
+        return gridX() + index * (sectionW() + ARMOR_GAP);
+    }
+
+    @Nullable
+    private VillagerPreview.Material materialAt(double mouseX, double mouseY) {
+        for (VillagerPreview.Material material : VillagerPreview.Material.values()) {
+            if (inside(mouseX, mouseY, materialX(material.ordinal()), materialsY(), MATERIAL_SIZE, MATERIAL_SIZE)) return material;
+        }
+        return null;
+    }
+
+    /** What the arrows step through, and the one of them on the stage. */
+    private List<VillagerPreview.Entry> entries() {
+        return section == Section.ARMOR ? VillagerPreview.ARMORS : VillagerPreview.ENTRIES;
+    }
+
+    private VillagerPreview.Entry stageEntry() {
+        return entries().get(section == Section.ARMOR ? shownArmor : shown);
+    }
+
+    /** The arrows: one on or back, round at the ends. */
+    private void step(int by) {
+        int count = entries().size();
+        if (section == Section.ARMOR) {
+            shownArmor = Math.floorMod(shownArmor + by, count);
+        } else {
+            shown = Math.floorMod(shown + by, count);
+            scrollTo(shown);
+        }
     }
 
     /** Scrolls the least needed to bring that entry's row into sight. */
@@ -342,7 +455,9 @@ final class ThemePackView extends MayorPart {
         graphics.fill(x, y, x + w, y + h, PANEL);
         graphics.fill(x + CONTENT_X, y + BODY_TOP, x + w - CONTENT_X, bodyBottom(), PANEL_DARK);
         drawHeader(graphics, mouseX, mouseY);
-        drawGrid(graphics, mouseX, mouseY);
+        drawSections(graphics, mouseX, mouseY);
+        if (section == Section.ARMOR) drawArmors(graphics, mouseX, mouseY);
+        else drawGrid(graphics, mouseX, mouseY);
         drawStage(graphics, mouseX, mouseY);
         // No hover text pops up over the villager while it is being turned.
         if (turning) screen.setDeferredTooltip(null);
@@ -395,7 +510,7 @@ final class ThemePackView extends MayorPart {
                         ? Tr.s("screen.dynamicvillages.mayor.theme.undo_sure_tip",
                                 "Click again to undo\nyour changes to %s.", ThemeSets.name(set))
                         : Tr.s("screen.dynamicvillages.mayor.theme.undo_tip",
-                                "Every %s skin wears\nits own picture again.\nAsks once before it undoes.", ThemeSets.name(set)))));
+                                "Every %s skin and armor\nlooks as it was made.\nAsks once before it undoes.", ThemeSets.name(set)))));
             }
             nameEnd = undoX;
         }
@@ -415,6 +530,73 @@ final class ThemePackView extends MayorPart {
         }
     }
 
+    private void drawSections(GuiGraphics graphics, int mouseX, int mouseY) {
+        for (Section each : Section.values()) {
+            drawSegment(graphics, sectionX(each), gridTop(), sectionW(), section == each, switch (each) {
+                case SKINS -> Tr.s("screen.dynamicvillages.mayor.theme.section_skins", "Skins");
+                case ARMOR -> Tr.s("screen.dynamicvillages.mayor.theme.section_armor", "Armor");
+            }, mouseX, mouseY);
+        }
+        if (sectionAt(mouseX, mouseY) == Section.ARMOR) {
+            screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.theme.section_armor_tip",
+                    "What guards and captains\nlook like in armor."))));
+        }
+    }
+
+    /** The guards' and the captain's armor side by side, in the material picked in the row under them. */
+    private void drawArmors(GuiGraphics graphics, int mouseX, int mouseY) {
+        int hovered = armorAt(mouseX, mouseY);
+        int y = tilesTop();
+        int w = sectionW();
+        int h = armorH();
+        for (int i = 0; i < VillagerPreview.ARMORS.size(); i++) {
+            VillagerPreview.Entry entry = VillagerPreview.ARMORS.get(i);
+            int x = armorX(i);
+            boolean selected = i == shownArmor;
+            drawTileFrame(graphics, x, y, w, h, selected, i == hovered);
+            int boxBottom = y + h - TILE_NAME_H + 2;
+            int boxH = Math.min(boxBottom - y - 1, (int) ((w - 2) * ARMOR_ASPECT));
+            // In the middle of the room over its name.
+            int boxTop = y + 1 + (boxBottom - y - 1 - boxH) / 2;
+            drawVillager(graphics, entry, x + 1, boxTop, x + w - 1, boxTop + boxH, VillagerPreview.SIDE_TURN, 0F);
+            drawMark(graphics, mark(entry), x + w - 2, y + 2);
+            String label = trim(entry.label(), w - 4);
+            graphics.drawString(font, label, x + (w - font.width(label)) / 2, boxBottom + 3, selected ? TEXT : MUTED, false);
+        }
+        VillagerPreview.Material onMaterial = materialAt(mouseX, mouseY);
+        for (VillagerPreview.Material material : VillagerPreview.Material.values()) {
+            int x = materialX(material.ordinal());
+            drawTileFrame(graphics, x, materialsY(), MATERIAL_SIZE, MATERIAL_SIZE, material == preview.material(), material == onMaterial);
+            graphics.renderFakeItem(new ItemStack(material.chestplate), x + 2, materialsY() + 2);
+        }
+
+        if (hovered >= 0) {
+            VillagerPreview.Entry entry = VillagerPreview.ARMORS.get(hovered);
+            Component[] lines = {Component.literal(entry.label())};
+            String text = yourLook ? armorLookText(entry) : armorMarkText(entry, mark(entry));
+            screen.setDeferredTooltip(tooltipLines(text == null ? lines : join(lines, linesOf(text))));
+        } else if (onMaterial != null) {
+            screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.theme.material_tip",
+                    "Show the armor in %s.\nGuards still wear what\nyou give them.", onMaterial.label()))));
+        }
+    }
+
+    /** A tile's border and ground, lit under the mouse, green when it is the one shown. */
+    private static void drawTileFrame(GuiGraphics graphics, int x, int y, int w, int h, boolean selected, boolean hovered) {
+        graphics.fill(x, y, x + w, y + h, PANEL_BORDER);
+        graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, selected ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
+        if (selected) graphics.fill(x + 1, y + h - 2, x + w - 1, y + h, ACCENT);
+    }
+
+    /** The entry's villager in the page's set, or as worn in the world on "Your look"; an item where it can't be drawn. */
+    private boolean drawVillager(GuiGraphics graphics, VillagerPreview.Entry entry, int x1, int y1, int x2, int y2,
+                                 float turn, float tilt) {
+        boolean drawn = yourLook ? preview.drawWorn(graphics, entry, x1, y1, x2, y2, turn, tilt)
+                : preview.drawTurned(graphics, entry, set, x1, y1, x2, y2, turn, tilt);
+        if (!drawn) graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG), (x1 + x2) / 2 - 8, (y1 + y2) / 2 - 8);
+        return drawn;
+    }
+
     private void drawGrid(GuiGraphics graphics, int mouseX, int mouseY) {
         scrollRow = Mth.clamp(scrollRow, 0, maxScroll());
         int hovered = tileAt(mouseX, mouseY);
@@ -423,8 +605,8 @@ final class ThemePackView extends MayorPart {
         int max = maxScroll();
         if (max > 0) {
             int trackX = gridX() + columns() * tileW();
-            int trackY = gridTop();
-            int trackH = visibleRows() * TILE_H - 2;
+            int trackY = tilesTop();
+            int trackH = visibleRows() * tileH() - 2;
             int rows = max + visibleRows();
             int thumbH = Math.max(12, trackH * visibleRows() / rows);
             int thumbY = trackY + (trackH - thumbH) * scrollRow / max;
@@ -455,17 +637,12 @@ final class ThemePackView extends MayorPart {
         int x = tileX(index);
         int y = tileY(index);
         int w = tileW() - 2;
-        int h = TILE_H - 2;
+        int h = tileH() - 2;
         boolean selected = index == shown;
         boolean painted = yourLook || preview.paintedIn(entry, set);
-        graphics.fill(x, y, x + w, y + h, PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, selected ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
-        if (selected) graphics.fill(x + 1, y + h - 2, x + w - 1, y + h, ACCENT);
-        int boxBottom = y + TILE_BOX_H;
-        if (!preview.drawTurned(graphics, entry, drawnIn(entry), x + 1, y + 1, x + w - 1, boxBottom,
-                VillagerPreview.SIDE_TURN, 0F)) {
-            graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG), x + w / 2 - 8, (y + boxBottom) / 2 - 8);
-        }
+        drawTileFrame(graphics, x, y, w, h, selected, hovered);
+        int boxBottom = y + tileH() - TILE_NAME_H;
+        drawVillager(graphics, entry, x + 1, y + 1, x + w - 1, boxBottom, VillagerPreview.SIDE_TURN, 0F);
         if (!painted) {
             // Over the villager, which is drawn nearer than the window (see VillagerPreview.renderTurned).
             graphics.pose().pushPose();
@@ -498,12 +675,11 @@ final class ThemePackView extends MayorPart {
         drawListFrame(graphics, x, y, STAGE_W, bottom - y);
         int mid = x + STAGE_W / 2;
 
-        VillagerPreview.Entry entry = VillagerPreview.ENTRIES.get(shown);
+        VillagerPreview.Entry entry = stageEntry();
         int boxTop = y + STAGE_BOX_TOP;
         int boxBottom = bottom - STAGE_BOX_BOTTOM_GAP;
-        if (!preview.drawTurned(graphics, entry, drawnIn(entry), x + 1, boxTop, x + STAGE_W - 1, boxBottom, turn, tilt)) {
-            graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG), mid - 8, (boxTop + boxBottom) / 2 - 8);
-        } else if (!turnedOnce && onVillager(mouseX, mouseY)) {
+        if (drawVillager(graphics, entry, x + 1, boxTop, x + STAGE_W - 1, boxBottom, turn, tilt)
+                && !turnedOnce && onVillager(mouseX, mouseY)) {
             screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.theme.turn_tip",
                     "Press on it and drag to turn it round.\nDouble click to turn it back."))));
         }
@@ -513,7 +689,7 @@ final class ThemePackView extends MayorPart {
         drawArrow(graphics, x + STAGE_W - 6 - ARROW_W, rowY, ">", mouseX, mouseY);
         int labelW = STAGE_W - 12 - 2 * (ARROW_W + 4);
         drawCentred(graphics, trim(entry.label(), labelW), mid, rowY + 3, TEXT);
-        if (inside(mouseX, mouseY, mid - labelW / 2, rowY, labelW, ARROW_H)) {
+        if (!entry.armor() && inside(mouseX, mouseY, mid - labelW / 2, rowY, labelW, ARROW_H)) {
             screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.theme.arrows_tip",
                     "The arrows show every job and skin.\nThe skin count also has the Mayor,\nmerchants, nomads and muddy farmers."))));
         }
@@ -524,11 +700,14 @@ final class ThemePackView extends MayorPart {
             // "Your change: Victorian English" is wider than the stage: the short name keeps it whole.
             String line = changed != null
                     ? Tr.s("screen.dynamicvillages.mayor.theme.look_changed", "Your change: %s", ThemeSets.name(worn, 0))
+                    : entry.armor() ? setArmorText(worn)
                     : Tr.s("screen.dynamicvillages.mayor.theme.look_picture", "%s picture", ThemeSets.name(worn));
             drawCentred(graphics, trim(line, STAGE_W - 12), mid, lineY, changed != null ? GOLD : worn == set ? ACCENT : DIM);
             if (inside(mouseX, mouseY, x + 6, lineY - 1, STAGE_W - 12, 10)) {
-                screen.setDeferredTooltip(tooltipLines(linesOf(lookText(entry))));
+                screen.setDeferredTooltip(tooltipLines(linesOf(entry.armor() ? armorLookText(entry) : lookText(entry))));
             }
+        } else if (entry.armor()) {
+            drawCentred(graphics, trim(setArmorText(set), STAGE_W - 12), mid, lineY, ACCENT);
         } else if (set != VillagerTheme.CLASSIC) {
             boolean own = preview.paintedIn(entry, set);
             drawCentred(graphics, trim(paintedText(entry), STAGE_W - 12), mid, lineY, own ? ACCENT : DIM);
@@ -611,9 +790,65 @@ final class ThemePackView extends MayorPart {
     // The player's changes (kept per set in use: VillagerTheme.changeOf)
     // ---------------------------------------------------------------------
 
-    /** The set a villager on this page wears: the page's set, or on "Your look" the picture worn in the world. */
-    private VillagerTheme drawnIn(VillagerPreview.Entry entry) {
-        return yourLook ? preview.worn(entry) : set;
+    // The armor's own words: guards and captains, not "villagers with this skin".
+
+    /** "Rustic armor". */
+    private static String setArmorText(VillagerTheme set) {
+        return Tr.s("screen.dynamicvillages.mayor.theme.set_armor", "%s armor", ThemeSets.name(set));
+    }
+
+    /** "Guards" or "Captains": who wears it. */
+    private static String wearers(VillagerPreview.Entry armor) {
+        return armor.job() == Profession.CAPTAIN ? Tr.s("screen.dynamicvillages.mayor.theme.captains", "Captains")
+                : Tr.s("screen.dynamicvillages.mayor.theme.guards", "Guards");
+    }
+
+    /** "Your look"'s hover on an armor: whose it is, and why. */
+    private String armorLookText(VillagerPreview.Entry armor) {
+        String worn = ThemeSets.name(preview.worn(armor));
+        if (VillagerPreview.changeOf(armor) != null) {
+            return Tr.s("screen.dynamicvillages.mayor.theme.armor_look_changed_tip",
+                    "Your change: %s wear\nthe %s armor.", wearers(armor), worn);
+        }
+        return VillagerPreview.clothesChanged(armor) ? clothesArmorText(armor)
+                : Tr.s("screen.dynamicvillages.mayor.theme.armor_look_tip", "%s wear the %s armor.", wearers(armor), worn);
+    }
+
+    /** With some guards in another set's clothes and no armor picked, their armor differs too. */
+    private static String clothesArmorText(VillagerPreview.Entry armor) {
+        return Tr.s("screen.dynamicvillages.mayor.theme.armor_clothes_tip",
+                "%s wear the armor of the set\ntheir clothes are from.\nPick one to dress all the same.", wearers(armor));
+    }
+
+    /** An armor's hover line for its mark; null for none. */
+    @Nullable
+    private String armorMarkText(VillagerPreview.Entry armor, Mark mark) {
+        return switch (mark) {
+            case WORN -> VillagerPreview.changeOf(armor) == null && VillagerPreview.clothesChanged(armor) ? clothesArmorText(armor)
+                    : Tr.s("screen.dynamicvillages.mayor.theme.armor_mark_worn", "%s wear this armor now.", wearers(armor));
+            case LEFT_OUT -> Tr.s("screen.dynamicvillages.mayor.theme.armor_mark_left_out",
+                    "Left out: %s wear\nthe %s armor.", wearers(armor), ThemeSets.name(preview.worn(armor)));
+            case BROUGHT_IN -> Tr.s("screen.dynamicvillages.mayor.theme.armor_mark_brought_in",
+                    "Brought into %s:\n%s wear this armor.", ThemeSets.name(VillagerTheme.current()), wearers(armor));
+            case NONE -> null;
+        };
+    }
+
+    private Component[] armorActionTip(VillagerPreview.Entry armor, Action action) {
+        String who = wearers(armor);
+        String inUse = ThemeSets.name(VillagerTheme.current());
+        return linesOf(switch (action) {
+            case LEAVE_OUT -> Tr.s("screen.dynamicvillages.mayor.theme.armor_leave_out_tip",
+                    "%s wear the %s\narmor instead, in every material.", who, ThemeSets.name(VillagerTheme.CLASSIC));
+            case PUT_BACK -> Tr.s("screen.dynamicvillages.mayor.theme.armor_put_back_tip",
+                    "%s wear the armor of\ntheir own set again.", who);
+            case WEAR -> Tr.s("screen.dynamicvillages.mayor.theme.armor_wear_in_tip",
+                    "%s wear this armor\nwhile %s is in use.\nIt counts for every material.", who, inUse);
+            case STOP_WEARING -> Tr.s("screen.dynamicvillages.mayor.theme.armor_stop_wearing_tip",
+                    "%s go back to the armor\nof their own set.", who);
+            case GIVE_TO_ALL -> Tr.s("screen.dynamicvillages.mayor.theme.armor_give_to_all_tip",
+                    "%s all wear this armor,\nalso those in the clothes\nof another set.", who);
+        });
     }
 
     /** "Your look"'s hover on a skin: where its picture comes from. */
@@ -634,7 +869,7 @@ final class ThemePackView extends MayorPart {
         VillagerTheme from = VillagerPreview.changeOf(entry);
         // "Your look" shows only what the player changed: every picture there is worn.
         if (yourLook) return from != null ? Mark.BROUGHT_IN : Mark.NONE;
-        if (set == VillagerTheme.current()) return from != null ? Mark.LEFT_OUT : Mark.WORN;
+        if (set == VillagerTheme.current()) return from != null && from != set ? Mark.LEFT_OUT : Mark.WORN;
         if (from == set) return Mark.BROUGHT_IN;
         return preview.looksLike(entry, set) == preview.worn(entry) ? Mark.WORN : Mark.NONE;
     }
@@ -654,12 +889,15 @@ final class ThemePackView extends MayorPart {
 
     /**
      * On the set in use's page: Leave out, or Put back for a skin changed. On another set's page: Wear in (the set in
-     * use), or Stop wearing for this set's picture brought in.
+     * use), or Stop wearing for this set's picture brought in. An armor of the set in use can be given to all guards
+     * while some wear another set's clothes, and stopped again.
      */
     private Action action(VillagerPreview.Entry entry) {
         VillagerTheme from = VillagerPreview.changeOf(entry);
-        if (set == VillagerTheme.current()) return from != null ? Action.PUT_BACK : Action.LEAVE_OUT;
-        return from == set ? Action.STOP_WEARING : Action.WEAR;
+        if (from == set) return Action.STOP_WEARING;
+        if (set != VillagerTheme.current()) return Action.WEAR;
+        if (from != null) return Action.PUT_BACK;
+        return entry.armor() && VillagerPreview.clothesChanged(entry) ? Action.GIVE_TO_ALL : Action.LEAVE_OUT;
     }
 
     private static String actionLabel(Action action) {
@@ -669,6 +907,7 @@ final class ThemePackView extends MayorPart {
             case WEAR -> Tr.s("screen.dynamicvillages.mayor.theme.wear_in", "Wear in %s",
                     ThemeSets.name(VillagerTheme.current()));
             case STOP_WEARING -> Tr.s("screen.dynamicvillages.mayor.theme.stop_wearing", "Stop wearing");
+            case GIVE_TO_ALL -> Tr.s("screen.dynamicvillages.mayor.theme.give_to_all", "Give to all");
         };
     }
 
@@ -677,6 +916,11 @@ final class ThemePackView extends MayorPart {
     private String blocked(VillagerPreview.Entry entry, Action action) {
         VillagerTheme inUse = VillagerTheme.current();
         String classic = ThemeSets.name(VillagerTheme.CLASSIC);
+        if (entry.armor()) {
+            return action != Action.LEAVE_OUT || inUse != VillagerTheme.CLASSIC ? null
+                    : Tr.s("screen.dynamicvillages.mayor.theme.armor_leave_out_classic_tip",
+                            "This is the armor worn when\nanother is left out. Open another\nset to wear its armor.");
+        }
         if (action == Action.LEAVE_OUT && inUse == VillagerTheme.CLASSIC) {
             return Tr.s("screen.dynamicvillages.mayor.theme.leave_out_classic_tip",
                     "Every skin falls back on its\n%s picture, so it can't\nbe left out. Open another set\nto wear one of its skins.", classic);
@@ -699,13 +943,14 @@ final class ThemePackView extends MayorPart {
     private Component[] actionTip(VillagerPreview.Entry entry, Action action) {
         String blocked = blocked(entry, action);
         if (blocked != null) return linesOf(blocked);
+        if (entry.armor()) return armorActionTip(entry, action);
         String inUse = ThemeSets.name(VillagerTheme.current());
         Component[] lines = linesOf(switch (action) {
             case LEAVE_OUT -> Tr.s("screen.dynamicvillages.mayor.theme.leave_out_tip",
                     "Villagers with this skin wear\nthe %s picture instead.", ThemeSets.name(VillagerTheme.CLASSIC));
             case PUT_BACK -> Tr.s("screen.dynamicvillages.mayor.theme.put_back_tip",
                     "Villagers with this skin wear\nthe %s picture again.", inUse);
-            case WEAR -> Tr.s("screen.dynamicvillages.mayor.theme.wear_in_tip",
+            case WEAR, GIVE_TO_ALL -> Tr.s("screen.dynamicvillages.mayor.theme.wear_in_tip",
                     "Villagers with this skin wear\nthis %s picture while\n%s is in use.", ThemeSets.name(set), inUse);
             case STOP_WEARING -> Tr.s("screen.dynamicvillages.mayor.theme.stop_wearing_tip",
                     "Villagers with this skin go\nback to the %s picture.", inUse);
@@ -732,6 +977,8 @@ final class ThemePackView extends MayorPart {
         ClientConfig.setSkinChange(VillagerTheme.current(), entry.skinKey(), switch (action) {
             case LEAVE_OUT -> VillagerTheme.CLASSIC;
             case WEAR -> set;
+            // "Your look" may show the armor of a guard in another set's clothes: the one shown is given.
+            case GIVE_TO_ALL -> yourLook ? preview.worn(entry) : set;
             case PUT_BACK, STOP_WEARING -> null;
         });
     }
@@ -742,9 +989,9 @@ final class ThemePackView extends MayorPart {
 
     /**
      * Left clicks: Back closes the page; Use switches every villager to this set; Undo asks, then undoes the changes;
-     * a tile puts it on the stage; the button under the big villager changes its skin; the arrows step through every
-     * job and skin; a press on the big villager starts turning it, a double click turns it back. False when nothing
-     * was hit.
+     * Skins and Armor switch the left side; a tile or an armor puts it on the stage; a material shows the armor in it;
+     * the button under the big villager changes its skin or armor; the arrows step through them; a press on the big
+     * villager starts turning it, a double click turns it back. False when nothing was hit.
      */
     boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (set == null || button != 0) return false;
@@ -771,26 +1018,36 @@ final class ThemePackView extends MayorPart {
             }
             return true;
         }
-        int tile = tileAt(mouseX, mouseY);
-        if (tile >= 0) {
-            shown = tile;
+        Section clicked = sectionAt(mouseX, mouseY);
+        if (clicked != null) {
+            section = clicked;
             return true;
+        }
+        if (section == Section.ARMOR) {
+            int armor = armorAt(mouseX, mouseY);
+            VillagerPreview.Material material = materialAt(mouseX, mouseY);
+            if (armor >= 0) shownArmor = armor;
+            if (material != null) preview.showIn(material);
+            if (armor >= 0 || material != null) return true;
+        } else {
+            int tile = tileAt(mouseX, mouseY);
+            if (tile >= 0) {
+                shown = tile;
+                return true;
+            }
         }
         int stageX = stageX();
         if (inside(mouseX, mouseY, stageX + 6, skinButtonY(), STAGE_W - 12, ThemeSets.BUTTON_H)) {
-            applyAction(VillagerPreview.ENTRIES.get(shown));
+            applyAction(stageEntry());
             return true;
         }
         int rowY = bodyBottom() - PAD - ARROWS_UP;
-        int count = VillagerPreview.ENTRIES.size();
         if (inside(mouseX, mouseY, stageX + 6, rowY, ARROW_W, ARROW_H)) {
-            shown = (shown + count - 1) % count;
-            scrollTo(shown);
+            step(-1);
             return true;
         }
         if (inside(mouseX, mouseY, stageX + STAGE_W - 6 - ARROW_W, rowY, ARROW_W, ARROW_H)) {
-            shown = (shown + 1) % count;
-            scrollTo(shown);
+            step(1);
             return true;
         }
         if (preview.working() && onVillager(mouseX, mouseY)) {
@@ -830,9 +1087,8 @@ final class ThemePackView extends MayorPart {
 
     /** The wheel over the grid (its scrollbar too) moves it a row. */
     boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
-        if (set == null || scrollY == 0) return false;
-        int gridTop = gridTop();
-        if (!inside(mouseX, mouseY, gridX(), gridTop, stageX() - PAD - gridX(), bodyBottom() - PAD - gridTop)) return false;
+        if (set == null || section != Section.SKINS || scrollY == 0) return false;
+        if (!inside(mouseX, mouseY, gridX(), tilesTop(), stageX() - PAD - gridX(), tilesH())) return false;
         scrollRow = Mth.clamp(scrollRow + (scrollY < 0 ? 1 : -1), 0, maxScroll());
         return true;
     }

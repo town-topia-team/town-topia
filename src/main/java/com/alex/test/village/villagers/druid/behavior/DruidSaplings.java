@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.druid.behavior;
 
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.building.Building;
@@ -8,12 +9,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -51,6 +54,13 @@ final class DruidSaplings {
         Vec3 centre() {
             double offset = twoByTwo ? 1.0 : 0.5;
             return new Vec3(base.getX() + offset, base.getY() + 0.3, base.getZ() + offset);
+        }
+
+        /** The middle of the sapling, or of the one of the square nearest to {@code from}. */
+        Vec3 nearest(BlockPos from) {
+            int size = twoByTwo ? 1 : 0;
+            return new Vec3(com.alex.test.compat.J21.clamp(from.getX(), base.getX(), base.getX() + size) + 0.5, base.getY() + 0.3,
+                    com.alex.test.compat.J21.clamp(from.getZ(), base.getZ(), base.getZ() + size) + 0.5);
         }
 
         /** The tiles touching the sapling, or touching the square's sides. */
@@ -114,7 +124,7 @@ final class DruidSaplings {
                                 int x = baseX + lx, y = baseY + ly, z = baseZ + lz;
                                 if (graph.nodeAt(x, y, z) == null) continue;
                                 BlockPos feet = new BlockPos(x, y, z);
-                                if (insideAnyBuilding(ctx, feet)) continue;
+                                if (insideAnyBuilding(ctx, feet) || isPreviewed(level, feet) || ctx.mgr().keepsClear(feet)) continue;
                                 found.add(feet);
                             }
                         }
@@ -123,6 +133,12 @@ final class DruidSaplings {
             }
         }
         return found;
+    }
+
+    /** The sapling a druid of {@code /villager preview} shows its moves at: no job for a real one. */
+    private static boolean isPreviewed(ServerLevel level, BlockPos pos) {
+        return !level.getEntitiesOfClass(NpcEntity.class, new AABB(pos).inflate(1.0),
+                NpcEntity::isPreviewingAnimation).isEmpty();
     }
 
     private static boolean isSapling(BlockState state) {
@@ -192,6 +208,19 @@ final class DruidSaplings {
             }
         }
         return Growth.STAGED;
+    }
+
+    /**
+     * A player, villager or animal where the trunk comes up (the druid itself, beside it, does not count): the tree
+     * waits for them. Only pressed against its side is not in the way.
+     */
+    static boolean someoneOn(Activity.Context ctx, Target target) {
+        BlockPos base = target.base();
+        int size = target.twoByTwo() ? 2 : 1;
+        AABB trunk = new AABB(base.getX(), base.getY(), base.getZ(),
+                base.getX() + size, base.getY() + 2, base.getZ() + size).deflate(0.05);
+        return !ctx.level().getEntitiesOfClass(LivingEntity.class, trunk,
+                e -> e != ctx.npc() && e.isAlive() && !e.isSpectator()).isEmpty();
     }
 
     private static boolean isSquare(ServerLevel level, BlockPos corner, Block block) {

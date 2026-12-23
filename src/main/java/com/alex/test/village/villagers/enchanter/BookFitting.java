@@ -7,6 +7,7 @@ import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.ConverseActivity;
+import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.LeisureActivity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.VillagerDiary;
@@ -20,7 +21,8 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.social.ConversationScript;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.blacksmith.BlacksmithBalance;
-import com.alex.test.village.villagers.blacksmith.SmithStrikes;
+import com.alex.test.village.villagers.blacksmith.SmithClips;
+import com.alex.test.village.villagers.blacksmith.SmithPlace;
 import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
 import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSchema;
 import com.alex.test.village.villagers.core.Profession;
@@ -73,10 +75,7 @@ import java.util.UUID;
 public final class BookFitting {
 
     private static final int LINE_TICKS = 40;
-    /**
-     * Time at the anvil or table working the book in: at the anvil one whole loop of
-     * smith_enchant_press or _tap (100 ticks) after its 8-tick blend in.
-     */
+    /** Time at the anvil or table working the book in: at the anvil smith_book (100 ticks) after its 8-tick blend in. */
     private static final int WORK_TICKS = 108;
     /** Close enough to talk; ConverseActivity's own pairing range is 2.5. */
     private static final double TALK_RANGE_SQ = 3.0 * 3.0;
@@ -101,8 +100,9 @@ public final class BookFitting {
         final UUID helper;
         final ItemStack book;
         final EnchantNeeds.WorkTool tool;
-        final Building building;
-        final BlockPos station;
+        /** Where the book is fitted: changes to the anvil or table the helper gets once they have talked. */
+        Building building;
+        BlockPos station;
         final boolean anvil;
         Phase phase = Phase.ASKING;
         long workerSeen;
@@ -287,23 +287,36 @@ public final class BookFitting {
     private static Helper atForge(Activity.Context ctx, VillagerModel model, NpcEntity npc) {
         if (!ProfessionSettings.of(npc, BlacksmithSettingsSchema.SCHEMA).getBool(BlacksmithSettingsSchema.WORK_ENABLED))
             return null;
-        for (Building building : ctx.mgr().getBuildings()) {
-            if (building instanceof ForgeBuilding forge && forge.isValid() && forge.getAnvilPos() != null) {
-                return new Helper(model, npc, forge, forge.getAnvilPos(), true);
-            }
-        }
-        return null;
+        // This smith's own forge; which of its anvils he uses he settles once they have talked.
+        ForgeBuilding forge = SmithPlace.forgeOf(ctx.mgr(), model.npcId);
+        return forge == null || forge.getAnvilPos() == null ? null
+                : new Helper(model, npc, forge, forge.getAnvilPos(), true);
     }
 
     @Nullable
     private static Helper atLibrary(Activity.Context ctx, VillagerModel model, NpcEntity npc) {
         if (!ProfessionSettings.of(npc, EnchanterSettingsSchema.SCHEMA).getBool(EnchanterSettingsSchema.WORK_ENABLED))
             return null;
+        Table table = tableFor(ctx, model.npcId);
+        return table == null ? null : new Helper(model, npc, table.library(), table.pos(), false);
+    }
+
+    private record Table(LibraryBuilding library, BlockPos pos) {}
+
+    /**
+     * Where this enchanter would fit a book: in the first library with a table no other enchanter has, at its own
+     * while it writes there, else the first free one. Null when others have them all. Only asks, claims nothing.
+     */
+    @Nullable
+    private static Table tableFor(Activity.Context ctx, UUID enchanter) {
         for (Building building : ctx.mgr().getBuildings()) {
-            if (building instanceof LibraryBuilding library && library.isValid()
-                    && library.getEnchantingTablePos() != null) {
-                return new Helper(model, npc, library, library.getEnchantingTablePos(), false);
+            if (!(building instanceof LibraryBuilding library) || !library.isValid()) continue;
+            BlockPos free = null;
+            for (BlockPos pos : library.getEnchantingTables()) {
+                if (enchanter.equals(ctx.mgr().getClaims().holder(pos))) return new Table(library, pos);
+                if (free == null && SmithPlace.isFree(ctx.mgr(), enchanter, pos)) free = pos;
             }
+            if (free != null) return new Table(library, free);
         }
         return null;
     }
@@ -415,24 +428,41 @@ public final class BookFitting {
     /** The scene for the helper's work activity to run as a step of its own; null when nobody is waiting. */
     @Nullable
     public static Activity serve(Activity.Context ctx) {
+        return serve(ctx, null);
+    }
+
+    /** As above, for a smith: {@code place} gets the anvil, and is let go of by his work activity, whose it is. */
+    @Nullable
+    public static Activity serve(Activity.Context ctx, @Nullable SmithPlace place) {
         Job job = BY_HELPER.get(ctx.model().npcId);
-        return job != null && job.phase == Phase.ASKING ? new Serve(job) : null;
+        return job != null && job.phase == Phase.ASKING ? new Serve(job, place) : null;
     }
 
     /** The smith's (or enchanter's) half: talk, work the book in, hand the tool back. */
     static final class Serve extends Activity {
 
         private final Job job;
+        /** The smith's claims on an anvil and a tile; null for an enchanter. */
+        @Nullable private final SmithPlace place;
         @Nullable private ConverseActivity talk;
         @Nullable private MoveActivity move;
         private int workTimer;
         private boolean atStation;
-        /** The smith's clip at the anvil (pressed on or tapped in), picked per fitting. */
-        private VillagerAnimationState anvilClip = VillagerAnimationState.SMITH_ENCHANT;
+        /** The tile the smith works the anvil from, and its last step onto that tile's middle. */
+        @Nullable private BlockPos stand;
+        @Nullable private CraftingStation settling;
         private int waitTicks;
+        /** The enchanter's claim on a table for this fitting; null at the one it already writes at, that stays its own. */
+        @Nullable private CraftingStation tableClaim;
+        private int tableWait;
+        /** {@link #workTimer} at the tap that ends the writing: ENCH_FIT, blend in and all, fills the whole work time. */
+        private static final int GLINT_AT = WORK_TICKS - Math.round((VillagerAnimationState.WORK_BLEND_TICKS
+                + VillagerAnimationState.ENCH_FIT_TAP_TICKS) * WORK_TICKS / (float) (VillagerAnimationState.WORK_BLEND_TICKS
+                + VillagerAnimationState.cycleTicks(VillagerAnimationState.ENCH_FIT)));
 
-        Serve(Job job) {
+        Serve(Job job, @Nullable SmithPlace place) {
             this.job = job;
+            this.place = place;
         }
 
         @Override
@@ -494,15 +524,45 @@ public final class BookFitting {
 
         private Status tickWork(Context ctx, NpcEntity worker) {
             if (!atStation) {
+                if (settling != null) {
+                    if (settling.settle(ctx, stand)) {
+                        settling = null;
+                        atStation = true;
+                        startWork(ctx);
+                    }
+                    return Status.RUNNING;
+                }
                 if (move == null) {
-                    BlockPos stand = job.building.getWalkTargetBeside(
-                            job.station, ctx.mgr().getGraph(), ctx.npc().blockPosition());
+                    if (place != null) {
+                        // At the anvil along its long side, as for forging: the clip lays the tool along its top.
+                        ForgeBuilding forge = place.forge(ctx);
+                        if (forge == null) return unreachable(ctx, worker);
+                        if (place.look(ctx, forge, SmithPlace.Use.ANVIL) == SmithPlace.Access.BUSY) {
+                            return waitForAnvil(ctx, worker, forge);
+                        }
+                        place.take(ctx, forge, SmithPlace.Use.ANVIL);
+                        stand = place.stand();
+                        if (stand != null) {
+                            job.building = place.stationForge();
+                            job.station = place.station();
+                        }
+                    } else {
+                        UUID me = ctx.model().npcId;
+                        Table table = tableFor(ctx, me);
+                        if (table == null) return waitForTable(ctx, worker);
+                        if (!me.equals(ctx.mgr().getClaims().holder(table.pos()))) {
+                            tableClaim = new CraftingStation(table.pos());
+                            tableClaim.tryClaim(ctx);
+                        }
+                        job.building = table.library();
+                        job.station = table.pos();
+                        stand = job.building.getWalkTargetBeside(job.station, ctx.mgr().getGraph(), ctx.npc().blockPosition());
+                    }
                     if (stand == null) return unreachable(ctx, worker);
                     // On the tile itself: "near" (2 blocks, or a tile off) was measured through walls, and the
                     // smith fitted books outside the forge (10-25).
                     if (NavGraph.feetCell(ctx.npc()).equals(stand)) {
-                        atStation = true;
-                        startWork(ctx);
+                        settling = new CraftingStation(job.station);
                         return Status.RUNNING;
                     }
                     move = new MoveActivity(stand, WALK_SPEED, true);
@@ -516,26 +576,36 @@ public final class BookFitting {
                             + job.station.toShortString());
                     return unreachable(ctx, worker);
                 }
-                atStation = true;
-                startWork(ctx);
+                settling = new CraftingStation(job.station);
                 return Status.RUNNING;
             }
-            ctx.model().stopMoving();
-            look(ctx.npc(), job.station);
+            // Not stopMoving(): that puts it to standing every tick, so the work was never seen (12-22).
+            ctx.npc().getNavigation().stop();
+            CraftingStation.holdPlace(ctx.npc(), stand, job.station);
+            // Held up (a player's window), it was put to standing: on with what is left.
+            if (job.anvil) {
+                if (ctx.npc().getAnimation() == VillagerAnimationState.IDLE) playAtAnvil(ctx, worker);
+            } else {
+                if (!ctx.npc().getAnimation().isEnchanterWork()) playAtTable(ctx, worker);
+                if (workTimer == GLINT_AT) {
+                    // It taps the tool and the letters are in it: from here on it shimmers (what is drawn only; apply() does it).
+                    ItemStack shown = toolNow(worker).copy();
+                    if (!shown.isEmpty()) com.alex.test.compat.ItemData.setGlint(shown, true);
+                    ctx.npc().setCookProp(shown);
+                }
+            }
             workTimer--;
-            if (job.anvil) SmithStrikes.tick(ctx.level(), job.station, anvilClip, WORK_TICKS - workTimer - 1);
             if (workTimer % 30 == 0) {
-                if (!job.anvil) ctx.level().playSound(null, job.station, SoundEvents.BOOK_PAGE_TURN,
-                        SoundSource.BLOCKS, 0.6f, 1.1f);
                 ctx.level().sendParticles(ParticleTypes.ENCHANT, job.station.getX() + 0.5,
                         job.station.getY() + 1.2, job.station.getZ() + 0.5, 6, 0.3, 0.3, 0.3, 0.4);
             }
             if (workTimer > 0) return Status.RUNNING;
 
+            ctx.npc().setCookProp(ItemStack.EMPTY);
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             if (!apply(ctx, worker)) return finish(ctx, worker, false);
-            ctx.level().playSound(null, job.station, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.0f);
-            ctx.level().playSound(null, job.station, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.7f, 1.2f);
+            // at the anvil the chime comes as his fist seals the magic in (SmithBlows), at the table all of it with the move (EnchanterCues)
+            if (job.anvil) ctx.level().playSound(null, job.station, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.0f);
             ctx.level().sendParticles(ParticleTypes.ENCHANT, job.station.getX() + 0.5,
                     job.station.getY() + 1.2, job.station.getZ() + 0.5, 30, 0.5, 0.4, 0.5, 0.6);
             holdTool(ctx, worker, ctx.npc(), toolNow(worker), 400);
@@ -543,12 +613,49 @@ public final class BookFitting {
             return Status.RUNNING;
         }
 
+        /** Another smith is at the anvil: he waits with the worker's tool in hand, and at last sends the worker off to try later. */
+        private Status waitForAnvil(Context ctx, NpcEntity worker, ForgeBuilding forge) {
+            // Long enough for the walk and the work once the anvil is free.
+            ctx.npc().extendDisplayItem(ctx.level().getGameTime() + WORK_TICKS + 400);
+            if (place.keepWaiting(ctx, forge, SmithPlace.Use.ANVIL)) return Status.RUNNING;
+            diary(ctx, "FIT gave up waiting for a free anvil");
+            return finish(ctx, worker, false);
+        }
+
+        /** The same for an enchanter whose table another took while they talked: it waits before any move begins. */
+        private Status waitForTable(Context ctx, NpcEntity worker) {
+            ctx.npc().extendDisplayItem(ctx.level().getGameTime() + WORK_TICKS + 400);
+            look(ctx.npc(), worker);
+            if (++tableWait < MAX_WAIT_TICKS) return Status.RUNNING;
+            diary(ctx, "FIT gave up waiting for a free table");
+            return finish(ctx, worker, false);
+        }
+
         private void startWork(Context ctx) {
             workTimer = WORK_TICKS;
             ctx.model().stopMoving();
-            if (job.anvil) anvilClip = SmithStrikes.enchantClip(ctx.level().random);
-            ctx.npc().setAnimation(job.anvil ? anvilClip : VillagerAnimationState.CRAFTING);
+            if (job.anvil) playAtAnvil(ctx, workerEntity(ctx, job));
+            else {
+                ctx.npc().setCookProp(ItemStack.EMPTY);
+                playAtTable(ctx, workerEntity(ctx, job));
+            }
             ctx.npc().setActivityLabel("fit book");
+        }
+
+        /** The smith's clip for what is left of the work, the worker's own tool on the anvil (tools/smith). */
+        private void playAtAnvil(Context ctx, @Nullable NpcEntity worker) {
+            SmithClips.Play clip = SmithClips.book(workTimer);
+            if (clip == null || worker == null) return;
+            ctx.npc().setCookProp(toolNow(worker));
+            ctx.npc().startWorkAnimation(clip.clip(), clip.speed());
+        }
+
+        /** The enchanter's move for what is left of the work, the worker's own tool on the table (tools/enchanter). */
+        private void playAtTable(Context ctx, @Nullable NpcEntity worker) {
+            float speed = EnchanterMoves.speedFor(VillagerAnimationState.ENCH_FIT, workTimer);
+            if (speed > 2f || worker == null) return;   // too little time left for it
+            if (ctx.npc().getCookProp().isEmpty()) ctx.npc().setCookProp(toolNow(worker));
+            ctx.npc().startWorkAnimation(VillagerAnimationState.ENCH_FIT, speed);
         }
 
         /**
@@ -594,6 +701,7 @@ public final class BookFitting {
 
         private Status finish(Context ctx, NpcEntity worker, boolean done) {
             job.phase = done ? Phase.DONE : Phase.FAILED;
+            ctx.npc().setCookProp(ItemStack.EMPTY);
             ctx.npc().clearDisplayItem();
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             BY_HELPER.remove(ctx.model().npcId, job);
@@ -604,8 +712,10 @@ public final class BookFitting {
         public void stop(Context ctx) {
             if (talk != null) { talk.stop(ctx); talk = null; }
             if (move != null) { move.stop(ctx); move = null; }
+            if (tableClaim != null) { tableClaim.release(ctx); tableClaim = null; }
             if (!job.over()) job.phase = Phase.FAILED;
             BY_HELPER.remove(ctx.model().npcId, job);
+            ctx.npc().setCookProp(ItemStack.EMPTY);
             ctx.npc().clearDisplayItem();
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }

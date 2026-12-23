@@ -3,6 +3,7 @@ package com.alex.test.village.villagers.butcher.lead;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.VillagerPause;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.tools.ProfessionToolRequirement;
@@ -72,8 +73,12 @@ public final class LeadSupply {
         return VillageItemOwnership.issue(new ItemStack(Items.LEAD), npc);
     }
 
-    /** How long the lead in hand shows without a refresh: a walk refreshes it every tick. */
-    private static final long SHOWN_TICKS = 40L;
+    /**
+     * How long the lead in hand shows without a refresh: a walk refreshes it every tick, but not while a player talks to
+     * the villager, so as long as such a pause can last. Two seconds took it out of its hand in the middle of the talk, for
+     * the rest of the walk. Whoever ends the walk puts it away ({@link #putAway}).
+     */
+    private static final long SHOWN_TICKS = VillagerPause.MAX_PAUSE_TICKS;
 
     /**
      * The lead in hand while leading: a display-only prop, never the pack's
@@ -84,9 +89,14 @@ public final class LeadSupply {
         npc.holdDisplayItem(new ItemStack(Items.LEAD), npc.level().getGameTime() + SHOWN_TICKS);
     }
 
-    /** Keeps the lead in hand for another moment; the leading activity calls this every tick. */
+    /**
+     * Keeps the lead in hand, through a talk with a player too; the leading activity calls this every tick. Bread a cleric
+     * gave it on the way (only shown, it is in the pack) makes room for the lead again; a real item in hand is left alone.
+     */
     public static void keepShown(NpcEntity npc) {
-        npc.extendDisplayItem(npc.level().getGameTime() + SHOWN_TICKS);
+        ItemStack held = npc.getMainHandItem();
+        if (held.isEmpty() || NpcEntity.isDisplayOnly(held) && !held.is(Items.LEAD)) showInHand(npc);
+        else npc.extendDisplayItem(npc.level().getGameTime() + SHOWN_TICKS);
     }
 
     /** Puts the lead in hand away; a real item in hand (the sword) is left alone. */

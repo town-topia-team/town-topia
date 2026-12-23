@@ -1,0 +1,10 @@
+{
+  "towntopia:look_at": {
+    "entrypoints": {
+      "common": "com.alex.test.compat.wthit.TownTopiaWthit$Common",
+      "client": "com.alex.test.compat.wthit.TownTopiaWthit$Client"
+    },
+    "side": "*",
+    "required": ["towntopia"]
+  }
+}

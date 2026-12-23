@@ -50,7 +50,7 @@ public final class ClientConfig {
                     .comment(
                             "Which set of villager skins you see.",
                             "CLASSIC: \"Victorian English\" on Mayor > Settings > Theme. Farmers, guards, archers,",
-                            "lumberjacks, the Mayor and nomads in Victorian English clothes; other jobs keep their first look.",
+                            "lumberjacks, Delvers, the Mayor and nomads in Victorian English clothes; other jobs keep their first look.",
                             "LONDON: \"Victorian London\": every job in sooty, foggy London dress, with its own 3D pieces.",
                             "MODERN: bright skins in today's clothes, by @Mello, the default.",
                             "RUSTIC: warm, worn, earthy skins, by @Neth, every job but the bard with its own 3D pieces.",
@@ -76,6 +76,8 @@ public final class ClientConfig {
                             "\"rustic: guard_2 = classic\" leaves Rustic's guard 2 out (those guards look Classic while Rustic is in use).",
                             "\"classic: cook = rustic\" brings Rustic's cook into Classic.",
                             "A skin is its file name without \"dynamic_villagers_\" (guard_2, farmer_female_1, architect, nitwit).",
+                            "guard_armor and captain_armor work the same way: \"modern: guard_armor = rustic\" puts Rustic's armor on every guard.",
+                            "Without such a line armor goes with the clothes each guard wears.",
                             "A line with an unknown set or skin is skipped. A set with no picture for a skin shows its Classic look.",
                             "Only changes what you see.")
                     .defineListAllowEmpty("skinChanges", List.of(), line -> line instanceof String);
@@ -90,8 +92,7 @@ public final class ClientConfig {
     private static final ForgeConfigSpec.BooleanValue SHOW_TIPS =
             BUILDER
                     .comment(
-                            "Show one tip about TownTopia in chat a few seconds after you join a world.",
-                            "Only you see it.")
+                            "Show a tip about TownTopia under the first steps in the Mayor's Book.")
                     .define("showTips", true);
 
     private static final ForgeConfigSpec.BooleanValue SHOW_VILLAGE_WELCOME =
@@ -108,7 +109,136 @@ public final class ClientConfig {
                             "Only you see it. Also set in the Mayor window: Settings > Performance > This computer.")
                     .define("showVillageBorder", true);
 
+    private static final ForgeConfigSpec.BooleanValue SHOW_CRAFTING_BUBBLES =
+            BUILDER
+                    .comment(
+                            "Show what a villager is making in a bubble above the crafting table, anvil, furnace",
+                            "or other station it works at, and for a few seconds after it is made.",
+                            "Only you see it.")
+                    .define("showCraftingBubbles", true);
+
+    /**
+     * Each line the look-at tooltips (Jade, WTHIT, The One Probe) can show for a villager, a nomad or a building token,
+     * with its key in the [lookAtTooltips] section, whether it is on at first, and its comment.
+     */
+    public enum LookAtLine {
+        VILLAGERS("villagers", true, "Anything at all for TownTopia villagers and nomads."),
+        JOB("job", true, "The villager's job (\"Nomad\" for nomads)."),
+        JOB_LEVEL("jobLevel", true, "The level of that job, beside it."),
+        HEALTH("health", true, "Health, beside the job (\"18/20\")."),
+        INTELLIGENCE("intelligence", false, "Intelligence."),
+        VILLAGE("village", false, "Which village they belong to."),
+        HOME("home", false, "Their home (\"Home: House 3\")."),
+        NO_BED_WARNING("noBedWarning", true, "A warning when they have no bed, and why."),
+        FOOD("food", false, "Food (\"Fed 82%\")."),
+        MOOD("mood", false, "Mood (\"90%, sad\")."),
+        ACTIVITY("activity", true, "What they are doing right now."),
+        STUCK_WARNING("stuckWarning", true, "A warning when they can't get where they are going."),
+        BUILDING_TOKENS("buildingTokens", true, "Building tokens in item frames: the building, whether it counts and why not."),
+        TOWN_HALL_VILLAGERS("townHallVillagers", true, "On the Town Hall's token: how many villagers live in the village.");
+
+        private final String key;
+        private final boolean onAtFirst;
+        private final String comment;
+
+        LookAtLine(String key, boolean onAtFirst, String comment) {
+            this.key = key;
+            this.onAtFirst = onAtFirst;
+            this.comment = comment;
+        }
+
+        public boolean onAtFirst() {
+            return onAtFirst;
+        }
+    }
+
+    /** Whose trained jobs the look-at tooltips list. */
+    public enum TrainedJobs { OFF, NOMADS, EVERYONE }
+
+    private static final java.util.Map<LookAtLine, ForgeConfigSpec.BooleanValue> LOOK_AT = new java.util.EnumMap<>(LookAtLine.class);
+    private static final ForgeConfigSpec.EnumValue<TrainedJobs> LOOK_AT_TRAINED;
+    private static final ForgeConfigSpec.IntValue LOOK_AT_TRAINED_SHOWN;
+
+    static {
+        BUILDER.comment("Jade, WTHIT and The One Probe: what looking at a villager, a nomad or a building token shows.",
+                "Only changes what you see. With The One Probe on a server, the server's own choices are used.")
+                .push("lookAtTooltips");
+        for (LookAtLine line : LookAtLine.values()) {
+            LOOK_AT.put(line, BUILDER.comment(line.comment).define(line.key, line.onAtFirst));
+        }
+        LOOK_AT_TRAINED = BUILDER
+                .comment("Every job they have trained in, with its level: for NOMADS (to pick who to hire), EVERYONE, or OFF.")
+                .defineEnum("trainedJobs", TrainedJobs.NOMADS);
+        // a villager trains in four jobs at most
+        LOOK_AT_TRAINED_SHOWN = BUILDER
+                .comment("Trained jobs shown at most, highest first.")
+                .defineInRange("trainedJobsShown", 3, 1, 4);
+        BUILDER.pop();
+    }
+
+    private static final ForgeConfigSpec.BooleanValue MAP_DIORAMA, MAP_XAERO, MAP_JOURNEYMAP, MAP_VILLAGE_ICONS, MAP_NAMED_WAYPOINTS,
+            MAP_VILLAGE_BORDERS, MAP_BUILDING_ICONS, MAP_SERVER_MARKERS, MAP_RAID_PINS, MAP_LOCATE_PINS,
+            MAP_HOVER_INFO, MAP_JOURNEYMAP_JOB_ICONS;
+    private static final ForgeConfigSpec.IntValue MAP_PIN_SECONDS;
+
+    static {
+        BUILDER.comment("Villages on your map mods. Each one is only used when that map mod is installed.").push("maps");
+        MAP_DIORAMA = BUILDER.comment("Show villages on Diorama's map and minimap.").define("diorama", true);
+        MAP_XAERO = BUILDER.comment("Show villages on Xaero's Minimap and Xaero's World Map.").define("xaero", true);
+        MAP_JOURNEYMAP = BUILDER.comment("Show villages on JourneyMap.").define("journeyMap", true);
+        MAP_VILLAGE_ICONS = BUILDER
+                .comment("A bell on the map at each village (your villages always, others once you have walked into them).",
+                        "Hover it for the owner and how the village is doing. On Xaero's it is a waypoint on the World Map only.")
+                .define("villageIcons", true);
+        MAP_NAMED_WAYPOINTS = BUILDER
+                .comment("Also add named waypoints for villages (Diorama's \"TownTopia Villages\" folder, a JourneyMap group,",
+                        "on screen in the world on Xaero's), coloured by your rank: green owner, aqua officer, blue friend, yellow visitor, red hostile.")
+                .define("namedVillageWaypoints", false);
+        MAP_VILLAGE_BORDERS = BUILDER
+                .comment("Each village's land drawn as an outline; hover inside it for the village's stats.")
+                .define("villageBorders", true);
+        MAP_BUILDING_ICONS = BUILDER
+                .comment("An icon for each building of villages you belong to. Hover it to see who lives and works there.")
+                .define("buildingIcons", true);
+        MAP_SERVER_MARKERS = BUILDER.comment("Map markers the server adds (its hub, shops or plots), with hover text.")
+                .define("serverMarkers", true);
+        MAP_RAID_PINS = BUILDER.comment("A pin for a while on a village being raided.").define("showRaidPins", true);
+        MAP_LOCATE_PINS = BUILDER.comment("A pin for a while on a villager found with the Mayor's \"Locate villager\" button.")
+                .define("showLocatePins", true);
+        MAP_HOVER_INFO = BUILDER
+                .comment("A villager's name, job and what they are doing when you hover their map icon (Diorama, JourneyMap).")
+                .define("villagerHoverInfo", true);
+        MAP_JOURNEYMAP_JOB_ICONS = BUILDER
+                .comment("Job icons for villagers on JourneyMap. Diorama and Xaero's take theirs from icon files a resource pack can change.")
+                .define("journeyMapJobIcons", true);
+        MAP_PIN_SECONDS = BUILDER.comment("How long raid and locate pins stay, in seconds.").defineInRange("pinSeconds", 120, 10, 3600);
+        BUILDER.pop();
+    }
+
     static final ForgeConfigSpec SPEC = BUILDER.build();
+
+    /** A map setting; its default until the config has loaded. */
+    private static boolean map(ForgeConfigSpec.BooleanValue value) {
+        return SPEC.isLoaded() ? value.get() : value.getDefault();
+    }
+
+    public static boolean mapDiorama() { return map(MAP_DIORAMA); }
+    public static boolean mapXaero() { return map(MAP_XAERO); }
+    public static boolean mapJourneyMap() { return map(MAP_JOURNEYMAP); }
+    public static boolean mapVillageIcons() { return map(MAP_VILLAGE_ICONS); }
+    public static boolean mapNamedWaypoints() { return map(MAP_NAMED_WAYPOINTS); }
+    public static boolean mapVillageBorders() { return map(MAP_VILLAGE_BORDERS); }
+    public static boolean mapBuildingIcons() { return map(MAP_BUILDING_ICONS); }
+    public static boolean mapServerMarkers() { return map(MAP_SERVER_MARKERS); }
+    public static boolean mapRaidPins() { return map(MAP_RAID_PINS); }
+    public static boolean mapLocatePins() { return map(MAP_LOCATE_PINS); }
+    public static boolean mapHoverInfo() { return map(MAP_HOVER_INFO); }
+    public static boolean mapJourneyMapJobIcons() { return map(MAP_JOURNEYMAP_JOB_ICONS); }
+
+    /** How long raid and locate pins stay, in seconds. */
+    public static int mapPinSeconds() {
+        return SPEC.isLoaded() ? com.alex.test.compat.J21.clamp(MAP_PIN_SECONDS.get(), 10, 3600) : 120;
+    }
 
     /** Whether this player sees village welcome and leaving lines; on until the config has loaded. */
     public static boolean showVillageWelcome() {
@@ -125,6 +255,11 @@ public final class ClientConfig {
         if (!SPEC.isLoaded() || SHOW_VILLAGE_BORDER.get() == show) return;
         SHOW_VILLAGE_BORDER.set(show);
         SHOW_VILLAGE_BORDER.save();
+    }
+
+    /** Whether this player sees what villagers are making above their stations; on until the config has loaded. */
+    public static boolean showCraftingBubbles() {
+        return !SPEC.isLoaded() || SHOW_CRAFTING_BUBBLES.get();
     }
 
     private ClientConfig() {}
@@ -203,7 +338,7 @@ public final class ClientConfig {
         VillagerTheme.refresh();
     }
 
-    /** Whether a tip is shown after joining a world; on until the config has loaded. */
+    /** Whether the Mayor's Book shows a tip under the first steps; on until the config has loaded. */
     public static boolean showTips() {
         return !SPEC.isLoaded() || SHOW_TIPS.get();
     }
@@ -218,5 +353,20 @@ public final class ClientConfig {
         if (!SPEC.isLoaded() || SHOW_WORK_STATUS.get() == show) return;
         SHOW_WORK_STATUS.set(show);
         SHOW_WORK_STATUS.save();
+    }
+
+    /** Whether the look-at tooltips show this line; its first setting until the config has loaded. */
+    public static boolean lookAt(LookAtLine line) {
+        return SPEC.isLoaded() ? LOOK_AT.get(line).get() : line.onAtFirst();
+    }
+
+    /** Whose trained jobs the look-at tooltips list; nomads' until the config has loaded. */
+    public static TrainedJobs lookAtTrainedJobs() {
+        return SPEC.isLoaded() ? LOOK_AT_TRAINED.get() : TrainedJobs.NOMADS;
+    }
+
+    /** How many trained jobs the look-at tooltips list at most; three until the config has loaded. */
+    public static int lookAtTrainedJobsShown() {
+        return SPEC.isLoaded() ? LOOK_AT_TRAINED_SHOWN.get() : 3;
     }
 }

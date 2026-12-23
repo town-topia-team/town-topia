@@ -80,7 +80,6 @@ public final class VillageNames {
     // Reading
     // ---------------------------------------------------------------------
 
-    /** The name the owner gave the village, "" for none. */
     /** When a player first claimed or founded the village, as real-life time (ms since 1970); 0 for not yet. */
     public static long foundedAt(VillageManager village) {
         return village.rules().foundedAt();
@@ -98,6 +97,11 @@ public final class VillageNames {
         VillageNameSync.markChanged();
     }
 
+    /** Whether the founding date is a calendar day an operator set (shown as that day in every time zone). */
+    public static boolean foundedDateOnly(VillageManager village) {
+        return village.rules().foundedDateOnly();
+    }
+
     /** Sets the founding date (an operator correcting it for a village claimed before dates were kept). */
     public static void setFoundedAt(VillageManager village, long millis) {
         village.rules().setFoundedAt(millis);
@@ -105,6 +109,17 @@ public final class VillageNames {
         VillageNameSync.markChanged();
     }
 
+    /**
+     * Sets the founding date to a calendar day (an operator's {@code /village founded <date>}): every player sees
+     * that day, whatever their time zone.
+     */
+    public static void setFoundedDay(VillageManager village, java.time.LocalDate day) {
+        village.rules().setFoundedAt(FoundedDate.millisOf(day), true);
+        village.markPersistentDataDirty();
+        VillageNameSync.markChanged();
+    }
+
+    /** The name the owner gave the village, "" for none. */
     public static String customName(VillageManager village) {
         return village.rules().name();
     }
@@ -172,7 +187,14 @@ public final class VillageNames {
         if (!generated.isEmpty() || level == null) return generated;
         java.util.Set<String> taken = new java.util.HashSet<>();
         for (VillageManagerRegistry.NameOf other : VillageManagerRegistry.get(level.getServer()).villageNames()) {
-            if (!other.name().isEmpty()) taken.add(key(other.name()));
+            if (!other.name().isEmpty()) {
+                String custom = key(other.name());
+                taken.add(custom);
+                // a generated "Oakvale" is shown as "Village of Oakvale": a custom "Village of Oakvale" has it
+                if (custom.startsWith(VILLAGE_OF) && custom.length() > VILLAGE_OF.length()) {
+                    taken.add(custom.substring(VILLAGE_OF.length()));
+                }
+            }
             if (!other.generatedName().isEmpty()) taken.add(key(other.generatedName()));
         }
         generated = VillageNameGenerator.make(level.getRandom(), taken);
@@ -228,6 +250,9 @@ public final class VillageNames {
         }
         return new Checked(name, null);
     }
+
+    /** {@link #key} of "Village of ", the words a generated name is shown with. */
+    private static final String VILLAGE_OF = "villageof";
 
     /** What two names are compared by: lower case, letters and numbers only ("Oak Vale" = "oakvale"). */
     public static String key(String name) {

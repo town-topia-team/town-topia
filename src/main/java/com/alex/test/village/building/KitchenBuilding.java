@@ -1,5 +1,7 @@
 package com.alex.test.village.building;
 
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.NavNode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -84,6 +86,11 @@ public final class KitchenBuilding extends Building implements KitchenStations {
         return null;
     }
 
+    /** Whether this block is a station of {@code heat}, or for null a crafting table: the same test the room is read with. */
+    public static boolean isStation(BlockState state, @Nullable HeatSource heat) {
+        return heat == null ? state.is(Blocks.CRAFTING_TABLE) : heatSourceOf(state) == heat;
+    }
+
     /** The first heat source of {@code kind} in the room, or null when it has none. */
     @Nullable
     public BlockPos getHeatPos(HeatSource kind) {
@@ -105,6 +112,24 @@ public final class KitchenBuilding extends Building implements KitchenStations {
     /** Every crafting table of the room, in scan order; empty when it has none. */
     public List<BlockPos> getCraftingTablePositions() {
         return List.copyOf(craftingTableBlocks);
+    }
+
+    /**
+     * The room tile to work {@code station} from. At a furnace or smoker the one in front of its
+     * mouth when it can be stood on (the cook slides the food in there), else the nearest to
+     * {@code from} on any side, as for other stations.
+     */
+    @Nullable
+    public BlockPos getStandBeside(ServerLevel level, BlockPos station, NavGraph graph, BlockPos from) {
+        BlockState state = level.getBlockState(station);
+        if (state.getBlock() instanceof AbstractFurnaceBlock) {
+            BlockPos mouth = station.relative(state.getValue(AbstractFurnaceBlock.FACING));
+            // Routable: the tile may be the top of a chest or bed set before a raised furnace, which no walk ends on.
+            NavNode front = graph == null ? null : graph.nodeAt(mouth.getX(), mouth.getY(), mouth.getZ());
+            if (front != null && front.isRoutable()
+                    && getWalkTargetBesideAny(Set.of(station), graph, from, mouth::equals) != null) return mouth;
+        }
+        return getWalkTargetBeside(station, graph, from);
     }
 
     /** Whether {@code pos} is one of this room's heat sources or crafting tables. */

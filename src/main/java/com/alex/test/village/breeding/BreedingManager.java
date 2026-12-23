@@ -61,17 +61,9 @@ public final class BreedingManager {
     // late-game towns with free beds and happy people saw three children in weeks of play.
     public static final float BIRTH_CHANCE = 0.4f;
 
-    /**
-     * Members a village may never exceed, birth or no birth.
-     *
-     * <p>A backstop against runaway growth, not the intended ceiling — the real
-     * limiter is the bed gate below, which needs strictly more beds than
-     * members and so makes population something the player builds. This was 20,
-     * which is well under the fifty-villager town the mod is aiming at: an
-     * economy bench with forty beds and a full larder pinned at exactly twenty
-     * and stayed there, and no amount of farming would have moved it.
-     */
-    public static final int MAX_POPULATION = 64;
+    // No population cap (removed 2026-12-19; it was 64, before that 20). The only
+    // limit is the bed gate in tryBreedAt: strictly more house beds than members,
+    // so the village grows as far as the player builds houses.
     /** Sleeping adults content and fed enough to breed, required for an attempt. */
     private static final int MIN_WILLING_PARENTS = 2;
 
@@ -117,7 +109,6 @@ public final class BreedingManager {
         Collection<VillagerModel> members = village.getVillagers();
         // The village's own list, not a copy: it counts the child too once it is bound.
         int before = members.size();
-        if (members.size() >= MAX_POPULATION) return false;
 
         // Spare housing before spare food: cheaper to compute, and a village with
         // no free bed cannot house the child regardless of what storage holds.

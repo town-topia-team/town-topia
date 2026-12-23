@@ -1,6 +1,9 @@
 package com.alex.test.animation;
 
 import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.villagers.druid.DruidMoves;
+import com.alex.test.village.villagers.lumberjack.LumberPreviewTree;
+import com.alex.test.village.villagers.teacher.TeachMoves;
 import software.bernie.geckolib.core.animation.RawAnimation;
 
 import java.util.List;
@@ -17,16 +20,70 @@ public final class ProfessionAnimationPreview {
         }
 
         public int previewTicks(float speed) {
+            // The miner: one block, and straight on with the next.
+            if (this == MINER_SWING) {
+                return Math.max(Math.round(MINER_HITS * MinerSwing.TICKS / speed), MinerSwing.hitTick(MINER_HITS, speed) + 1);
+            }
+            if (blow() != null) return (int) Math.ceil((GuardSwing.CHAIN_BLEND + GuardSwing.CLIP_TICKS + 1) / speed);
+            if (GUARD_SHOW.contains(this)) return (int) Math.ceil(seconds * 20.0);
+            if (state == VillagerAnimationState.LUMBER_CHOP) return (int) Math.ceil(seconds * 20.0 / speed);
+            // One blow, one cut, at the length the butcher's work gives it; the walk with the lead once, hauling as below.
+            if (state.isButcherWork() && state != VillagerAnimationState.BUTCHER_LEAD_PULL)
+                return (int) Math.ceil(VillagerAnimationState.cycleTicks(state) / speed);
+            // One block each, the next move following straight on, as at work.
+            if (state.isBuilderWork()) return (int) Math.ceil((seconds * 20.0 + 1) / speed);
+            // Each of the Tradesman's once, the next one following straight on, as in a talk.
+            if (state.isTrade()) return (int) Math.ceil(
+                    (VillagerAnimationState.GESTURE_BLEND_TICKS + VillagerAnimationState.cycleTicks(state)) / speed);
+            // The Teacher's once each, straight on from the last where the two meet in the same pose (his list's order).
+            if (state.isTeacherWork()) return (int) Math.ceil(((state.isTeacherLesson() && this != TEACHER_CLIPS.get(0)
+                    ? TeachMoves.JOIN : VillagerAnimationState.WORK_BLEND_TICKS) + VillagerAnimationState.cycleTicks(state)) / speed);
+            // The druid's moves run into each other as at work; its two rock loops are left at the same spot as there.
+            if (state.isDruidWork()) return (int) Math.ceil(DruidMoves.showTicks(state) / speed);
+            // The enchanter's moves hang together: each once (the loops twice), at once on to the next.
+            if (state.isEnchanterWork()) return (int) Math.ceil((com.alex.test.village.villagers.enchanter.EnchanterMoves.leadIn(state)
+                    + (state.isEnchanterLoop() ? 2 : 1) * VillagerAnimationState.cycleTicks(state)) / speed);
+            // One job, as the working smith does it.
+            if (state.isSmithProps() && state != VillagerAnimationState.SMITH_TEND)
+                return (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS + seconds * 20.0) / speed);
             return VillagerAnimationState.WORK_BLEND_TICKS + 2
                     + (int) Math.ceil(LOOPS_PER_CLIP * seconds * 20.0 / speed);
         }
+
+        private String clipName() {
+            return animation.getAnimationStages().get(0).animationName();
+        }
+
+        /** What the villager's name tag says; a guard's clips by their own names, since most share a state. */
+        public String label() {
+            return clipName().startsWith(GuardClips.PREFIX) ? clipName().substring(GuardClips.PREFIX.length()).replace('_', ' ')
+                    : state.name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        /** The guard's blow this is, or null. */
+        @javax.annotation.Nullable
+        public GuardSwing blow() {
+            for (GuardSwing swing : GuardSwing.values()) if (swing.clip.equals(clipName())) return swing;
+            return null;
+        }
+
+        /** The guard's shield is up in this one. */
+        public boolean shieldUp() { return this == GUARD_CLOSE || this == GUARD_HIGH; }
+
+        /** It is up against arrows, over the brow. */
+        public boolean shieldHigh() { return this == GUARD_HIGH; }
     }
 
     private static final Clip IDLE = new Clip(VillagerAnimationState.IDLE, "mixamo_idle", 9.9333);
-    private static final Clip CHOP = new Clip(VillagerAnimationState.CHOP, "rok_chop", 2.4);
-    private static final Clip LUMBER_CHOP_BAT = new Clip(VillagerAnimationState.LUMBER_CHOP, "lumberjack_chop_bat", 1.45);
-    private static final Clip LUMBER_CHOP_NOTCH = new Clip(VillagerAnimationState.LUMBER_CHOP, "lumberjack_chop_notch", 2.8);
-    private static final Clip LUMBER_CHOP_SHORT = new Clip(VillagerAnimationState.LUMBER_CHOP, "lumberjack_chop_short", 1.6);
+    /** A whole little oak each, every chop once; they differ in the ending (LumberPreviewTree.ending, same order). */
+    private static final List<Clip> LUMBER_TREES = List.of(lumberTree("lumber_plant_on", 0), lumberTree("lumber_rest", 1),
+            lumberTree("lumber_plant", 2), lumberTree("lumber_away", 3));
+
+    private static Clip lumberTree(String lastMove, int index) {
+        return new Clip(VillagerAnimationState.LUMBER_CHOP, lastMove,
+                LumberPreviewTree.ticks(LumberPreviewTree.ending(index), 1f) / 20.0);
+    }
+
     private static final Clip HARVEST_YANK = new Clip(VillagerAnimationState.HARVEST, "farmer_harvest_yank", 2.15);
     private static final Clip HARVEST_PLUCK = new Clip(VillagerAnimationState.HARVEST, "farmer_harvest_pluck", 2.15);
     private static final Clip PLANT_SOW = new Clip(VillagerAnimationState.PLANT, "farmer_plant_sow", 2.15);
@@ -39,20 +96,40 @@ public final class ProfessionAnimationPreview {
     private static final Clip HARVEST_CHOP = new Clip(VillagerAnimationState.HARVEST_CHOP, "mixamo_attack_down", 2.2667);
     private static final Clip TILL = new Clip(VillagerAnimationState.TILL, "farmer_till_beginner", 3.5);
     private static final Clip TILL_SKILLED = new Clip(VillagerAnimationState.TILL_SKILLED, "farmer_till_skilled", 3.5);
-    private static final Clip MINE = new Clip(VillagerAnimationState.MINE, "miner_tunnel_strike", 2.5);
+    /** The miner's swing (tools/mine), and how many hits the stone in his preview takes: as many as with an iron pickaxe. */
+    private static final Clip MINER_SWING = new Clip(VillagerAnimationState.MINE, MinerSwing.CLIP, MinerSwing.TICKS / 20.0);
+    public static final int MINER_HITS = 10;
     private static final Clip CRAFT = new Clip(VillagerAnimationState.CRAFTING, "mixamo_attack_down", 2.2667);
     private static final Clip CRAFT_TABLE = new Clip(VillagerAnimationState.CRAFT_TABLE, "craft_table", 6.0);
-    private static final Clip SMITH_ANVIL = new Clip(VillagerAnimationState.SMITH_ANVIL, "smith_anvil_steady", 4.0);
-    private static final Clip SMITH_ANVIL_HEAVY = new Clip(VillagerAnimationState.SMITH_ANVIL_HEAVY, "smith_anvil_heavy", 4.4);
-    private static final Clip SMITH_ANVIL_DRAW = new Clip(VillagerAnimationState.SMITH_ANVIL_DRAW, "smith_anvil_draw", 6.2);
-    private static final Clip SMITH_ENCHANT = new Clip(VillagerAnimationState.SMITH_ENCHANT, "smith_enchant_press", 5.0);
-    private static final Clip SMITH_ENCHANT_TAP = new Clip(VillagerAnimationState.SMITH_ENCHANT_TAP, "smith_enchant_tap", 5.0);
-    private static final Clip SMITH_SMITHING = new Clip(VillagerAnimationState.SMITH_SMITHING, "smith_smithing", 5.0);
-    private static final Clip SMITH_RECYCLE = new Clip(VillagerAnimationState.SMITH_RECYCLE, "smith_recycle", 4.0);
-    private static final Clip SMITH_FURNACE = new Clip(VillagerAnimationState.SMITH_FURNACE, "smith_furnace", 5.0);
+
+    /** The smith's clips in id order (tools/smith), each named as its state in lower case. */
+    private static final List<Clip> SMITH_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
+            .filter(VillagerAnimationState::isSmithProps)
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
     private static final Clip WASH = new Clip(VillagerAnimationState.WASH, "farmer_wash", 11.2);
-    private static final Clip ATTACK = new Clip(VillagerAnimationState.ATTACK, "mixamo_slash", 1.6667);
-    private static final Clip SALUTE = new Clip(VillagerAnimationState.SALUTE, "salute", 1.0);
+    private static final Clip GUARD_READY = new Clip(VillagerAnimationState.GUARD_STANCE, "guard_ready", 3.6);
+    private static final Clip GUARD_CLOSE = new Clip(VillagerAnimationState.GUARD_STANCE, "guard_close_hold", 3.6);
+    private static final Clip GUARD_HIGH = new Clip(VillagerAnimationState.GUARD_STANCE, "guard_high_hold", 3.6);
+    private static final Clip GUARD_CUT_LEFT = blow(GuardSwing.CUT_LEFT);
+    /**
+     * The guard's and the captain's moves (12-22, tools/guard): the two cuts, the sweep and the cut back, the thrust, the bash,
+     * both shields with a blow landing on them, then the duty gestures. They play on his own tracks, as in a fight
+     * (NpcEntity.beginGuardPreview); the speed changes the blows only.
+     */
+    private static final List<Clip> GUARD_SHOW = List.of(GUARD_READY, blow(GuardSwing.CUT_RIGHT), GUARD_CUT_LEFT, GUARD_READY,
+            blow(GuardSwing.SWEEP), GUARD_CUT_LEFT, blow(GuardSwing.THRUST), blow(GuardSwing.BASH), GUARD_READY,
+            GUARD_CLOSE, GUARD_HIGH, gesture(VillagerAnimationState.KICK, "guard_kick"),
+            gesture(VillagerAnimationState.POWER_UP, "guard_cry"), gesture(VillagerAnimationState.SALUTE, "guard_salute"),
+            gesture(VillagerAnimationState.LOOK_AROUND, "guard_look"));
+
+    private static Clip blow(GuardSwing swing) {
+        return new Clip(VillagerAnimationState.ATTACK, swing.clip, GuardSwing.CLIP_TICKS / 20.0);
+    }
+
+    private static Clip gesture(VillagerAnimationState state, String clip) {
+        return new Clip(state, clip, VillagerAnimationState.getDuration(state) / 20.0);
+    }
     private static final Clip DANCE = new Clip(VillagerAnimationState.DANCE, "rok_dance", 1.8667);
     private static final Clip BASS_PLAY = new Clip(VillagerAnimationState.BASS_PLAY, "bard_bass_play", 3.2);
     private static final Clip BASS_JAM = new Clip(VillagerAnimationState.BASS_JAM, "bard_bass_jam", 3.2);
@@ -68,8 +145,7 @@ public final class ProfessionAnimationPreview {
     private static final Clip BONGOS_PLAY = new Clip(VillagerAnimationState.BONGOS_PLAY, "bard_bongos_play", 2.5763);
     private static final Clip BONGOS_JAM = new Clip(VillagerAnimationState.BONGOS_JAM, "bard_bongos_jam", 5.1526);
     private static final Clip THINK = new Clip(VillagerAnimationState.THINK, "mixamo_think", 4.2333);
-    private static final Clip TALK = new Clip(VillagerAnimationState.ARM_ON_HIP, "mixamo_talk", 3.9333);
-    private static final Clip READ = new Clip(VillagerAnimationState.READ, "read", 4.0);
+    private static final Clip READ = new Clip(VillagerAnimationState.READ, "lib_calm", 16.0);
     private static final Clip AIM = new Clip(VillagerAnimationState.AIM, "ki_bow_shot", 1.64);
     private static final Clip CAST = new Clip(VillagerAnimationState.CAST, "mixamo_magic_cast", 2.3);
     private static final Clip MAGE_BOLT = new Clip(VillagerAnimationState.MAGE_BOLT, "mixamo_mage_bolt", 2.2);
@@ -78,20 +154,142 @@ public final class ProfessionAnimationPreview {
     private static final Clip MAGE_WARD = new Clip(VillagerAnimationState.MAGE_WARD, "mixamo_mage_ward", 2.2667);
     private static final Clip MAGE_STARFALL =
             new Clip(VillagerAnimationState.MAGE_STARFALL, "mixamo_mage_starfall", 2.1667);
-    private static final Clip ENCHANT_WEAVE = new Clip(VillagerAnimationState.ENCHANT_WEAVE, "mixamo_enchant_weave", 3.4333);
-    private static final Clip ENCHANT_PONDER = new Clip(VillagerAnimationState.ENCHANT_PONDER, "mixamo_enchant_ponder", 3.6667);
-    private static final Clip ENCHANT_FINISH = new Clip(VillagerAnimationState.ENCHANT_FINISH, "mixamo_enchant_finish", 1.8333);
-    private static final Clip ENCHANT_SEIZE = new Clip(VillagerAnimationState.ENCHANT_SEIZE, "mixamo_enchant_seize", 1.6667);
-    private static final Clip ENCHANT_TRANCE = new Clip(VillagerAnimationState.ENCHANT_TRANCE, "mixamo_enchant_trance", 3.2);
-    private static final Clip ENCHANT_RELEASE = new Clip(VillagerAnimationState.ENCHANT_RELEASE, "mixamo_enchant_release", 1.4667);
     /**
-     * The cook's 25 clips in id order (tools/cook), each named as its state in lower case and as
-     * long as {@link VillagerAnimationState#cycleTicks}. Looped here like every preview clip: the
-     * once clips start and end on the same ready pose.
+     * The enchanter's day in order (12-22, tools/enchanter): paper, a binding, reading up, a whole book from laying it out to
+     * the seal; then a book with the trance; then a book fitted onto a tool.
+     */
+    private static final List<Clip> ENCHANTER_CLIPS = java.util.stream.Stream.of(
+            VillagerAnimationState.ENCH_PAPER, VillagerAnimationState.ENCH_BIND, VillagerAnimationState.ENCH_PULL,
+            VillagerAnimationState.ENCH_STUDY, VillagerAnimationState.ENCH_AHA, VillagerAnimationState.ENCH_LAY_OUT,
+            VillagerAnimationState.ENCH_CRUSH, VillagerAnimationState.ENCH_WRITE, VillagerAnimationState.ENCH_REACH,
+            VillagerAnimationState.ENCH_WRITE, VillagerAnimationState.ENCH_PAGE, VillagerAnimationState.ENCH_WRITE,
+            VillagerAnimationState.ENCH_STRUGGLE, VillagerAnimationState.ENCH_WRITE, VillagerAnimationState.ENCH_SEAL,
+            VillagerAnimationState.ENCH_LAY_OUT, VillagerAnimationState.ENCH_CRUSH,
+            VillagerAnimationState.ENCH_WRITE, VillagerAnimationState.ENCH_OMEN, VillagerAnimationState.ENCH_WRITE,
+            VillagerAnimationState.ENCH_TAKEN, VillagerAnimationState.ENCH_HOLLOW, VillagerAnimationState.ENCH_TWITCH,
+            VillagerAnimationState.ENCH_HOLLOW, VillagerAnimationState.ENCH_DROPPED, VillagerAnimationState.ENCH_WRITE,
+            VillagerAnimationState.ENCH_TAKEN, VillagerAnimationState.ENCH_HOLLOW, VillagerAnimationState.ENCH_SLAM,
+            VillagerAnimationState.ENCH_FIT)
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
+    /**
+     * The cook's clips in id order (tools/chef), each named as its state in lower case and as
+     * long as {@link VillagerAnimationState#cycleTicks}.
      */
     private static final List<Clip> COOK_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
-            .filter(VillagerAnimationState::isCookWork)
+            .filter(VillagerAnimationState::isCookProps)
             .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
+    /**
+     * The rancher's clips in id order (tools/rancher), named the same way; the preview's animal is RanchPreviewAnimal's. Then the
+     * four of the lead, which it shares with the butcher, on ButcherPreviewAnimal's.
+     */
+    private static final List<Clip> RANCH_CLIPS = java.util.stream.Stream.concat(
+            java.util.Arrays.stream(VillagerAnimationState.values()).filter(VillagerAnimationState::isRanchWork)
+                    .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0)),
+            java.util.stream.Stream.of(VillagerAnimationState.BUTCHER_LEAD_ON, VillagerAnimationState.BUTCHER_LEAD_WALK,
+                    VillagerAnimationState.BUTCHER_LEAD_PULL, VillagerAnimationState.BUTCHER_LEAD_ON_LOW)
+                    .map(ProfessionAnimationPreview::butcherClip))
+            .toList();
+
+    /**
+     * The butcher's moves (tools/butcher) in the order of its day: the lead, the four kinds of animal, each with a level 50
+     * butcher's single stroke after it, then the chopping block and the grindstone. The animal is ButcherPreviewAnimal's.
+     */
+    private static final List<Clip> BUTCHER_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.BUTCHER_LEAD_ON,
+                    VillagerAnimationState.BUTCHER_LEAD_WALK, VillagerAnimationState.BUTCHER_LEAD_PULL,
+                    VillagerAnimationState.BUTCHER_LEAD_ON_LOW,
+                    VillagerAnimationState.BUTCHER_BLOW_TALL, VillagerAnimationState.BUTCHER_BLOW_TALL,
+                    VillagerAnimationState.BUTCHER_CLEAN_COW,
+                    VillagerAnimationState.BUTCHER_BLOW_SHEEP, VillagerAnimationState.BUTCHER_BLOW_SHEEP,
+                    VillagerAnimationState.BUTCHER_CLEAN_SHEEP,
+                    VillagerAnimationState.BUTCHER_BLOW_PIG, VillagerAnimationState.BUTCHER_BLOW_PIG,
+                    VillagerAnimationState.BUTCHER_CLEAN_PIG,
+                    VillagerAnimationState.BUTCHER_BLOW_CHICKEN, VillagerAnimationState.BUTCHER_BLOW_CHICKEN,
+                    VillagerAnimationState.BUTCHER_CLEAN_CHICKEN,
+                    VillagerAnimationState.BUTCHER_GATHER, VillagerAnimationState.BUTCHER_STEEL,
+                    VillagerAnimationState.BUTCHER_CUT_BIG, VillagerAnimationState.BUTCHER_CUT_CHICKEN,
+                    VillagerAnimationState.BUTCHER_FINISH, VillagerAnimationState.BUTCHER_GRIND,
+                    VillagerAnimationState.BUTCHER_CHECK_EDGE)
+            .map(ProfessionAnimationPreview::butcherClip)
+            .toList();
+
+    private static Clip butcherClip(VillagerAnimationState s) {
+        String name = s.name().toLowerCase(java.util.Locale.ROOT);
+        return new Clip(s, s.isButcherLoop() ? RawAnimation.begin().thenLoop(name) : RawAnimation.begin().thenPlayAndHold(name),
+                VillagerAnimationState.cycleTicks(s) / 20.0);
+    }
+
+    /**
+     * The Builder's moves (tools/builder), as a little job: the plan, a low row on his knee, up again, the wall, the ceiling,
+     * the throws, the small things, and a look at it all.
+     */
+    private static final List<Clip> BUILDER_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.BUILDER_PLAN,
+                    VillagerAnimationState.BUILDER_KNEEL_DOWN, VillagerAnimationState.BUILDER_SET_LEFT,
+                    VillagerAnimationState.BUILDER_SET_AHEAD, VillagerAnimationState.BUILDER_SET_RIGHT,
+                    VillagerAnimationState.BUILDER_SET_BELOW, VillagerAnimationState.BUILDER_STAND_UP,
+                    VillagerAnimationState.BUILDER_PRESS_R, VillagerAnimationState.BUILDER_PRESS_L,
+                    VillagerAnimationState.BUILDER_PUSH_AHEAD, VillagerAnimationState.BUILDER_PUSH_ABOVE,
+                    VillagerAnimationState.BUILDER_HEAVE_R, VillagerAnimationState.BUILDER_HEAVE_L,
+                    VillagerAnimationState.BUILDER_TOSS_R, VillagerAnimationState.BUILDER_TOSS_L,
+                    VillagerAnimationState.BUILDER_FIX_LOW, VillagerAnimationState.BUILDER_FIX_MID,
+                    VillagerAnimationState.BUILDER_FIX_HIGH, VillagerAnimationState.BUILDER_DIG_UP,
+                    VillagerAnimationState.BUILDER_KNOCK, VillagerAnimationState.BUILDER_PROUD)
+            .map(s -> new Clip(s, RawAnimation.begin().thenPlayAndHold(s.name().toLowerCase(java.util.Locale.ROOT)),
+                    VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
+
+    /** The druid's work in the order it does it: a whole tree, a bit of a mine, a bit of a Dig Site, then its dance at a crop. */
+    private static final List<Clip> DRUID_SHOW = java.util.stream.Stream.concat(DruidMoves.SHOW.stream()
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0)),
+            java.util.stream.Stream.of(DANCE)).toList();
+
+    /**
+     * The Tradesman's moves (tools/trade): a sale from hello to thanks with every way to praise and to haggle, one that falls
+     * through, then what he does alone. They play on his own gesture track, as in a real talk.
+     */
+    private static final List<Clip> TRADE_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.TRADE_GREET,
+                    VillagerAnimationState.TRADE_PRESENT, VillagerAnimationState.TRADE_LISTEN,
+                    VillagerAnimationState.TRADE_PRICE, VillagerAnimationState.TRADE_HEART,
+                    VillagerAnimationState.TRADE_SECRET, VillagerAnimationState.TRADE_WALKAWAY,
+                    VillagerAnimationState.TRADE_PROUD, VillagerAnimationState.TRADE_DEAL,
+                    VillagerAnimationState.TRADE_KNOCK, VillagerAnimationState.TRADE_SNIFF,
+                    VillagerAnimationState.TRADE_POLISH, VillagerAnimationState.TRADE_DEAL_SHORT,
+                    VillagerAnimationState.TRADE_THANKS, VillagerAnimationState.TRADE_NOSALE,
+                    VillagerAnimationState.TRADE_RUMMAGE, VillagerAnimationState.TRADE_PAYIN,
+                    VillagerAnimationState.TRADE_RUMMAGE_LOW, VillagerAnimationState.TRADE_PAYIN_LOW,
+                    VillagerAnimationState.TRADE_LOADUP, VillagerAnimationState.TRADE_WAIT,
+                    VillagerAnimationState.TRADE_SORT, VillagerAnimationState.TRADE_LEDGER)
+            .map(s -> {
+                String name = s.name().toLowerCase(java.util.Locale.ROOT);
+                return new Clip(s, s.isTradeLoop() ? RawAnimation.begin().thenLoop(name) : RawAnimation.begin().thenPlayAndHold(name),
+                        VillagerAnimationState.cycleTicks(s) / 20.0);
+            })
+            .toList();
+
+    /** The Cartographer's clips in id order (tools/cartographer), named and as long as the cook's above. */
+    private static final List<Clip> CARTO_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
+            .filter(VillagerAnimationState::isCartoWork)
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
+
+    /**
+     * The Teacher's moves (tools/teacher): a lesson with every job acted out and the field trip, one straight after the other as
+     * in class; then his books, a child, the bell and recess.
+     */
+    private static final List<Clip> TEACHER_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.TEACH_SHOW,
+                    VillagerAnimationState.TEACH_EXPLAIN, VillagerAnimationState.TEACH_POINT, VillagerAnimationState.TEACH_ACT_SWING,
+                    VillagerAnimationState.TEACH_TRIP, VillagerAnimationState.TEACH_ACT_SWORD, VillagerAnimationState.TEACH_ACT_BOW,
+                    VillagerAnimationState.TEACH_ACT_FOOD, VillagerAnimationState.TEACH_ACT_SMALL, VillagerAnimationState.TEACH_QUESTION,
+                    VillagerAnimationState.TEACH_READ_ALOUD, VillagerAnimationState.TEACH_READ_QUIET, VillagerAnimationState.TEACH_MARK,
+                    VillagerAnimationState.TEACH_MARK_OWN, VillagerAnimationState.TEACH_LEAN_IN, VillagerAnimationState.TEACH_WAKE,
+                    VillagerAnimationState.TEACH_LEAN_IN_STAND, VillagerAnimationState.TEACH_WAKE_STAND,
+                    VillagerAnimationState.TEACH_BELL, VillagerAnimationState.TEACH_WATCH, VillagerAnimationState.TEACH_BELL_HOME)
+            .map(s -> {
+                String name = s.name().toLowerCase(java.util.Locale.ROOT);
+                return new Clip(s, s.isTeacherLoop() ? RawAnimation.begin().thenLoop(name) : RawAnimation.begin().thenPlayAndHold(name),
+                        VillagerAnimationState.cycleTicks(s) / 20.0);
+            })
             .toList();
 
     private ProfessionAnimationPreview() {}
@@ -101,27 +299,27 @@ public final class ProfessionAnimationPreview {
         return switch (profession) {
             case FARMER -> List.of(HARVEST_YANK, HARVEST_PLUCK, PLANT_SOW, PLANT_PRESS, TILL, TILL_SKILLED,
                     PICK_LOW, PICK_THORN, PICK_LOOK, PICK, PICK_HIGH, HARVEST_CHOP, WASH);
-            case LUMBERJACK -> List.of(LUMBER_CHOP_BAT, LUMBER_CHOP_NOTCH, LUMBER_CHOP_SHORT);
-            case RANCHER -> List.of(CHOP);
-            case MINER -> List.of(MINE, CRAFT_TABLE);
-            // Steady and heavy (SMITH_ANVIL, SMITH_ANVIL_HEAVY) are no longer played at work since 10-24.
-            case BLACKSMITH -> List.of(SMITH_ANVIL_DRAW, SMITH_ENCHANT, SMITH_ENCHANT_TAP,
-                    SMITH_SMITHING, SMITH_RECYCLE, SMITH_FURNACE);
+            case LUMBERJACK -> LUMBER_TREES;
+            case RANCHER -> RANCH_CLIPS;
+            case MINER -> List.of(MINER_SWING, CRAFT_TABLE);
+            case BLACKSMITH -> SMITH_CLIPS;
             case COOK -> COOK_CLIPS;
-            case ENCHANTER -> List.of(ENCHANT_WEAVE, ENCHANT_PONDER, ENCHANT_FINISH,
-                    ENCHANT_SEIZE, ENCHANT_TRANCE, ENCHANT_RELEASE);
-            case BUTCHER -> List.of(ATTACK);
+            case ENCHANTER -> ENCHANTER_CLIPS;
+            case BUTCHER -> BUTCHER_CLIPS;
             case ARCHER -> List.of(AIM);
-            case GUARD, CAPTAIN -> List.of(ATTACK, SALUTE);
+            case GUARD, CAPTAIN -> GUARD_SHOW;
             case CLERIC -> List.of(CAST);
             case MAGE -> List.of(MAGE_BOLT, MAGE_NOVA, MAGE_CHAIN, MAGE_WARD, MAGE_STARFALL);
-            case DRUID -> List.of(DANCE);
+            case RELIC_HUNTER -> List.of(PLANT_PRESS, CRAFT_TABLE);
+            case DRUID -> DRUID_SHOW;
             case BARD -> List.of(VIOLIN_PLAY, VIOLIN, VIOLIN_DANCE, FLUTE_PLAY, FLUTE, FLUTE_DANCE, BASS_PLAY, BASS_JAM,
                     GUITAR_PLAY, GUITAR, GUITAR_JAM, BONGOS_PLAY, BONGOS_JAM, DANCE);
-            case TEACHER -> List.of(THINK);
-            case TRADESMAN -> List.of(TALK);
+            case TEACHER -> TEACHER_CLIPS;
+            case CARTOGRAPHER -> CARTO_CLIPS;
+            case TRADESMAN -> TRADE_CLIPS;
             case CHILD -> List.of(READ);
-            case NONE, BUILDER -> List.of(IDLE);
+            case BUILDER -> BUILDER_CLIPS;
+            case NONE -> List.of(IDLE);
         };
     }
 }

@@ -36,8 +36,12 @@ public final class WideMapWalk {
 
     /** What the walk is to. */
     public enum Goal {
-        /** A spot that stays put (the march target, the camp, a detour spot). */
+        /** A spot that stays put (the camp, a detour spot). */
         PLACE,
+        /** A building door marched to from afar: past the tile map, the walk-in map leads to the village ({@code raidlegsin}). */
+        VILLAGE,
+        /** A building door marched to by one that has been at the village: straight to that one, on its street side. */
+        DOOR,
         /** Someone moving (the Warlord's foe): planned again as it moves on. */
         MOVING
     }
@@ -73,6 +77,15 @@ public final class WideMapWalk {
     /** The way test counts only a route ending this near its foe (a tile 3 blocks off may be outside its house wall). */
     private static final int REACH_SNAP_XZ = 1;
     private static final int REACH_SNAP_Y = 2;
+    /**
+     * Raiders reach the village, round 3 (12-21, {@code raidlegsin}): toward a door with no big tile near it (or
+     * off the tile map), a route goes up to this many tiles along the walk-in map, and is worth it only when it
+     * ends this far off (squared).
+     */
+    private static final int WAY_TILES = 44;
+    private static final double WAY_LEAST_SQ = 6.0 * 6.0;
+    /** Round 3: a goal this far off may lie off the tile map (made round a spot up to 24 blocks away). */
+    private static final double FAR_OFF_SQ = 40.0 * 40.0;
 
     /** Shared tile maps: this far round a body, made again after 30 s or 24 blocks away from its middle. */
     private static final int TILES_XZ = 64;
@@ -106,6 +119,8 @@ public final class WideMapWalk {
 
     @Nullable private BlockPos goal;
     @Nullable private BlockPos routeGoal;
+    /** Round 3: the route ends part of the way along the walk-in map, not at the goal. */
+    private boolean partWay;
     /** The first big tile this body planned from: the way it came in. */
     @Nullable private BlockPos entryTile;
 
@@ -176,7 +191,7 @@ public final class WideMapWalk {
             if (rules == null) return false;
             NavNode start = graph.nearestRoutable(NavGraph.routeStart(graph, body), ON_MAP_XZ, ON_MAP_Y, rules::mayEnter);
             if (start == null) return false;
-            BlockPos target = routeGoal(graph, rules, v, goal);
+            BlockPos target = routeGoal(graph, rules, v, goal, kind);
             if (target == null) {
                 RaidNavCount.noteMap(RaidNavCount.MapEvent.NO_ROUTE, body);
                 vanillaUntil = now + NO_ROUTE_TICKS;
@@ -252,6 +267,12 @@ public final class WideMapWalk {
         long now = level.getGameTime();
         // Walking a route that ends at it now: there is a way.
         if (route != null && routeGoal != null && nextTo(routeGoal, to)) return true;
+        // Round 3 (raidlegsin): too far for the tile map to say, which read as "no way" and sent the Warlord on
+        // sideways detours all the way in. On ground that leads into the village there is one, as far as is known.
+        if (WalkFeel.raidLegsIn && body.blockPosition().distSqr(to) > FAR_OFF_SQ) {
+            WayIn way = v.raids().wayOf(body);
+            if (way != null && way.distance(body.blockPosition()) >= 0) return true;
+        }
         if (reachPending != null && reachPending.isDone()) {
             AStarPathfinder.Route found = reachPending.isCompletedExceptionally() ? null : reachPending.getNow(null);
             reachPending = null;
@@ -316,10 +337,13 @@ public final class WideMapWalk {
         NavNode end = tiles.get(tiles.size() - 1);
         if (flatSq(end) <= ARRIVED_SQ && Math.abs(end.standY - body.getY()) <= SAME_FLOOR) {
             RaidNavCount.noteMap(RaidNavCount.MapEvent.DONE, body);
+            boolean onward = partWay;
             dropWalk();
             stucksInRow = 0;
+            // Round 3: one stretch of the way in walked: the next one at once.
+            if (onward) lastPlan = Long.MIN_VALUE / 2;
             // A goal that stays put and is still not reached: Minecraft's path does the last of it.
-            if (kind != Goal.MOVING) vanillaUntil = now + VANILLA_TICKS;
+            else if (kind != Goal.MOVING) vanillaUntil = now + VANILLA_TICKS;
             return true;
         }
         if (now - headwayAt > STUCK_TICKS) return stuck(now);
@@ -381,7 +405,18 @@ public final class WideMapWalk {
 
     /** The big tile the route goes to; null when there is none to plan to. */
     @Nullable
-    private BlockPos routeGoal(NavGraph graph, RouteRules rules, VillageManager v, BlockPos to) {
+    private BlockPos routeGoal(NavGraph graph, RouteRules rules, VillageManager v, BlockPos to, Goal kind) {
+        partWay = false;
+        WayIn way = WalkFeel.raidLegsIn && (kind == Goal.VILLAGE || kind == Goal.DOOR) ? v.raids().wayOf(body) : null;
+        if (way != null) {
+            // The street side of the door, not the hall behind it; too far off or too tight there: part of the way.
+            NavNode street = graph.nearestRoutable(to, GOAL_SNAP, GOAL_SNAP,
+                    tile -> rules.mayEnter(tile) && way.distance(tile) >= 0);
+            if (street != null) return street.feetPos();
+            BlockPos along = kind == Goal.VILLAGE ? alongWay(rules, way) : null;
+            partWay = along != null;
+            if (along != null) return along;
+        }
         NavNode near = graph.nearestRoutable(to, GOAL_SNAP, GOAL_SNAP, rules::mayEnter);
         if (near != null) return near.feetPos();
         if (v.contains(to)) return null;
@@ -391,6 +426,17 @@ public final class WideMapWalk {
             if (entry != null && rules.mayEnter(entry)) return entryTile;
         }
         return RaiderMapWalk.exitToward(graph, rules, body.blockPosition(), to);
+    }
+
+    /** Round 3: the furthest big tile along the walk-in map from here, a few blocks off at least; null when there is none. */
+    @Nullable
+    private BlockPos alongWay(RouteRules rules, WayIn way) {
+        List<NavNode> ahead = way.ahead(body.blockPosition(), WAY_TILES);
+        for (int i = ahead.size() - 1; i > 0; i--) {
+            NavNode tile = ahead.get(i);
+            if (rules.mayEnter(tile)) return flatSq(tile) >= WAY_LEAST_SQ ? tile.feetPos() : null;
+        }
+        return null;
     }
 
     /**

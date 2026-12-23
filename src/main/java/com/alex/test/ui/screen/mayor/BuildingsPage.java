@@ -429,8 +429,9 @@ final class BuildingsPage extends MayorPart {
 
     /**
      * "Manage beds" for a house or the Town Hall (the Mayor's bed can be picked, 10-24), "Inspect beds" for a
-     * Barracks, "Manage storage" for a storage room, "Manage mine" for a mine, "Manage Butchery" for a Butchery
-     * and "Manage Ranch" for a Ranch (10-24), else null.
+     * Barracks, "Manage storage" for a storage room, "Manage mine" for a mine, "Manage Butchery" for a Butchery,
+     * "Manage Ranch" for a Ranch (10-24), "Manage Dig Site" for a Dig Site and "Manage Tavern" for a Tavern (12-21), "Open the map" for a Map Room,
+     * else null.
      */
     private static String manageLabel(BuildingInstanceEntry entry) {
         if (entry.barracks()) return Tr.s("screen.dynamicvillages.mayor.inspect_beds", "Inspect beds");
@@ -439,15 +440,19 @@ final class BuildingsPage extends MayorPart {
         if (isMine(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_mine", "Manage mine");
         if (isButchery(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_butchery", "Manage Butchery");
         if (isRanch(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_ranch", "Manage Ranch");
+        if (isDigSite(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_dig_site", "Manage Dig Site");
+        if (isTavern(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_tavern", "Manage Tavern");
+        if (isMapRoom(entry)) return Tr.s("screen.dynamicvillages.mayor.open_village_map", "Open the map");
         return null;
     }
 
     /**
      * Village claims round 7a: the storage room is the village's chests, so its Manage is greyed for a Visitor or a
-     * Hostile player (the server refuses it anyway, round 6). Bed, mine, Butchery and Ranch windows open to look.
+     * Hostile player (the server refuses it anyway, round 6). The other windows open to look.
+     * By the Mayor's Book no room opens at all.
      */
     private boolean manageRefused(BuildingInstanceEntry entry) {
-        return !entry.barracks() && !entry.hasBeds() && !isTownHall(entry)
+        return menu.byBook() || !entry.barracks() && !entry.hasBeds() && !isTownHall(entry)
                 && entry.category() == BuildingInstanceEntry.Category.STORAGE
                 && !MayorStatsScreen.may(menu, ClaimLock.Act.USE);
     }
@@ -465,6 +470,21 @@ final class BuildingsPage extends MayorPart {
     /** By its icon, like {@link #isMine}. */
     private static boolean isRanch(BuildingInstanceEntry entry) {
         return (DynamicVillages.MODID + ":ranch").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    static boolean isDigSite(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":dig_site").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isTavern(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":tavern").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isMapRoom(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":map_room").equals(entry.iconItemId());
     }
 
     /** By its icon, like {@link #isMine}. Its beds open the bed screen, though it has no capacity of its own. */
@@ -509,7 +529,8 @@ final class BuildingsPage extends MayorPart {
             graphics.drawString(font, manage, manageX + (manageW - font.width(manage)) / 2, y + 5,
                     refused ? MUTED : TEXT, false);
             if (refused && manageHovered) {
-                screen.setDeferredTooltip(font.split(Component.literal(Tr.s(
+                screen.setDeferredTooltip(font.split(Component.literal(menu.byBook() ? Tr.s(
+                        "screen.dynamicvillages.mayor.manage_by_book", "Visit the Mayor to open this room.") : Tr.s(
                         "screen.dynamicvillages.mayor.storage_not_trusted",
                         "Only people %s trusts may open the storage room.", MayorStatsScreen.ownerName(menu))), 200));
             }
@@ -654,7 +675,9 @@ final class BuildingsPage extends MayorPart {
 
         // Status and room tiles sit in the card's header; the facts below are the rest.
         switch (entry.status()) {
-            case NO_ROOM -> addWrapped(lines, Tr.s("screen.dynamicvillages.mayor.no_room", "Not working: no room was found behind the door. It needs walls, a roof and a door."),
+            case NO_ROOM -> addWrapped(lines, isDigSite(entry)
+                            ? Tr.s("screen.dynamicvillages.mayor.no_pit", "Not working: the pit or the fence round it has changed. It needs a closed ring with an entrance and a pit inside.")
+                            : Tr.s("screen.dynamicvillages.mayor.no_room", "Not working: no room was found behind the door. It needs walls, a roof and a door."),
                     DENIED, width, DENIED);
             case UNREACHABLE -> addWrapped(lines, Tr.s("screen.dynamicvillages.mayor.unreachable", "Not working: villagers can't walk to its door from the village."),
                     DENIED, width, DENIED);
@@ -844,6 +867,9 @@ final class BuildingsPage extends MayorPart {
                     : isMine(entry) ? new MayorBuildingPayloads.OpenMine(menu.mayorId(), entry.id())
                     : isButchery(entry) ? new MayorBuildingPayloads.OpenButchery(menu.mayorId(), entry.id())
                     : isRanch(entry) ? new MayorBuildingPayloads.OpenRanch(menu.mayorId(), entry.id())
+                    : isDigSite(entry) ? new MayorBuildingPayloads.OpenDigSite(menu.mayorId(), entry.id())
+                    : isTavern(entry) ? new MayorBuildingPayloads.OpenTavern(menu.mayorId(), entry.id())
+                    : isMapRoom(entry) ? new MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.of(entry.id()))
                     : new MayorBuildingPayloads.OpenStorage(menu.mayorId(), entry.id()));
             return true;
         }

@@ -1,0 +1,15 @@
+{
+  "credit": "TownTopia teacher prop, made by tools/art/TeacherPropsModel.java",
+  "texture_size": [64, 64],
+  "textures": {"0": "towntopia:item/teacher_props", "particle": "towntopia:item/teacher_props"},
+  "elements": [
+    {"from": [8, 9.8, 4.5], "to": [13.4, 9.95, 11.5], "faces": {
+      "north": {"uv": [10.5, 0, 10.75, 0.25], "texture": "#0"},
+      "east": {"uv": [10.5, 0, 10.75, 0.25], "texture": "#0"},
+      "south": {"uv": [10.5, 0, 10.75, 0.25], "texture": "#0"},
+      "west": {"uv": [10.5, 0, 10.75, 0.25], "texture": "#0"},
+      "up": {"uv": [1, 0.0313, 4.375, 2.2188], "texture": "#0"},
+      "down": {"uv": [1, 2.2188, 4.375, 0.0313], "texture": "#0"}
+    }}
+  ]
+}

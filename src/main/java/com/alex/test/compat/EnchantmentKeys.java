@@ -24,6 +24,10 @@ public final class EnchantmentKeys {
     public static final ResourceKey<Enchantment> SILK_TOUCH = key("silk_touch");
     public static final ResourceKey<Enchantment> LOOTING = key("looting");
     public static final ResourceKey<Enchantment> FIRE_ASPECT = key("fire_aspect");
+    public static final ResourceKey<Enchantment> FEATHER_FALLING = key("feather_falling");
+    public static final ResourceKey<Enchantment> RESPIRATION = key("respiration");
+    public static final ResourceKey<Enchantment> BINDING_CURSE = key("binding_curse");
+    public static final ResourceKey<Enchantment> VANISHING_CURSE = key("vanishing_curse");
 
     private EnchantmentKeys() {}
 

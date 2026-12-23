@@ -1,10 +1,10 @@
 package com.alex.test.village.villagers.child.behavior;
 
 import com.alex.test.village.VillagerModel;
-import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.village.VillageChairs;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.EveningSchedule;
+import com.alex.test.village.brain.QuietReader;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.teacher.PupilRecord;
@@ -34,6 +34,7 @@ public final class HomeworkActivity extends Activity {
     @Nullable private BlockPos target;
     private boolean arrived;
     private int ticks;
+    private final QuietReader reading = new QuietReader(true);
 
     public HomeworkActivity(Building home) {
         this.home = home;
@@ -81,11 +82,8 @@ public final class HomeworkActivity extends Activity {
                 chair = null;
             }
             arrived = true;
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
         }
-        if (ctx.npc().getAnimation() != VillagerAnimationState.READ) {
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
-        }
+        reading.tick(ctx.npc(), READ_TICKS - ticks);
         if (++ticks < READ_TICKS) return Status.RUNNING;
         CompoundTag data = ctx.npc().getBrainData();
         int teacher = Math.max(1, PupilRecord.bestTeacher(data));
@@ -99,10 +97,7 @@ public final class HomeworkActivity extends Activity {
 
     @Override
     public void stop(Context ctx) {
-        if (ctx.npc().getAnimation() == VillagerAnimationState.READ) {
-            ctx.npc().setAnimation(ctx.npc().isChairSeated()
-                    ? VillagerAnimationState.CHAIR_SIT : VillagerAnimationState.IDLE);
-        }
+        reading.putAway(ctx.npc());
         if (chair != null) VillageChairs.release(ctx.level(), chair.pos(), ctx.npc().getUUID());
         ctx.model().stopMoving();
     }

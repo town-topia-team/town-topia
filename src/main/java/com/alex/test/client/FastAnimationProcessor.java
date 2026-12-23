@@ -165,6 +165,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
                     snapshot.startScaleAnim();
                     bone.markScaleAsChanged();
                 }
+                fast.noteApplied(bone, snapshot);
             }
         }
         ClientCostLog.partEnd(ClientCostLog.Part.ANIM_TRACKS, tracks);

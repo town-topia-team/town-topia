@@ -344,7 +344,9 @@ public final class ClericCare {
     /** Whether a monster is close to {@code who}. */
     static boolean dangerNear(ServerLevel level, LivingEntity who) {
         AABB box = who.getBoundingBox().inflate(DANGER_RADIUS, 4.0, DANGER_RADIUS);
-        return !level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive()).isEmpty();
+        return !level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive()
+                // A thief nobody has noticed.
+                && !(m instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen())).isEmpty();
     }
 
     @Nullable

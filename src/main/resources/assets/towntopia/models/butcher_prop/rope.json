@@ -1,0 +1,15 @@
+{
+  "credit": "TownTopia butcher prop, made by tools/art/ButcherPropsModel.java",
+  "texture_size": [64, 64],
+  "textures": {"0": "towntopia:item/butcher_props", "particle": "towntopia:item/butcher_props"},
+  "elements": [
+    {"from": [7.55, 7.55, 4], "to": [8.45, 8.45, 12], "faces": {
+      "north": {"uv": [2, 0.25, 2.25, 0.5], "texture": "#0"},
+      "east": {"uv": [9.25, 0.5, 7.25, 0.75], "texture": "#0"},
+      "south": {"uv": [2.25, 0.25, 2.5, 0.5], "texture": "#0"},
+      "west": {"uv": [7.25, 0.5, 9.25, 0.75], "texture": "#0"},
+      "up": {"uv": [15.75, 0.25, 16, 2.25], "texture": "#0"},
+      "down": {"uv": [15.75, 2.25, 16, 0.25], "texture": "#0"}
+    }}
+  ]
+}

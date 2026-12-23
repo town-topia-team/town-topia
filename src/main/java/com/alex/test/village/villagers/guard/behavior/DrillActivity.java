@@ -565,6 +565,7 @@ public final class DrillActivity extends Activity {
             // the drawn shield does not check the pack, so it would hold up one
             // it does not own.
             GuardCombatRules.face(npc, spot.faceAt());
+            standReady(npc);
             if (!shieldSetRaised && now >= nextSwingAt && now >= busyUntil && now >= slashEndsAt) {
                 shieldSetRaised = true;
                 practiceShieldUntil = now + BarracksDrills.PRACTICE_SHIELD_TICKS;
@@ -574,6 +575,7 @@ public final class DrillActivity extends Activity {
         }
         if (ownSet && swingsDone < setSwings && nextSwingAt < phase.setEnd()) {
             GuardCombatRules.face(npc, spot.faceAt());
+            standReady(npc);
             // A rest pose or a power-up still playing finishes first.
             if (now >= nextSwingAt && now >= busyUntil && now >= slashEndsAt) {
                 swingsDone++;
@@ -924,6 +926,7 @@ public final class DrillActivity extends Activity {
             }
             case SPARRING -> {
                 GuardCombatRules.face(npc, other.getEyePosition());
+                standReady(npc);
                 if (pair.exchange <= 0) return;
                 if (shieldCheckedExchange != pair.exchange) {
                     shieldCheckedExchange = pair.exchange;
@@ -1001,8 +1004,21 @@ public final class DrillActivity extends Activity {
                 4, 0.15, 0.2, 0.15, 0.05);
     }
 
+    /**
+     * Between the blows of a set or a bout he stands ready, sword cocked and shield forward, instead of dropping back to
+     * standing about for the breath in between. Renewed every tick; it runs out by itself a moment after the last one.
+     */
+    private static void standReady(NpcEntity npc) {
+        VillagerAnimationState now = npc.getAnimation();
+        if (!npc.isShieldRaised()
+                && (now == VillagerAnimationState.IDLE || now == VillagerAnimationState.GUARD_STANCE)) {
+            npc.setAnimation(VillagerAnimationState.GUARD_STANCE);
+        }
+    }
+
     /** A captain's kick lands on a guard's raised shield, or on the guard itself without one. */
     private void kickBlockSound(Context ctx, NpcEntity blocker) {
+        blocker.joltShield();
         if (!playerNear(ctx, blocker)) return;
         RandomSource random = ctx.npc().getRandom();
         if (blocker.isShieldRaised()) {
@@ -1015,6 +1031,7 @@ public final class DrillActivity extends Activity {
 
     /** Sparring: the blow lands on the partner's raised shield, or is pulled short of one without. */
     private void sparBlockSound(Context ctx, NpcEntity blocker) {
+        blocker.joltShield();
         if (!playerNear(ctx, blocker)) return;
         boolean shield = blocker.isShieldRaised();
         ctx.level().playSound(null, blocker.getX(), blocker.getY(), blocker.getZ(),
@@ -1410,8 +1427,9 @@ public final class DrillActivity extends Activity {
      * the exchange until just past the blow. A pose only -- no guard meter.
      */
     private void playRole(Context ctx, BarracksDrills.Visit visit, NpcEntity partner, long now) {
-        if (visit.exchange <= 0) return;
         NpcEntity npc = ctx.npc();
+        standReady(npc);
+        if (visit.exchange <= 0) return;
         boolean attacking = captain == visit.captainAttacks;
         if (attacking) {
             if (npc.isShieldRaised()) npc.setShieldRaised(false);

@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.core;
 
+import com.alex.test.village.villagers.cartographer.CartographerSwitch;
+
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * A villager's job. Determines what {@link com.alex.test.village.brain.WorkActivity}
@@ -35,7 +39,13 @@ public enum Profession {
     CAPTAIN("Captain"),
     // A spell-casting defender hired at a Barracks: fights groups from behind
     // the guards (see MageActivity).
-    MAGE("Mage");
+    MAGE("Mage"),
+    // Brushes soil away at a Dig Site for its blocks and old finds, and makes
+    // bricks and pots (villagers/relichunter). Appended: synced by ordinal.
+    RELIC_HUNTER("Delver"),
+    // Surveys the village on foot and draws its map at a Map Room
+    // (villagers/cartographer). Appended: synced by ordinal.
+    CARTOGRAPHER("Cartographer");
 
     private final String displayName;
 
@@ -72,10 +82,24 @@ public enum Profession {
         return "profession.dynamicvillages." + name().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** Whether there is such a job in the game: the Cartographer is built, but may still be switched off. */
+    public boolean isOpen() {
+        return this != CARTOGRAPHER || CartographerSwitch.ON;
+    }
+
+    /** Every value that {@link #isOpen}, in order: for lists that players and commands pick from. */
+    public static List<Profession> open() {
+        return Arrays.stream(values()).filter(Profession::isOpen).toList();
+    }
+
+    /** A saved job that is switched off now counts as none, like one nobody knows. */
     public static Profession byName(String name) {
-        for (Profession p : values()) if (p.name().equals(name)) return p;
+        for (Profession p : values()) if (p.name().equals(name)) return p.isOpen() ? p : NONE;
         // Saved as ARCHITECT until the job was renamed on 2026-10-17.
         if ("ARCHITECT".equals(name)) return BUILDER;
+        // The Professions Expanded add-on's Quarryman, folded into the Relic
+        // Hunter on 2026-12-21. Only reached once the add-on no longer adds it.
+        if ("QUARRYMAN".equals(name)) return RELIC_HUNTER;
         return NONE;
     }
 

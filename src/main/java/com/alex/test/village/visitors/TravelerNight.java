@@ -50,6 +50,8 @@ public final class TravelerNight {
         /** Bedtime ticks spent close to its tile without getting onto it. */
         int nearTimer;
         float yaw;
+        /** He chatted a moment ago and turns back to {@link #yaw}. */
+        boolean turnsBack;
         /** Ticks until the next way of passing the evening. */
         int pastimeIn;
         /** Standing on its own tile (strolls take it off and back). */
@@ -61,8 +63,8 @@ public final class TravelerNight {
         Phase afterBackOff = Phase.SEATED;
         /** Spending the evening at {@link #tavernId}, standing at {@link #tavernTile}. */
         boolean inTavern;
-        /** No room or no way in tonight: the evening goes on at camp or the stall. */
-        boolean skipTavern;
+        /** The tavern with no room or no way in tonight: the evening goes on at camp, the stall or the tavern of its bed. */
+        @Nullable UUID skippedTavern;
         @Nullable UUID tavernId;
         @Nullable BlockPos tavernTile;
         /** The tile beside its guest bed it steps into bed from. */
@@ -118,6 +120,22 @@ public final class TravelerNight {
     private TravelerNight() {}
 
     /** Runs the camp evening and night for {@code traveler}; true when it took this tick. */
+    /**
+     * Whether {@link #tick} would take the traveller over now (the evening or the camp), changing nothing. The merchant
+     * packs his stall up first while this is true (project 2 R4).
+     */
+    public static boolean takesOver(AbstractTravelerEntity traveler, ServerLevel level) {
+        if (traveler.isReturningHome()) return false;
+        long now = level.getGameTime();
+        long dayTime = level.getDayTime();
+        long clock = Math.floorMod(dayTime, TravelerLifecycleRules.DAY_TICKS);
+        long departure = traveler.getDepartureAtGameTime();
+        if (clock < TravelerCamp.CAMP_FROM_CLOCK || departure < 0L) return false;
+        if (!TravelerLifecycleRules.staysPastSunrise(departure, now, dayTime)
+                && !staysTheEvening(departure, now, dayTime)) return false;
+        return villageOf(traveler, level) != null;
+    }
+
     public static boolean tick(AbstractTravelerEntity traveler, ServerLevel level) {
         if (traveler.isReturningHome()) {
             clear(traveler);
@@ -146,9 +164,10 @@ public final class TravelerNight {
 
         // The evening at the tavern: until bedtime for campers, until they
         // leave for those staying only the evening.
-        if (!state.skipTavern && (!camps || clock < TravelerCamp.SLEEP_FROM_CLOCK)) {
-            TavernBuilding tavern = tavernFor(village);
-            if (tavern != null && tickTavern(traveler, level, village, tavern, state, random)) return true;
+        if (!camps || clock < TravelerCamp.SLEEP_FROM_CLOCK) {
+            TavernBuilding tavern = tavernFor(village, village.travelerCamp().bedFor(traveler.getUUID()));
+            if (tavern != null && !tavern.getItemFrameId().equals(state.skippedTavern)
+                    && tickTavern(traveler, level, village, tavern, state, random)) return true;
         }
         if (state.inTavern) {
             // Bedtime: back to camp, out through the door the route opens.
@@ -188,6 +207,7 @@ public final class TravelerNight {
             state.slot = slot;
             state.phase = Phase.WALKING;
             state.timer = 0;
+            standUpIfSeated(traveler);      // 12-21: given a new tile while asleep, he walked off still sitting
         }
         boolean bedtime = clock >= TravelerCamp.SLEEP_FROM_CLOCK;
         switch (state.phase) {
@@ -210,7 +230,7 @@ public final class TravelerNight {
                     }
                 } else if (TravelerTalk.tick(traveler, level, village)) {
                     // chatting with a villager by the fire
-                } else if (--state.pastimeIn <= 0) {
+                } else if (!traveler.getAnimation().isTalk() && --state.pastimeIn <= 0) { // his chat's last move first
                     pickPastime(traveler, level, state, fire, random);
                 }
             }
@@ -292,13 +312,20 @@ public final class TravelerNight {
         return false;
     }
 
+    /**
+     * Where a visitor spends the evening: the tavern its guest bed is in (12-21), so bedtime is a short walk (one that
+     * takes too long puts it in the bed from wherever it stands), else the village's first tavern.
+     */
     @Nullable
-    private static TavernBuilding tavernFor(VillageManager village) {
+    private static TavernBuilding tavernFor(VillageManager village, @Nullable BlockPos bed) {
+        TavernBuilding first = null;
         for (com.alex.test.village.building.Building building : village.getBuildings()) {
-            if (building instanceof TavernBuilding tavern && tavern.isValid()
-                    && !tavern.getNavMeshBlocks().isEmpty()) return tavern;
+            if (!(building instanceof TavernBuilding tavern) || !tavern.isValid()
+                    || tavern.getNavMeshBlocks().isEmpty()) continue;
+            if (bed == null || tavern.holdsGuestBed(bed)) return tavern;
+            if (first == null) first = tavern;
         }
-        return null;
+        return first;
     }
 
     /**
@@ -309,9 +336,10 @@ public final class TravelerNight {
     private static boolean tickTavern(AbstractTravelerEntity traveler, ServerLevel level, VillageManager village,
                                       TavernBuilding tavern, State state, RandomSource random) {
         if (!state.inTavern || !tavern.getItemFrameId().equals(state.tavernId)) {
+            if (state.inTavern) TravelerTalk.stop(traveler); // off to the tavern of its bed: a chat here ends
             BlockPos tile = pickTavernTile(traveler, level, tavern, random);
             if (tile == null) {
-                state.skipTavern = true;
+                state.skippedTavern = tavern.getItemFrameId();
                 return false;
             }
             state.inTavern = true;
@@ -331,7 +359,7 @@ public final class TravelerNight {
                 if (!there && !tavern.getNavMeshBlocks().contains(traveler.blockPosition())) {
                     // Could not get in: the evening goes on outside.
                     state.inTavern = false;
-                    state.skipTavern = true;
+                    state.skippedTavern = tavern.getItemFrameId();
                     return false;
                 }
                 state.phase = Phase.TAVERN_STAND;
@@ -363,7 +391,7 @@ public final class TravelerNight {
         // over beside somebody.
         hold(traveler, state);
         if (TravelerTalk.tick(traveler, level, village)) return true; // chatting with a villager
-        if (--state.pastimeIn <= 0) tavernPastime(traveler, level, village, tavern, state, random);
+        if (!traveler.getAnimation().isTalk() && --state.pastimeIn <= 0) tavernPastime(traveler, level, village, tavern, state, random);
         return true;
     }
 
@@ -698,9 +726,18 @@ public final class TravelerNight {
 
     private static void hold(AbstractTravelerEntity traveler, State state) {
         traveler.holdStillForAnimation();
-        traveler.setYRot(state.yaw);
-        traveler.setYHeadRot(state.yaw);
-        traveler.setYBodyRot(state.yaw);
+        if (TravelerTalk.isChatting(traveler) || traveler.getAnimation().isTalk()) {
+            state.turnsBack = true;          // he turns to the other one there, and ends his last move turned to him
+            return;
+        }
+        float yaw = state.yaw;
+        if (state.turnsBack) {
+            yaw = net.minecraft.util.Mth.rotLerp(0.25F, traveler.getYRot(), state.yaw);
+            state.turnsBack = Math.abs(net.minecraft.util.Mth.wrapDegrees(state.yaw - yaw)) > 2F;
+        }
+        traveler.setYRot(yaw);
+        traveler.setYHeadRot(yaw);
+        traveler.setYBodyRot(yaw);
     }
 
     private static float yawToward(AbstractTravelerEntity traveler, BlockPos fire) {
@@ -838,6 +875,7 @@ public final class TravelerNight {
                 traveler.setPose(Pose.STANDING);
                 traveler.setAnimation(VillagerAnimationState.IDLE);
             }
+            standUpIfSeated(traveler);
             return;
         }
         ROUTES.clear(traveler);
@@ -847,6 +885,23 @@ public final class TravelerNight {
                 && state.phase != Phase.BED_WALK) {
             traveler.setPose(Pose.STANDING);
             traveler.setAnimation(VillagerAnimationState.IDLE);
+        }
+        standUpIfSeated(traveler);
+    }
+
+    /**
+     * The night's sitting and lying poses never outlast the night (12-21): a walking phase could keep one (a new camp tile
+     * while asleep, a guest bed taken from under him), and the clear above skips walkers, so he stayed seated all day
+     * (the merchant's sit clip beats his walk). Cheap: called every daytime tick through {@link #tick}'s clear.
+     */
+    private static void standUpIfSeated(AbstractTravelerEntity traveler) {
+        switch (traveler.getAnimation()) {
+            case SITDOWN, SITUP, SLEEP_SITTING_DOWN, SLEEP_LYING_DOWN -> {
+                if (traveler.isSleeping()) return;          // really in a bed: the bed code gets him up
+                traveler.setPose(Pose.STANDING);
+                traveler.setAnimation(VillagerAnimationState.IDLE);
+            }
+            default -> { }
         }
     }
 

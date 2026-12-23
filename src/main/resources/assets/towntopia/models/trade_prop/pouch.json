@@ -1,0 +1,50 @@
+{
+  "credit": "TownTopia tradesman prop, made by tools/trade/props/TradePropsModel.java",
+  "texture_size": [32, 32],
+  "textures": {"0": "towntopia:item/trade_props", "particle": "towntopia:item/trade_props"},
+  "elements": [
+    {"from": [6, 2.4, 6.3], "to": [10, 3, 9.7], "faces": {
+      "north": {"uv": [6.5, 0, 8.5, 0.5], "texture": "#0"},
+      "south": {"uv": [6.5, 0, 8.5, 0.5], "texture": "#0"},
+      "east": {"uv": [6.5, 0, 8.5, 0.5], "texture": "#0"},
+      "west": {"uv": [6.5, 0, 8.5, 0.5], "texture": "#0"},
+      "down": {"uv": [4.5, 0, 6.5, 1.5], "texture": "#0"}
+    }},
+    {"from": [5.5, 3, 5.8], "to": [10.5, 6.4, 10.2], "faces": {
+      "north": {"uv": [0, 0, 2.5, 2], "texture": "#0"},
+      "south": {"uv": [0, 0, 2.5, 2], "texture": "#0"},
+      "east": {"uv": [2.5, 0, 4.5, 2], "texture": "#0"},
+      "west": {"uv": [2.5, 0, 4.5, 2], "texture": "#0"},
+      "up": {"uv": [8.5, 0, 10.5, 1.5], "texture": "#0"},
+      "down": {"uv": [4.5, 0, 6.5, 1.5], "texture": "#0"}
+    }},
+    {"from": [6.3, 6.4, 6.5], "to": [9.7, 7.2, 9.5], "faces": {
+      "north": {"uv": [10.5, 0, 12.5, 0.5], "texture": "#0"},
+      "south": {"uv": [10.5, 0, 12.5, 0.5], "texture": "#0"},
+      "east": {"uv": [10.5, 0, 12.5, 0.5], "texture": "#0"},
+      "west": {"uv": [10.5, 0, 12.5, 0.5], "texture": "#0"},
+      "up": {"uv": [8.5, 0, 10.5, 1.5], "texture": "#0"}
+    }},
+    {"from": [6.8, 7.2, 6.8], "to": [9.2, 8.2, 9.2], "faces": {
+      "north": {"uv": [12.5, 0, 14, 0.5], "texture": "#0"},
+      "south": {"uv": [12.5, 0, 14, 0.5], "texture": "#0"},
+      "east": {"uv": [12.5, 0, 14, 0.5], "texture": "#0"},
+      "west": {"uv": [12.5, 0, 14, 0.5], "texture": "#0"},
+      "up": {"uv": [8.5, 0, 10.5, 1.5], "texture": "#0"}
+    }},
+    {"from": [7, 8.2, 7], "to": [9, 9.6, 9], "faces": {
+      "north": {"uv": [11, 0, 12, 0.5], "texture": "#0"},
+      "south": {"uv": [11, 0, 12, 0.5], "texture": "#0"},
+      "east": {"uv": [11, 0, 12, 0.5], "texture": "#0"},
+      "west": {"uv": [11, 0, 12, 0.5], "texture": "#0"}
+    }},
+    {"from": [6.3, 9.6, 6.3], "to": [9.7, 11.2, 9.7], "faces": {
+      "north": {"uv": [14, 0, 16, 1], "texture": "#0"},
+      "south": {"uv": [14, 0, 16, 1], "texture": "#0"},
+      "east": {"uv": [14, 0, 16, 1], "texture": "#0"},
+      "west": {"uv": [14, 0, 16, 1], "texture": "#0"},
+      "up": {"uv": [0, 2, 2, 4], "texture": "#0"},
+      "down": {"uv": [4.5, 0, 6.5, 1.5], "texture": "#0"}
+    }}
+  ]
+}

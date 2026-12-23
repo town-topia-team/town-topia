@@ -29,6 +29,17 @@ public final class StepPrice {
     public static volatile int climbExtra = CLIMB_EXTRA_DEFAULT;
     public static volatile int dropExtraPerBlock = DROP_EXTRA_DEFAULT;
 
+    /**
+     * A tile of village road (Cartographer round 10); live: {@code /villager walkfeel roadcost}. At 9 a way along a
+     * road is taken when it is up to a ninth longer than the way across the ground. Also the planner's guess per tile
+     * while there are roads, which must never be more than the cheapest tile.
+     */
+    public static final int ROAD_DEFAULT = 9, ROAD_LEAST = 5;
+    public static volatile int road = ROAD_DEFAULT;
+    /** How much later than the way across the ground a road may bring a villager, in percent; live: {@code roadlater}. */
+    public static final int ROAD_LATER_DEFAULT = 10;
+    public static volatile int roadLater = ROAD_LATER_DEFAULT;
+
     private StepPrice() {}
 
     /**

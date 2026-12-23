@@ -4,6 +4,7 @@ import com.alex.test.village.building.ArcheryRangeBuilding;
 import com.alex.test.village.building.WatchtowerBuilding;
 import com.alex.test.village.building.BarracksBuilding;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.building.DigSiteBuilding;
 import com.alex.test.village.building.ForgeBuilding;
 import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.KitchenBuilding;
@@ -71,7 +72,7 @@ public final class BuilderSettingsSchema {
      * its concrete ranch leaf is listed here.
      */
     private static List<SettingsSchema.AllowListEntry> buildingTypes() {
-        return List.of(
+        List<SettingsSchema.AllowListEntry> types = new java.util.ArrayList<>(List.of(
                 new SettingsSchema.AllowListEntry(HouseBuilding.class.getSimpleName(), "House", true),
                 new SettingsSchema.AllowListEntry(TownHallBuilding.class.getSimpleName(), "Town Hall", true),
                 new SettingsSchema.AllowListEntry(StorageBuilding.class.getSimpleName(), "Storage", true),
@@ -80,6 +81,7 @@ public final class BuilderSettingsSchema {
                 new SettingsSchema.AllowListEntry(com.alex.test.village.building.ButcheryBuilding.class.getSimpleName(), "Butchery", true),
                 new SettingsSchema.AllowListEntry(ForgeBuilding.class.getSimpleName(), "Forge", true),
                 new SettingsSchema.AllowListEntry(MineBuilding.class.getSimpleName(), "Mine", true),
+                new SettingsSchema.AllowListEntry(DigSiteBuilding.class.getSimpleName(), "Dig Site", true),
                 new SettingsSchema.AllowListEntry(LibraryBuilding.class.getSimpleName(), "Library", true),
                 new SettingsSchema.AllowListEntry(SchoolBuilding.class.getSimpleName(), "School", true),
                 new SettingsSchema.AllowListEntry(TavernBuilding.class.getSimpleName(), "Tavern", true),
@@ -88,6 +90,11 @@ public final class BuilderSettingsSchema {
                 new SettingsSchema.AllowListEntry(ArcheryRangeBuilding.class.getSimpleName(), "Archery Range", true),
                 new SettingsSchema.AllowListEntry(WatchtowerBuilding.class.getSimpleName(), "Watchtower", true),
                 new SettingsSchema.AllowListEntry(
-                        com.alex.test.village.building.MageTowerBuilding.class.getSimpleName(), "Mage Tower", true));
+                        com.alex.test.village.building.MageTowerBuilding.class.getSimpleName(), "Mage Tower", true)));
+        if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON) {
+            types.add(new SettingsSchema.AllowListEntry(
+                    com.alex.test.village.building.MapRoomBuilding.class.getSimpleName(), "Map Room", true));
+        }
+        return List.copyOf(types);
     }
 }

@@ -242,6 +242,7 @@ public final class BakeBreadActivity extends Activity {
             }
             case CRAFTING -> {
                 CraftingStation.face(ctx.npc(), station.table());
+                CraftingBubble.working(ctx.level(), station.table(), Items.BREAD);
                 craftTimer--;
                 boolean more = craftTimer % TICKS_PER_LOAF != 0 || bakeOneLoaf(ctx);
                 if (craftTimer <= 0 || !more) {
@@ -297,6 +298,7 @@ public final class BakeBreadActivity extends Activity {
         }
 
         loavesBaked++;
+        CraftingBubble.made(ctx.level(), station.table(), bread);
         ctx.level().playSound(null, station.table(), SoundEvents.VILLAGER_WORK_FARMER,
                 SoundSource.NEUTRAL, 0.6f, 1.0f);
         return true;

@@ -47,6 +47,19 @@ class RaidResultTest {
     }
 
     @Test
+    void oneFullBagGotAwayIsStillAVictory() {
+        assertEquals(0, RaidResult.lossOf(0));
+        assertEquals(1, RaidResult.lossOf(1));
+        assertEquals(1, RaidResult.lossOf(ThiefMath.BAG_STACKS));
+        assertEquals(7, RaidResult.lossOf(7));
+        assertEquals(RaidResult.VICTORY, RaidResult.grade(true, 0, RaidResult.lossOf(6), 0, 12));
+        assertEquals(RaidResult.COSTLY, RaidResult.grade(true, 0, RaidResult.lossOf(7), 0, 12));
+        assertEquals(RaidResult.DEFEAT, RaidResult.grade(false, 0, RaidResult.lossOf(6), 0, 12));
+        assertEquals(RaidResult.VICTORY, RaidOmenMath.grade(true, 0, RaidResult.lossOf(6), false));
+        assertEquals(RaidResult.COSTLY, RaidOmenMath.grade(true, 0, RaidResult.lossOf(7), false));
+    }
+
+    @Test
     void rewardsFollowTheResult() {
         assertEquals(15, RaidResult.FLAWLESS.moodChange());
         assertEquals(-10, RaidResult.DEFEAT.moodChange());

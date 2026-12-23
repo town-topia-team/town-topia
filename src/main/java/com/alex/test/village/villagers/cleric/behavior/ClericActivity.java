@@ -163,6 +163,7 @@ public final class ClericActivity extends WorkActivity {
 
     @Nullable private BlockPos prayerSpot;
     private int prayerTicks = -1;
+    private final com.alex.test.village.brain.QuietReader prayerBook = new com.alex.test.village.brain.QuietReader(true);
 
     private boolean workedThisSession;
     private String shownLabel = "";
@@ -396,7 +397,8 @@ public final class ClericActivity extends WorkActivity {
         standbyGuard = null;
         standbyRetry = 0;
         VillagerAnimationState pose = ctx.npc().getAnimation();
-        if (pose == VillagerAnimationState.READ || pose == VillagerAnimationState.CAST) {
+        prayerBook.stop();
+        if (pose.isLibraryMove() || pose == VillagerAnimationState.READ || pose == VillagerAnimationState.CAST) {
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }
         prayerTicks = -1;
@@ -657,6 +659,7 @@ public final class ClericActivity extends WorkActivity {
         long now = ctx.level().getGameTime();
         if (done.succeeded()) {
             workedThisSession = true;
+            com.alex.test.village.brain.DiaryWork.count(ctx, "CARED", 1);
             if (done.kind() == CareTalk.Kind.FEED) {
                 ClericCare.markFed(who, now);
                 ctx.brain().onClericCare(ctx, ClericBalance.POINTS_FOOD_DELIVERED, "brought food to " + name);
@@ -721,9 +724,7 @@ public final class ClericActivity extends WorkActivity {
             return;
         }
         ctx.npc().holdStillForAnimation();
-        if (ctx.npc().getAnimation() != VillagerAnimationState.READ) {
-            ctx.npc().setAnimation(VillagerAnimationState.READ);
-        }
+        prayerBook.tick(ctx.npc(), PRAYER_READ_TICKS - prayerTicks);
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
         if (prayerTicks % 20 == 0) blessVillagersNear(ctx, PRAYER_NEAR, day, false);
         if (++prayerTicks < PRAYER_READ_TICKS) return;

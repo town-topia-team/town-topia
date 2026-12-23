@@ -17,6 +17,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.ForgeEventFactory;
 
 import javax.annotation.Nullable;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -55,6 +56,7 @@ public final class RaidSpawner {
             case STRAY_RIDER -> EntityType.STRAY;
             case BOGGED_RIDER -> EntityType.SKELETON; // 1.20.1 has no bogged: a skeleton with poison arrows
             case WARLORD -> com.alex.test.DynamicVillages.RAID_WARLORD.get();
+            case THIEF -> com.alex.test.DynamicVillages.RAIDING_THIEF.get();
         };
     }
 
@@ -113,10 +115,23 @@ public final class RaidSpawner {
     @Nullable
     public static PathfinderMob create(ServerLevel level, RaiderKind kind, BlockPos around, UUID villageId,
                                        UUID raidId, int generation, boolean leader, boolean looter) {
+        return create(level, kind, around, List.of(), villageId, raidId, generation, leader, looter);
+    }
+
+    /**
+     * {@link #create}, on one of the places in {@code ground} when it fits on one (ground it can walk in
+     * from: raiders reach the village, 12-21), else anywhere near {@code around} as before.
+     */
+    @Nullable
+    static PathfinderMob create(ServerLevel level, RaiderKind kind, BlockPos around, List<BlockPos> ground, UUID villageId,
+                                UUID raidId, int generation, boolean leader, boolean looter) {
         PathfinderMob raider = typeOf(kind).create(level);
         if (raider == null) return null;
+        BlockPos at = placeOn(level, kind, ground);
+        if (at != null) {
+            raider.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, level.random.nextFloat() * 360.0F, 0.0F);
+        }
         // The Warlord is big: a spot only counts where its whole body fits.
-        BlockPos at = null;
         for (int attempt = 0; attempt < (kind.boss() ? BOSS_SPOT_TRIES : 1) && at == null; attempt++) {
             BlockPos spot = standingSpot(level, around);
             if (spot == null) continue;
@@ -239,6 +254,7 @@ public final class RaidSpawner {
         if (type == EntityType.WITCH) return RaiderKind.WITCH;
         if (type == EntityType.EVOKER) return RaiderKind.EVOKER;
         if (type == EntityType.RAVAGER) return RaiderKind.RAVAGER;
+        if (entity instanceof RaidThief) return RaiderKind.THIEF;
         return RaiderKind.VINDICATOR;
     }
 
@@ -249,8 +265,9 @@ public final class RaidSpawner {
         return data.contains(TAG, net.minecraft.nbt.Tag.TAG_COMPOUND) && data.getCompound(TAG).getBoolean(TAG_OWN);
     }
 
-    /** A raider sent to loot the village's storage. */
+    /** A raider sent to loot the village's storage; the Raiding Thief once somebody has noticed it, not while it waits at the camp. */
     public static boolean isLooter(Entity entity) {
+        if (entity instanceof RaidThief thief) return !thief.isUnseen() && thief.mood() != ThiefMood.WAITING;
         Tagged tag = tagOf(entity);
         return tag != null && tag.looter();
     }
@@ -286,10 +303,28 @@ public final class RaidSpawner {
     private static BlockPos surface(ServerLevel level, int x, int z) {
         if (!level.hasChunk(x >> 4, z >> 4)) return null;
         BlockPos feet = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-        if (!level.getFluidState(feet).isEmpty() || !level.getFluidState(feet.below()).isEmpty()) return null;
-        if (!level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()) return null;
-        if (!level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()) return null;
-        if (!level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), net.minecraft.core.Direction.UP)) return null;
-        return feet;
+        return standsFree(level, feet) ? feet : null;
+    }
+
+    /** Room for feet and head at {@code feet}, something solid underfoot, no water. Its chunk must be loaded. */
+    static boolean standsFree(ServerLevel level, BlockPos feet) {
+        return level.getFluidState(feet).isEmpty() && level.getFluidState(feet.below()).isEmpty()
+                && level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+                && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()
+                && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), net.minecraft.core.Direction.UP);
+    }
+
+    /** One of {@code ground}, at random, where the raider (a rider: its horse) stands free with its whole body; else null. */
+    @Nullable
+    private static BlockPos placeOn(ServerLevel level, RaiderKind kind, List<BlockPos> ground) {
+        if (ground.isEmpty()) return null;
+        EntityType<?> body = kind.mounted() ? EntityType.SKELETON_HORSE : typeOf(kind);
+        int first = level.random.nextInt(ground.size());
+        for (int i = 0; i < ground.size(); i++) {
+            BlockPos feet = ground.get((first + i) % ground.size());
+            if (level.hasChunkAt(feet) && standsFree(level, feet)
+                    && level.noCollision(body.getAABB(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5))) return feet;
+        }
+        return null;
     }
 }

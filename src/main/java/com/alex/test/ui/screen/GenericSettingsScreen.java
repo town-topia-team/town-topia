@@ -79,7 +79,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             case 0 -> Tr.s("screen.dynamicvillages.trade.desc.working", "ON: sells village surplus to the\nvisiting merchant.\nOFF: sells nothing.");
             case 1 -> Tr.s("screen.dynamicvillages.trade.desc.food", "ON: food the merchant wants is sold\ntoo, once the village has enough.\nOFF: never sells food.");
             case 2 -> Tr.s("screen.dynamicvillages.trade.desc.keep_items", "Of each item (not food), storage\nkeeps this many, and only the rest\nis sold. Sale items can set its\nown number for any item.");
-            case 3 -> Tr.s("screen.dynamicvillages.trade.desc.keep_food", "Of each food, keeps this many for\nevery villager. Only the rest is sold.\nNever lower than 16, because each\nvillager carries up to 16 food.\nSale items can set it per food.");
+            case 3 -> Tr.s("screen.dynamicvillages.trade.desc.keep_food", "Of each food, keeps this many for\nevery villager. Only the rest is sold.\nBelow 16 the village can run\nshort of food.\nSale items can set it per food.");
             default -> Tr.s("screen.dynamicvillages.trade.desc.floor", "Every lot sold lowers that good's\nprice. Once it falls below this share\nof normal, the tradesman keeps the\nrest for a later visit. Sell box\ngoods sell at any price.");
         };
     }
@@ -586,7 +586,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         if (mouseY >= cy && mouseY < cy + SALE_BUTTON_H) {
             if (mouseX >= at[0] && mouseX < at[2] + 18) {
                 return food
-                        ? Tr.s("screen.dynamicvillages.trade.bar.keep_food.desc", "Keep this many of it for each\nvillager. Only the rest is sold.\nNever lower than 16, because each\nvillager carries up to 16 food.\nGrey means Auto: Food to keep per\nvillager on the Behaviour tab.\nShift-click for steps of 1.")
+                        ? Tr.s("screen.dynamicvillages.trade.bar.keep_food.desc", "Keep this many of it for each\nvillager. Only the rest is sold.\nBelow 16 the village can run\nshort of food.\nGrey means Auto: Food to keep per\nvillager on the Behaviour tab.\nShift-click for steps of 1.")
                         : Tr.s("screen.dynamicvillages.trade.bar.keep_items.desc", "Keep this many in storage.\nOnly the rest is sold.\nGrey means Auto: Keep of each item\non the Behaviour tab.\nShift-click for steps of 1.");
             }
             if (mouseX >= at[3] && mouseX < at[3] + SALE_AUTO_W) {

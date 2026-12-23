@@ -63,6 +63,8 @@ final class AwayWrite {
         part(run, "trees", () -> run.trees().writeTo(run.world()));
         // The mines dug on: walls and plugs, then the dug blocks, then the torches (round 8).
         part(run, "mines", () -> run.mines().writeTo(run.world()));
+        // The Dig Sites brushed on: the brushed blocks, then the rungs.
+        part(run, "dig sites", () -> run.digSites().writeTo(run.world()));
         // Each world change on its own inside (AwayWorld.apply).
         Integer applied = part(run, "world changes", () -> run.world().apply(level));
         if (run.world().broke() > 0) {
@@ -73,6 +75,7 @@ final class AwayWrite {
             LOGGER.info("[AwayRun] village {} pens: {}", AwayRun.shortId(run.villageId), run.pens().describe());
             LOGGER.info("[AwayRun] village {} trees: {}", AwayRun.shortId(run.villageId), run.trees().describe());
             LOGGER.info("[AwayRun] village {} mines: {}", AwayRun.shortId(run.villageId), run.mines().describe());
+            LOGGER.info("[AwayRun] village {} dig sites: {}", AwayRun.shortId(run.villageId), run.digSites().describe());
         });
         part(run, "uncounted days skip", () -> AwaySkip.skipUncounted(level, mgr, run));
         LOGGER.info("[AwayRun] village {} WRITE: storage {}; "
@@ -91,7 +94,7 @@ final class AwayWrite {
         // Its nights and dawn heals were lived here: the first day change back gives
         // no second heal and, in its own bed, no sleepless memory (round 12).
         if (night && !villager.starved() && villager.bodyHere()) {
-            villager.model().brain().livedNightsAway(mgr.getAssignedBed(villager.id) != null);
+            villager.model().brain().livedNightsAway(villager.model().puppet(), mgr.getAssignedBed(villager.id) != null);
         }
         if (!villager.changed()) return Wrote.SAME;
         return villager.write() ? Wrote.WRITTEN : Wrote.DROPPED;

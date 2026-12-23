@@ -152,6 +152,14 @@ public final class VillageManager {
     private ServerLevel level;
     private ResourceKey<Level> dimension;
     private int graphChunkRadius = 9;
+    /**
+     * Chunks each way kept free of other villages even while the border is smaller
+     * ({@code /village size}), so the village can always grow back. The standard size
+     * for a new village; an old save keeps the border it was saved with.
+     */
+    private int reservedChunkRadius = 9;
+    /** A resize waits for its full map: then the land is learned again and borders are sent. */
+    private boolean resizePending;
 
     // =========================================================================
     // Core state
@@ -169,6 +177,10 @@ public final class VillageManager {
             new com.alex.test.village.brain.SocialCoordinator();
 
     private NavGraph navGraph;
+    /** Off the tables R2 (12-21): the table-top tiles of {@link #navGraph}, worked out after each change. */
+    private final TableTopMarks tableTopMarks = new TableTopMarks();
+    /** Cartographer round 10: the road tiles of {@link #navGraph}. */
+    private final RoadTiles.Marks roadMarks = new RoadTiles.Marks();
     private long graphVersion = 0L;
     private NavGraph.BuildTask pendingFullBuild;
     private long pendingFullBuildWorkNanos;
@@ -202,6 +214,16 @@ public final class VillageManager {
     private static final long WAKE_HOLD_MAX_TICKS = 1200L;
     /** Chunks let go per tick, so they are not all saved and unloaded in one tick. */
     private static final int WAKE_HOLD_RELEASE_PER_TICK = 8;
+
+    /**
+     * The land of a border just made bigger ({@code /village size}), loading in the background. The new map is
+     * drawn once it is in; then it is let go like a woken village's ({@link #wakeHold}).
+     */
+    @Nullable private ChunkHold resizeHold;
+    /** True while that land is still loading: no map is drawn meanwhile, it would load the land itself. */
+    private boolean resizeWaitingForLand;
+    /** Longest the new map waits for that land: past it, the map loads what is still missing as it is drawn. */
+    private static final long RESIZE_LOAD_MAX_TICKS = 600L;
 
     /** The knowledge scan still running in slices; see {@link #wakeUpWith}. */
     @Nullable private KnowledgeScanner.Scan pendingKnowledgeScan;
@@ -315,13 +337,28 @@ public final class VillageManager {
         return mineSettings.get(mineId).resolve(minerSideBranchDistance);
     }
 
-    /** The mine settings to save: only mines that still have a saved marker. */
+    /** Each Dig Site's depth limit and finds, by token frame id; saved inside the mine settings' tag. */
+    private final com.alex.test.village.villagers.relichunter.DigSiteBook digSiteBook =
+            new com.alex.test.village.villagers.relichunter.DigSiteBook();
+
+    public com.alex.test.village.villagers.relichunter.DigSiteBook digSiteBook() { return digSiteBook; }
+
+    /**
+     * The mine settings to save: only mines that still have a saved marker. The Dig Site
+     * book rides along under its own key (old saves have none: every site on default).
+     */
     public CompoundTag saveMineSettings() {
         Set<UUID> mines = new HashSet<>();
+        Set<UUID> digSites = new HashSet<>();
         for (SavedBuilding marker : getSavedBuildings()) {
             if ("mine".equals(marker.type())) mines.add(marker.itemFrameId());
+            if (com.alex.test.village.building.DigSiteBuilding.SAVED_TYPE.equals(marker.type())) {
+                digSites.add(marker.itemFrameId());
+            }
         }
-        return mineSettings.save(mines);
+        CompoundTag tag = mineSettings.save(mines);
+        tag.put(com.alex.test.village.villagers.relichunter.DigSiteBook.TAG_ROOT, digSiteBook.save(digSites));
+        return tag;
     }
 
     /** Rules the player sets at the Mayor (Settings > Village rules); saved with the village. */
@@ -333,11 +370,53 @@ public final class VillageManager {
     private final com.alex.test.village.claims.VillageClaim claim = new com.alex.test.village.claims.VillageClaim();
 
     public com.alex.test.village.claims.VillageClaim claim() { return claim; }
+
+    /**
+     * The realm this village belongs to (plan docs/features/economy/2026-12-19-linked-villages.plan.md): the
+     * stamp on its goods, emeralds, tokens and chests ({@code VillageTokenBinding.of}). Its own ID unless a
+     * Charter founded it into another village's realm. Never changes once the village has stock.
+     */
+    public UUID realmId() {
+        UUID realm = claim.foundedRealm();
+        return realm != null ? realm : villageId;
+    }
+
+    /**
+     * How many chunks each way the claim locks, as {@link #lockedLandChunks} cuts it, from the sizes (the map may
+     * still be the old one just after a resize).
+     */
+    public int lockReachChunks() {
+        int reach = Math.min(graphChunkRadius, VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS);
+        return claim.lockRadius() >= 0 ? Math.min(reach, claim.lockRadius()) : reach;
+    }
+
+    /** An owned village whose border reaches past what its claim locks: the ring between is worked, not locked. */
+    public boolean hasWorkedRing() {
+        return claim.hasOwner() && lockReachChunks() < graphChunkRadius;
+    }
+
+    /**
+     * A player becomes the owner. Taking a village nobody owned fixes its lock at its border now, at most the
+     * standard size, and never more than an earlier owner's lock (a village given up and claimed again): growing the
+     * border later never widens it. A new owner of an owned village keeps its lock.
+     */
+    public void setClaimOwner(java.util.UUID playerId, String name) {
+        boolean newlyOwned = !claim.hasOwner();
+        claim.setOwner(playerId, name);
+        if (!newlyOwned) return;
+        int lock = Math.min(graphChunkRadius, VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS);
+        if (claim.lockRadius() >= 0) lock = Math.min(lock, claim.lockRadius());
+        claim.setLockRadius(lock);
+    }
+
     /** Persistent bed assignments: one bed per villager, one villager per bed. */
     private final VillageBeds beds = new VillageBeds(this, buildings);
 
     /** Who stands in which building, for overcrowding; counted once a second. */
     private final VillageCrowding crowding = new VillageCrowding();
+    /** Monsters the village is afraid of that have not moved or hurt anyone for a while. */
+    private final com.alex.test.village.shelter.QuietDangers quietDangers =
+            new com.alex.test.village.shelter.QuietDangers();
     /** The cauldrons farmers wash in, and what refills remember about them. */
     private final com.alex.test.village.building.CauldronIndex cauldrons =
             new com.alex.test.village.building.CauldronIndex();
@@ -345,7 +424,11 @@ public final class VillageManager {
     /** Set by {@link VillageManagerRegistry}; defaults to "never dormant" for the singleton {@link #INSTANCE}. */
     private java.util.function.BooleanSupplier dormancyQuery = () -> false;
 
-    /** {@code workSpot}: a Butchery's butcher's spot the player picked (10-24), null when automatic or not a Butchery. */
+    /**
+     * {@code workSpot}: a Butchery's butcher's spot the player picked (10-24), or a Tavern's stage (12-21); null when automatic or neither.
+     * {@code shell}: the building's box as last saved (x and z), so its village's claim can lock it before it is back
+     * after a load (ClaimLock); null in older saves and for a building with no room yet.
+     */
     public record SavedBuilding(
             UUID itemFrameId,
             String type,
@@ -353,10 +436,30 @@ public final class VillageManager {
             BlockPos itemFramePos,
             Direction interiorDirection,
             int housingCapacity,
-            @javax.annotation.Nullable BlockPos workSpot) {
+            @javax.annotation.Nullable BlockPos workSpot,
+            @javax.annotation.Nullable Shell shell) {
         public SavedBuilding(UUID itemFrameId, String type, BlockPos doorPos, BlockPos itemFramePos,
                              Direction interiorDirection, int housingCapacity) {
-            this(itemFrameId, type, doorPos, itemFramePos, interiorDirection, housingCapacity, null);
+            this(itemFrameId, type, doorPos, itemFramePos, interiorDirection, housingCapacity, null, null);
+        }
+
+        public SavedBuilding(UUID itemFrameId, String type, BlockPos doorPos, BlockPos itemFramePos,
+                             Direction interiorDirection, int housingCapacity,
+                             @javax.annotation.Nullable BlockPos workSpot) {
+            this(itemFrameId, type, doorPos, itemFramePos, interiorDirection, housingCapacity, workSpot, null);
+        }
+
+        /** The same marker without its box: a building found gone is no longer locked by its village's claim. */
+        public SavedBuilding withoutShell() {
+            return new SavedBuilding(itemFrameId, type, doorPos, itemFramePos, interiorDirection, housingCapacity,
+                    workSpot, null);
+        }
+    }
+
+    /** A building's box in x and z, both ends included ({@code Building.shellMin}/{@code shellMax}), any height. */
+    public record Shell(int minX, int minZ, int maxX, int maxZ) {
+        public boolean holds(int x, int z) {
+            return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
         }
     }
 
@@ -487,6 +590,7 @@ public final class VillageManager {
      * Runs whether or not the village is awake.
      */
     void tickChunkRelease(ServerLevel sl, boolean asleep) {
+        tickResizeLoad(sl, asleep);
         if (wakeHold == null) return;
         // A village asleep stops its scan, so its land is let go; but one
         // built late learns its trees while still counted as asleep.
@@ -654,6 +758,7 @@ public final class VillageManager {
         long buildBegan = System.nanoTime();
         graphVersion++;
         navGraph = prebuilt != null ? prebuilt : NavGraph.build(sl, origin, chunkRadius, graphVersion);
+        rules.mapOrders().areas().setLand(landChunks());
         navDirty.clear();
         LOGGER.info("[VillageManager {}] NavGraph {} in {} ms: {} | chunks: {}",
                 shortId(), prebuilt != null ? "taken from the wake-up" : "built",
@@ -728,9 +833,12 @@ public final class VillageManager {
         pendingKnowledgeScan = null;
         if (level != null) {
             if (wakeHold != null) wakeHold.releaseAll(level);
+            if (resizeHold != null) resizeHold.releaseAll(level);
             if (deferredInit != null) deferredInit.hold.releaseAll(level);
         }
         wakeHold = null;
+        resizeHold = null;
+        resizeWaitingForLand = false;
         deferredInit = null;
         for (VillagerModel m : allVillagers.values()) m.stopMoving();
         mayorSpawnManager.teardown();
@@ -823,6 +931,7 @@ public final class VillageManager {
             }
             navGraph = NavGraph.build(sl, effectiveOrigin(), graphChunkRadius, graphVersion);
         }
+        rules.mapOrders().areas().setLand(landChunks());
         // The patch found islands too large to be right, or its fill hit the
         // limit; a full build settles it. Scheduled: the sliced one, and the
         // patched graph stays in use meanwhile.
@@ -915,7 +1024,12 @@ public final class VillageManager {
         if (navGraph != null) navGraph.tickFailedSteps(System.currentTimeMillis());
         // Bug 5 (irondoors): which iron doors redstone has shut, for the villagers' routes.
         if (navGraph != null && serverTick % 20 == 0) navGraph.refreshShutIronDoors(sl);
+        // Off the tables R2: which tiles are table tops, a slice a tick after each change of the map.
+        tableTopMarks.tick(sl, navGraph);
+        roadMarks.tick(navGraph, mapOrders().roads());
         if (pendingFullBuild != null) return; // advanced by tickNavSlices
+        // A bigger border's land is still loading: any map drawn now would load it on this thread.
+        if (resizeWaitingForLand) return;
         if (!fullBuildRequested && !navDirty.tickRebuildDue()) return;
         // Not on top of a tick that is already slow for another reason (a
         // farm rebuild, a brain spike); the rebuild stays due.
@@ -1008,6 +1122,7 @@ public final class VillageManager {
         pendingFullBuildTicks++;
         if (completed == null) return;
         navGraph = completed;
+        rules.mapOrders().areas().setLand(landChunks());
         pendingFullBuild = null;
         fullBuildRequested = false;
         lastRebuildMillis = pendingFullBuildWorkNanos / 1_000_000L;
@@ -1020,6 +1135,30 @@ public final class VillageManager {
         long guardsDoneAt = System.nanoTime();
         buildings.scheduleExistingBuildingsScan();
         buildings.restoreSavedBuildings(sl, VillageBuildings.RESTORE_BUDGET_NANOS);
+        if (resizePending) {
+            // New border: the trees, crops and rooms are learned again, a slice per tick.
+            resizePending = false;
+            knowledgeBase.clearAll();
+            pendingKnowledgeScan = KnowledgeScanner.start(sl, navGraph, knowledgeBase, this::isProtectedTreePosition);
+            pendingKnowledgeScanNanos = 0L;
+            broadcastBounds();
+            // Work out past a smaller border is dropped, as when its setting is switched off.
+            for (VillagerModel m : new ArrayList<>(allVillagers.values())) {
+                NpcEntity npc = m.puppet();
+                if (npc != null) {
+                    m.brain().dropWorkOutsideBorder(this, sl, npc);
+                } else {
+                    // A farm job back from the save waits for its farmer's body: outside, it goes now.
+                    BlockPos target = farmerManager.jobTarget(m.npcId);
+                    if (target != null && !contains(target)) farmerManager.release(m.npcId);
+                }
+            }
+            // The new land stays loaded while it is learned, then goes a few chunks per tick.
+            if (resizeHold != null) {
+                takeWakeHold(resizeHold);
+                resizeHold = null;
+            }
+        }
         long restoreDoneAt = System.nanoTime();
         LOGGER.info("[VillageManager {}] NavGraph rebuilt (full) in {} ms over {} ticks: {} | after {} ms: "
                         + "building access {} ms ({}), guard posts {} ms, restore saved {} ms",
@@ -1119,6 +1258,7 @@ public final class VillageManager {
         // 6. Villager brains decide and execute their own activities.
         socialCoordinator.tick(this, sl);
         crowding.tick(sl, this);
+        quietDangers.tick(sl);
         mark = lap(TP_SOCIAL, mark);
 
         List<VillagerModel> brainSnapshot = new ArrayList<>(allVillagers.values());
@@ -1150,6 +1290,14 @@ public final class VillageManager {
         // 6b. Stock tab orders: collected, lost and finished ones (throttled inside).
         com.alex.test.village.economy.StockReserves.get(sl.getServer()).tick(this, sl);
         com.alex.test.village.villagers.enchanter.BookOrders.get(sl.getServer()).tick(this, sl);
+        // Once a village day: the Discard bins' dawn clear-out (storage plan 12-21 round 4).
+        com.alex.test.village.building.StorageLimits.get(sl.getServer()).tick(this, sl);
+        // The village map's worn trails: where villagers walked in the last second.
+        com.alex.test.village.cartography.VillageMaps.tick(this, sl);
+        // A bigger border that was ordered: grows, or gives the money back.
+        if (sl.getGameTime() % 40 == 0) com.alex.test.village.cartography.BorderPosts.tick(this, sl);
+        // The Cartographer's trip into the world: off he goes, and home again.
+        com.alex.test.village.cartography.VillageTrips.tick(this, sl);
 
         // 7. Nav dirty debounce (break / place / growth events; see event
         //    handlers), with a ceiling so steady digging cannot starve it.
@@ -1550,6 +1698,11 @@ public final class VillageManager {
         return buildings.hasSavedTownHall(frameId);
     }
 
+    /** A saved Dig Site still coming back after a world load (see VillageBuildings). */
+    public boolean savedDigSiteLoading() {
+        return buildings.savedDigSiteLoading();
+    }
+
     // =========================================================================
     // Routing     called by VillageManagerRegistry for item-frame interactions
     // =========================================================================
@@ -1569,6 +1722,11 @@ public final class VillageManager {
     // =========================================================================
 
     /** Returns all currently registered buildings (valid or not). */
+    /** A building's name as players know it ("Kitchen", "Merchant Stall"), from its token. */
+    public static net.minecraft.network.chat.Component buildingName(Building building) {
+        return VillageBuildings.buildingName(building);
+    }
+
     public java.util.Collection<Building> getBuildings() {
         return buildings.all();
     }
@@ -1591,6 +1749,14 @@ public final class VillageManager {
 
     public void rememberBedAssignments(Collection<SavedBedAssignment> assignments) {
         beds.rememberBedAssignments(assignments);
+    }
+
+    /**
+     * The saved boxes of buildings not back yet after a load that may still come back (village claims: they stay
+     * locked meanwhile). See {@link VillageBuildings#waitingShells}.
+     */
+    public List<Shell> waitingBuildingShells() {
+        return buildings.waitingShells();
     }
 
     public void rememberSavedBuildings(Collection<SavedBuilding> savedBuildings) {
@@ -1698,20 +1864,111 @@ public final class VillageManager {
         int candidateMaxX = ((centerChunkX + chunkRadius + 1) << 4) - 1;
         int candidateMinZ = (centerChunkZ - chunkRadius) << 4;
         int candidateMaxZ = ((centerChunkZ + chunkRadius + 1) << 4) - 1;
-        if (navGraph == null) {
-            if (deferredInit == null) return contains(center);
-            // Not built yet: the square its map will cover.
-            int cx = effectiveOrigin().getX() >> 4;
-            int cz = effectiveOrigin().getZ() >> 4;
-            return candidateMaxX >= (cx - graphChunkRadius) << 4
-                    && candidateMinX <= ((cx + graphChunkRadius + 1) << 4) - 1
-                    && candidateMaxZ >= (cz - graphChunkRadius) << 4
-                    && candidateMinZ <= ((cz + graphChunkRadius + 1) << 4) - 1;
+        if (navGraph == null && deferredInit == null) return contains(center);
+        // The claimed square: the border, or the reserved square when that is bigger
+        // (a village made smaller keeps its standard square free of others).
+        int claim = getClaimChunkRadius();
+        int cx = effectiveOrigin().getX() >> 4;
+        int cz = effectiveOrigin().getZ() >> 4;
+        return candidateMaxX >= (cx - claim) << 4
+                && candidateMinX <= ((cx + claim + 1) << 4) - 1
+                && candidateMaxZ >= (cz - claim) << 4
+                && candidateMinZ <= ((cz + claim + 1) << 4) - 1;
+    }
+
+    /**
+     * Gives the village a border of {@code chunkRadius} chunks each way. The caller has checked the limits and
+     * that the new square overlaps no other village. The current map stays in use until the new one is drawn
+     * a slice per tick; then the village learns its land again and players get the new border.
+     */
+    public void resize(int chunkRadius) {
+        if (chunkRadius == graphChunkRadius) return;
+        int old = graphChunkRadius;
+        graphChunkRadius = chunkRadius;
+        // An owned village's lock never grows with its border, and a smaller border lowers it for good. One from an
+        // older save gets its size now, from the border it had.
+        if (claim.hasOwner() || claim.lockRadius() >= 0) {
+            int lock = claim.lockRadius() >= 0 ? claim.lockRadius()
+                    : Math.min(old, VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS);
+            claim.setLockRadius(Math.min(lock, chunkRadius));
         }
-        return candidateMaxX >= navGraph.getBoundsMinX()
-                && candidateMinX <= navGraph.getBoundsMaxX()
-                && candidateMaxZ >= navGraph.getBoundsMinZ()
-                && candidateMinZ <= navGraph.getBoundsMaxZ();
+        // An old small village made bigger holds that much from now on, up to the standard size; else set back to
+        // its old size it would be taken for an old generated village and grown to the full size at the next load.
+        reservedChunkRadius = Math.max(reservedChunkRadius,
+                Math.min(chunkRadius, VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS));
+        markPersistentDataDirty();
+        LOGGER.info("[VillageManager {}] Border resized from {} to {} chunks each way (reserved {}).",
+                shortId(), old, chunkRadius, reservedChunkRadius);
+        if (navGraph == null || level == null) return; // drawn at the new size when it wakes
+        // A build already going is for the old size.
+        pendingFullBuild = null;
+        resizePending = true;
+        if (resizeHold != null) {
+            resizeHold.releaseAll(level); // an earlier resize still loading
+            resizeHold = null;
+        }
+        if (chunkRadius <= old) {
+            resizeWaitingForLand = false;
+            fullBuildRequested = true;
+            return;
+        }
+        // Drawn once the land is in (tickResizeLoad), not by a request left from before (a smaller size just
+        // picked, a pruned map).
+        resizeWaitingForLand = true;
+        fullBuildRequested = false;
+        // Bigger: its new land (and the ring the map looks into at the edge) loads in the background first.
+        // Waiting for it here froze the whole server, for many seconds when the land had never been generated.
+        int cx = effectiveOrigin().getX() >> 4;
+        int cz = effectiveOrigin().getZ() >> 4;
+        resizeHold = new ChunkHold();
+        resizeHold.hold(level, ChunkHold.square(cx - chunkRadius, cz - chunkRadius, cx + chunkRadius,
+                cz + chunkRadius, 1));
+    }
+
+    /**
+     * A border made bigger waits for its land: once it has loaded (or after {@link #RESIZE_LOAD_MAX_TICKS}), the
+     * map is drawn at the new size. A village gone to sleep meanwhile lets the land go; its map is drawn when it
+     * ticks again.
+     */
+    private void tickResizeLoad(ServerLevel sl, boolean asleep) {
+        if (resizeHold == null) return;
+        if (!resizePending) {
+            // Another full build has landed at the new size already.
+            takeWakeHold(resizeHold);
+            resizeHold = null;
+            resizeWaitingForLand = false;
+            return;
+        }
+        if (asleep) {
+            resizeHold.releaseAll(sl);
+            resizeHold = null;
+            resizeWaitingForLand = false;
+            fullBuildRequested = true;
+            return;
+        }
+        // Asked for already: the map is being drawn, and the land is handed on when it lands.
+        if (!resizeWaitingForLand) return;
+        if (!resizeHold.loaded(sl, RESIZE_LOAD_MAX_TICKS)) return;
+        resizeWaitingForLand = false;
+        fullBuildRequested = true;
+        if (resizeHold.missing(sl) > 0) {
+            LOGGER.info("[VillageManager {}] {} chunks of the bigger border still not loaded after {} ticks; the map "
+                    + "loads them as it is drawn.", shortId(), resizeHold.missing(sl), resizeHold.waited(sl));
+        }
+    }
+
+    /** Chunks each way no other village may come into: the border, or the reserved square when bigger. */
+    public int getClaimChunkRadius() {
+        return Math.max(graphChunkRadius, reservedChunkRadius);
+    }
+
+    public int getReservedChunkRadius() {
+        return reservedChunkRadius;
+    }
+
+    /** Set when the village is made or loaded, never by a resize. */
+    public void setReservedChunkRadius(int chunkRadius) {
+        reservedChunkRadius = chunkRadius;
     }
 
     /** Spawn position just inside the town hall belonging to this marker frame. */
@@ -1740,11 +1997,21 @@ public final class VillageManager {
         LOGGER.info("[VillageManager {}] Discovered {} NPC(s).", shortId(), npcs.size());
     }
 
-    /** True while at least one logical member's puppet is unbound (chunk not yet loaded). */
+    /** True while at least one logical member's puppet is unbound (chunk not yet loaded); one on a trip is not missing. */
     public boolean hasMissingPuppets() {
-        for (VillagerModel m : allVillagers.values())
-            if (m.puppet() == null || !m.puppet().isAlive() || m.puppet().isRemoved()) return true;
+        for (VillagerModel m : allVillagers.values()) {
+            if (m.puppet() != null && m.puppet().isAlive() && !m.puppet().isRemoved()) continue;
+            if (!isOnTrip(m.npcId)) return true;
+        }
         return false;
+    }
+
+    /**
+     * Out in the world on a trip ({@link com.alex.test.village.cartography.VillageTrips}). Such a member has no puppet:
+     * to everything in the village it is like one whose body is not loaded, and its body waits unseen below the world.
+     */
+    public boolean isOnTrip(UUID villagerId) {
+        return rules.mapOrders().trip().isAway(villagerId);
     }
 
     /**
@@ -1815,6 +2082,11 @@ public final class VillageManager {
     /** Bind a loaded NPC and refresh its persistent repair metadata. */
     public void bindVillager(NpcEntity npc) {
         if (!npc.isVillageMember() || dimension == null) return;
+        // Away on a trip: its body is only kept. One that waits though nobody sent it comes up by its own check.
+        if (isOnTrip(npc.getNpcId()) || npc.isOnTrip()) {
+            com.alex.test.village.cartography.VillageTrips.keepAway(this, getOrCreateModel(npc.getNpcId()), npc);
+            return;
+        }
         // With vanilla's NoAI on, a mob never runs its navigation or move
         // control, though a path it was given still reads as in progress. A
         // preview villager taken in before previews were kept out stood where
@@ -2015,7 +2287,7 @@ public final class VillageManager {
                         && model.noteLoadedAt(puppet.blockPosition())) dirty = true;
                 continue;
             }
-            if (model.lookingForBody()) continue;
+            if (model.lookingForBody() || isOnTrip(model.npcId)) continue;
             BlockPos spot = model.lastSeenSpot();
             ServerLevel spotLevel = spot == null ? null : model.lastSeenDimension() == null
                     ? sl : sl.getServer().getLevel(model.lastSeenDimension());
@@ -2121,6 +2393,7 @@ public final class VillageManager {
     public boolean removeVillager(UUID villagerId) {
         VillagerModel model = allVillagers.remove(villagerId);
         if (model == null) return false;
+        if (rules.mapOrders().forget(villagerId)) markPersistentDataDirty();
 
         NpcEntity npc = model.puppet();
         boolean wasCaptain = npc != null
@@ -2651,6 +2924,16 @@ public final class VillageManager {
     }
 
     /**
+     * A block a Relic Hunter brushed away or a rung it hung: the map re-reads
+     * it about a second later, as for a grown tree, instead of after ten quiet
+     * seconds that steady brushing nearby would never leave it.
+     */
+    public void markDugSoon(BlockPos pos) {
+        if (!isInGraphBounds(pos.getX(), pos.getZ())) return;
+        navDirty.markSoon(pos.getX(), pos.getY(), pos.getZ(), false);
+    }
+
+    /**
      * Whether the map round {@code pos} has changes it has not re-read yet, or
      * a full build is under way: a walk planned now could still go through a
      * block that was placed or grown there.
@@ -2758,6 +3041,30 @@ public final class VillageManager {
         return new int[] {cx - graphChunkRadius, cz - graphChunkRadius, cx + graphChunkRadius, cz + graphChunkRadius};
     }
 
+    /**
+     * The land an owner's claim protects, {minX, minZ, maxX, maxZ} in chunks: {@link #landChunks}, but never more than
+     * the standard {@value VillageManagerRegistry#DEFAULT_VILLAGE_RADIUS} chunks each way from the Town Hall, nor
+     * more than the claim's lock size (its border when it got its owner, lowered by a smaller border since). A border
+     * made bigger with {@code /village size} is the villagers' to work, not locked: else a player's house in the new
+     * ring would be shut to them at once (its own buildings out there stay locked, ClaimLock). Null with no Town Hall.
+     */
+    @Nullable
+    public int[] lockedLandChunks() {
+        return lockedLandChunks(landChunks());
+    }
+
+    /** {@link #lockedLandChunks()} from a {@link #landChunks()} already in hand. */
+    @Nullable
+    public int[] lockedLandChunks(@Nullable int[] land) {
+        if (land == null || bellPos == null) return land;
+        int cx = bellPos.getX() >> 4;
+        int cz = bellPos.getZ() >> 4;
+        int r = VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS;
+        if (claim.lockRadius() >= 0) r = Math.min(r, claim.lockRadius());
+        return new int[] {Math.max(land[0], cx - r), Math.max(land[1], cz - r),
+                Math.min(land[2], cx + r), Math.min(land[3], cz + r)};
+    }
+
     String shortId() { return villageId.toString().substring(0, 8); }
 
     // =========================================================================
@@ -2814,6 +3121,24 @@ public final class VillageManager {
      */
     public boolean isVillagerBed(BlockPos bed) {
         return beds.isVillagerBed(bed);
+    }
+
+    /** The first seconds after a world load: some saved buildings have not been put back yet. */
+    public boolean isRestoringBuildings() {
+        return buildings.isRestoring();
+    }
+
+    /** Some saved building is missing only because it was not put back yet, or its land is not loaded. */
+    public boolean isAnyBuildingOutOfSight() {
+        return buildings.savedBuildingLoading(null);
+    }
+
+    /**
+     * The villager has claimed a bed, but its land is not loaded or its house was not put back yet after a world load:
+     * {@link #getAssignedBed} then says null too.
+     */
+    public boolean isBedOutOfSight(UUID villagerId) {
+        return beds.isBedOutOfSight(villagerId);
     }
 
     /** Return the assigned bed for a villager, or null if none is currently valid. */
@@ -3022,6 +3347,60 @@ public final class VillageManager {
         return unreachableWorkTiles;
     }
 
+    /** The foot of every tree the village knows (live: read it at once, keep nothing). */
+    public java.util.Collection<BlockPos> knownTrees() {
+        return knowledgeBase.get(Category.TREE);
+    }
+
+    /** What the players drew on this village's map. */
+    public com.alex.test.village.cartography.MapOrders mapOrders() {
+        return rules.mapOrders();
+    }
+
+    /**
+     * A quick look at a known tree foot: false when the lumber areas on the village map forbid that tree whatever its
+     * other trunks are. A yes still needs {@link #mayCutTree} once the tree itself is known.
+     */
+    public boolean mayCutTreeNear(BlockPos foot) {
+        return rules.mapOrders().areas().mayCutNear(foot.getX(), foot.getZ(),
+                com.alex.test.village.villagers.lumberjack.data.TreeJudge.MAX_HORIZONTAL_RADIUS);
+    }
+
+    /** Whether the drawn lumber areas let a lumberjack fell this tree, with every trunk that comes down with it; yes with none drawn. */
+    public boolean mayCutTree(TreeStructure tree) {
+        com.alex.test.village.cartography.MapAreas areas = rules.mapOrders().areas();
+        if (!areas.limitsCutting()) return true;
+        ServerLevel level = getLevel();
+        return level == null ? areas.mayCut(tree.base().getX(), tree.base().getZ()) : areas.mayCut(tree.feet(level));
+    }
+
+    /** Whether this ground is a road on the map or marked "Keep clear": nothing new is planted, tilled or camped on it. */
+    public boolean keepsClear(BlockPos pos) {
+        return rules.mapOrders().areas().keepsClear(pos.getX(), pos.getZ())
+                || rules.mapOrders().roads().at(pos.getX(), pos.getZ()) != null;
+    }
+
+    /**
+     * An area was drawn or rubbed out: saved, and work it forbids is dropped now. A tree half chopped is left standing
+     * whole, one already coming down is finished; a tile about to be tilled or planted is let go.
+     *
+     * @param keepClear it was a "Keep clear" area, so the farmers look at their ground again
+     */
+    public void onMapAreasChanged(boolean keepClear) {
+        rules.mapOrders().changed();
+        markPersistentDataDirty();
+        ServerLevel sl = getLevel();
+        if (sl == null) return;
+        for (VillagerModel m : new ArrayList<>(allVillagers.values())) {
+            NpcEntity npc = m.puppet();
+            TreeStructure tree = getClaimedTreeJob(m.npcId);
+            if (tree == null || mayCutTree(tree)) continue;
+            if (npc != null) m.brain().dropTreeJob(this, sl, npc);
+            else cancelLumberjackTreeJob(m.npcId);
+        }
+        if (keepClear) farmerManager.onKeepClearChanged(this);
+    }
+
     /** Village-owned centralized farm authority. */
     public FarmerManager farmers() {
         return farmerManager;
@@ -3097,6 +3476,11 @@ public final class VillageManager {
 
     public VillagerModel getModel(UUID npcId) {
         return allVillagers.get(npcId);
+    }
+
+    /** Monsters that stand still and hurt nobody: villagers stop hiding from them. */
+    public com.alex.test.village.shelter.QuietDangers quietDangers() {
+        return quietDangers;
     }
 
     /** Headcounts per building for overcrowding. */

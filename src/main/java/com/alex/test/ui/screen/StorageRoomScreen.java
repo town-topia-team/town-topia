@@ -96,6 +96,9 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     private static final int FURNACE = 0xFF8A8A8A;
     private static final int CHEST = 0xFFB28450;
     private static final int BARREL = 0xFF987049;
+    /** A Discard bin (storage plan 12-21 round 3). */
+    private static final int BIN = 0xFF8A3B36;
+    private static final float[] BIN_TINT = {1f, 0.55f, 0.5f};
 
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 164;
     private static final int CARD_H = 40, CELL_H = 18, CELL_GAP = 2, GRID_Y = 66;
@@ -137,14 +140,18 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     /** Every selected container; shift-click adds and removes. Empty for the door. */
     private final Set<BlockPos> selection = new LinkedHashSet<>();
 
-    private enum Page { CONTAINERS, STOCK }
+    // Overview first (storage plan 12-21 round 1): the header tabs are placed by ordinal.
+    private enum Page { OVERVIEW, CONTAINERS, STOCK }
     private enum PanelTab { CATEGORY, ITEMS }
     private Page page = Page.CONTAINERS;
     private PanelTab panelTab = PanelTab.CATEGORY;
     private EditBox itemSearch;
     private EditBox dishSearch;
-    private String itemQuery = "", dishQuery = "";
+    private EditBox overviewSearch;
+    private EditBox limitBox;
+    private String itemQuery = "", dishQuery = "", overviewQuery = "", limitValue = "";
     private StorageStockPage stockPage;
+    private StorageOverviewPage overviewPage;
     // Item picker: the village's items filtered by the search, picked ones first.
     private final List<Item> pickerItems = new ArrayList<>();
     private final Map<Item, String> itemNames = new HashMap<>();
@@ -196,7 +203,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         // Opened from the room's frame rather than a chest: start on the whole room.
         selected = menu.initialSelection() != null ? menu.initialSelection() : menu.doorPos();
         if (!roomMode() && marker(selected) != null) selection.add(selected);
+        // From the token or the Mayor: the Overview. From a chest's Manage Chest button: that chest.
+        page = menu.initialSelection() != null ? Page.CONTAINERS : Page.OVERVIEW;
         buildRoom();
+        builtBins = binsKey();
     }
 
     @Override protected void init() {
@@ -223,6 +233,21 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             dishQuery = value;
             stockPage.resetDishScroll();
         });
+        overviewSearch = addRenderableWidget(new EditBox(font, 0, 0, 120, 16,
+                Tr.c("screen.dynamicvillages.storage.overview.search", "Search items...")));
+        overviewSearch.setMaxLength(64);
+        overviewSearch.setValue(overviewQuery);
+        limitBox = addRenderableWidget(new EditBox(font, 0, 0, 52, 16,
+                Tr.c("screen.dynamicvillages.storage.overview.keep_at_most", "Keep at most")));
+        overviewPage = new StorageOverviewPage(menu, font, overviewSearch, limitBox);
+        limitBox.setValue(limitValue);
+        limitBox.setResponder(value -> limitValue = value);
+        overviewSearch.setResponder(value -> {
+            overviewQuery = value;
+            overviewPage.resetScroll();
+        });
+        limitBox.visible = false;
+        if (overviewShown()) overviewPage.refresh();
         pickerDirty = true;
     }
 
@@ -231,6 +256,34 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         super.containerTick();
         // Orders move on while the tab is open: ask for fresh progress now and then.
         if (orderPage() && stockPage != null) stockPage.tick();
+        // So do the counts on the Overview.
+        if (overviewShown() && overviewPage != null) overviewPage.tick();
+        // A container became a Discard bin or storage again: its colour and number in the room view change.
+        int bins = binsKey();
+        if (bins != builtBins) {
+            builtBins = bins;
+            boxes.clear();
+            blockDraws.clear();
+            shadowFootprints.clear();
+            buildRoom();
+            viewDirty = true;
+        }
+    }
+
+    /** The Discard bins the room view was built with (a hash of their positions). */
+    private int builtBins;
+
+    private int binsKey() {
+        int key = 1;
+        for (StorageRoomMenu.ContainerMarker marker : menu.containers()) {
+            if (marker.discard()) key = key * 31 + marker.pos().hashCode();
+        }
+        return key;
+    }
+
+    /** The Overview tab (storage plan 12-21 round 1). */
+    private boolean overviewShown() {
+        return page == Page.OVERVIEW;
     }
 
     private boolean roomMode() {
@@ -243,7 +296,25 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
      */
     private boolean overriddenByRoom(BlockPos target) {
         StorageRoomMenu.ContainerMarker marker = marker(target);
-        return marker != null && marker.framed().isEmpty() && !marker.locked();
+        return marker != null && marker.framed().isEmpty() && !marker.locked() && !marker.discard();
+    }
+
+    /** A Discard bin is selected (alone: a bin is never part of a multi-selection). */
+    private boolean binSelected() {
+        List<StorageRoomMenu.ContainerMarker> markers = selectedMarkers();
+        return markers.size() == 1 && markers.get(0).discard();
+    }
+
+    private boolean isBin(BlockPos pos) {
+        StorageRoomMenu.ContainerMarker marker = marker(pos);
+        return marker != null && marker.discard();
+    }
+
+    /** The room's storage containers, Discard bins left out. */
+    private List<StorageRoomMenu.ContainerMarker> storageMarkers() {
+        List<StorageRoomMenu.ContainerMarker> markers = new ArrayList<>();
+        for (StorageRoomMenu.ContainerMarker marker : menu.containers()) if (!marker.discard()) markers.add(marker);
+        return markers;
     }
 
     /** The shift-selected containers, in room order. */
@@ -263,10 +334,12 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     private void select(BlockPos hit, boolean shift) {
+        // A Discard bin has none of the storage settings, so it is never shift-selected with others.
+        boolean binInvolved = isBin(hit) || selection.stream().anyMatch(this::isBin);
         if (hit.equals(menu.doorPos())) {
             selected = hit;
             selection.clear();
-        } else if (shift && !roomMode()) {
+        } else if (shift && !roomMode() && !binInvolved) {
             if (!selection.remove(hit)) {
                 selection.add(hit);
                 selected = hit;
@@ -345,6 +418,14 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     private String containerName(StorageRoomMenu.ContainerMarker marker) {
+        if (marker.discard()) {
+            int bin = 0;
+            for (StorageRoomMenu.ContainerMarker each : menu.containers()) {
+                if (each.discard()) bin++;
+                if (each.pos().equals(marker.pos())) break;
+            }
+            return Tr.s("screen.dynamicvillages.storage.discard.name", "Discard bin %s", bin);
+        }
         int number = menu.containers().indexOf(marker) + 1;
         return marker.barrel() ? Tr.s("screen.dynamicvillages.storage.barrel", "Barrel %s", number) : Tr.s("screen.dynamicvillages.storage.chest", "Chest %s", number);
     }
@@ -372,11 +453,11 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         return targets;
     }
 
-    /** Containers the door's override leaves alone: item frames and locks. */
+    /** Containers the door's override leaves alone: item frames and locks. Discard bins are no storage. */
     private int keptCount() {
         int count = 0;
         for (StorageRoomMenu.ContainerMarker marker : menu.containers()) {
-            if (!overriddenByRoom(marker.pos())) count++;
+            if (!marker.discard() && !overriddenByRoom(marker.pos())) count++;
         }
         return count;
     }
@@ -427,7 +508,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                             StorageBuilding.DepositFilter.nextState(filter,
                                     StorageBuilding.DepositFilter.stateOf(shared.taken(), shared.keptOut(), filter)));
             for (StorageRoomMenu.ContainerMarker marker : menu.containers()) {
-                if (marker.locked()) continue;
+                if (marker.locked() || marker.discard()) continue;
                 menu.setFiltersLocally(marker.pos(), choice.taken(), choice.keptOut());
                 menu.setChosenLocally(marker.pos(), List.of());
             }
@@ -540,7 +621,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                     Math.min(pos.getZ(), other.getZ()) + inset,
                     Math.max(pos.getX(), other.getX()) + 1 - inset, pos.getY() + height,
                     Math.max(pos.getZ(), other.getZ()) + 1 - inset,
-                    marker.barrel() ? BARREL : CHEST, pos, Integer.toString(number), 0, !drawn);
+                    marker.discard() ? BIN : marker.barrel() ? BARREL : CHEST, pos,
+                    marker.discard() ? "X" : Integer.toString(number), 0, !drawn);
             // Only a chest standing on the floor casts one; a stacked chest would shade the lid below.
             if (drawn && !marker.barrel() && !objects.contains(pos.below())) {
                 shadowFootprints.add(new double[] {
@@ -831,13 +913,13 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     /** The category grid: for the door, or the Category tab of a normal selection. */
     private boolean filtersShown() {
         if (page != Page.CONTAINERS) return false;
-        if (roomMode()) return !menu.containers().isEmpty();
-        return !selection.isEmpty() && !framedSelection() && panelTab == PanelTab.CATEGORY;
+        if (roomMode()) return !storageMarkers().isEmpty();
+        return !selection.isEmpty() && !framedSelection() && !binSelected() && panelTab == PanelTab.CATEGORY;
     }
 
     private boolean pickerShown() {
         return page == Page.CONTAINERS && !roomMode() && !selection.isEmpty() && !framedSelection()
-                && panelTab == PanelTab.ITEMS;
+                && !binSelected() && panelTab == PanelTab.ITEMS;
     }
 
     private int pickerTop() { return sideTop() + CONTENT_Y + 20; }
@@ -1105,15 +1187,24 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         int x = leftPos, y = topPos;
+        cuts.clear();
         itemSearch.visible = pickerShown();
         if (!itemSearch.visible) itemSearch.setFocused(false);
         dishSearch.visible = orderPage();
         if (!dishSearch.visible) dishSearch.setFocused(false);
+        overviewSearch.visible = overviewShown();
+        if (!overviewSearch.visible) overviewSearch.setFocused(false);
+        // The Overview shows the limit box only with an item picked; it sets that while drawing.
+        if (!overviewShown()) {
+            limitBox.visible = false;
+            limitBox.setFocused(false);
+        }
 
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, PANEL);
         graphics.renderFakeItem(new ItemStack(Items.CHEST), x + PAD, y + 6);
         graphics.drawString(font, title, x + PAD + 20, y + 10, TEXT, false);
+        drawTab(graphics, Page.OVERVIEW, Tr.s("screen.dynamicvillages.storage.tab.overview", "Overview"), Items.SPYGLASS, mouseX, mouseY);
         drawTab(graphics, Page.CONTAINERS, Tr.s("screen.dynamicvillages.storage.tab.containers", "Containers"), Items.CHEST, mouseX, mouseY);
         drawTab(graphics, Page.STOCK, Tr.s("screen.dynamicvillages.storage.tab.stock", "Stock"), Items.PUMPKIN_PIE, mouseX, mouseY);
         if (fromMayor()) {
@@ -1121,6 +1212,12 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                     inside(mouseX, mouseY, mayorX(), topPos + 4, mayorWidth(), 20));
         }
 
+        if (overviewShown()) {
+            overviewPage.layout(x + PAD, y + HEADER_H, x + imageWidth - PAD, y + imageHeight - PAD);
+            overviewPage.render(graphics, mouseX, mouseY, mayChange(), lookOnlyNote());
+            if (!limitBox.visible) limitBox.setFocused(false);
+            return;
+        }
         if (orderPage()) {
             stockPage.layout(x + PAD, y + HEADER_H, x + imageWidth - PAD, y + imageHeight - PAD);
             stockPage.render(graphics, mouseX, mouseY);
@@ -1134,7 +1231,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint.long", "Drag to rotate  •  Right/middle-drag to pan  •  Scroll to zoom  •  Shift+click to multi-select");
         if (font.width(hint) > hintWidth) hint = Tr.s("screen.dynamicvillages.storage.view_hint.medium", "Drag: rotate • Right-drag: pan • Scroll: zoom • Shift+click: multi-select");
         if (font.width(hint) > hintWidth) hint = Tr.s("screen.dynamicvillages.storage.view_hint.short", "Rotate: drag • Pan: right-drag • Zoom: scroll • Multi: shift+click");
-        graphics.drawString(font, trim(hint, hintWidth), viewLeft(), viewBottom() + 5, MUTED, false);
+        graphics.drawString(font, trimAt(hint, hintWidth, viewLeft(), viewBottom() + 5), viewLeft(), viewBottom() + 5, MUTED, false);
 
         graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), PANEL_DARK);
         renderSidePanel(graphics, mouseX, mouseY);
@@ -1170,7 +1267,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
     private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
         int x = contentX(), width = contentWidth(), y = sideTop() + 6;
-        List<StorageRoomMenu.ContainerMarker> markers = menu.containers();
+        // Discard bins are no storage: the door's numbers leave them out.
+        List<StorageRoomMenu.ContainerMarker> markers = storageMarkers();
         List<StorageRoomMenu.ContainerMarker> picked = selectedMarkers();
         StorageRoomMenu.ContainerMarker marker = picked.size() == 1 ? J21.first(picked) : null;
         Item icon;
@@ -1187,7 +1285,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                     : shared == null ? Tr.s("screen.dynamicvillages.storage.mixed_filters", "Mixed filters")
                     : Tr.s("screen.dynamicvillages.storage.all_accept", "All accept %s", StorageBuilding.DepositFilter.labels(shared.taken(), shared.keptOut()));
         } else if (marker != null) {
-            icon = marker.barrel() ? Items.BARREL : Items.CHEST;
+            icon = marker.discard() ? com.alex.test.ModItems.DISCARD_BIN.get() : marker.barrel() ? Items.BARREL : Items.CHEST;
             name = containerName(marker);
             detail = Tr.s("screen.dynamicvillages.storage.items_in_slots", "%1$s items in %2$s slots", marker.items(), marker.slots());
             extra = Tr.s("screen.dynamicvillages.storage.at", "At %s", marker.pos().toShortString());
@@ -1206,9 +1304,16 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         graphics.fill(x, y, x + width, y + CARD_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + CARD_H - 1, roomMode() ? ROW_SELECTED : ROW);
         graphics.renderFakeItem(new ItemStack(icon), x + 7, y + 12);
-        graphics.drawString(font, trim(name, width - 36), x + 30, y + 6, TEXT, false);
-        graphics.drawString(font, trim(detail, width - 36), x + 30, y + 17, MUTED, false);
-        graphics.drawString(font, trim(extra, width - 36), x + 30, y + 28, MUTED, false);
+        graphics.drawString(font, trimAt(name, width - 36, x + 30, y + 6), x + 30, y + 6, marker != null && marker.discard() ? KEPT_OUT : TEXT, false);
+        graphics.drawString(font, trimAt(detail, width - 36, x + 30, y + 17), x + 30, y + 17, MUTED, false);
+        graphics.drawString(font, trimAt(extra, width - 36, x + 30, y + 28), x + 30, y + 28, MUTED, false);
+        // A Discard Bin (round 7) has no storage settings: its panel only says what happens to it.
+        if (binSelected()) {
+            drawNote(graphics, Tr.s("screen.dynamicvillages.storage.discard.desc2",
+                    "Everything in this bin is thrown away at dawn. At dawn the village also puts here what is over a limit (set limits on the Overview tab), so it waits a whole day before it goes. Villagers never take from it or put anything else in it. Open it to take things back; break it to stop using it."),
+                    x, sideTop() + LOCK_Y, width, sideBottom() - 4);
+            return;
+        }
 
         if (roomMode()) {
             if (!filtersShown()) return;
@@ -1265,12 +1370,16 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         int top = gridTop(), bottom = gridBandBottom();
         int end;
         graphics.enableScissor(sideLeft() + 1, top, sideLeft() + SIDE_W - 1, bottom);
+        cutClipTop = top;
+        cutClipBottom = bottom;
         try {
             renderFilterGrid(graphics, markers, locked, mouseX, mouseY);
             end = drawNote(graphics, note, contentX(),
                     cellY(StorageBuilding.DepositFilter.values().length - 1) + CELL_H + 6, contentWidth(), Integer.MAX_VALUE);
         } finally {
             graphics.disableScissor();
+            cutClipTop = Integer.MIN_VALUE;
+            cutClipBottom = Integer.MAX_VALUE;
         }
         gridContentHeight = end - (top - gridScroll);
         gridScroll = Mth.clamp(gridScroll, 0, gridScrollMax());
@@ -1316,7 +1425,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                     labelWidth -= font.width(text) + 3;
                 }
             }
-            graphics.drawString(font, trim(filters[i].shown(), labelWidth), cx + 19, cy + 5,
+            graphics.drawString(font, trimAt(filters[i].shown(), labelWidth, cx + 19, cy + 5), cx + 19, cy + 5,
                     chosen || some || allOut || someOut || hover ? TEXT : MUTED, false);
         }
     }
@@ -1377,7 +1486,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             if (y + CELL_H > sideBottom() - 40) break;
             StorageUi.row(graphics, x, y, width, CELL_H, true, false);
             graphics.renderFakeItem(new ItemStack(item), x + 1, y + 1);
-            graphics.drawString(font, trim(item.getDescription().getString(), width - 24), x + 20, y + 5,
+            graphics.drawString(font, trimAt(item.getDescription().getString(), width - 24, x + 20, y + 5), x + 20, y + 5,
                     TEXT, false);
             y += CELL_H + CELL_GAP;
             shown++;
@@ -1735,7 +1844,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         boolean chosen = isChosen(target);
         boolean hover = target.equals(hovered);
         if (chosen) return hover ? SELECTED_HOVER_TINT : SELECTED_TINT;
-        return hover ? HOVER_TINT : NO_TINT;
+        if (hover) return HOVER_TINT;
+        return isBin(target) ? BIN_TINT : NO_TINT;
     }
 
     /**
@@ -1807,6 +1917,31 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         return font.width(value) <= width ? value : font.plainSubstrByWidth(value, width - 6) + "...";
     }
 
+    /** A label drawn shortened ("Building b..."): hovering it shows the whole text. Rebuilt every frame. */
+    private record Cut(int x, int y, int width, String full, int clipTop, int clipBottom) {}
+    private final List<Cut> cuts = new ArrayList<>();
+    /** While the scrolling category band draws, only its visible part may answer a hover. */
+    private int cutClipTop = Integer.MIN_VALUE, cutClipBottom = Integer.MAX_VALUE;
+
+    /** {@link #trim} for a label drawn at (x, y): when it had to be shortened, remembers it for the hover. */
+    private String trimAt(String value, int width, int x, int y) {
+        String shown = trim(value, width);
+        if (!shown.equals(value) && !value.isBlank()) {
+            cuts.add(new Cut(x, y - 1, Math.max(width, 8), value, cutClipTop, cutClipBottom));
+        }
+        return shown;
+    }
+
+    /** The whole text of the shortened label under the mouse, or null. Last drawn wins. */
+    @Nullable private String cutAt(int mouseX, int mouseY) {
+        for (int i = cuts.size() - 1; i >= 0; i--) {
+            Cut cut = cuts.get(i);
+            if (mouseY < cut.clipTop() || mouseY >= cut.clipBottom()) continue;
+            if (inside(mouseX, mouseY, cut.x(), cut.y(), cut.width(), 10)) return cut.full();
+        }
+        return null;
+    }
+
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         // super.render draws renderBg (and with it the schematic) once; 1.20.1 leaves the dimmed
         // world behind it to the screen.
@@ -1814,9 +1949,19 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
+        if (overviewShown()) {
+            List<Component> lines = overviewPage.tooltip(mouseX, mouseY, mayChange());
+            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            return;
+        }
         if (orderPage()) {
             List<Component> lines = stockPage.tooltip(mouseX, mouseY);
             if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            return;
+        }
+        String cut = cutAt(mouseX, mouseY);
+        if (cut != null) {
+            graphics.renderComponentTooltip(font, List.of(Component.literal(cut)), mouseX, mouseY);
             return;
         }
         int pick = pickerItemAt(mouseX, mouseY);
@@ -1841,6 +1986,13 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         }
         StorageRoomMenu.ContainerMarker marker = marker(hovered);
         if (marker == null) return;
+        if (marker.discard()) {
+            graphics.renderComponentTooltip(font, List.of(Component.literal(containerName(marker)),
+                    Tr.c("screen.dynamicvillages.storage.discard.hover", "Thrown away at dawn").withStyle(ChatFormatting.RED),
+                    Tr.c("screen.dynamicvillages.storage.items", "%s items", marker.items()).withStyle(ChatFormatting.GRAY)),
+                    mouseX, mouseY);
+            return;
+        }
         String accepts = !marker.framed().isEmpty() ? Tr.s("screen.dynamicvillages.storage.only_framed", "Only: %s (item frame)", framedNames(marker))
                 : !marker.chosen().isEmpty() ? Tr.s("screen.dynamicvillages.storage.only_picked", "Only: %s picked items", marker.chosen().size())
                 : Tr.s("screen.dynamicvillages.storage.accepts", "Accepts: %s", StorageBuilding.DepositFilter.labels(marker.filters(), marker.keptOut()));
@@ -1857,6 +2009,12 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         // Typing in a search box must not close the screen (E) or trigger other keys.
         if (getFocused() instanceof EditBox box && box.isVisible()
                 && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            // Enter in the Overview's limit box sets the limit.
+            if ((keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)
+                    && overviewPage != null && overviewPage.isLimitBox(box)) {
+                if (mayChange()) overviewPage.applyLimit();
+                return true;
+            }
             box.keyPressed(keyCode, scanCode, modifiers);
             return true;
         }
@@ -1885,8 +2043,13 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                     page = target;
                     gridScroll = 0;
                     if (orderPage()) stockPage.refresh();
+                    if (overviewShown()) overviewPage.refresh();
                     return true;
                 }
+            }
+            if (overviewShown()) {
+                if (overviewPage.mouseClicked(mouseX, mouseY, mayChange())) return true;
+                return super.mouseClicked(mouseX, mouseY, button);
             }
             if (orderPage()) {
                 if (stockPage.mouseClicked(mouseX, mouseY, hasShiftDown())) return true;
@@ -1918,6 +2081,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
     /** Clicks on the side panel of the Containers page. */
     private boolean clickContainerPanel(double mouseX, double mouseY) {
+        // A Discard Bin's panel has nothing to click.
+        if (binSelected()) return false;
         List<StorageRoomMenu.ContainerMarker> picked = selectedMarkers();
         boolean allLocked = !picked.isEmpty() && picked.stream().allMatch(StorageRoomMenu.ContainerMarker::locked);
         int cell = filterCellAt(mouseX, mouseY);
@@ -1993,6 +2158,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+        if (overviewShown()) {
+            return overviewPage.mouseScrolled(mouseX, mouseY, scrollY)
+                    || super.mouseScrolled(mouseX, mouseY, scrollY);
+        }
         if (orderPage()) {
             return stockPage.mouseScrolled(mouseX, mouseY, scrollY)
                     || super.mouseScrolled(mouseX, mouseY, scrollY);

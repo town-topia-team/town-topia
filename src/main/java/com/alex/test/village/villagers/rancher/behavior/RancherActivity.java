@@ -24,6 +24,7 @@ import com.alex.test.village.villagers.rancher.RanchBreedTurns;
 import com.alex.test.village.villagers.rancher.RanchClaims;
 import com.alex.test.village.villagers.rancher.RanchHappenings;
 import com.alex.test.village.villagers.rancher.RanchRoundUp;
+import com.alex.test.village.villagers.rancher.RanchStepUp;
 import com.alex.test.village.villagers.rancher.RancherBalance;
 import com.alex.test.village.villagers.butcher.lead.BringBackStrayActivity;
 import com.alex.test.village.villagers.butcher.lead.LeadSupply;
@@ -40,10 +41,15 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.MushroomCow;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -73,8 +79,17 @@ import java.util.UUID;
  */
 public final class RancherActivity extends WorkActivity {
 
-    /** How close (squared) the rancher must be to touch an animal or item. */
-    private static final double REACH_SQ = 6.25;
+    /** How close the rancher must be to touch an animal. */
+    private static final double REACH = 2.5;
+    private static final double REACH_SQ = REACH * REACH;
+    /**
+     * From this close (squared, about 3.2 blocks) he can step up to it, if
+     * there is a free spot. A walk counts as over within two tiles, which can
+     * be this far off: with only the reach above he asked for the same walk
+     * again and again, stood there for half a minute, and left an animal right
+     * before him as unreachable.
+     */
+    private static final double STEP_REACH_SQ = 10.5;
 
     /** Give up on one animal after this many walks that found no way to it. */
     private static final int MAX_CHASE_REPATHS = 4;
@@ -141,12 +156,20 @@ public final class RancherActivity extends WorkActivity {
         /** The pen the animal was picked in, for its recent happenings. */
         final RanchBuilding ranch;
         int repaths;
-        /** {@link Context#clock()} when the chase began, or -1 while the animal was in reach. */
+        /** {@link Context#clock()} when he first had to go after it, -1 before that; a clip that starts ends the chase. */
         long chaseSince = -1L;
         /** The second animal of a breeding pair: a Master Rancher feeds it nothing. */
         boolean partner;
         /** For the second animal of a pair: the first, already fed. */
         @Nullable Animal mate;
+        /** The food it gets, or got; the second of a Master Rancher's pair is shown the first's. */
+        @Nullable Item food;
+        /** Where he stands at the animal and faces it; null while it is out of reach. */
+        @Nullable RanchStepUp stand;
+        /** This walk goes right up to it: from where the last one ended a fence is between them. */
+        boolean goesRound;
+        /** There was no way round to it: he works from where he stands. */
+        boolean noWayRound;
 
         Job(JobType type, Entity target, RanchBuilding ranch) {
             this.type = type;
@@ -155,17 +178,49 @@ public final class RancherActivity extends WorkActivity {
         }
     }
 
+    /**
+     * One work clip at an animal, from its first frame to its last. The job
+     * itself is done at the clip's own moment ({@code ranchMoment}: the wool
+     * comes off, the animal eats); the rest is only the clip playing out.
+     * Everything is worked out at the start: a level gained by the job must
+     * not change the pace halfway.
+     */
+    private static final class Act {
+        final VillagerAnimationState clip;
+        final float speed;
+        /** Ticks from the start to the job, and to the end. */
+        final int doneAt;
+        final int endsAt;
+        /** The villager's paused ticks at the start: more now means the clip was broken off by a pause. */
+        final long paused;
+        int ticks;
+        /** The job is done: never again, and never undone. */
+        boolean done;
+
+        Act(VillagerAnimationState clip, int level, long paused) {
+            this.clip = clip;
+            this.speed = RancherBalance.clipSpeed(level, VillagerAnimationState.cycleTicks(clip));
+            this.doneAt = RancherBalance.ticksTo(clip.ranchMoment(), speed);
+            this.endsAt = RancherBalance.actTicks(level);
+            this.paused = paused;
+        }
+    }
+
     @Nullable private Job job;
+    /** The work clip under way; null while he walks, steps up or looks for a job. Its end is held until told to stop. */
+    @Nullable private Act act;
     @Nullable private MoveActivity move;
     @Nullable private BlockPos chaseDest;
     @Nullable private Activity sub;
     private boolean finishAfterSub;
-    private int actTimer;
     private boolean workedThisSession;
     private final TickStagger.RetryGate chooseGate = new TickStagger.RetryGate();
     private int actionsThisSession;
+    /** How long he has been stepping off a fence he was squeezed against, and the longest he tries. */
+    private int offFenceTicks;
+    private static final int OFF_FENCE_TICKS = 30;
 
-    /** Second half of a breeding pair, fed immediately after the first. */
+    /** Second half of a breeding pair, fed as soon as the first one's clip is over. */
     private final Deque<Animal> feedQueue = new ArrayDeque<>();
 
     /** Animals this rancher holds a {@link RanchClaims} claim on: the job's target and a queued partner. */
@@ -192,6 +247,19 @@ public final class RancherActivity extends WorkActivity {
             return Status.DONE;
         }
 
+        // The second of a pair is only worth feeding while the first is still in love (30 s): gone, dead or already
+        // bred, its food would be wasted too. It also ends the time he cannot be called away (allowsRoutineInterruption).
+        if (job != null && job.partner && act == null
+                && (job.mate == null || !job.mate.isAlive() || !job.mate.isInLove())) {
+            if (move != null) { move.stop(ctx); move = null; }
+            diary(ctx, "RANCH too late for the second of the pair " + describe(job));
+            // After it most of that time and never there: another pair next, or he feeds the first for nothing again.
+            if (job.chaseSince >= 0L && ctx.clock() - job.chaseSince > CHASE_LIMIT_TICKS / 2) giveUpOn(ctx, job);
+            else dropJob(ctx);
+            chooseGate.progressed();
+            return Status.RUNNING;
+        }
+
         if (sub != null) {
             Status status = sub.tickOuter(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
@@ -211,9 +279,11 @@ public final class RancherActivity extends WorkActivity {
                 // walk is headed means the leg is stale — re-path. (Comparing
                 // the npc to the animal instead is always true at chase start
                 // and cancels every walk instantly.) Also stop when another
-                // rancher finished this animal meanwhile; tickJob then drops it.
+                // rancher finished this animal meanwhile, or somebody led it off; tickJob then drops it.
                 if (job != null && job.target.isAlive()
-                        && (!stillWanted(ctx, job)
+                        && (!stillWanted(ctx, job) || onLead(job.target)
+                            || job.goesRound && ctx.npc().distanceToSqr(job.target) <= REACH_SQ
+                                && !RanchStepUp.isFencedOff(ctx.npc(), job.target)
                             || chaseDest != null && job.target.blockPosition().distSqr(chaseDest) > 25.0)) {
                     move.stop(ctx);
                     move = null;
@@ -227,13 +297,21 @@ public final class RancherActivity extends WorkActivity {
                         ctx.npc().blockPosition().toShortString(),
                         job.target.blockPosition().toShortString(),
                         Math.sqrt(ctx.npc().distanceToSqr(job.target)), job.repaths));
-                if (++job.repaths > MAX_CHASE_REPATHS) {
+                if (job.goesRound) {
+                    job.noWayRound = true;
+                } else if (++job.repaths > MAX_CHASE_REPATHS) {
                     diary(ctx, "RANCH unreachable " + describe(job));
                     giveUpOn(ctx, job);
-                    job = null;
                 }
             }
             return Status.RUNNING;
+        }
+
+        // An animal pushed him against the fence, or an older clip left him there: off it before any walk is planned.
+        if (act == null && (job == null || job.stand == null) && RanchStepUp.isInFence(ctx.npc())) {
+            if (offFenceTicks++ < OFF_FENCE_TICKS && RanchStepUp.stepOffFence(ctx.npc())) return Status.RUNNING;
+        } else {
+            offFenceTicks = 0;
         }
 
         if (job != null) {
@@ -247,8 +325,17 @@ public final class RancherActivity extends WorkActivity {
     public void doStop(Context ctx) {
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
+        // Interrupted, hurt or fleeing mid-job: never off in the work pose. Before the clip's moment nothing
+        // happened; after it the job is done and only the end of the clip is lost.
+        if (act != null && act.done) job = null;
+        leaveAct(ctx);
+        if (job != null) {
+            job.stand = null;
+            job.chaseSince = -1L; // time away is not chasing: back from it he left the animal as unreachable at once
+        }
         feedQueue.clear();
         releaseClaims(ctx);
+        // This work puts nothing in the hand any more; one saved mid-job by an older version may still hold its copy.
         ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         ctx.model().stopMoving();
     }
@@ -261,7 +348,8 @@ public final class RancherActivity extends WorkActivity {
     @Override
     public boolean allowsRoutineInterruption() {
         if (sub instanceof BringBackStrayActivity stray && stray.isLeading()) return false;
-        return actTimer <= 0;
+        // Not between the two of a pair either: called to lunch there, the first one's food was wasted.
+        return act == null && (job == null || !job.partner);
     }
 
     // =========================================================================
@@ -269,11 +357,24 @@ public final class RancherActivity extends WorkActivity {
     // =========================================================================
 
     private Status tickJob(Context ctx) {
+        if (act != null && pausedTicks(ctx) != act.paused) {
+            // A player's screen or a cleric broke the clip off. The brain put it back, but at its first frame and
+            // its own pace: it starts over properly, or is over when the job was already done.
+            if (act.done) {
+                finishJob(ctx);
+                return Status.RUNNING;
+            }
+            leaveAct(ctx);
+            job.stand = null;
+        }
+        if (act != null && act.done) {
+            playOut(ctx);
+            return Status.RUNNING;
+        }
+
         Entity target = job.target;
         if (!target.isAlive()) {
-            if (actTimer > 0) endAction(ctx);
-            job = null;
-            actTimer = 0;
+            dropJob(ctx);
             return Status.RUNNING;
         }
 
@@ -282,95 +383,232 @@ public final class RancherActivity extends WorkActivity {
         // second egg or hide and wastes no food on an animal already in love.
         if (!stillWanted(ctx, job)) {
             diary(ctx, "RANCH no longer needed " + describe(job));
-            if (job.type == JobType.FEED) feedQueue.clear();
-            if (actTimer > 0) {
-                ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-                ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            }
-            job = null;
-            actTimer = 0;
+            dropJob(ctx);
             chooseGate.progressed();
             return Status.RUNNING;
         }
 
-        double distSqr = ctx.npc().distanceToSqr(target);
-        if (distSqr > REACH_SQ) {
-            long now = ctx.clock(); // a pause for a player's screen is not chasing
-            if (job.chaseSince < 0L) job.chaseSince = now;
-            if (now - job.chaseSince > CHASE_LIMIT_TICKS) {
-                diary(ctx, "RANCH gave up chasing " + describe(job));
-                giveUpOn(ctx, job);
-                job = null;
-                return Status.RUNNING;
-            }
-            // Wandered off mid-action: out of the work pose before running after it.
-            if (actTimer > 0) endAction(ctx);
-            actTimer = 0;
-            chaseDest = target.blockPosition();
-            move = new MoveActivity(chaseDest, 0.6f);
+        Animal animal = (Animal) target;
+        boolean inReach = ctx.npc().distanceToSqr(animal) <= REACH_SQ;
+        // Somebody leads it away: not run after, and not left as unreachable either, so it is his again once let go.
+        if (onLead(animal) && (act == null || !inReach)) {
+            diary(ctx, "RANCH led away " + describe(job));
+            dropJob(ctx);
+            chooseGate.progressed();
             return Status.RUNNING;
         }
 
-        if (actTimer == 0) {
-            actTimer = RancherBalance.actTicks(level(ctx));
-            if (job.type == JobType.FEED) equipFood(ctx, (Animal) target);
-            else showJobItem(ctx, job.type);
-            // From its first frame, paced so the whole swing lands before the job ends.
-            ctx.npc().startWorkAnimation(VillagerAnimationState.CHOP, RancherBalance.clipSpeed(level(ctx),
-                    VillagerAnimationState.cycleTicks(VillagerAnimationState.CHOP)));
+        // A walk is over within two tiles, also on the wrong side of the pen's fence on the way to its gate: he
+        // goes on round to the animal. One job in six used to be done through the fence.
+        job.goesRound = act == null && job.stand == null && !job.noWayRound
+                && ctx.npc().distanceToSqr(animal) <= STEP_REACH_SQ && RanchStepUp.isFencedOff(ctx.npc(), animal);
+        if (job.goesRound) {
+            goAfter(ctx);
+            return Status.RUNNING;
         }
-        ctx.npc().getLookControl().setLookAt(target, 30f, 30f);
-        holdStill((Animal) target);
 
-        if (--actTimer > 0) return Status.RUNNING;
+        boolean held = canHold(animal);
+        if (job.stand == null) job.stand = new RanchStepUp(animal, job.type == JobType.FEED);
+        if (!inReach && !(act == null && ctx.npc().distanceToSqr(animal) <= STEP_REACH_SQ
+                && job.stand.canStepInto(ctx.npc(), held, REACH))) {
+            goAfter(ctx);
+            return Status.RUNNING;
+        }
 
-        Job finished = job;
-        switch (finished.type) {
-            case SHEAR -> performShear(ctx, (Animal) target);
-            case FEED -> performFeed(ctx, (Animal) target); // may queue the breeding partner as the next job
+        // The animal waits from here on, its side toward him, or its nose for food. He steps to his spot
+        // beside it and turns to it; the clip and the job's time begin only then, and he stays turned to it.
+        if (held) {
+            holdStill(animal);
+            job.stand.hold(ctx.npc());
+        }
+        if (act == null) {
+            if (!job.stand.step(ctx.npc())) return Status.RUNNING;
+            // Held up on a step from further off: never a clip at an animal out of reach.
+            if (inReach) startAct(ctx, animal);
+            else goAfter(ctx);
+            return Status.RUNNING;
+        }
+        job.stand.face(ctx.npc());
+        if (++act.ticks < act.doneAt) return Status.RUNNING;
+
+        act.done = true;
+        switch (job.type) {
+            case SHEAR -> performShear(ctx, animal);
+            case FEED -> performFeed(ctx, animal);
             case MILK -> performMilk(ctx, (Cow) target);
-            case EGG -> performLayEgg(ctx, (Animal) target);
-            case SHED -> performShed(ctx, (Animal) target);
+            case EGG -> performLayEgg(ctx, animal);
+            case SHED -> performShed(ctx, animal);
         }
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-        // performFeed may have replaced `job` with the partner — feeding it
-        // immediately is what makes both animals hit love mode together.
-        if (job == finished) job = null;
         workedThisSession = true;
         chooseGate.progressed();
         actionsThisSession++;
         return Status.RUNNING;
     }
 
-    /**
-     * Ends a shear, feed or milk part-way: the work pose off and the hand
-     * empty. The work clip holds the legs still, so a rancher whose animal
-     * wandered off mid-action ran after it in that pose and glided, its legs
-     * never walking, until it caught up.
-     */
-    private void endAction(Context ctx) {
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+    /** Out of reach: out of the work pose, then a walk to where the animal is now, or giving up on it. */
+    private void goAfter(Context ctx) {
+        leaveAct(ctx);
+        job.stand = null; // he steps up to it afresh where he catches it
+        long now = ctx.clock(); // a pause for a player's screen is not chasing
+        if (job.chaseSince < 0L) job.chaseSince = now;
+        if (now - job.chaseSince > CHASE_LIMIT_TICKS) {
+            diary(ctx, "RANCH gave up chasing " + describe(job));
+            giveUpOn(ctx, job);
+            return;
+        }
+        chaseDest = job.target.blockPosition();
+        move = new MoveActivity(chaseDest, 0.6f, job.goesRound);
+    }
+
+    /** Starts the job's clip from its first frame, paced so all of it plays in the job's time. */
+    private void startAct(Context ctx, Animal animal) {
+        if (job.type == JobType.FEED && !getsNoFood(ctx, job)) {
+            job.food = carriedFeed(ctx, animal.getType());
+            if (job.food == null) {
+                // Taken out of his pack on the way: nothing to hold out to it.
+                diary(ctx, "RANCH no food left for " + describe(job));
+                dropJob(ctx);
+                chooseGate.progressed();
+                return;
+            }
+        }
+        if (job.type == JobType.MILK && !canMilk(ctx)) {
+            // Another rancher brought the last milk wanted, or his bucket is gone: no whole clip for nothing.
+            diary(ctx, "RANCH no longer needed " + describe(job));
+            dropJob(ctx);
+            chooseGate.progressed();
+            return;
+        }
+        // Caught: the next chase, if it still gets away, has its whole time again.
+        job.chaseSince = -1L;
+        act = new Act(clipFor(job.type, animal), level(ctx), pausedTicks(ctx));
+        ctx.npc().setCookProp(propFor(job, animal));
+        ctx.npc().startWorkAnimation(act.clip, act.speed);
     }
 
     /**
-     * The animal waits for the swing, this tick only: no stroll off mid-job,
-     * which cut the swing and started it again. Nothing is saved, so the
-     * animal is free the first tick the job is over or the rancher stops
-     * (done, interrupted, paused for a player's screen). One that was hurt,
-     * is burning or freezing, or is on a lead goes its own way at once.
+     * The job is done and the clip plays to its end. Nothing about the job is
+     * asked any more: a sheep just shorn is not ready for shearing. An animal
+     * that died or got away by now is not run after, he only stops.
+     */
+    private void playOut(Context ctx) {
+        Entity target = job.target;
+        boolean there = target.isAlive() && ctx.npc().distanceToSqr(target) <= REACH_SQ;
+        if (there) {
+            if (canHold((Animal) target)) {
+                holdStill((Animal) target);
+                job.stand.hold(ctx.npc());
+            }
+            job.stand.face(ctx.npc());
+        }
+        if (++act.ticks >= act.endsAt || !there) finishJob(ctx);
+    }
+
+    /** Out of a clip whose job is done. The second of a pair is next: right away, so both are in love together. */
+    private void finishJob(Context ctx) {
+        leaveAct(ctx);
+        Job done = job;
+        job = null;
+        if (done.type != JobType.FEED) return;
+        Animal fed = (Animal) done.target;
+        // Held till now, it could not walk to its mate.
+        if (done.partner) bringTogether(done.mate, fed);
+        Animal partner = feedQueue.poll();
+        if (partner == null || !partner.isAlive() || !fed.isAlive()) return;
+        job = new Job(JobType.FEED, partner, done.ranch);
+        job.partner = true;
+        job.mate = fed;
+        job.food = done.food;
+    }
+
+    /** Gives up a job that was not done, and with it the other half of its pair. */
+    private void dropJob(Context ctx) {
+        leaveAct(ctx);
+        feedQueue.clear();
+        job = null;
+    }
+
+    /** The clip of a job, by the animal's build for feeding (tools/rancher/CONTRACT.md). */
+    private static VillagerAnimationState clipFor(JobType type, Animal animal) {
+        return switch (type) {
+            case SHEAR -> VillagerAnimationState.RANCH_SHEAR;
+            case MILK -> VillagerAnimationState.RANCH_MILK;
+            case EGG -> VillagerAnimationState.RANCH_EGG;
+            case SHED -> VillagerAnimationState.RANCH_BRUSH;
+            case FEED -> animal instanceof Chicken ? VillagerAnimationState.RANCH_FEED_HEN
+                    : animal instanceof Pig ? VillagerAnimationState.RANCH_FEED_PIG
+                    : VillagerAnimationState.RANCH_FEED_TALL;
+        };
+    }
+
+    /**
+     * What the clip draws in his hands, or takes its colour from: only a
+     * picture sent to the players' screens, never an item in his hand or pack.
+     */
+    private static ItemStack propFor(Job job, Animal animal) {
+        return new ItemStack(switch (job.type) {
+            case SHEAR -> RanchAnimals.woolFor((Sheep) animal);
+            case MILK -> Items.MILK_BUCKET;
+            case EGG -> Items.EGG;
+            // The loose hair is the cow's: a mooshroom's is as red or brown as its mushrooms.
+            case SHED -> !(animal instanceof MushroomCow mooshroom) ? Items.LEATHER
+                    : mooshroom.getVariant() == MushroomCow.MushroomType.BROWN
+                            ? Items.BROWN_MUSHROOM_BLOCK : Items.RED_MUSHROOM_BLOCK;
+            case FEED -> job.food == null ? Items.AIR : job.food;
+        });
+    }
+
+    /**
+     * Out of the work clip, which never ends by itself, and nothing drawn in
+     * the hands any more. The clip holds the legs still, so a rancher whose
+     * animal wandered off mid-action ran after it in that pose and glided, its
+     * legs never walking, until it caught up. Anything else he is playing is
+     * not ours to stop.
+     */
+    private void leaveAct(Context ctx) {
+        if (act == null) return;
+        if (ctx.npc().getAnimation() == act.clip) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        ctx.npc().setCookProp(ItemStack.EMPTY);
+        act = null;
+    }
+
+    /** How long this villager has been paused in all (see {@link Context#clock()}). */
+    private static long pausedTicks(Context ctx) {
+        return ctx.level().getGameTime() - ctx.clock();
+    }
+
+    /**
+     * The animal waits while he steps up and works, this tick only: no stroll
+     * off mid-job, which cut the clip and started it again. Its walking goals
+     * rest too (the game itself lets them go again within 5 ticks): one in
+     * love set off for its mate anew every tick and slid out of his hands. So
+     * does looking round (and with it grazing): it looked up at a player close
+     * by, away from the food in his hand.
+     * Nothing is saved, so the animal is free as soon as the job is over or the
+     * rancher stops (done, interrupted, paused for a player's screen).
      */
     private static void holdStill(Animal animal) {
-        if (animal.hurtTime > 0 || animal.getLastHurtByMob() != null
-                || animal.isOnFire() || animal.isFreezing()
-                || animal.isLeashed() || LedAnimals.isLed(animal)) return;
+        animal.goalSelector.disableControlFlag(Goal.Flag.MOVE);
+        animal.goalSelector.disableControlFlag(Goal.Flag.LOOK);
         animal.getNavigation().stop();
         animal.setSpeed(0f);
         animal.xxa = 0f;
         animal.zza = 0f;
         Vec3 movement = animal.getDeltaMovement();
         animal.setDeltaMovement(0.0, movement.y, 0.0);
+    }
+
+    /** One that was hurt, is burning or freezing, or is on a lead or ridden goes its own way: it is never held. */
+    private static boolean canHold(Animal animal) {
+        return animal.hurtTime <= 0 && animal.getLastHurtByMob() == null
+                && !animal.isOnFire() && !animal.isFreezing()
+                && !animal.isLeashed() && !LedAnimals.isLed(animal) && !animal.isVehicle();
+    }
+
+    /** On its way somewhere: led by a villager, or on a player's lead. One tied to a post is still the pen's. */
+    private static boolean onLead(Entity target) {
+        return LedAnimals.isLed(target)
+                || target instanceof Animal animal && animal.isLeashed() && animal.getLeashHolder() instanceof Player;
     }
 
     private void performShear(Context ctx, Animal target) {
@@ -401,10 +639,14 @@ public final class RancherActivity extends WorkActivity {
 
     private void performFeed(Context ctx, Animal target) {
         if (RanchAnimals.breedFoodFor(target.getType()) == null) return;
-        // A Master Rancher sets the partner going without a second helping.
-        boolean free = job != null && job.partner && RancherBalance.masterRancher(level(ctx));
-        Item food = carriedFeed(ctx, target.getType());
-        if (!free && (food == null || !consumeItem(ctx, food))) return;
+        boolean free = getsNoFood(ctx, job);
+        // What he holds out, unless that was taken out of his pack since.
+        Item food = !free && countItem(ctx, job.food) <= 0 ? carriedFeed(ctx, target.getType()) : job.food;
+        if (!free && (food == null || !consumeItem(ctx, food))) {
+            feedQueue.clear(); // its other half is no use alone
+            return;
+        }
+        if (!free) job.food = food;
         target.setInLove(null);
         ctx.level().playSound(null, target.blockPosition(), SoundEvents.GENERIC_EAT,
                 SoundSource.NEUTRAL, 0.8f, 1.0f);
@@ -412,18 +654,15 @@ public final class RancherActivity extends WorkActivity {
                 + (free ? " (no food: Master Rancher)" : " with " + food.getDescriptionId()));
         ctx.brain().onRancherJob(ctx, VillagerBrain.RancherJob.FEED, RancherBalance.FEED_JOBS);
         // Both of the pair fed: one line, at the second.
-        if (job != null && job.partner) {
+        if (job.partner) {
             noteDone(ctx, RanchHappenings.Kind.BRED, target, 0);
             bringTogether(job.mate, target);
         }
+    }
 
-        // Feed the partner right away so both hit love mode together.
-        Animal partner = feedQueue.poll();
-        if (partner != null && partner.isAlive() && job != null) {
-            job = new Job(JobType.FEED, partner, job.ranch);
-            job.partner = true;
-            job.mate = target;
-        }
+    /** A Master Rancher sets the second of a pair going without a second helping. */
+    private static boolean getsNoFood(Context ctx, Job job) {
+        return job.partner && RancherBalance.masterRancher(level(ctx));
     }
 
     /**
@@ -435,7 +674,7 @@ public final class RancherActivity extends WorkActivity {
      * other vanilla's own breeding takes over.
      */
     private static void bringTogether(@Nullable Animal first, Animal second) {
-        if (first == null || !first.isAlive() || !first.isInLove() || first == second) return;
+        if (first == null || !first.isAlive() || !first.isInLove() || !second.isInLove() || first == second) return;
         if (first.distanceToSqr(second) <= MATE_MEET_SQ) return;
         first.getNavigation().moveTo(second, 1.0);
         second.getNavigation().moveTo(first, 1.0);
@@ -448,11 +687,8 @@ public final class RancherActivity extends WorkActivity {
      * itself is what limits how much a rancher can milk per trip.
      */
     private void performMilk(Context ctx, Cow cow) {
-        // Milk wanted is counted afresh: the next cow waits until the cook still wants more.
-        if (BucketNeeds.milkWanted(ctx.mgr(), ctx.level()) <= 0) return;
         // Checked before the bucket is spent, or a full pack lost both.
-        if (roomFor(ctx, Items.MILK_BUCKET) <= 0) return;
-        if (!consumeItem(ctx, Items.BUCKET)) return;
+        if (!canMilk(ctx) || !consumeItem(ctx, Items.BUCKET)) return;
         ctx.npc().getInventory().addItem(com.alex.test.village.tokens.VillageItemOwnership.produce(
                 new ItemStack(Items.MILK_BUCKET), ctx.mgr()));
         BucketNeeds.forget(ctx.mgr());
@@ -461,6 +697,12 @@ public final class RancherActivity extends WorkActivity {
         diary(ctx, "RANCH milked cow -> 1 milk bucket");
         ctx.brain().onRancherJob(ctx, VillagerBrain.RancherJob.MILK, 1f);
         noteDone(ctx, RanchHappenings.Kind.MILK, cow, 1);
+    }
+
+    /** Milk wanted is counted afresh: the next cow waits until the cook still wants more. */
+    private static boolean canMilk(Context ctx) {
+        return BucketNeeds.milkWanted(ctx.mgr(), ctx.level()) > 0
+                && countItem(ctx, Items.BUCKET) > 0 && roomFor(ctx, Items.MILK_BUCKET) > 0;
     }
 
     /** A direct ranch production event avoids claiming eggs thrown by players. */
@@ -472,9 +714,29 @@ public final class RancherActivity extends WorkActivity {
         // The other four jobs each make a sound; a silent egg read as a failed try.
         ctx.level().playSound(null, chicken.blockPosition(), SoundEvents.CHICKEN_EGG,
                 SoundSource.NEUTRAL, 1.0f, 1.0f);
-        diary(ctx, "RANCH collected 1 owned egg from chicken");
+        if (collectFeather(ctx)) {
+            diary(ctx, "RANCH collected 1 owned egg and " + RancherBalance.FEATHERS_PER_EGG + " feather from chicken");
+        } else {
+            diary(ctx, "RANCH collected 1 owned egg from chicken");
+        }
         ctx.brain().onRancherJob(ctx, VillagerBrain.RancherJob.EGG, 1f);
         noteDone(ctx, RanchHappenings.Kind.EGG, chicken, 1);
+    }
+
+    /**
+     * The loose feathers a laying chicken leaves, picked up with its egg. None
+     * once the village has a stack stored (counting what this rancher carries),
+     * so chests don't fill with them.
+     */
+    private static boolean collectFeather(Context ctx) {
+        int stored = StockReserves.get(ctx.level().getServer()).villageTotal(ctx.mgr(), ctx.level(), Items.FEATHER);
+        for (ItemStack stack : ctx.npc().getInventory().getSlots()) {
+            if (stack != null && stack.is(Items.FEATHER)) stored += stack.getCount();
+        }
+        if (!RancherBalance.featherWithEgg(stored)) return false;
+        ItemStack feather = com.alex.test.village.tokens.VillageItemOwnership.produce(
+                new ItemStack(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG), ctx.mgr());
+        return !feather.isEmpty() && ctx.npc().getInventory().addItem(feather);
     }
 
     private void performShed(Context ctx, Animal cow) {
@@ -815,47 +1077,6 @@ public final class RancherActivity extends WorkActivity {
         return null;
     }
 
-    private void equipFood(Context ctx, Animal target) {
-        Item food = carriedFeed(ctx, target.getType());
-        if (food == null) {
-            ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            return;
-        }
-        InventoryManager inv = ctx.npc().getInventory();
-        for (int i = 0; i < InventoryManager.SIZE; i++) {
-            ItemStack stack = inv.getSlot(i);
-            if (stack.is(food) && inv.mayUse(stack)) {
-                ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, stack.copyWithCount(1));
-                return;
-            }
-        }
-        ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-    }
-
-    /**
-     * The shears or the bucket in hand while shearing or milking: a display
-     * copy that can never drop, never the pack's own. With an empty hand the
-     * work swing at a sheep or cow read as a swing at nothing. The end of the
-     * job empties the hand; the time limit is only a safety net.
-     */
-    private void showJobItem(Context ctx, JobType type) {
-        Item item = switch (type) {
-            case SHEAR -> Items.SHEARS;
-            case MILK -> Items.BUCKET;
-            default -> null;
-        };
-        if (item == null) return;
-        InventoryManager inv = ctx.npc().getInventory();
-        for (ItemStack stack : inv.getSlots()) {
-            if (stack.is(item) && inv.mayUse(stack)
-                    && (item != Items.SHEARS
-                        || com.alex.test.village.villagers.tools.ToolSelectionHelper.isUsableByDefault(stack))) {
-                ctx.npc().holdDisplayItem(stack, ctx.level().getGameTime() + actTimer + 20L);
-                return;
-            }
-        }
-    }
-
     /** Animals in {@code ranch} whose species the settings allow-list still permits. */
     private static List<Animal> allowedAnimals(RanchBuilding ranch, Context ctx, ProfessionSettings settings) {
         List<Animal> all = ranch.animalsInside(ctx.level());
@@ -976,7 +1197,7 @@ public final class RancherActivity extends WorkActivity {
             case EGG -> readyToLayEgg(ctx, animal);
             case SHED -> readyToShed(animal, gameTime);
             case FEED -> !animal.isBaby() && animal.getAge() == 0 && !animal.isInLove();
-            case MILK -> true; // performMilk re-counts the milk still wanted
+            case MILK -> true; // canMilk re-counts the milk still wanted
         };
     }
 
@@ -996,7 +1217,7 @@ public final class RancherActivity extends WorkActivity {
     /** No other rancher is on this animal, and this one has not given up on it lately. */
     public static boolean free(Context ctx, Animal animal) {
         // An animal on a lead is on its way somewhere: never shear, milk or feed it.
-        if (LedAnimals.isLed(animal)) return false;
+        if (onLead(animal)) return false;
         return RanchClaims.isFree(animal.getUUID(), ctx.npc().getUUID(), ctx.level().getGameTime());
     }
 
@@ -1004,10 +1225,8 @@ public final class RancherActivity extends WorkActivity {
     private void giveUpOn(Context ctx, Job gaveUp) {
         long now = ctx.level().getGameTime();
         RanchClaims.markUnreachable(ctx.npc().getUUID(), gaveUp.target.getUUID(), now);
-        if (gaveUp.type == JobType.FEED) {
-            // The pair's other half is no use alone; let another rancher have it.
-            feedQueue.clear();
-        }
+        // The pair's other half is no use alone; let another rancher have it.
+        dropJob(ctx);
     }
 
     /** Holds claims on exactly the job's animal and the queued partner, refreshing them each tick. */

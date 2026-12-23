@@ -5,8 +5,10 @@ import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.DepositActivity;
 import com.alex.test.village.brain.FetchFromStorageActivity;
@@ -22,7 +24,8 @@ import com.alex.test.village.villagers.blacksmith.BlacksmithBalance;
 import com.alex.test.village.villagers.blacksmith.ForgeOrderBook;
 import com.alex.test.village.villagers.blacksmith.ForgeOrderBook.ToolKind;
 import com.alex.test.village.villagers.blacksmith.ForgeRecycling;
-import com.alex.test.village.villagers.blacksmith.SmithStrikes;
+import com.alex.test.village.villagers.blacksmith.SmithClips;
+import com.alex.test.village.villagers.blacksmith.SmithPlace;
 import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSchema;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.enchanter.BookFitting;
@@ -43,7 +46,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.BlastFurnaceBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SmithingTableBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
@@ -128,6 +134,10 @@ public final class BlacksmithActivity extends WorkActivity {
         NETHERITE(Items.NETHERITE_INGOT),
         TEMPLATE(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
         NETHERRACK(Items.NETHERRACK),
+        /** For a brush. */
+        COPPER(Items.COPPER_INGOT),
+        /** For a brush; never the feathers the archers keep for arrows. */
+        FEATHER(Items.FEATHER),
         /** One log or two planks: the handle. */
         WOOD(null);
 
@@ -261,6 +271,7 @@ public final class BlacksmithActivity extends WorkActivity {
     static Recipe recipeFor(Item item) {
         if (item == SHIELD.result()) return SHIELD;
         if (item == SHEARS.result()) return SHEARS;
+        if (item == BRUSH.result()) return BRUSH;
         if (item == BUCKET.result()) return BUCKET;
         if (item == TEMPLATE_COPY.result()) return TEMPLATE_COPY;
         for (ToolKind kind : ToolKind.values()) {
@@ -316,6 +327,9 @@ public final class BlacksmithActivity extends WorkActivity {
             cost(Mat.IRON, 1, Mat.WOOD, 1), Station.ANVIL);
     static final Recipe SHEARS = new Recipe(Items.SHEARS, 1, ForgeOrderBook.TIER_IRON, null, -1,
             cost(Mat.IRON, 2), Station.ANVIL);
+    /** Vanilla's brush: a copper ingot, a feather and a stick (the handle). For the Relic Hunters. */
+    static final Recipe BRUSH = new Recipe(Items.BRUSH, 1, -1, null, -1,
+            cost(Mat.COPPER, 1, Mat.FEATHER, 1, Mat.WOOD, 1), Station.ANVIL);
     /** Level 100: vanilla's copy recipe, one template in, two out. */
     static final Recipe TEMPLATE_COPY = new Recipe(Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, 2, -1,
             null, -1, cost(Mat.DIAMOND, 7, Mat.NETHERRACK, 1, Mat.TEMPLATE, 1), Station.ANVIL);
@@ -346,11 +360,17 @@ public final class BlacksmithActivity extends WorkActivity {
     @Nullable private MoveActivity move;
     @Nullable private Activity sub;
     private boolean finishAfterSub;
+    /** His forge, block and tile: two smiths never share one. {@link #station} and {@link #stand} are taken from it. */
+    private final SmithPlace place = new SmithPlace();
+    /** What he waits for while another smith has it; null when he does not wait. */
+    @Nullable private SmithPlace.Use waitingFor;
     @Nullable private BlockPos station;
     /** The room tile he works {@link #station} from. */
     @Nullable private BlockPos stand;
     /** The last step onto {@link #stand}'s middle, square to the station, before the work starts; null otherwise. */
     @Nullable private CraftingStation settling;
+    /** Blocks from the floor to over his head: the bubble floats above it, off his hands and his work. */
+    private static final float HEAD_TOP = 2.3f;
     private int workTimer;
     private int smeltTicksPerItem;
     private int smeltCount;
@@ -366,9 +386,9 @@ public final class BlacksmithActivity extends WorkActivity {
      */
     private static final Map<java.util.UUID, Long> GOLD_PAUSED_UNTIL = new java.util.HashMap<>();
     private int stationTicks;
-    /** The work clip playing at the station, and ticks since it was set (for the hammer's clink). */
-    private VillagerAnimationState workClip = VillagerAnimationState.IDLE;
-    private int clipTicks;
+    /** The visit to the furnace being shown, and the ticks since it began. */
+    @Nullable private SmithClips.Furnace furnaceVisit;
+    private int visitTicks;
     private boolean furnaceLit;
     private boolean workedThisSession;
 
@@ -385,8 +405,11 @@ public final class BlacksmithActivity extends WorkActivity {
         // A worker waiting with an enchanted book is served between two steps
         // of the smith's own work; a walk under way is dropped and re-planned.
         if (sub == null && workTimer == 0 && BookFitting.hasCustomer(ctx)) {
-            Activity serve = BookFitting.serve(ctx);
+            Activity serve = BookFitting.serve(ctx, place);
             if (serve != null) {
+                // Standing at a station he keeps it while they talk, so no other smith steps onto his tile.
+                if (move != null || waitingFor != null) place.leave(ctx);
+                waitingFor = null;
                 if (move != null || settling != null) {
                     if (move != null) move.stop(ctx);
                     move = null;
@@ -402,6 +425,8 @@ public final class BlacksmithActivity extends WorkActivity {
         }
 
         if (sub != null) {
+            // Off to storage: the next smith may have his block and tile. A book is fitted at them.
+            if (!"fit_book".equals(sub.name())) place.leave(ctx);
             Status status = sub.tickOuter(ctx);
             if (status == Status.RUNNING) return Status.RUNNING;
             sub.stop(ctx);
@@ -462,6 +487,8 @@ public final class BlacksmithActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
+        if (waitingFor != null) return tickWaiting(ctx, waitingFor);
+
         return chooseNext(ctx);
     }
 
@@ -470,14 +497,17 @@ public final class BlacksmithActivity extends WorkActivity {
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
         settling = null;
+        waitingFor = null;
         extinguishFurnace(ctx);
+        place.release(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        ctx.npc().setCookProp(ItemStack.EMPTY);
         ctx.model().stopMoving();
     }
 
     @Override
     public boolean isMovingPhase() {
-        return move != null;
+        return move != null || waitingFor != null && place.isWalkingToWait();
     }
 
     // =========================================================================
@@ -492,7 +522,7 @@ public final class BlacksmithActivity extends WorkActivity {
     private static final int FREE_SLOTS_BEFORE_NEXT_JOB = 2;
 
     private Status chooseNext(Context ctx) {
-        ForgeBuilding forge = findForge(ctx);
+        ForgeBuilding forge = place.forge(ctx);
         if (forge == null) return depositOrFinish(ctx);
 
         // An old tool already in hand is melted down before anything else, so
@@ -503,8 +533,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     ctx.npc().getInventory().getSlot(carriedOld).copyWithCount(1), BlockPos.ZERO),
                     "old tool in hand");
             phase = Phase.RECYCLE;
-            station = forge.getAnvilPos();
-            return startWalk(ctx, forge) ? Status.RUNNING : Status.FAILED;
+            return goTo(ctx, forge, SmithPlace.Use.ANVIL);
         }
 
         List<Job> queue = plan(ctx, smeltCredit, forge);
@@ -580,10 +609,9 @@ public final class BlacksmithActivity extends WorkActivity {
 
         // Everything in hand — to the anvil, or the smithing table for netherite.
         phase = Phase.CRAFT;
-        station = recipe.station() == Station.SMITHING ? forge.getSmithingTablePos() : forge.getAnvilPos();
         diary(ctx, "SMITH next: " + job.label() + " (" + job.reason() + ")"
                 + (queue.size() > 1 ? ", then " + queue.size() + " queued" : ""));
-        return startWalk(ctx, forge) ? Status.RUNNING : Status.FAILED;
+        return goTo(ctx, forge, recipe.station() == Station.SMITHING ? SmithPlace.Use.SMITHING : SmithPlace.Use.ANVIL);
     }
 
     /**
@@ -614,8 +642,7 @@ public final class BlacksmithActivity extends WorkActivity {
                 return Status.RUNNING;
             }
             phase = Phase.SMELT;
-            station = forge.getBestFurnacePos();
-            return startWalk(ctx, forge) ? Status.RUNNING : Status.FAILED;
+            return goTo(ctx, forge, SmithPlace.Use.FURNACE);
         }
 
         int[] stored = storedIron(ctx, job != null && job.order() != null);
@@ -693,9 +720,8 @@ public final class BlacksmithActivity extends WorkActivity {
         }
         job = new Job(SMELT_GOLD, null, "gold for the kitchen");
         phase = Phase.SMELT;
-        station = forge.getBestFurnacePos();
         diary(ctx, "SMITH next: smelting " + load + " raw gold for the kitchen");
-        return startWalk(ctx, forge) ? Status.RUNNING : Status.FAILED;
+        return goTo(ctx, forge, SmithPlace.Use.FURNACE);
     }
 
     // =========================================================================
@@ -748,9 +774,8 @@ public final class BlacksmithActivity extends WorkActivity {
         }
         job = new Job(SMELT_SPARE, null, "spare ore to sell");
         phase = Phase.SMELT;
-        station = forge.getBestFurnacePos();
         diary(ctx, "SMITH next: smelting " + load + " spare raw ore into ingots to sell");
-        return startWalk(ctx, forge) ? Status.RUNNING : Status.FAILED;
+        return goTo(ctx, forge, SmithPlace.Use.FURNACE);
     }
 
     private static boolean sparePaused(Context ctx) {
@@ -860,7 +885,10 @@ public final class BlacksmithActivity extends WorkActivity {
         private final int[][] plannedArmor = new int[ForgeOrderBook.ARMOR_SLOTS.length][ForgeOrderBook.TIER_NETHERITE + 1];
         private int plannedShields;
         private int plannedShears;
+        private int plannedBrushes;
         private int plannedBuckets;
+        /** What other smiths are making for the Stock tab's always rows. */
+        private final Map<Item, Integer> keptByOthers = new java.util.HashMap<>();
         /** Buckets the wash cauldrons and the rancher's milk lack (BucketNeeds), counted once per pass. */
         private final int farmBucketsShort;
         private final int milkBucketsShort;
@@ -894,12 +922,13 @@ public final class BlacksmithActivity extends WorkActivity {
             };
             int tier = Math.min(cap, BlacksmithBalance.maxTier(level));
             // Netherite needs somewhere to do the upgrade.
-            if (tier == ForgeOrderBook.TIER_NETHERITE && forge.getSmithingTablePos() == null) {
+            boolean noTable = SmithPlace.tableForge(ctx.mgr(), forge) == null;
+            if (tier == ForgeOrderBook.TIER_NETHERITE && noTable) {
                 tier = ForgeOrderBook.TIER_DIAMOND;
             }
             this.maxTier = tier;
             int skillTier = BlacksmithBalance.maxTier(level);
-            if (skillTier == ForgeOrderBook.TIER_NETHERITE && forge.getSmithingTablePos() == null) {
+            if (skillTier == ForgeOrderBook.TIER_NETHERITE && noTable) {
                 skillTier = ForgeOrderBook.TIER_DIAMOND;
             }
             this.orderTier = skillTier;
@@ -929,6 +958,9 @@ public final class BlacksmithActivity extends WorkActivity {
             // Handles, as payment counts them: a log is one, two planks are one (a stored plank
             // counted as a whole handle planned twice the tools the wood pays for, live and away).
             budget[Mat.WOOD.ordinal()] = woodUnits(ctx) + storedWoodUnits(ctx);
+            // Feathers the archers keep for arrows are theirs, not the brushes'.
+            budget[Mat.FEATHER.ordinal()] = Math.max(0, budget[Mat.FEATHER.ordinal()]
+                    - com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(ctx.mgr(), Items.FEATHER));
             // Templates the player keeps in the Stock tab are not the smith's to spend.
             budget[Mat.TEMPLATE.ordinal()] = Math.max(0, budget[Mat.TEMPLATE.ordinal()]
                     - reserves().lockedAmount(ctx.mgr().getVillageId(),
@@ -942,6 +974,8 @@ public final class BlacksmithActivity extends WorkActivity {
         }
 
         List<Job> run() {
+            // Away the smiths work one after the other: none is busy with anything.
+            if (awayOrders == null) countOtherSmiths();
             // The player's Stock tab rows come before anything the village needs.
             playerRows();
             switch (focus) {
@@ -949,6 +983,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE, ToolKind.SWORD);
                     recycling();
                     shears();
+                    brushes();
                     farmBuckets();
                     templateCopy();
                     upgrades(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
@@ -965,6 +1000,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
                     recycling();
                     shears();
+                    brushes();
                     farmBuckets();
                     upgrades(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
                 }
@@ -972,6 +1008,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE, ToolKind.SWORD);
                     recycling();
                     shears();
+                    brushes();
                     farmBuckets();
                     defenderBasics();
                     templateCopy();
@@ -1007,12 +1044,42 @@ public final class BlacksmithActivity extends WorkActivity {
                 budget[mat.ordinal()] -= recipe.cost(mat);
                 orderBudget[mat.ordinal()] -= recipe.cost(mat);
             }
+            countAsMade(recipe);
+            jobs.add(new Job(recipe, null, reason));
+        }
+
+        private void countAsMade(Recipe recipe) {
             if (recipe.kind() != null) plannedTools[recipe.kind().ordinal()][recipe.tier()]++;
             if (recipe.armorSlot() >= 0) plannedArmor[recipe.armorSlot()][recipe.tier()]++;
             if (recipe == SHIELD) plannedShields++;
             if (recipe == SHEARS) plannedShears++;
+            if (recipe == BRUSH) plannedBrushes++;
             if (recipe == BUCKET) plannedBuckets++;
-            jobs.add(new Job(recipe, null, reason));
+        }
+
+        /**
+         * What another smith is on right now counts as made, or both make the one missing tool; and what he still has
+         * to fetch for it is not for the village's less urgent work. Read off his running work, so it ends with it
+         * (stopped, fled, gave up, dead, unloaded) and nothing is saved. Once orders are left out: they have a claim
+         * of their own ({@link StockReserves#claim}).
+         */
+        private void countOtherSmiths() {
+            for (VillagerModel model : ctx.mgr().getVillagers()) {
+                NpcEntity npc = model.puppet();
+                if (npc == null || !npc.isAlive() || model.npcId.equals(ctx.model().npcId)) continue;
+                if (!(model.brain().currentActivity() instanceof BlacksmithActivity other) || other.job == null) continue;
+                Recipe recipe = other.job.recipe();
+                StockReserves.Want order = other.job.order();
+                if (recipe == null || order != null && order.once()) continue;
+                if (order == null) countAsMade(recipe);
+                else keptByOthers.merge(recipe.result(), recipe.count(), Integer::sum);
+                Context his = new Context(model.brain(), model, ctx.mgr(), ctx.level(), npc);
+                for (Mat mat : MATS) {
+                    int has = mat == Mat.WOOD ? woodUnits(his)
+                            : countMat(his, mat) + (mat == Mat.IRON ? countItem(his, Items.RAW_IRON) : 0);
+                    budget[mat.ordinal()] -= Math.max(0, recipe.cost(mat) - has);
+                }
+            }
         }
 
         private int freshTools(ToolKind kind) {
@@ -1031,6 +1098,20 @@ public final class BlacksmithActivity extends WorkActivity {
             int planned = 0;
             for (int t = tier; t <= ForgeOrderBook.TIER_NETHERITE; t++) planned += plannedArmor[slot][t];
             return stock.armorAtLeast(slot, tier) + planned;
+        }
+
+        /**
+         * The best tier worth making for whoever lacks a tool of this kind: iron once every villager
+         * a better one is made for has it (only a Relic Hunter is still short), else the best there is.
+         */
+        private int topFor(ToolKind kind) {
+            int planned = 0;
+            for (int t = ForgeOrderBook.TIER_DIAMOND; t <= ForgeOrderBook.TIER_NETHERITE; t++) {
+                planned += plannedTools[kind.ordinal()][t];
+            }
+            int fine = stock.fineUsers(kind);
+            return fine < stock.users(kind) && stock.freshFine(kind) + planned >= fine
+                    ? Math.min(maxTier, ForgeOrderBook.TIER_IRON) : maxTier;
         }
 
         /** The best tool of this kind from {@code top} down to {@code bottom} that the budget covers. */
@@ -1061,7 +1142,7 @@ public final class BlacksmithActivity extends WorkActivity {
             for (ToolKind kind : kinds) {
                 int users = stock.users(kind);
                 while (!full() && users > 0 && freshTools(kind) < users) {
-                    if (!bestTool(kind, maxTier, ForgeOrderBook.TIER_STONE,
+                    if (!bestTool(kind, topFor(kind), ForgeOrderBook.TIER_STONE,
                             "a " + name(kind) + " is missing or wearing out")) break;
                 }
             }
@@ -1072,6 +1153,18 @@ public final class BlacksmithActivity extends WorkActivity {
             for (ForgeOrderBook.Recyclable old : stock.recyclables()) {
                 if (full()) return;
                 jobs.add(new Job(null, old, "unclaimed for a day"));
+            }
+        }
+
+        /**
+         * A brush for each Relic Hunter, and one spare. Feathers the archers
+         * keep for arrows (ArcherSupplies) are never spent on one.
+         */
+        private void brushes() {
+            int users = stock.brushUsers();
+            if (users <= 0) return;
+            while (!full() && stock.freshBrushes() + plannedBrushes < users + 1 && affordable(BRUSH)) {
+                take(BRUSH, "a brush for the Delver");
             }
         }
 
@@ -1123,7 +1216,8 @@ public final class BlacksmithActivity extends WorkActivity {
         /**
          * Brings every user of a kind up to the best tier. The highest unmet
          * tier the budget covers is made; if the top one is too dear, the next
-         * one down still moves somebody up.
+         * one down still moves somebody up. Above iron only as many as
+         * {@link ForgeOrderBook.Stock#fineUsers} (no diamonds for a Relic Hunter's pickaxe).
          */
         private void upgrades(ToolKind... kinds) {
             for (ToolKind kind : kinds) {
@@ -1133,7 +1227,11 @@ public final class BlacksmithActivity extends WorkActivity {
                 while (!full()) {
                     // Down to stone, so wooden tools a worker made itself get replaced too.
                     for (int tier = maxTier; tier >= ForgeOrderBook.TIER_STONE; tier--) {
-                        if (toolsAtLeast(kind, tier) >= users) break tiers;
+                        int wanted = tier > ForgeOrderBook.TIER_IRON ? stock.fineUsers(kind) : users;
+                        if (toolsAtLeast(kind, tier) >= wanted) {
+                            if (wanted == users) break tiers;
+                            continue;
+                        }
                         Recipe recipe = toolRecipe(kind, tier);
                         if (affordable(recipe)) {
                             take(recipe, "upgrading a " + name(kind));
@@ -1202,6 +1300,7 @@ public final class BlacksmithActivity extends WorkActivity {
                         && (recipe != TEMPLATE_COPY || level >= BlacksmithBalance.TEMPLATE_LEVEL);
                 int units = want.units();
                 if (awayOrders != null && want.once() && want.row() != null) units -= awayOrders.madeAway(want.row());
+                if (!want.once()) units -= keptByOthers.getOrDefault(want.item(), 0);
                 while (able && units > 0 && !full() && orderAffordable(recipe)) {
                     takeOrder(recipe, want);
                     units -= recipe.count();
@@ -1258,7 +1357,7 @@ public final class BlacksmithActivity extends WorkActivity {
         Item[] items = {Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.BLACKSTONE,
                 Items.IRON_INGOT, Items.RAW_IRON, Items.LEATHER,
                 Items.DIAMOND, Items.NETHERITE_INGOT, Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE,
-                Items.NETHERRACK};
+                Items.NETHERRACK, Items.COPPER_INGOT, Items.FEATHER};
         for (Building building : ctx.mgr().getBuildings()) {
             if (!(building instanceof StorageBuilding storage) || !storage.isValid()) continue;
             for (Item item : items) {
@@ -1299,25 +1398,24 @@ public final class BlacksmithActivity extends WorkActivity {
     // =========================================================================
 
     /**
-     * Heads for the station, or starts work if already beside it.
+     * Heads for a block to do {@link #job} at, or starts work if already beside it. The block and the tile are his
+     * from here on; while other smiths have them he does something else at the furnace, or waits.
      *
-     * @return false when there is nowhere to stand; the caller ends the
-     *         session, since planning again next tick finds the same station
+     * <p>FAILED when there is no such block he can stand at: the session ends, since planning again next tick
+     * finds the same.
      */
-    private boolean startWalk(Context ctx, ForgeBuilding forge) {
-        if (station == null) {
+    private Status goTo(Context ctx, ForgeBuilding forge, SmithPlace.Use use) {
+        SmithPlace.Access access = place.take(ctx, forge, use);
+        if (access == SmithPlace.Access.BUSY) return whileTaken(ctx, forge, use);
+        if (access == SmithPlace.Access.NONE) {
+            diary(ctx, "SMITH no " + use + " to stand at");
             job = null;
             phase = null;
-            return false;
+            return Status.FAILED;
         }
+        station = place.station();
         // At the anvil, one of its two long sides when he can (ForgeBuilding.getStandBeside).
-        stand = forge.getStandBeside(ctx.level(), station, ctx.mgr().getGraph(), ctx.npc().blockPosition());
-        if (stand == null) {
-            diary(ctx, "SMITH no stand beside " + station);
-            job = null;
-            phase = null;
-            return false;
-        }
+        stand = place.stand();
         // All the way onto the tile, then the last step onto its middle (settling). A walk that counted as
         // arrived within 2 blocks, and a start from up to a tile off, measured through walls: he worked
         // outside the forge, against the wall behind the anvil (players saw it, 10-25).
@@ -1326,7 +1424,41 @@ public final class BlacksmithActivity extends WorkActivity {
         } else {
             move = new MoveActivity(stand, VillagerModel.WALK_SPEED, true);
         }
-        return true;
+        return Status.RUNNING;
+    }
+
+    /**
+     * Another smith has the {@code use} he needs. With room in his pack and the furnace free he smelts the kitchen's
+     * gold or spare ore meanwhile, as with nothing to forge; else he waits.
+     */
+    private Status whileTaken(Context ctx, ForgeBuilding forge, SmithPlace.Use use) {
+        job = null;
+        phase = null;
+        if (use != SmithPlace.Use.FURNACE && freeSlots(ctx) >= FREE_SLOTS_BEFORE_NEXT_JOB
+                && place.look(ctx, forge, SmithPlace.Use.FURNACE) == SmithPlace.Access.MINE) {
+            Status other = smeltGold(ctx, forge);
+            if (other == null) other = smeltSpare(ctx, forge);
+            if (other != null) return other;
+        }
+        diary(ctx, "SMITH another smith has the " + use + "; waiting");
+        waitingFor = use;
+        return Status.RUNNING;
+    }
+
+    /**
+     * Waits for a {@code use} to come free, before any clip starts. Then he plans anew: the other smith may have
+     * just made what he was going to.
+     */
+    private Status tickWaiting(Context ctx, SmithPlace.Use use) {
+        ForgeBuilding forge = place.forge(ctx);
+        if (forge == null || place.look(ctx, forge, use) != SmithPlace.Access.BUSY) {
+            waitingFor = null;
+            return chooseNext(ctx);
+        }
+        if (place.keepWaiting(ctx, forge, use)) return Status.RUNNING;
+        diary(ctx, "SMITH gave up waiting for the " + use);
+        waitingFor = null;
+        return depositOrFinish(ctx);
     }
 
     private void beginStationWork(Context ctx) {
@@ -1366,28 +1498,62 @@ public final class BlacksmithActivity extends WorkActivity {
             }
             case CRAFT, RECYCLE -> workTimer = BlacksmithBalance.craftTicks(level);
         }
-        // Hammer at the anvil (one of two ways, per job), both hands at the smithing table,
-        // ore into the furnace: tools/forge/ForgeTool.java.
-        workClip = switch (phase) {
-            case SMELT -> VillagerAnimationState.SMITH_FURNACE;
-            case RECYCLE -> VillagerAnimationState.SMITH_RECYCLE;
-            case CRAFT -> job.recipe() != null && job.recipe().station() == Station.SMITHING
-                    ? VillagerAnimationState.SMITH_SMITHING : SmithStrikes.anvilClip(ctx.level().random);
-        };
-        clipTicks = 0;
-        // Drawing out a bar starts afresh every job (a new work sequence): each client times its clinks from it (SmithBlows).
-        if (workClip == VillagerAnimationState.SMITH_ANVIL_DRAW) ctx.npc().startWorkAnimation(workClip, 1f);
-        else ctx.npc().setAnimation(workClip);
-        ctx.npc().getLookControl().setLookAt(
-                station.getX() + 0.5, station.getY() + 0.5, station.getZ() + 0.5, 30f, 30f);
+        CraftingStation.holdPlace(ctx.npc(), stand, station);
+        startWorkClip(ctx);
         diary(ctx, "SMITH " + phase + (phase == Phase.SMELT ? " x" + smeltCount : " " + job.label()));
     }
 
+    /** Starts the clip that shows what is left of the job, played once and paced to end with it (tools/smith). */
+    private void startWorkClip(Context ctx) {
+        switch (phase) {
+            case SMELT -> {
+                furnaceVisit = SmithClips.Furnace.of(workTimer);
+                visitTicks = 0;
+            }
+            case RECYCLE -> {
+                int slot = carriedRecyclableSlot(ctx);
+                play(ctx, SmithClips.melting(workTimer), slot < 0 ? ItemStack.EMPTY : ctx.npc().getInventory().getSlot(slot));
+            }
+            case CRAFT -> {
+                Recipe recipe = job.recipe();
+                if (recipe == null) return;
+                boolean metalTool = recipe.kind() != null && recipe.tier() > ForgeOrderBook.TIER_STONE;
+                play(ctx, SmithClips.making(recipe.station() == Station.SMITHING, metalTool, workTimer),
+                        new ItemStack(recipe.result()));
+            }
+        }
+    }
+
+    private static void play(Context ctx, @Nullable SmithClips.Play clip, ItemStack shown) {
+        if (clip == null) return;
+        ctx.npc().setCookProp(shown);
+        ctx.npc().startWorkAnimation(clip.clip(), clip.speed());
+    }
+
     private void tickStationWork(Context ctx) {
-        // Square to the station the whole time (a player's window turns him to face them).
-        CraftingStation.face(ctx.npc(), station);
+        // The anvil, table or furnace broken under his hands: he stops. Nothing is used up before the end of a job.
+        if (!worksAt(ctx.level().getBlockState(station).getBlock())) {
+            extinguishFurnace(ctx);
+            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            ctx.npc().setCookProp(ItemStack.EMPTY);
+            workTimer = 0;
+            phase = null;
+            job = null;
+            return;
+        }
+        // On his spot and square to the station the whole time (a player's window turns him to face them).
+        CraftingStation.holdPlace(ctx.npc(), stand, station);
+        if (CraftingBubble.due(ctx.level(), station)) CraftingBubble.working(ctx.level(), station, beingMade(ctx), HEAD_TOP);
+        // Held up (a player's window, a cleric), he was put to standing: on with what is left of the job.
+        if (ctx.npc().getAnimation() == VillagerAnimationState.IDLE) startWorkClip(ctx);
+        if (phase == Phase.SMELT && furnaceVisit != null) {
+            SmithClips.Play next = furnaceVisit.startingOn(visitTicks++);
+            if (next != null) {
+                Item ingot = beingMade(ctx);
+                play(ctx, next, ingot == null ? ItemStack.EMPTY : new ItemStack(ingot));
+            }
+        }
         workTimer--;
-        SmithStrikes.tick(ctx.level(), station, workClip, clipTicks++);
         if (++stationTicks >= WORK_XP_TICKS) {
             stationTicks = 0;
             ctx.brain().onBlacksmithExperience(ctx, BlacksmithBalance.WORK_POINTS_PER_MINUTE);
@@ -1411,6 +1577,7 @@ public final class BlacksmithActivity extends WorkActivity {
                 ctx.level().playSound(null, station, SoundEvents.FURNACE_FIRE_CRACKLE,
                         SoundSource.BLOCKS, 0.5f, 1.0f);
                 ctx.brain().onBlacksmithExperience(ctx, BlacksmithBalance.SMELT_POINTS_PER_INGOT);
+                if (workTimer <= 0) CraftingBubble.made(ctx.level(), station, new ItemStack(ingot), HEAD_TOP);
             }
         }
 
@@ -1423,9 +1590,28 @@ public final class BlacksmithActivity extends WorkActivity {
         }
         extinguishFurnace(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        ctx.npc().setCookProp(ItemStack.EMPTY);
         if (phase == Phase.SMELT) workedThisSession = true;
         phase = null;
         job = null;
+    }
+
+    private boolean worksAt(Block block) {
+        return phase == Phase.SMELT ? block instanceof AbstractFurnaceBlock : block instanceof AnvilBlock || block instanceof SmithingTableBlock;
+    }
+
+    /**
+     * What the bubble over the station shows while he works: the tool or armour on the anvil, or the
+     * ingot the furnace gives next (iron, then gold, then copper, the order they are smelted in).
+     * Nothing while an old tool is melted down: what comes back is only known at the end.
+     */
+    @Nullable
+    private Item beingMade(Context ctx) {
+        if (phase == Phase.CRAFT) return job != null && job.recipe() != null ? job.recipe().result() : null;
+        if (phase != Phase.SMELT) return null;
+        if (countItem(ctx, Items.RAW_IRON) > 0) return Items.IRON_INGOT;
+        if (goldThisLoad > 0) return Items.GOLD_INGOT;
+        return copperThisLoad > 0 ? Items.COPPER_INGOT : null;
     }
 
     private void finishCraft(Context ctx, Recipe recipe) {
@@ -1446,10 +1632,9 @@ public final class BlacksmithActivity extends WorkActivity {
             made.enchant(unbreaking.value(), 1);
         }
         ctx.npc().getInventory().addItem(made);
+        CraftingBubble.made(ctx.level(), station, made, HEAD_TOP);
         if (recipe == BUCKET) BucketNeeds.forget(ctx.mgr());
-        ctx.level().playSound(null, station, recipe.station() == Station.SMITHING
-                        ? SoundEvents.SMITHING_TABLE_USE : SoundEvents.ANVIL_USE,
-                SoundSource.BLOCKS, 0.7f, 1.0f);
+        // No sound here: each player's own game plays the last blow as it lands (SmithBlows).
         diary(ctx, "SMITH crafted " + job.label() + (tempered ? " (tempered)" : ""));
         if (job.order() != null && job.order().once()) {
             StockReserves.get(ctx.level().getServer()).onMade(ctx.mgr().getVillageId(), job.order().row(),
@@ -1478,7 +1663,7 @@ public final class BlacksmithActivity extends WorkActivity {
         if (salvage.netheriteScrap() > 0) {
             credit(ctx, Items.NETHERITE_SCRAP, salvage.netheriteScrap() * share);
         }
-        ctx.level().playSound(null, station, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.7f, 1.0f);
+        if (back > 0) CraftingBubble.made(ctx.level(), station, new ItemStack(salvage.material()), HEAD_TOP);
         diary(ctx, String.format("SMITH recycled %s at %d%% -> %d %s",
                 old.getHoverName().getString(), Math.round(ForgeRecycling.durabilityLeft(old) * 100),
                 back, salvage.material().getDescription().getString()));
@@ -1664,6 +1849,7 @@ public final class BlacksmithActivity extends WorkActivity {
     // Village queries
     // =========================================================================
 
+    /** The village's first forge, for the away smith; at work each has his own ({@link SmithPlace#forgeOf}). */
     @Nullable
     private static ForgeBuilding findForge(Context ctx) {
         for (Building building : ctx.mgr().getBuildings()) {
@@ -1690,7 +1876,7 @@ public final class BlacksmithActivity extends WorkActivity {
     /** Cheap pre-check for brain scoring: is there anything to make or melt down? */
     public static boolean hasWork(Context ctx) {
         if (!settings(ctx).getBool(BlacksmithSettingsSchema.WORK_ENABLED)) return WorkTrouble.because(WorkReason.WORK_SWITCHED_OFF);
-        ForgeBuilding forge = findForge(ctx);
+        ForgeBuilding forge = SmithPlace.forgeOf(ctx.mgr(), ctx.model().npcId);
         if (forge == null) return WorkTrouble.because(WorkReason.NO_WORKPLACE);
         // Nothing the village lacks that it can make from what is there (round 10: a "needs materials"
         // would need the planner to report what it skipped; still open).

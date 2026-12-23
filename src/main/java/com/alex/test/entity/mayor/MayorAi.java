@@ -417,8 +417,12 @@ public final class MayorAi {
             conversation = new ConverseActivity(
                     conversationTarget, true, duration, true, false, script);
             if (partnerModel != null) {
+                // Now and then a handshake for a hello.
+                var touches = com.alex.test.village.brain.TalkTouches.of(
+                        script, duration, mayor, conversationTarget, false, true, false, true);
+                conversation.touches(touches);
                 partnerModel.brain().forceActivity(
-                        new ConverseActivity(mayor, false, duration, true, true, script));
+                        new ConverseActivity(mayor, false, duration, true, true, script).touches(touches));
             }
         } else {
             cancelConversationApproach();

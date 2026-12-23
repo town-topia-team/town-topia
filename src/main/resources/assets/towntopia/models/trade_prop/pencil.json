@@ -1,0 +1,35 @@
+{
+  "credit": "TownTopia tradesman prop, made by tools/trade/props/TradePropsModel.java",
+  "texture_size": [32, 32],
+  "textures": {"0": "towntopia:item/trade_props", "particle": "towntopia:item/trade_props"},
+  "elements": [
+    {"from": [7.4, 5.1, 7.4], "to": [8.6, 11.4, 8.6], "faces": {
+      "north": {"uv": [2, 2, 2.5, 5], "texture": "#0"},
+      "west": {"uv": [2, 2, 2.5, 5], "texture": "#0"},
+      "south": {"uv": [2.5, 2, 3, 5], "texture": "#0"},
+      "east": {"uv": [2.5, 2, 3, 5], "texture": "#0"},
+      "down": {"uv": [4.5, 2, 5, 2.5], "texture": "#0"}
+    }},
+    {"from": [7.4, 11.4, 7.4], "to": [8.6, 12.3, 8.6], "faces": {
+      "north": {"uv": [3, 2, 3.5, 2.5], "texture": "#0"},
+      "west": {"uv": [3, 2, 3.5, 2.5], "texture": "#0"},
+      "up": {"uv": [3, 2, 3.5, 2.5], "texture": "#0"},
+      "south": {"uv": [3.5, 2, 4, 2.5], "texture": "#0"},
+      "east": {"uv": [3.5, 2, 4, 2.5], "texture": "#0"}
+    }},
+    {"from": [7.55, 4.1, 7.55], "to": [8.45, 5.1, 8.45], "faces": {
+      "north": {"uv": [4, 2, 4.5, 2.5], "texture": "#0"},
+      "west": {"uv": [4, 2, 4.5, 2.5], "texture": "#0"},
+      "south": {"uv": [4.5, 2, 5, 2.5], "texture": "#0"},
+      "east": {"uv": [4.5, 2, 5, 2.5], "texture": "#0"},
+      "down": {"uv": [4.5, 2, 5, 2.5], "texture": "#0"}
+    }},
+    {"from": [7.75, 3.3, 7.75], "to": [8.25, 4.1, 8.25], "faces": {
+      "north": {"uv": [5, 2, 5.5, 2.5], "texture": "#0"},
+      "south": {"uv": [5, 2, 5.5, 2.5], "texture": "#0"},
+      "east": {"uv": [5, 2, 5.5, 2.5], "texture": "#0"},
+      "west": {"uv": [5, 2, 5.5, 2.5], "texture": "#0"},
+      "down": {"uv": [5, 2, 5.5, 2.5], "texture": "#0"}
+    }}
+  ]
+}

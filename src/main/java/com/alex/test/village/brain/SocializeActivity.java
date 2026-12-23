@@ -2,6 +2,7 @@ package com.alex.test.village.brain;
 
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
+import com.alex.test.village.TableTops;
 import com.alex.test.village.VillageChairs;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
@@ -226,13 +227,17 @@ public final class SocializeActivity extends Activity {
         if (venue != null) {
             List<BlockPos> tiles = new ArrayList<>(venue.getNavMeshBlocks());
             if (tiles.isEmpty()) return null;
-            BlockPos fallback = null;
+            // Never on a table top (off the tables, 12-21); all tries taken: the first that is no table top, else the first.
+            NavGraph graph = ctx.mgr().getGraph();
+            BlockPos fallback = null, anyTile = null;
             for (int attempt = 0; attempt < SPOT_TRIES; attempt++) {
                 BlockPos tile = tiles.get(ctx.npc().getRandom().nextInt(tiles.size()));
+                if (anyTile == null) anyTile = tile;
+                if (TableTops.isTop(ctx.level(), graph, tile)) continue;
                 if (fallback == null) fallback = tile;
                 if (!occupied(ctx, tile)) return tile;
             }
-            return fallback;
+            return fallback != null ? fallback : anyTile;
         }
         return ctx.mgr().getTownHallSpot(ctx.npc().blockPosition());
     }
@@ -326,20 +331,7 @@ public final class SocializeActivity extends Activity {
         if (graph == null) return List.of();
         Map<BlockPos, VillageChairs.Chair> found = new LinkedHashMap<>();
         if (venue != null) {
-            Set<BlockPos> tiles = venue.getNavMeshBlocks();
-            if (!tiles.isEmpty()) {
-                int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-                int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-                for (BlockPos t : tiles) {
-                    minX = Math.min(minX, t.getX()); maxX = Math.max(maxX, t.getX());
-                    minY = Math.min(minY, t.getY()); maxY = Math.max(maxY, t.getY());
-                    minZ = Math.min(minZ, t.getZ()); maxZ = Math.max(maxZ, t.getZ());
-                }
-                for (VillageChairs.Chair c : VillageChairs.findInBox(ctx.level(), graph,
-                        new BlockPos(minX - 1, minY, minZ - 1), new BlockPos(maxX + 1, maxY, maxZ + 1))) {
-                    if (tiles.contains(c.approach())) found.put(c.pos(), c);
-                }
-            }
+            for (VillageChairs.Chair c : chairsInside(ctx.level(), graph, venue)) found.put(c.pos(), c);
             if (outdoorRadius > 0) {
                 for (VillageChairs.Chair c : VillageChairs.findNear(ctx.level(), graph,
                         venue.getDoorPos(), outdoorRadius)) {
@@ -355,5 +347,28 @@ public final class SocializeActivity extends Activity {
             }
         }
         return new ArrayList<>(found.values());
+    }
+
+    /**
+     * The chairs inside {@code venue}: the ones whose front tile is one of its floor tiles. Also counted for the
+     * tavern's registration message (12-21).
+     */
+    static List<VillageChairs.Chair> chairsInside(net.minecraft.server.level.ServerLevel level, NavGraph graph,
+                                                  Building venue) {
+        Set<BlockPos> tiles = venue.getNavMeshBlocks();
+        if (tiles.isEmpty()) return List.of();
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BlockPos t : tiles) {
+            minX = Math.min(minX, t.getX()); maxX = Math.max(maxX, t.getX());
+            minY = Math.min(minY, t.getY()); maxY = Math.max(maxY, t.getY());
+            minZ = Math.min(minZ, t.getZ()); maxZ = Math.max(maxZ, t.getZ());
+        }
+        List<VillageChairs.Chair> inside = new ArrayList<>();
+        for (VillageChairs.Chair c : VillageChairs.findInBox(level, graph,
+                new BlockPos(minX - 1, minY, minZ - 1), new BlockPos(maxX + 1, maxY, maxZ + 1))) {
+            if (tiles.contains(c.approach())) inside.add(c);
+        }
+        return inside;
     }
 }

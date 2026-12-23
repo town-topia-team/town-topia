@@ -88,6 +88,9 @@ public final class ModSounds {
         return simple("raid_warlord_" + name);
     }
 
+    /** The Night Peddler's crow (12-21): Minecraft has no crow, so its two harshest parrot cries, slowed (sounds.json). */
+    public static final RegistryObject<SoundEvent> PEDDLER_CROW = simple("peddler_crow");
+
     private static RegistryObject<SoundEvent> simple(String id) {
         return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(
                 new ResourceLocation(DynamicVillages.MODID, id)));

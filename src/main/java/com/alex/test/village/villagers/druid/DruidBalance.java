@@ -12,22 +12,23 @@ import net.minecraft.world.level.block.state.BlockState;
  * Shared druid balance. One skill level, 1 to 100, drives every effect in five
  * bands that open at levels 1, 25, 50, 75 and 100.
  *
- * <p>All druid work is measured in the same unit, a <em>step</em>: one crop
- * growth stage, one sapling growth stage, or one mine cell grown back. A crop
- * or mine step costs a whole number of dances, and the band decides how many;
- * a sapling instead takes a fixed time per band to become a tree:
+ * <p>All druid work is measured in the same unit, a <em>step</em>: two growth
+ * stages of one crop, one sapling growth stage, or a few mine blocks grown
+ * back. A crop or mine step costs a whole number of dances, and the band
+ * decides how many; a sapling instead takes a fixed time per band to become a
+ * tree:
  *
  * <pre>
- *   level   dances per step   sapling to tree   unlocks
- *   1       5                 60 s              common ores (coal, copper, iron, lapis, redstone)
- *   25      4                 55 s              torches are kept for the storage room
- *   50      3                 50 s              gold ore
- *   75      2                 45 s              diamond ore, and emerald at any height
- *   100     2                 40 s              ancient debris at Y -48 and below;
- *                                               5% of crop and mine steps do two at once
+ *   level   dances per step   mine blocks per step   sapling to tree   unlocks
+ *   1       5                 2                      120 s             common ores (coal, copper, iron, lapis, redstone)
+ *   25      4                 2                      110 s             torches are kept for the storage room
+ *   50      3                 3                      100 s             gold ore
+ *   75      2                 3                      90 s              diamond ore, and emerald at any height
+ *   100     2                 4                      80 s              ancient debris at Y -48 and below;
+ *                                                                      5% of crop and mine steps do twice as much
  * </pre>
  *
- * <p>A 2x2 tree takes twice as long as a single sapling: 120, 110, 100, 90 and 80 seconds.
+ * <p>A 2x2 tree takes half as long again as a single sapling: 180, 165, 150, 135 and 120 seconds.
  *
  * <p>The chance that a regrown block is ore at all climbs smoothly from 0.5%
  * at level 1 to 7% at level 100. Which ore follows the block's height, as
@@ -61,11 +62,35 @@ public final class DruidBalance {
     /** Dances per crop or mine step, by band. */
     private static final int[] DANCES_PER_STEP = {5, 4, 3, 2, 2};
 
-    /** Ticks for a single sapling to become a tree, by band: 60, 55, 50, 45 and 40 seconds. */
-    private static final int[] TREE_TICKS = {1200, 1100, 1000, 900, 800};
+    /**
+     * Rock blocks one mine step grows back, by band. One each until 12-21: a
+     * novice regrew a block in 9.3 s, slower than an iron pickaxe digs one
+     * (7.7 s), and a full mine (960 blocks) took it two and a half hours of
+     * dancing. Now about 74 minutes, down to 14 for a grandmaster. Dig Sites
+     * stay at one block a step.
+     */
+    private static final int[] MINE_BLOCKS_PER_STEP = {2, 2, 3, 3, 4};
 
-    /** A 2x2 tree takes twice as long as a single sapling. */
-    public static final double TWO_BY_TWO_TIME = 2.0;
+    /**
+     * Growth stages one crop step gives the plant the druid stands on, capped
+     * at ripe. One until 12-21, when a novice needed 65 seconds for a single
+     * wheat and 60 for a whole tree. One plant at a time on purpose: growing
+     * the plants round it as well was too strong.
+     */
+    public static final int CROP_STAGES_PER_STEP = 2;
+
+    /**
+     * Ticks for a single sapling to become a tree, by band: 120, 110, 100, 90
+     * and 80 seconds. Half that until 12-21; trees came too fast.
+     */
+    private static final int[] TREE_TICKS = {2400, 2200, 2000, 1800, 1600};
+
+    /**
+     * A 2x2 tree takes half as long again as a single sapling. Not more: the
+     * druid is not called away inside a tree, so this is the longest it can be
+     * late for bed or a meal.
+     */
+    public static final double TWO_BY_TWO_TIME = 1.5;
 
     /** Vanilla saplings grow in two stages: ready, then tree. */
     private static final int SAPLING_STAGES = 2;
@@ -144,6 +169,11 @@ public final class DruidBalance {
     /** Dances one step costs: five for a novice, down to two. */
     public static int dancesPerStep(int level) {
         return DANCES_PER_STEP[band(level) - 1];
+    }
+
+    /** Rock blocks one mine step grows back: two for a novice, up to four. */
+    public static int mineBlocksPerStep(int level) {
+        return MINE_BLOCKS_PER_STEP[band(level) - 1];
     }
 
     /**

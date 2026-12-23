@@ -201,7 +201,7 @@ public final class RanchRoundUp {
      * within {@code range} of its gate. */
     public static boolean fetchable(RanchBuilding ranch, Animal animal, double range) {
         return animal.isAlive() && !animal.isBaby() && !animal.isLeashed() && !LedAnimals.isLed(animal)
-                && !RanchStrays.isSaddled(animal)
+                && !RanchStrays.isSaddled(animal) && !RanchPreviewAnimal.isOne(animal)
                 && animal.distanceToSqr(ranch.getGatePos().getCenter()) <= range * range
                 && !ranch.isPenTile((ServerLevel) animal.level(), PenSide.of(animal));
     }

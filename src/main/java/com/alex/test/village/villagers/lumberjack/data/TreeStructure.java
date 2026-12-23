@@ -173,6 +173,28 @@ public record TreeStructure(
                 && !(WalkFeel.treePlain && LevelTreeView.isBarkOrStripped(state.getBlock()));
     }
 
+    /**
+     * Where the tree's trunks stand, as x, z, x, z, ...: its base, and every other log with ground under it. Trees that
+     * touch are felled as one, so there can be many.
+     */
+    public int[] feet(ServerLevel level) {
+        it.unimi.dsi.fastutil.ints.IntArrayList feet = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        feet.add(base.getX());
+        feet.add(base.getZ());
+        BlockPos.MutableBlockPos under = new BlockPos.MutableBlockPos();
+        for (BlockPos log : logs) {
+            under.setWithOffset(log, 0, -1, 0);
+            if (log.equals(base) || logs.contains(under) || !level.hasChunkAt(under)) continue;
+            BlockState ground = level.getBlockState(under);
+            // A branch hangs in the air or lies on leaves.
+            if (ground.isAir() || ground.is(BlockTags.LEAVES) || ground.is(BlockTags.LOGS)
+                    || ground.getCollisionShape(level, under).isEmpty()) continue;
+            feet.add(log.getX());
+            feet.add(log.getZ());
+        }
+        return feet.toIntArray();
+    }
+
     public Set<BlockPos> saplingPositions() {
         if (!twoByTwo) return Set.of(replantAnchor);
         return Set.of(

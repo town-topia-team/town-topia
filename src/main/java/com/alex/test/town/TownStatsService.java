@@ -114,21 +114,21 @@ public final class TownStatsService {
         }
 
         List<VillagerStatsEntry> villagers = new ArrayList<>();
-        int homeless = 0;
+        int homeless = VillageProblems.homeless(manager).size();
         int hungry = 0;
         for (VillagerModel model : manager.getVillagers()) {
             var npc = model.puppet();
             if (npc != null && (!npc.isAlive() || npc.isRemoved())) continue;
             Activity current = model.brain().currentActivity();
-            String activity = current == null ? "Idle" : titleCase(current.name());
-            Profession profession = npc != null ? npc.getProfession() : null;
+            boolean onTrip = manager.isOnTrip(model.npcId);
+            String activity = onTrip ? "On a trip" : current == null ? "Idle" : titleCase(current.name());
+            Profession profession = npc != null ? npc.getProfession() : onTrip ? Profession.CARTOGRAPHER : null;
             String professionName = profession != null ? profession.displayName() : "Unknown";
             String name = names.get(model.npcId);
             VillagerStats needs = model.brain().needs();
             BlockPos bed = manager.getAssignedBed(model.npcId);
             String home = homeForBed(manager.getAssignedBedBuilding(model.npcId));
             String bedDescription = bed == null ? "Not claimed" : position(bed);
-            if (bed == null) homeless++;
             if (npc != null && needs.hunger < com.alex.test.village.stats.HungerSystem.LOW_HUNGER_WELLBEING_THRESHOLD) hungry++;
 
             villagers.add(new VillagerStatsEntry(
@@ -365,6 +365,8 @@ public final class TownStatsService {
                 || building instanceof SchoolBuilding || building instanceof TavernBuilding
                 || building instanceof LibraryBuilding || building instanceof ArcheryRangeBuilding
                 || building instanceof WatchtowerBuilding
+                || building instanceof com.alex.test.village.building.DigSiteBuilding
+                || building instanceof com.alex.test.village.building.MapRoomBuilding
                 || building instanceof com.alex.test.village.building.MageTowerBuilding) {
             return BuildingInstanceEntry.Category.WORK;
         }
@@ -411,7 +413,7 @@ public final class TownStatsService {
         return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
     }
 
-    private static String buildingIcon(Building building) {
+    public static String buildingIcon(Building building) {
         if (building instanceof HouseBuilding house) {
             return DynamicVillages.MODID + ":" + house.getSavedBuildingType();
         }
@@ -429,6 +431,8 @@ public final class TownStatsService {
         if (building instanceof TavernBuilding) return DynamicVillages.MODID + ":tavern";
         if (building instanceof LibraryBuilding) return DynamicVillages.MODID + ":library";
         if (building instanceof com.alex.test.village.building.MageTowerBuilding) return DynamicVillages.MODID + ":mage_tower";
+        if (building instanceof com.alex.test.village.building.DigSiteBuilding) return DynamicVillages.MODID + ":dig_site";
+        if (building instanceof com.alex.test.village.building.MapRoomBuilding) return DynamicVillages.MODID + ":map_room";
         if (building instanceof TownHallBuilding) return DynamicVillages.MODID + ":town_hall";
         return "minecraft:oak_planks";
     }
@@ -457,6 +461,8 @@ public final class TownStatsService {
         if (building instanceof TavernBuilding) return TokenType.TAVERN;
         if (building instanceof LibraryBuilding) return TokenType.LIBRARY;
         if (building instanceof com.alex.test.village.building.MageTowerBuilding) return TokenType.MAGE_TOWER;
+        if (building instanceof com.alex.test.village.building.DigSiteBuilding) return TokenType.DIG_SITE;
+        if (building instanceof com.alex.test.village.building.MapRoomBuilding) return TokenType.MAP_ROOM;
         return null;
     }
 
@@ -482,6 +488,8 @@ public final class TownStatsService {
             case TRADESMAN -> DynamicVillages.MODID + ":tradesman_token";
             case ARCHER -> DynamicVillages.MODID + ":archer_token";
             case MAGE -> DynamicVillages.MODID + ":mage_token";
+            case RELIC_HUNTER -> DynamicVillages.MODID + ":relic_hunter_token";
+            case CARTOGRAPHER -> DynamicVillages.MODID + ":cartographer_token";
             case NONE, CHILD -> "minecraft:emerald";
         };
     }
@@ -510,6 +518,8 @@ public final class TownStatsService {
             case CAPTAIN -> available(manager, BarracksBuilding.class, "Barracks");
             case MAGE -> hasValid(manager, com.alex.test.village.building.MageTowerBuilding.class)
                     ? "Mage Tower available" : available(manager, BarracksBuilding.class, "Barracks");
+            case RELIC_HUNTER -> available(manager, com.alex.test.village.building.DigSiteBuilding.class, "Dig Site");
+            case CARTOGRAPHER -> available(manager, com.alex.test.village.building.MapRoomBuilding.class, "Map Room");
             case LUMBERJACK -> "Village woodland";
             case BUILDER -> "Village projects";
             case CLERIC -> "Village grounds";

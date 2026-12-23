@@ -28,9 +28,35 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     private static final String GENERATION_KEY = "dynamicvillages:town_hall_generation";
     private static final String REPLACED_KEY = "dynamicvillages:town_hall_replaced";
 
+    /**
+     * The stamp this village puts on its goods, emeralds, tokens and chests: its realm's ID (realms, plan
+     * docs/features/economy/2026-12-19-linked-villages.plan.md). A village not founded with a Charter is a realm
+     * of one, whose realm ID is its own village ID, so for it this is exactly the stamp it always had.
+     * Never for Town Hall tokens or Town Hall frames: those name the village itself ({@link #ofVillage}).
+     */
     public static VillageTokenBinding of(VillageManager village) {
+        return new VillageTokenBinding(village.realmId(),
+                village.getLevel().dimension().location().toString());
+    }
+
+    /**
+     * The village's own stamp, for its Town Hall token and Town Hall frame only. The registry finds a village
+     * from it ({@code createFromTownHall}) and counts its token issues by it ({@code issueTownHallToken}), so a
+     * realm town's Town Hall must never carry the realm's ID: it would be taken for the capital's.
+     */
+    public static VillageTokenBinding ofVillage(VillageManager village) {
         return new VillageTokenBinding(village.getVillageId(),
                 village.getLevel().dimension().location().toString());
+    }
+
+    /** Which stamp {@code stack} takes from, or is checked against, this village: the one rule for Town Hall tokens. */
+    public static VillageTokenBinding ownerFor(ItemStack stack, VillageManager village) {
+        return isTownHallToken(stack) ? ofVillage(village) : of(village);
+    }
+
+    /** A Town Hall token (a Charter too: it is a Town Hall token with a realm note, see {@link Charter}). */
+    public static boolean isTownHallToken(ItemStack stack) {
+        return !stack.isEmpty() && stack.is(com.alex.test.ModItems.TOWN_HALL.get());
     }
 
     @Nullable
@@ -57,7 +83,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     }
 
     public static boolean matches(ItemStack stack, VillageManager village) {
-        return village.getLevel() != null && of(village).equals(read(stack));
+        return village.getLevel() != null && ownerFor(stack, village).equals(read(stack));
     }
 
     public static boolean belongsToAnotherVillage(ItemStack stack, VillageManager village) {
@@ -66,7 +92,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
 
     /** Use only at trusted issuance points, such as the mayor shop and founding chest. */
     public static boolean bind(ItemStack stack, VillageManager village) {
-        return village.getLevel() != null && bindTrusted(stack, of(village));
+        return village.getLevel() != null && bindTrusted(stack, ownerFor(stack, village));
     }
 
     /** Callers must establish trusted issuance or production before binding. */
@@ -137,17 +163,21 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     public static boolean bindTownHallFrame(ItemFrame frame, VillageManager village) {
         if (!isBound(frame.getItem()) && migrated(frame.getPersistentData()).contains(KEY)) return false;
         if (!bindFrame(frame, village)) return false;
-        migrated(frame.getPersistentData()).put(KEY, of(village).save());
+        migrated(frame.getPersistentData()).put(KEY, ofVillage(village).save());
         return true;
     }
 
     public static boolean bindSavedTownHallFrame(ItemFrame frame, VillageManager village) {
         if (!isBound(frame.getItem()) && !village.hasSavedTownHall(frame.getUUID())) return false;
+        // A Charter (realms) only founds a new town: hung in a village's old Town Hall frame it would be bound
+        // here as that village's plain Town Hall token, and the Charter lost. Refused, so the player hears why
+        // (VillageManagerRegistry.createFromTownHall) and can take it out again.
+        if (Charter.hasNote(frame.getItem())) return false;
         ItemStack token = frame.getItem().copy();
         if (!isBound(token) && !bind(token, village)) return false;
         if (!matches(token, village)) return false;
         frame.setItem(token);
-        migrated(frame.getPersistentData()).put(KEY, of(village).save());
+        migrated(frame.getPersistentData()).put(KEY, ofVillage(village).save());
         return true;
     }
 

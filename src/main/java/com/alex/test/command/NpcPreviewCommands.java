@@ -56,7 +56,7 @@ final class NpcPreviewCommands {
     private NpcPreviewCommands() {}
 
     static List<String> professionPreviewNames() {
-        return Arrays.stream(Profession.values()).map(p -> p.name().toLowerCase(Locale.ROOT)).toList();
+        return Profession.open().stream().map(p -> p.name().toLowerCase(Locale.ROOT)).toList();
     }
 
     static CompletableFuture<Suggestions> suggestPreviewItems(
@@ -72,6 +72,7 @@ final class NpcPreviewCommands {
                         + "Example: /villager preview farmer minecraft:iron_hoe 1.4\n"
                         + "Stands still and cycles through each work animation for three loops. "
                         + "Speed: 0.25 to 3; 1 is normal playback.\n"
+                        + "/villager preview guard minecraft:iron_sword 1 - every guard move, on the same tracks as in a fight\n"
                         + "/villager preview bass [play|jam] - a bard on the upright bass, its bass piece looping\n"
                         + "/villager preview violin [play|walk|dance] - a bard on the violin, its violin piece looping\n"
                         + "/villager preview flute [play|walk|dance] - a bard on the flute (silent)\n"
@@ -79,6 +80,11 @@ final class NpcPreviewCommands {
                         + "/villager preview bongos [play|jam] - a bard on a stool at the bongos, the band song's drums looping\n"
                         + "/villager preview minimerchant - the Mini Merchant model, standing still\n"
                         + "/villager preview midmerchant - the Mid Merchant model, standing still\n"
+                        + "/villager preview largemerchant - the Large Merchant model, standing still\n"
+                        + "/villager preview <mini|mid|large>merchant walk - he walks a 4 x 4 square, a rare beat every 20-40 s\n"
+                        + "/villager preview <mini|mid|large>merchant stall - he sets up at the nearest Merchant Stall (32 blocks; "
+                        + "none: in front of you), walks free while nobody is near; again: closes up and walks off\n"
+                        + "/villager preview <mini|mid|large>merchant layout - where he would stand there, which layout and why\n"
                         + "/villager preview clear - removes these previews within 32 blocks")
                 .withStyle(ChatFormatting.GRAY), false);
         return 1;
@@ -92,7 +98,7 @@ final class NpcPreviewCommands {
             return 0;
         }
         String professionName = StringArgumentType.getString(ctx, "profession");
-        Profession profession = Arrays.stream(Profession.values())
+        Profession profession = Profession.open().stream()
                 .filter(p -> p.name().equalsIgnoreCase(professionName)).findFirst().orElse(null);
         if (profession == null) {
             source.sendFailure(Component.literal("Unknown profession '" + professionName
@@ -132,7 +138,7 @@ final class NpcPreviewCommands {
             return 0;
         }
         String animations = ProfessionAnimationPreview.clips(profession).stream()
-                .map(clip -> clip.state().name().toLowerCase(Locale.ROOT))
+                .map(ProfessionAnimationPreview.Clip::label)
                 .collect(java.util.stream.Collectors.joining(", "));
         source.sendSuccess(() -> Component.literal("Spawned " + profession.displayName()
                 + " preview at " + speed + "x: " + animations
@@ -208,7 +214,9 @@ final class NpcPreviewCommands {
                 com.alex.test.entity.MiniMerchantPreview.class,
                 new AABB(BlockPos.containing(source.getPosition())).inflate(32));
         merchants.forEach(Entity::discard);
-        int removed = previews.size() + merchants.size();
+        boolean talked = source.getPlayer() != null && com.alex.test.village.brain.TalkShow.stop(source.getPlayer());   // /villager preview talk
+        boolean read = source.getPlayer() != null && com.alex.test.village.brain.LibraryShow.stop(source.getPlayer());   // /villager preview library
+        int removed = previews.size() + merchants.size() + (talked ? 1 : 0) + (read ? 1 : 0);
         source.sendSuccess(() -> Component.literal("Removed " + removed
                 + " profession animation preview(s)."), false);
         return removed;
@@ -222,24 +230,41 @@ final class NpcPreviewCommands {
         return spawnMerchantModel(ctx, DynamicVillages.MID_MERCHANT_PREVIEW.get(), "Mid Merchant");
     }
 
+    static int spawnLargeMerchant(CommandContext<CommandSourceStack> ctx) {
+        return spawnMerchantModel(ctx, DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), "Large Merchant");
+    }
+
     /** Puts a merchant model 2.5 blocks in front of the player, facing them. */
     private static int spawnMerchantModel(CommandContext<CommandSourceStack> ctx,
             net.minecraft.world.entity.EntityType<com.alex.test.entity.MiniMerchantPreview> type, String name) {
+        Entity caller = ctx.getSource().getEntity();
+        if (caller == null) {
+            ctx.getSource().sendFailure(Component.literal("Must be run by a player."));
+            return 0;
+        }
+        Vec3 ahead = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
+        if (placeMerchant(ctx, type, name, ahead, caller.getYRot() + 180f) == null) return 0;
+        ctx.getSource().sendSuccess(() -> Component.literal("Spawned the " + name + ". Clear it with /villager preview clear.")
+                .withStyle(ChatFormatting.GREEN), false);
+        return 1;
+    }
+
+    /** A merchant figure at {@code at} facing {@code yaw}, or null (and a message) if it could not be made. */
+    private static com.alex.test.entity.MiniMerchantPreview placeMerchant(CommandContext<CommandSourceStack> ctx,
+            net.minecraft.world.entity.EntityType<com.alex.test.entity.MiniMerchantPreview> type, String name, Vec3 at, float yaw) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
         if (caller == null) {
             source.sendFailure(Component.literal("Must be run by a player."));
-            return 0;
+            return null;
         }
         ServerLevel level = source.getLevel();
-        Vec3 ahead = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
         var merchant = type.create(level);
         if (merchant == null) {
             source.sendFailure(Component.literal("Could not create the " + name + "."));
-            return 0;
+            return null;
         }
-        float yaw = caller.getYRot() + 180f;
-        merchant.moveTo(ahead.x, caller.getY(), ahead.z, yaw, 0f);
+        merchant.moveTo(at.x, caller.getY(), at.z, yaw, 0f);
         merchant.setYBodyRot(yaw);
         merchant.setYHeadRot(yaw);
         merchant.yBodyRotO = yaw;
@@ -247,13 +272,171 @@ final class NpcPreviewCommands {
         merchant.yRotO = yaw;
         if (!level.addFreshEntity(merchant)) {
             source.sendFailure(Component.literal("Could not spawn the " + name + "."));
+            return null;
+        }
+        return merchant;
+    }
+
+    /** {@code <merchant> walk}: the figure 2.5 blocks in front of the player, walking a 4 x 4 block square. */
+    static int walkMerchant(CommandContext<CommandSourceStack> ctx,
+            net.minecraft.world.entity.EntityType<com.alex.test.entity.MiniMerchantPreview> type, String name) {
+        Entity caller = ctx.getSource().getEntity();
+        if (caller == null) {
+            ctx.getSource().sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal("Spawned the " + name + ". Clear it with /villager preview clear.")
-                .withStyle(ChatFormatting.GREEN), false);
+        Vec3 ahead = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
+        var merchant = placeMerchant(ctx, type, name, ahead, caller.getYRot() + 180f);
+        if (merchant == null) return 0;
+        merchant.startWalkLoop();
+        ctx.getSource().sendSuccess(() -> Component.literal("The " + name + " walks a 4 x 4 square; a beat every 20-40 s. "
+                + "Clear it with /villager preview clear.").withStyle(ChatFormatting.GREEN), false);
         return 1;
     }
 
+    /** A stall found for a merchant: what was read, the plan fitted to it, and where it is (for messages). */
+    private record FoundStall(com.alex.test.village.building.StallSpaceReader.Read read,
+                              com.alex.test.entity.merchant.stall.StallPlan plan, String where) {}
+
+    /** How far from the player a Merchant Stall is looked for. */
+    private static final int STALL_SEARCH = 32;
+
+    /**
+     * The nearest Merchant Stall within 32 blocks in the village the player stands in, read and fitted for this
+     * merchant; with none, an open 5 x 5 square 2 blocks in front of the player (he stands 3 blocks in front, facing
+     * the player). Null (and a message) when not even that has floor.
+     */
+    @Nullable
+    private static FoundStall findStall(CommandSourceStack source, Entity caller,
+                                        com.alex.test.entity.merchant.MerchantKind kind) {
+        ServerLevel level = source.getLevel();
+        BlockPos at = caller.blockPosition();
+        VillageManager village = com.alex.test.village.VillageManagerRegistry.get(level.getServer()).findVillageAt(level, at);
+        com.alex.test.village.building.MerchantStallBuilding best = null;
+        double bestDist = (double) STALL_SEARCH * STALL_SEARCH;
+        if (village != null) {
+            for (var b : village.getBuildings()) {
+                if (!(b instanceof com.alex.test.village.building.MerchantStallBuilding stall) || !stall.isShapeValid()) continue;
+                BlockPos counter = stall.getCounterPos();
+                if (counter == null) continue;
+                double d = counter.distSqr(at);
+                if (d <= bestDist) { bestDist = d; best = stall; }
+            }
+        }
+        com.alex.test.village.building.StallSpaceReader.Read read = null;
+        String where;
+        if (best != null) {
+            read = com.alex.test.village.building.StallSpaceReader.read(level, best, village.getBellPos());
+            BlockPos c = best.getCounterPos();
+            where = (best.isOpenAir() ? "the open stall" : "the room stall") + " with its counter at "
+                    + c.getX() + " " + c.getY() + " " + c.getZ()
+                    + (best.getFunctionalBlocks().isEmpty() ? " (no barrel: its middle tile)" : " (a barrel)");
+        } else {
+            Vec3 look = Vec3.directionFromRotation(0, caller.getYRot());
+            BlockPos centre = BlockPos.containing(caller.position().add(look.scale(2)));
+            var toPlayer = com.alex.test.village.building.StallSpaceReader.dir(
+                    net.minecraft.core.Direction.fromYRot(caller.getYRot()).getOpposite());
+            read = com.alex.test.village.building.StallSpaceReader.openSquare(level, centre, toPlayer);
+            where = "no Merchant Stall within " + STALL_SEARCH + " blocks: an open 5 x 5 square in front of you";
+        }
+        var plan = read == null ? null : com.alex.test.entity.merchant.stall.StallFit.fit(read.space(), kind);
+        if (plan == null) {
+            source.sendFailure(Component.literal("No floor to set up on at " + where + "."));
+            return null;
+        }
+        return new FoundStall(read, plan, where);
+    }
+
+    /**
+     * {@code <merchant> stall}: closes up the nearest figure of that kind with goods out within 32 blocks (back to his
+     * stand, pack up, sign down, walk off); with none, one arrives 4 blocks out from the nearest Merchant Stall's door
+     * (an open stall: its customer side; 8 blocks to the player's side when that is not free ground) and sets up
+     * there ({@link #findStall}).
+     */
+    static int stallMerchant(CommandContext<CommandSourceStack> ctx,
+            net.minecraft.world.entity.EntityType<com.alex.test.entity.MiniMerchantPreview> type, String name) {
+        CommandSourceStack source = ctx.getSource();
+        Entity caller = source.getEntity();
+        if (caller == null) {
+            source.sendFailure(Component.literal("Must be run by a player."));
+            return 0;
+        }
+        var atStall = source.getLevel().getEntities(type, caller.getBoundingBox().inflate(STALL_SEARCH),
+                com.alex.test.entity.MiniMerchantPreview::atStall);
+        atStall.sort(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(caller)));
+        if (!atStall.isEmpty()) {
+            var nearest = atStall.get(0);
+            if (nearest.packUp()) {
+                source.sendSuccess(() -> Component.literal("The " + name + " closes up: back to his stand, packs up and walks off.")
+                        .withStyle(ChatFormatting.GREEN), false);
+                return 1;
+            }
+            source.sendFailure(Component.literal("The " + name + " is still busy ("
+                    + nearest.phase().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ') + "); try again when he trades."));
+            return 0;
+        }
+        var kind = com.alex.test.entity.merchant.MerchantKind.byEntityPath(
+                BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath());
+        FoundStall found = findStall(source, caller, kind);
+        if (found == null) return 0;
+        Vec3 from = arrivalSpot(source.getLevel(), found.read().arrival());
+        if (from == null) from = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot() + 90f).scale(8));
+        var merchant = placeMerchant(ctx, type, name, from, caller.getYRot() - 90f);
+        if (merchant == null) return 0;
+        merchant.startStall(found.read().space(), found.plan(), found.read().sign(), found.read().floorY(), found.read().doorY());
+        String layout = layoutName(found.plan());
+        source.sendSuccess(() -> Component.literal("The " + name + " sets up at " + found.where() + ": " + layout
+                + (found.read().sign().isPresent() ? ", his sign by the door first" : "")
+                + ". Run the same command again to close him up.").withStyle(ChatFormatting.GREEN), false);
+        return 1;
+    }
+
+    /**
+     * A free spot to stand near where he arrives from (the stall's door or its customer side, {@code Read.arrival}),
+     * up to 2 blocks off and a block up or down, nearest first; null when there is none.
+     */
+    @Nullable
+    private static Vec3 arrivalSpot(ServerLevel level, BlockPos arrival) {
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++)
+            for (int dz = -2; dz <= 2; dz++)
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos p = arrival.offset(dx, dy, dz);
+                    double d = dx * dx + dz * dz + dy * dy * 0.5;
+                    if (d < bestD && com.alex.test.village.building.StallSpaceReader.standable(level, p)) { bestD = d; best = p; }
+                }
+        return best == null ? null : Vec3.atBottomCenterOf(best);
+    }
+
+    /** {@code <merchant> layout}: what the {@code stall} command would do here, spawning nothing. */
+    static int layoutMerchant(CommandContext<CommandSourceStack> ctx,
+            net.minecraft.world.entity.EntityType<com.alex.test.entity.MiniMerchantPreview> type, String name) {
+        CommandSourceStack source = ctx.getSource();
+        Entity caller = source.getEntity();
+        if (caller == null) {
+            source.sendFailure(Component.literal("Must be run by a player."));
+            return 0;
+        }
+        var kind = com.alex.test.entity.merchant.MerchantKind.byEntityPath(
+                BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath());
+        FoundStall found = findStall(source, caller, kind);
+        if (found == null) return 0;
+        var plan = found.plan();
+        var stand = plan.frame().stand();
+        StringBuilder out = new StringBuilder("The " + name + " at " + found.where() + ":\n")
+                .append("stands at ").append(stand.x()).append(" ").append(found.read().floorY()).append(" ").append(stand.z())
+                .append(", facing ").append(plan.frame().forward().name().toLowerCase(java.util.Locale.ROOT))
+                .append("; layout ").append(layoutName(plan))
+                .append(found.read().sign().map(s -> "; sign on the wall at " + s.wall().x() + " " + s.wall().z()).orElse(""));
+        for (String why : plan.why()) out.append("\n  ").append(why);
+        source.sendSuccess(() -> Component.literal(out.toString()).withStyle(ChatFormatting.GRAY), false);
+        return 1;
+    }
+
+    private static String layoutName(com.alex.test.entity.merchant.stall.StallPlan plan) {
+        return plan.layout().name() + (plan.variant() == null ? "" : " (" + plan.variant() + ")");
+    }
     // =========================================================================
     // Mocap preview
     // =========================================================================
@@ -609,7 +792,8 @@ final class NpcPreviewCommands {
             if (npc.getMocapClip() <= 0 && !npc.getTags().contains(NpcEntity.MOCAP_PREVIEW_TAG)) continue;
             BlockPos feet = npc.blockPosition();
             // A flyguys demo villager stands on plain ground and its demo puts its own blocks back.
-            boolean ownProps = !npc.getTags().contains(com.alex.test.animation.FlyguysDemo.TAG);
+            boolean ownProps = !npc.getTags().contains(com.alex.test.animation.FlyguysDemo.TAG)
+                    && !npc.getTags().contains(com.alex.test.village.villagers.tradesman.behavior.TradeShow.TAG);
             for (BlockPos p : BlockPos.betweenClosed(feet.offset(-2, -1, -2), feet.offset(2, 2, 2))) {
                 if (ownProps && PROP_BLOCKS.contains(level.getBlockState(p).getBlock())) {
                     level.setBlockAndUpdate(p.immutable(), Blocks.AIR.defaultBlockState());
@@ -683,6 +867,7 @@ final class NpcPreviewCommands {
     /** Every state by its lowercase name, for tab completion. */
     static List<String> npcAnimationNames() {
         return Arrays.stream(VillagerAnimationState.values())
+                .filter(NpcPreviewCommands::isOpen)
                 .map(s -> s.name().toLowerCase(Locale.ROOT)).toList();
     }
 
@@ -742,9 +927,12 @@ final class NpcPreviewCommands {
             return 0;
         }
 
-        float clip = VillagerAnimationState.getDuration(state);
+        float clip = state == VillagerAnimationState.LUMBER_CHOP   // a whole tree
+                ? com.alex.test.village.villagers.lumberjack.LumberPreviewTree.ticks(com.alex.test.animation.LumberShow.REST | com.alex.test.animation.LumberShow.PROUD, 1f)
+                : VillagerAnimationState.getDuration(state);
         int ticks = seconds > 0 ? seconds * 20
-                : Float.isInfinite(clip) ? NPC_ANIM_DEFAULT_TICKS : (int) clip;
+                // the guard's ready stance is renewed every few ticks by whoever holds it
+                : Float.isInfinite(clip) || state == VillagerAnimationState.GUARD_STANCE ? NPC_ANIM_DEFAULT_TICKS : (int) clip;
         target.previewAnimation(state, ticks);
         String seated = target.isChairSeated() ? " (seated)" : "";
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
@@ -757,16 +945,21 @@ final class NpcPreviewCommands {
     @Nullable
     private static VillagerAnimationState parseAnimationState(String name) {
         for (VillagerAnimationState s : VillagerAnimationState.values()) {
-            if (s.name().equalsIgnoreCase(name)) return s;
+            if (s.name().equalsIgnoreCase(name) && isOpen(s)) return s;
         }
         try {
             int id = Integer.parseInt(name);
             for (VillagerAnimationState s : VillagerAnimationState.values()) {
-                if (s.getId() == id) return s;
+                if (s.getId() == id && isOpen(s)) return s;
             }
         } catch (NumberFormatException ignored) {
         }
         return null;
+    }
+
+    /** Not a clip of a job that is switched off. */
+    private static boolean isOpen(VillagerAnimationState state) {
+        return Profession.CARTOGRAPHER.isOpen() || !state.isCartoWork();
     }
 
     /** The NPC the caller looks at, or else the nearest one in range. */
@@ -870,9 +1063,16 @@ final class NpcPreviewCommands {
      * Script a conversation between the two villagers nearest the player and
      * print it, so the exchange can be read in chat while it plays out in
      * front of you.
+     *
+     * @param bubble the icon the talk opens with, by its id; null: whatever they have to say
      */
-    static int thoughtsTalk(CommandContext<CommandSourceStack> ctx) {
+    static int thoughtsTalk(CommandContext<CommandSourceStack> ctx, @Nullable String bubble) {
         CommandSourceStack source = ctx.getSource();
+        ThoughtIcon opens = bubble == null ? null : ThoughtIcon.byId(bubble);
+        if (bubble != null && opens == null) {
+            source.sendFailure(Component.literal("There is no bubble called " + bubble + "."));
+            return 0;
+        }
         Entity caller = source.getEntity();
         if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
@@ -881,7 +1081,7 @@ final class NpcPreviewCommands {
 
         List<NpcEntity> nearby = level.getEntitiesOfClass(
                 NpcEntity.class, caller.getBoundingBox().inflate(24.0),
-                npc -> npc.isAlive() && npc.getMocapClip() <= 0);
+                npc -> npc.isAlive() && !npc.isPreviewPuppet());
         nearby.sort((a, b) -> Double.compare(a.distanceToSqr(caller), b.distanceToSqr(caller)));
         if (nearby.size() < 2) {
             source.sendFailure(Component.literal("Need two villagers within 24 blocks."));
@@ -889,13 +1089,18 @@ final class NpcPreviewCommands {
         }
 
         NpcEntity na = nearby.get(0), nb = nearby.get(1);
+        if (na.distanceToSqr(nb) > 64.0) {     // ConverseActivity gives up at that distance
+            source.sendFailure(Component.literal("The two villagers nearest to you stand too far apart to talk."));
+            return 0;
+        }
         VillagerModel a = modelFor(na, level);
         VillagerModel b = modelFor(nb, level);
 
-        ConversationScript script = ConversationScripts.between(
+        ConversationScript chat = ConversationScripts.between(
                 a.brain().memory(), na.getProfession(),
                 b.brain().memory(), nb.getProfession(),
                 level.getGameTime(), na.getRandom());
+        ConversationScript script = opens == null ? chat : ConversationScripts.opening(opens, chat, na.getRandom());
 
         int duration = script.durationTicks();
         a.brain().forceActivity(new ConverseActivity(nb, true,  duration, true, false, script));

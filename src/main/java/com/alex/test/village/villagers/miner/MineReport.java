@@ -16,6 +16,7 @@ public final class MineReport {
         MineShaftPlan.Stop stop = plan.corridorStop();
         String end = stop == MineShaftPlan.Stop.BORDER ? " to the border"
                 : stop == MineShaftPlan.Stop.NEXT_MINE ? " to the next mine"
+                : stop == MineShaftPlan.Stop.DIG_SITE ? " to a Dig Site"
                 : plan.corridorLength() < MineShaftPlan.MAX_MAIN_LENGTH ? " (shortened)" : "";
         rows.add("Main tunnel\t" + plan.corridorLength() + " blocks" + end);
         rows.add("Side tunnels\t" + (plan.leftLength() == plan.rightLength()
@@ -28,6 +29,8 @@ public final class MineReport {
                     : byBorder == 0 ? byMine + " by the next mine"
                     : byMine + " by the next mine, " + byBorder + " by the border"));
         }
+        int byDig = plan.branchesCut(MineShaftPlan.Stop.DIG_SITE);
+        if (byDig > 0) rows.add("Cut short\t" + byDig + " by a Dig Site");
         return rows;
     }
 }

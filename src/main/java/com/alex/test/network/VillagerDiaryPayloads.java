@@ -46,6 +46,7 @@ public final class VillagerDiaryPayloads {
         if (!(player.containerMenu instanceof VillagerMenu menu) || menu.getVillagerId() != request.villagerId()) return;
         Entity entity = player.level().getEntity(request.villagerId());
         if (!(entity instanceof NpcEntity npc) || npc.getNpcId() == null || !(player.level() instanceof ServerLevel level)) return;
+        DiaryBook.settle(npc);
         // Today is the page the villager writes on now (polish round 1), not the game's day.
         long today = DiaryBook.pageOf(npc, level.getDayTime());
         long day = request.day() < 0 || request.day() > today ? -1 : request.day();
@@ -54,8 +55,20 @@ public final class VillagerDiaryPayloads {
             if (player.hasDisconnected() || !(player.containerMenu instanceof VillagerMenu open)
                     || open.getVillagerId() != request.villagerId()) return;
             PacketDistributor.sendToPlayer(player, new Page(request.villagerId(), page.day(), page.today(),
-                    page.firstDay(), page.entries()));
+                    page.firstDay(), withoutTheDead(page.entries(), server)));
         }));
+    }
+
+    /**
+     * A friend can die or leave where the villager does not hear of it: a page never misses somebody whose name no
+     * villager carries any more ({@code PAST MISSED name days}, village/brain/DiaryPast).
+     */
+    private static List<String> withoutTheDead(List<String> entries, MinecraftServer server) {
+        return entries.stream().filter(entry -> {
+            String[] part = entry.split("\t");
+            return part.length < 4 || !part[1].equals("PAST") || !part[2].equals("MISSED")
+                    || com.alex.test.village.names.VillagerNameBook.get(server).isTaken(part[3]);
+        }).toList();
     }
 
     /** "Send me this day of this villager's diary book" (entity id; day -1 = today). */

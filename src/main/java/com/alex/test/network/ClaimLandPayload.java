@@ -17,8 +17,8 @@ import java.util.List;
  */
 public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked> squares) implements CustomPacketPayload {
 
-    /** More than this many villages in one dimension is not expected; the rest are left to the server. */
-    private static final int MAX_SQUARES = 256;
+    /** Villages, plus each one's own buildings past its protected square: more is not expected; the rest are left to the server. */
+    private static final int MAX_SQUARES = 1024;
 
     public static final Type<ClaimLandPayload> TYPE =
             new Type<>(new ResourceLocation(DynamicVillages.MODID, "claim_land"));
@@ -31,7 +31,7 @@ public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked
             List<ClaimLock.Locked> squares = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 squares.add(new ClaimLock.Locked(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                        buf.readUtf(64), buf.readVarInt()));
+                        buf.readUtf(64), buf.readVarInt(), buf.readBoolean()));
             }
             return new ClaimLandPayload(dimension, squares);
         }
@@ -49,6 +49,7 @@ public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked
                 buf.writeVarInt(square.maxZ());
                 buf.writeUtf(square.ownerName(), 64);
                 buf.writeVarInt(square.refused());
+                buf.writeBoolean(square.blocks());
             }
         }
     };

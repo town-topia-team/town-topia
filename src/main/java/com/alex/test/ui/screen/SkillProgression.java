@@ -3,6 +3,7 @@ package com.alex.test.ui.screen;
 import com.alex.test.village.villagers.archer.ArcherBalance;
 import com.alex.test.village.villagers.bard.BardBalance;
 import com.alex.test.village.villagers.butcher.ButcherBalance;
+import com.alex.test.village.villagers.cartographer.CartographerBalance;
 import com.alex.test.village.villagers.cleric.ClericBalance;
 import com.alex.test.village.villagers.cook.CookBalance;
 import com.alex.test.village.villagers.core.Profession;
@@ -16,6 +17,8 @@ import com.alex.test.village.villagers.lumberjack.LumberjackBalance;
 import com.alex.test.village.villagers.mage.MageBalance;
 import com.alex.test.village.villagers.miner.MinerBalance;
 import com.alex.test.village.villagers.rancher.RancherBalance;
+import com.alex.test.village.villagers.relichunter.FindTable;
+import com.alex.test.village.villagers.relichunter.RelicHunterBalance;
 import com.alex.test.village.villagers.teacher.TeacherBalance;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -65,6 +68,8 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
             case CLERIC -> cleric();
             case TEACHER -> teacher();
             case RANCHER -> rancher();
+            case RELIC_HUNTER -> relicHunter();
+            case CARTOGRAPHER -> cartographer();
             default -> null;
         };
     }
@@ -111,13 +116,58 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                     double treeSeconds = DruidBalance.saplingStageTicks(level, false) * 2 / 20.0;
                     return List.of(
                             new Stat("Dances per step", whole(DruidBalance.dancesPerStep(level)),
-                                    "Dances for one crop stage or one regrown mine cell"),
+                                    "Dances for " + DruidBalance.CROP_STAGES_PER_STEP
+                                            + " growth stages of a crop, or one go at regrowing a mine"),
+                            new Stat("Rock per step", whole(DruidBalance.mineBlocksPerStep(level)) + " blocks",
+                                    "Mine blocks grown back in one go"),
                             new Stat("Sapling to tree", whole(treeSeconds) + " s",
-                                    "Time to grow a sapling into a tree; 2x2 takes twice as long"),
+                                    "Time to grow a sapling into a tree; 2x2 takes half as long again"),
                             new Stat("Ore in regrown rock",
                                     oneDecimal(DruidBalance.oreChance(level) * 100) + "%",
                                     "Chance a regrown mine block comes back as ore"));
                 });
+    }
+
+    /** Only what is built is listed: a later round adds its own unlock here. */
+    private static SkillProgression cartographer() {
+        return new SkillProgression(List.of(
+                new Milestone(1, "Novice", null, List.of(
+                        new Unlock(Items.FILLED_MAP, "The village map",
+                                "Walks the village and draws its map at the Map Room"),
+                        new Unlock(Items.IRON_AXE, "Areas on the map",
+                                "Draw where lumberjacks cut, and ground that nobody plants or digs up"),
+                        new Unlock(Items.IRON_HOE, "Main farmers",
+                                "Click a field on the map and pick who works it first"),
+                        new Unlock(Items.CLOCK, "The village's history",
+                                "Keeps old maps, so you can slide back and watch the village grow"),
+                        new Unlock(Items.SHIELD, "Raids on the map",
+                                "Shows the side a raid comes from, and afterwards where raiders came in"),
+                        new Unlock(Items.MAP, "A map to hold",
+                                "Copies the village map onto an empty map for you"))),
+                new Milestone(CartographerBalance.LINES_LEVEL, "Line drawer", Items.IRON_SWORD, List.of(
+                        new Unlock(Items.IRON_SWORD, "Guard patrols",
+                                "Draw the way your guards walk, and pick who walks it"),
+                        new Unlock(Items.IRON_SHOVEL, "Roads",
+                                "Draw a road and it gets laid, of path, gravel, cobblestone or stone bricks"))),
+                new Milestone(CartographerBalance.borderLevel(10), "Border maker", Items.OAK_FENCE, List.of(
+                        new Unlock(Items.OAK_FENCE, "A bigger border",
+                                "The owner can pay to make the village one chunk bigger on every side"))),
+                new Milestone(CartographerBalance.borderLevel(11), "Land measurer", Items.OAK_FENCE, List.of(
+                        new Unlock(Items.OAK_FENCE, "An even bigger border",
+                                "One more step: another chunk on every side"),
+                        new Unlock(Items.COMPASS, "Trips",
+                                "Goes out for 2 to 3 days to find a village, a wreck, a temple and more"))),
+                new Milestone(CartographerBalance.FAR_SIGHT_LEVEL, "Far sight", Items.SPYGLASS, List.of(
+                        new Unlock(Items.SPYGLASS, "Far sight",
+                                "Sees further from every stop, so the whole map is drawn in half the walks"),
+                        new Unlock(Items.OAK_FENCE, "A border for a big town",
+                                "And one more, as far as the server lets villages grow"))),
+                new Milestone(CartographerBalance.TOWN_SPOT_LEVEL, "Explorer", Items.CAMPFIRE, List.of(
+                        new Unlock(Items.CAMPFIRE, "Land for a second town",
+                                "Trips can look for flat, free land far enough away for a Charter")))),
+                level -> List.of(
+                        new Stat("Seen from one stop", whole(CartographerBalance.partSize(level) * 16) + " blocks",
+                                "How wide the land is that is looked at from one place")));
     }
 
     private static SkillProgression teacher() {
@@ -345,6 +395,57 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                                 "Chance a sheep gives one more wool"),
                         new Stat("Wool per sheep", oneDecimal(RancherBalance.averageWool(level)),
                                 "Wool a shorn sheep gives on average")));
+    }
+
+    private static SkillProgression relicHunter() {
+        return new SkillProgression(List.of(
+                new Milestone(1, "Apprentice", Items.BRUSH, List.of(
+                        new Unlock(Items.BRUSH, "Dig work", "Brushes the Dig Site's soil away a block at a"
+                                + " time, keeps the block and anything old hidden in it"),
+                        new Unlock(Items.STONE_PICKAXE, "Cutting stone", "Cuts the stone under the soil with a"
+                                + " pickaxe, as fast as that pickaxe digs"))),
+                // Each milestone's second line is the grindstone (12-21, the Quarryman's skills).
+                new Milestone(25, "Steady Hand", Items.CLAY_BALL, List.of(
+                        new Unlock(Items.CLAY_BALL, "Steady Hand", "Brushes a block in "
+                                + RelicHunterBalance.brushTicks(25) / 20 + " seconds instead of "
+                                + RelicHunterBalance.brushTicks(1) / 20),
+                        new Unlock(Items.COBBLESTONE, "Strong Back", "Grinds up to "
+                                + RelicHunterBalance.grindBatch(RelicHunterBalance.STRONG_BACK_LEVEL)
+                                + " at a time at the grindstone instead of " + RelicHunterBalance.grindBatch(1)))),
+                new Milestone(50, "Gentle Brush", Items.FEATHER, List.of(
+                        new Unlock(Items.FEATHER, "Gentle Brush", "A brushed block has a "
+                                + percent(RelicHunterBalance.noWearChance(50)) + " chance to cost the brush nothing"),
+                        new Unlock(Items.FLINT, "Sifter", "Each gravel ground into sand may turn up flint ("
+                                + finePercent(RelicHunterBalance.SIFT_FLINT) + ") or clay ("
+                                + finePercent(RelicHunterBalance.SIFT_CLAY) + "); coal turns up too, "
+                                + finePercent(RelicHunterBalance.SIFT_COAL_SAND) + " making sand and "
+                                + finePercent(RelicHunterBalance.SIFT_COAL_GRAVEL) + " making gravel"))),
+                new Milestone(75, "Keen Eye", Items.ANGLER_POTTERY_SHERD, List.of(
+                        new Unlock(Items.ANGLER_POTTERY_SHERD, "Keen Eye", "Brushes a block in "
+                                + RelicHunterBalance.brushTicks(75) / 20 + " seconds"),
+                        new Unlock(Items.SAND, "Fine Sand", "Grinds gravel into sand twice as fast"))),
+                new Milestone(RelicHunterBalance.MAX_LEVEL, "Master Delver", Items.DECORATED_POT, List.of(
+                        new Unlock(Items.DECORATED_POT, "Master Delver", "Brushes a block in "
+                                + RelicHunterBalance.brushTicks(100) / 20 + " seconds, and half its blocks"
+                                + " cost the brush nothing"),
+                        new Unlock(Items.IRON_NUGGET, "Deep Seams", "Each item ground may turn up an iron nugget ("
+                                + finePercent(RelicHunterBalance.SEAM_IRON) + ") or a gold nugget ("
+                                + finePercent(RelicHunterBalance.SEAM_GOLD) + "), and rarely a diamond ("
+                                + finePercent(RelicHunterBalance.SEAM_DIAMOND) + ")")))),
+                level -> List.of(
+                        new Stat("Time per block",
+                                String.format(Locale.ROOT, "%d s", RelicHunterBalance.brushTicks(level) / 20),
+                                "How long brushing one block takes"),
+                        new Stat("No wear chance", percent(RelicHunterBalance.noWearChance(level)),
+                                "Chance a brushed block costs the brush nothing"),
+                        new Stat("Sherd chance at depth 10",
+                                percent(FindTable.chance(FindTable.Kind.SHERD, 10, level)),
+                                "Chance a block holds a pottery sherd, 10 below the rim"),
+                        new Stat("Diamond chance at depth 10",
+                                percent(FindTable.chance(FindTable.Kind.DIAMOND, 10, level)),
+                                "Chance a block holds a diamond, 10 below the rim"),
+                        new Stat("Grinding batch", Integer.toString(RelicHunterBalance.grindBatch(level)),
+                                "Most it makes at the grindstone in one go")));
     }
 
     private static SkillProgression guard() {
@@ -597,6 +698,12 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
 
     private static String percent(double chance) {
         return Math.round(chance * 100) + "%";
+    }
+
+    /** Small chances kept exact: 0.025 → "2.5%", 0.0025 → "0.25%", 0.07 → "7%". */
+    private static String finePercent(double chance) {
+        return java.math.BigDecimal.valueOf(chance * 100).setScale(2, java.math.RoundingMode.HALF_UP)
+                .stripTrailingZeros().toPlainString() + "%";
     }
 
     private static String times(double multiplier) {

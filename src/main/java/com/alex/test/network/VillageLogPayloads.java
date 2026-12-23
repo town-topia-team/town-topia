@@ -18,7 +18,7 @@ import com.alex.test.network.compat.PayloadRegistrar;
 /**
  * The Mayor's Village Log tab. The window asks when the tab opens and every 5 s while it shows ({@link RequestLog},
  * with the version it already has); the server answers with the whole log ({@link Log}) only when it changed since.
- * Like the Raids page, only for a player who has that Mayor open and stands by it.
+ * Like the Raids page, only for a player who has that Mayor open and stands by it, or reads it in the Mayor's Book.
  */
 public final class VillageLogPayloads {
 
@@ -36,7 +36,7 @@ public final class VillageLogPayloads {
     }
 
     private static void answer(RequestLog request, Player sender) {
-        MayorEntity mayor = RaidPayloads.mayorFor(request.mayorId(), sender);
+        MayorEntity mayor = com.alex.test.town.MayorBook.looking(request.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         if (village == null) {

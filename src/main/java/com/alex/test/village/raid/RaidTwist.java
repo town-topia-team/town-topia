@@ -17,8 +17,8 @@ public enum RaidTwist {
     SIEGE_BEAST("Siege beast", "a ravager leads the first wave", 2),
     /** A third of the raiders carry enchanted weapons and iron armour, and drop more. */
     ELITE_GEAR("Elite gear", "some of them carry enchanted weapons", 3),
-    /** Looters go for food, in storage rooms and kitchens. */
-    HUNGRY("Hungry", "their looters are after your food", 1),
+    /** The Raiding Thief takes only food. */
+    HUNGRY("Hungry", "their thief is after your food", 1),
     /** No scout, and the warning comes only when the camp goes up. */
     QUIET_SCOUTS("Quiet scouts", "they sent no scout", 1);
 
@@ -39,22 +39,23 @@ public enum RaidTwist {
 
     public int minTier() { return minTier; }
 
-    /** Half of all raids get a twist; at tier 3, half of those get a second. */
-    public static List<RaidTwist> roll(int tier, RandomGenerator rng) {
+    /** Half of all raids get a twist; at tier 3, half of those get a second. {@code thief}: the raid brings one. */
+    public static List<RaidTwist> roll(int tier, boolean thief, RandomGenerator rng) {
         List<RaidTwist> twists = new ArrayList<>();
         if (rng.nextDouble() >= 0.5) return twists;
-        RaidTwist first = pickOther(tier, twists, rng);
+        RaidTwist first = pickOther(tier, thief, twists, rng);
         if (first != null) twists.add(first);
         if (tier >= 3 && !twists.isEmpty() && rng.nextDouble() < 0.5) {
-            RaidTwist second = pickOther(tier, twists, rng);
+            RaidTwist second = pickOther(tier, thief, twists, rng);
             if (second != null) twists.add(second);
         }
         return twists;
     }
 
-    private static RaidTwist pickOther(int tier, List<RaidTwist> taken, RandomGenerator rng) {
+    private static RaidTwist pickOther(int tier, boolean thief, List<RaidTwist> taken, RandomGenerator rng) {
         List<RaidTwist> options = new ArrayList<>();
         for (RaidTwist twist : values()) {
+            if (twist == HUNGRY && !thief) continue;
             if (twist.minTier <= tier && !taken.contains(twist)) options.add(twist);
         }
         return options.isEmpty() ? null : options.get(rng.nextInt(options.size()));

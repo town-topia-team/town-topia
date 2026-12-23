@@ -8,6 +8,7 @@ import com.alex.test.village.claims.ClaimRights;
 import com.alex.test.village.claims.LandGuard;
 import com.alex.test.village.claims.LandView;
 import com.alex.test.village.claims.VillageClaims;
+import com.alex.test.village.villagers.cartographer.CartographerSwitch;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -63,7 +64,7 @@ final class LandTab extends MayorPart {
     private static final int CONTENT_Y = SECTION_Y + SUBNAV_H + 6;
     /** One chunk on the map, in GUI pixels: as big as the body's height allows, within these. */
     private static final int MAX_CELL = 8;
-    private static final int MIN_CELL = 3;
+    private static final int MIN_CELL = CartographerSwitch.ON ? 2 : 3;
     /** Space round the map and between the map and the column beside it. */
     private static final int GAP = 6;
     /** The column beside the map never gets narrower than this; the map shrinks first. */
@@ -72,7 +73,10 @@ final class LandTab extends MayorPart {
     private static final int UNLOADED = 0xFF1C1C1C;
     private static final int NEIGHBOUR_EDGE = 0xFFB8B8B8;
     private static final int PAUSED_EDGE = 0xFF6E6E6E;
+    /** The edge of a village's whole border, where it reaches past the land its claim locks. */
+    private static final int WORKED_EDGE = 0xFF8A6D2C;
     private static final int OWNER_CARD_H = 36;
+    private static final int MAP_BUTTON_H = 16;
     private static final int LINE_H = 11;
     /** The People list's rows. */
     private static final int ROW_H = 20;
@@ -109,6 +113,8 @@ final class LandTab extends MayorPart {
             ClaimRank.VISITOR, ClaimRank.HOSTILE);
 
     private Section section = Section.MAP;
+    /** Where "Open the village map" was drawn last: {x, y, width, height}. */
+    private int[] mapButton = {0, 0, 0, 0};
     /** The ground per chunk of the view, row by row, {@link #groundSub} x {@link #groundSub} colours each. */
     @Nullable private int[] ground;
     private int groundSub;
@@ -293,11 +299,14 @@ final class LandTab extends MayorPart {
         for (int cz = 0; cz < depth; cz++) {
             for (int cx = 0; cx < width; cx++) {
                 boolean ours = land.square().contains(view.minX() + cx, view.minZ() + cz);
+                boolean worked = !ours && land.border().contains(view.minX() + cx, view.minZ() + cz);
                 for (int sz = 0; sz < sub; sz++) {
                     for (int sx = 0; sx < sub; sx++) {
                         int colour = ground[((cz * width + cx) * sub + sz) * sub + sx];
-                        // Land outside this village is drawn darker, so its square stands out.
-                        if (!ours) colour = shade(colour, 0.5f);
+                        // Land outside this village is drawn darker, so its square stands out; its worked ring
+                        // (a border bigger than its lock) a little less dark.
+                        if (worked) colour = shade(colour, 0.75f);
+                        else if (!ours) colour = shade(colour, 0.5f);
                         int px = mx + cx * cell + sx * subPx;
                         int py = my + cz * cell + sz * subPx;
                         int w = sx == sub - 1 ? cell - sx * subPx : subPx;
@@ -308,8 +317,13 @@ final class LandTab extends MayorPart {
             }
         }
         for (LandView.Neighbour neighbour : land.neighbours()) {
-            drawEdge(graphics, neighbour.square(), view, cell, mx, my, neighbour.paused() ? PAUSED_EDGE : NEIGHBOUR_EDGE);
+            int edge = neighbour.paused() ? PAUSED_EDGE : NEIGHBOUR_EDGE;
+            if (!neighbour.border().equals(neighbour.square())) {
+                drawEdge(graphics, neighbour.border(), view, cell, mx, my, shade(edge, 0.6f));
+            }
+            drawEdge(graphics, neighbour.square(), view, cell, mx, my, edge);
         }
+        if (land.hasWorkedRing()) drawEdge(graphics, land.border(), view, cell, mx, my, WORKED_EDGE);
         drawEdge(graphics, land.square(), view, cell, mx, my, GOLD);
 
         int hallX = mapX(land.townHall().getX(), view, cell, mx);
@@ -376,10 +390,19 @@ final class LandTab extends MayorPart {
         if (land.square().contains(chunkX, chunkZ)) {
             lines.add(Component.literal(Tr.s("screen.dynamicvillages.mayor.land.tip_ours", "This village's land")));
             lines.add(ownerLine(land.ownerId() != null ? land.ownerName() : ""));
+        } else if (land.border().contains(chunkX, chunkZ)) {
+            lines.add(Component.literal(Tr.s("screen.dynamicvillages.mayor.land.tip_ours_worked",
+                    "This village's land: worked, not protected")));
+            lines.add(Component.literal(Tr.s("screen.dynamicvillages.mayor.land.tip_worked_buildings",
+                    "Only its own buildings are locked here")).withStyle(ChatFormatting.GRAY));
+            lines.add(ownerLine(land.ownerId() != null ? land.ownerName() : ""));
         } else {
             LandView.Neighbour neighbour = neighbourAt(land, chunkX, chunkZ);
             if (neighbour != null) {
-                lines.add(Component.literal(Tr.s("screen.dynamicvillages.mayor.land.tip_other", "Another village's land")));
+                lines.add(Component.literal(neighbour.square().contains(chunkX, chunkZ)
+                        ? Tr.s("screen.dynamicvillages.mayor.land.tip_other", "Another village's land")
+                        : Tr.s("screen.dynamicvillages.mayor.land.tip_other_worked",
+                                "Another village's land: worked, not protected")));
                 if (!neighbour.villageName().isEmpty()) {
                     lines.add(Component.literal(neighbour.villageName()).withStyle(ChatFormatting.YELLOW));
                 }
@@ -406,7 +429,7 @@ final class LandTab extends MayorPart {
     @Nullable
     private static LandView.Neighbour neighbourAt(LandView land, int chunkX, int chunkZ) {
         for (LandView.Neighbour neighbour : land.neighbours()) {
-            if (neighbour.square().contains(chunkX, chunkZ)) return neighbour;
+            if (neighbour.border().contains(chunkX, chunkZ)) return neighbour;
         }
         return null;
     }
@@ -438,13 +461,25 @@ final class LandTab extends MayorPart {
         // The land and where you are.
         int ly = y + OWNER_CARD_H + 6;
         String size = Tr.s("screen.dynamicvillages.mayor.land.size", "Land: %s x %s chunks",
-                land.square().widthChunks(), land.square().depthChunks());
+                land.border().widthChunks(), land.border().depthChunks());
         graphics.drawString(font, trim(size, w), x, ly, TEXT, false);
         if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
-            screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.size_tip",
-                    "Everything inside the gold edge,\nfrom the bottom of the world to the sky.\nVillages never overlap."))));
+            screen.setDeferredTooltip(tooltipLines(linesOf(land.hasWorkedRing()
+                    ? Tr.s("screen.dynamicvillages.mayor.land.size_tip_worked",
+                            "Everything inside the outer edge,\nfrom the bottom of the world to the sky.\nVillages never overlap.")
+                    : Tr.s("screen.dynamicvillages.mayor.land.size_tip",
+                            "Everything inside the gold edge,\nfrom the bottom of the world to the sky.\nVillages never overlap."))));
         }
         ly += LINE_H;
+        if (land.hasWorkedRing()) {
+            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.protected", "Protected: %s x %s chunks",
+                    land.square().widthChunks(), land.square().depthChunks()), w), x, ly, MUTED, false);
+            if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
+                screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.protected_tip",
+                        "The claim locks the land inside the gold edge.\nPast it, up to the outer edge, the villagers work\nthe land, but only their own buildings are locked."))));
+            }
+            ly += LINE_H;
+        }
         graphics.drawString(font, trim(whereYouAre(land, player), w), x, ly, MUTED, false);
         ly += LINE_H;
         graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.people_count", "People listed: %s",
@@ -460,9 +495,37 @@ final class LandTab extends MayorPart {
             ly += LINE_H;
         }
 
+        int keyY = top() + innerBottom() - (land.hasWorkedRing() ? 5 : 4) * LINE_H + 2;
+        if (!CartographerSwitch.ON) {
+            // The key under it all, when the column has room for it.
+            if (keyY >= ly + 4) drawKey(graphics, x, keyY, w, land.hasWorkedRing());
+            return;
+        }
+        // The Cartographer's map, or how to get one.
+        // In a low window it makes itself small, so the key still fits under it.
+        boolean tight = keyY < ly + 3 + MAP_BUTTON_H + 4;
+        int buttonH = tight ? SMALL_BUTTON_H : MAP_BUTTON_H;
+        ly += tight ? 1 : 3;
+        mapButton = new int[] {x, ly, w, buttonH};
+        boolean overMap = inside(mouseX, mouseY, x, ly, w, buttonH);
+        // From afar, with the Mayor's Book, no other window opens.
+        boolean opens = land.mapped() && !menu.byBook();
+        drawSmallButton(graphics, x, ly, w, buttonH,
+                Tr.s("screen.dynamicvillages.mayor.land.open_map", "Open the village map"), GOLD, opens, overMap && opens);
+        if (overMap) {
+            screen.setDeferredTooltip(tooltipLines(linesOf(land.mapped() && menu.byBook()
+                    ? Tr.s("screen.dynamicvillages.mayor.land.map_by_book",
+                            "Visit the Mayor to open the map,\nor right-click the token at the Map Room.")
+                    : land.mapped()
+                    ? Tr.s("screen.dynamicvillages.mayor.land.open_map_tip",
+                            "The map your Cartographer draws:\nfields, trees, buildings and where everyone is.")
+                    : Tr.s("screen.dynamicvillages.mayor.land.no_map_tip",
+                            "This village has no map yet.\nA Cartographer with a Map Room draws one.\nThe Mayor sells both tokens."))));
+        }
+        ly += buttonH;
+
         // The key under it all, when the column has room for it.
-        int keyY = top() + innerBottom() - 4 * LINE_H + 2;
-        if (keyY >= ly + 4) drawKey(graphics, x, keyY, w);
+        if (keyY >= ly + (tight ? 1 : 4)) drawKey(graphics, x, keyY, w, land.hasWorkedRing());
     }
 
     private String whereYouAre(LandView land, @Nullable LocalPlayer player) {
@@ -472,15 +535,24 @@ final class LandTab extends MayorPart {
         if (land.square().contains(chunkX, chunkZ)) {
             return Tr.s("screen.dynamicvillages.mayor.land.you_inside", "You: inside the land");
         }
+        if (land.border().contains(chunkX, chunkZ)) {
+            return Tr.s("screen.dynamicvillages.mayor.land.you_worked", "You: in the worked ring");
+        }
         return land.view().contains(chunkX, chunkZ)
                 ? Tr.s("screen.dynamicvillages.mayor.land.you_outside", "You: outside the land")
                 : Tr.s("screen.dynamicvillages.mayor.land.you_far", "You: off the map");
     }
 
-    private void drawKey(GuiGraphics graphics, int x, int y, int w) {
+    private void drawKey(GuiGraphics graphics, int x, int y, int w, boolean worked) {
         keySquare(graphics, x, y, GOLD);
         graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_village", "This village"), w - 14),
                 x + 14, y, MUTED, false);
+        if (worked) {
+            y += LINE_H;
+            keySquare(graphics, x, y, WORKED_EDGE);
+            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_worked", "Worked, not protected"),
+                    w - 14), x + 14, y, MUTED, false);
+        }
         keySquare(graphics, x, y + LINE_H, NEIGHBOUR_EDGE);
         graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_other", "Another village"), w - 14),
                 x + 14, y + LINE_H, MUTED, false);
@@ -693,7 +765,7 @@ final class LandTab extends MayorPart {
                 boolean on = rights.allows(rank, act);
                 boolean over = inside(mouseX, mouseY, cx, ry, cellW, h);
                 drawCell(graphics, cx, ry + inset, cellW, h - inset * 2, on,
-                        manages && ClaimRights.switchable(rank), over && !waiting);
+                        manages && ClaimRights.switchable(rank, act), over && !waiting);
                 if (over) screen.setDeferredTooltip(tooltipLines(linesOf(cellTip(rank, act, on, manages))));
             }
         }
@@ -889,9 +961,14 @@ final class LandTab extends MayorPart {
         drawSmallButton(graphics, x, by, sectionButtonW(), CONTROL_H, handLabel,
                 handOverUntil != 0 ? GOLD : TEXT, canHandOver, onHand);
         if (onHand) {
+            // A realm moves as one (VillageClaims.handOver): name every town that goes with this one.
             screen.setDeferredTooltip(tooltipLines(linesOf(canHandOver
+                    ? land.realmTowns().isEmpty()
                     ? Tr.s("screen.dynamicvillages.mayor.land.hand_over_tip", "%s becomes the owner.\nYou stay on as an Officer.",
                     pickedName)
+                    : Tr.s("screen.dynamicvillages.mayor.land.hand_over_realm_tip",
+                    "%s becomes the owner of every town\nin this realm, this one and: %s.\nYou stay on as an Officer in each.",
+                    pickedName, String.join(", ", land.realmTowns()))
                     : Tr.s("screen.dynamicvillages.mayor.land.hand_over_off_tip",
                     "Click a person in the list first.\nThey must be an Officer or Friend."))));
         }
@@ -902,8 +979,12 @@ final class LandTab extends MayorPart {
                         : Tr.s("screen.dynamicvillages.mayor.land.give_up", "Give up the village"),
                 giveUpUntil != 0 ? DENIED : TEXT, !waiting, onGive);
         if (onGive) {
-            screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.give_up_tip",
-                    "Nobody will own this village\nand the list is emptied."))));
+            screen.setDeferredTooltip(tooltipLines(linesOf(land.realmTowns().isEmpty()
+                    ? Tr.s("screen.dynamicvillages.mayor.land.give_up_tip",
+                    "Nobody will own this village\nand the list is emptied.")
+                    : Tr.s("screen.dynamicvillages.mayor.land.give_up_realm_tip",
+                    "Nobody will own any town of this realm:\nthis one and %s.\nEvery town's list is emptied.",
+                    String.join(", ", land.realmTowns())))));
         }
     }
 
@@ -1049,7 +1130,9 @@ final class LandTab extends MayorPart {
             case SHOP -> Tr.s("screen.dynamicvillages.mayor.land.right.shop", "Mayor's Shop");
             case LOOK -> Tr.s("screen.dynamicvillages.mayor.land.right.look", "Look at windows");
             case MANAGE -> Tr.s("screen.dynamicvillages.mayor.land.right.manage", "Run the village");
+            case RAID_OMEN -> Tr.s("screen.dynamicvillages.mayor.land.right.raid_omen", "Bring Bad Omen raids");
             case HARM_RESIDENT -> Tr.s("screen.dynamicvillages.mayor.land.right.harm_resident", "Hurt villagers");
+            case WAYSTONE -> Tr.s("screen.dynamicvillages.mayor.land.right.waystone", "Use waystones");
         };
     }
 
@@ -1070,8 +1153,12 @@ final class LandTab extends MayorPart {
                     "Click a building token to look at its window.\nFor players who may not use chests and blocks;\nthe others open the windows anyway.");
             case MANAGE -> Tr.s("screen.dynamicvillages.mayor.land.right.manage_tip",
                     "The Mayor's Settings, village rules and raids,\nhow each villager works, room settings\nand who sleeps where.");
+            case RAID_OMEN -> Tr.s("screen.dynamicvillages.mayor.land.right.raid_omen_tip",
+                    "Start a Bad Omen raid on this village\n(or make one stronger) with a Bad Omen,\neven while nobody is home.");
             case HARM_RESIDENT -> Tr.s("screen.dynamicvillages.mayor.land.right.harm_resident_tip",
                     "Hurt this village's villagers,\nits Mayor and its golems.");
+            case WAYSTONE -> Tr.s("screen.dynamicvillages.mayor.land.right.waystone_tip",
+                    "Open the waystones on this village's land\nand teleport to them, even without\nChests and blocks. Officers always can.");
         };
     }
 
@@ -1082,6 +1169,9 @@ final class LandTab extends MayorPart {
         }
         if (rank == ClaimRank.HOSTILE) {
             return Tr.s("screen.dynamicvillages.mayor.land.right.hostile_cell", "Hostile players may never do this.");
+        }
+        if (!ClaimRights.switchable(rank, act)) {
+            return Tr.s("screen.dynamicvillages.mayor.land.right.fixed_cell", "%s may always do this.", rankPlural(rank));
         }
         String said = on
                 ? Tr.s("screen.dynamicvillages.mayor.land.right.allowed", "%s may do this:\n%s.", rankPlural(rank), actLabel(act))
@@ -1117,6 +1207,12 @@ final class LandTab extends MayorPart {
         }
         if (section == Section.RIGHTS) return clickRights(land, x, mouseX, mouseY);
         if (section == Section.PROTECT) return clickGuards(land, x, mouseX, mouseY);
+        if (section == Section.MAP && land.mapped() && !menu.byBook()
+                && inside(mouseX, mouseY, mapButton[0], mapButton[1], mapButton[2], mapButton[3])) {
+            com.alex.test.network.compat.PacketDistributor.sendToServer(
+                    new com.alex.test.network.MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.empty()));
+            return true;
+        }
         if (section != Section.PEOPLE) return false;
         boolean manages = manages(land);
         int listY = top() + CONTENT_Y;
@@ -1225,7 +1321,7 @@ final class LandTab extends MayorPart {
         ClaimLock.Act act = ClaimRights.ROWS.get(row);
         for (int column = 0; column < GRID_RANKS.size(); column++) {
             ClaimRank rank = GRID_RANKS.get(column);
-            if (!ClaimRights.switchable(rank)
+            if (!ClaimRights.switchable(rank, act)
                     || !inside(mouseX, mouseY, gridCellX(x, column), rowsY + row * step, gridCellW(), step - 2)) continue;
             waiting = true;
             waitingSince = ticks;

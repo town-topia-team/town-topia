@@ -140,7 +140,7 @@ final class ShopTab extends MayorPart {
     private int emeralds() {
         Minecraft minecraft = Minecraft.getInstance();
         return minecraft.player == null
-                ? 0 : MayorShop.villageEmeralds(minecraft.player.getInventory(), menu.villageId());
+                ? 0 : MayorShop.villageEmeralds(minecraft.player.getInventory(), menu.realmId());
     }
 
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -203,8 +203,13 @@ final class ShopTab extends MayorPart {
 
         if (hoveredDescription != null) {
             // Wrapped: the building cards say how to build, and one line ran off the screen.
-            graphics.renderTooltip(font, font.split(Component.literal(hoveredDescription), SHOP_TOOLTIP_W),
-                    mouseX, mouseY);
+            List<net.minecraft.util.FormattedCharSequence> lines =
+                    new ArrayList<>(font.split(Component.literal(hoveredDescription), SHOP_TOOLTIP_W));
+            if (menu.byBook()) {
+                lines.addAll(font.split(Tr.c("screen.dynamicvillages.mayor.shop.by_book",
+                        "Visit the Mayor to buy.").withStyle(ChatFormatting.GOLD), SHOP_TOOLTIP_W));
+            }
+            graphics.renderTooltip(font, lines, mouseX, mouseY);
         } else if (mouseX >= balanceX && mouseX < balanceX + balanceW()
                 && mouseY >= balanceY && mouseY < balanceY + INFO_SELECTOR_H) {
             // Only this village's emeralds pay: say which ones, and how many others are ignored.
@@ -271,6 +276,12 @@ final class ShopTab extends MayorPart {
     }
 
     private static String description(TradeOfferEntry offer) {
+        // The Charter row (realms) is the shop's only Town Hall row: its hint says what it does, and the Town
+        // Hall token's own line ("Registers the village's central Town Hall") would mislead.
+        if (offer.itemId().equals(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(com.alex.test.ModItems.TOWN_HALL.get()).toString())) {
+            return capitalize(offer.hint()) + ".";
+        }
         String description = ShopTokenDescriptions.forItem(offer.itemId());
         if (description.isEmpty()) {
             description = offer.profession() ? Tr.s("screen.dynamicvillages.mayor.shop.assigns", "Assigns this profession.") : Tr.s("screen.dynamicvillages.mayor.shop.registers", "Registers this building type.");
@@ -287,9 +298,11 @@ final class ShopTab extends MayorPart {
     private void renderCard(GuiGraphics graphics, TradeOfferEntry offer, int x, int y, int cardW,
                             int held, int mouseX, int mouseY) {
         boolean affordable = held >= offer.price();
+        // By book the shop is to look at: you buy from the Mayor in person.
+        boolean buyable = affordable && !menu.byBook();
         boolean hovered = inside(mouseX, mouseY, x, y, cardW, SHOP_CARD_H);
         graphics.fill(x, y, x + cardW, y + SHOP_CARD_H, hovered ? ROW_HOVER : ROW);
-        if (hovered && affordable) graphics.fill(x, y, x + 2, y + SHOP_CARD_H, ACCENT);
+        if (hovered && buyable) graphics.fill(x, y, x + 2, y + SHOP_CARD_H, ACCENT);
         graphics.renderFakeItem(icon(offer.itemId()), x + 4, y + 6);
 
         int buttonX = x + cardW - SHOP_BUY_W - 5;
@@ -299,12 +312,12 @@ final class ShopTab extends MayorPart {
         graphics.drawString(font, Integer.toString(offer.price()), x + 41, y + 15,
                 affordable ? GOLD : MUTED, false);
 
-        boolean buttonHover = affordable && inside(mouseX, mouseY,
+        boolean buttonHover = buyable && inside(mouseX, mouseY,
                 buttonX, y + 6, SHOP_BUY_W, SHOP_BUY_H);
         graphics.fill(buttonX, y + 6, buttonX + SHOP_BUY_W, y + 6 + SHOP_BUY_H,
-                !affordable ? 0xFF242824 : buttonHover ? 0xFF4E6F53 : 0xFF3B4E3E);
+                !buyable ? 0xFF242824 : buttonHover ? 0xFF4E6F53 : 0xFF3B4E3E);
         graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.buy", "Buy"), buttonX + (SHOP_BUY_W - font.width(Tr.s("screen.dynamicvillages.mayor.buy", "Buy"))) / 2,
-                y + 10, affordable ? TEXT : MUTED, false);
+                y + 10, buyable ? TEXT : MUTED, false);
     }
 
     // ---------------------------------------------------------------------
@@ -342,7 +355,7 @@ final class ShopTab extends MayorPart {
                     if (inside(mouseX, mouseY, buttonX, cardY + 6,
                             SHOP_BUY_W, SHOP_BUY_H)) {
                         TradeOfferEntry offer = entries.get(index);
-                        if (emeralds() >= offer.price()) {
+                        if (!menu.byBook() && emeralds() >= offer.price()) {
                             PacketDistributor.sendToServer(new MayorTradePayloads.Buy(menu.mayorId(), offer.itemId()));
                         }
                         return true;

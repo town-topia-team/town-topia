@@ -105,6 +105,8 @@ public final class VillagerJobManager {
             case CHILD -> false;
             case CAPTAIN -> CaptainAssignmentHandler.assignFirstTime(villager);
             case MAGE -> com.alex.test.village.villagers.mage.MageAssignmentHandler.assignFirstTime(villager);
+            case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler.assignFirstTime(villager);
+            case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler.assignFirstTime(villager);
         };
     }
 
@@ -217,6 +219,20 @@ public final class VillagerJobManager {
                     TradesmanAssignmentHandler::assignFirstTime,
                     Tr.c("chat.dynamicvillages.job.could_not_become_tradesman",
                     "This villager could not become a tradesman."));
+        }
+        if (com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler
+                .isRelicHunterToken(player.getItemInHand(hand))) {
+            return assignProfession(villager, player, hand, Profession.RELIC_HUNTER,
+                    com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler::assignFirstTime,
+                    Tr.c("chat.dynamicvillages.job.could_not_become_relic_hunter",
+                    "This villager could not become a delver."));
+        }
+        if (com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler
+                .isCartographerToken(player.getItemInHand(hand))) {
+            return assignProfession(villager, player, hand, Profession.CARTOGRAPHER,
+                    com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler::assignFirstTime,
+                    Tr.c("chat.dynamicvillages.job.could_not_become_cartographer",
+                    "This villager could not become a cartographer."));
         }
         return InteractionResult.PASS;
     }

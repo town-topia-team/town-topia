@@ -54,8 +54,26 @@ public final class PlacedLand extends SavedData {
         return positions.contains(pos);
     }
 
+    /**
+     * Whether this is ground a village road may be laid over: soil, whoever put it there, and rock or snow that nobody
+     * is known to have put there (blocks from before this was kept are not known).
+     */
+    public boolean isRoadGround(BlockPos pos, BlockState state) {
+        return switch (LevelLandView.group(state)) {
+            case SOIL -> true;
+            case ROCK -> !positions.contains(pos.asLong());
+            case FROZEN -> state.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK) && !positions.contains(pos.asLong());
+            default -> false;
+        };
+    }
+
     int size() {
         return positions.size();
+    }
+
+    /** Whether somebody is known to have put the block here. */
+    public static boolean isPlaced(ServerLevel level, BlockPos pos) {
+        return get(level).positions.contains(pos.asLong());
     }
 
     /** Something placed {@code state} here: remembered when a copy would otherwise have to guess. */

@@ -21,7 +21,7 @@ public final class StorageTokenHint {
     private static String managed(@javax.annotation.Nullable ItemFrameTokenRegistry.TokenType type) {
         if (type == null) return null;
         return switch (type) {
-            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH ->
+            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH, DIG_SITE, TAVERN, MAP_ROOM ->
                     com.alex.test.village.building.BuildingRequirements.displayName(type);
             default -> null;
         };

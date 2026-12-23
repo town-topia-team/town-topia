@@ -1,10 +1,8 @@
 package com.alex.test.client;
 
-import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -15,11 +13,14 @@ import java.util.Random;
 import java.util.function.Supplier;
 
 /**
- * One tip about the mod in chat a few seconds after joining a world
- * (Mods > TownTopia > Config, "showTips", turns it off). Most of what
- * testers reported as "broken" in the first weeks was a rule nobody had told
- * them: the Merchant only buys what the village made, a filter on the only
- * chest stops a job, the bell is an alarm. Only this player sees it.
+ * Tips about the mod, one at a time under the first steps in the Mayor's Book
+ * ({@code ui/screen/FirstStepsPage}; Mods > TownTopia > Config, "showTips",
+ * turns them off). Until 12-21 one came in chat after joining a world. Most of
+ * what testers reported as "broken" in the first weeks was a rule nobody had
+ * told them: the Merchant only buys what the village made, a filter on the only
+ * chest stops a job, the bell is an alarm.
+ *
+ * <p>One thing is still said in chat after joining: the Fast Item Frames warning.
  */
 public final class JoinTips {
     private JoinTips() {}
@@ -45,7 +46,7 @@ public final class JoinTips {
             () -> Tr.c("tip.dynamicvillages.stock",
                     "The Stock tab of the storage room lets you order dishes and tools: \"always keep 16 bread\" and the Cook sees to it."),
             () -> Tr.c("tip.dynamicvillages.tradesman",
-                    "Hire a Tradesman early. He sells the village's spare goods to the Merchant even when you are not there."),
+                    "Hire a Tradesman early. He sells the village's spare goods to the visiting Merchant, so you do not have to."),
             () -> Tr.c("tip.dynamicvillages.ceiling",
                     "Villagers feel crowded under a ceiling two blocks high. Three blocks of headroom counts every floor tile in full."),
             () -> Tr.c("tip.dynamicvillages.guide",
@@ -55,11 +56,22 @@ public final class JoinTips {
 
     private static final Random RANDOM = new Random();
     private static int countdown = -1;
-    private static int lastTip = -1;
+    /** The tip shown now; another one each time the game starts. */
+    private static int tip = RANDOM.nextInt(TIPS.size());
+
+    public static String tip() {
+        return TIPS.get(tip).get().getString();
+    }
+
+    /** The one after it, round and round, so clicking through shows them all. */
+    public static void nextTip() {
+        tip = (tip + 1) % TIPS.size();
+    }
 
     @SubscribeEvent
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
         countdown = DELAY_TICKS;
+        nextTip();
     }
 
     /**
@@ -67,6 +79,7 @@ public final class JoinTips {
      * item frame entities, so with it a token hung in a frame registers
      * nothing (reported on CurseForge 11-13). Said once per join, whatever
      * the tip setting: a village that silently never forms is worse than a line of chat.
+     * A new tip is picked for the book at the same time.
      */
     private static boolean frameModLoaded() {
         return net.minecraftforge.fml.ModList.get().isLoaded("fastitemframes");
@@ -88,12 +101,5 @@ public final class JoinTips {
                     "[TownTopia] The mod Fast Item Frames turns item frames into blocks. TownTopia reads its tokens from real item frames, so tokens may not register while it is installed.")
                     .withStyle(ChatFormatting.YELLOW), false);
         }
-        if (!ClientConfig.showTips()) return;
-        int pick = RANDOM.nextInt(TIPS.size());
-        if (pick == lastTip) pick = (pick + 1) % TIPS.size();
-        lastTip = pick;
-        minecraft.player.displayClientMessage(Component.empty()
-                .append(Tr.c("tip.dynamicvillages.prefix", "[TownTopia tip] ").withStyle(ChatFormatting.GREEN))
-                .append(TIPS.get(pick).get().withStyle(ChatFormatting.GRAY)), false);
     }
 }

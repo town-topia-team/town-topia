@@ -252,6 +252,7 @@ public final class AwayTrees {
         private void plant(ServerLevel level, List<BlockPos> spot) {
             if (spot.isEmpty()) return;
             for (BlockPos pos : spot) {
+                if (mgr.keepsClear(pos)) return;
                 if (!level.isLoaded(pos) || !level.getBlockState(pos).canBeReplaced()
                         || !sapling.canSurvive(level, pos)) {
                     notPlanted++;

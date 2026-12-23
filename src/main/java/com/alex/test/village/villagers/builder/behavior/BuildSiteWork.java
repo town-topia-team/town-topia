@@ -1,6 +1,7 @@
 package com.alex.test.village.villagers.builder.behavior;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.animation.BuilderMove;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -50,10 +51,14 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -70,8 +75,18 @@ import java.util.UUID;
 final class BuildSiteWork {
     enum Result { WORKING, NOTHING }
 
-    /** How far the Builder reaches from its eyes to a block's middle. */
+    /** How far the Builder reaches from its eyes to a block's middle, from a spot beside it. */
     private static final double REACH_SQ = 5.0 * 5.0;
+    /**
+     * How far it throws when it gets no nearer (WalkFeel.buildFar): a spot is picked within FAR blocks of the eyes; where the
+     * walk there really ended may be a little further off.
+     */
+    private static final int FAR = 16;
+    private static final double FAR_SQ = FAR * FAR, FAR_FROM_HERE_SQ = (FAR + 0.75) * (FAR + 0.75);
+    /** Already in reach, it still walks to a spot at least this much nearer (blocks) before it throws. */
+    private static final double WORTH_WALKING = 2;
+    /** Most spots looked from, nearest first, for one that sees the cell. */
+    private static final int MOST_LOOKS = 48;
     private static final int SCAN_PER_TICK = 512;
     /** How long placing or breaking one block takes (1 s; a setting until 10-25). */
     private static final int BLOCK_TICKS = 20;
@@ -154,6 +169,32 @@ final class BuildSiteWork {
     private int timer;
     private int lastLayer = -1, lastSentProgress = -1;
     private String shownLabel = "";
+    /** His body in the moves of tools/builder (WalkFeel.buildMoves). */
+    private final BuilderPoses poses = new BuilderPoses();
+    /** The cell being worked plays one of those moves; else the old swing of the tool. */
+    private boolean ownMove;
+    /** The walk running is only a step closer ({@link #closeSpot}): when it fails, the cell is not put off. */
+    private boolean steppingCloser;
+    /** The cell he could not step closer to: done from where he is, or from further off, as before. */
+    @Nullable private BlockPos noCloserFor;
+    /** The cell for which the nearest spot to throw from has been looked up ({@link #farSpot}). */
+    @Nullable private BlockPos noNearerFor;
+    /** The spot of the walk that just ended, until he has taken the last step onto it. */
+    @Nullable private BlockPos cameTo;
+    /** Where the walk running goes. */
+    @Nullable private BlockPos walkingTo;
+
+    /** When a Builder last read which order's plan; again for another order, or after half a day. In memory only. */
+    private record PlanRead(UUID project, long at) {}
+
+    private static final Map<UUID, PlanRead> PLANS_READ = new HashMap<>();
+    private static final long READ_AGAIN_TICKS = 12000;
+    /** He looks back at a finished build from at most this far from its middle, on top of half its size. */
+    private static final int LOOK_BACK_BLOCKS = 10;
+    /** A walk at least this long (blocks) is done with the block in his arms. */
+    private static final int CARRY_BLOCKS = 4;
+    /** A step closer is picked for this many of the next cells, looked for among this many. */
+    private static final int NEXT_CELLS = 5, NEXT_CELLS_SCAN = 24;
 
     // =========================================================================
     // Asked by BuilderActivity
@@ -173,10 +214,21 @@ final class BuildSiteWork {
     }
 
     boolean moving() {
-        return sub instanceof MoveActivity;
+        return sub instanceof MoveActivity && !poses.isBusy();
     }
 
     Result tick(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        // Going down on the knee, getting up, reading the plan: that first.
+        if (poses.busy(npc)) return Result.WORKING;
+        // A walk or a trip starts on his feet; on a walk to a cell he may have its block in his arms.
+        if (sub != null && poses.finish(npc, sub instanceof MoveActivity)) return Result.WORKING;
+        Result result = work(ctx);
+        // Nothing to build now: up from the knee, and a look at what he finished, before he goes inspecting.
+        return result == Result.NOTHING && poses.finish(npc, false) ? Result.WORKING : result;
+    }
+
+    private Result work(Activity.Context ctx) {
         if (tripOrderGone(ctx)) {
             // Stopped like an interrupt: what it carries stays in the pack; below it lets go of its own hold only.
             diary(ctx, "BUILDER trip stopped: its order was cancelled or paused");
@@ -223,9 +275,22 @@ final class BuildSiteWork {
             }
             return Result.WORKING;
         }
-        if (pauseUntil > now) return Result.WORKING;
+        if (pauseUntil > now) {
+            poses.finish(ctx.npc(), false);
+            return Result.WORKING;
+        }
         if (timer > 0) {
-            animate(ctx);
+            if (!ownMove) animate(ctx);
+            else if (poses.holdWork(ctx.npc())) {
+                timer = BLOCK_TICKS + poses.extra() + 1;   // its clip had to start over
+                if (action == BuildSite.Need.CLEAR && target != null) {
+                    if (poses.toolOut()) showThrown(ctx, target);
+                    else {
+                        Item tool = digTool(ctx.level().getBlockState(target));
+                        if (tool != null) show(ctx, tool, BLOCK_TICKS + 6);
+                    }
+                }
+            }
             if (--timer == 0) act(ctx, project, blueprint, now);
             return Result.WORKING;
         }
@@ -254,7 +319,13 @@ final class BuildSiteWork {
         target = null;
         action = null;
         arrivedFor = null;
+        noCloserFor = null;
+        noNearerFor = null;
+        steppingCloser = false;
+        cameTo = null;
+        walkingTo = null;
         emptyHand(ctx);
+        poses.drop(ctx.npc());
         // The claim stays until it runs out, so this Builder carries on after the interrupt; its cell is free now.
         working(ctx, -1);
         MAKING.remove(ctx.npc().getUUID());
@@ -292,7 +363,7 @@ final class BuildSiteWork {
                 progress(ctx, project, blueprint);
                 if (standingBy++ < STAND_BY_TICKS) {
                     emptyHand(ctx);
-                    ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+                    if (!poses.finish(ctx.npc(), false)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
                     return Result.WORKING;
                 }
                 standingBy = 0;
@@ -338,7 +409,7 @@ final class BuildSiteWork {
             projects.touched();
             return null;
         }
-        if (project.deferred == 0) return finish(ctx, project, 0);
+        if (project.deferred == 0) return finish(ctx, project, blueprint, 0);
         int skipped = project.deferred;
         boolean idle = project.changedThisPass == 0;
         project.phase = BuildProjects.Project.CLEAR;
@@ -352,7 +423,7 @@ final class BuildSiteWork {
             projects.touched();
             return null;
         }
-        if (++project.idlePasses >= MAX_IDLE_PASSES) return finish(ctx, project, skipped);
+        if (++project.idlePasses >= MAX_IDLE_PASSES) return finish(ctx, project, blueprint, skipped);
         projects.touched();
         waitAll(ctx, project, now, skipped + (skipped == 1 ? " block" : " blocks") + " can't go in yet. Trying again soon.");
         return Result.NOTHING;
@@ -383,12 +454,52 @@ final class BuildSiteWork {
             int each = BlueprintMaterials.itemsPerBlock(wanted);
             if (onHand(ctx, project, item) < each) return fetch(ctx, project, blueprint, item, each, now);
         }
+        boolean placing = need == BuildSite.Need.PLACE;
+        if (cameTo != null) {
+            // The walk ended near its spot: the last step onto it, before he looks what he can do from there.
+            BlockPos spot = cameTo;
+            if (WalkFeel.buildMoves && Math.abs(spot.getY() - ctx.npc().getY()) < 0.6
+                    && spot.distToCenterSqr(ctx.npc().getX(), spot.getY() + 0.5, ctx.npc().getZ()) < 1.5 * 1.5
+                    && poses.stepIn(ctx.npc(), spot)) {
+                label(ctx, "build");
+                return Result.WORKING;
+            }
+            cameTo = null;
+        }
+        BlockPos avoid = WalkFeel.buildApart ? partnerPos(ctx, project, now) : null;
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
+        boolean far = WalkFeel.buildFar;
+        // Near enough for one of his moves from here; by hand is better still, and he looks for that before he throws.
+        boolean near = handy(feet, pos, placing) && (!far || reaches(feet, pos));
+        if (WalkFeel.buildClose && !pos.equals(arrivedFor) && !pos.equals(noCloserFor)
+                && !(near && (!far || byHand(feet, pos, placing)))) {
+            // The map learns of his own blocks only after ten quiet seconds: without this he walked against the wall he had
+            // just put there and stood pushing at it. A small piece of map, and nothing at all when no block changed.
+            ctx.mgr().updateMapNow();
+            BlockPos spot = closeSpot(ctx, project, blueprint, pos, need, avoid);
+            if (spot != null && near && !byHand(spot, pos, placing)) spot = null;      // no better there than here
+            if (spot != null) {
+                steppingCloser = true;
+                return walk(ctx, pos, spot, placing ? wanted : null);
+            }
+            noCloserFor = pos;
+        }
+        if (far && !near && !pos.equals(arrivedFor) && !pos.equals(noNearerFor)) {
+            // His hands get at it from nowhere: the nearest spot that sees it, asked once a cell. When the walk there
+            // fails he does it from where he is, if that is in reach.
+            noNearerFor = pos;
+            BlockPos spot = farSpot(ctx, project, blueprint, pos, need, avoid);
+            if (spot == null && avoid != null && !inReach(ctx, pos)) spot = farSpot(ctx, project, blueprint, pos, need, null);
+            if (spot != null) {
+                steppingCloser = true;
+                return walk(ctx, pos, spot, placing ? wanted : null);
+            }
+        }
         if (!inReach(ctx, pos)) {
-            if (pos.equals(arrivedFor)) {
+            if (far || pos.equals(arrivedFor)) {
                 defer(ctx, project);
                 return Result.WORKING;
             }
-            BlockPos avoid = WalkFeel.buildApart ? partnerPos(ctx, project, now) : null;
             BlockPos spot = standSpot(ctx, project, blueprint, pos, avoid);
             // Nowhere else in reach: beside the other Builder is still better than putting the cell off.
             if (spot == null && avoid != null) spot = standSpot(ctx, project, blueprint, pos, null);
@@ -396,20 +507,100 @@ final class BuildSiteWork {
                 defer(ctx, project);
                 return Result.WORKING;
             }
-            target = pos;
-            sub = new MoveActivity(spot, VillagerModel.WALK_SPEED, true, true);
-            label(ctx, "build_walk");
-            return Result.WORKING;
+            return walk(ctx, pos, spot, placing ? wanted : null);
+        }
+        ownMove = false;
+        if (WalkFeel.buildMoves) {
+            if (placing && !holds(level, pos, wanted)) {
+                // It would not stay there: put off before he swings it in, not after.
+                defer(ctx, project);
+                return Result.WORKING;
+            }
+            if (planUnread(ctx, project, now)) {
+                emptyHand(ctx);
+                poses.moment(ctx.npc(), VillagerAnimationState.BUILDER_PLAN, middle(project, blueprint));
+                doing(ctx, project, "Reading the plan");
+                label(ctx, "build");
+                return Result.WORKING;
+            }
+            // Down on his knee or up from it first; then this cell comes up again.
+            if (!startMove(ctx, pos, wanted, placing)) {
+                label(ctx, "build");
+                return Result.WORKING;
+            }
         }
         target = pos;
         action = need;
-        timer = BLOCK_TICKS;
-        if (need == BuildSite.Need.PLACE) show(ctx, wanted.getBlock().asItem(), timer + 5);
-        else startDig(ctx, level.getBlockState(pos));
+        timer = BLOCK_TICKS + (ownMove ? poses.extra() : 0);
+        if (!ownMove) {
+            if (placing) show(ctx, wanted.getBlock().asItem(), timer + 5);
+            else startDig(ctx, level.getBlockState(pos));
+        }
         doing(ctx, project, "Building");
         label(ctx, "build");
-        animate(ctx);
+        if (ownMove) poses.holdWork(ctx.npc());
+        else animate(ctx);
         return Result.WORKING;
+    }
+
+    /** Walks to a spot to do {@code pos} from; a longer way with {@code load}, the block it needs, in his arms. */
+    private Result walk(Activity.Context ctx, BlockPos pos, BlockPos spot, @Nullable BlockState load) {
+        target = pos;
+        walkingTo = spot;
+        cameTo = null;
+        sub = new MoveActivity(spot, VillagerModel.WALK_SPEED, true, true);
+        boolean carries = load != null && WalkFeel.buildMoves && !spot.closerThan(ctx.npc().blockPosition(), CARRY_BLOCKS);
+        if (carries) emptyHand(ctx);
+        poses.carry(ctx.npc(), carries ? load : null, carries ? pos : null);
+        label(ctx, "build_walk");
+        return Result.WORKING;
+    }
+
+    /**
+     * Starts the move that fits this cell: a block put in place, or one over his head broken. False when he has to get down
+     * or up first. A block lower than that is dug with the old swing, on his feet.
+     */
+    private boolean startMove(Activity.Context ctx, BlockPos pos, BlockState wanted, boolean placing) {
+        NpcEntity npc = ctx.npc();
+        if (placing) {
+            emptyHand(ctx);
+            return ownMove = poses.place(npc, pos, wanted);
+        }
+        BlockPos feet = NavGraph.feetCell(npc);
+        int side = Math.max(Math.abs(pos.getX() - feet.getX()), Math.abs(pos.getZ() - feet.getZ()));
+        if (WalkFeel.buildFar && (side > 2 || Math.abs(pos.getY() - feet.getY()) > 3)) {
+            // Out of the tool's reach: he throws it.
+            if (!poses.throwTool(npc, pos)) return false;
+            showThrown(ctx, pos);
+            return ownMove = true;
+        }
+        if (pos.getY() < feet.getY() + 2) return !poses.getUp(npc);
+        if (!poses.digUp(npc, pos)) return false;
+        Item tool = digTool(ctx.level().getBlockState(pos));
+        if (tool == null) emptyHand(ctx);
+        else show(ctx, tool, BLOCK_TICKS + 5);
+        return ownMove = true;
+    }
+
+    /** The tool he throws, his until it is back in his hand; a pickaxe for what comes away by hand. */
+    private void showThrown(Activity.Context ctx, BlockPos pos) {
+        Item tool = digTool(ctx.level().getBlockState(pos));
+        show(ctx, tool == null ? Items.IRON_PICKAXE : tool, BLOCK_TICKS + poses.extra() + poses.comeBackTicks() + 6);
+    }
+
+    /** Once an order, and again after a long break: he reads the plan before he starts. */
+    private static boolean planUnread(Activity.Context ctx, BuildProjects.Project project, long now) {
+        PlanRead last = PLANS_READ.get(ctx.npc().getUUID());
+        if (last != null && last.project().equals(project.id) && now - last.at() < READ_AGAIN_TICKS && now >= last.at()) {
+            return false;
+        }
+        PLANS_READ.put(ctx.npc().getUUID(), new PlanRead(project.id, now));
+        return true;
+    }
+
+    private static Vec3 middle(BuildProjects.Project project, Blueprint blueprint) {
+        return new Vec3(project.origin.getX() + blueprint.sizeX() / 2.0, project.origin.getY() + blueprint.sizeY() / 2.0,
+                project.origin.getZ() + blueprint.sizeZ() / 2.0);
     }
 
     // =========================================================================
@@ -422,8 +613,13 @@ final class BuildSiteWork {
         target = null;
         action = null;
         arrivedFor = null;
+        noCloserFor = null;
+        noNearerFor = null;
         working(ctx, -1);
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        // One of his own moves holds its last frame until the next one follows on.
+        if (ownMove && poses.toolOut()) poses.comeBack();
+        else if (ownMove) poses.done(ctx.npc());
+        else ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         if (pos == null || planned == null) return;
         ServerLevel level = ctx.level();
         BlockPos local = pos.subtract(project.origin);
@@ -493,8 +689,7 @@ final class BuildSiteWork {
                 return;
             }
         }
-        if (!wanted.canSurvive(level, pos)
-                || wanted.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) {
+        if (!holds(level, pos, wanted)) {
             defer(ctx, project);
             return;
         }
@@ -534,9 +729,16 @@ final class BuildSiteWork {
         level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F,
                 sound.getPitch() * 0.8F);
         ctx.mgr().noteBlockChanged(pos);
+        com.alex.test.village.brain.DiaryWork.count(ctx, "BUILT", 1);
         advance(project);
         project.changedThisPass++;
         BuildProjects.get(level.getServer()).touched();
+    }
+
+    /** The block would stay where it is put: a torch has its wall, sand its ground. */
+    private static boolean holds(ServerLevel level, BlockPos pos, BlockState wanted) {
+        return wanted.canSurvive(level, pos)
+                && !(wanted.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below())));
     }
 
     /** Signs, banners and the like get their saved look (contents were stripped when the file was read). */
@@ -625,7 +827,7 @@ final class BuildSiteWork {
             // The other Builder is making these right now: look again soon instead of making them twice.
             pauseUntil = now + PAUSE_TICKS;
             emptyHand(ctx);
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            if (!poses.finish(ctx.npc(), false)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             return Result.WORKING;
         }
         for (UUID giver : GivenBlocks.get(ctx.level().getServer()).givers(project.villageId, project.orderedBy)) {
@@ -726,11 +928,12 @@ final class BuildSiteWork {
             }
         }
         if (done instanceof MoveActivity) {
-            if (status == Activity.Status.FAILED) {
-                if (project != null) defer(ctx, project);
-            } else {
+            if (status != Activity.Status.FAILED) {
                 arrivedFor = target;
-            }
+                cameTo = walkingTo;
+            } else if (steppingCloser) noCloserFor = target;      // no way there: from here, or from further off
+            else if (project != null) defer(ctx, project);
+            steppingCloser = false;
             target = null;
             return Result.WORKING;
         }
@@ -771,7 +974,70 @@ final class BuildSiteWork {
     // =========================================================================
 
     private static boolean inReach(Activity.Context ctx, BlockPos pos) {
-        return ctx.npc().getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= REACH_SQ;
+        return ctx.npc().getEyePosition().distanceToSqr(Vec3.atCenterOf(pos))
+                <= (WalkFeel.buildFar ? FAR_FROM_HERE_SQ : REACH_SQ);
+    }
+
+    /**
+     * Where to throw from (WalkFeel.buildFar), once {@link #closeSpot} found nothing: of the spots he can really walk to, the
+     * nearest that sees the cell; with none that does, the nearest. Null to stay: he is in reach, sees it, and no spot is
+     * clearly nearer. The next cells count a little, so he does not step along for every single one.
+     */
+    @Nullable
+    private BlockPos farSpot(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
+                             BuildSite.Need need, @Nullable BlockPos avoid) {
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null) return null;
+        BlockPos here = NavGraph.feetCell(ctx.npc());
+        // In the cell himself, or on top of the block to break: he has to step aside, however near he is.
+        boolean inTheWay = here.equals(pos) || here.above().equals(pos) || here.below().equals(pos);
+        boolean reachesNow = !inTheWay && inReach(ctx, pos), seesNow = reachesNow && sees(ctx.level(), here, pos);
+        double nearer = reachesNow ? away(here, pos) - WORTH_WALKING : Double.MAX_VALUE;
+        if (seesNow && nearer <= 0) return null;
+        int box = seesNow ? Math.min(FAR, (int) Math.ceil(nearer)) : FAR;
+        List<BlockPos> next = nextCells(ctx, project, blueprint, need);
+        record Spot(BlockPos feet, double cost) {}
+        List<Spot> spots = new ArrayList<>();
+        graph.forEachNodeInBox(pos, box, box + 2, node -> {
+            BlockPos feet = node.feetPos();
+            if (!node.isRoutable() || eyesToSq(feet, pos) > FAR_SQ) return;
+            if (seesNow && away(feet, pos) > nearer) return;
+            if (feet.equals(pos) || feet.above().equals(pos) || feet.below().equals(pos)) return;
+            if (avoid != null && feet.closerThan(avoid, 1.5)) return;
+            if (filled(project, blueprint, feet) || filled(project, blueprint, feet.above())) return;
+            double later = 0;
+            for (BlockPos cell : next) later += away(feet, cell);
+            spots.add(new Spot(feet, away(feet, pos) + (next.isEmpty() ? 0 : 0.25 * later / next.size())
+                    + 0.02 * Math.sqrt(feet.distSqr(here))));
+        });
+        spots.sort(java.util.Comparator.comparingDouble(Spot::cost));
+        BlockPos blind = null;
+        int looks = 0;
+        for (Spot spot : spots) {
+            // Wall tops and roofs are on the map too, often with no way up.
+            if (!ctx.model().canReach(graph, spot.feet())) continue;
+            if (sees(ctx.level(), spot.feet(), pos)) return spot.feet();
+            if (blind == null) blind = spot.feet();
+            if (++looks >= MOST_LOOKS) break;
+        }
+        // Nothing sees it: never put off for that, but no walk either unless it brings him nearer.
+        return blind == null || seesNow || reachesNow && away(blind, pos) > nearer ? null : blind;
+    }
+
+    /** How far a cell is from someone standing at {@code feet}: along the ground plus up or down from his eyes. */
+    private static double away(BlockPos feet, BlockPos pos) {
+        double dx = pos.getX() - feet.getX(), dz = pos.getZ() - feet.getZ();
+        return Math.sqrt(dx * dx + dz * dz) + Math.abs(pos.getY() - feet.getY() - 1.1);
+    }
+
+    /** Nothing solid between his eyes at {@code feet} and the cell. */
+    private static boolean sees(ServerLevel level, BlockPos feet, BlockPos pos) {
+        if (!level.hasChunksAt(Math.min(feet.getX(), pos.getX()), Math.min(feet.getZ(), pos.getZ()),
+                Math.max(feet.getX(), pos.getX()), Math.max(feet.getZ(), pos.getZ()))) return false;
+        Vec3 eyes = new Vec3(feet.getX() + 0.5, feet.getY() + 1.6, feet.getZ() + 0.5);
+        BlockHitResult hit = level.clip(new ClipContext(eyes, Vec3.atCenterOf(pos), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, null));
+        return hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(pos);
     }
 
     /** A walkable spot near the cell, in reach, not where the blueprint puts a solid block. */
@@ -790,6 +1056,80 @@ final class BuildSiteWork {
             return new Vec3(feet.getX() + 0.5, feet.getY() + 1.6, feet.getZ() + 0.5).distanceToSqr(middle) <= REACH_SQ;
         });
         return node == null ? null : node.feetPos();
+    }
+
+    /** Near enough to do {@code pos} from {@code feet} by hand, or with a tool ({@link BuilderMove}). */
+    private static boolean handy(BlockPos feet, BlockPos pos, boolean placing) {
+        int dx = pos.getX() - feet.getX(), dy = pos.getY() - feet.getY(), dz = pos.getZ() - feet.getZ();
+        return placing ? BuilderMove.handy(dx, dy, dz) : BuilderMove.handyToDig(dx, dy, dz);
+    }
+
+    /** With nothing thrown from there ({@link BuilderMove#byHand}). */
+    private static boolean byHand(BlockPos feet, BlockPos pos, boolean placing) {
+        int dx = pos.getX() - feet.getX(), dy = pos.getY() - feet.getY(), dz = pos.getZ() - feet.getZ();
+        return placing ? BuilderMove.byHand(dx, dy, dz) : BuilderMove.byHandToDig(dx, dy, dz);
+    }
+
+    /**
+     * A spot to do this cell from by hand (WalkFeel.buildClose): one that also does for the next cells of the row, so he
+     * steps along it a few blocks at a time, and near where he is. Null when the map has none.
+     */
+    @Nullable
+    private BlockPos closeSpot(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
+                               BuildSite.Need need, @Nullable BlockPos avoid) {
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null) return null;
+        boolean placing = need == BuildSite.Need.PLACE;
+        BlockPos from = ctx.npc().blockPosition();
+        List<BlockPos> next = nextCells(ctx, project, blueprint, need);
+        BlockPos best = null;
+        double bestScore = 0;
+        for (NavNode node : graph.nodesInBox(pos, 2, 5)) {
+            BlockPos feet = node.feetPos();
+            if (!node.isRoutable() || !handy(feet, pos, placing) || !reaches(feet, pos)) continue;
+            if (feet.equals(pos) || feet.above().equals(pos) || feet.below().equals(pos)) continue;
+            if (avoid != null && feet.closerThan(avoid, 1.5)) continue;
+            if (filled(project, blueprint, feet) || filled(project, blueprint, feet.above())) continue;
+            double score = -0.7 * Math.sqrt(feet.distSqr(from));
+            for (BlockPos cell : next) {
+                if (!handy(feet, cell, placing) || !reaches(feet, cell)) break;
+                score += 3;
+            }
+            // By hand rather than thrown, where he has the choice: whatever the next cells say.
+            if (WalkFeel.buildFar) {
+                if (!byHand(feet, pos, placing)) score -= 100;
+            } else if (placing && (pos.getY() - feet.getY() > 2
+                    || Math.max(Math.abs(pos.getX() - feet.getX()), Math.abs(pos.getZ() - feet.getZ())) > 1)) score -= 2;
+            // Asked last, of the few that would win: a finished wall top or roof is on the map too, but with no way up.
+            if ((best == null || score > bestScore) && ctx.model().canReach(graph, feet)) {
+                best = feet;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    /** This cell and the next few of this phase that need the same, from this Builder's end. */
+    private List<BlockPos> nextCells(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint,
+                                     BuildSite.Need need) {
+        List<BlockPos> next = new ArrayList<>();
+        int step = end == End.FRONT ? 1 : -1, cells = BuildSite.cells(blueprint);
+        for (int i = mark(project), n = 0; n < NEXT_CELLS_SCAN && next.size() < NEXT_CELLS; i += step, n++) {
+            if (i < 0 || i >= cells || end == End.BACK && i < project.cursor) break;
+            if (BuildSite.doneFromBack(blueprint, project, i)) continue;
+            BlockPos local = BuildSite.local(blueprint, project.phase, i), at = project.origin.offset(local);
+            if (ctx.level().hasChunkAt(at)
+                    && BuildSite.need(ctx.level(), at, BuildSite.wanted(blueprint, local), project.phase) == need) next.add(at);
+        }
+        return next;
+    }
+
+    private static boolean reaches(BlockPos feet, BlockPos pos) {
+        return eyesToSq(feet, pos) <= REACH_SQ;
+    }
+
+    private static double eyesToSq(BlockPos feet, BlockPos pos) {
+        return new Vec3(feet.getX() + 0.5, feet.getY() + 1.6, feet.getZ() + 0.5).distanceToSqr(Vec3.atCenterOf(pos));
     }
 
     private static boolean filled(BuildProjects.Project project, Blueprint blueprint, BlockPos world) {
@@ -933,6 +1273,9 @@ final class BuildSiteWork {
         project.deferred++;
         advance(project);
         working(ctx, -1);
+        // On the next pass he looks for a spot again: by then there may be a floor to stand on.
+        noCloserFor = null;
+        noNearerFor = null;
         BuildProjects.get(ctx.level().getServer()).touched();
     }
 
@@ -957,7 +1300,7 @@ final class BuildSiteWork {
         }
     }
 
-    private Result finish(Activity.Context ctx, BuildProjects.Project project, int skipped) {
+    private Result finish(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, int skipped) {
         MinecraftServer server = ctx.level().getServer();
         BuildProjects projects = BuildProjects.get(server);
         if (partner(ctx, project, ctx.level().getGameTime()) != null) FINISHED_WITH_PARTNER.add(project.id);
@@ -973,6 +1316,13 @@ final class BuildSiteWork {
         ServerPlayer orderer = project.orderedBy == null ? null : server.getPlayerList().getPlayer(project.orderedBy);
         if (orderer != null) orderer.displayClientMessage(Component.literal(message), false);
         BuildOrders.changed(server, project.villageId);
+        // All of it stands: he takes a step back and looks at it, before anything else (poses go first in tick).
+        Vec3 middle = middle(project, blueprint);
+        double far = LOOK_BACK_BLOCKS + Math.max(blueprint.sizeX(), blueprint.sizeZ()) / 2.0;
+        if (WalkFeel.buildMoves && skipped == 0
+                && ctx.npc().position().multiply(1, 0, 1).distanceToSqr(middle.multiply(1, 0, 1)) < far * far) {
+            poses.moment(ctx.npc(), VillagerAnimationState.BUILDER_PROUD, middle);
+        }
         // Leftovers, dug-up blocks too, go to storage; with nothing to bank, no walk.
         if (DepositActivity.countDepositable(ctx) > 0) {
             sub = new DepositActivity();
@@ -993,6 +1343,7 @@ final class BuildSiteWork {
         VillagerAnimationState pose = action == BuildSite.Need.CLEAR ? VillagerAnimationState.MINE
                 : pos.getY() < ctx.npc().getBlockY() ? VillagerAnimationState.PLANT : VillagerAnimationState.FORGE;
         ctx.npc().setAnimation(pose);
+        if (WalkFeel.buildMoves) poses.face(ctx.npc(), pos);
         ctx.npc().getLookControl().setLookAt(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 30f, 30f);
     }
 

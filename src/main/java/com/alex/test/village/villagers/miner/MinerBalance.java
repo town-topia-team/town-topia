@@ -7,8 +7,9 @@ import net.minecraft.world.item.Items;
 /**
  * Shared live/offline miner balance.
  *
- * <p>The pickaxe decides how many swings a block takes: wood 5, stone 4, iron
- * 3, diamond 2, netherite and gold 1. Efficiency cuts that count by vanilla's
+ * <p>The pickaxe decides how long a block takes, counted in swings of 2.5 s: wood 5, stone 4, iron
+ * 3, diamond 2, netherite and gold 1 (what is seen is many quicker hits in that time, wood 16 to
+ * netherite 4: animation/MinerSwing). Efficiency cuts that count by vanilla's
  * own ratio -- the tier's speed against its speed plus Efficiency's lvl² + 1
  * -- rounded up, never below one swing. The pickaxe and its Efficiency also
  * decide how fast each swing plays, from 1× for a wooden pickaxe up to

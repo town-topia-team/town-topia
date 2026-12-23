@@ -28,6 +28,46 @@ public final class MerchantTradePayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** A player buys one lot of the merchant's ware {@code wareIndex} (project 2 R7); stock and price checked there. */
+    public record Buy(int merchantId, int wareIndex) implements CustomPacketPayload {
+        public static final Type<Buy> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "merchant_buy"));
+        public static final StreamCodec<FriendlyByteBuf, Buy> CODEC = new StreamCodec<>() {
+            @Override public Buy decode(FriendlyByteBuf buf) {
+                return new Buy(buf.readVarInt(), buf.readVarInt());
+            }
+            @Override public void encode(FriendlyByteBuf buf, Buy value) {
+                buf.writeVarInt(value.merchantId());
+                buf.writeVarInt(value.wareIndex());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** A purchase's outcome: his stock left per ware and his purse. */
+    public record BuyResult(int merchantId, boolean success, String message, List<Integer> left, int purse)
+            implements CustomPacketPayload {
+        public static final Type<BuyResult> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "merchant_buy_result"));
+        public static final StreamCodec<FriendlyByteBuf, BuyResult> CODEC = new StreamCodec<>() {
+            @Override public BuyResult decode(FriendlyByteBuf buf) {
+                int id = buf.readVarInt();
+                boolean success = buf.readBoolean();
+                String message = buf.readUtf(160);
+                List<Integer> left = buf.readList(FriendlyByteBuf::readVarInt);
+                return new BuyResult(id, success, message, List.copyOf(left), buf.readInt());
+            }
+            @Override public void encode(FriendlyByteBuf buf, BuyResult value) {
+                buf.writeVarInt(value.merchantId());
+                buf.writeBoolean(value.success());
+                buf.writeUtf(value.message(), 160);
+                buf.writeCollection(value.left(), (b, n) -> b.writeVarInt(n));
+                buf.writeInt(value.purse());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     /**
      * The outcome, with storage counts and today's prices per offer, both
      * already moved by the sale; {@code credit} is the player's saved change.

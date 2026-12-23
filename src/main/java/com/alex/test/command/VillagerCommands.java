@@ -113,6 +113,9 @@ public class VillagerCommands {
                 .then(CopyCheckCommands.commandTree())
                 .then(CraftCheckCommands.commandTree())
                 .then(TillShareCommands.commandTree())
+                .then(TradesmanCommands.commandTree())
+                .then(TalkCommands.commandTree())
+                .then(CartographerCommands.commandTree())
                 .then(DruidSoundCommands.commandTree())
                 .then(StressTestCommands.commandTree())
                 .then(com.alex.test.performance.ServerCostLog.commandTree())
@@ -133,10 +136,32 @@ public class VillagerCommands {
                         .executes(NpcPreviewCommands::professionPreviewUsage)
                         .then(Commands.literal("clear")
                                 .executes(NpcPreviewCommands::clearProfessionPreviews))
+                        .then(TalkCommands.previewTree())
+                        .then(LibraryPreviewCommands.previewTree())
                         .then(Commands.literal("minimerchant")
-                                .executes(NpcPreviewCommands::spawnMiniMerchant))
+                                .executes(NpcPreviewCommands::spawnMiniMerchant)
+                                .then(Commands.literal("walk").executes(c -> NpcPreviewCommands.walkMerchant(c,
+                                        DynamicVillages.MINI_MERCHANT_PREVIEW.get(), "Mini Merchant")))
+                                .then(Commands.literal("stall").executes(c -> NpcPreviewCommands.stallMerchant(c,
+                                        DynamicVillages.MINI_MERCHANT_PREVIEW.get(), "Mini Merchant")))
+                                .then(Commands.literal("layout").executes(c -> NpcPreviewCommands.layoutMerchant(c,
+                                        DynamicVillages.MINI_MERCHANT_PREVIEW.get(), "Mini Merchant"))))
                         .then(Commands.literal("midmerchant")
-                                .executes(NpcPreviewCommands::spawnMidMerchant))
+                                .executes(NpcPreviewCommands::spawnMidMerchant)
+                                .then(Commands.literal("walk").executes(c -> NpcPreviewCommands.walkMerchant(c,
+                                        DynamicVillages.MID_MERCHANT_PREVIEW.get(), "Mid Merchant")))
+                                .then(Commands.literal("stall").executes(c -> NpcPreviewCommands.stallMerchant(c,
+                                        DynamicVillages.MID_MERCHANT_PREVIEW.get(), "Mid Merchant")))
+                                .then(Commands.literal("layout").executes(c -> NpcPreviewCommands.layoutMerchant(c,
+                                        DynamicVillages.MID_MERCHANT_PREVIEW.get(), "Mid Merchant"))))
+                        .then(Commands.literal("largemerchant")
+                                .executes(NpcPreviewCommands::spawnLargeMerchant)
+                                .then(Commands.literal("walk").executes(c -> NpcPreviewCommands.walkMerchant(c,
+                                        DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), "Large Merchant")))
+                                .then(Commands.literal("stall").executes(c -> NpcPreviewCommands.stallMerchant(c,
+                                        DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), "Large Merchant")))
+                                .then(Commands.literal("layout").executes(c -> NpcPreviewCommands.layoutMerchant(c,
+                                        DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), "Large Merchant"))))
                         .then(Commands.literal("bass")
                                 .executes(c -> NpcPreviewCommands.spawnInstrumentPreview(c,
                                         com.alex.test.animation.VillagerAnimationState.BASS_PLAY))
@@ -200,6 +225,31 @@ public class VillagerCommands {
                                                 com.alex.test.animation.ProfessionAnimationPreview.MIN_SPEED,
                                                 com.alex.test.animation.ProfessionAnimationPreview.MAX_SPEED))
                                                 .executes(NpcPreviewCommands::spawnProfessionPreview)))))
+                .then(Commands.literal("peddler")
+                        .then(Commands.literal("spawn").executes(c -> peddler(c, "spawn")))
+                        .then(Commands.literal("info").executes(c -> peddler(c, "info")))
+                        .then(Commands.literal("leave").executes(c -> peddler(c, "leave")))
+                        // live-tune his walk and run (multipliers, default 0.75 and 1.29: about 2 and 6 blocks a second)
+                        .then(Commands.literal("speed")
+                                .executes(c -> {
+                                    c.getSource().sendSuccess(() -> Component.literal("Night Peddler walk "
+                                            + com.alex.test.entity.peddler.NightPeddlerEntity.walkSpeed + ", run "
+                                            + com.alex.test.entity.peddler.NightPeddlerEntity.runSpeed), false);
+                                    return 1;
+                                })
+                                .then(Commands.argument("walk", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.1, 3.0))
+                                        .then(Commands.argument("run", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.1, 3.0))
+                                                .executes(c -> {
+                                                    com.alex.test.entity.peddler.NightPeddlerEntity.walkSpeed =
+                                                            com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "walk");
+                                                    com.alex.test.entity.peddler.NightPeddlerEntity.runSpeed =
+                                                            com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "run");
+                                                    c.getSource().sendSuccess(() -> Component.literal("Night Peddler walk "
+                                                            + com.alex.test.entity.peddler.NightPeddlerEntity.walkSpeed + ", run "
+                                                            + com.alex.test.entity.peddler.NightPeddlerEntity.runSpeed
+                                                            + " (until restart; he picks it up on his next path)"), false);
+                                                    return 1;
+                                                })))))
                 .then(Commands.literal("merchant")
                         .then(Commands.literal("spawn")
                                 .executes(VillagerCommands::spawnMerchant)
@@ -208,7 +258,22 @@ public class VillagerCommands {
                                                 java.util.List.of("night", "evening", "dusk", "random"), b))
                                         .executes(VillagerCommands::spawnMerchant)))
                         .then(Commands.literal("stall")
-                                .executes(VillagerCommands::debugMerchantStall)))
+                                .executes(VillagerCommands::debugMerchantStall))
+                        .then(Commands.literal("wares")
+                                .executes(VillagerCommands::merchantWares))
+                        .then(Commands.literal("facedoor")
+                                .then(Commands.literal("on").executes(c -> faceDoor(c, true)))
+                                .then(Commands.literal("off").executes(c -> faceDoor(c, false))))
+                        // pets and the parrot's place: the client command /merchantpets (client/MerchantPetCommands)
+                        .then(Commands.literal("auction")
+                                .then(Commands.literal("start").executes(c -> merchantAuction(c, "start", null))
+                                        .then(Commands.argument("lot", StringArgumentType.greedyString())
+                                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                        com.alex.test.entity.merchant.MerchantAuction.LOTS.stream()
+                                                                .map(com.alex.test.entity.merchant.MerchantAuction.Lot::id).toList(), b))
+                                                .executes(c -> merchantAuction(c, "start", StringArgumentType.getString(c, "lot")))))
+                                .then(Commands.literal("info").executes(c -> merchantAuction(c, "info", null)))
+                                .then(Commands.literal("end").executes(c -> merchantAuction(c, "end", null)))))
                 .then(Commands.literal("wallspots")
                         .executes(VillagerCommands::debugWallSpots))
                 .then(Commands.literal("npc_anim")
@@ -293,7 +358,12 @@ public class VillagerCommands {
                 .then(Commands.literal("day").executes(VillagerCommands::showDay))
                 .then(Commands.literal("thoughts")
                         .then(Commands.literal("memory").executes(NpcPreviewCommands::thoughtsMemory))
-                        .then(Commands.literal("talk").executes(NpcPreviewCommands::thoughtsTalk))
+                        .then(Commands.literal("talk").executes(ctx -> NpcPreviewCommands.thoughtsTalk(ctx, null))
+                                .then(TalkCommands.touchTree())
+                                .then(Commands.argument("bubble", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(ThoughtIcon.ids(), b))
+                                        .executes(ctx -> NpcPreviewCommands.thoughtsTalk(ctx,
+                                                StringArgumentType.getString(ctx, "bubble")))))
                         .then(Commands.literal("lineup")
                                 .executes(ctx -> NpcPreviewCommands.thoughtsLineup(ctx, 2))
                                 .then(Commands.argument("spacing", IntegerArgumentType.integer(1, 10))
@@ -412,7 +482,7 @@ public class VillagerCommands {
     // =========================================================================
 
     /** Jobs {@code random} picks from: every adult job but Captain (one per Barracks). */
-    private static final Profession[] RANDOM_JOBS = Arrays.stream(Profession.values())
+    private static final Profession[] RANDOM_JOBS = Profession.open().stream()
             .filter(p -> p != Profession.NONE && p != Profession.CHILD && p != Profession.CAPTAIN)
             .toArray(Profession[]::new);
 
@@ -766,6 +836,120 @@ public class VillagerCommands {
             source.sendSuccess(() -> Component.literal(line), false);
         }
         return spots.size();
+    }
+
+    /** {@code /villager merchant wares}: the nearest merchant's kind, purse and wares (price, left), for testing. */
+    /** Live switch: the merchant turns toward a room stall's door while he trades (user 12-19). */
+    private static int faceDoor(CommandContext<CommandSourceStack> ctx, boolean on) {
+        com.alex.test.entity.merchant.StallVisit.faceDoor = on;
+        ctx.getSource().sendSuccess(() -> Component.literal("Merchant faces the door while trading: " + (on ? "on" : "off")), false);
+        return 1;
+    }
+
+    /** The Night Peddler: bring him to the village you stand in (stays by day for testing), how he stands, send him off. */
+    private static int peddler(CommandContext<CommandSourceStack> ctx, String what) {
+        CommandSourceStack source = ctx.getSource();
+        var level = source.getLevel();
+        var at = net.minecraft.core.BlockPos.containing(source.getPosition());
+        var near = level.getEntitiesOfClass(com.alex.test.entity.peddler.NightPeddlerEntity.class,
+                new net.minecraft.world.phys.AABB(at).inflate(128), e -> e.isAlive());
+        near.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(source.getPosition())));
+        switch (what) {
+            case "spawn" -> {
+                var village = com.alex.test.village.VillageManagerRegistry.get(level.getServer()).findVillageAt(level, at);
+                if (village == null) {
+                    source.sendFailure(Component.literal("Stand in a village first."));
+                    return 0;
+                }
+                var p = com.alex.test.entity.peddler.NightPeddlerSpawner.spawn(level, village, true);
+                if (p == null) {
+                    source.sendFailure(Component.literal("No spot at the village edge for him (or he is already here)."));
+                    return 0;
+                }
+                source.sendSuccess(() -> Component.literal("The Night Peddler is coming, at " + p.blockPosition().toShortString()
+                        + ". " + p.describe()).withStyle(ChatFormatting.DARK_PURPLE), false);
+                return 1;
+            }
+            case "leave" -> {
+                near.forEach(p -> p.goAway(level));
+                source.sendSuccess(() -> Component.literal("Sent off: " + near.size()), false);
+                return near.size();
+            }
+            default -> {
+                if (near.isEmpty()) {
+                    source.sendFailure(Component.literal("No Night Peddler within 128 blocks."));
+                    return 0;
+                }
+                var p = near.get(0);
+                source.sendSuccess(() -> Component.literal("Night Peddler at " + p.blockPosition().toShortString() + ": " + p.describe())
+                        .withStyle(ChatFormatting.DARK_PURPLE), false);
+                return 1;
+            }
+        }
+    }
+
+    /** The nearest Large Merchant's auction: start one (a lot, or at random), say how it stands, or end it now. */
+    private static int merchantAuction(CommandContext<CommandSourceStack> ctx, String what, String lotId) {
+        CommandSourceStack source = ctx.getSource();
+        var at = source.getPosition();
+        var merchants = source.getLevel().getEntitiesOfClass(VisitorEntity.class,
+                new net.minecraft.world.phys.AABB(at, at).inflate(64),
+                m -> m.isAlive() && m.hasMerchantKind() && m.kind() == com.alex.test.entity.merchant.MerchantKind.LARGE);
+        merchants.sort(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(at)));
+        if (merchants.isEmpty()) {
+            source.sendFailure(Component.literal("No Large Merchant within 64 blocks."));
+            return 0;
+        }
+        VisitorEntity m = merchants.get(0);
+        var level = source.getLevel();
+        switch (what) {
+            case "start" -> {
+                com.alex.test.entity.merchant.MerchantAuction.Lot lot = null;
+                if (lotId != null) {
+                    lot = com.alex.test.entity.merchant.MerchantAuction.LOTS.stream().filter(l -> l.id().equals(lotId.trim()))
+                            .findFirst().orElse(null);
+                    if (lot == null) {
+                        source.sendFailure(Component.literal("No such lot: " + lotId));
+                        return 0;
+                    }
+                }
+                if (!m.games().start(level, m, lot)) {
+                    source.sendFailure(Component.literal("He is leaving too soon for an auction."));
+                    return 0;
+                }
+            }
+            case "end" -> m.games().end(level, m);
+            default -> { }
+        }
+        String info = m.games().describe(level.getGameTime());
+        source.sendSuccess(() -> Component.literal(info).withStyle(ChatFormatting.GOLD), false);
+        return 1;
+    }
+
+    private static int merchantWares(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        var at = source.getPosition();
+        var merchants = source.getLevel().getEntitiesOfClass(VisitorEntity.class,
+                new net.minecraft.world.phys.AABB(at, at).inflate(64), VisitorEntity::isAlive);
+        merchants.sort(java.util.Comparator.comparingDouble(m -> m.distanceToSqr(at)));
+        if (merchants.isEmpty()) {
+            source.sendFailure(Component.literal("No merchant within 64 blocks."));
+            return 0;
+        }
+        VisitorEntity m = merchants.get(0);
+        source.sendSuccess(() -> Component.literal(com.alex.test.entity.merchant.MerchantOdds.title(m.merchantKind())
+                + ", purse " + (m.purse() < 0 ? "unlimited" : m.purse() + " emeralds")
+                + ", stall: " + m.stallVisit().phase().name().toLowerCase(java.util.Locale.ROOT))
+                .withStyle(ChatFormatting.GOLD), false);
+        var wares = m.wares();
+        for (int i = 0; i < wares.size(); i++) {
+            var w = wares.get(i);
+            int spot = i + 1;
+            source.sendSuccess(() -> Component.literal("  " + spot + ". " + w.lot.getCount() + " "
+                    + w.lot.getHoverName().getString() + " for " + w.price + " emerald" + (w.price == 1 ? "" : "s")
+                    + ", " + (w.left > 0 ? w.left + " left" : "sold out") + (w.rare ? " (rare find)" : "")), false);
+        }
+        return wares.size();
     }
 
     private static int debugMerchantStall(CommandContext<CommandSourceStack> ctx) {

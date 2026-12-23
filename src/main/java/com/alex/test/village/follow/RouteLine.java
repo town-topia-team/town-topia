@@ -141,8 +141,20 @@ public final class RouteLine {
         double length = Math.hypot(b.centreX() - a.centreX(), b.centreZ() - a.centreZ());
         if (length > MAX_STRETCH) return false;
         double stand = a.stand();
+        if (area.hasRoads() && leavesRoad(route, from, to, area)) return false;
         return sweepClear(a.centreX(), a.centreZ(), b.centreX(), b.centreZ(), HALF_WIDTH + MARGIN,
                 (x, z) -> onRoute(route, from, to, x, z) || area.open(x, z, stand));
+    }
+
+    /** Whether the straight stretch is off the road for more columns than the route's own tiles are ({@link RoadLine}). */
+    private static boolean leavesRoad(List<RouteTile> route, int from, int to, OpenArea area) {
+        RouteTile a = route.get(from), b = route.get(to);
+        int off = 0;
+        for (int k = from + 1; k <= to; k++) {
+            RouteTile t = route.get(k);
+            if (!area.road(t.x(), t.z(), t.stand())) off++;
+        }
+        return RoadLine.offRoad(a.x(), a.z(), b.x(), b.z(), (x, z) -> area.road(x, z, a.stand())) > off;
     }
 
     /**

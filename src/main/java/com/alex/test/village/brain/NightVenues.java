@@ -1,6 +1,7 @@
 package com.alex.test.village.brain;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.LibraryBuilding;
@@ -42,6 +43,9 @@ final class NightVenues {
     record Assigned(EveningPlanner.Plan plan, EveningPlanner.Sequence sequence,
                     @Nullable EveningPlanner.Plan refusedFrom) {}
 
+    /** Who comes to one tavern tonight and who was turned away from it (npc ids), for the window its token opens (12-21). */
+    record GuestList(List<UUID> coming, List<UUID> away) {}
+
     /** One village's night. */
     static final class Night {
         final long day;
@@ -49,6 +53,8 @@ final class NightVenues {
         final EveningPlanner.NightType nightType;
         final Set<UUID> early = new HashSet<>();
         final Map<UUID, Assigned> plans = new HashMap<>();
+        /** Per tavern (item frame id). */
+        final Map<UUID, GuestList> guestLists = new HashMap<>();
 
         Night(long day, boolean hasTavern, boolean hasLibrary, EveningPlanner.NightType nightType) {
             this.day = day;
@@ -81,6 +87,13 @@ final class NightVenues {
         Night night = build(ctx, day);
         CACHE.put(village, night);
         return night;
+    }
+
+    /** The village's night {@code day} when it has been decided already, else null: looking never decides it. */
+    @Nullable
+    static Night known(VillageManager village, long day) {
+        Night cached = CACHE.get(village.getVillageId());
+        return cached != null && cached.day == day ? cached : null;
     }
 
     private record Candidate(VillagerModel model, VillagerBrain.PlanPreview preview, int rank, UUID venue,
@@ -138,12 +151,15 @@ final class NightVenues {
             for (VillagerModel m : roster) {
                 VillagerBrain.PlanPreview p = previews.get(m.npcId);
                 if (p.plan() != EveningPlanner.Plan.TAVERN) continue;
-                if (nearest(ctx, m, taverns) != tavern) continue;
+                if (nearest(ctx.mgr(), m, taverns) != tavern) continue;
                 candidates.add(candidate(ctx, m, p, tavern, day, true));
             }
             int capacity = EveningActivity.tavernCapacity(ctx, tavern, day);
             List<VillagerModel> refused = admit(candidates, capacity);
             refusedTavern.addAll(refused);
+            List<UUID> coming = new ArrayList<>(), away = new ArrayList<>();
+            for (Candidate c : candidates) (refused.contains(c.model()) ? away : coming).add(c.model().npcId);
+            night.guestLists.put(tavern.getItemFrameId(), new GuestList(coming, away));
             ctx.brain().diary().log(String.format("%s EVENING tavern guest list: admitted=%d capacity=%d refused=%d",
                     VillagerDiary.ts(ctx.level()), candidates.size() - refused.size(), capacity, refused.size()));
         }
@@ -159,7 +175,7 @@ final class NightVenues {
             List<Candidate> own = new ArrayList<>(), extra = new ArrayList<>();
             for (VillagerModel m : roster) {
                 VillagerBrain.PlanPreview p = previews.get(m.npcId);
-                if (nearest(ctx, m, libraries) != library) continue;
+                if (nearest(ctx.mgr(), m, libraries) != library) continue;
                 if (p.plan() == EveningPlanner.Plan.LIBRARY) own.add(candidate(ctx, m, p, library, day, false));
                 else if (refusedTavern.contains(m)) extra.add(candidate(ctx, m, p, library, day, false));
             }
@@ -223,7 +239,7 @@ final class NightVenues {
     private static Candidate candidate(Activity.Context ctx, VillagerModel m, VillagerBrain.PlanPreview p,
                                        Building venue, long day, boolean tavern) {
         EveningSchedule.Night n = m.brain().eveningSchedule().night(day);
-        BlockPos from = homeDoor(ctx, m);
+        BlockPos from = homeDoor(ctx.mgr(), m);
         long walk = VisitRules.walkTicks(Math.sqrt(from.distSqr(venue.getDoorPos())));
         long setOff = Math.max(n.headOut(), n.endWork() + 100L);
         EveningPlanner.Sequence seq = tavern ? p.sequence() : EveningPlanner.Sequence.SINGLE;
@@ -239,15 +255,15 @@ final class NightVenues {
         return new Candidate(m, p, rank, venue.getItemFrameId(), start, end);
     }
 
-    private static BlockPos homeDoor(Activity.Context ctx, VillagerModel m) {
-        Building home = ctx.mgr().getAssignedBedBuilding(m.npcId);
+    private static BlockPos homeDoor(VillageManager village, VillagerModel m) {
+        Building home = village.getAssignedBedBuilding(m.npcId);
         if (home != null && home.isValid()) return home.getDoorPos();
         return m.puppet() != null ? m.puppet().blockPosition() : BlockPos.ZERO;
     }
 
     @Nullable
-    private static <T extends Building> T nearest(Activity.Context ctx, VillagerModel m, List<T> venues) {
-        BlockPos from = homeDoor(ctx, m);
+    static <T extends Building> T nearest(VillageManager village, VillagerModel m, List<T> venues) {
+        BlockPos from = homeDoor(village, m);
         T best = null;
         double bestDist = Double.MAX_VALUE;
         for (T v : venues) {

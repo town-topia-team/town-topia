@@ -80,7 +80,13 @@ public final class MerchantPricing {
                                 Item item, int basePrice) {
         int cents = MarketMemory.get(level.getServer())
                 .liveCents(village.getVillageId(), marketKey(item), basePrice, today(level));
-        return welcome(merchant, cents, basePrice);
+        cents = welcome(merchant, cents, basePrice);
+        // a good the last merchant asked for: half again this visit, under the table's ceiling (plan part D)
+        if (merchant != null && merchant.wants(item))
+            cents = Math.max(cents, Math.min(MarketPrices.ceiling(basePrice) * 100,
+                    (int) Math.round(cents * MerchantWishes.BONUS / 100.0) * 100));
+        // a forged letter he read, or else word that the village dealt with the Night Peddler: a tenth more or less this visit
+        return merchant == null ? cents : MerchantLetter.price(merchant, cents, basePrice);
     }
 
     /** Today's price of {@code offer} in cents, see {@link #liveCents(ServerLevel, VillageManager, VisitorEntity, Item, int)}. */

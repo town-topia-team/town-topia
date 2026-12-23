@@ -6,6 +6,7 @@ import com.alex.test.client.VillageBorderData;
 import com.alex.test.client.StorageChestButton;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
+import com.alex.test.town.MayorBook;
 import com.alex.test.town.MayorShop;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.ui.FarmerSettingsMenu;
@@ -62,6 +63,7 @@ public final class ModPayloads {
 
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar("1");
+        com.alex.test.compat.maps.MapPayloads.register(event);
         registrar.playToClient(BardPianoPayload.TYPE, BardPianoPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BardPianoSound.apply(payload)));
         registrar.playToClient(BardTrackPayload.TYPE, BardTrackPayload.CODEC,
@@ -70,9 +72,13 @@ public final class ModPayloads {
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BandSongSound.apply(payload)));
         HouseRoomPayloads.register(registrar);
         MineRoomPayloads.register(registrar);
+        DigSiteRoomPayloads.register(registrar);
+        TavernRoomPayloads.register(registrar);
+        VillageMapPayloads.register(registrar);
         ButcheryRoomPayloads.register(registrar);
         RanchRoomPayloads.register(registrar);
         MayorBuildingPayloads.register(registrar);
+        MayorBookPayloads.register(registrar);
         BuilderDeskPayloads.register(registrar);
         BuilderPlanPayloads.register(registrar);
         BuildOrderPayloads.register(registrar);
@@ -98,6 +104,10 @@ public final class ModPayloads {
                 SellBoxNotePayload.TYPE,
                 SellBoxNotePayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.SellBoxNote.receive(payload)));
+        registrar.playToClient(
+                CraftingBubblePayload.TYPE,
+                CraftingBubblePayload.STREAM_CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.CraftingBubbles.receive(payload)));
         registrar.playToClient(ClaimLandPayload.TYPE, ClaimLandPayload.STREAM_CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.village.claims.ClaimLock.setClientLocked(
                         payload.dimension(), payload.squares())));
@@ -201,6 +211,40 @@ public final class ModPayloads {
                     if (ctx.player() != null && ctx.player().containerMenu instanceof StorageRoomMenu menu) {
                         menu.setStockStatus(payload);
                     }
+                }));
+        // Storage plan 12-21: the Overview tab and keep-at-most limits.
+        registrar.playToServer(
+                StorageRoomPayloads.OverviewRequest.TYPE,
+                StorageRoomPayloads.OverviewRequest.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> sendOverview(ctx, openStorageMenu(ctx, payload.frameId()))));
+        registrar.playToClient(
+                StorageRoomPayloads.OverviewStatus.TYPE,
+                StorageRoomPayloads.OverviewStatus.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() != null && ctx.player().containerMenu instanceof StorageRoomMenu menu) {
+                        menu.setOverview(payload);
+                    }
+                }));
+        registrar.playToServer(
+                StorageRoomPayloads.SetLimit.TYPE,
+                StorageRoomPayloads.SetLimit.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    StorageRoomMenu menu = openStorageMenuToManage(ctx, payload.frameId());
+                    if (menu == null) return;
+                    net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) ctx.player().level();
+                    VillageManager village = StorageRoomAccess.villageOf(level, menu.serverStorage());
+                    net.minecraft.world.item.Item item = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                            .getOptional(payload.item()).orElse(net.minecraft.world.item.Items.AIR);
+                    if (village == null || item == net.minecraft.world.item.Items.AIR) return;
+                    boolean saved = com.alex.test.village.building.StorageLimits.get(level.getServer()).set(village.getVillageId(),
+                            item, payload.limit() < 0 ? -1 : payload.limit());
+                    // Storage plan 12-21 round 9: a limit is when the Discard Bin becomes useful, so its recipe unlocks
+                    // here (vanilla's "New recipe" toast). Vanilla skips a recipe the player already knows.
+                    if (saved && payload.limit() >= 0 && ctx.player() instanceof ServerPlayer player) {
+                        player.awardRecipesByKey(new net.minecraft.resources.ResourceLocation[] {
+                                new net.minecraft.resources.ResourceLocation(com.alex.test.DynamicVillages.MODID, "discard_bin")});
+                    }
+                    sendOverview(ctx, menu);
                 }));
         // The Stock tab's Enchanter page: book orders (BookOrders).
         registrar.playToServer(
@@ -635,6 +679,45 @@ public final class ModPayloads {
                 MerchantTradePayloads.Sell.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> handleMerchantSale(payload, ctx.player())));
         registrar.playToServer(
+                MerchantTradePayloads.Buy.TYPE,
+                MerchantTradePayloads.Buy.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> handleMerchantPurchase(payload, ctx.player())));
+        registrar.playToClient(
+                MerchantTradePayloads.BuyResult.TYPE,
+                MerchantTradePayloads.BuyResult.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() != null
+                            && ctx.player().containerMenu instanceof MerchantMenu menu
+                            && menu.merchantId() == payload.merchantId())
+                        menu.applyBuyResult(payload.success(), payload.message(), payload.left(), payload.purse());
+                }));
+        registrar.playToServer(
+                PeddlerPayloads.Act.TYPE,
+                PeddlerPayloads.Act.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> PeddlerPayloads.handle(payload, ctx.player())));
+        registrar.playToClient(
+                PeddlerPayloads.Result.TYPE,
+                PeddlerPayloads.Result.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() != null && ctx.player().containerMenu instanceof com.alex.test.ui.PeddlerMenu menu
+                            && menu.peddlerId() == payload.peddlerId())
+                        menu.apply(payload.message(), payload.left(), payload.carried(), payload.purse());
+                }));
+        registrar.playToServer(
+                MerchantGamePayloads.Act.TYPE,
+                MerchantGamePayloads.Act.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> handleMerchantGame(payload, ctx.player())));
+        registrar.playToClient(
+                MerchantGamePayloads.State.TYPE,
+                MerchantGamePayloads.State.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    if (ctx.player() != null
+                            && ctx.player().containerMenu instanceof MerchantMenu menu
+                            && menu.merchantId() == payload.merchantId())
+                        menu.applyGames(payload.flipsLeft(), payload.coinStatus(), payload.coinText(), payload.purse(),
+                                payload.auction());
+                }));
+        registrar.playToServer(
                 MayorTradePayloads.Buy.TYPE,
                 MayorTradePayloads.Buy.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> handleMayorPurchase(payload, ctx.player())));
@@ -743,10 +826,39 @@ public final class ModPayloads {
                         player.serverLevel(), village, player.getUUID())));
     }
 
+    /** A player buys from the merchant (project 2 R7): only with his screen open, checked again in MerchantShop. */
+    private static void handleMerchantPurchase(MerchantTradePayloads.Buy payload,
+                                               net.minecraft.world.entity.player.Player sender) {
+        if (!(sender instanceof ServerPlayer player)
+                || !(player.containerMenu instanceof MerchantMenu menu)
+                || menu.merchantId() != payload.merchantId()
+                || !(player.level().getEntity(payload.merchantId()) instanceof VisitorEntity merchant)
+                || !menu.isFor(merchant)) return;
+        var outcome = com.alex.test.village.visitors.MerchantShop.buy(player, merchant, payload.wareIndex());
+        PacketDistributor.sendToPlayer(player, new MerchantTradePayloads.BuyResult(merchant.getId(),
+                outcome.success(), outcome.message(),
+                merchant.wares().stream().map(w -> w.left).toList(), merchant.purse()));
+    }
+
+    /** The Large's coin flip and auction bids (plans 2026-12-19-merchant-coin-flip-pets, -merchant-auction). */
+    private static void handleMerchantGame(MerchantGamePayloads.Act payload,
+                                           net.minecraft.world.entity.player.Player sender) {
+        if (!(sender instanceof ServerPlayer player)
+                || !(player.containerMenu instanceof MerchantMenu menu)
+                || menu.merchantId() != payload.merchantId()
+                || !(player.level().getEntity(payload.merchantId()) instanceof VisitorEntity merchant)
+                || !menu.isFor(merchant)) return;
+        switch (payload.action()) {
+            case MerchantGamePayloads.COIN -> merchant.games().flip(player, merchant, payload.value() == 1);
+            case MerchantGamePayloads.BID -> merchant.games().bid(player, merchant, payload.value());
+            default -> { }
+        }
+    }
+
     /** The Mayor's one standing order: whether the village is having children. */
     private static void handleSetBirths(MayorTradePayloads.SetBirths payload,
                                         net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null) return;
         VillageManager village = mayor.resolveManager();
         if (village == null || !mayManage(sender, village)) return;
@@ -756,7 +868,7 @@ public final class ModPayloads {
     /** The watchtower bell's two village rules, set from the Mayor's Village rules page. */
     private static void handleSetBellRules(MayorTradePayloads.SetBellRules payload,
                                            net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null) return;
         VillageManager village = mayor.resolveManager();
         if (village == null || !mayManage(sender, village)) return;
@@ -769,7 +881,7 @@ public final class ModPayloads {
     /** How the defenders split up to fight, set from the Mayor's Village rules and Professions pages. */
     private static void handleSetDefenderTeams(MayorTradePayloads.SetDefenderTeams payload,
                                                net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null) return;
         VillageManager village = mayor.resolveManager();
         if (village == null || !mayManage(sender, village)) return;
@@ -780,7 +892,7 @@ public final class ModPayloads {
     private static void handleSetMinerBranchDistance(
             MayorTradePayloads.SetMinerBranchDistance payload,
             net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         if (village == null) return;
@@ -829,6 +941,14 @@ public final class ModPayloads {
         return village == null || mayManage(ctx.player(), village) ? menu : null;
     }
 
+    /** The Overview tab's counts for the player's open storage screen (storage plan 12-21). */
+    private static void sendOverview(com.alex.test.network.compat.IPayloadContext ctx,
+                                     @javax.annotation.Nullable StorageRoomMenu menu) {
+        if (menu == null || !(ctx.player() instanceof ServerPlayer player)) return;
+        PacketDistributor.sendToPlayer(player, com.alex.test.village.building.StorageOverview.build(
+                player.serverLevel(), menu.serverStorage(), menu.frameId()));
+    }
+
     private interface StockChange {
         void apply(com.alex.test.village.economy.StockReserves reserves, VillageManager village,
                    net.minecraft.server.level.ServerLevel level);
@@ -870,12 +990,17 @@ public final class ModPayloads {
 
     private static void handleLocateVillager(LocateVillagerPayload payload,
                                              net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        // Looking also works by the Mayor's Book.
+        MayorEntity mayor = MayorBook.looking(payload.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
 
         VillageManager village = mayor.resolveManager();
         var model = village == null ? null : village.getModel(payload.villagerId());
         NpcEntity villager = model == null ? null : model.puppet();
+        if (model != null && village.isOnTrip(model.npcId)) {
+            player.sendSystemMessage(Tr.c("screen.dynamicvillages.title.on_a_trip", "%s is away on a trip.", VillageManager.displayName(model)));
+            return;
+        }
         if (villager == null || !villager.isAlive() || villager.isRemoved()
                 || villager.level() != player.serverLevel()
                 || !payload.villagerId().equals(villager.getNpcId())) {
@@ -883,10 +1008,43 @@ public final class ModPayloads {
             return;
         }
 
+        outline(player, model, villager);
+    }
+
+    /** "Farmer Kel is outlined in green for 30 seconds.", with a pin on the player's map. */
+    private static void outline(ServerPlayer player, com.alex.test.village.VillagerModel model, NpcEntity villager) {
         PacketDistributor.sendToPlayer(player,
                 new VillageVillagerAlertPayload(villager.getUUID(), 20 * 30, false));
-        player.sendSystemMessage(Component.literal(
-                "villager has been outlined for 30 seconds in green"));
+        player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.located_villager",
+                "%s is outlined in green for 30 seconds.",
+                com.alex.test.village.chat.VillageDamageAlerts.jobAndName(villager)));
+        com.alex.test.compat.maps.MapSync.locate(player, villager, model.name());
+    }
+
+    /** The Overview's "Show me" beside "villagers have no bed": all of them outlined at once, with one line of chat. */
+    static void showHomeless(ServerPlayer player, int mayorId) {
+        MayorEntity mayor = MayorBook.looking(mayorId, player);
+        VillageManager village = mayor == null ? null : mayor.resolveManager();
+        if (village == null) return;
+        java.util.List<com.alex.test.village.VillagerModel> here =
+                new java.util.ArrayList<>(com.alex.test.town.VillageProblems.homeless(village));
+        // Only those in the world can be outlined; someone may also have found a bed since the window opened.
+        here.removeIf(model -> model.puppet() == null || model.puppet().level() != player.level());
+        if (here.isEmpty()) {
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.no_homeless_near",
+                    "No villager without a bed is near enough to show."));
+            return;
+        }
+        if (here.size() == 1) {
+            outline(player, here.get(0), here.get(0).puppet());
+            return;
+        }
+        for (com.alex.test.village.VillagerModel model : here) {
+            PacketDistributor.sendToPlayer(player,
+                    new VillageVillagerAlertPayload(model.puppet().getUUID(), 20 * 30, false));
+        }
+        player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.located_homeless",
+                "%s villagers with no bed are outlined in green for 30 seconds.", here.size()));
     }
 
     /** Sells a paused village's replacement Town Hall token; the answer lands on the Mayor's paused page. */
@@ -922,9 +1080,14 @@ public final class ModPayloads {
         if (result == com.alex.test.village.claims.VillageClaims.ClaimResult.CLAIMED) {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.yours",
                     "[Village] You own this village now."));
+            sayRealmTowns(player, village);
         } else if (result == com.alex.test.village.claims.VillageClaims.ClaimResult.TAKEN) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.taken",
-                    "[Village] %s claimed this village first.", village.claim().ownerName()));
+            // Realms: refused for an owner in another town of the realm, while this one still has none.
+            player.sendSystemMessage(village.claim().hasOwner()
+                    ? Tr.c("chat.dynamicvillages.claim.taken",
+                    "[Village] %s claimed this village first.", village.claim().ownerName())
+                    : Tr.c("chat.dynamicvillages.claim.taken_realm",
+                    "[Village] Another town of this realm has an owner, so this one cannot be claimed apart."));
         }
         mayor.openFor(player);
         mayor.markUiOpened(player);
@@ -938,7 +1101,7 @@ public final class ModPayloads {
      */
     private static void handleClaimPeople(MayorTradePayloads.ClaimPeople payload,
                                           net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         var action = com.alex.test.village.claims.VillageClaims.PeopleAction.byIndex(payload.action());
@@ -975,7 +1138,7 @@ public final class ModPayloads {
                 cache.getAsync(name, profile -> {
                     // The window may have closed, or the village changed hands, while the name was looked up.
                     if (player.hasDisconnected()) return;
-                    MayorEntity again = resolveShopMayor(mayorId, player);
+                    MayorEntity again = MayorBook.changing(mayorId, player);
                     if (again == null) return;
                     VillageManager stillHere = again.resolveManager();
                     if (!com.alex.test.village.claims.VillageClaims.managesPeople(player, stillHere)) {
@@ -1011,8 +1174,8 @@ public final class ModPayloads {
                 com.alex.test.village.claims.VillageClaims.giveUp(player, village);
                 player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.gave_up",
                         "[Village] You gave this village up. Nobody owns it now."));
-                mayor.openFor(player);
-                mayor.markUiOpened(player);
+                sayRealmTowns(player, village);
+                MayorBook.reopen(player, mayor);
                 return;
             }
             default -> {
@@ -1020,6 +1183,20 @@ public final class ModPayloads {
             }
         }
         replyPeople(player, mayor, village, reply, targetName);
+    }
+
+    /** Realms: after a claim or give-up, the other towns that went with this one; nothing for a realm of one. */
+    private static void sayRealmTowns(ServerPlayer player, @javax.annotation.Nullable VillageManager village) {
+        if (village == null) return;
+        var towns = com.alex.test.village.claims.VillageClaims.realmTowns(player.server, village);
+        if (towns.size() <= 1) return;
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (VillageManager town : towns) {
+            if (town != village) names.add(com.alex.test.village.names.VillageNames.plain(town,
+                    com.alex.test.village.names.VillageNames.Form.TITLE));
+        }
+        player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.realm_towns",
+                "[Village] The rest of its realm went with it: %s.", String.join(", ", names)));
     }
 
     /** A listed player's saved name, or "" (the owner's own name for the owner). */
@@ -1033,7 +1210,7 @@ public final class ModPayloads {
     /** One switch of the Land tab's Rights page (village claims round 9): the owner only, answered as a People change. */
     private static void handleClaimRight(MayorTradePayloads.ClaimRight payload,
                                          net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         var acts = com.alex.test.village.claims.ClaimLock.Act.values();
@@ -1050,7 +1227,7 @@ public final class ModPayloads {
     /** One switch of the Land tab's Protection page (village claims round 10): the owner only, answered as a People change. */
     private static void handleClaimGuard(MayorTradePayloads.ClaimGuard payload,
                                          net.minecraft.world.entity.player.Player sender) {
-        MayorEntity mayor = resolveShopMayor(payload.mayorId(), sender);
+        MayorEntity mayor = MayorBook.changing(payload.mayorId(), sender);
         if (mayor == null || !(sender instanceof ServerPlayer player)) return;
         VillageManager village = mayor.resolveManager();
         var kind = com.alex.test.village.claims.LandGuard.Kind.byIndex(payload.kind());
@@ -1071,8 +1248,9 @@ public final class ModPayloads {
     }
 
     /**
-     * The Mayor a shop payload is addressed to, or null if the player is not
-     * entitled to trade with it right now.
+     * The Mayor a shop payload (or a Claim) is addressed to, or null if the player is not
+     * entitled to trade with it right now: only within 8 blocks, never by the Mayor's Book.
+     * Settings and Land changes ask {@link MayorBook#changing} instead.
      */
     private static MayorEntity resolveShopMayor(
             int mayorId, net.minecraft.world.entity.player.Player sender) {

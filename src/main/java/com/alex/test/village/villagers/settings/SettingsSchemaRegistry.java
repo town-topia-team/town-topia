@@ -45,6 +45,8 @@ public final class SettingsSchemaRegistry {
         register(com.alex.test.village.villagers.mage.settings.MageSettingsSchema.SCHEMA);
         register(MinerSettingsSchema.SCHEMA);
         register(RancherSettingsSchema.SCHEMA);
+        register(com.alex.test.village.villagers.relichunter.settings.RelicHunterSettingsSchema.SCHEMA);
+        register(com.alex.test.village.villagers.cartographer.settings.CartographerSettingsSchema.SCHEMA);
         register(TeacherSettingsSchema.SCHEMA);
         register(TradesmanSettingsSchema.SCHEMA);
         // One profession per line: register(FooSettingsSchema.SCHEMA);

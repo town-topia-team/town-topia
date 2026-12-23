@@ -31,6 +31,22 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
     private int change;
     private String status = "";
     private boolean statusSuccess;
+    /** His own wares (project 2 R7): what one purchase gives, its price in emeralds, purchases left. */
+    private final List<ItemStack> wareLots;
+    private final List<Integer> warePrices;
+    private List<Integer> wareLeft;
+    /** Which of his wares is today's rare one (a gold card). */
+    private final List<Boolean> wareRare;
+    /** The Large's games: whether he has them, flips left, the coin's state and text, the auction view text. */
+    private final boolean games;
+    private int flipsLeft, coinStatus;
+    private String coinText = "", auction = "";
+    /** Ticks since the last games state arrived (time left counts down between). */
+    private long auctionAt;
+    private String buyStatus = "";
+    /** Goods he pays half again for this visit (plan part D), item ids. */
+    private final List<String> wanted;
+    private boolean buySuccess;
 
     public MerchantMenu(int id, Inventory inventory, VisitorEntity merchant, VillageManager village) {
         super(DynamicVillages.MERCHANT_MENU.get(), id);
@@ -44,6 +60,15 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         prices = com.alex.test.village.visitors.MerchantPricing.liveCentsList(level, village, merchant);
         purse = merchant.purse();
         change = com.alex.test.village.visitors.MerchantPricing.playerChange(level, village, inventory.player.getUUID());
+        var wares = merchant.wares();
+        wareLots = wares.stream().map(w -> w.lot.copy()).toList();
+        warePrices = wares.stream().map(w -> w.price).toList();
+        wareLeft = wares.stream().map(w -> w.left).toList();
+        wareRare = wares.stream().map(w -> w.rare).toList();
+        wanted = List.copyOf(merchant.wanted());
+        games = merchant.kind() == com.alex.test.entity.merchant.MerchantKind.LARGE;
+        flipsLeft = merchant.games().flipsLeft();
+        auction = merchant.games().view(level.getGameTime());
     }
 
     public MerchantMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
@@ -56,6 +81,15 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         prices = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
         purse = buffer.readInt();
         change = buffer.readInt();
+        wareLots = List.copyOf(buffer.readList(FriendlyByteBuf::readItem));
+        warePrices = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
+        wareLeft = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
+        wanted = List.copyOf(buffer.readList(buf -> buf.readUtf(128)));
+        wareRare = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readBoolean));
+        games = buffer.readBoolean();
+        flipsLeft = buffer.readVarInt();
+        auction = buffer.readUtf(4000);
+        auctionAt = System.currentTimeMillis();
     }
 
     public static void writeOpeningData(FriendlyByteBuf buffer, VisitorEntity merchant,
@@ -73,6 +107,60 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
                 (buf, price) -> buf.writeVarInt(price));
         buffer.writeInt(merchant.purse());
         buffer.writeInt(com.alex.test.village.visitors.MerchantPricing.playerChange(level, village, player.getUUID()));
+        var wares = merchant.wares();
+        buffer.writeCollection(wares, (buf, w) -> buf.writeItem(w.lot));
+        buffer.writeCollection(wares, (buf, w) -> buf.writeVarInt(w.price));
+        buffer.writeCollection(wares, (buf, w) -> buf.writeVarInt(w.left));
+        buffer.writeCollection(merchant.wanted(), (buf, id) -> buf.writeUtf(id, 128));
+        buffer.writeCollection(wares, (buf, w) -> buf.writeBoolean(w.rare));
+        buffer.writeBoolean(merchant.kind() == com.alex.test.entity.merchant.MerchantKind.LARGE);
+        buffer.writeVarInt(merchant.games().flipsLeft());
+        buffer.writeUtf(merchant.games().view(level.getGameTime()), 4000);
+    }
+
+    /** The Large's coin flip and auction tab is shown. */
+    public boolean hasGames() { return games; }
+    public int flipsLeft() { return flipsLeft; }
+    /** 0 nothing yet, 1 in the air, 2 you won, 3 you lost, 4 refused ({@link #coinText} says why). */
+    public int coinStatus() { return coinStatus; }
+    public String coinText() { return coinText; }
+    /** The auction now (time left counted down since the last word from the server), or null. */
+    public com.alex.test.entity.merchant.MerchantAuction.View auction() {
+        var v = com.alex.test.entity.merchant.MerchantAuction.View.parse(auction);
+        if (v == null) return null;
+        long gone = (System.currentTimeMillis() - auctionAt) / 50;
+        return new com.alex.test.entity.merchant.MerchantAuction.View(v.lotId(), v.minNext(), Math.max(0, v.left() - gone),
+                v.closed(), v.lastBids());
+    }
+
+    /** The server's word on the games. */
+    public void applyGames(int flips, int coin, String text, int updatedPurse, String auctionView) {
+        flipsLeft = flips;
+        coinStatus = coin;
+        coinText = text;
+        purse = updatedPurse;
+        auction = auctionView;
+        auctionAt = System.currentTimeMillis();
+    }
+
+    /** Whether he pays half again for this offer's good this visit. */
+    public boolean wanted(MerchantOffer offer) { return wanted.contains(offer.itemId()); }
+
+    /** His wares: how many, what a purchase of {@code i} gives, its price, purchases left. */
+    public int wareCount() { return wareLots.size(); }
+    public ItemStack wareLot(int i) { return wareLots.get(i); }
+    public int warePrice(int i) { return warePrices.get(i); }
+    public int wareLeft(int i) { return i < wareLeft.size() ? wareLeft.get(i) : 0; }
+    public boolean wareRare(int i) { return i < wareRare.size() && wareRare.get(i); }
+    public String buyStatus() { return buyStatus; }
+    public boolean buySuccess() { return buySuccess; }
+
+    /** The server's answer to a purchase: his stock left per ware and his purse. */
+    public void applyBuyResult(boolean success, String message, List<Integer> left, int updatedPurse) {
+        if (left.size() == wareLots.size()) wareLeft = List.copyOf(left);
+        purse = updatedPurse;
+        buyStatus = message;
+        buySuccess = success;
     }
 
     public int merchantId() { return merchantId; }
@@ -118,8 +206,8 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
     @Override public boolean isForNpc(NpcEntity npc) { return merchant == npc; }
 
     @Override public boolean stillValid(Player player) {
-        return merchant == null || (merchant.isAlive() && !merchant.isReturningHome()
-                && player.distanceToSqr(merchant) < 64.0);
+        // open while he walks off too (12-21): he stands still for it (AbstractTravelerEntity's walk home)
+        return merchant == null || (merchant.isAlive() && player.distanceToSqr(merchant) < 64.0);
     }
 
     @Override public ItemStack quickMoveStack(Player player, int index) { return ItemStack.EMPTY; }

@@ -50,6 +50,9 @@ public final class ThoughtBubbleRenderer {
     /** Bubble width in blocks. */
     private static final float BUBBLE_WIDTH = 0.62f;
 
+    /** True while a room window's 3D view draws villagers: bubbles face the world's camera, not that view. */
+    public static boolean off;
+
     /** Icon width as a fraction of the bubble's, and where its centre sits. */
     private static final float ICON_SCALE  = 0.656f;
     private static final float ICON_CENTRE = 64f / 160f;
@@ -105,6 +108,7 @@ public final class ThoughtBubbleRenderer {
      */
     public static void render(NpcEntity entity, PoseStack poseStack,
                               MultiBufferSource bufferSource, float partialTick) {
+        if (off) return;
         ThoughtIcon icon = entity.renderedBubbleIcon();
         if (icon == null) return;
 

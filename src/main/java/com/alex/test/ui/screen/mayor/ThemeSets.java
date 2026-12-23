@@ -105,7 +105,7 @@ final class ThemeSets {
         int total = VillagerTheme.skinCount();
         Component[] look = linesOf(switch (set) {
             case CLASSIC -> Tr.s("screen.dynamicvillages.mayor.theme.classic_about",
-                    "Six jobs in Victorian English\nclothes and hats. Other jobs\nkeep their first look.");
+                    "Seven jobs in Victorian English\nclothes and hats. Other jobs\nkeep their first look.");
             case LONDON -> Tr.s("screen.dynamicvillages.mayor.theme.london_about",
                     "Every job in sooty, foggy\nLondon dress, with its own\nhats, packs and gear in 3D.");
             case MODERN -> Tr.s("screen.dynamicvillages.mayor.theme.modern_about", "Bright skins\nin today's clothes.");
@@ -171,7 +171,7 @@ final class ThemeSets {
         graphics.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, usable ? TEXT : DIM, false);
     }
 
-    /** "3 changes": how many skins the player changed for the set in use. */
+    /** "3 changes": how many skins and armors the player changed for the set in use. */
     static String changesLine(int changes) {
         return changes == 1 ? Tr.s("screen.dynamicvillages.mayor.theme.change_one", "1 change")
                 : Tr.s("screen.dynamicvillages.mayor.theme.changes", "%s changes", changes);
@@ -215,13 +215,13 @@ final class ThemeSets {
     /** The hover over "Your look"'s name. */
     static Component[] lookAbout(VillagerTheme inUse) {
         return linesOf(Tr.s("screen.dynamicvillages.mayor.theme.look_about",
-                "Every skin as you see it now:\nthe %s skins and\nyour own changes.", name(inUse)));
+                "Every skin and armor as you see\nit now: the %s set\nand your own changes.", name(inUse)));
     }
 
     /** The hover over "3 changes". */
     static Component[] changesTip(int changes) {
         return linesOf(Tr.s("screen.dynamicvillages.mayor.theme.changes_tip",
-                "You gave %s of its skins\nanother set's picture.\nClick to see or undo them.", changes));
+                "You swapped %s of its skins and\narmors for another set's.\nClick to see or undo them.", changes));
     }
 
     /** Broken by hand into lines shorter than the hover's wrap width, so no word is left alone on a line. */

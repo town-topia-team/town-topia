@@ -91,7 +91,9 @@ public final class RanchOutside {
         }
         AABB area = new AABB(ranch.getGatePos()).inflate(RanchRoundUp.MAX_RANGE, SCAN_HEIGHT, RanchRoundUp.MAX_RANGE);
         for (Animal animal : level.getEntitiesOfClass(Animal.class, area, Entity::isAlive)) {
-            if (RanchAnimals.breedFoodFor(animal.getType()) != null) found.putIfAbsent(animal.getUUID(), animal);
+            if (RanchAnimals.breedFoodFor(animal.getType()) != null && !RanchPreviewAnimal.isOne(animal)) {
+                found.putIfAbsent(animal.getUUID(), animal);
+            }
         }
 
         // Which are out and ours to list; the reasons only for those listed (a big farm nearby has many).

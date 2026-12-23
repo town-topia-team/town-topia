@@ -27,7 +27,9 @@ public enum RaiderKind {
      * The Illager Warlord: one leads the Bad Omen raid's last wave. It costs
      * nothing, as it comes on top of that wave's budget.
      */
-    WARLORD(0, "warlord");
+    WARLORD(0, "warlord"),
+    /** The Raiding Thief: on top of a warband's waves, counted apart from its fighters ({@link RaidThieves}). */
+    THIEF(0, "thief");
 
     private final int cost;
     private final String label;

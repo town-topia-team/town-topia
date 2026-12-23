@@ -5,6 +5,7 @@ import com.alex.test.client.ClientPerformanceInfo;
 import com.alex.test.performance.PerformanceCost;
 import com.alex.test.performance.PerformanceOption;
 import com.alex.test.performance.PerformanceSettings;
+import com.alex.test.town.MayorBook;
 import com.mojang.logging.LogUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import com.alex.test.network.compat.StreamCodec;
@@ -54,7 +55,8 @@ public final class PerformancePayloads {
      * server owner also gets the costs: the server's average tick and each running option's share (last 5 s).
      */
     private static void answer(int mayorId, Player sender, @Nullable String key, boolean on) {
-        if (RaidPayloads.mayorFor(mayorId, sender) == null || !(sender instanceof ServerPlayer player)) return;
+        if ((key == null ? MayorBook.looking(mayorId, sender) : MayorBook.changing(mayorId, sender)) == null
+                || !(sender instanceof ServerPlayer player)) return;
         boolean mayChange = PerformanceSettings.mayChange(player);
         if (key != null) change(player, mayChange, key, on);
         MinecraftServer server = player.server;

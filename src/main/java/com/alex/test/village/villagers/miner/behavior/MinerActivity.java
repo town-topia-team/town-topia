@@ -1,6 +1,7 @@
 package com.alex.test.village.villagers.miner.behavior;
 
 import com.alex.test.village.VillagerModel;
+import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -21,9 +22,11 @@ import com.alex.test.village.villagers.druid.behavior.MinerHandoff;
 import com.alex.test.village.villagers.miner.MineShaftPlan;
 import com.alex.test.village.villagers.miner.MineReservations;
 import com.alex.test.village.villagers.miner.MinerBalance;
+import com.alex.test.village.villagers.miner.MinerHit;
 import com.alex.test.village.villagers.miner.OreBlocks;
 import com.alex.test.village.villagers.miner.OreHeights;
 import com.alex.test.village.villagers.miner.PickaxeUtils;
+import com.alex.test.village.villagers.miner.PlacedOre;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
@@ -31,6 +34,7 @@ import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.tools.GetToolActivity;
 import com.alex.test.village.villagers.tools.ToolUpgradeHelper;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
+import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -39,9 +43,11 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -51,6 +57,7 @@ import net.minecraftforge.common.Tags;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -167,8 +174,24 @@ public final class MinerActivity extends WorkActivity {
      */
     public static final int TORCH_LIGHT_LEVEL = 8;
 
-    /** Ticks one plug takes: a short swing to set the block. */
+    /** Ticks one plug takes: one swing with the cobblestone in hand, which is set as it comes down. */
     public static final int PLUG_TICKS = 10;
+
+    /** Degrees a tick he turns to the block he starts on: half round within the swing's blend in. */
+    private static final float SQUARE_UP_TURN = 25f;
+
+    /** The swing on screen may be this many ticks off the hits before it is started over. */
+    private static final int OUT_OF_STEP_TICKS = 2;
+
+    /** Ticks, and blocks a tick, he shuffles onto the middle of his tile in, while the pickaxe comes up. */
+    private static final int SQUARE_UP_TICKS = 12;
+    private static final double SQUARE_UP_STEP = 0.06;
+
+    /**
+     * How far off the tile's middle, each way, he stands to a block diagonally ahead: its corner is then as far
+     * in front of him as a square block's face, where the swings were made to land.
+     */
+    private static final double CORNER_LEAN = 0.15;
 
     /** How often the dug part of the shaft is checked for leaks and holes. */
     private static final int LEAK_SCAN_TICKS = 200;
@@ -282,9 +305,26 @@ public final class MinerActivity extends WorkActivity {
      */
     private boolean replanFromStart;
     private int workTimer;
-    private int animTimer;
-    /** Ticks per mining loop at the current pickaxe's playback speed. */
-    private int strokeTicks = 1;
+    /** Ticks since the job in hand (a block, a plug, a torch) was started. */
+    private int workedTicks;
+    /** Hits the block being broken takes, how many have landed, and the swing's playback speed. */
+    private int hits = 1, landed;
+    /** How long this villager had been paused in all ({@link Context#clock()}) when the block was started. */
+    private long pausedBefore;
+    private float swingSpeed = 1f;
+    /** The last hit is in and the block is out; what is left of {@link #workTimer} is him getting the pickaxe out. */
+    private boolean followingThrough;
+    /** A job ended this tick: the swing goes on into the next tick, which may start the next block. */
+    private boolean jobJustEnded;
+    /** The swing is still running from the block before, in time with the count here: a next one just carries on with it. */
+    private boolean swingRunning;
+    /** When it was last started, in game ticks and in real time, and whether he was sad then; see {@link #inStep}. */
+    private long swingStartTick, swingStartMillis;
+    /** The {@link #pace} it was started at. */
+    private float swingPace = 1f;
+    private boolean sadSwing;
+    /** The block his cracks are showing on. */
+    @Nullable private BlockPos cracked;
     /** Ticks the block now being broken takes, which is what its experience is paid on. */
     private int blockTicks = 1;
     private int blocksThisSession;
@@ -435,8 +475,25 @@ public final class MinerActivity extends WorkActivity {
     // WorkActivity contract
     // =========================================================================
 
+    /**
+     * One tick of the shift, and then the pose. MINE is let go one tick after a job ends, not on the tick:
+     * the next block is chosen on that next tick, and the swing goes on through it. The cracks go whenever
+     * the block they are on is not being hit.
+     */
     @Override
     protected Status doTick(Context ctx) {
+        Status status = tickShift(ctx);
+        if (jobJustEnded) {
+            jobJustEnded = false;
+        } else if (workTimer <= 0) {
+            swingRunning = false;
+            if (ctx.npc().getAnimation() == VillagerAnimationState.MINE) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        }
+        if (cracked != null && (workTimer <= 0 || !cracked.equals(face))) clearCracks(ctx);
+        return status;
+    }
+
+    private Status tickShift(Context ctx) {
         ProfessionSettings settings = ProfessionSettings.of(ctx.npc(), MinerSettingsSchema.SCHEMA);
         if (!settings.getBool(MinerSettingsSchema.WORK_ENABLED)) return Status.DONE;
 
@@ -522,7 +579,7 @@ public final class MinerActivity extends WorkActivity {
             }
             // A walk counts as there from a block or so short, which can be
             // out of digging reach: the last bit is a straight step.
-            if (!facePlug && face != null && !canSwingAt(ctx.npc(), face)) {
+            if (!facePlug && face != null && !standsRightFor(ctx, face, faceStand)) {
                 if (faceStand != null && canStepTo(ctx, faceStand)) {
                     startStep(ctx);
                     return Status.RUNNING;
@@ -575,6 +632,10 @@ public final class MinerActivity extends WorkActivity {
         // list of these holes, so they are filled now or never.
         backfillPits(ctx);
         releaseMine(ctx);
+        clearCracks(ctx);
+        endJob();
+        jobJustEnded = false;
+        swingRunning = false;
         ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
@@ -585,8 +646,9 @@ public final class MinerActivity extends WorkActivity {
         return move != null;
     }
 
-    /** Partway through breaking (or plugging) a block. */
-    public boolean isMiningBlock() {
+    /** Partway through breaking (or plugging) a block: it finishes that, then it turns to the player. */
+    @Override
+    public boolean carriesOnWithScreenOpen() {
         return workTimer > 0;
     }
 
@@ -855,7 +917,7 @@ public final class MinerActivity extends WorkActivity {
         BlockPos at = NavGraph.feetCell(ctx.npc());
         boolean there = plug
                 ? at.equals(stand) || (at.getY() == stand.getY() && at.distSqr(stand) <= 2.25)
-                : canSwingAt(ctx.npc(), target);
+                : standsRightFor(ctx, target, stand);
         if (there) {
             beginWork(ctx);
         } else if (!plug && canStepTo(ctx, stand)) {
@@ -905,6 +967,16 @@ public final class MinerActivity extends WorkActivity {
         if (dx * dx + dz * dz > SWING_REACH_SQ) return false;
         int dy = target.getY() - NavGraph.feetCell(npc).getY();
         return dy >= -1 && dy <= MineShaftPlan.TUNNEL_HEIGHT;
+    }
+
+    /**
+     * Whether he can start on {@code target} where he is: in reach of it, and on a tile beside it, so that he
+     * squares up to it within the first swing ({@link #squareUp}). In reach but a tile further back (he
+     * stopped short of a corner), he takes the step onto {@code stand} first, if it is one.
+     */
+    private boolean standsRightFor(Context ctx, BlockPos target, @Nullable BlockPos stand) {
+        return canSwingAt(ctx.npc(), target) && (inMiningReach(NavGraph.feetCell(ctx.npc()), target)
+                || stand == null || !canStepTo(ctx, stand));
     }
 
     /**
@@ -1102,17 +1174,76 @@ public final class MinerActivity extends WorkActivity {
         Item pickaxeItem = pickaxe.isEmpty() ? Items.WOODEN_PICKAXE : pickaxe.getItem();
         double efficiency = PickaxeUtils.efficiencyLevel(ctx.level(), pickaxe);
 
-        workTimer = MinerBalance.mineTicks(pickaxeItem, efficiency);
+        startJob(MinerBalance.mineTicks(pickaxeItem, efficiency));
         blockTicks = workTimer;
-        float animationSpeed = MinerBalance.animationSpeed(pickaxeItem, efficiency);
-        // One stone-hit sound per loop, landing mid-swing.
-        strokeTicks = Math.max(1, Math.round(MinerBalance.MINE_CLIP_TICKS / animationSpeed));
-        animTimer = strokeTicks / 2;
+        // As many swings as the pickaxe's time for a block holds, at the speed that makes them fit it exactly.
+        hits = MinerSwing.hits(blockTicks, MinerBalance.playbackSpeed(pickaxeItem, efficiency));
+        float speed = MinerSwing.speed(blockTicks, hits);
+        long paused = ctx.level().getGameTime() - ctx.clock();
+        boolean carriesOn = swingRunning && speed == swingSpeed && paused == pausedBefore && inStep(ctx)
+                && ctx.npc().getAnimation() == VillagerAnimationState.MINE;
+        swingSpeed = speed;
+        pausedBefore = paused;
         if (!pickaxe.isEmpty()) {
             ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, pickaxe.copy());
         }
-        lookAtFace(ctx);
-        ctx.npc().startWorkAnimation(VillagerAnimationState.MINE, animationSpeed);
+        lookAt(ctx, face);
+        if (!carriesOn) startSwing(ctx);
+        swingRunning = true;
+    }
+
+    /** Goes on with a block after a pause, from the last hit that landed: only the swing he was in is lost. */
+    private void resumeMining(Context ctx) {
+        pausedBefore = ctx.level().getGameTime() - ctx.clock();
+        workTimer += workedTicks - hitsDoneTicks();
+        workedTicks = hitsDoneTicks();
+        ItemStack pickaxe = pickaxeSlot >= 0 ? ctx.npc().getInventory().getSlot(pickaxeSlot) : ItemStack.EMPTY;
+        if (!pickaxe.isEmpty()) ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, pickaxe.copy());
+        startSwing(ctx);
+    }
+
+    /** Ticks into the block at which the last hit that landed is over and the pickaxe goes up for the next. */
+    private int hitsDoneTicks() {
+        return Math.round(landed * MinerSwing.TICKS / swingSpeed);
+    }
+
+    /** The pickaxe goes up from wherever it is, and down again {@link MinerSwing#hitTick}(1) from now. */
+    private void startSwing(Context ctx) {
+        sadSwing = ctx.npc().isSad();
+        swingStartTick = ctx.level().getGameTime();
+        swingStartMillis = Util.getMillis();
+        swingPace = pace(ctx);
+        ctx.npc().startMinerSwing(swingSpeed * swingPace);
+    }
+
+    /**
+     * Whether the swing on players' screens still keeps time with the hits counted here. A server that lags counts
+     * slower while the screens play on, and a miner who turns sad swings slower from that moment.
+     */
+    private boolean inStep(Context ctx) {
+        double onScreen = (Util.getMillis() - swingStartMillis) / 50f * swingPace;
+        double ahead = onScreen - (ctx.level().getGameTime() - swingStartTick);
+        return Math.abs(ahead) <= OUT_OF_STEP_TICKS && sadSwing == ctx.npc().isSad();
+    }
+
+    /** How fast the server really runs, 1 = as it should: a busy one is slower than the screens, and the swing with it. */
+    private static float pace(Context ctx) {
+        float tick = 50f;
+        return com.alex.test.compat.J21.clamp(tick / Math.max(tick, ctx.level().getServer().getAverageTickTime()), 0.3f, 1f);
+    }
+
+    /** Starts the clock of a job: {@code ticks} for a block or a plug. */
+    private void startJob(int ticks) {
+        workTimer = ticks;
+        workedTicks = 0;
+        landed = 0;
+        followingThrough = false;
+    }
+
+    /** The job in hand is over, or given up. */
+    private void endJob() {
+        workTimer = 0;
+        followingThrough = false;
     }
 
     /** Starts on the current face: a block to break, or one to set. */
@@ -1122,31 +1253,76 @@ public final class MinerActivity extends WorkActivity {
     }
 
     /**
-     * Starts a plug: a short swing with cobblestone in hand. Setting a block
-     * is quicker than breaking one, so no pickaxe and no swing count.
+     * Starts a plug: one swing with cobblestone in hand, set as it comes down. Setting a block
+     * is quicker than breaking one, so no pickaxe and no hits to count.
      */
     private void beginPlug(Context ctx) {
         if (face == null) return;
-        workTimer = PLUG_TICKS;
+        startJob(PLUG_TICKS);
         blockTicks = PLUG_TICKS;
-        strokeTicks = MinerBalance.MINE_CLIP_TICKS;
-        animTimer = strokeTicks;
+        swingRunning = false;
         // A prop, not a real block: plugs cost nothing. A real cobblestone in
         // hand belongs to nobody, so the villager threw it on the ground as
         // equipment it may not hold -- one dropped block for every plug.
         ctx.npc().holdDisplayItem(new ItemStack(Items.COBBLESTONE),
                 ctx.level().getGameTime() + PLUG_TICKS + 5);
-        lookAtFace(ctx);
-        ctx.npc().startWorkAnimation(VillagerAnimationState.MINE, 1.0f);
+        lookAt(ctx, face);
+        ctx.npc().startMinerSwing((VillagerAnimationState.WORK_BLEND_TICKS + MinerSwing.HIT_TICK) / (float) PLUG_TICKS);
     }
 
-    private void lookAtFace(Context ctx) {
-        if (face == null) return;
+    private static void lookAt(Context ctx, BlockPos pos) {
         ctx.npc().getLookControl().setLookAt(
-                face.getX() + 0.5, face.getY() + 0.5, face.getZ() + 0.5, 30f, 30f);
+                pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 30f, 30f);
+    }
+
+    /**
+     * Turns him square to the block, and with {@code step} shuffles him onto the middle of his tile while
+     * the pickaxe goes up. The swing comes down straight ahead of him: a walk ends up to a third of a block
+     * off, and the pickaxe then went into the wall beside him.
+     */
+    private void squareUp(NpcEntity npc, BlockPos target, boolean step) {
+        BlockPos at = NavGraph.feetCell(npc);
+        int sx = target.getX() - at.getX(), sz = target.getZ() - at.getZ();
+        boolean beside = Math.abs(sx) <= 1 && Math.abs(sz) <= 1 && (sx != 0 || sz != 0);
+        double dx = beside ? sx : target.getX() + 0.5 - npc.getX();
+        double dz = beside ? sz : target.getZ() + 0.5 - npc.getZ();
+        if (dx * dx + dz * dz > 0.01) {
+            float yaw = Mth.approachDegrees(npc.getYRot(), (float) Math.toDegrees(Math.atan2(-dx, dz)), SQUARE_UP_TURN);
+            npc.setYRot(yaw);
+            npc.setYBodyRot(yaw);
+            npc.setYHeadRot(yaw);
+        }
+        if (!step || !beside) return;
+        double lean = sx != 0 && sz != 0 ? CORNER_LEAN : 0;
+        double mx = at.getX() + 0.5 + sx * lean - npc.getX(), mz = at.getZ() + 0.5 + sz * lean - npc.getZ();
+        double far = Math.sqrt(mx * mx + mz * mz);
+        if (far < 0.02) return;
+        double go = Math.min(1, SQUARE_UP_STEP / far);
+        npc.move(MoverType.SELF, new net.minecraft.world.phys.Vec3(mx * go, 0, mz * go));
+    }
+
+    /** Shows how far through the block he is, as a player's digging does; more with every hit. */
+    private void showCracks(Context ctx, BlockPos pos) {
+        if (cracked != null && !cracked.equals(pos)) clearCracks(ctx);
+        cracked = pos.immutable();
+        ctx.level().destroyBlockProgress(ctx.npc().getId(), pos, MinerHit.cracks(landed, hits));
+    }
+
+    private void clearCracks(Context ctx) {
+        if (cracked == null) return;
+        ctx.level().destroyBlockProgress(ctx.npc().getId(), cracked, -1);
+        cracked = null;
     }
 
     private void tickMining(Context ctx) {
+        if (followingThrough) {
+            ctx.npc().setAnimation(VillagerAnimationState.MINE);
+            if (--workTimer <= 0) {
+                endJob();
+                jobJustEnded = true;
+            }
+            return;
+        }
         boolean stillWanted = face != null && (facePlug
                 ? needsPlug(ctx, face)
                 : isDiggable(ctx.level().getBlockState(face)));
@@ -1184,27 +1360,50 @@ public final class MinerActivity extends WorkActivity {
             // aside there, after the last step onto the tile.
             workTimer = 0;
             face = null;
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            return;
+        }
+        if (!facePlug && (ctx.level().getGameTime() - ctx.clock() != pausedBefore
+                || ctx.npc().getAnimation() != VillagerAnimationState.MINE)) {
+            // Paused mid-block (a cleric tending him, a song): his arms dropped and the hits on screen no
+            // longer fall with the count here. He takes the pickaxe up again and goes on from the last hit.
+            resumeMining(ctx);
             return;
         }
         workTimer--;
+        workedTicks++;
         // Held every tick, as the farmer does: MINE is a timed state and would
-        // otherwise drop back to idle partway through a four-loop block.
+        // otherwise drop back to idle partway through a long block.
         ctx.npc().setAnimation(VillagerAnimationState.MINE);
-        lookAtFace(ctx);
+        lookAt(ctx, face);
+        squareUp(ctx.npc(), face, !facePlug && workedTicks <= SQUARE_UP_TICKS && isStepable(ctx, NavGraph.feetCell(ctx.npc())));
 
-        if (!facePlug && animTimer-- <= 0) {
-            animTimer = strokeTicks;
-            ctx.level().playSound(null, face, SoundEvents.STONE_HIT,
-                    SoundSource.BLOCKS, 0.5f, 1.0f);
-        }
-
-        if (workTimer <= 0) {
-            if (facePlug) plug(ctx, face);
-            else breakBlock(ctx, face);
+        if (facePlug) {
+            if (workTimer > 0) return;
+            plug(ctx, face);
             face = null;
             facePlug = false;
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            endJob();
+            jobJustEnded = true;
+            return;
+        }
+        // Out of time with the screens: started over as he lifts the pickaxe out, where the swing goes up anyway
+        // and the next hit is as far off as after a start.
+        if (landed > 0 && workedTicks == hitsDoneTicks() && !inStep(ctx)) startSwing(ctx);
+        // Sound, chips and more cracks as each hit lands, and the block goes with the last one.
+        if (workTimer > 0 && workedTicks < MinerSwing.hitTick(landed + 1, swingSpeed)) return;
+        if (++landed < hits && workTimer > 0) {
+            MinerHit.strike(ctx.level(), ctx.npc(), face);
+            showCracks(ctx, face);
+            return;
+        }
+        BlockPos done = face;
+        face = null;
+        clearCracks(ctx);
+        breakBlock(ctx, done);
+        followingThrough = workTimer > 0;
+        if (!followingThrough) {
+            endJob();
+            jobJustEnded = true;
         }
     }
 
@@ -1225,14 +1424,17 @@ public final class MinerActivity extends WorkActivity {
 
         // What the block counts as: itself, or for plain rock sometimes the
         // ore a scrap of it came from. Drops and experience both follow it.
-        BlockState source = yieldSource(state, pos.getY(), skill, level.random);
-        boolean ore = isOre(source);
+        // Ore a player placed gives nothing (PlacedOre): dug out like rock, no yield, no experience.
+        boolean placedOre = PlacedOre.givesNothing(level, pos);
+        BlockState source = placedOre ? state : yieldSource(state, pos.getY(), skill, level.random);
+        boolean ore = !placedOre && isOre(source);
         // A player's pickaxe digs with its enchantments at their share (PlayerGear).
         ItemStack working = com.alex.test.village.tokens.PlayerGear.effective(tool, level.random);
         int experience = ore ? source.getExpDrop(level, level.random, pos,
                 net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.BLOCK_FORTUNE, working),
                 net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.SILK_TOUCH, working)) : 0;
-        List<ItemStack> drops = yieldOf(ctx, pos, state, source, working);
+        List<ItemStack> drops = placedOre ? List.of() : yieldOf(ctx, pos, state, source, working);
+        if (placedOre) diary(ctx, "MINE placed ore at " + pos.toShortString() + " dug out for nothing (a player put it there)");
 
         for (ItemStack drop : drops) {
             ItemStack yield = com.alex.test.village.tokens.VillageItemOwnership.produce(drop, ctx.mgr());
@@ -1252,8 +1454,10 @@ public final class MinerActivity extends WorkActivity {
 
         wearPickaxe(ctx, experience);
 
+        // The block's own burst and break sound, as when a player breaks it.
+        level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
-        level.playSound(null, pos, SoundEvents.STONE_BREAK, SoundSource.BLOCKS, 0.7f, 1.0f);
+        PlacedOre.noteRemoved(level, pos);
         // The village listens for player breaks, not villager ones, so the nav
         // graph would never learn the corridor exists and the miner could not
         // walk into it.
@@ -2521,7 +2725,7 @@ public final class MinerActivity extends WorkActivity {
             if (isPartOfShaft(side)) continue;
             if (isProtected(ctx, side)) continue;
             if (!permitted(ctx, side)) continue;
-            if (!isOre(ctx.level().getBlockState(side))) continue;
+            if (!wantedOre(ctx, side)) continue;
             // Only the mine's own rock. A vein by the doorway led the miner
             // back out, under the mine room and up the hillside, and every
             // ore it broke in the open got cobblestone set in the air beside it.
@@ -2545,7 +2749,7 @@ public final class MinerActivity extends WorkActivity {
             // With an open face only: a vein block sealed over since it was
             // queued would be mined through solid rock.
             if (!unreachable.contains(candidate) && permitted(ctx, candidate)
-                    && isOre(ctx.level().getBlockState(candidate))
+                    && wantedOre(ctx, candidate)
                     && hasOpenFace(ctx.level(), candidate)) return candidate;
             vein.poll();
         }
@@ -2577,7 +2781,7 @@ public final class MinerActivity extends WorkActivity {
                 // its own order (see collectVein): a side tunnel through them
                 // or to them dug a cell's head before the tile it is dug from.
                 if (isPartOfShaft(target)) break;
-                if (!isOre(ctx.level().getBlockState(target))) continue;
+                if (!wantedOre(ctx, target)) continue;
                 if (vein.contains(target)) break;
                 // Same bounds as a vein: inside the mine's rock, not out in the open.
                 if (!insideMine(target, 1) || openToSky(ctx.level(), target)) break;
@@ -2718,7 +2922,7 @@ public final class MinerActivity extends WorkActivity {
         ServerLevel level = ctx.level();
         if (!level.isLoaded(pos) || isPartOfShaft(pos)) return false;
         if (unreachable.contains(pos) || vein.contains(pos) || detour.contains(pos)) return false;
-        if (!isOre(level.getBlockState(pos))) return false;
+        if (!wantedOre(ctx, pos)) return false;
         if (isProtected(ctx, pos) || !permitted(ctx, pos)) return false;
         return insideMine(pos, 1) && !openToSky(level, pos) && hasOpenFace(level, pos);
     }
@@ -2858,6 +3062,7 @@ public final class MinerActivity extends WorkActivity {
         if (!consumeItem(ctx, Items.TORCH, 1)) return;
 
         ctx.level().setBlock(spot, Blocks.TORCH.defaultBlockState(), 3);
+        ctx.level().playSound(null, spot, SoundEvents.WOOD_PLACE, SoundSource.BLOCKS, 0.8f, 1.0f);
         ctx.mgr().noteBlockChanged(spot);
         diary(ctx, "MINE lit " + spot.toShortString()
                 + " (" + cell.mainDistance() + " down the shaft)");
@@ -2965,6 +3170,11 @@ public final class MinerActivity extends WorkActivity {
         com.alex.test.compat.ItemEnchantments.update(copy, enchantments ->
                 enchantments.removeIf(enchantment -> enchantment.is(com.alex.test.compat.EnchantmentKeys.SILK_TOUCH)));
         return copy;
+    }
+
+    /** Ore worth going for here: real ore, not ore a player placed (PlacedOre). */
+    private static boolean wantedOre(Context ctx, BlockPos pos) {
+        return isOre(ctx.level().getBlockState(pos)) && !PlacedOre.givesNothing(ctx.level(), pos);
     }
 
     public static boolean isOre(BlockState state) {

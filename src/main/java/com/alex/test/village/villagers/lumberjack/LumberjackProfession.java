@@ -109,9 +109,10 @@ public final class LumberjackProfession {
 
         boolean bigTreeAxe = AxeUtils.hasBigTreeAxe(ctx.npc());
         TreeStructure claimed = ctx.mgr().getClaimedTreeJob(ctx.model().npcId);
-        if (claimed != null && !LumberjackBigTrees.mayFell(claimed, bigTreeAxe)) {
+        if (claimed != null && (!LumberjackBigTrees.mayFell(claimed, bigTreeAxe)
+                || !ctx.mgr().mayCutTree(claimed))) {
             // A big tree it can no longer fell (its stronger axes switched off,
-            // say). Let it go: a claim lasts until released, and with no work
+            // say), or one the map's lumber areas now leave standing. Let it go: a claim lasts until released, and with no work
             // it never enters the work loop that would release it, so the tree
             // would stay out of reach of every other lumberjack.
             ctx.mgr().releaseTreeJob(claimed.base(), ctx.model().npcId);
@@ -128,13 +129,27 @@ public final class LumberjackProfession {
         boolean skippedBigTree = false;
         // A tree it may cut but cannot walk up to: "Can't reach work" when nothing else is left.
         boolean sawUnreachable = false;
+        // A tree the lumber areas on the village map keep it from.
+        boolean sawOutsideArea = false;
+        // One inside them that only waits: another lumberjack has it, or it is of a kind this one leaves alone.
+        boolean sawInsideArea = false;
         for (BlockPos base : ctx.mgr().getKnowledge().get(KnowledgeBase.Category.TREE)) {
+            if (!ctx.mgr().mayCutTreeNear(base)) {
+                sawOutsideArea = true;
+                continue;
+            }
             if (ctx.mgr().isResourceClaimed(base)
                     || ctx.mgr().isTreeTemporarilyBlacklisted(base, gameTime)) {
+                sawInsideArea = true;
                 continue;
             }
             TreeStructure tree = ctx.mgr().inspectTreeCached(base);
             if (tree == null || !ctx.mgr().isTreeStructureStillSafe(tree)) continue;
+            if (!ctx.mgr().mayCutTree(tree)) {
+                sawOutsideArea = true;
+                continue;
+            }
+            sawInsideArea = true;
             if (!settings.isTreeEnabled(tree.treeTypeId())) continue;
             // Same skip as the search: part of a tree another lumberjack holds.
             if (WalkFeel.treeOneClaim && ctx.mgr().overlapsHeldTree(tree, ctx.model().npcId)) continue;
@@ -153,6 +168,7 @@ public final class LumberjackProfession {
         if (!skippedBigTree) {
             LumberjackBigTrees.clearSkipped(ctx.npc());
             if (sawUnreachable) why[0] = WorkReason.WORK_UNREACHABLE;
+            else if (sawOutsideArea && !sawInsideArea) why[0] = WorkReason.NO_TREES_IN_AREA;
             return false;
         }
         LumberjackBigTrees.noteSkipped(ctx.npc(), gameTime);

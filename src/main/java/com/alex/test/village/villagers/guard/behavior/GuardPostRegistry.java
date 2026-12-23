@@ -188,6 +188,20 @@ public final class GuardPostRegistry extends SavedData {
         return validPosts(level, village).size();
     }
 
+    /**
+     * Where every guard post inside the village's border stands, usable or not, loaded or not: what a smaller
+     * border (/village size) must still hold.
+     */
+    public List<BlockPos> postPositionsInside(ServerLevel level, VillageManager village) {
+        List<BlockPos> positions = new ArrayList<>();
+        for (GuardPost post : posts.values()) {
+            if (post.key().dimension().equals(level.dimension()) && village.contains(post.pos())) {
+                positions.add(post.pos());
+            }
+        }
+        return positions;
+    }
+
     /** Where each of the village's usable posts stands, for the Mayor's overview. */
     public List<BlockPos> validPostPositions(ServerLevel level, VillageManager village) {
         List<BlockPos> positions = new ArrayList<>();
@@ -551,8 +565,10 @@ public final class GuardPostRegistry extends SavedData {
     private VillageManager ownerVillage(ServerLevel level, ItemFrame frame) {
         VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
         VillageTokenBinding binding = VillageTokenBinding.read(frame.getItem());
+        // A stamp names a realm: the realm town whose land holds the post (paused too, as by ID before realms).
         VillageManager owner = binding != null
-                ? registry.get(binding.townHallId()) : registry.findVillageAt(level, frame.blockPosition());
+                ? registry.villageForStamp(level, frame.blockPosition(), binding.townHallId())
+                : registry.findVillageAt(level, frame.blockPosition());
         if (owner == null && VillageManager.INSTANCE.getLevel() == level
                 && VillageManager.INSTANCE.contains(frame.blockPosition())) return VillageManager.INSTANCE;
         return owner;
@@ -562,7 +578,8 @@ public final class GuardPostRegistry extends SavedData {
         VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
         VillageTokenBinding binding = VillageTokenBinding.read(frame.getItem());
         VillageManager village = binding != null
-                ? registry.get(binding.townHallId()) : registry.findVillageAt(level, frame.blockPosition());
+                ? registry.villageForStamp(level, frame.blockPosition(), binding.townHallId())
+                : registry.findVillageAt(level, frame.blockPosition());
         if (village == null && VillageManager.INSTANCE.getLevel() == level
                 && VillageManager.INSTANCE.contains(frame.blockPosition())) {
             village = VillageManager.INSTANCE;

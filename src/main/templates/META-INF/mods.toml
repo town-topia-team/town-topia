@@ -9,8 +9,8 @@ displayName="${mod_name}"
 authors="${mod_authors}"
 description='''${mod_description}'''
 
-# Forge 1.20.1 has no [[mixins]] table: both configs (towntopia.mixins.json, and the optional
-# towntopia.geckolib.mixins.json) are listed in the jar manifest by build.gradle's mixin {} block.
+# Forge 1.20.1 has no [[mixins]] table: its configs (towntopia.mixins.json, and the optional
+# towntopia.geckolib.mixins.json and towntopia.maps.mixins.json) are listed in the jar manifest by build.gradle's mixin {} block.
 
 # Forge dependency
 [[dependencies.${mod_id}]]
@@ -35,3 +35,60 @@ description='''${mod_description}'''
     versionRange="[4.8,5)"
     ordering="AFTER"
     side="BOTH"
+
+# Waystones (optional): each village gets a waystone (com.alex.test.compat.waystones)
+[[dependencies.${mod_id}]]
+    modId="waystones"
+    mandatory=false
+    versionRange="[14.1,)"
+    ordering="NONE"
+    side="BOTH"
+
+# Look-at tooltips (com.alex.test.compat). Each one only switches on when its mod is installed.
+[[dependencies.${mod_id}]]
+    modId="jade"
+    mandatory=false
+    versionRange="[11,)"
+    ordering="NONE"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="wthit"
+    mandatory=false
+    versionRange="[8,)"
+    ordering="NONE"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="theoneprobe"
+    mandatory=false
+    versionRange="*"
+    ordering="NONE"
+    side="BOTH"
+# Map mods: all optional. Villages, borders, pins and job icons show on whichever ones are installed.
+[[dependencies.${mod_id}]]
+    modId="diorama"
+    mandatory=false
+    versionRange="[0.9.0,)"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="xaerominimap"
+    mandatory=false
+    versionRange="[26.6.0,)"
+    ordering="NONE"
+    side="CLIENT"
+
+[[dependencies.${mod_id}]]
+    modId="xaeroworldmap"
+    mandatory=false
+    versionRange="[1.47.0,)"
+    ordering="NONE"
+    side="CLIENT"
+
+# JourneyMap's version is "1.20.1-6.0.9", so the range includes the "1.20.1-" prefix.
+[[dependencies.${mod_id}]]
+    modId="journeymap"
+    mandatory=false
+    versionRange="[1.20.1-6.0.9,)"
+    ordering="NONE"
+    side="CLIENT"

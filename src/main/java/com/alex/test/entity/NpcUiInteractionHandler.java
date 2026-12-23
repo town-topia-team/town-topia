@@ -81,7 +81,7 @@ public final class NpcUiInteractionHandler {
 
         traveler.setLadderClimbTarget(null);
         traveler.holdStillForAnimation();
-        if (player != null && player.isAlive()) faceEntity(traveler, player, true);
+        if (player != null && player.isAlive() && traveler.facesMenuPlayer()) faceEntity(traveler, player, true);
         return true;
     }
 

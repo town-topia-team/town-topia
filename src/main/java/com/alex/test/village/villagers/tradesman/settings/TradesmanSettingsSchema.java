@@ -27,8 +27,13 @@ public final class TradesmanSettingsSchema {
      * keep 640 in a village of ten.
      */
     public static final String FOOD_KEEP_PER_VILLAGER = "food_keep_per_villager";
-    /** Each villager carries up to 16 food, so less than this per villager is never kept. */
-    public static final int MIN_FOOD_PER_VILLAGER = 16;
+    /**
+     * Lowest the player may set. Was 16 (what a villager carries) until 12-21;
+     * players asked to sell more, so 0 is allowed and the tooltip warns instead.
+     */
+    public static final int MIN_FOOD_PER_VILLAGER = 0;
+    /** Each villager carries up to 16 food, so 16 per villager is the safe default. */
+    public static final int DEFAULT_FOOD_PER_VILLAGER = 16;
     public static final int MAX_FOOD_PER_VILLAGER = 64;
     public static final int MAX_ITEM_KEEP = 2048;
     /**
@@ -53,7 +58,7 @@ public final class TradesmanSettingsSchema {
                                     RESERVE_KEEP, "Keep of each item", 32, 0, 128, 8),
                             SettingsSchema.Row.numericStepper(
                                     FOOD_KEEP_PER_VILLAGER, "Food to keep per villager",
-                                    MIN_FOOD_PER_VILLAGER, MIN_FOOD_PER_VILLAGER,
+                                    DEFAULT_FOOD_PER_VILLAGER, MIN_FOOD_PER_VILLAGER,
                                     MAX_FOOD_PER_VILLAGER, 4),
                             SettingsSchema.Row.numericStepper(
                                     PRICE_FLOOR, "Stop selling below % of price",

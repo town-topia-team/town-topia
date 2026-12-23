@@ -6,9 +6,10 @@ package com.alex.test.village.brain;
  * most {@value #DAILY_AWARDS} awards (0.6) a day.
  *
  * <p>Paced so one Library evening pays 0.5 to 0.6 (12-04): even the shortest
- * visit (a 1,200-tick stay, minus breaks and a browser's or watcher's start)
- * has about 870 reading ticks, 26 awards; a normal visit reaches the limit
- * after 990 reading ticks. Work and chats teach no intelligence.
+ * visit (a 1,560-tick stay, minus the time at the shelf and the walks to the
+ * chair and back; LibraryMovesTest) has 825 ticks and more with the book
+ * open, 25 awards; a normal visit reaches the limit after 990. Work and
+ * chats teach no intelligence.
  *
  * <p>The count of awards already paid today is saved with the villager, so an
  * interruption, a reload or a time change cannot pay twice. The daily budget

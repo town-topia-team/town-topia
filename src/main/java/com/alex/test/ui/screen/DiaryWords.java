@@ -56,54 +56,133 @@ final class DiaryWords {
                         "Woke up! Is it school today?\nMorning! I'm hungry.\nUp! I want to play.\nWoke up early. Everyone was still asleep!\nI'm awake! Is it breakfast time?\nGood morning! I had a funny dream.\nUp! Today's going to be fun."));
     }
 
+    /** Woken well after the usual hour, or by day after a night's work: nothing about the morning. */
+    static String wakeLater() {
+        return Tr.s("screen.dynamicvillages.diary.w.wake_later",
+                "Awake. Time to get going.\nUp again.\nRested, and up.\nOpened my eyes and got up.\nWoke up.\nOut of bed and ready.\nStretched and got up.\nUp and about.\nSlept well. Up now.\nThat was a good sleep.\nSlept like a log.\nOne big yawn, and up.\nGot up and splashed my face.\nGot up and made my bed.\nEyes open, feet on the floor.\nUp, and ready for what comes.");
+    }
+
+    /** The same without a bed. */
+    static String wakeLaterOutside() {
+        return Tr.s("screen.dynamicvillages.diary.w.wake_later_out",
+                "Woke up outside. Still no bed.\nSlept on the ground again.\nWoke up stiff and cold.\nWoke up on the hard ground.\nUp from the cold ground.\n"
+                        + "Woke up with grass in my hair.\nWoke up outdoors. My back hurts.\nSlept outside. The sky was all the roof I had.\nWoke up with a stone in my back.\nSlept rough again.");
+    }
+
     static W wakeOutside() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.wake_out",
-                "Woke up outside. Still no bed.\nSlept on the ground again.\nWoke up stiff and cold.\nAnother night under the sky.\nWoke up with grass in my hair.\nThe ground was hard last night.\nCold morning, no bed.\nWoke up outdoors. My back hurts."),
+                "Woke up outside. Still no bed.\nSlept on the ground again.\nWoke up stiff and cold.\nAnother night under the sky.\nWoke up with grass in my hair.\nThe ground was hard last night.\nCold morning, no bed.\nWoke up outdoors. My back hurts.\nSlept outside. The sky was all the roof I had.\nUp from the cold ground.\nAnother night with no bed under me.\nWoke up with a stone in my back.\nSlept rough again.\nMy blanket was the night air."),
                 Tr.s("screen.dynamicvillages.diary.w.wake_out.hard",
-                        "Stiff from the ground, but up early anyway.\nSlept outside. Still, work won't wait.\nCold night. Shook it off and got up."),
+                        "Stiff from the ground, but up early anyway.\nSlept outside. Still, work won't wait.\nCold night. Shook it off and got up.\nSlept on the ground. Up and working anyway.\nNo bed, but the day starts all the same.\nRough night. Brushed off the dirt and got going.\nSore all over. Work will loosen me up."),
                 Tr.s("screen.dynamicvillages.diary.w.wake_out.easy",
-                        "Woke up under the sky. Could be worse.\nSlept outside. The stars were pretty, at least.\nThe ground's not a bed, but I slept anyway."),
+                        "Woke up under the sky. Could be worse.\nSlept outside. The stars were pretty, at least.\nThe ground's not a bed, but I slept anyway.\nSlept outside. I'll nap later to make up for it.\nWoke up on the grass. Took a while to get up.\nNot much of a bed, the ground. I still slept in it.\nSlept outside. At least nobody woke me."),
                 Tr.s("screen.dynamicvillages.diary.w.wake_out.chatty",
-                        "Slept outside again. Everyone else has a bed!\nWoke up on the ground. Again!\nNo bed again. I'll be telling everyone."),
+                        "Slept outside again. Everyone else has a bed!\nWoke up on the ground. Again!\nNo bed again. I'll be telling everyone.\nSlept outside. Ask me how that was!\nWoke up outside. I've got plenty to say about it.\nThe ground again! Who do I talk to about a bed?\nAnother night outside. Everyone will hear about it!"),
                 Tr.s("screen.dynamicvillages.diary.w.wake_out.quiet",
-                        "Slept outside again. I didn't complain.\nCold night outside. I kept it to myself.\nWoke up outside. Said nothing."),
-                null, null,
+                        "Slept outside again. I didn't complain.\nCold night outside. I kept it to myself.\nWoke up outside. Said nothing.\nWoke up outside. I got up and carried on.\nThe ground again. I'd rather not talk about it.\nSlept outside. Nobody noticed, I think.\nWoke up cold. Kept it to myself."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_out.quick",
+                        "Off the ground and moving. It was cold.\nUp fast. The ground is no place to stay.\nSlept outside. Jumped up and shook the cold off.\nNo bed to make, so I was up at once."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_out.steady",
+                        "Woke up outside. Stretched until my back agreed.\nThe ground again. I got up slowly.\nSlept outside, folded my coat, started the day.\nWoke under the sky. One day there'll be a bed."),
                 Tr.s("screen.dynamicvillages.diary.w.wake_out.child",
-                        "Slept outside. It was cold.\nI slept on the ground. I want a bed.\nI was cold all night."));
+                        "Slept outside. It was cold.\nI slept on the ground. I want a bed.\nI was cold all night.\nI woke up outside. My toes were cold.\nSlept outside like an adventurer. I still want a bed.\nThere was a bug on my nose when I woke up!\nThe ground is bumpy."));
+    }
+
+    /** It got up from its bed in the night and never lay down again. */
+    static W wakeBroken() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.wake_broken",
+                "A short night. I was up long before morning.\nGot up in the night and never got back to sleep.\nHalf a night's sleep. The rest I spent on my feet.\nSlept a little, then not at all.\nOut of bed in the night, and up ever since.\nMorning, and I never made it back to bed.\nA broken night. I'll feel it all day.\nMy bed was warm. I wasn't in it for long."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.hard",
+                        "Barely slept. Work won't wait for that.\nHalf a night's sleep. It'll have to do."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.easy",
+                        "Half my sleep is missing. I want it back.\nUp in the night, and no more sleep after. Cruel."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.chatty",
+                        "What a night! I'll tell everyone how little I slept.\nHardly slept. Somebody's going to hear about it."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.quiet",
+                        "A short night. I didn't tell anyone.\nUp in the dark, and no more sleep. I'll manage."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.quick",
+                        "Into bed, out of bed, morning.\nSlept fast. Had to."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.steady",
+                        "A night in pieces. I'll take today slowly.\nNot my usual night. I was up for part of it."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_broken.child",
+                        "I was up in the night! I'm so tired.\nI got out of bed in the night, and then it was morning."));
+    }
+
+    /** Hardly any sleep, for who sleeps by day. */
+    static String wakeShort() {
+        return Tr.s("screen.dynamicvillages.diary.w.wake_short",
+                "Up again, and barely rested.\nHardly slept.\nNot much sleep in that.\nUp already? That wasn't enough sleep.\nToo little sleep. It'll have to do.");
+    }
+
+    /** Morning came before it lay down at all. */
+    static W wakeNone() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.wake_none",
+                "Morning came before I got to lie down.\nThe night was over before I could close my eyes.\nNo sleep. The sun was quicker than me.\nI was still on my feet when the sun came up.\nNever got to sleep last night.\nWhere did the night go? I never lay down.\nMorning already, and I haven't slept.\nThe night was gone before I got to sleep."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.hard",
+                        "No sleep, but the day starts anyway.\nMorning before I lay down. Straight on, then."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.easy",
+                        "The night ended without me. I wasn't done with it!\nNo sleep at all. That's the worst kind of morning."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.chatty",
+                        "Morning already! I haven't slept, and I'll say so.\nThe night just vanished! Did anyone else notice?"),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.quiet",
+                        "No sleep. I kept that to myself.\nThe night was gone before I lay down. I said nothing."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.quick",
+                        "The night was faster than me. That's new.\nToo slow for bed, for once."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.steady",
+                        "I like a full night. This wasn't one.\nNo sleep. I'll go slowly today."),
+                Tr.s("screen.dynamicvillages.diary.w.wake_none.child",
+                        "It's morning and I didn't even sleep!\nI stayed up all night! By accident."));
     }
 
     static W sleep() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.sleep",
                 "Went to bed.\nOff to bed.\nTime for sleep.\nLights out.\nTucked in for the night.\nCalled it a night.\nInto bed.\nTime to rest.\nHead on the pillow.\nBedtime.\nBlew out the candle.\nUnder the covers.\nThat's the day done.\nOff to sleep."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.hard",
-                        "Bed at last. Earned it.\nOff to bed. Early start tomorrow.\nWorn out. Straight to bed.\nTo bed. More work tomorrow.\nBed. I'll be up early.\nSleep now, work again soon.\nBed. Tomorrow I'll do even more."),
+                        "Bed at last. Earned it.\nOff to bed. Early start tomorrow.\nWorn out. Straight to bed.\nTo bed. More work tomorrow.\nBed. I'll be up early.\nSleep now, work again soon.\nBed. Tomorrow I'll do even more.\nPut my tools down and went to bed.\nInto bed. Rest is part of the job."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.easy",
-                        "Off to bed. What a day.\nSnuggled up in bed. Bliss.\nBedtime. My favourite time.\nCrawled into bed, happy.\nBed! The best part of the day.\nUnder a warm blanket. Lovely.\nSank into bed with a happy sigh."),
+                        "Off to bed. What a day.\nSnuggled up in bed. Bliss.\nBedtime. My favourite time.\nCrawled into bed, happy.\nBed! The best part of the day.\nUnder a warm blanket. Lovely.\nSank into bed with a happy sigh.\nBed. I've been looking forward to it all day.\nWent to bed early in my head, now for real."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.chatty",
-                        "Said goodnight to everyone and went to bed.\nGoodnight, village!\nOff to bed. So much to tell tomorrow.\nBed. I'll catch up with everyone tomorrow.\nGoodnight to all my friends!\nBed, still thinking about all the chats."),
+                        "Said goodnight to everyone and went to bed.\nGoodnight, village!\nOff to bed. So much to tell tomorrow.\nBed. I'll catch up with everyone tomorrow.\nGoodnight to all my friends!\nBed, still thinking about all the chats.\nOff to bed. Goodnight, whoever's still up!\nBed. Nobody left to talk to but the pillow."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.quiet",
-                        "Went to bed. Peace and quiet.\nTo bed, away from the noise.\nQuietly off to bed.\nBed. The quiet hours, finally.\nSlipped off to bed.\nInto bed, in the hush of night."),
+                        "Went to bed. Peace and quiet.\nTo bed, away from the noise.\nQuietly off to bed.\nBed. The quiet hours, finally.\nSlipped off to bed.\nInto bed, in the hush of night.\nClosed the door on the day. Bed.\nBed. No more voices till morning."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.quick",
-                        "Bed. Out like a light.\nStraight to sleep.\nAsleep before my head hit the pillow.\nBed. Gone.\nLights out. Done.\nBed. Asleep in seconds."),
+                        "Bed. Out like a light.\nStraight to sleep.\nAsleep before my head hit the pillow.\nBed. Gone.\nLights out. Done.\nBed. Asleep in seconds.\nInto bed at a run.\nBed. No time to dream."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.steady",
-                        "Went to bed at the usual time.\nOff to bed. Tomorrow's another day.\nTo bed, nice and calm.\nFolded my clothes and went to bed.\nA slow walk to bed.\nBed at the proper hour."),
+                        "Went to bed at the usual time.\nOff to bed. Tomorrow's another day.\nTo bed, nice and calm.\nFolded my clothes and went to bed.\nA slow walk to bed.\nBed at the proper hour.\nBed. Everything's where it should be.\nChecked the door, then went to bed."),
                 Tr.s("screen.dynamicvillages.diary.w.sleep.child",
-                        "Bedtime.\nBedtime already?\nWent to bed. I'm not tired! ...Maybe a little.\nTime for bed. One more story?\nBed. Night night!"));
+                        "Bedtime.\nBedtime already?\nWent to bed. I'm not tired! ...Maybe a little.\nTime for bed. One more story?\nBed. Night night!\nI'm in bed. I'm still a bit awake.\nBedtime! I counted sheep. I got to twelve.\nWent to bed. I hope I dream about dragons.\nUnder the blanket. It's a cave now."));
     }
 
     static String sleepGlum() {
         return Tr.s("screen.dynamicvillages.diary.w.sleep.glum",
-                "Went to bed. Glad this day is over.\nTo bed. Tomorrow had better be better.\nCrawled into bed, worn down.\nBed. What a day.\nStraight to bed. Enough of today.\nTo bed. Let's forget today.");
+                "Went to bed. Glad this day is over.\nTo bed. Tomorrow had better be better.\nCrawled into bed, worn down.\nBed. What a day.\nStraight to bed. Enough of today.\nTo bed. Let's forget today.\nBed. Hoping for a better one tomorrow.\nPulled the blanket over my head.\nWent to bed to be done with it.\nBed. I've had enough.\nTo bed, sighing.");
     }
 
     static String sleepBright() {
         return Tr.s("screen.dynamicvillages.diary.w.sleep.bright",
-                "Went to bed smiling.\nOff to bed after a good day.\nTo bed, happy.\nBed, with a smile on my face.\nA good day. Off to bed.\nTo bed, feeling warm inside.");
+                "Went to bed smiling.\nOff to bed after a good day.\nTo bed, happy.\nBed, with a smile on my face.\nA good day. Off to bed.\nTo bed, feeling warm inside.\nBed. I could do today again.\nOff to bed, still humming.\nTo bed with a light heart.\nInto bed. What a nice day that was.\nBed. I fell asleep smiling.");
     }
 
+    /** It got up in the night and tries again; whether it gets there, the waking line knows. */
     static String sleepAgain() {
         return Tr.s("screen.dynamicvillages.diary.w.sleep_again",
-                "Went back to bed.\nBack to sleep.\nBack under the covers.\nBack to bed for a bit more sleep.\nCrawled back into bed.\nMore sleep. Good.");
+                "Off to bed again.\nTried for some more sleep.\nBack towards my bed.\nTime to try sleeping again.\nAnother try at sleeping.");
+    }
+
+    /** Someone who works at night goes to sleep by day. */
+    static String sleepByDay() {
+        return Tr.s("screen.dynamicvillages.diary.w.sleep_day",
+                "Off to bed.\nTime for some sleep.\nTime to rest.\nTo bed. The day can do without me.\nBedtime, for me.\nOff to sleep while everyone else gets busy.\nMy turn to sleep.\nBed in the daylight. I'm used to it.\nPulled the blanket over my eyes. Too bright.\nInto bed, sun or no sun.\nShut the sun out and lay down.\nBed. Wake me when it's my turn.");
+    }
+
+    /** Going to sleep on a day without a bed: true whether it found one after all or not. */
+    static String sleepNoBed() {
+        return Tr.s("screen.dynamicvillages.diary.w.sleep_no_bed",
+                "Time for sleep.\nThat's the day done.\nOff to sleep.\nCalled it a night.\nLooked for a place to lie down.\nTime to rest.\nTired. Time to close my eyes.\n"
+                        + "Enough for today. Sleep now.\nMy legs have had enough. Time to lie down.\nWent to look for a quiet spot for the night.\nThe day's over, and so am I.\n"
+                        + "Yawned three times, so off to sleep.\nLet's see where I sleep tonight.\nTime to lie down somewhere.\nMy eyes were heavy. Time to sleep.\n"
+                        + "No more for today.\nOne last look at the sky, then sleep.\nOff to find somewhere to sleep.\nToo tired to stand, so I'll lie down.\nThe stars are out. My turn to stop.\n"
+                        + "Put today behind me and lay down.\nTime to sleep, wherever that is.");
     }
 
     // ---------------------------------------------------------------------
@@ -131,7 +210,7 @@ final class DiaryWords {
 
     static String homeGlum() {
         return Tr.s("screen.dynamicvillages.diary.w.home.glum",
-                "Dragged myself home.\nHome. What a day.\nWent home, worn down.\nTrudged home.\nHome, glad to be off my feet.");
+                "Dragged myself home.\nHome. What a day.\nWent home, worn down.\nTrudged home.\nHome, glad to be off my feet.\nHome. Shut the door behind me.\nWalked home with my head down.\nHome. I didn't feel like company.\nHome, and not a moment too soon.");
     }
 
     static W eat() {
@@ -155,17 +234,17 @@ final class DiaryWords {
 
     static W ate(String food) {
         return new W(Tr.s("screen.dynamicvillages.diary.w.ate",
-                "Had some %1$s.\nAte some %1$s.\nHad a bit of %1$s.\nSome %1$s to keep me going.\nStopped for some %1$s.\nFound some %1$s. Ate it.\nA bite of %1$s.\nSat down with some %1$s.\nHad %1$s for my meal.\nSome %1$s hit the spot.\nGrabbed some %1$s.\nA meal of %1$s.\nA bit of %1$s for later... then now.\nHad my %1$s.", food),
+                "Had some %1$s.\nAte some %1$s.\nHad %1$s today.\nSome %1$s to keep me going.\nStopped for some %1$s.\nFound some %1$s, and that was that.\nHad a bite: %1$s.\nSat down with some %1$s.\nHad %1$s for my meal.\nSome %1$s hit the spot.\nGrabbed some %1$s.\nA meal of %1$s.\nSaved some %1$s for later. Later came early.\nHad my %1$s.\n%1$s on my plate, then an empty plate.\nTreated myself to %1$s.\nI went for %1$s.\nAte my way through some %1$s.\n%1$s. That was the plan, and I stuck to it.\nA plate of %1$s, please and thank you.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.hard",
-                        "Ate %1$s on the go.\nSome %1$s, then back to it.\nA bit of %1$s. Fuel for work.\nWolfed down some %1$s.\nQuick %1$s, no fuss.\nSome %1$s to keep the arms going.", food),
+                        "Ate %1$s on the go.\nSome %1$s, then back to it.\n%1$s. Fuel for work.\nWolfed down some %1$s.\nQuick %1$s, no fuss.\nSome %1$s to keep the arms going.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.easy",
-                        "Took my time over some %1$s.\nEnjoyed some %1$s. No rush.\nSome %1$s in the sun. Lovely.\nSavoured some %1$s.\nA long, slow plate of %1$s.\nSome %1$s, then a little sit.", food),
+                        "Took my time over some %1$s.\nEnjoyed some %1$s. No rush.\nSome %1$s, sitting down. Lovely.\nSavoured some %1$s.\nA long, slow plate of %1$s.\nSome %1$s, then a little sit.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.chatty",
-                        "Had some %1$s. Good food, good mood!\nHad some %1$s and told everyone it was good.\nSome %1$s! Yum!\nShared a bit of %1$s with whoever was near.\nSome %1$s, and a chat while I ate.", food),
+                        "Had some %1$s. Good food, good mood!\nHad some %1$s and told everyone it was good.\nSome %1$s! Yum!\nShared some %1$s with whoever was near.\nSome %1$s, and a chat while I ate.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.quiet",
-                        "Ate %1$s alone. Nice and quiet.\nSome %1$s, in peace.\nA quiet bite of %1$s.\nSome %1$s, on my own.\nA little %1$s, all to myself.", food),
+                        "Ate %1$s alone. Nice and quiet.\nSome %1$s, in peace.\nA quiet meal of %1$s.\nSome %1$s, on my own.\nSome %1$s, all to myself.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.quick",
-                        "Some %1$s. Gone in seconds.\nA bite of %1$s. Done.\n%1$s. Quick.\nWolfed some %1$s.\nSome %1$s, on the run.", food),
+                        "Some %1$s. Gone in seconds.\n%1$s. Done.\n%1$s. Quick.\nWolfed some %1$s.\nSome %1$s, on the run.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.steady",
                         "Some %1$s, slowly.\nHad some %1$s, chewing every bite.\nSat down properly for some %1$s.\nA calm plate of %1$s.\nSome %1$s, nice and slow.", food),
                 Tr.s("screen.dynamicvillages.diary.w.ate.child",
@@ -174,12 +253,12 @@ final class DiaryWords {
 
     static String mealMany(String food, int count) {
         return Tr.s("screen.dynamicvillages.diary.w.meal.many",
-                "Had some %1$s. %2$s helpings in all!\n%2$s helpings of %1$s. I was hungry!\n%1$s, then more, then more. %2$s in all.\nAte %2$s lots of %1$s. Stuffed.\n%2$s helpings of %1$s. No regrets.", food, count);
+                "Had some %1$s. %2$s helpings in all!\n%2$s helpings of %1$s. I was hungry!\n%1$s, then more, then more. %2$s in all.\nAte %2$s lots of %1$s. Stuffed.\n%2$s helpings of %1$s. No regrets.\n%2$s helpings of %1$s. I lost count, then I counted.\n%1$s. Again and again. %2$s times.\nI kept going back for %1$s. %2$s helpings.", food, count);
     }
 
     static W mealTwice(String food) {
         return new W(Tr.s("screen.dynamicvillages.diary.w.meal.twice",
-                "Had some %1$s, then a second helping.\nSome %1$s. Then a bit more.\nTwo helpings of %1$s.\nHad %1$s, and went back for more.\nSome %1$s, then seconds.\n%1$s, twice. It was good.", food),
+                "Had some %1$s, then a second helping.\nSome %1$s. Then a bit more.\nTwo helpings of %1$s.\nHad %1$s, and went back for more.\nSome %1$s, then seconds.\n%1$s, twice. It was good.\n%1$s, and then some more %1$s.\nI had %1$s. Then I had the same again.", food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.twice.hard", "Two helpings of %1$s. Hungry work!\nSeconds of %1$s. Work makes me hungry.", food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.twice.easy", "Some %1$s, then more. Why not?", food),
                 null, null, null, null,
@@ -188,14 +267,14 @@ final class DiaryWords {
 
     static W mealTwo(String first, String second) {
         return new W(Tr.s("screen.dynamicvillages.diary.w.meal.two",
-                "Had some %1$s and some %2$s.\nSome %1$s, then some %2$s.\nA meal of %1$s and %2$s.\n%1$s first, then %2$s.\nHad %1$s with a bit of %2$s.\nSome %1$s, and %2$s to finish.", first, second),
+                "Had some %1$s and some %2$s.\nSome %1$s, then some %2$s.\nA meal of %1$s and %2$s.\n%1$s first, then %2$s.\nHad %1$s with some %2$s.\nSome %1$s, and %2$s to finish.\n%1$s and %2$s on one plate.\nCouldn't choose between %1$s and %2$s, so I had both.\n%2$s after %1$s. A good order.", first, second),
                 null, null, null, null, null, null,
                 Tr.s("screen.dynamicvillages.diary.w.meal.two.child", "Ate %1$s and %2$s. Yum!\n%1$s AND %2$s!", first, second));
     }
 
     static String mealMore(String first, String second) {
         return Tr.s("screen.dynamicvillages.diary.w.meal.more",
-                "Had some %1$s, some %2$s and more.\nA big meal: %1$s, %2$s and more.\nA proper feast: %1$s, %2$s and more.\n%1$s, %2$s, and a bit of everything.\nAte %1$s, %2$s and whatever else was there.", first, second);
+                "Had some %1$s, some %2$s and more.\nA big meal: %1$s, %2$s and more.\nA proper feast: %1$s, %2$s and more.\n%1$s, %2$s, and a bit of everything.\nAte %1$s, %2$s and whatever else was there.\n%1$s, %2$s, and then some.\nI started with %1$s and %2$s and kept going.", first, second);
     }
 
     static W free() {
@@ -204,7 +283,7 @@ final class DiaryWords {
                 Tr.s("screen.dynamicvillages.diary.w.free.hard",
                         "A short break. Back to it soon.\nOnly a short break.\nStopped for a breather. Earned it.\nA quick rest, then more work.\nCaught my breath.\nFive minutes, no more.\nA rest. I'll make up for it.\nA short sit, then back to it."),
                 Tr.s("screen.dynamicvillages.diary.w.free.easy",
-                        "Took some free time. Lovely.\nLazed about for a while.\nA long, slow break. Perfect.\nSat in the sun a while.\nDid nothing at all. Wonderful.\nFound a comfy spot and stayed there.\nA nice long rest.\nLay in the grass a while."),
+                        "Took some free time. Lovely.\nLazed about for a while.\nA long, slow break. Perfect.\nSat about for a while.\nDid nothing at all. Wonderful.\nFound a comfy spot and stayed there.\nA nice long rest.\nLay in the grass a while."),
                 Tr.s("screen.dynamicvillages.diary.w.free.chatty",
                         "Wandered around saying hello.\nWent looking for someone to talk to.\nStrolled around, waving at everyone.\nCaught up on the village news.\nWent to see who was around.\nPopped in on the neighbours.\nWent where the people were."),
                 Tr.s("screen.dynamicvillages.diary.w.free.quiet",
@@ -286,6 +365,62 @@ final class DiaryWords {
                 Tr.s("screen.dynamicvillages.diary.w.dance.child", "We danced and danced!\nI spun round and round!\nDancing! I got dizzy!"));
     }
 
+    static W toast() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.toast",
+                "The whole tavern raised a toast to the music.\nWe drank to the bard.\nRaised my tankard with everyone after a song.\nA toast to the band, then a long drink."),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.toast.chatty", "To the bard! To the band! To all of us!\nI cheered louder than anyone at the toast!\nWhat a song! The whole room drank to it!"),
+                Tr.s("screen.dynamicvillages.diary.w.toast.quiet", "Everyone raised a tankard after the song. So did I.\nA toast to the music. I drank quietly.\nThe room drank to the bard."),
+                null, null, null);
+    }
+
+    /** R7: an arm wrestle at the tavern; %s is the other guest's name. */
+    static W wrestleWon() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.wrestle_won",
+                "Beat %s at arm wrestling!\nArm wrestled %s at the tavern and won.\nPut %s's hand down on the table. Ha!"),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.wrestle_won.chatty", "Beat %s at arm wrestling, and the whole tavern saw it!\nArm wrestling champion of the tavern! Sorry, %s!"),
+                Tr.s("screen.dynamicvillages.diary.w.wrestle_won.quiet", "%s wanted to arm wrestle. I won, somehow.\nWon an arm wrestle against %s. My arm aches."),
+                null, null, null);
+    }
+
+    static W wrestleLost() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.wrestle_lost",
+                "Lost an arm wrestle to %s.\n%s beat me at arm wrestling. Next time!\nArm wrestled %s. My hand went down first."),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.wrestle_lost.chatty", "%s won the arm wrestle. I want a rematch!\nLost to %s, but what a fight!"),
+                Tr.s("screen.dynamicvillages.diary.w.wrestle_lost.quiet", "Lost an arm wrestle to %s. Fair enough.\n%s is stronger than they look."),
+                null, null, null);
+    }
+
+    /** R8: a dice game at the tavern; %s is the winner (lost) or one of those it beat (won). */
+    static W diceWon() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.dice_won",
+                "Won at dice tonight. %s could not believe it.\nPlayed dice with %s at the tavern and won.\nRolled better than %s. Lucky hand!"),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.dice_won.chatty", "I won at dice! You should have seen %s's face!\nNobody beats me at dice. Not even %s!"),
+                Tr.s("screen.dynamicvillages.diary.w.dice_won.quiet", "Won a game of dice against %s. Just luck.\n%s asked me to play dice. I won."),
+                null, null, null);
+    }
+
+    static W diceLost() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.dice_lost",
+                "Lost at dice. %s had all the luck.\n%s won at dice tonight.\nPlayed dice with %s at the tavern. My numbers were awful."),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.dice_lost.chatty", "%s won at dice! I want to see that die!\nLost at dice to %s, but we laughed a lot!"),
+                Tr.s("screen.dynamicvillages.diary.w.dice_lost.quiet", "Played some dice. %s won.\nLost at dice to %s. It was still a nice evening."),
+                null, null, null);
+    }
+
+    static W cheers() {
+        return new W(Tr.s("screen.dynamicvillages.diary.w.cheers",
+                "Raised a tankard with a friend.\nCheers at the tavern.\nHad a toast with a neighbour.\nWe drank to the day.\nA toast, then a good long sip."),
+                null, null,
+                Tr.s("screen.dynamicvillages.diary.w.cheers.chatty", "Cheers! And cheers again!\nToasted half the tavern tonight!\nWe drank to everything we could think of!"),
+                Tr.s("screen.dynamicvillages.diary.w.cheers.quiet", "Somebody raised a tankard to me. I raised mine back.\nOne small toast. That was nice.\nA quiet cheers with a neighbour."),
+                null, null, null);
+    }
+
     static W library() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.library",
                 "Spent some time in the library.\nRead for a while at the library.\nBrowsed the library shelves.\nFound a good book.\nSat with a book a while.\nTurned some pages at the library.\nRead a few chapters at the library."),
@@ -329,79 +464,83 @@ final class DiaryWords {
         return new W(Tr.s("screen.dynamicvillages.diary.w.work",
                 "Back to work.\nBack at it.\nTime to get back to work.\nBack to the job.\nBack to it.\nWork again.\nPicked up where I left off.\nBack to my work.\nBack to the task at hand.\nRight, back to it.\nBack to where I was.\nWork, round two.\nBack to work after that."),
                 Tr.s("screen.dynamicvillages.diary.w.work.hard",
-                        "Back to work. Lots to do!\nRolled up my sleeves again.\nNo time to waste. Back at it.\nBack to it. Work doesn't do itself.\nRight back to work.\nMore to do. Back at it.\nNot done yet. Back at it.\nPlenty left. Back to work."),
+                        "Back to work. Lots to do!\nRolled up my sleeves again.\nNo time to waste. Back at it.\nBack to it. Work doesn't do itself.\nRight back to work.\nMore to do. Back at it.\nNot done yet. Back at it.\nPlenty left. Back to work.\nBack to it. The day's not over yet.\nBack to work. I'd rather be busy."),
                 Tr.s("screen.dynamicvillages.diary.w.work.easy",
-                        "Got to work. No rush.\nBack to work, nice and slow.\nWandered back to work.\nI suppose I should work a bit.\nBack to it. Eventually.\nBack to work. Slowly does it.\nAmbled back to the job."),
+                        "Got to work. No rush.\nBack to work, nice and slow.\nWandered back to work.\nI suppose I should work a bit.\nBack to it. Eventually.\nBack to work. Slowly does it.\nAmbled back to the job.\nBack to work, after one more yawn.\nBack to it. No sense in rushing.\nBack to work. It hadn't gone anywhere."),
                 Tr.s("screen.dynamicvillages.diary.w.work.chatty",
-                        "Back to work, after a chat or two.\nBack to work. Said hello to everyone on the way.\nBack to work, still talking.\nBack to work, still full of news."),
+                        "Back to work, after a chat or two.\nBack to work. Said hello to everyone on the way.\nBack to work, still talking.\nBack to work, still full of news.\nBack to work. I'll talk while I do it.\nBack to it, telling anyone who'd listen.\nBack to work. I wonder who'll stop by.\nBack to it. The talking has to wait.\nBack to work, and I'd only just started a story!\nBack at it. I work better with company."),
                 Tr.s("screen.dynamicvillages.diary.w.work.quiet",
-                        "Back to work, quietly.\nBack to work. Just me and the job.\nBack to it, nobody bothering me.\nBack to it. Nice and quiet."),
+                        "Back to work, quietly.\nBack to work. Just me and the job.\nBack to it, nobody bothering me.\nBack to it. Nice and quiet.\nBack to work. My own thoughts for company.\nSlipped back to work.\nBack to it, head down.\nBack to work. No talking needed.\nBack at it, in my own little world.\nBack to work without a word."),
                 Tr.s("screen.dynamicvillages.diary.w.work.quick",
-                        "Straight back to work.\nBack at it in no time.\nOff to work again, quick as I can.\nWork. Go.\nBack. Faster this time."),
+                        "Straight back to work.\nBack at it in no time.\nOff to work again, quick as I can.\nWork. Go.\nBack. Faster this time.\nBack to it at a trot.\nBack to work before I'd sat down properly.\nWork again. Quick, quick.\nBack at it. Let's get this done.\nHurried back to work."),
                 Tr.s("screen.dynamicvillages.diary.w.work.steady",
-                        "Back to work, one step at a time.\nBack to work. Slow and sure.\nBack at it, steady as ever.\nBack to work at my own pace.\nBack at it, no hurry."),
+                        "Back to work, one step at a time.\nBack to work. Slow and sure.\nBack at it, steady as ever.\nBack to work at my own pace.\nBack at it, no hurry.\nBack to work. It gets done when it gets done.\nBack to it, same as every day.\nBack to work. No hurry, no worry.\nBack at it. A bit at a time adds up.\nTook up my work again, calmly."),
                 Tr.s("screen.dynamicvillages.diary.w.work.child",
-                        "Back to class.\nBack to my lessons.\nSchool again.\nBack to the teacher.\nMore lessons.\nBack to my reading and sums."));
+                        "Back to class.\nBack to my lessons.\nSchool again.\nBack to the teacher.\nMore lessons.\nBack to my reading and sums.\nBack to my desk.\nMore sums. So many sums.\nBack to school things.\nLessons again. I know this one!"));
     }
 
     static String workRain() {
         return Tr.s("screen.dynamicvillages.diary.w.work.rain",
-                "Back to work, rain and all.\nWorked on in the rain.\nBack to work. Wet, but working.\nBack out in the rain.\nWorking in the drizzle.\nSoaked, but back at it.");
+                "Back to work, rain and all.\nWorked on in the rain.\nBack to work. Wet, but working.\nBack out in the rain.\nWorking in the drizzle.\nSoaked, but back at it.\nBack to work with wet boots.\nWork goes on, rain or not.\nBack to it with my hood up.\nBack to work. Everything drips.");
     }
 
     static String workGlum() {
         return Tr.s("screen.dynamicvillages.diary.w.work.glum",
-                "Back to work. Again.\nBack to work. Not that it helps.\nWork. Sigh.\nBack at it, heavy-hearted.\nWork, because I must.\nBack to work, slowly.");
+                "Back to work. Again.\nBack to work. Not that it helps.\nWork. Sigh.\nBack at it, heavy-hearted.\nWork, because I must.\nBack to work, slowly.\nBack to work. It gives me something to do.\nWork again. My heart's not in it.\nBack to it. One thing, then the next.\nWork. Trying not to think.\nBack to work, not that I felt like it.\nKept working. It passes the time.");
     }
 
     static String workBright() {
         return Tr.s("screen.dynamicvillages.diary.w.work.bright",
-                "Back to work, feeling good!\nBack at it with a smile.\nBack to work, humming.\nBack to work. Good mood today.\nBack at it, full of beans.");
+                "Back to work, feeling good!\nBack at it with a smile.\nBack to work, humming.\nBack to work. Good mood today.\nBack at it, full of beans.\nBack to work with a spring in my step.\nBack to it. Today everything goes well.\nBack to work, whistling.\nBack at it. I like my work today.\nBack to work. It felt easy.");
     }
 
     /** The day's first work line, in the job's own words. */
     static String jobFirst(Profession job) {
         return switch (job) {
             case FARMER -> Tr.s("screen.dynamicvillages.diary.w.job.farmer",
-                    "Out to the fields.\nOff to see to the crops.\nTo the fields, first thing.\nWent out to check the crops.\nOut to the farm.\nFirst look at the crops today.");
+                    "Out to the fields.\nOff to see to the crops.\nTo the fields again.\nWent out to check the crops.\nOut to the farm.\nFirst look at the crops today.\nBoots on, out to the fields.\nDown to the crops with my hoe.\nLet's see what's growing.");
             case LUMBERJACK -> Tr.s("screen.dynamicvillages.diary.w.job.lumberjack",
-                    "Off to chop some trees.\nGrabbed my axe and headed out.\nOff to the woods.\nTime to fell some trees.\nOut to the trees.\nAxe on my shoulder, off I go.");
+                    "Off to chop some trees.\nGrabbed my axe and headed out.\nOff to the woods.\nTime to fell some trees.\nOut to the trees.\nAxe on my shoulder, off I go.\nOut to look for a good tree.\nSharpened the axe and set off.\nThe trees won't fell themselves.");
             case GUARD -> Tr.s("screen.dynamicvillages.diary.w.job.guard",
-                    "Took my post.\nOn watch.\nOff to guard the village.\nStarted my watch.\nOut to keep the village safe.\nSword on, off to my post.");
+                    "Took my post.\nOn watch.\nOff to guard the village.\nStarted my watch.\nOut to keep the village safe.\nSword on, off to my post.\nChecked the gate and began my rounds.\nEyes open, sword ready. Off I went.\nMy turn to watch over everyone.");
             case ARCHER -> Tr.s("screen.dynamicvillages.diary.w.job.archer",
-                    "Up on watch with my bow.\nTook my bow and my post.\nOff to keep watch.\nBow ready. On watch.\nTo the lookout, bow in hand.\nArrows counted. On watch.");
+                    "Up on watch with my bow.\nTook my bow and my post.\nOff to keep watch.\nBow ready. On watch.\nTo the lookout, bow in hand.\nArrows counted. On watch.\nStrung my bow and went to my post.\nOut to keep an eye on things from afar.\nQuiver full. Time for my watch.");
             case CAPTAIN -> Tr.s("screen.dynamicvillages.diary.w.job.captain",
-                    "Went to lead the guard.\nChecked on the guards.\nOff to lead my guards.\nMorning round with my guards.\nTook command of the watch.");
+                    "Went to lead the guard.\nChecked on the guards.\nOff to lead my guards.\nMade a round with my guards.\nTook command of the watch.\nWent to see that everyone was at their post.\nOut to make sure the watch was awake.\nBoots polished. Time to lead.");
             case RANCHER -> Tr.s("screen.dynamicvillages.diary.w.job.rancher",
-                    "Went to see to the animals.\nOff to the pens.\nMorning rounds with the animals.\nOut to the animals.\nOff to count the herd.");
+                    "Went to see to the animals.\nOff to the pens.\nMade my rounds with the animals.\nOut to the animals.\nOff to count the herd.\nWent to say hello to the animals.\nOut to the pens with my boots on.\nWent to see who was hungry in the pens.");
             case COOK -> Tr.s("screen.dynamicvillages.diary.w.job.cook",
-                    "Started cooking.\nFired up the stove.\nInto the kitchen.\nTime to cook.\nApron on. Kitchen time.\nOff to bake something good.");
+                    "Started cooking.\nFired up the stove.\nInto the kitchen.\nTime to cook.\nApron on. Kitchen time.\nOff to bake something good.\nLit the oven and looked at what we had.\nSleeves up, pots out.\nTime to see what's for dinner.");
             case BLACKSMITH -> Tr.s("screen.dynamicvillages.diary.w.job.blacksmith",
-                    "Fired up the forge.\nOff to the forge.\nHammer in hand.\nTo the anvil.\nLit the forge.\nOff to bang some metal.");
+                    "Fired up the forge.\nOff to the forge.\nHammer in hand.\nTo the anvil.\nLit the forge.\nOff to bang some metal.\nGot the fire hot and the hammer out.\nWoke up the forge.\nDown to the forge. Iron waits for nobody.");
             case BUTCHER -> Tr.s("screen.dynamicvillages.diary.w.job.butcher",
-                    "Off to the butchery.\nSharpened my knives.\nTo the butchery.\nApron on, off to the butchery.\nOff to the chopping block.");
+                    "Off to the butchery.\nSharpened my knives.\nTo the butchery.\nApron on, off to the butchery.\nOff to the chopping block.\nKnives sharp, apron clean. Off I went.\nOff to my block and my knives.\nDown to the butchery, apron over my arm.");
             case MINER -> Tr.s("screen.dynamicvillages.diary.w.job.miner",
-                    "Down into the mine.\nGrabbed my pickaxe.\nOff to dig.\nDown to the tunnels.\nInto the dark with my pickaxe.\nOff to find some ore.");
+                    "Down into the mine.\nGrabbed my pickaxe.\nOff to dig.\nDown to the tunnels.\nInto the dark with my pickaxe.\nOff to find some ore.\nLamp lit, down I go.\nBack under the ground for the day.\nOff to see what the rock is hiding.");
             case BUILDER -> Tr.s("screen.dynamicvillages.diary.w.job.builder",
-                    "Off to build.\nTo the building site.\nTools out. Time to build.\nOff to put up some walls.\nTo work on the new building.");
+                    "Off to build.\nTo the building site.\nTools out. Time to build.\nOff to put up some walls.\nTo work on the new building.\nLooked at the plans and rolled up my sleeves.\nOff to put one block on top of another.\nOut to the site with my tools.");
             case BARD -> Tr.s("screen.dynamicvillages.diary.w.job.bard",
-                    "Tuned my instrument.\nWarmed up my voice.\nPractised my tunes.\nOff to learn a new song.\nA few scales to start the day.");
+                    "Tuned my instrument.\nWarmed up my voice.\nPractised my tunes.\nOff to learn a new song.\nA few scales to start with.\nHummed the first tune of the day.\nStrings tuned, voice warm. Off I went.\nOff to give the village some music.");
             case CLERIC -> Tr.s("screen.dynamicvillages.diary.w.job.cleric",
-                    "Went to look after people.\nOff to tend the sick.\nMorning rounds.\nOff to see who needs help.\nTo work, caring for folk.");
+                    "Went to look after people.\nOff to tend the sick.\nOut on my rounds.\nOff to see who needs help.\nTo work, caring for folk.\nOff to see how everyone was feeling.\nOut with a kind word and warm hands.\nWent to see who was hurting.");
             case DRUID -> Tr.s("screen.dynamicvillages.diary.w.job.druid",
-                    "Off to tend the land.\nOut among the plants.\nWent to tend the land.\nOff to listen to the trees.\nOut to care for the green things.");
+                    "Off to tend the land.\nOut among the plants.\nWent to tend the land.\nOff to listen to the trees.\nOut to care for the green things.\nWent to ask the plants how they were.\nOut to give the green things a hand.\nOff barefoot to the fields.");
             case ENCHANTER -> Tr.s("screen.dynamicvillages.diary.w.job.enchanter",
-                    "Sat down to enchant.\nOff to my enchanting table.\nBooks and lapis. Time to work.\nTo the table, to weave some magic.\nOff to make things glow.");
+                    "Sat down to enchant.\nOff to my enchanting table.\nBooks and lapis. Time to work.\nTo the table, to weave some magic.\nOff to make things glow.\nOpened my books. The letters danced already.\nOff to my table, sleeves full of lapis dust.\nTime to put some magic on paper.");
             case TEACHER -> Tr.s("screen.dynamicvillages.diary.w.job.teacher",
-                    "Off to teach.\nTo the school.\nTime for class.\nLessons ready. Off to school.\nOff to teach the little ones.");
+                    "Off to teach.\nTo the school.\nTime for class.\nLessons ready. Off to school.\nOff to teach the little ones.\nOff to school, chalk in my pocket.\nWiped the board and waited for the noise.\nOff to class with a new lesson.");
             case TRADESMAN -> Tr.s("screen.dynamicvillages.diary.w.job.tradesman",
-                    "Opened my shop.\nOpened up for trade.\nShop's open!\nSet out my wares.\nOpen for business.");
+                    "Opened my shop.\nOpened up for trade.\nShop's open!\nSet out my wares.\nOpen for business.\nDusted the counter. Ready for business.\nSorted my goods and opened up.\nOff to see what's worth selling.");
             case MAGE -> Tr.s("screen.dynamicvillages.diary.w.job.mage",
-                    "Went to study my magic.\nOff to the tower.\nBack to my spellbooks.\nOff to practise a spell.\nUp the tower to study.");
+                    "Went to study my magic.\nOff to the tower.\nBack to my spellbooks.\nOff to practise a spell.\nUp the tower to study.\nOff to my spells at a trot.\nUp to my books and strange lights.\nRobe on, off to the tower.");
+            case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.diary.w.job.relic_hunter",
+                    "Off to the dig.\nBrush in hand, off to the pit.\nWent to see what the earth kept.\nDown into the pit.\nOff to dig for old things.\nOff to brush the dirt off history.\nDown the pit with my brush.\nWent to see who lived here before us.");
+            case CARTOGRAPHER -> Tr.s("screen.dynamicvillages.diary.w.job.cartographer",
+                    "Rolled out my maps.\nPen sharp, ink full. Off to work.\nTo the map table.\nOff to see what changed since yesterday.\nWent to measure the village.\nOut to count the steps from here to there.\nOff to put this place on paper.\nBoots on, map under my arm.");
             case CHILD -> Tr.s("screen.dynamicvillages.diary.w.job.child",
-                    "Off to school.\nSchool time.\nWent to school.\nRan to school.\nSchool! I hope we do drawing.");
+                    "Off to school.\nSchool time.\nWent to school.\nRan to school.\nSchool! I hope we do drawing.\nSchool! I ran the whole way.\nOff to school with my friends.\nSchool today. I have a question ready.");
             default -> Tr.s("screen.dynamicvillages.diary.w.job.other",
-                    "Got to work.\nOff to work.\nStarted work.\nTime to work.\nOff to do my job.");
+                    "Got to work.\nOff to work.\nStarted work.\nTime to work.\nOff to do my job.\nWent to work.\nSet off for work.\nWork to do. Off I went.");
         };
     }
 
@@ -445,6 +584,10 @@ final class DiaryWords {
                     "Back to the shop.\nBack to trading.\nBack behind the counter.\nShop open again.\nBack to my customers.\nBack to the till.");
             case MAGE -> Tr.s("screen.dynamicvillages.diary.w.back.mage",
                     "Back to my studies.\nBack to my magic.\nBack up the tower.\nMore spells to learn.\nBack to the tower.\nBack to my spellbooks.");
+            case RELIC_HUNTER -> Tr.s("screen.dynamicvillages.diary.w.back.relic_hunter",
+                    "Back to the dig.\nBack down the pit.\nBack to brushing.\nBack to the old earth.\nMore soil to sift.\nBack to my finds.");
+            case CARTOGRAPHER -> Tr.s("screen.dynamicvillages.diary.w.back.cartographer",
+                    "Back to my map.\nBack to the map table.\nBack to measuring.\nMore lines to draw.\nBack to the ink and paper.\nBack to counting steps.");
             default -> null;
         };
     }
@@ -540,17 +683,17 @@ final class DiaryWords {
 
     static String chosePlaying() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.playing",
-                "Played at the tavern tonight. They clapped!\nPlayed for the tavern tonight.\nMy music filled the tavern tonight.\nPlayed my songs at the tavern.\nThe tavern sang along tonight!\nAn evening of music at the tavern.");
+                "Played at the tavern tonight. They clapped!\nPlayed for the tavern tonight.\nMy music filled the tavern tonight.\nPlayed my songs at the tavern.\nThe tavern sang along tonight!\nAn evening of music at the tavern.\nA full tavern, and me playing. What a night.\nPlayed till my fingers were sore.\nSongs at the tavern tonight, all of them mine to play.\nOff to the tavern, instrument under my arm.\nTonight I made the tavern sing.");
     }
 
     static String choseChild() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.child",
-                "Stayed home tonight. Homework, then bed.\nHome for the evening.\nAn evening at home. Bedtime soon.\nHome tonight. Mum said so.\nStayed in tonight and played.");
+                "Stayed home tonight. Homework, then bed.\nHome for the evening.\nAn evening at home. Bedtime soon.\nHome tonight. Mum said so.\nStayed in tonight and played.\nHome before dark, like I promised.\nPlayed inside till bedtime.\nHome tonight. I got to stay up a little.\nStayed in. I helped with dinner.");
     }
 
     static W choseEarly() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.early",
-                "Early night for me. I'm worn out.\nAn early night. I need the rest.\nStraight home for an early night.\nEarly to bed tonight.\nToo tired for anything. Early night."),
+                "Early night for me. I'm worn out.\nAn early night. I need the rest.\nStraight home for an early night.\nEarly to bed tonight.\nToo tired for anything. Early night.\nI could hardly keep my eyes open. Home to bed.\nNo evening out for me tonight. Sleep.\nYawned my way home.\nBed before everyone else tonight."),
                 Tr.s("screen.dynamicvillages.diary.w.chose.early.hard", "Early night. Big day tomorrow.\nEarly to bed. I want to be fresh for work.\nEarly night. Up early again tomorrow."),
                 Tr.s("screen.dynamicvillages.diary.w.chose.early.easy", "Early night. Bed is the best place.\nEarly to bed. Lovely.\nAn early night. Bliss."),
                 null, null, null, null, null);
@@ -558,92 +701,123 @@ final class DiaryWords {
 
     static String choseUnreachable(String plan) {
         return Tr.s("screen.dynamicvillages.diary.w.chose.unreachable",
-                "Wanted to go out, but couldn't find the way. Did %1$s instead.\nCouldn't get where I wanted tonight, so: %1$s.\nThe way was blocked tonight. %1$s it was.\nCouldn't reach my spot. Settled for %1$s.", plan);
+                "Wanted to go out, but couldn't find the way. Did %1$s instead.\nCouldn't get where I wanted tonight, so: %1$s.\nThe way was blocked tonight. %1$s it was.\nCouldn't reach my spot. Settled for %1$s.\nI set out, turned back, and it became %1$s.\nNo way through tonight, so I settled for %1$s.", plan);
     }
 
     static String choseFullHome(String place) {
         return Tr.s("screen.dynamicvillages.diary.w.chose.full_home",
-                "%1$s was packed, so I stayed home.\n%1$s was full tonight. Home it is.\nNo room at %1$s. Stayed in.\n%1$s was too busy. Home, then.", place);
+                "%1$s was packed, so I stayed home.\n%1$s was full tonight. Home it is.\nNo room at %1$s. Stayed in.\n%1$s was too busy. Home, then.\nNot a seat left at %1$s. I turned around and went home.\n%1$s had people in the doorway. Home was quieter.", place);
     }
 
     static String choseFull(String place, String plan) {
         return Tr.s("screen.dynamicvillages.diary.w.chose.full",
-                "%1$s was packed, so I went to %2$s.\n%1$s was full tonight. Off to %2$s instead.\nNo room at %1$s. Tried %2$s.\n%1$s was too busy, so %2$s it was.", place, plan);
+                "%1$s was packed, so I went to %2$s.\n%1$s was full tonight. Off to %2$s instead.\nNo room at %1$s. Tried %2$s.\n%1$s was too busy, so %2$s it was.\nNot a seat left at %1$s. I went to %2$s.\n%1$s had people in the doorway. I chose %2$s.", place, plan);
+    }
+
+    /** The evening was over and it had not been at the place it chose (on the way, no way in, or no room left there). */
+    static String choseMissed(String place) {
+        return Tr.s("screen.dynamicvillages.diary.w.chose.missed",
+                "I wanted to go to %1$s tonight. It didn't happen.\nI meant to go to %1$s. Not tonight, in the end.\nNo evening at %1$s for me after all.\n%1$s will have to wait for another night.\nAn evening at %1$s was the plan. It stayed a plan.\nI had my mind on %1$s tonight, but it wasn't to be.", place);
+    }
+
+    /** The same for a visit: also when it knocked and nobody opened. */
+    static String choseMissedVisit() {
+        return Tr.s("screen.dynamicvillages.diary.w.chose.missed_visit",
+                "I wanted to see a neighbour tonight. It didn't happen.\nI meant to go visiting. Not tonight, in the end.\nNo visit for me after all.\nMy visit will have to wait for another night.\nA visit was the plan. It stayed a plan.\nI had a visit in mind tonight, but it wasn't to be.");
+    }
+
+    /** The same for a bard who meant to play at the tavern. */
+    static String choseMissedPlaying() {
+        return Tr.s("screen.dynamicvillages.diary.w.chose.missed_playing",
+                "I wanted to play at the tavern tonight. It didn't happen.\nI meant to play tonight. It never came to that.\nNo music from me at the tavern after all.\nMy songs will have to wait for another night.\nAn evening of music was the plan. It stayed a plan.\nI had my songs ready tonight, but it wasn't to be.");
+    }
+
+    /** ... and where it was that evening after all. */
+    static String choseInstead(String place) {
+        return Tr.s("screen.dynamicvillages.diary.w.chose.instead",
+                "I went to %1$s instead.\nI ended up at %1$s.\nSo I tried %1$s.\nThe evening took me to %1$s.\nI spent some time at %1$s instead.", place);
+    }
+
+    /** An evening in for somebody who may have no home to spend it in. */
+    static String choseNoHome() {
+        return Tr.s("screen.dynamicvillages.diary.w.chose.no_home",
+                "No evening out for me tonight.\nA quiet evening, all on my own.\nI kept to myself tonight.\nNothing planned tonight.\nThe others went out tonight. I didn't.\nAn evening of doing nothing much.\nNot out tonight. I didn't feel like it.\nA slow evening. I went nowhere special.\nNo tavern, no visits. Just a quiet evening.\nI sat down somewhere quiet and let the evening go by.");
     }
 
     static W choseHomebody() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.homebody",
-                "Stayed home again this week.\nHome again tonight. I like it there.\nAnother night in. My kind of week.\nHome again. It suits me."),
+                "Stayed home again this week.\nHome again tonight. I like it there.\nAnother night in. My kind of week.\nHome again. It suits me.\nHome again. Out there can wait.\nAnother evening between my own four walls.\nI've been staying in a lot. It's nice.\nHome tonight. I'm in a stay at home sort of mood."),
                 null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.homebody.chatty", "Stayed in again. Not in the mood for people this week.\nHome again. Even I need a rest from talking."),
-                Tr.s("screen.dynamicvillages.diary.w.chose.homebody.quiet", "Stayed in again. I like my own company.\nHome again. Just me. Perfect.\nAnother night home. Lovely and quiet."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.homebody.chatty", "Stayed in again. Not in the mood for people this week.\nHome again. Even I need a rest from talking.\nHome again. I'll go out soon, I promise myself.\nIn tonight. I talked to the furniture."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.homebody.quiet", "Stayed in again. I like my own company.\nHome again. Just me. Perfect.\nAnother night home. Lovely and quiet.\nHome once more. The best company I know.\nIn again. The door stays shut."),
                 null, null, null);
     }
 
     static W choseFavTavern() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.fav_tavern",
-                "Off to the tavern, my usual.\nThe tavern, of course. My spot.\nWhere else? The tavern.\nMy usual seat at the tavern.\nThe tavern, like always."),
+                "Off to the tavern, my usual.\nThe tavern, of course. My spot.\nWhere else? The tavern.\nMy usual seat at the tavern.\nThe tavern, like always.\nTavern tonight. As if I'd go anywhere else.\nThe tavern keeps a stool warm for me.\nMy feet know the way to the tavern.\nBack at the tavern, where I belong.\nAnother evening at my tavern."),
                 null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.fav_tavern.chatty", "The tavern again. It's my place!\nTavern! Everyone knows me there."),
-                null, null, null, null);
+                Tr.s("screen.dynamicvillages.diary.w.chose.fav_tavern.chatty", "The tavern again. It's my place!\nTavern! Everyone knows me there.\nThe tavern! I had three chats before I sat down.\nMy tavern, my people!\nOff to the tavern. They'd miss me otherwise!\nThe tavern, as always. I know everybody's story there."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.fav_tavern.quiet", "The tavern, my corner, my drink. That's all I need.\nThe tavern again. They know to leave me be.\nMy usual tavern evening. I sit, I sip, I listen.\nThe tavern. I like the noise when I'm not in it."),
+                null, null, null);
     }
 
     static String choseFavLibrary() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.fav_library",
-                "The library, my favourite. I needed quiet.\nOff to the library, as always.\nMy evening at the library, as usual.\nThe library. My happy place.");
+                "The library, my favourite. I needed quiet.\nOff to the library, as always.\nMy evening at the library, as usual.\nThe library. My happy place.\nA book, a chair, the library. My kind of evening.\nThe library tonight. I've a chapter to finish.\nBack among the books, where I like it best.\nMy evening belongs to the library.\nThe shelves were waiting for me.");
     }
 
     static String choseFavVisit() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.fav_visit",
-                "Went visiting, as I like to.\nVisiting neighbours. My favourite kind of evening.\nOut visiting, like always.\nPopped round to a neighbour's, as usual.");
+                "Went visiting, as I like to.\nVisiting neighbours. My favourite kind of evening.\nOut visiting, like always.\nPopped round to a neighbour's, as usual.\nKnocked on a neighbour's door. I always do.\nMy evenings are for visiting.\nOff to see how the neighbours are.\nA visit tonight. I like other people's kitchens.\nI'd rather visit than sit at home.");
     }
 
     static String choseFavHome() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.fav_home",
-                "A night at home. My favourite kind.\nHome, my favourite place.\nHome. Nowhere better.\nA cosy night in, as I like it.");
+                "A night at home. My favourite kind.\nHome, my favourite place.\nHome. Nowhere better.\nA cosy night in, as I like it.\nMy own chair, my own fire. Home.\nStraight home. Best evening there is.\nHome tonight, by choice.\nI like my evenings at home.\nHome, slippers, quiet.");
     }
 
     static String choseTavernNight() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.tavern_night",
-                "Tavern night! Everyone was out.\nTavern night. The whole village came out.\nIt's tavern night! Off I went.\nTavern night. Couldn't miss it.");
+                "Tavern night! Everyone was out.\nTavern night. The whole village came out.\nIt's tavern night! Off I went.\nTavern night. Couldn't miss it.\nTavern night! The whole street was on its way.\nTonight everyone goes to the tavern, so I went too.\nTavern night. I put on a clean shirt.\nTavern night, the best one of the week.");
     }
 
     static String choseQuietNight() {
         return Tr.s("screen.dynamicvillages.diary.w.chose.quiet_night",
-                "A quiet night in the village. Stayed home.\nThe village was quiet tonight, so I stayed in.\nNothing on tonight. Home it was.\nA sleepy night in the village. Stayed in.");
+                "A quiet night in the village. Stayed home.\nThe village was quiet tonight, so I stayed in.\nNothing on tonight. Home it was.\nA sleepy night in the village. Stayed in.\nHardly a soul outside tonight. I stayed in.\nA still evening. Home was the place for it.\nQuiet streets tonight. I kept to my chair.\nThe village went to bed early. So did my plans.\nA calm night all round. Stayed in.");
     }
 
     static W choseTavern() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.tavern",
-                "Felt like the tavern tonight.\nFancied the tavern tonight.\nThe tavern, for a change.\nOff to the tavern tonight.\nA drink at the tavern, why not."),
+                "Felt like the tavern tonight.\nFancied the tavern tonight.\nThe tavern, for the evening.\nOff to the tavern tonight.\nA drink at the tavern, why not.\nI ended up at the tavern tonight.\nTonight called for a drink.\nThe tavern looked warm, so in I went.\nTavern tonight. It beats my own chair."),
                 null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.tavern.chatty", "Felt like company. Off to the tavern!\nTavern! I need people tonight.\nThe tavern, where all the talk is!"),
-                Tr.s("screen.dynamicvillages.diary.w.chose.tavern.quiet", "Went to the tavern, for once.\nThe tavern tonight. Just this once.\nBraved the tavern tonight."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.tavern.chatty", "Felt like company. Off to the tavern!\nTavern! I need people tonight.\nThe tavern, where all the talk is!\nTavern tonight! I had news to share.\nI could hear the tavern from my door. How could I not go?"),
+                Tr.s("screen.dynamicvillages.diary.w.chose.tavern.quiet", "Went to the tavern. I found a corner.\nThe tavern tonight. Not too long.\nBraved the tavern tonight.\nThe tavern tonight. A small table for one.\nTavern tonight. I listened more than I talked."),
                 null, null, null);
     }
 
     static W choseLibrary() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.library",
-                "Felt like reading tonight.\nAn evening with a book.\nOff to the library tonight.\nThe library, for some reading."),
+                "Felt like reading tonight.\nAn evening with a book.\nOff to the library tonight.\nThe library, for some reading.\nWent to look for a good book tonight.\nA bit of reading before bed, at the library.\nThe library tonight. It smells of paper there.\nBooks tonight."),
                 null, null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.library.quiet", "Some quiet at the library. Just what I needed.\nThe library. Quiet at last."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.library.quiet", "Some quiet at the library. Just what I needed.\nThe library. Quiet at last.\nThe library tonight. Everyone whispers there. Perfect.\nBooks and silence. A good choice."),
                 null, null, null);
     }
 
     static W choseVisit() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.visit",
-                "Went to see a neighbour.\nPaid a neighbour a visit.\nOff to a neighbour's tonight.\nVisited a neighbour for the evening."),
+                "Went to see a neighbour.\nPaid a neighbour a visit.\nOff to a neighbour's tonight.\nVisited a neighbour for the evening.\nWent next door for the evening.\nSpent tonight in somebody else's best chair.\nThought I'd look in on a neighbour.\nA neighbour's tonight. It beats sitting alone."),
                 null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.visit.chatty", "Dropped in on the neighbours!\nVisiting! So much to catch up on.\nA neighbour's place, for a long chat."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.visit.chatty", "Dropped in on the neighbours!\nVisiting! So much to catch up on.\nA neighbour's place, for a long chat.\nWent visiting. I brought plenty to talk about.\nKnock knock! I went to see the neighbours."),
                 null, null, null, null);
     }
 
     static W choseHome() {
         return new W(Tr.s("screen.dynamicvillages.diary.w.chose.home",
-                "Stayed home tonight.\nA night in.\nHome for the evening.\nAn evening at home tonight.\nStayed in tonight."),
+                "Stayed home tonight.\nA night in.\nHome for the evening.\nAn evening at home tonight.\nStayed in tonight.\nHome tonight. Nothing special.\nStayed at home and pottered about.\nA plain evening in.\nHome tonight, and glad of it.\nKept to my own house tonight."),
                 null, null,
-                Tr.s("screen.dynamicvillages.diary.w.chose.home.chatty", "Stayed home tonight. A bit dull.\nHome tonight. I'll miss the chatter."),
-                Tr.s("screen.dynamicvillages.diary.w.chose.home.quiet", "Stayed home. Just how I like it.\nHome tonight. Peace.\nA night in, on my own. Good."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.home.chatty", "Stayed home tonight. A bit dull.\nHome tonight. I'll miss the chatter.\nHome tonight. I nearly went out twice.\nA night in. I'm saving my stories for tomorrow."),
+                Tr.s("screen.dynamicvillages.diary.w.chose.home.quiet", "Stayed home. Just how I like it.\nHome tonight. Peace.\nA night in, on my own. Good.\nHome tonight. The best sort of evening.\nIn tonight, with the door shut."),
                 null, null, null);
     }
 }

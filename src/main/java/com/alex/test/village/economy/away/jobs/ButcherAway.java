@@ -1,5 +1,6 @@
 package com.alex.test.village.economy.away.jobs;
 
+import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.NavGraph;
@@ -16,6 +17,7 @@ import com.alex.test.village.villagers.butcher.ButcherBalance;
 import com.alex.test.village.villagers.butcher.ButcherStatus;
 import com.alex.test.village.villagers.butcher.ButcherSword;
 import com.alex.test.village.villagers.butcher.behavior.ButcherActivity;
+import com.alex.test.village.villagers.butcher.behavior.ButcherMoves;
 import com.alex.test.village.villagers.butcher.lead.LeadSupply;
 import com.alex.test.village.villagers.butcher.settings.ButcherSettingsSchema;
 import com.alex.test.village.villagers.rancher.RanchAnimals;
@@ -56,8 +58,8 @@ import java.util.TreeMap;
  *       ones on a lead; a kind above {@code keepAdults} gives one not in love and on no lead. Babies
  *       grown on an earlier away day count ({@link AwayPens} grows them at each day's end).</li>
  *   <li>Time: one clock over the work hours at {@code AwayClock.AWAY_PACE}. A cull is the walk to the
- *       pen and into it, the walk back on the lead, the blows ({@code blowsToKill} x {@code BLOW_TICKS})
- *       and the drops gathered; walks from the real distance gate to kill spot. As live, the end of the
+ *       pen and into it, the walk back on the lead, the blows ({@code blowsToKill} x {@code BLOW_TICKS}),
+ *       the drops gathered and the meat cut up; walks from the real distance gate to kill spot. As live, the end of the
  *       work hours can stop the walk to the animal, but once the lead is on the cull is finished
  *       ({@code allowsRoutineInterruption}). Up to {@code cullsPerShift} a shift, then a bank trip.</li>
  *   <li>Loot: {@code killYield} (the vanilla roll plus skill), the fleece only while the sheep has its
@@ -80,12 +82,14 @@ public final class ButcherAway implements AwayJob {
 
     /** Blocks a tick with an animal on the lead (LEAD_SPEED 0.45, its waits for the animal included: my call). */
     static final double LEAD_BLOCKS_PER_TICK = 0.12;
-    /** Finding the animal in the pen and putting the lead on (my call). */
-    static final long IN_PEN_TICKS = 40L;
-    /** Bringing it through the door onto its spot by the block (my call). */
-    static final long ENTER_TICKS = 60L;
-    /** The drops settling and gathered (live {@code DROP_SETTLE_TICKS} 10 and the pick-up: my call). */
-    static final long COLLECT_TICKS = 40L;
+    /** Finding the animal in the pen and stepping up to it (my call), and live's move with the lead. */
+    static final long IN_PEN_TICKS = 40L + VillagerAnimationState.BUTCHER_LEAD_ON_TICKS;
+    /** Bringing it through the door onto its spot by the block, and the two standing right for the blow (my call). */
+    static final long ENTER_TICKS = 75L;
+    /** The last stroke played out while the drops settle, a step to them (my call), and live's move gathering them. */
+    static final long COLLECT_TICKS = 25L + VillagerAnimationState.BUTCHER_GATHER_TICKS;
+    /** The step to the chopping block to cut the meat up (my call); the moves there are live's ({@code beginBlock}). */
+    static final long BLOCK_STEP_TICKS = 15L;
     /** The walk to the grindstone (my call); the wheel itself is live {@code SHARPEN_TICKS}. */
     static final long GRINDSTONE_WALK_TICKS = 40L;
     private static final String CANNOT_REACH = "Cannot reach the Ranch or the Butchery";
@@ -290,7 +294,7 @@ public final class ButcherAway implements AwayJob {
             int kill = ButcherActivity.blowsToKill(pens.health(pick.beast()), pack.getSlot(slot), level());
             // The lead is on: the rest is finished even past the work hours, as live.
             t += walk + AwayWalk.ticks(pick.blocks(), LEAD_BLOCKS_PER_TICK) + ENTER_TICKS
-                    + (long) kill * ButcherActivity.BLOW_TICKS + COLLECT_TICKS;
+                    + (long) kill * ButcherActivity.BLOW_TICKS + COLLECT_TICKS + cutUp(pick.beast().type());
             for (int blow = 0; blow < kill; blow++) {
                 // Broken mid-kill: the kill is finished, the next sword comes before the next one.
                 if (!ToolSelectionHelper.wearTool(ctx.level, pack, slot)) {
@@ -311,6 +315,16 @@ public final class ButcherAway implements AwayJob {
             AwayXp.butcherKill(ctx);
             sharpen(pick.butchery());
             return true;
+        }
+
+        /** The meat of the day's first animals cut up on the block, the cleaver along the steel before a shift's first ({@code afterKill}). */
+        private long cutUp(EntityType<?> type) {
+            if (culls >= ButcherActivity.CUT_UP_A_DAY) return 0L;
+            Item meat = RanchAnimals.meatFor(type);
+            VillagerAnimationState cut = meat == null ? null : ButcherMoves.cut(new ItemStack(meat));
+            if (cut == null) return 0L;
+            return BLOCK_STEP_TICKS + VillagerAnimationState.cycleTicks(cut)
+                    + (shiftCulls == 0 ? VillagerAnimationState.BUTCHER_STEEL_TICKS : 0);
         }
 
         /** The day's one grindstone visit, after a kill, while the sword has any wear ({@code afterKill}). */
@@ -345,6 +359,8 @@ public final class ButcherAway implements AwayJob {
         /** The shift's culls are done: the pack is banked ({@code goDeposit}) and a new shift begins. */
         private void endShift() {
             if (!storageFull && AwayPack.depositable(ctx) > 0) bank();
+            // The cleaver put away at the end of a shift that cut some up.
+            if (shiftCulls > 0 && culls - shiftCulls < ButcherActivity.CUT_UP_A_DAY) t += VillagerAnimationState.BUTCHER_FINISH_TICKS;
             shifts++;
             shiftCulls = 0;
         }

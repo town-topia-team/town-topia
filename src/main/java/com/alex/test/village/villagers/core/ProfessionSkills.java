@@ -193,7 +193,17 @@ public final class ProfessionSkills {
         for (int i = 0; i < saved.size() && result.size() < MAX_SKILLS; i++) {
             CompoundTag entry = saved.getCompound(i);
             Profession profession = Profession.byName(entry.getString(TAG_PROFESSION));
-            if (profession == Profession.NONE || profession == Profession.CHILD || !seen.add(profession)) continue;
+            if (profession == Profession.NONE || profession == Profession.CHILD) continue;
+            if (!seen.add(profession)) {
+                // An old name folded into a job (QUARRYMAN -> RELIC_HUNTER): keep the higher level.
+                for (int j = 0; j < result.size(); j++) {
+                    ProfessionSkill had = result.get(j);
+                    if (had.profession() == profession && entry.getInt(TAG_LEVEL) > had.level()) {
+                        result.set(j, new ProfessionSkill(profession, entry.getInt(TAG_LEVEL)));
+                    }
+                }
+                continue;
+            }
             result.add(new ProfessionSkill(profession, entry.getInt(TAG_LEVEL)));
         }
         return List.copyOf(result);

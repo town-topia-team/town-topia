@@ -72,7 +72,10 @@ public final class LandGuard {
         return village != null && village.claim().guards(kind);
     }
 
-    /** The chunk squares of every owned village in this level with this guard on. */
+    /**
+     * The chunk squares of every owned village in this level with this guard on, and (five long, last 1) the block
+     * boxes of its own buildings past that square (ClaimLock.ownBuildingBoxesPastLock).
+     */
     private static List<int[]> guardedSquares(ServerLevel level, Kind kind) {
         VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
         if (!registry.claimsEnabled()) return List.of();
@@ -80,16 +83,22 @@ public final class LandGuard {
         for (VillageManager village : registry.all()) {
             if (!village.claim().hasOwner() || !village.claim().guards(kind) || village.getLevel() == null
                     || !village.getLevel().dimension().equals(level.dimension())) continue;
-            int[] land = village.landChunks();
-            if (land != null) out.add(land);
+            int[] land = village.lockedLandChunks();
+            if (land == null) continue;
+            out.add(land);
+            for (int[] box : ClaimLock.ownBuildingBoxesPastLock(village)) {
+                out.add(new int[] {box[0], box[1], box[2], box[3], 1});
+            }
         }
         return out;
     }
 
-    /** Whether this block box (x and z, both ends included) touches any of these chunk squares. */
+    /** Whether this block box (x and z, both ends included) touches any of these chunk squares or block boxes. */
     private static boolean touches(List<int[]> squares, int minX, int minZ, int maxX, int maxZ) {
         for (int[] land : squares) {
-            if ((maxX >> 4) >= land[0] && (minX >> 4) <= land[2] && (maxZ >> 4) >= land[1] && (minZ >> 4) <= land[3]) {
+            if (land.length > 4) {
+                if (maxX >= land[0] && minX <= land[2] && maxZ >= land[1] && minZ <= land[3]) return true;
+            } else if ((maxX >> 4) >= land[0] && (minX >> 4) <= land[2] && (maxZ >> 4) >= land[1] && (minZ >> 4) <= land[3]) {
                 return true;
             }
         }

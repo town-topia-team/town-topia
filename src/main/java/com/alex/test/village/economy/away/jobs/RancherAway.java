@@ -47,7 +47,8 @@ import java.util.Set;
  *       cook wants a cake, then a breeding pair ({@code chooseNext}). Only the kinds the settings
  *       allow; never an animal on a lead ({@code free}).</li>
  *   <li>Time: one clock over the day's work hours at {@code AwayClock.AWAY_PACE}; a job is a walk to
- *       the animal ({@link #WALK_TICKS}) plus {@code RancherBalance.actTicks}, a storage trip (bank,
+ *       the animal ({@link #WALK_TICKS}), the step beside it ({@code RancherBalance.STEP_UP_TICKS}, for
+ *       feeding {@code FEED_STEP_UP_TICKS}) and {@code actTicks}, a storage trip (bank,
  *       buckets, feed) {@link #TRIP_TICKS}. With nothing due the clock waits for the next egg, hide,
  *       wool or rested pair.</li>
  *   <li>Eggs: one per chicken per {@code eggIntervalTicks} (Egg Finder), the timer starting again at
@@ -223,6 +224,11 @@ public final class RancherAway implements AwayJob {
             pens.collectEgg(chicken, t);
             give(Items.EGG, 1.0);
             eggs++;
+            // The feather that comes with it, as live: none once the village has a stack.
+            int feathersHeld = ctx.countInStorage(Items.FEATHER, Profession.RANCHER) + countOf(Items.FEATHER);
+            if (RancherBalance.featherWithEgg(feathersHeld) && room(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG)) {
+                give(Items.FEATHER, RancherBalance.FEATHERS_PER_EGG);
+            }
             job(1f);
             return true;
         }
@@ -323,7 +329,7 @@ public final class RancherAway implements AwayJob {
                     if (takeIntoPack(fetch, FOOD_PER_FETCH) <= 0) foodOut.add(fetch);
                     return true;
                 }
-                if (!spend(2 * (WALK_TICKS + act()))) return true;
+                if (!spend(2 * (WALK_TICKS + feed()))) return true;
                 // In the kind's order, as live performFeed: one pair may eat two different foods.
                 int left = perPair;
                 for (Item food : foods) {
@@ -507,8 +513,14 @@ public final class RancherAway implements AwayJob {
             return RancherBalance.eggIntervalTicks(level());
         }
 
+        /** Stepping up to an animal and the job at it. */
         private long act() {
-            return RancherBalance.actTicks(level());
+            return RancherBalance.STEP_UP_TICKS + RancherBalance.actTicks(level());
+        }
+
+        /** The same for feeding one. */
+        private long feed() {
+            return RancherBalance.FEED_STEP_UP_TICKS + RancherBalance.actTicks(level());
         }
 
         /** Spends {@code ticks} of the day; false (the day over) when they do not fit. */

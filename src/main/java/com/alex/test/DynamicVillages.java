@@ -128,6 +128,15 @@ public class DynamicVillages {
      * reach its eyes (it is drawn 1.7 times a vanilla illager); that still needs
      * only 3 blocks of headroom. Tracked for 4 chunks: its boss bar shows that far.
      */
+    /** The Night Peddler (docs/features/visitors/2026-12-19-night-peddler.plan.md). */
+    public static final RegistryObject<EntityType<com.alex.test.entity.peddler.NightPeddlerEntity>> NIGHT_PEDDLER =
+            ENTITY_TYPES.register("night_peddler",
+                    () -> EntityType.Builder.<com.alex.test.entity.peddler.NightPeddlerEntity>of(
+                                    com.alex.test.entity.peddler.NightPeddlerEntity::new, MobCategory.MISC)
+                            .sized(0.6F, 1.95F)
+                            .clientTrackingRange(8)
+                            .build("night_peddler"));
+
     public static final RegistryObject<EntityType<com.alex.test.village.raid.warlord.RaidWarlord>> RAID_WARLORD =
             ENTITY_TYPES.register("raid_warlord",
                     () -> EntityType.Builder.<com.alex.test.village.raid.warlord.RaidWarlord>of(
@@ -136,12 +145,21 @@ public class DynamicVillages {
                             .clientTrackingRange(4)
                             .build("raid_warlord"));
 
+    /** The Raiding Thief (docs/features/raids/2026-12-22-raiding-thief.plan.md). */
+    public static final RegistryObject<EntityType<com.alex.test.village.raid.RaidThief>> RAIDING_THIEF =
+            ENTITY_TYPES.register("raiding_thief",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.RaidThief>of(
+                                    com.alex.test.village.raid.RaidThief::new, MobCategory.MONSTER)
+                            .sized(0.6F, 1.95F)
+                            .clientTrackingRange(8)
+                            .build("raiding_thief"));
+
     /** A stand-in showing the Mini Merchant model; spawned by /villager preview minimerchant. */
     public static final RegistryObject<EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
             ENTITY_TYPES.register("mini_merchant_preview",
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
-                            .sized(0.6F, 2.2F)
+                            .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.MINI.boxHeight())
                             .build("mini_merchant_preview"));
 
     /** The same stand-in showing the Mid Merchant model; spawned by /villager preview midmerchant. */
@@ -149,8 +167,32 @@ public class DynamicVillages {
             ENTITY_TYPES.register("mid_merchant_preview",
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
-                            .sized(0.6F, 1.95F)
+                            .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.MID.boxHeight())
                             .build("mid_merchant_preview"));
+
+    /** The same stand-in showing the Large Merchant model; spawned by /villager preview largemerchant. */
+    public static final RegistryObject<EntityType<com.alex.test.entity.MiniMerchantPreview>> LARGE_MERCHANT_PREVIEW =
+            ENTITY_TYPES.register("large_merchant_preview",
+                    () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
+                                    com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
+                            .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.LARGE.boxHeight())
+                            .build("large_merchant_preview"));
+
+    /** A merchant's laid-out goods (his model, pieces only), at his stand while he walks free; never saved. */
+    public static final RegistryObject<EntityType<com.alex.test.entity.merchant.StallDisplayEntity>> STALL_DISPLAY =
+            ENTITY_TYPES.register("stall_display",
+                    () -> EntityType.Builder.<com.alex.test.entity.merchant.StallDisplayEntity>of(
+                                    com.alex.test.entity.merchant.StallDisplayEntity::new, MobCategory.MISC)
+                            .sized(0.5F, 0.5F).noSummon().clientTrackingRange(10)
+                            .build("stall_display"));
+
+    /** A merchant's sign beside a room stall's door; never saved. */
+    public static final RegistryObject<EntityType<com.alex.test.entity.merchant.StallSignEntity>> STALL_SIGN =
+            ENTITY_TYPES.register("stall_sign",
+                    () -> EntityType.Builder.<com.alex.test.entity.merchant.StallSignEntity>of(
+                                    com.alex.test.entity.merchant.StallSignEntity::new, MobCategory.MISC)
+                            .sized(0.5F, 0.5F).noSummon().clientTrackingRange(10)
+                            .build("stall_sign"));
 
 
     // Menu types -----------------------------------------------------------------
@@ -168,6 +210,10 @@ public class DynamicVillages {
     public static final RegistryObject<MenuType<MerchantMenu>> MERCHANT_MENU =
             MENU_TYPES.register("merchant_menu",
                     () -> IForgeMenuType.create(MerchantMenu::new));
+
+    public static final RegistryObject<MenuType<com.alex.test.ui.PeddlerMenu>> PEDDLER_MENU =
+            MENU_TYPES.register("peddler_menu",
+                    () -> IForgeMenuType.create(com.alex.test.ui.PeddlerMenu::new));
 
     public static final RegistryObject<MenuType<LumberjackSettingsMenu>>
             LUMBERJACK_SETTINGS_MENU =
@@ -201,6 +247,22 @@ public class DynamicVillages {
             MENU_TYPES.register("mine_room_menu",
                     () -> IForgeMenuType.create(com.alex.test.ui.MineRoomMenu::new));
 
+    public static final RegistryObject<MenuType<com.alex.test.ui.DigSiteRoomMenu>> DIG_SITE_ROOM_MENU =
+            MENU_TYPES.register("dig_site_room_menu",
+                    () -> IForgeMenuType.create(com.alex.test.ui.DigSiteRoomMenu::new));
+
+    public static final RegistryObject<MenuType<com.alex.test.ui.TavernRoomMenu>> TAVERN_ROOM_MENU =
+            MENU_TYPES.register("tavern_room_menu",
+                    () -> IForgeMenuType.create(com.alex.test.ui.TavernRoomMenu::new));
+
+    /** Not registered, and never opened, while the Cartographer is switched off. */
+    public static final RegistryObject<MenuType<com.alex.test.ui.VillageMapMenu>> VILLAGE_MAP_MENU =
+            com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
+                    ? MENU_TYPES.register("village_map_menu",
+                            () -> IForgeMenuType.create(com.alex.test.ui.VillageMapMenu::new))
+                    : RegistryObject.create(new net.minecraft.resources.ResourceLocation(MODID, "village_map_menu"),
+                            net.minecraft.core.registries.Registries.MENU, MODID);
+
     public static final RegistryObject<MenuType<com.alex.test.ui.ButcheryRoomMenu>> BUTCHERY_ROOM_MENU =
             MENU_TYPES.register("butchery_room_menu",
                     () -> IForgeMenuType.create(com.alex.test.ui.ButcheryRoomMenu::new));
@@ -224,6 +286,7 @@ public class DynamicVillages {
         ENTITY_TYPES.register(modEventBus);
         MENU_TYPES.register(modEventBus);
         ModBlocks.register(modEventBus);
+        ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);
         ModSounds.register(modEventBus);
         ModEffects.register(modEventBus);
@@ -233,6 +296,11 @@ public class DynamicVillages {
         ModPayloads.register(new com.alex.test.network.compat.RegisterPayloadHandlersEvent());
         // ./gradlew runData: settings-screen text into en_us.json for translators.
         modEventBus.addListener(com.alex.test.datagen.SettingsLangData::gather);
+        // The One Probe's look-at lines. Jade and WTHIT find theirs on their own (TownTopiaJade, waila_plugins.json);
+        // The One Probe is asked through InterModComms, and only when it is installed, so its classes never load without it.
+        if (net.minecraftforge.fml.ModList.get().isLoaded("theoneprobe")) {
+            modEventBus.addListener(com.alex.test.compat.top.TownTopiaProbe::enqueue);
+        }
         MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onAddReloadListeners);
         MinecraftForge.EVENT_BUS.addListener(com.alex.test.village.building.StorageBuilding::onTagsUpdated);
         MinecraftForge.EVENT_BUS.addListener(com.alex.test.village.visitors.MerchantCatalog::onTagsUpdated);
@@ -246,6 +314,8 @@ public class DynamicVillages {
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.tokens.VillageItemTooltipEvents.class);
         MinecraftForge.EVENT_BUS.register(GuardPostEvents.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.stuckwatch.StuckWatch.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.cartography.VillageMaps.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.cartography.VillageTrips.class);
         MinecraftForge.EVENT_BUS.register(GuardThreatEvents.class);
         MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST,
                 com.alex.test.command.StressTestCommands::keepEndlessAlive);
@@ -255,12 +325,19 @@ public class DynamicVillages {
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.FreeBuild.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.ProjectBlueprints.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.copy.PlacedLand.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.miner.PlacedOre.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.raid.OmenRights.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.golem.GolemEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.delete.VillageDelete.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.delete.DeletedVillages.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.GuardianAngel.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.ClericCastDemo.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.behavior.ButcherSharpenDemo.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.animation.FlyguysDemo.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.tradesman.behavior.TradeShow.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.brain.TalkShow.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.brain.LibraryShow.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.guard.GuardSkillEffects.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.archer.ArcherEvents.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageSpells.class);
@@ -273,8 +350,11 @@ public class DynamicVillages {
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.claims.HostileWatch.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.names.VillageNameSync.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.names.VillageWelcome.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.town.MayorBookMarks.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.command.ConsoleChatRelay.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.command.SpawnedVillagers.class);
+        // Villages on players' map mods (Diorama, Xaero's, JourneyMap); each map mod is optional.
+        MinecraftForge.EVENT_BUS.register(com.alex.test.compat.maps.MapEvents.class);
         // Automated-testing kit: /vtest commands plus the behaviour timeline sampler.
         MinecraftForge.EVENT_BUS.register(BehaviorWatcher.class);
         // Headless-only crop random ticks — vanilla skips them with no player online.
@@ -292,11 +372,16 @@ public class DynamicVillages {
         // Visitors camping overnight: breaking their fire upsets them.
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.visitors.TravelerCampEvents.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.building.CauldronEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.visitors.MerchantParcels.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.entity.peddler.NightPeddlerSpawner.class);
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.lead.LeadEvents.class);
         // A butcher's kill: the skill's share on top of the vanilla drops, marked for pickup.
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.ButcherDrops.class);
         // Far villagers stay awake: switches and state reset with the server (FarAwake).
         MinecraftForge.EVENT_BUS.register(com.alex.test.village.farawake.FarAwake.Events.class);
+
+        // A waystone for each village, only when Waystones is installed.
+        com.alex.test.compat.waystones.WaystonesCompat.init();
 
         LegacyModId.copyOldConfig(ModConfig.Type.COMMON); // settings from before the TownTopia rename
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, Config.SPEC);
@@ -337,6 +422,8 @@ public class DynamicVillages {
     private static void onServerStopped(ServerStoppedEvent event) {
         serverStopping = true;
         com.alex.test.village.brain.VillagerPause.clear();
+        com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity.clearTestWriting();
+        com.alex.test.village.brain.LibraryActivity.forgetVisits();
         // Let go of every diary file, so the world can be deleted or moved while the game runs.
         com.alex.test.village.brain.VillagerDiary.closeAll();
     }
@@ -346,5 +433,8 @@ public class DynamicVillages {
         TestCommands.register(event.getDispatcher());
         com.alex.test.village.villagers.teacher.SchoolCommands.register(event.getDispatcher());
         com.alex.test.command.VillageNameCommands.register(event.getDispatcher());
+        com.alex.test.command.VillageSizeCommands.register(event.getDispatcher());
+        com.alex.test.village.delete.VillageDelete.register(event.getDispatcher());
+        com.alex.test.compat.waystones.WaystonesCompat.registerCommands(event.getDispatcher());
     }
 }

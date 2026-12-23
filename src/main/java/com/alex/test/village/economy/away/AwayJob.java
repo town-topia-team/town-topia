@@ -9,6 +9,7 @@ import com.alex.test.village.economy.away.jobs.FarmerAway;
 import com.alex.test.village.economy.away.jobs.LumberjackAway;
 import com.alex.test.village.economy.away.jobs.MinerAway;
 import com.alex.test.village.economy.away.jobs.RancherAway;
+import com.alex.test.village.economy.away.jobs.RelicHunterAway;
 import com.alex.test.village.economy.away.jobs.TeacherAway;
 
 import javax.annotation.Nullable;
@@ -54,6 +55,7 @@ public interface AwayJob {
             case BLACKSMITH -> BlacksmithAway.INSTANCE;
             case ENCHANTER -> EnchanterAway.INSTANCE;
             case TEACHER -> TeacherAway.INSTANCE;
+            case RELIC_HUNTER -> RelicHunterAway.INSTANCE;
         };
     }
 }

@@ -210,6 +210,22 @@ public final class AwayXp {
         skills.save(npc.getBrainData());
     }
 
+    /**
+     * One brushed block on {@code ctx}'s day, as {@code VillagerBrain.onRelicHunterWork}: in full for
+     * the day's first {@code FULL_DAY_BLOCKS}, a fifth after ({@code RELIC_HUNTER_BLOCKS}).
+     */
+    public static void relicHunterBlock(AwayContext ctx, float jobs) {
+        NpcEntity npc = ctx.npc();
+        ProfessionSkill slot = slot(npc, Profession.RELIC_HUNTER);
+        if (slot == null) return;
+        VillagerSkills skills = ctx.model().brain().skills();
+        float raw = VillagerBrain.RELIC_HUNTER_BLOCKS.claim(npc.getBrainData(), ctx.day.calendarDay(), jobs);
+        skills.addWorkExperience(Profession.RELIC_HUNTER, raw);
+        skills.setRelicHunterLevelAtLeast(slot.level());
+        npc.setProfessionSkillLevel(Profession.RELIC_HUNTER, skills.level(Profession.RELIC_HUNTER));
+        skills.save(npc.getBrainData());
+    }
+
     private static ProfessionSkill slot(NpcEntity npc, Profession profession) {
         for (ProfessionSkill slot : npc.getProfessionSkills()) {
             if (slot.profession() == profession) return slot;

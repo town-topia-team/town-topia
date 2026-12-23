@@ -44,7 +44,7 @@ public final class BardSettingsSchema {
 
     /**
      * One play of a track in whole seconds, shown beside it on the Music tab; 0 for an unknown id.
-     * Keep in step with the recordings and their exact tick lengths.
+     * Keep in step with the recordings' exact lengths.
      */
     public static int trackSeconds(String tracksSetting, String trackId) {
         // The bongos' Show Off 1 to 4 share the violin's ids but are played once, 10.29 s.

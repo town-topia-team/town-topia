@@ -184,7 +184,9 @@ final class RaidBellRunner {
 
     private static boolean seesRaider(NpcEntity npc, ServerLevel level, RaidManager raids) {
         return !level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(SPOT_RADIUS, 8.0, SPOT_RADIUS),
-                mob -> mob.isAlive() && raids.isRaider(mob) && npc.hasLineOfSight(mob)).isEmpty();
+                mob -> mob.isAlive() && raids.isRaider(mob)
+                        && !(mob instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen())
+                        && npc.hasLineOfSight(mob)).isEmpty();
     }
 
     /** A real bell block near the village centre (the Town Hall), or the centre itself. */

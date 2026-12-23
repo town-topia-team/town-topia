@@ -20,12 +20,12 @@ import java.util.List;
  * as soon as the one wanted. This one picks chests, checks the lid and takes
  * the book by its components.
  */
-final class FetchExactBookActivity extends ChestActivity {
+public final class FetchExactBookActivity extends ChestActivity {
 
     private final ItemStack book;
     private final String activityName;
 
-    FetchExactBookActivity(ItemStack book, String activityName) {
+    public FetchExactBookActivity(ItemStack book, String activityName) {
         this.book = book.copyWithCount(1);
         this.activityName = activityName;
     }
@@ -62,13 +62,19 @@ final class FetchExactBookActivity extends ChestActivity {
             return false;
         }
         ctx.brain().diary().log(String.format("%s %s  fetched %s from chest %s",
-                VillagerDiary.ts(ctx.level()), name(), EnchantBooks.describe(book), chestPos.toShortString()));
+                VillagerDiary.ts(ctx.level()), name(), describe(), chestPos.toShortString()));
         return true;
     }
 
     @Override
     protected String targetDebugName(Context ctx) {
-        return EnchantBooks.describe(book);
+        return describe();
+    }
+
+    /** Also fetches one exact decorated pot for the Relic Hunter's sale (same rule: by its components). */
+    private String describe() {
+        return book.is(net.minecraft.world.item.Items.ENCHANTED_BOOK) ? EnchantBooks.describe(book)
+                : book.getHoverName().getString();
     }
 
     private List<BlockPos> exactChests(Context ctx, StorageBuilding storage) {

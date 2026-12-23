@@ -50,6 +50,9 @@ public final class WellbeingSystem {
     /** Sitting at the tavern counts three times as much as other socializing. */
     private static final float TAVERN_GAIN = 3f * SOCIAL_GAIN;
 
+    /** Happiness a tavern guest gains each tick there, sitting or standing (for /vtest tavern info). */
+    public static float tavernGainPerTick() { return TAVERN_GAIN; }
+
     /** Most a good evening can add to tonight's sleep gain. */
     public static final float EVENING_BONUS_MAX = 15f;
     public static final float EVENING_BONUS_TAVERN = 5f;

@@ -139,8 +139,8 @@ public final class TradesmanSalePolicy {
 
     /**
      * How many of {@code item} storage keeps back from sale. The item's own
-     * number wins over the Behaviour tab's; food counts per villager and never
-     * drops below 16 each. The storage room's Stock tab ({@code stockHeld})
+     * number wins over the Behaviour tab's; food counts per villager (0 to 64
+     * each since 12-21, was 16 to 64). The storage room's Stock tab ({@code stockHeld})
      * still wins when it holds back more.
      */
     public static int keptBack(boolean food, int ownKeep, int itemKeepSetting,
@@ -156,7 +156,7 @@ public final class TradesmanSalePolicy {
         return Math.max(stockHeld, keep);
     }
 
-    /** Food: 16 to 64 per villager. Anything else: 0 to 2048 in storage. */
+    /** Food: 0 to 64 per villager. Anything else: 0 to 2048 in storage. */
     public static int clampKeep(Item item, int amount) {
         return VillageItemOwnership.isVillagerFood(new ItemStack(item))
                 ? com.alex.test.compat.J21.clamp(amount, TradesmanSettingsSchema.MIN_FOOD_PER_VILLAGER,

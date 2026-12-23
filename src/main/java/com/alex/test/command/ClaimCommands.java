@@ -109,12 +109,30 @@ public final class ClaimCommands {
             return 0;
         }
         GameProfile profile = profiles.iterator().next();
-        village.claim().setOwner(profile.getId(), profile.getName());
-        com.alex.test.village.names.VillageNames.noteFounded(village);
-        village.markPersistentDataDirty();
+        // Realms: the whole realm changes hands, so it keeps one owner (VillageClaims).
+        java.util.List<VillageManager> towns =
+                com.alex.test.village.claims.VillageClaims.realmTowns(source.getServer(), village);
+        for (VillageManager town : towns) {
+            town.setClaimOwner(profile.getId(), profile.getName());
+            com.alex.test.village.names.VillageNames.noteFounded(town);
+            town.markPersistentDataDirty();
+        }
         source.sendSuccess(() -> Component.literal(profile.getName() + " now owns village "
-                + shortId(village) + "."), true);
+                + shortId(village) + "." + withRealm(towns)), true);
         return 1;
+    }
+
+    /** " With its realm: 1a2b3c4d "Oakvale", ..." naming the realm's other towns; "" for a realm of one. */
+    private static String withRealm(java.util.List<VillageManager> towns) {
+        if (towns.size() <= 1) return "";
+        StringBuilder text = new StringBuilder(" With its realm:");
+        for (int i = 1; i < towns.size(); i++) {
+            VillageManager town = towns.get(i);
+            text.append(i == 1 ? " " : ", ").append(shortId(town)).append(" \"")
+                    .append(com.alex.test.village.names.VillageNames.plain(town,
+                            com.alex.test.village.names.VillageNames.Form.TITLE)).append('"');
+        }
+        return text.append('.').toString();
     }
 
     private static int clearOwner(CommandSourceStack source) {
@@ -129,10 +147,14 @@ public final class ClaimCommands {
             return 0;
         }
         String was = claim.ownerName();
-        claim.clearOwner();
-        village.markPersistentDataDirty();
+        java.util.List<VillageManager> towns =
+                com.alex.test.village.claims.VillageClaims.realmTowns(source.getServer(), village);
+        for (VillageManager town : towns) {
+            town.claim().clearOwner();
+            town.markPersistentDataDirty();
+        }
         source.sendSuccess(() -> Component.literal("Village " + shortId(village) + " has no owner now (was "
-                + was + ")."), true);
+                + was + ")." + withRealm(towns)), true);
         return 1;
     }
 

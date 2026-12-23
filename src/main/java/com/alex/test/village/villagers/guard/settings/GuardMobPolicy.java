@@ -127,7 +127,9 @@ public final class GuardMobPolicy {
                 && mob instanceof Enemy
                 && mob.isAlive()
                 && !mob.isRemoved()
-                && isKnownConfigurableMonster(mob.getType());
+                && isKnownConfigurableMonster(mob.getType())
+                // A thief nobody has noticed yet: no guard goes for it, no villager runs from it.
+                && !(mob instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen());
     }
 
     /** Any live hostile mob, on the settings list or not: what a guard defends itself against. */

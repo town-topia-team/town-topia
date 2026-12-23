@@ -265,6 +265,90 @@ public final class StorageRoomPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** Overview tab open: asks for a fresh {@link OverviewStatus}. */
+    public record OverviewRequest(UUID frameId) implements CustomPacketPayload {
+        public static final Type<OverviewRequest> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "storage_overview_request"));
+        public static final StreamCodec<FriendlyByteBuf, OverviewRequest> CODEC = new StreamCodec<>() {
+            @Override public OverviewRequest decode(FriendlyByteBuf buf) { return new OverviewRequest(buf.readUUID()); }
+            @Override public void encode(FriendlyByteBuf buf, OverviewRequest payload) { buf.writeUUID(payload.frameId()); }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /**
+     * One item of the Overview tab: what the village's storage rooms hold of it ({@code village}),
+     * what this room holds ({@code room}), and its keep-at-most limit, or -1 for none.
+     */
+    public record OverviewRow(ResourceLocation item, int village, int room, int limit) {}
+
+    /**
+     * The Overview tab's state: slots used and slots in all of this room's containers and in the
+     * village's, how many storage rooms the village has, what its Discard bins hold, and the items.
+     */
+    public record OverviewStatus(UUID frameId, int roomUsed, int roomSlots, int villageUsed, int villageSlots,
+                                 int rooms, int bins, int binItems, List<OverviewRow> rows)
+            implements CustomPacketPayload {
+        public static final Type<OverviewStatus> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "storage_overview_status"));
+        /** No status yet: the screen shows "Counting..." until the first one comes. */
+        public static OverviewStatus empty(UUID frameId) {
+            return new OverviewStatus(frameId, 0, 0, 0, 0, 0, 0, 0, List.of());
+        }
+        public static final StreamCodec<FriendlyByteBuf, OverviewStatus> CODEC = new StreamCodec<>() {
+            @Override public OverviewStatus decode(FriendlyByteBuf buf) {
+                UUID frameId = buf.readUUID();
+                int roomUsed = buf.readVarInt(), roomSlots = buf.readVarInt();
+                int villageUsed = buf.readVarInt(), villageSlots = buf.readVarInt();
+                int rooms = buf.readVarInt(), bins = buf.readVarInt(), binItems = buf.readVarInt();
+                int count = Math.min(buf.readVarInt(), 4096);
+                List<OverviewRow> rows = new ArrayList<>();
+                for (int i = 0; i < count; i++) {
+                    rows.add(new OverviewRow(buf.readResourceLocation(), buf.readVarInt(), buf.readVarInt(),
+                            buf.readVarInt() - 1));
+                }
+                return new OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots, rooms, bins,
+                        binItems, rows);
+            }
+            @Override public void encode(FriendlyByteBuf buf, OverviewStatus payload) {
+                buf.writeUUID(payload.frameId());
+                buf.writeVarInt(payload.roomUsed());
+                buf.writeVarInt(payload.roomSlots());
+                buf.writeVarInt(payload.villageUsed());
+                buf.writeVarInt(payload.villageSlots());
+                buf.writeVarInt(payload.rooms());
+                buf.writeVarInt(payload.bins());
+                buf.writeVarInt(payload.binItems());
+                buf.writeVarInt(payload.rows().size());
+                for (OverviewRow row : payload.rows()) {
+                    buf.writeResourceLocation(row.item());
+                    buf.writeVarInt(row.village());
+                    buf.writeVarInt(row.room());
+                    // Shifted by one: a VarInt is cheapest for small positive numbers, and -1 means none.
+                    buf.writeVarInt(row.limit() + 1);
+                }
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Overview tab: sets the village's keep-at-most limit for {@code item}; -1 removes it. */
+    public record SetLimit(UUID frameId, ResourceLocation item, int limit) implements CustomPacketPayload {
+        public static final Type<SetLimit> TYPE = new Type<>(new ResourceLocation(
+                DynamicVillages.MODID, "storage_set_limit"));
+        public static final StreamCodec<FriendlyByteBuf, SetLimit> CODEC = new StreamCodec<>() {
+            @Override public SetLimit decode(FriendlyByteBuf buf) {
+                return new SetLimit(buf.readUUID(), buf.readResourceLocation(), buf.readInt());
+            }
+            @Override public void encode(FriendlyByteBuf buf, SetLimit payload) {
+                buf.writeUUID(payload.frameId());
+                buf.writeResourceLocation(payload.item());
+                buf.writeInt(payload.limit());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     private static List<BlockPos> readPositions(FriendlyByteBuf buf) {
         int count = Math.min(buf.readVarInt(), 256);
         List<BlockPos> positions = new ArrayList<>();

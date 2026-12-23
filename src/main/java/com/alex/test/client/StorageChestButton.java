@@ -34,7 +34,8 @@ public final class StorageChestButton {
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getLevel() instanceof ClientLevel level)) return;
         BlockPos pos = event.getPos();
-        if (!StorageContainers.isStorageBlock(level.getBlockState(pos))) return;
+        if (!StorageContainers.isStorageBlock(level.getBlockState(pos))
+                && !com.alex.test.block.DiscardBinBlock.isBin(level.getBlockState(pos))) return;
         recentlyClicked = pos.immutable();
         clickTime = level.getGameTime();
     }
@@ -64,7 +65,8 @@ public final class StorageChestButton {
             pos = vanillaScreen && minecraft.hitResult instanceof BlockHitResult hit ? hit.getBlockPos() : null;
         }
         if (pos == null) return;
-        if (!StorageContainers.isStorageBlock(minecraft.level.getBlockState(pos))) return;
+        if (!StorageContainers.isStorageBlock(minecraft.level.getBlockState(pos))
+                && !com.alex.test.block.DiscardBinBlock.isBin(minecraft.level.getBlockState(pos))) return;
         recentlyClicked = null;
 
         awaitingScreen = screen;

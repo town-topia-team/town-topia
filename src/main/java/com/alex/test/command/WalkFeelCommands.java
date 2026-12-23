@@ -2,6 +2,7 @@ package com.alex.test.command;
 
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.nav.StepPrice;
+import com.alex.test.village.villagers.cartographer.CartographerSwitch;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
@@ -45,6 +46,10 @@ import java.util.function.IntConsumer;
  *   /villager walkfeel stuckloop on|off      three stucks on one tile in 30 s: step marked failed, rescues at most every 30 s
  *   /villager walkfeel cornerround on|off    the route follower curves through level corners with room
  *   /villager walkfeel vanillaclimb on|off   a walking villager climbs a full block at Minecraft's pace (off: quick hop)
+ *   /villager walkfeel roadpace on|off       villagers walk 15% faster on the village's roads (off: normal pace)
+ *   /villager walkfeel roadchoice on|off     villagers at a walk choose roads and stay on them round bends (off: planned as if there were none)
+ *   /villager walkfeel roadcost <n>          price of a road tile, tenths of a tile (9; 10 = as any ground, 5 at least)
+ *   /villager walkfeel roadlater <n>         how much later a road may bring them than the way across the ground, percent (10)
  *   /villager walkfeel arrowmap on|off       archers walk to their arrows on the village map (off: Minecraft's path)
  *   /villager walkfeel campmap on|off        travellers' evening walks with no map route end where they stand (off: Minecraft's path)
  *   /villager walkfeel nomadmap on|off       a nomad with no map route to its Town Hall tile waits (off: Minecraft's path)
@@ -78,7 +83,12 @@ import java.util.function.IntConsumer;
  *   /villager walkfeel raidlegs on|off       raiders' Minecraft legs kept until walked, nearest the goal in 18 degrees (off: new random dark leg each second)
  *   /villager walkfeel raidfoenear on|off    with raidmap: a foe on a roof or just outside the border is walked to the nearest map tile (off: Minecraft's chase)
  *   /villager walkfeel raidbigfresh on|off   with raidbig: big-body tile map made again 5 s after the map changed nearby (off: every 30 s)
+ *   /villager walkfeel raidwayin on|off      raids come only from ground raiders can walk in from, at the edge of the simulation distance (off: random spots near the village)
+ *   /villager walkfeel raidletgo on|off      a raider gives up a foe it cannot reach after 6 s and marches on (off: stands facing it)
+ *   /villager walkfeel raidlegsin on|off     riders, big raiders and lost ones follow the walkable way in, not the straight line (off: straight line)
+ *   /villager walkfeel raidlost on|off       a raider stuck for 2 minutes with nobody near leaves the raid (off: the raid waits for it)
  *   /villager walkfeel irondoors on|off      villagers never work iron doors and route through one only while open (off: opened like wood)
+ *   /villager walkfeel tables on|off         routes walk round tables, counters and benches when they can (off: climbed like any block)
  *   /villager walkfeel warlordturn on|off    the Warlord's walking turns gently and slows while coming round (off: Minecraft's 90 a tick)
  *   /villager walkfeel warlordturndeg <n>    its most turn a tick while walking, degrees (20; 5 to 90)
  *   /villager walkfeel frozenground on|off   a walk on ground outside simulation distance waits instead of counting as stuck
@@ -126,6 +136,7 @@ public final class WalkFeelCommands {
                 .then(toggle("ladderperch", on -> WalkFeel.ladderPerch = on))
                 .then(toggle("ladderchain", on -> WalkFeel.ladderChain = on))
                 .then(toggle("ladderledge", on -> WalkFeel.ladderLedge = on))
+                .then(toggle("hatches", on -> WalkFeel.hatches = on))
                 .then(toggle("ladderslab", on -> WalkFeel.ladderSlab = on))
                 .then(toggle("ladderblame", on -> WalkFeel.ladderBlame = on))
                 .then(toggle("ladderface", on -> WalkFeel.ladderFace = on))
@@ -136,6 +147,8 @@ public final class WalkFeelCommands {
                 .then(toggle("stuckloop", on -> WalkFeel.stuckLoop = on))
                 .then(toggle("cornerround", on -> WalkFeel.cornerRound = on))
                 .then(toggle("vanillaclimb", on -> WalkFeel.vanillaClimb = on))
+                .then(toggle("roadpace", on -> WalkFeel.roadPace = on).requires(source -> CartographerSwitch.ON))
+                .then(toggle("roadchoice", on -> WalkFeel.roadChoice = on).requires(source -> CartographerSwitch.ON))
                 .then(toggle("arrowmap", on -> WalkFeel.arrowMap = on))
                 .then(toggle("campmap", on -> WalkFeel.campMap = on))
                 .then(toggle("nomadmap", on -> WalkFeel.nomadMap = on))
@@ -159,7 +172,12 @@ public final class WalkFeelCommands {
                 .then(toggle("raidlegs", on -> WalkFeel.raidLegs = on))
                 .then(toggle("raidfoenear", on -> WalkFeel.raidFoeNear = on))
                 .then(toggle("raidbigfresh", on -> WalkFeel.raidBigFresh = on))
+                .then(toggle("raidwayin", on -> WalkFeel.raidWayIn = on))
+                .then(toggle("raidletgo", on -> WalkFeel.raidLetGo = on))
+                .then(toggle("raidlegsin", on -> WalkFeel.raidLegsIn = on))
+                .then(toggle("raidlost", on -> WalkFeel.raidLost = on))
                 .then(toggle("irondoors", on -> WalkFeel.ironDoors = on))
+                .then(toggle("tables", on -> WalkFeel.tables = on))
                 .then(toggle("warlordturn", on -> WalkFeel.warlordTurn = on))
                 .then(Commands.literal("warlordturndeg")
                         .then(Commands.argument("degrees", IntegerArgumentType.integer(5, 90)).executes(ctx -> {
@@ -205,6 +223,9 @@ public final class WalkFeelCommands {
                 .then(toggle("builddirtgrass", on -> WalkFeel.buildDirtGrass = on))
                 .then(toggle("buildstripmore", on -> WalkFeel.buildStripMore = on))
                 .then(toggle("buildunloaded", on -> WalkFeel.buildUnloaded = on))
+                .then(toggle("buildmoves", on -> WalkFeel.buildMoves = on))
+                .then(toggle("buildclose", on -> WalkFeel.buildClose = on))
+                .then(toggle("buildfar", on -> WalkFeel.buildFar = on))
                 .then(toggle("wakespot", on -> WalkFeel.wakeSpot = on))
                 .then(toggle("wakecell", on -> WalkFeel.wakeCell = on))
                 .then(toggle("wakebedside", on -> WalkFeel.wakeBedside = on))
@@ -214,7 +235,10 @@ public final class WalkFeelCommands {
                 .then(toggle("climbcost", on -> WalkFeel.climbCost = on))
                 .then(toggle("airstart", on -> WalkFeel.airStart = on))
                 .then(price("jumpcost", n -> StepPrice.climbExtra = n))
-                .then(price("dropcost", n -> StepPrice.dropExtraPerBlock = n));
+                .then(price("dropcost", n -> StepPrice.dropExtraPerBlock = n))
+                .then(price("roadcost", n -> StepPrice.road = Math.max(StepPrice.ROAD_LEAST, Math.min(StepPrice.FLAT, n)))
+                        .requires(source -> CartographerSwitch.ON))
+                .then(price("roadlater", n -> StepPrice.roadLater = n).requires(source -> CartographerSwitch.ON));
     }
 
     /** A live route price in tenths of a level tile (0 to 200); planned routes use it from the next search. */
@@ -253,6 +277,7 @@ public final class WalkFeelCommands {
                 + ", ladderperch " + onOff(WalkFeel.ladderPerch)
                 + ", ladderchain " + onOff(WalkFeel.ladderChain)
                 + ", ladderledge " + onOff(WalkFeel.ladderLedge)
+                + ", hatches " + onOff(WalkFeel.hatches)
                 + ", ladderslab " + onOff(WalkFeel.ladderSlab)
                 + ", ladderblame " + onOff(WalkFeel.ladderBlame)
                 + ", ladderface " + onOff(WalkFeel.ladderFace)
@@ -263,6 +288,9 @@ public final class WalkFeelCommands {
                 + ", stuckloop " + onOff(WalkFeel.stuckLoop)
                 + ", cornerround " + onOff(WalkFeel.cornerRound)
                 + ", vanillaclimb " + onOff(WalkFeel.vanillaClimb)
+                + (!CartographerSwitch.ON ? "" : ", roadpace " + onOff(WalkFeel.roadPace)
+                + ", roadchoice " + onOff(WalkFeel.roadChoice) + " (roadcost " + StepPrice.road + " tenths of a tile, roadlater "
+                + StepPrice.roadLater + " percent)")
                 + ", arrowmap " + onOff(WalkFeel.arrowMap)
                 + ", campmap " + onOff(WalkFeel.campMap)
                 + ", nomadmap " + onOff(WalkFeel.nomadMap)
@@ -296,7 +324,12 @@ public final class WalkFeelCommands {
                 + ", raidlegs " + onOff(WalkFeel.raidLegs)
                 + ", raidfoenear " + onOff(WalkFeel.raidFoeNear)
                 + ", raidbigfresh " + onOff(WalkFeel.raidBigFresh)
+                + ", raidwayin " + onOff(WalkFeel.raidWayIn)
+                + ", raidletgo " + onOff(WalkFeel.raidLetGo)
+                + ", raidlegsin " + onOff(WalkFeel.raidLegsIn)
+                + ", raidlost " + onOff(WalkFeel.raidLost)
                 + ", irondoors " + onOff(WalkFeel.ironDoors)
+                + ", tables " + onOff(WalkFeel.tables)
                 + ", warlordturn " + onOff(WalkFeel.warlordTurn) + " (" + WalkFeel.warlordTurnDegrees + " a tick)"
                 + ", frozenground " + onOff(WalkFeel.frozenGround)
                 + ", newtree " + onOff(WalkFeel.newTree)

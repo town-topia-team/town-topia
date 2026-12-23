@@ -11,6 +11,8 @@ import net.minecraftforge.common.util.FakePlayer;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -51,12 +53,36 @@ public final class VillageClaims {
         VillageClaim claim = village.claim();
         if (claim.isOwner(player.getUUID())) return ClaimResult.ALREADY_YOURS;
         if (claim.hasOwner()) return ClaimResult.TAKEN;
-        claim.setOwner(player.getUUID(), player.getGameProfile().getName());
-        com.alex.test.village.names.VillageNames.noteFounded(village);
-        village.markPersistentDataDirty();
-        LOGGER.info("[Claims] Village {} claimed at the Mayor by {}.",
-                village.getVillageId().toString().substring(0, 8), player.getGameProfile().getName());
+        // Realms: claiming one town claims every town of it. Never half a realm: an owner elsewhere in it refuses.
+        List<VillageManager> towns = realmTowns(player.getServer(), village);
+        for (VillageManager town : towns) {
+            if (town.claim().hasOwner() && !town.claim().isOwner(player.getUUID())) return ClaimResult.TAKEN;
+        }
+        for (VillageManager town : towns) {
+            if (town.claim().isOwner(player.getUUID())) continue;
+            town.setClaimOwner(player.getUUID(), player.getGameProfile().getName());
+            com.alex.test.village.names.VillageNames.noteFounded(town);
+            town.markPersistentDataDirty();
+            LOGGER.info("[Claims] Village {} claimed at the Mayor by {}{}.",
+                    town.getVillageId().toString().substring(0, 8), player.getGameProfile().getName(),
+                    town == village ? "" : " (with its realm)");
+        }
         return ClaimResult.CLAIMED;
+    }
+
+    /**
+     * Every town of this village's realm, this one first (plan docs/features/economy/2026-12-19-linked-villages.plan.md):
+     * owner changes move them all, so a realm always has one owner. Just this village for a realm of one, and for
+     * one the registry does not hold.
+     */
+    public static List<VillageManager> realmTowns(@Nullable MinecraftServer server, VillageManager village) {
+        List<VillageManager> towns = new ArrayList<>();
+        towns.add(village);
+        if (server == null) return towns;
+        for (VillageManager town : VillageManagerRegistry.get(server).realmTowns(village.realmId())) {
+            if (town != village) towns.add(town);
+        }
+        return towns;
     }
 
     /**
@@ -162,27 +188,44 @@ public final class VillageClaims {
         return PeopleReply.REMOVED;
     }
 
-    /** The owner hands the village to a listed Officer or Friend; the old owner stays on as an Officer. */
+    /**
+     * The owner hands the village to a listed Officer or Friend; the old owner stays on as an Officer. Realms: every
+     * other town this owner holds in the realm goes to the same heir (listed there or not, see
+     * {@link VillageClaim#handOverWithRealm}), so the realm keeps one owner.
+     */
     public static PeopleReply handOver(ServerPlayer owner, VillageManager village, UUID id) {
         VillageClaim.Member member = village.claim().members().get(id);
         if (member == null) return PeopleReply.NOT_LISTED;
         if (member.rank() == ClaimRank.HOSTILE) return PeopleReply.HOSTILE_HEIR;
+        UUID oldOwner = village.claim().ownerId();
         if (!village.claim().handOver(id)) return PeopleReply.NOT_LISTED;
         changed(owner, village, "handed the village to " + member.name());
+        for (VillageManager town : realmTowns(owner.getServer(), village)) {
+            if (town == village || oldOwner == null || !town.claim().isOwner(oldOwner)) continue;
+            town.claim().handOverWithRealm(id, member.name());
+            changed(owner, town, "handed the village to " + member.name() + " with its realm");
+        }
         return PeopleReply.HANDED_OVER;
     }
 
-    /** Nobody owns it any more, and nobody is listed: with claims on the Mayor shows the Claim page again. */
+    /**
+     * Nobody owns it any more, and nobody is listed: with claims on the Mayor shows the Claim page again. Realms:
+     * every other town this owner holds in the realm is given up with it.
+     */
     public static PeopleReply giveUp(ServerPlayer owner, VillageManager village) {
-        village.claim().clearOwner();
-        changed(owner, village, "gave the village up");
+        UUID oldOwner = village.claim().ownerId();
+        for (VillageManager town : realmTowns(owner.getServer(), village)) {
+            if (town != village && (oldOwner == null || !town.claim().isOwner(oldOwner))) continue;
+            town.claim().clearOwner();
+            changed(owner, town, town == village ? "gave the village up" : "gave the village up with its realm");
+        }
         return PeopleReply.GAVE_UP;
     }
 
     /** One switch of the rights grid (round 9). Owner and Hostile are fixed; no change still counts as saved. */
     public static PeopleReply setRight(ServerPlayer owner, VillageManager village, ClaimRank rank, ClaimLock.Act act,
                                        boolean on) {
-        if (!ClaimRights.switchable(rank)) return PeopleReply.RIGHT_FIXED;
+        if (!ClaimRights.switchable(rank, act)) return PeopleReply.RIGHT_FIXED;
         if (village.claim().setRight(rank, act, on)) {
             changed(owner, village, (on ? "let " : "stopped ") + rank.saveName() + " " + act.name().toLowerCase(java.util.Locale.ROOT));
         }

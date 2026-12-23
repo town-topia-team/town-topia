@@ -514,10 +514,22 @@ public final class VillagerModel {
         // Capture entity positions on the server thread. The async pathfinder
         // may read the graph, but it must never query live world entities.
         Set<Long> occupied = nearbyOccupiedFeet(goal);
+        // Round a monster that stands still and hurts nobody, where there is another way. Defenders go to it.
+        VillageManager village = puppet.level() instanceof ServerLevel serverLevel
+                ? puppet.resolveVillageManager(serverLevel) : null;
+        if (village != null && village.quietDangers().any() && !puppet.getProfession().isDefender()) {
+            // The tile the route really ends on (AStarPathfinder snaps the goal the same way): the goal itself is
+            // often a chest or a bed beside it. Told to avoid that tile, the search would end the route elsewhere.
+            NavNode end = graph.nearestRoutable(goal, GOAL_SNAP_XZ_RADIUS, GOAL_SNAP_Y_RADIUS);
+            occupied = new HashSet<>(occupied);
+            occupied.addAll(village.quietDangers().keepClear(start, end != null ? end.feetPos() : goal));
+        }
+        Set<Long> avoid = occupied;
+        RoadTiles roads = graph == null || !smoothPath ? RoadTiles.NONE : RoadPace.roadsFor(graph, puppet, speed);
         pendingPath = CompletableFuture.supplyAsync(
                 () -> !excluded.isEmpty()
-                        ? AStarPathfinder.findRoute(graph, start, goal, false, occupied, excluded)
-                        : AStarPathfinder.findRoute(graph, start, goal, smoothPath, occupied, Set.of()));
+                        ? AStarPathfinder.findRoute(graph, start, goal, false, avoid, excluded)
+                        : AStarPathfinder.findRoute(graph, start, goal, smoothPath, avoid, Set.of(), RouteRules.VILLAGER, roads));
 
         return true;
     }
@@ -801,8 +813,18 @@ public final class VillagerModel {
 
         // Poll a completed async pathfind result
         if (pendingPath != null && pendingPath.isDone()) {
-            AStarPathfinder.Route route = pendingPath.getNow(null);
+            // Let go of it before reading it (12-22). Reading a search that crashed throws, and while it
+            // was still held it threw again every tick: the village's tick ended here, for good.
+            CompletableFuture<AStarPathfinder.Route> finished = pendingPath;
             pendingPath = null;
+            if (finished.isCompletedExceptionally()) {
+                LOGGER.error("[VillagerModel {}] The route search to {} crashed; goal failed.", shortId(), fmt(pendingGoal),
+                        finished.handle((none, crash) -> crash).getNow(null));
+                // Not "no route": it says nothing about being trapped, so no rescueIfTrapped.
+                markMoveFailed(pendingGoal);
+                return;
+            }
+            AStarPathfinder.Route route = finished.getNow(null);
 
             if (route != null && !route.waypoints().isEmpty()) {
                 // Stale only when a cell the route crosses changed since it

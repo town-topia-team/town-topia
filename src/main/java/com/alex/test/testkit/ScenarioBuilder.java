@@ -442,13 +442,23 @@ public final class ScenarioBuilder {
         }
     }
 
-    /** Bookshelves along the back wall plus an enchanting table — the library. */
+    /**
+     * Bookshelves two high along the back wall, two chairs side by side looking at them, and an
+     * enchanting table — the library. The door's column stays free.
+     */
     private static void furnishLibrary(ServerLevel level, int interiorMinX, int feetY,
                                        int interiorMinZ, int interior) {
         int backZ = interiorMinZ + interior - 1;
         for (int dx = 0; dx < 3; dx++) {
-            level.setBlock(new BlockPos(interiorMinX + dx, feetY, backZ),
-                    Blocks.BOOKSHELF.defaultBlockState(), 3);
+            for (int dy = 0; dy < 2; dy++) {
+                level.setBlock(new BlockPos(interiorMinX + dx, feetY + dy, backZ),
+                        Blocks.BOOKSHELF.defaultBlockState(), 3);
+            }
+        }
+        for (int dx = 0; dx < 2; dx++) {
+            level.setBlock(new BlockPos(interiorMinX + dx, feetY, interiorMinZ + 1),
+                    com.alex.test.ModBlocks.WOODEN_CHAIR.get().defaultBlockState()
+                            .setValue(com.alex.test.block.WoodenChairBlock.FACING, Direction.SOUTH), 3);
         }
         level.setBlock(new BlockPos(interiorMinX + interior - 1, feetY, backZ),
                 Blocks.ENCHANTING_TABLE.defaultBlockState(), 3);
@@ -722,6 +732,8 @@ public final class ScenarioBuilder {
             case CHILD -> ChildAssignmentHandler.assignFirstTime(npc);
             case CAPTAIN -> com.alex.test.village.villagers.guard.CaptainAssignmentHandler.assignFirstTime(npc);
             case MAGE -> com.alex.test.village.villagers.mage.MageAssignmentHandler.assignFirstTime(npc);
+            case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler.assignFirstTime(npc);
+            case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler.assignFirstTime(npc);
             case NONE -> { }
         }
     }

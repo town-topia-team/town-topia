@@ -37,7 +37,9 @@ final class VillagerSkillsNbt {
             // silently pile a removed profession's history onto the jobless
             // track. Drop it instead.
             if (profession == Profession.NONE && !Profession.NONE.name().equals(key)) continue;
-            experience.put(profession, skills.getFloat(key));
+            // An old name folded into a job (QUARRYMAN -> RELIC_HUNTER) can meet
+            // that job's own entry: keep the higher, never the last one read.
+            experience.merge(profession, skills.getFloat(key), Math::max);
         }
     }
 }

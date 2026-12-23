@@ -26,6 +26,7 @@ import java.util.function.BiFunction;
  * <li>{@code end win|lose}: end it with that result</li>
  * <li>{@code status}: stage, schedule, counts</li>
  * <li>{@code threat}: threat, defense and budget as the village is now</li>
+ * <li>{@code thief ...}: the Raiding Thief ({@link ThiefCommands})</li>
  * <li>{@code warlord [1..5]}: an Illager Warlord in front of you, in no raid (works anywhere)</li>
  * <li>{@code warlord showcase [stop]}: a scripted 36-second scene of everything the Warlord does</li>
  * </ul>
@@ -73,6 +74,7 @@ public final class RaidCommands {
                         .executes(ctx -> report(ctx, (village, level) -> village.raids().status())))
                 .then(Commands.literal("threat")
                         .executes(ctx -> report(ctx, (village, level) -> village.raids().threatReport(level))))
+                .then(ThiefCommands.node())
                 .then(Commands.literal("warlord")
                         .executes(ctx -> warlord(ctx, RaidOmenMath.MIN_LEVEL))
                         .then(Commands.literal("showcase")
@@ -146,7 +148,7 @@ public final class RaidCommands {
     }
 
     /** Runs an action that answers null on success or why it could not. */
-    private static int act(CommandContext<CommandSourceStack> ctx,
+    static int act(CommandContext<CommandSourceStack> ctx,
                            BiFunction<VillageManager, ServerLevel, String> action, String done) {
         VillageManager village = villageHere(ctx);
         if (village == null) return 0;

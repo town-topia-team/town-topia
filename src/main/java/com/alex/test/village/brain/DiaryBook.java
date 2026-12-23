@@ -14,7 +14,9 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -27,7 +29,11 @@ import java.util.function.Consumer;
  *
  * <p>Kinds: {@code WHY reason [item]} (held up), {@code BANK item count} (put in storage),
  * {@code DO kind [detail]} (the day's timeline), {@code EVENT kind [detail]} (village happenings),
- * {@code FEEL kind} (how the day ended).
+ * {@code FEEL kind} (how the day ended), {@code JOB kind count [item]} (what it got done at work, {@link DiaryWork}),
+ * {@code READ kind} (the book it read at the library, {@link LibraryMoves.Kind}),
+ * {@code NOT_THERE plan [instead]} (at bedtime or when the page turns: it never got to the place it chose for the evening).
+ * Never in the file: {@code PAST kind args} (what it remembers of earlier days, worked out when a page is read,
+ * {@link DiaryPast}). Never shown: {@code BOOK} (the first line since villagers carry a bookmark, {@link DiaryRewind}).
  */
 public final class DiaryBook {
 
@@ -37,6 +43,9 @@ public final class DiaryBook {
     /** A trim keeps this much, cut on a day boundary, so it does not trim again at once. */
     private static final long TRIM_TO = 800_000L;
 
+    /** Entries of one day sent to the screen at most. */
+    private static final int MAX_ENTRIES = 400;
+
     private DiaryBook() {}
 
     /** One day of the book, as the screen gets it. {@code entries}: "time TAB KIND TAB args", oldest first. */
@@ -44,6 +53,23 @@ public final class DiaryBook {
 
     /** BrainData keys: the page the villager writes on, and whether it is asleep now (polish round 1). */
     static final String TAG_PAGE = "DiaryPage", TAG_ASLEEP = "DiaryAsleep";
+    /**
+     * BrainData keys for the night: where it last lay down ("" = nowhere yet), whether it lay down since it last went to
+     * bed, and when it last got up ({@link #villageTime}).
+     */
+    private static final String TAG_REST = "DiaryRest", TAG_LYING = "DiaryLying", TAG_UP = "DiaryUp";
+    /** BrainData keys: the place it chose for this evening and has not reached yet, and the page of that evening. */
+    private static final String TAG_GOING = "DiaryGoing", TAG_GOING_PAGE = "DiaryGoingPage";
+    /** BrainData key: where it ended up that evening while it had not reached the place it chose. */
+    private static final String TAG_INSTEAD = "DiaryInstead";
+    /** Back to bed within this long after getting up is still the same night. */
+    private static final long SAME_NIGHT = 8_000L;
+    /** BrainData key: the last lines it wrote ({@link DiaryRewind}). */
+    private static final String TAG_MARK = "DiaryMark";
+    /** Villagers whose book was checked since the world was opened ({@link #settle}). */
+    private static final Set<UUID> SETTLED = ConcurrentHashMap.newKeySet();
+    /** The time on the village calendar when the world was opened; {@code Long.MAX_VALUE} while none is. */
+    private static volatile long openedAt = Long.MAX_VALUE;
     /** A diary day starts at 4:00 (the game's starts at 6:00): villagers wake at 5:12. */
     private static final long DIARY_DAWN_SHIFT = 2_000L;
 
@@ -66,6 +92,7 @@ public final class DiaryBook {
         if (page > key || key - page >= 2 || (key > page && awakeByDay)) {
             page = key;
             data.putLong(TAG_PAGE, page);
+            eveningOver(npc, dayTime);
         }
         return page;
     }
@@ -74,19 +101,109 @@ public final class DiaryBook {
     public static boolean wokeUp(NpcEntity npc, long dayTime) {
         CompoundTag data = npc.getBrainData();
         data.putBoolean(TAG_ASLEEP, false);
+        data.putLong(TAG_UP, villageTime(dayTime));
         long key = diaryDay(dayTime);
         if (data.contains(TAG_PAGE) && data.getLong(TAG_PAGE) >= key) return false;
         data.putLong(TAG_PAGE, key);
+        eveningOver(npc, dayTime);
         return true;
     }
 
-    /** It lay down to sleep (the page stays until it wakes). */
-    public static void fellAsleep(NpcEntity npc) {
-        npc.getBrainData().putBoolean(TAG_ASLEEP, true);
+    /**
+     * It goes to sleep (the page stays until it wakes). Soon after it got up (chased out of bed, hungry) that is the same
+     * night, and where it lay before still counts; an earlier night's place is forgotten.
+     */
+    public static void fellAsleep(NpcEntity npc, long dayTime) {
+        CompoundTag data = npc.getBrainData();
+        if (data.getBoolean(TAG_ASLEEP)) return;
+        data.putBoolean(TAG_ASLEEP, true);
+        data.putBoolean(TAG_LYING, false);
+        long up = villageTime(dayTime) - data.getLong(TAG_UP);
+        if (!data.contains(TAG_UP) || up < 0 || up > SAME_NIGHT) data.putString(TAG_REST, "");
+    }
+
+    /** It lies asleep now: outside against a wall, or in its bed (the Mayor: in its hall). Asked every tick it sleeps. */
+    public static void lies(NpcEntity npc, boolean outside) {
+        CompoundTag data = npc.getBrainData();
+        String where = outside ? "OUTSIDE" : "BED";
+        if (data.getBoolean(TAG_LYING) && where.equals(data.getString(TAG_REST))) return;
+        data.putBoolean(TAG_LYING, true);
+        data.putString(TAG_REST, where);
+    }
+
+    /** It is still going to bed, or up again on its way to another one: it does not lie anywhere now. */
+    public static void gotUp(NpcEntity npc) {
+        CompoundTag data = npc.getBrainData();
+        if (data.getBoolean(TAG_LYING)) data.putBoolean(TAG_LYING, false);
+    }
+
+    /** The rest of its night was lived without its body (nobody near): it reached its bed, or slept outside without one. */
+    public static void sleptAway(NpcEntity npc, boolean inBed) {
+        CompoundTag data = npc.getBrainData();
+        if (data.getBoolean(TAG_ASLEEP) && !data.getBoolean(TAG_LYING)) lies(npc, !inBed);
+    }
+
+    /** It chose where to spend the evening ({@code CHOSE}): somewhere it has to get to first, or at home. */
+    static void choseEvening(NpcEntity npc, long dayTime, EveningPlanner.Plan plan) {
+        // First, so that an evening of the page before is not lost when this turns the page.
+        long page = pageOf(npc, dayTime);
+        CompoundTag data = npc.getBrainData();
+        data.remove(TAG_INSTEAD);
+        switch (plan) {
+            case TAVERN, LIBRARY, VISIT, BARD -> {
+                data.putString(TAG_GOING, plan.name());
+                data.putLong(TAG_GOING_PAGE, page);
+            }
+            default -> data.remove(TAG_GOING);
+        }
+    }
+
+    /** It is at {@code plan}'s kind of place now; for BARD: its music is on. */
+    public static void gotThere(NpcEntity npc, EveningPlanner.Plan plan) {
+        CompoundTag data = npc.getBrainData();
+        String going = data.getString(TAG_GOING);
+        if (going.isEmpty()) return;
+        if (plan.name().equals(going)) {
+            data.remove(TAG_GOING);
+            data.remove(TAG_INSTEAD);
+        } else {
+            data.putString(TAG_INSTEAD, plan.name());
+        }
+    }
+
+    /**
+     * Bedtime, or the page turned without one (the night was skipped while it was still up): an evening place it never got
+     * to is written on the page of that evening, so the page does not tell the plan as if it happened.
+     */
+    static void eveningOver(NpcEntity npc, long dayTime) {
+        CompoundTag data = npc.getBrainData();
+        String going = data.getString(TAG_GOING);
+        if (going.isEmpty()) return;
+        String instead = data.getString(TAG_INSTEAD);
+        data.remove(TAG_GOING);
+        data.remove(TAG_INSTEAD);
+        long page = data.getLong(TAG_GOING_PAGE), ticks = villageTime(dayTime) - 24_000L * page;
+        // Never before its own page: the clock was set back.
+        if (page > data.getLong(TAG_PAGE) || ticks < 0L) return;
+        if (instead.isEmpty()) addTo(npc, page, ticks, "NOT_THERE", going);
+        else addTo(npc, page, ticks, "NOT_THERE", going, instead);
+    }
+
+    /**
+     * How the night went, for the waking line: BED, OUTSIDE, BROKEN (it got up from its bed in the night and never lay
+     * down again) or NONE (morning came before it lay down at all: the night was skipped, or it found no place).
+     */
+    public static String night(NpcEntity npc) {
+        CompoundTag data = npc.getBrainData();
+        // Asleep since before villagers kept this: nothing to say but that it woke up.
+        if (!data.contains(TAG_REST)) return "BED";
+        String rest = data.getString(TAG_REST);
+        if (rest.isEmpty()) return "NONE";
+        return rest.equals("BED") && !data.getBoolean(TAG_LYING) ? "BROKEN" : rest;
     }
 
     /** Memories the diary writes as feelings (polish round 5); the rest are said by other lines or too common. */
-    private static final java.util.Set<String> FEELINGS = java.util.Set.of("RAIN", "STORM", "WORK_DONE", "SKILL_UP",
+    private static final Set<String> FEELINGS = Set.of("RAIN", "STORM", "WORK_DONE", "SKILL_UP",
             "GOOD_MEAL", "FAVOURITE_MEAL", "BORING_FOOD", "SPOILED_FOOD", "CARED_FOR", "LONELY", "CROWDED", "MAYOR_VISIT",
             "TRADED", "SCHOOL_DAY", "DANGER", "INJURY", "MISERY");
 
@@ -104,8 +221,11 @@ public final class DiaryBook {
         add(npc, dayTime, "FELT", topic);
     }
 
-    /** Most names a villager keeps chat counts for (polish round 5). */
-    private static final int MAX_FRIENDS = 24;
+    /**
+     * Most names a villager keeps chat counts for (polish round 5). A forgotten name is "met for the first time" again,
+     * so it must cover a big town (was 24; diary characters round 1).
+     */
+    private static final int MAX_FRIENDS = 100;
     /** Chats with one villager before it counts as a friend. */
     private static final int FRIEND_AT = 4;
 
@@ -129,9 +249,16 @@ public final class DiaryBook {
         }
         data.put("DiaryFriends", counts);
         if (before == 0) return "NEW";
-        int mine = before + 1, higher = 0;
+        return isFriend(npc, name) ? "FRIEND" : "-";
+    }
+
+    /** Whether {@code npc} has talked with {@code name} at least {@link #FRIEND_AT} times and with hardly anybody more. */
+    public static boolean isFriend(NpcEntity npc, @javax.annotation.Nullable String name) {
+        if (name == null || name.isBlank()) return false;
+        CompoundTag counts = npc.getBrainData().getCompound("DiaryFriends");
+        int mine = counts.getInt(name), higher = 0;
         for (String key : counts.getAllKeys()) if (counts.getInt(key) > mine) higher++;
-        return mine >= FRIEND_AT && higher < 3 ? "FRIEND" : "-";
+        return mine >= FRIEND_AT && higher < 3;
     }
 
     /**
@@ -152,6 +279,16 @@ public final class DiaryBook {
         return streak;
     }
 
+    /** The time now on the page the villager writes on: 0 = 6:00 of that page's day, over 24,000 = the morning after. */
+    static long ticksOnPage(NpcEntity npc, long dayTime) {
+        return villageTime(dayTime) - 24_000L * pageOf(npc, dayTime);
+    }
+
+    /** {@code dayTime} on the village calendar, which never goes back a day. A line's page x 24,000 + its ticks is the same. */
+    private static long villageTime(long dayTime) {
+        return Math.floorMod(dayTime, 24_000L) + 24_000L * EveningSchedule.dayIndex(dayTime);
+    }
+
     private static long diaryDay(long dayTime) {
         return EveningSchedule.dayIndex(dayTime + DIARY_DAWN_SHIFT);
     }
@@ -167,22 +304,78 @@ public final class DiaryBook {
      * ({@code VillageDays.day}), so an old clock time from before 6:00 would land a whole day late, under Night.
      */
     public static void addAgo(NpcEntity npc, long now, long ago, String kind, String... args) {
-        if (npc == null || npc.getNpcId() == null) return;
-        long dayTime = now;
-        if (npc.getTags().contains(com.alex.test.command.StressTestCommands.TAG)) return;
-        Path dir = VillagerDiary.folder();
-        if (dir == null) return;
+        if (npc == null) return;
         // Filed under the villager's own page; the time counts from that page's day, so it can be below 0
         // (4:00-6:00) or past 24,000 (a night guard's next morning) and still sorts in order.
-        long page = pageOf(npc, dayTime);
-        long ticks = Math.floorMod(dayTime, 24_000L) + 24_000L * (EveningSchedule.dayIndex(dayTime) - page)
-                - com.alex.test.compat.J21.clamp(ago, 0L, 24_000L);
-        StringBuilder line = new StringBuilder();
-        line.append(page).append('\t').append(ticks).append('\t').append(kind);
-        for (String arg : args) line.append('\t').append(clean(arg));
-        Path file = fileOf(dir, npc.getNpcId());
-        String text = line.append('\n').toString();
-        VillagerDiary.onFileThread(() -> append(file, text));
+        long page = pageOf(npc, now);
+        addTo(npc, page, ticksOnPage(npc, now) - com.alex.test.compat.J21.clamp(ago, 0L, 24_000L), kind, args);
+    }
+
+    /** Adds one entry to a page of its book at {@code ticks} of that page ({@link #ticksOnPage}). */
+    static void addTo(NpcEntity npc, long page, long ticks, String kind, String... args) {
+        Path file = bookOf(npc);
+        if (file == null) return;
+        settle(npc);
+        StringBuilder text = new StringBuilder();
+        text.append(page).append('\t').append(ticks).append('\t').append(kind);
+        for (String arg : args) text.append('\t').append(clean(arg));
+        String line = text.toString();
+        CompoundTag data = npc.getBrainData();
+        data.putIntArray(TAG_MARK, DiaryRewind.markAfter(data.getIntArray(TAG_MARK), line));
+        VillagerDiary.onFileThread(() -> append(file, line + "\n"));
+    }
+
+    /** The villager's book, or null when it keeps none (no world folder, no villager id, the stress test crowd). */
+    @Nullable
+    private static Path bookOf(NpcEntity npc) {
+        if (npc.getNpcId() == null || npc.getTags().contains(com.alex.test.command.StressTestCommands.TAG)) return null;
+        Path dir = VillagerDiary.folder();
+        return dir == null ? null : fileOf(dir, npc.getNpcId());
+    }
+
+    /**
+     * Once for every villager after its world was opened, before its book is written or read: a world closed without saving
+     * goes back to its last save, so the book goes back to where this villager is ({@link DiaryRewind}). Server thread only.
+     */
+    public static void settle(NpcEntity npc) {
+        Path file = bookOf(npc);
+        if (file == null || !SETTLED.add(npc.getNpcId())) return;
+        long dayTime = npc.level().getDayTime(), opened = openedAt;
+        int[] mark = npc.getBrainData().getIntArray(TAG_MARK);
+        if (mark.length == 0) {
+            long page = pageOf(npc, dayTime);
+            addTo(npc, page, (opened == Long.MAX_VALUE ? villageTime(dayTime) : opened) - 24_000L * page, DiaryRewind.KIND);
+        } else {
+            VillagerDiary.onFileThread(() -> rewind(file, mark, opened));
+        }
+    }
+
+    /** A world was opened, at {@code dayTime} of its last save: every book is checked again. */
+    static void worldOpened(long dayTime) {
+        SETTLED.clear();
+        openedAt = villageTime(dayTime);
+    }
+
+    static void worldClosed() {
+        SETTLED.clear();
+        openedAt = Long.MAX_VALUE;
+    }
+
+    private static void rewind(Path file, int[] mark, long opened) {
+        try {
+            if (!Files.exists(file)) return;
+            // Nearly always: the book ends where the villager does. No need to read all of it.
+            List<String> end = VillagerDiary.tail(file, DiaryRewind.MARK_LINES, 8_000);
+            if (DiaryRewind.marks(end, end.size(), mark)) return;
+            List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            int lived = DiaryRewind.livedLines(lines, mark, opened);
+            if (lived == lines.size()) return;
+            replace(file, lines.subList(0, lived));
+            LOGGER.info("[DiaryBook] {}: the world opened at an older save, {} lines written after it are gone",
+                    file.getFileName(), lines.size() - lived);
+        } catch (IOException | RuntimeException e) {
+            LOGGER.debug("[DiaryBook] could not take {} back: {}", file, e.toString());
+        }
     }
 
     /**
@@ -230,8 +423,13 @@ public final class DiaryBook {
                 from++;
             }
         }
+        replace(file, lines.subList(from, lines.size()));
+    }
+
+    /** Written beside the book and moved over it, so a failure leaves the book whole. */
+    private static void replace(Path file, List<String> lines) throws IOException {
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.write(temp, lines.subList(from, lines.size()), StandardCharsets.UTF_8);
+        Files.write(temp, lines, StandardCharsets.UTF_8);
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
     }
 
@@ -247,7 +445,8 @@ public final class DiaryBook {
             try {
                 String want = Long.toString(day);
                 boolean firstSeen = false;
-                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                List<String> book = DiaryRewind.lived(Files.readAllLines(file, StandardCharsets.UTF_8));
+                for (String line : book) {
                     String lineDay = dayOf(line);
                     if (!firstSeen) {
                         try {
@@ -257,7 +456,12 @@ public final class DiaryBook {
                             continue;
                         }
                     }
-                    if (lineDay.equals(want) && entries.size() < 400) entries.add(line.substring(lineDay.length() + 1));
+                    if (lineDay.equals(want) && entries.size() < MAX_ENTRIES) entries.add(line.substring(lineDay.length() + 1));
+                }
+                String past = DiaryPast.of(book, day);
+                if (past != null) {
+                    if (entries.size() >= MAX_ENTRIES) entries.remove(entries.size() - 1);
+                    entries.add(past);
                 }
             } catch (IOException | RuntimeException e) {
                 LOGGER.debug("[DiaryBook] could not read {}: {}", file, e.toString());

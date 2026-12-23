@@ -3,6 +3,7 @@ package com.alex.test.village.brain;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
+import com.alex.test.village.TableTops;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import net.minecraft.core.BlockPos;
@@ -67,6 +68,14 @@ public abstract class Activity {
      */
     public boolean keepsChairSeat() { return false; }
 
+    /**
+     * Whether the villager carries on with this, right now, while a player has
+     * its screen open. The default stops it: it stands still, faces the player,
+     * and goes on once the screen closes. {@link VillagerBrain} asks every tick,
+     * so a job can finish the one thing in its hands and then stop.
+     */
+    public boolean carriesOnWithScreenOpen() { return false; }
+
     // =========================================================================
     // Shared movement helper
     // =========================================================================
@@ -127,11 +136,14 @@ public abstract class Activity {
      * so it walks back out; see {@link OpenGround}. Never a spot down a mine
      * either ({@link MineGround}): only free time strolls come through here
      * (wander, admire, children at play), and none of it belongs in a tunnel.
+     * Never on top of a table or a work block either ({@link TableTops#isPerch}).
      */
     protected static BlockPos randomStrollSpot(Context ctx, BlockPos center, int radius, int maxDy, Random r) {
         java.util.function.Predicate<BlockPos> downAMine = MineGround.test(ctx.mgr());
-        return OpenGround.randomSpot(ctx.mgr(), ctx.mgr().getGraph(),
-                center, radius, maxDy, r, node -> node.isRoutable() && !downAMine.test(node.feetPos()));
+        NavGraph graph = ctx.mgr().getGraph();
+        return OpenGround.randomSpot(ctx.mgr(), graph,
+                center, radius, maxDy, r, node -> node.isRoutable() && !downAMine.test(node.feetPos())
+                        && !TableTops.isPerch(graph, node));
     }
 
     /** As above, with an explicit vertical window. */

@@ -49,6 +49,16 @@ public final class TownHallHangers {
         return hanger == null || nowTick - hanger.atTick() > KEEP_TICKS ? null : hanger;
     }
 
+    /**
+     * The player who hung the token in this frame, still remembered for {@link #take}. A Charter is checked
+     * against them before its village exists (realms, plan docs/features/economy/2026-12-19-linked-villages.plan.md).
+     */
+    @Nullable
+    public Hanger peek(UUID frameId, int nowTick) {
+        Hanger hanger = byFrame.get(frameId);
+        return hanger == null || nowTick - hanger.atTick() > KEEP_TICKS ? null : hanger;
+    }
+
     private static boolean isTownHall(ItemStack stack) {
         return ItemFrameTokenRegistry.tokenType(stack) == ItemFrameTokenRegistry.TokenType.TOWN_HALL;
     }

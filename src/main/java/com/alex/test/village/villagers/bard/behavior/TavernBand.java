@@ -2,15 +2,20 @@ package com.alex.test.village.villagers.bard.behavior;
 
 import com.alex.test.ModSounds;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.NavNode;
+import com.alex.test.village.TableTops;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.EveningActivity;
+import com.alex.test.village.brain.TavernTables;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.bard.BardInstrument;
 import com.alex.test.village.villagers.bard.settings.BardSettingsSchema;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.network.BandSongPayload;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -18,14 +23,18 @@ import net.minecraft.world.phys.Vec3;
 import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Every bard playing one tavern tonight, as one band: the piano recording once a night
@@ -305,6 +314,8 @@ final class TavernBand {
             fill(now);
             return;
         }
+        // The play-through just ended (the first call on the boundary tick): the tavern's guests may clap or toast.
+        if (!roster.isEmpty()) com.alex.test.village.brain.TavernMoments.songEnded(id, now);
         roster.clear();
         sentHolders = null;
         sentGains = null;
@@ -479,36 +490,154 @@ final class TavernBand {
      * This bard's place: a line through the stage, across the way the guests are, two
      * blocks apart. The first bard stands at the stage, the next to one side, the next
      * to the other side, and so on outwards. Kept for the rest of the set.
+     *
+     * <p>Band spots plan R1 (12-21): only tiles joined to the stage at its own height ({@link #platform}), never by the
+     * door, at the bar, on a seat or (unless the stage is one) on a table top, never on or beside another bard's tile
+     * (any of the 8 round it), and only where {@code free} says nobody stands or is heading. The nearest such tile to
+     * the bard's place on the line, so off the line when the line is full. With none, null: the bard sits this set out
+     * (no part), rather than squeezing into another. The first bard always gets a place, the stage if nothing else.
      */
     @Nullable
-    BlockPos claimSpot(UUID id, Building tavern, BlockPos stage, Vec3 audience) {
+    BlockPos claimSpot(UUID id, ServerLevel level, @Nullable NavGraph graph, Building tavern, BlockPos stage,
+                       Vec3 audience, Predicate<BlockPos> free) {
         Member me = members.get(id);
         if (me == null) return stage;
         if (me.spot != null) return me.spot;
         Set<BlockPos> taken = new HashSet<>();
         for (Member m : members.values()) if (m != me && m.spot != null) taken.add(m.spot);
-        int slot = taken.size();
-        int offset = slot == 0 ? 0 : ((slot + 1) / 2) * SPACING * (slot % 2 == 1 ? 1 : -1);
+        int offset = offsetOf(taken.size());
+        BlockPos best = placeInLine(level, graph, tavern, stage, audience, offset, taken, free);
+        if (best == null && taken.isEmpty()) best = stage;
+        me.spot = best;
+        return best;
+    }
 
+    /**
+     * Tavern window (12-21): the places a full band would get here, first bard first, by the rules of {@link #claimSpot}
+     * with nobody standing in the way and the guests in the middle of the room.
+     */
+    static List<BlockPos> places(ServerLevel level, @Nullable NavGraph graph, Building tavern, BlockPos stage) {
+        double x = 0, y = 0, z = 0;
+        int n = 0;
+        for (BlockPos tile : tavern.getNavMeshBlocks()) {
+            x += tile.getX() + 0.5;
+            y += tile.getY();
+            z += tile.getZ() + 0.5;
+            n++;
+        }
+        Vec3 middle = n == 0 ? Vec3.atCenterOf(tavern.getDoorPos()) : new Vec3(x / n, y / n, z / n);
+        List<BlockPos> places = new ArrayList<>();
+        while (places.size() < MAX_PLAYERS) {
+            BlockPos best = placeInLine(level, graph, tavern, stage, middle, offsetOf(places.size()), new HashSet<>(places), tile -> true);
+            if (best == null && places.isEmpty()) best = stage;
+            if (best == null) break;
+            places.add(best);
+        }
+        return places;
+    }
+
+    /** How far along the line, and to which side, the bard with {@code slot} others already placed stands. */
+    private static int offsetOf(int slot) {
+        return slot == 0 ? 0 : ((slot + 1) / 2) * SPACING * (slot % 2 == 1 ? 1 : -1);
+    }
+
+    /** The free tile nearest to {@code offset} along the band's line that {@link #claimSpot}'s rules allow, or null. */
+    @Nullable
+    private static BlockPos placeInLine(ServerLevel level, @Nullable NavGraph graph, Building tavern, BlockPos stage,
+                                        Vec3 audience, int offset, Set<BlockPos> taken, Predicate<BlockPos> free) {
         double ax = stage.getX() + 0.5, az = stage.getZ() + 0.5;
         double dx = audience.x - ax, dz = audience.z - az;
         double len = Math.sqrt(dx * dx + dz * dz);
         if (len < 1e-3) { dx = 1; dz = 0; len = 1; }
         double ix = ax - dz / len * offset, iz = az + dx / len * offset;
 
+        boolean stageTop = TableTops.isTop(level, graph, stage);
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
-        for (BlockPos tile : tavern.getNavMeshBlocks()) {
-            if (Math.abs(tile.getY() - stage.getY()) > 1 || taken.contains(tile)) continue;
-            boolean crowded = false;
-            for (BlockPos other : taken) {
-                if (other.distSqr(tile) < 2) { crowded = true; break; }
-            }
+        for (BlockPos tile : platform(graph, tavern, stage)) {
             double tx = tile.getX() + 0.5 - ix, tz = tile.getZ() + 0.5 - iz;
-            double score = tx * tx + tz * tz + (crowded ? 16 : 0);
-            if (score < bestScore) { bestScore = score; best = tile; }
+            double score = tx * tx + tz * tz;
+            if (score >= bestScore || besideBard(tile, taken)) continue;
+            if (!tile.equals(stage) && (TavernTables.keptFromBand(level, tavern, tile)
+                    || !stageTop && TableTops.isTop(level, graph, tile))) continue;
+            if (!free.test(tile)) continue;
+            bestScore = score;
+            best = tile;
         }
-        me.spot = best != null ? best : stage;
-        return me.spot;
+        return best;
+    }
+
+    /** Band spots R1: this bard could not reach its place; it gives the place up (another bard may take it). */
+    void giveUpSpot(UUID id) {
+        Member me = members.get(id);
+        if (me != null) me.spot = null;
+    }
+
+    /** Band spots R1: whether any other bard here has a place. */
+    boolean othersHaveSpots(UUID id) {
+        for (Member m : members.values()) if (!m.id.equals(id) && m.spot != null) return true;
+        return false;
+    }
+
+    /** The tile this band is set up round, see {@link #keepStage}. */
+    @Nullable private BlockPos bandStage;
+
+    /**
+     * The stage tile for a bard who takes its place now: {@code wanted}, unless others already have places round another
+     * one. So a stage picked in the Tavern window mid-evening (12-21) moves the band at its next set, never half of it.
+     */
+    BlockPos keepStage(UUID id, Building tavern, BlockPos wanted) {
+        if (bandStage == null || !othersHaveSpots(id) || !tavern.getNavMeshBlocks().contains(bandStage)) bandStage = wanted;
+        return bandStage;
+    }
+
+    /** How far (blocks, along x or z) a band spot may be from the stage. */
+    private static final int BAND_REACH = 6;
+
+    /**
+     * The tavern tiles joined to the stage, side by side, at the stage's own height: the same block row and (with the
+     * map) the same standing height, so never a step, a table or the floor below a raised stage. Within
+     * {@link #BAND_REACH} of it. The stage tile first.
+     */
+    private static List<BlockPos> platform(@Nullable NavGraph graph, Building tavern, BlockPos stage) {
+        Set<BlockPos> tiles = tavern.getNavMeshBlocks();
+        double h = standY(graph, stage);
+        List<BlockPos> out = new ArrayList<>();
+        Set<BlockPos> seen = new HashSet<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        seen.add(stage);
+        queue.add(stage);
+        while (!queue.isEmpty()) {
+            BlockPos t = queue.poll();
+            out.add(t);
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                BlockPos n = t.relative(d);
+                if (seen.contains(n) || !tiles.contains(n)) continue;
+                if (Math.abs(n.getX() - stage.getX()) > BAND_REACH || Math.abs(n.getZ() - stage.getZ()) > BAND_REACH) continue;
+                if (!Double.isNaN(h)) {
+                    double nh = standY(graph, n);
+                    if (Double.isNaN(nh) || Math.abs(nh - h) > 0.1) continue;
+                }
+                seen.add(n);
+                queue.add(n);
+            }
+        }
+        return out;
+    }
+
+    /** The real standing height of the routable map tile with its feet at {@code tile}, or NaN with none (or no map). */
+    private static double standY(@Nullable NavGraph graph, BlockPos tile) {
+        if (graph == null) return Double.NaN;
+        NavNode node = graph.nodeAt(tile.getX(), tile.getY(), tile.getZ());
+        return node != null && node.isRoutable() && !node.climb ? node.standY : Double.NaN;
+    }
+
+    /** On another bard's tile or one of the 8 round it (a block up or down too). */
+    private static boolean besideBard(BlockPos tile, Set<BlockPos> taken) {
+        for (BlockPos o : taken) {
+            if (Math.abs(o.getX() - tile.getX()) <= 1 && Math.abs(o.getZ() - tile.getZ()) <= 1
+                    && Math.abs(o.getY() - tile.getY()) <= 1) return true;
+        }
+        return false;
     }
 }

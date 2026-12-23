@@ -40,6 +40,13 @@ public final class AStarPathfinder {
      */
     private static final int CAULDRON_SIDE_COST = 3;
     /**
+     * Off the tables R2 (12-21, {@link WalkFeel#tables}): getting onto a table top, a counter or a bench
+     * ({@link NavGraph#tableTops}) from off it costs this many tiles more, so a route walks round a table unless the way
+     * round is much longer; with no other way it still crosses. Walking along a top costs nothing more, nor does the
+     * walker's own goal tile.
+     */
+    private static final int TABLE_TOP_COST = 6;
+    /**
      * Longest straight leg string-pulling may make, in blocks across the ground.
      *
      * <p>Vanilla navigation walks each leg and rounds the small things the graph
@@ -139,6 +146,12 @@ public final class AStarPathfinder {
      */
     public static Route findRoute(NavGraph graph, BlockPos start, BlockPos goal, boolean smoothPath,
                                   Set<Long> occupied, Set<Long> excluded, RouteRules rules) {
+        return findRoute(graph, start, goal, smoothPath, occupied, excluded, rules, RoadTiles.NONE);
+    }
+
+    /** As above, for a villager at a walk: {@code roads} are the road tiles it would rather walk on (Cartographer round 10). */
+    static Route findRoute(NavGraph graph, BlockPos start, BlockPos goal, boolean smoothPath,
+                           Set<Long> occupied, Set<Long> excluded, RouteRules rules, RoadTiles roads) {
         NavNode startNode = nearestPreferredStart(graph, start);
         if (!excluded.isEmpty()) {
             NavNode exactStart = graph.nodeAt(start.getX(), start.getY(), start.getZ());
@@ -161,21 +174,24 @@ public final class AStarPathfinder {
         // Ground routes may pass through a supported ladder cell, but only the
         // fallback search may move vertically along its rungs.
         long started = System.nanoTime();
-        int[] looked = new int[1];
+        int[] looked = new int[2];
         // Raider plan item 20 (10-23): raiders' and big bodies' searches are counted on their own line.
         boolean raider = !rules.allowsEverything();
-        SearchResult found = search(graph, startNode, goalNode, smoothPath, occupied, true, false, excluded, rules, looked, Integer.MAX_VALUE);
+        SearchResult found = searchByRoad(graph, startNode, goalNode, smoothPath, occupied, false, excluded, rules, looked, roads);
         if (found != null) return SearchStats.done(found.route(), looked[0], started, false, raider);
         // The second search differs only on ladders: no use to a body that never climbs.
-        if (rules.climbs()) found = search(graph, startNode, goalNode, smoothPath, occupied, true, true, excluded, rules, looked, Integer.MAX_VALUE);
+        if (rules.climbs()) found = searchByRoad(graph, startNode, goalNode, smoothPath, occupied, true, excluded, rules, looked, roads);
         if (found != null) return SearchStats.done(found.route(), looked[0], started, true, raider);
         if (occupied.isEmpty()) return SearchStats.done(null, looked[0], started, true, raider);
 
         // Occupancy is transient. If all clear routes are blocked, let the
         // normal stuck/repath logic retry rather than declaring no route.
         NavNode originalGoal = excluded.isEmpty() ? graph.nearestRoutable(goal, SNAP_XZ_RADIUS, SNAP_Y_RADIUS) : goalNode;
-        found = search(graph, startNode, originalGoal, smoothPath, occupied, false, false, excluded, rules, looked, Integer.MAX_VALUE);
-        if (found == null && rules.climbs()) found = search(graph, startNode, originalGoal, smoothPath, occupied, false, true, excluded, rules, looked, Integer.MAX_VALUE);
+        // The map is edited while a worker thread searches it (12-22): the ground round the goal can be
+        // gone since the look at the top of this method. No tile to end on is no route, as up there.
+        if (originalGoal == null) return SearchStats.done(null, looked[0], started, true, raider);
+        found = search(graph, startNode, originalGoal, smoothPath, occupied, false, false, excluded, rules, looked, Integer.MAX_VALUE, RoadTiles.NONE);
+        if (found == null && rules.climbs()) found = search(graph, startNode, originalGoal, smoothPath, occupied, false, true, excluded, rules, looked, Integer.MAX_VALUE, RoadTiles.NONE);
         return SearchStats.done(found == null ? null : found.route(), looked[0], started, true, raider);
     }
 
@@ -194,9 +210,9 @@ public final class AStarPathfinder {
         if (startNode == goalNode) return true;
         long started = System.nanoTime();
         int[] looked = new int[2];
-        SearchResult found = search(graph, startNode, goalNode, false, Set.of(), false, false, Set.of(), rules, looked, maxTiles);
+        SearchResult found = search(graph, startNode, goalNode, false, Set.of(), false, false, Set.of(), rules, looked, maxTiles, RoadTiles.NONE);
         if (found == null && looked[1] == 0 && rules.climbs()) {
-            found = search(graph, startNode, goalNode, false, Set.of(), false, true, Set.of(), rules, looked, maxTiles);
+            found = search(graph, startNode, goalNode, false, Set.of(), false, true, Set.of(), rules, looked, maxTiles, RoadTiles.NONE);
         }
         SearchStats.done(found == null ? null : found.route(), looked[0], started, false, !rules.allowsEverything());
         if (found != null) return true;
@@ -251,11 +267,11 @@ public final class AStarPathfinder {
             long mostTiles = this.mostTiles.getAndSet(0), mostNanos = this.mostNanos.getAndSet(0);
             if (routes == 0) return;
             VillageManager.LOGGER.info("{} last 60 s: {} routes planned ({} found, {} needed a second search),"
-                            + " tiles looked at mean {} most {}, time mean {} ms most {} ms, tiebreak {}, climbcost {}",
+                            + " tiles looked at mean {} most {}, time mean {} ms most {} ms, tiebreak {}, climbcost {}{}",
                     tag, routes, found, more, tiles / routes, mostTiles,
                     String.format(Locale.ROOT, "%.2f", nanos / 1.0E6 / routes),
                     String.format(Locale.ROOT, "%.2f", mostNanos / 1.0E6), WalkFeel.tieBreak ? "on" : "off",
-                    WalkFeel.climbCost ? "on" : "off");
+                    WalkFeel.climbCost ? "on" : "off", WalkFeel.roadChoice ? ", roads on" : "");
         }
     }
 
@@ -287,16 +303,60 @@ public final class AStarPathfinder {
         }
     }
 
+    /** Tiles the search by road may look at on top of the plain one: a walk of 80 by 80 over open ground. */
+    private static final int ROAD_LOOKS = 8_000;
+
+    /**
+     * A search that would rather take a road. The planner counts tiles, and on open ground a way round two sides of a
+     * field has as many as the way straight across, which the walker then cuts to a diagonal: by tiles alone a road could
+     * send a villager a good deal further. So a route found by road is timed as it will be walked, and when it arrives
+     * more than {@link StepPrice#roadLater} percent after the plain one, the plain one it is.
+     *
+     * <p>The plain route comes first and is what everybody walks where no road is near. On open ground the search by road
+     * looks at far more tiles, so it has an end ({@link #ROAD_LOOKS}); past it the plain route is good enough.
+     */
+    private static SearchResult searchByRoad(NavGraph graph, NavNode startNode, NavNode goalNode, boolean smoothPath,
+                                             Set<Long> occupied, boolean allowClimb, Set<Long> excluded, RouteRules rules,
+                                             int[] looked, RoadTiles all) {
+        RoadTiles roads = all.between(startNode, goalNode);
+        SearchResult plain = search(graph, startNode, goalNode, smoothPath, occupied, true, allowClimb, excluded, rules,
+                looked, Integer.MAX_VALUE, RoadTiles.NONE);
+        // Roads change what a way costs, never where one can go.
+        if (plain == null || roads.isEmpty()) return plain;
+        SearchResult byRoad = search(graph, startNode, goalNode, smoothPath, occupied, true, allowClimb, excluded, rules,
+                looked, looked[0] + ROAD_LOOKS, roads);
+        if (byRoad == null || byRoad.traced().stream().noneMatch(roads::has)) return plain;
+        double most = 1.0 + StepPrice.roadLater / 100.0;
+        return walked(byRoad, graph, roads) <= most * walked(plain, graph, roads) ? byRoad : plain;
+    }
+
+    /** How long a route takes, in blocks of ordinary walking: its straightened stretches, shorter by road, and its climbs. */
+    private static double walked(SearchResult route, NavGraph graph, RoadTiles roads) {
+        double blocks = 0.0;
+        List<BlockPos> path = route.path();
+        for (int i = 1; i < path.size(); i++) {
+            BlockPos a = path.get(i - 1), b = path.get(i);
+            blocks += com.alex.test.village.follow.RoadLine.walked(a.getX(), a.getZ(), b.getX(), b.getZ(),
+                    (x, z) -> roads.has(x, a.getY(), z), RoadPace.FASTER);
+        }
+        int tiles = 0;
+        for (int i = 1; i < route.traced().size(); i++) tiles += h(route.traced().get(i - 1), route.traced().get(i));
+        return blocks + Math.max(0.0, price(route.traced(), graph) / (double) StepPrice.FLAT - tiles);
+    }
+
     private static SearchResult search(NavGraph graph, NavNode startNode, NavNode goalNode,
                                        boolean smoothPath, Set<Long> occupied,
                                        boolean avoidOccupied, boolean allowClimb, Set<Long> excluded,
-                                       RouteRules rules, int[] looked, int maxLooked) {
+                                       RouteRules rules, int[] looked, int maxLooked, RoadTiles roads) {
         // Villagers' rules allow every tile: their search never asks (raider plan round 2).
         boolean everyTile = rules.allowsEverything();
         // Bug 5 (10-19, irondoors): a villager's route never goes through an iron door shut right now
         // (raiders' rules refuse every iron door). Read once, as the switch.
         it.unimi.dsi.fastutil.longs.LongSet shutIron = everyTile && WalkFeel.ironDoors
                 ? graph.shutIronDoors() : it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
+        // Off the tables R2: read once, as the switch.
+        it.unimi.dsi.fastutil.longs.LongSet tops = WalkFeel.tables
+                ? graph.tableTops() : it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
 
         Map<NavNode, NavNode>  cameFrom = new HashMap<>();
         Map<NavNode, Integer>  gScore   = new HashMap<>();
@@ -304,13 +364,16 @@ public final class AStarPathfinder {
         // Climb cost 2C: prices in tenths of a tile (StepPrice), read once so a switch flipped
         // mid-search cannot mix the two scales.
         int scale = WalkFeel.climbCost ? StepPrice.FLAT : 1;
+        // Cartographer round 10: a road tile costs a little less, and the guess per tile with it, or it would guess too much.
+        // Without roads both are what they always were.
+        int roadOff = roads.isEmpty() || scale == 1 ? 0 : scale - StepPrice.road, guess = scale - roadOff;
         // Switch off: the old order exactly, which reads the price map at every comparison.
         PriorityQueue<Entry>   open     = new PriorityQueue<>(WalkFeel.tieBreak ? TIE_BREAK_ORDER
                 : Comparator.comparingInt((Entry e) ->
-                        gScore.getOrDefault(e.node(), Integer.MAX_VALUE / 2) + scale * h(e.node(), goalNode)));
+                        gScore.getOrDefault(e.node(), Integer.MAX_VALUE / 2) + guess * h(e.node(), goalNode)));
 
         gScore.put(startNode, 0);
-        int startH = scale * h(startNode, goalNode);
+        int startH = guess * h(startNode, goalNode);
         open.add(new Entry(startNode, startH, startH));
 
         while (!open.isEmpty()) {
@@ -325,7 +388,7 @@ public final class AStarPathfinder {
             if (cur == goalNode) {
                 List<NavNode> traced = trace(cameFrom, cur);
                 List<BlockPos> path = smoothPath
-                        ? smooth(graph, traced, avoidOccupied ? occupied : Set.of())
+                        ? smooth(graph, traced, avoidOccupied ? occupied : Set.of(), roads)
                         : toFeetPositions(traced);
                 return new SearchResult(trimAvoidedStart(path, startNode), traced);
             }
@@ -356,11 +419,11 @@ public final class AStarPathfinder {
                         || nb.climb && !nb.ladderFloor
                         || cur.climb && !cur.ladderFloor)) continue;
                 if (avoidOccupied && nb != goalNode && occupied.contains(nb.feetPos().asLong())) continue;
-                int tentativeG = curG + edgeCost(cur, nb, goalNode, scale);
+                int tentativeG = curG + edgeCost(cur, nb, goalNode, scale, tops) - (roadOff != 0 && roads.has(nb) ? roadOff : 0);
                 if (tentativeG < gScore.getOrDefault(nb, Integer.MAX_VALUE)) {
                     cameFrom.put(nb, cur);
                     gScore.put(nb, tentativeG);
-                    int nbH = scale * h(nb, goalNode);
+                    int nbH = guess * h(nb, goalNode);
                     open.add(new Entry(nb, tentativeG + nbH, nbH));
                 }
             }
@@ -417,12 +480,24 @@ public final class AStarPathfinder {
         return Math.abs(n.x - goal.x) + Math.abs(n.z - goal.z);
     }
 
-    /** The price of the step from {@code cur} onto {@code nb}, extras included. */
-    private static int edgeCost(NavNode cur, NavNode nb, NavNode goalNode, int scale) {
+    /** The price of the step from {@code cur} onto {@code nb}, extras included; {@code tops}: the map's table tops, or empty. */
+    private static int edgeCost(NavNode cur, NavNode nb, NavNode goalNode, int scale,
+                                it.unimi.dsi.fastutil.longs.LongSet tops) {
         return stepCost(cur, nb, scale)
                 + scale * ((nb.climb && !cur.climb ? LADDER_ENTRY_COST : 0)
                 + (nb.openTrapdoor ? OPEN_TRAPDOOR_COST : 0)
-                + (nb.besideCauldron && nb != goalNode ? CAULDRON_SIDE_COST : 0));
+                + (nb.besideCauldron && nb != goalNode ? CAULDRON_SIDE_COST : 0)
+                + (climbsOntoTop(cur, nb, goalNode, tops) ? TABLE_TOP_COST : 0));
+    }
+
+    /**
+     * Off the tables R2: the step goes onto a table top, not the goal, from a tile that is none (the floor, or a stair
+     * used as a seat, level with the top). Steps along a top, or off one, cost nothing more.
+     */
+    private static boolean climbsOntoTop(NavNode cur, NavNode nb, NavNode goalNode, it.unimi.dsi.fastutil.longs.LongSet tops) {
+        return !tops.isEmpty() && nb != goalNode
+                && tops.contains(NavNode.key(nb.x, nb.feetY, nb.z))
+                && !tops.contains(NavNode.key(cur.x, cur.feetY, cur.z));
     }
 
     /**
@@ -430,11 +505,13 @@ public final class AStarPathfinder {
      * planner's own units (tenths of a tile with {@link WalkFeel#climbCost}, else whole tiles).
      * For {@code /vtest path}.
      */
-    public static int price(List<NavNode> tiles) {
+    public static int price(List<NavNode> tiles, @javax.annotation.Nullable NavGraph graph) {
         int scale = WalkFeel.climbCost ? StepPrice.FLAT : 1;
+        it.unimi.dsi.fastutil.longs.LongSet tops = WalkFeel.tables && graph != null
+                ? graph.tableTops() : it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
         NavNode goal = tiles.isEmpty() ? null : tiles.get(tiles.size() - 1);
         int total = 0;
-        for (int i = 1; i < tiles.size(); i++) total += edgeCost(tiles.get(i - 1), tiles.get(i), goal, scale);
+        for (int i = 1; i < tiles.size(); i++) total += edgeCost(tiles.get(i - 1), tiles.get(i), goal, scale, tops);
         return total;
     }
 
@@ -471,7 +548,7 @@ public final class AStarPathfinder {
      * String-pulling smoother: greedily skip intermediate nodes while a
      * straight Bresenham line-of-sight exists through walkable XZ columns.
      */
-    private static List<BlockPos> smooth(NavGraph graph, List<NavNode> full, Set<Long> occupied) {
+    private static List<BlockPos> smooth(NavGraph graph, List<NavNode> full, Set<Long> occupied, RoadTiles roads) {
         if (full.size() <= 2) {
             List<BlockPos> out = new ArrayList<>(full.size());
             for (NavNode n : full) out.add(n.feetPos());
@@ -510,12 +587,21 @@ public final class AStarPathfinder {
             }
             int j = limit;
             while (j > i + 1 && (!withinLegLength(full.get(i), full.get(j))
+                    || !roads.isEmpty() && leavesRoad(full, i, j, roads)
                     || !lineOfSight(graph, full.get(i), full.get(j), occupied))) j--;
             out.add(full.get(j).feetPos());
             i = j;
         }
 
         return Collections.unmodifiableList(out);
+    }
+
+    /** As the walker's own line ({@code RouteLine}): a straight leg leaves the road for no more tiles than the route did. */
+    private static boolean leavesRoad(List<NavNode> full, int from, int to, RoadTiles roads) {
+        NavNode a = full.get(from), b = full.get(to);
+        int off = 0;
+        for (int k = from + 1; k <= to; k++) if (!roads.has(full.get(k))) off++;
+        return com.alex.test.village.follow.RoadLine.offRoad(a.x, a.z, b.x, b.z, (x, z) -> roads.has(x, a.feetY, z)) > off;
     }
 
     /** Drops the first waypoint when it is the unroutable node the walker is already on. */

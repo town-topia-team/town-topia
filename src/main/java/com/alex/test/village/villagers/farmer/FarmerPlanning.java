@@ -3,6 +3,7 @@ package com.alex.test.village.villagers.farmer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -155,11 +156,115 @@ public final class FarmerPlanning {
      *
      * <p>A tile is hydrated by water up to 4 blocks away horizontally, at the
      * tile's own height or one block below it (vanilla: water at the farmland's
-     * Y or Y+1). The loop walks the tiles and looks up water, not the other way
-     * round: a village beside an ocean has 100k+ water sources but only a few
-     * thousand farm tiles.
+     * Y or Y+1). A village beside an ocean has 100k+ water sources, nearly all
+     * far from any field: only water in the chunks a component reaches is
+     * looked at, and each such block asks the component's {@link TileGrid} once.
      */
     public static List<Set<Integer>> waterComponentIndices(
+            List<Set<Point>> components, List<Point> waterSources) {
+        List<TileGrid> grids = new ArrayList<>(components.size());
+        Map<Long, List<Integer>> waterByChunk = new HashMap<>();
+        for (Set<Point> component : components) {
+            TileGrid grid = new TileGrid(component);
+            if (grid.tooLarge()) return waterComponentIndicesByTile(components, waterSources);
+            grids.add(grid);
+            for (long chunk : grid.reachedChunks()) waterByChunk.put(chunk, new ArrayList<>());
+        }
+
+        // Scanned water comes chunk after chunk, so the last chunk is usually the right one.
+        long lastChunk = 0L;
+        List<Integer> inLastChunk = null;
+        for (int waterIndex = 0; waterIndex < waterSources.size(); waterIndex++) {
+            Point water = waterSources.get(waterIndex);
+            long chunk = columnKey(water.x() >> 4, water.z() >> 4);
+            if (waterIndex == 0 || chunk != lastChunk) {
+                lastChunk = chunk;
+                inLastChunk = waterByChunk.get(chunk);
+            }
+            if (inLastChunk != null) inLastChunk.add(waterIndex);
+        }
+
+        List<Set<Integer>> result = new ArrayList<>(components.size());
+        for (TileGrid grid : grids) {
+            Set<Integer> hydrating = new TreeSet<>();
+            for (long chunk : grid.reachedChunks()) {
+                for (int waterIndex : waterByChunk.get(chunk)) {
+                    if (grid.isHydratedBy(waterSources.get(waterIndex))) hydrating.add(waterIndex);
+                }
+            }
+            result.add(hydrating);
+        }
+        return result;
+    }
+
+    /** One component's tiles as a grid of bits over their bounding box. */
+    private static final class TileGrid {
+        private static final int REACH = 4;
+        /** Half a megabyte of bits. A box beyond this is a few tiles far apart, not a field. */
+        private static final long MAX_CELLS = 4_000_000L;
+
+        private int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        private int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        private final boolean empty;
+        private final long cells;
+        private final BitSet tiles = new BitSet();
+
+        TileGrid(Set<Point> component) {
+            for (Point tile : component) {
+                minX = Math.min(minX, tile.x());
+                minY = Math.min(minY, tile.y());
+                minZ = Math.min(minZ, tile.z());
+                maxX = Math.max(maxX, tile.x());
+                maxY = Math.max(maxY, tile.y());
+                maxZ = Math.max(maxZ, tile.z());
+            }
+            empty = component.isEmpty();
+            cells = empty ? 0L : (maxX - minX + 1L) * (maxY - minY + 1L) * (maxZ - minZ + 1L);
+            if (tooLarge()) return;
+            for (Point tile : component) tiles.set(rowStart(tile.y(), tile.z()) + tile.x() - minX);
+        }
+
+        boolean tooLarge() {
+            return cells > MAX_CELLS;
+        }
+
+        /** {@link #columnKey} of every chunk with room for water that reaches a tile. */
+        List<Long> reachedChunks() {
+            List<Long> chunks = new ArrayList<>();
+            if (empty) return chunks;
+            for (int x = (minX - REACH) >> 4; x <= (maxX + REACH) >> 4; x++) {
+                for (int z = (minZ - REACH) >> 4; z <= (maxZ + REACH) >> 4; z++) chunks.add(columnKey(x, z));
+            }
+            return chunks;
+        }
+
+        boolean isHydratedBy(Point water) {
+            int fromX = Math.max(water.x() - REACH, minX) - minX;
+            int toX = Math.min(water.x() + REACH, maxX) - minX;
+            if (fromX > toX) return false;
+            for (int y = Math.max(water.y(), minY); y <= Math.min(water.y() + 1, maxY); y++) {
+                for (int z = Math.max(water.z() - REACH, minZ); z <= Math.min(water.z() + REACH, maxZ); z++) {
+                    int row = rowStart(y, z);
+                    // Not nextSetBit: in a wide field with few tiles it runs on through the empty rows.
+                    for (int x = fromX; x <= toX; x++) {
+                        if (tiles.get(row + x)) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private int rowStart(int y, int z) {
+            return ((y - minY) * (maxZ - minZ + 1) + z - minZ) * (maxX - minX + 1);
+        }
+    }
+
+    /**
+     * {@link #waterComponentIndices} the plain way: every tile asks all 162
+     * spots that could hydrate it. Kept for components too spread out for a
+     * {@link TileGrid}, and as the answer the quick way is tested against.
+     */
+    static List<Set<Integer>> waterComponentIndicesByTile(
             List<Set<Point>> components, List<Point> waterSources) {
         Map<Point, Integer> waterAt = new HashMap<>(Math.max(16, waterSources.size() * 2));
         Map<Integer, List<Integer>> duplicateWater = new HashMap<>();

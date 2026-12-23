@@ -1,5 +1,6 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.animation.GuardSwing;
 import com.alex.test.animation.HurryGait;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -31,6 +32,7 @@ import com.alex.test.village.villagers.guard.behavior.combat.SquadTactics;
 import com.alex.test.village.villagers.guard.behavior.combat.StrikeSchedule;
 import com.alex.test.village.villagers.guard.behavior.patrol.GuardPostPatrol;
 import com.alex.test.village.villagers.guard.behavior.patrol.GuardPatrolPlanner;
+import com.alex.test.village.villagers.guard.behavior.patrol.GuardRoutePatrol;
 import com.alex.test.village.villagers.guard.settings.GuardSettings;
 import com.alex.test.village.villagers.tools.GetToolActivity;
 import com.alex.test.village.villagers.tools.ToolUpgradeHelper;
@@ -198,6 +200,7 @@ public final class GuardActivity extends WorkActivity {
     private int lastHurtTick = Integer.MIN_VALUE / 2;
     private MoveActivity patrolMove;
     private final GuardPostPatrol guardPostPatrol = new GuardPostPatrol();
+    private final GuardRoutePatrol routePatrol = new GuardRoutePatrol();
     private MoveActivity protectMove;
     @Nullable private BlockPos protectMoveTarget;
     private MoveActivity investigateMove;
@@ -486,6 +489,15 @@ public final class GuardActivity extends WorkActivity {
             return Status.DONE;
         }
 
+        // A patrol drawn on the village map comes before the guard posts and before walking about.
+        if (routePatrol.isWanted(ctx)) {
+            stopVillagePatrol(ctx);
+            cancelGuardPostPatrol(ctx);
+            if (routePatrol.tick(ctx, combatCooldown) == Status.RUNNING) return Status.RUNNING;
+        } else {
+            routePatrol.cancel(ctx);
+        }
+
         if (settings.useGuardPosts()) {
             lap = System.nanoTime();
             Status status = guardPostPatrol.tick(ctx, settings, combatCooldown);
@@ -508,6 +520,11 @@ public final class GuardActivity extends WorkActivity {
     }
 
     private void cancelPatrol(Context ctx) {
+        routePatrol.cancel(ctx);
+        stopVillagePatrol(ctx);
+    }
+
+    private void stopVillagePatrol(Context ctx) {
         if (patrolMove == null) return;
         patrolMove.stop(ctx);
         patrolMove = null;
@@ -863,6 +880,22 @@ public final class GuardActivity extends WorkActivity {
                 || GuardThreatRules.isSelfDefenseTarget(npc, foe, RECENT_ATTACKER_MEMORY_TICKS);
     }
 
+    /**
+     * The blow the next swing shows, picked for what it is about to do: the shield rammed in when a bash is due, a thrust
+     * when he steps in or a lone enemy backs off, a wide cut when a second enemy will be swept (then the cut back from where it
+     * ends, then wide again), else cut and cut back.
+     */
+    private GuardSwing nextSwing(Context ctx, NpcEntity npc, LivingEntity foe, CombatRank rank, int skill) {
+        if (rank.hasBash(skill) && hitsSinceBash + 1 >= rank.bashEveryHits()
+                && GuardSkillEffects.findShieldSlot(npc.getInventory()) >= 0) return GuardSwing.BASH;
+        if (counterSwing) return GuardSwing.THRUST;
+        GuardSwing cut = npc.nextCut(GuardSwing.CHAIN_GAP_TICKS);
+        if (rank.hasSweep(skill) && GuardSkillEffects.wouldSweep(ctx.level(), npc, foe)) {
+            return cut == GuardSwing.CUT_LEFT ? cut : GuardSwing.SWEEP;
+        }
+        return pursuitSwing ? GuardSwing.THRUST : cut;
+    }
+
     /** Ticks from the start of a swing to its blow. */
     private static int strikeTicks(int swingTicks) {
         return Math.max(1, Math.round(swingTicks * GuardBalance.STRIKE_POINT));
@@ -1130,7 +1163,9 @@ public final class GuardActivity extends WorkActivity {
             counterSwing = edge > swingReach;
             pursuitSwing = GuardShieldTactics.isShooter(currentTarget) || isBackingAway(npc, currentTarget);
             npc.swing(InteractionHand.MAIN_HAND);
-            npc.startAttackAnimation(swingTicks);
+            // Which blow it looks like: the damage, the reach and the hit tick are the same for all.
+            npc.startSwordSwing(nextSwing(ctx, npc, currentTarget, rank, skill), edge > swingReach,
+                    strikeTicks, swingTicks, false);
             attackCooldown = swingTicks;
             attackLockTicks = swingTicks;
             // The hit, the sweep and the bash land when the blade does, not when the
@@ -1546,6 +1581,7 @@ public final class GuardActivity extends WorkActivity {
             cancelProtect(ctx);
             return Status.DONE;
         }
+        routePatrol.cancel(ctx);
         cancelGuardPostPatrol(ctx);
         if (protectRepathCooldown > 0) protectRepathCooldown--;
 
@@ -1678,6 +1714,9 @@ public final class GuardActivity extends WorkActivity {
     @javax.annotation.Nullable
     public BlockPos activeGuardPost() { return guardPostPatrol.activePost(); }
 
+    /** Its walk along a patrol drawn on the village map. */
+    public GuardRoutePatrol routePatrol() { return routePatrol; }
+
     @Override
     public boolean isMovingPhase() {
         return target == null;
@@ -1719,10 +1758,7 @@ public final class GuardActivity extends WorkActivity {
         cancelArmorAcquire(ctx);
         // A shield trip cut off by the end of the shift gives back the shield it reserved.
         cancelShieldAcquire(ctx);
-        if (patrolMove != null) {
-            patrolMove.stop(ctx);
-            patrolMove = null;
-        }
+        cancelPatrol(ctx);
         cancelGuardPostPatrol(ctx);
         if (protectMove != null) {
             protectMove.stop(ctx);

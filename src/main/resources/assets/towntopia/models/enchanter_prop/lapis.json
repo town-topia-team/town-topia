@@ -1,0 +1,78 @@
+{
+  "credit": "Minecraft's item/lapis_lazuli, cut out by tools/enchanter/VanillaProps.java",
+  "textures": {"0": "minecraft:item/lapis_lazuli", "particle": "minecraft:item/lapis_lazuli"},
+  "elements": [
+    {"from": [7.64, 9.8, 7.7], "to": [9.44, 10.16, 8.3], "faces": {
+      "south": {"uv": [7, 2, 12, 3], "texture": "#0"},
+      "north": {"uv": [12, 2, 7, 3], "texture": "#0"},
+      "up": {"uv": [7, 2, 12, 3], "texture": "#0"},
+      "west": {"uv": [7, 2, 8, 3], "texture": "#0"},
+      "east": {"uv": [11, 2, 12, 3], "texture": "#0"}}},
+    {"from": [7.28, 9.44, 7.7], "to": [9.8, 9.8, 8.3], "faces": {
+      "south": {"uv": [6, 3, 13, 4], "texture": "#0"},
+      "north": {"uv": [13, 3, 6, 4], "texture": "#0"},
+      "up": {"uv": [6, 3, 13, 4], "texture": "#0"},
+      "west": {"uv": [6, 3, 7, 4], "texture": "#0"},
+      "east": {"uv": [12, 3, 13, 4], "texture": "#0"}}},
+    {"from": [6.92, 9.08, 7.7], "to": [10.16, 9.44, 8.3], "faces": {
+      "south": {"uv": [5, 4, 14, 5], "texture": "#0"},
+      "north": {"uv": [14, 4, 5, 5], "texture": "#0"},
+      "up": {"uv": [5, 4, 14, 5], "texture": "#0"},
+      "west": {"uv": [5, 4, 6, 5], "texture": "#0"},
+      "east": {"uv": [13, 4, 14, 5], "texture": "#0"}}},
+    {"from": [6.56, 8.72, 7.7], "to": [10.16, 9.08, 8.3], "faces": {
+      "south": {"uv": [4, 5, 14, 6], "texture": "#0"},
+      "north": {"uv": [14, 5, 4, 6], "texture": "#0"},
+      "up": {"uv": [4, 5, 14, 6], "texture": "#0"},
+      "west": {"uv": [4, 5, 5, 6], "texture": "#0"},
+      "east": {"uv": [13, 5, 14, 6], "texture": "#0"}}},
+    {"from": [6.56, 8.36, 7.7], "to": [10.16, 8.72, 8.3], "faces": {
+      "south": {"uv": [4, 6, 14, 7], "texture": "#0"},
+      "north": {"uv": [14, 6, 4, 7], "texture": "#0"},
+      "west": {"uv": [4, 6, 5, 7], "texture": "#0"},
+      "east": {"uv": [13, 6, 14, 7], "texture": "#0"}}},
+    {"from": [6.56, 8, 7.7], "to": [10.16, 8.36, 8.3], "faces": {
+      "south": {"uv": [4, 7, 14, 8], "texture": "#0"},
+      "north": {"uv": [14, 7, 4, 8], "texture": "#0"},
+      "down": {"uv": [4, 7, 14, 8], "texture": "#0"},
+      "west": {"uv": [4, 7, 5, 8], "texture": "#0"},
+      "east": {"uv": [13, 7, 14, 8], "texture": "#0"}}},
+    {"from": [6.2, 7.64, 7.7], "to": [9.8, 8, 8.3], "faces": {
+      "south": {"uv": [3, 8, 13, 9], "texture": "#0"},
+      "north": {"uv": [13, 8, 3, 9], "texture": "#0"},
+      "up": {"uv": [3, 8, 13, 9], "texture": "#0"},
+      "west": {"uv": [3, 8, 4, 9], "texture": "#0"},
+      "east": {"uv": [12, 8, 13, 9], "texture": "#0"}}},
+    {"from": [5.84, 7.28, 7.7], "to": [9.8, 7.64, 8.3], "faces": {
+      "south": {"uv": [2, 9, 13, 10], "texture": "#0"},
+      "north": {"uv": [13, 9, 2, 10], "texture": "#0"},
+      "up": {"uv": [2, 9, 13, 10], "texture": "#0"},
+      "down": {"uv": [2, 9, 13, 10], "texture": "#0"},
+      "west": {"uv": [2, 9, 3, 10], "texture": "#0"},
+      "east": {"uv": [12, 9, 13, 10], "texture": "#0"}}},
+    {"from": [5.84, 6.92, 7.7], "to": [9.44, 7.28, 8.3], "faces": {
+      "south": {"uv": [2, 10, 12, 11], "texture": "#0"},
+      "north": {"uv": [12, 10, 2, 11], "texture": "#0"},
+      "down": {"uv": [2, 10, 12, 11], "texture": "#0"},
+      "west": {"uv": [2, 10, 3, 11], "texture": "#0"},
+      "east": {"uv": [11, 10, 12, 11], "texture": "#0"}}},
+    {"from": [5.84, 6.56, 7.7], "to": [9.08, 6.92, 8.3], "faces": {
+      "south": {"uv": [2, 11, 11, 12], "texture": "#0"},
+      "north": {"uv": [11, 11, 2, 12], "texture": "#0"},
+      "down": {"uv": [2, 11, 11, 12], "texture": "#0"},
+      "west": {"uv": [2, 11, 3, 12], "texture": "#0"},
+      "east": {"uv": [10, 11, 11, 12], "texture": "#0"}}},
+    {"from": [5.84, 6.2, 7.7], "to": [8.72, 6.56, 8.3], "faces": {
+      "south": {"uv": [2, 12, 10, 13], "texture": "#0"},
+      "north": {"uv": [10, 12, 2, 13], "texture": "#0"},
+      "down": {"uv": [2, 12, 10, 13], "texture": "#0"},
+      "west": {"uv": [2, 12, 3, 13], "texture": "#0"},
+      "east": {"uv": [9, 12, 10, 13], "texture": "#0"}}},
+    {"from": [6.2, 5.84, 7.7], "to": [7.64, 6.2, 8.3], "faces": {
+      "south": {"uv": [3, 13, 7, 14], "texture": "#0"},
+      "north": {"uv": [7, 13, 3, 14], "texture": "#0"},
+      "down": {"uv": [3, 13, 7, 14], "texture": "#0"},
+      "west": {"uv": [3, 13, 4, 14], "texture": "#0"},
+      "east": {"uv": [6, 13, 7, 14], "texture": "#0"}}}
+  ]
+}

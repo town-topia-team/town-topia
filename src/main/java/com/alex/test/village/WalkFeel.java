@@ -51,6 +51,17 @@ public final class WalkFeel {
      * the bottom of the shaft. See {@link LadderLeg}.
      */
     public static volatile boolean ladderCross = true;
+    /**
+     * Cartographer round 9 (2026-12-22): villagers walk 15% faster on the village's roads ({@link RoadPace}).
+     * Off: roads are only looks. Off from the start while there is no Cartographer in the game.
+     */
+    public static volatile boolean roadPace = com.alex.test.village.villagers.cartographer.CartographerSwitch.ON;
+    /**
+     * Cartographer round 10 (2026-12-22): villagers at a walk take a road when it brings them there sooner or hardly
+     * later, and stay on it round its bends ({@link RoadTiles}). Off: routes are planned as if there were no roads.
+     * Off from the start while there is no Cartographer in the game.
+     */
+    public static volatile boolean roadChoice = com.alex.test.village.villagers.cartographer.CartographerSwitch.ON;
     /** Stepping sideways from one ladder to the one beside it keeps the villager's height. */
     public static volatile boolean ladderSide = true;
     /**
@@ -77,6 +88,13 @@ public final class WalkFeel {
      * tried to sink through it on the way down.
      */
     public static volatile boolean ladderLedge = true;
+    /**
+     * Trapdoors over a ladder or a staircase are ways through, opened on the way and shut behind the
+     * villager ({@link Hatches}). Off: a shut one is a floor and an open one set in the floor hole
+     * over a ladder ends the ladder, so whoever was above could not come down. The map changes only
+     * as the land round it is read again.
+     */
+    public static volatile boolean hatches = true;
     /**
      * A rung standing on a low floor (a bottom slab) counts as reached, and as
      * climbable, from that floor, half a block under the rung. Off, the
@@ -363,12 +381,45 @@ public final class WalkFeel {
      */
     public static volatile boolean raidBigFresh = true;
     /**
+     * Raiders reach the village, round 1 (12-21): raids come only from ground their raiders can walk in
+     * from (150 blocks at most, no big detour, worked out from the building doors outward), and of that the
+     * edge of the simulation distance, as nomads and merchants arrive; camps, the horde's and Bad Omen raid's
+     * sides, and the scout. Raiders march to doors they can reach, the dead to the street side. A wave whose
+     * camp is out of the running world comes from the edge nearest it. Off: random spots 16 to 70 blocks out
+     * of the built-up part. See {@code WayIn}, {@code RaidSpots}.
+     */
+    public static volatile boolean raidWayIn = true;
+    /**
+     * Round 2 (12-21): a raider that gets no nearer its foe for 6 s, and cannot hit or shoot it, leaves it be
+     * for 20 s and marches on (at once back on it when it comes within reach); banner leaders walk like the
+     * rest. Off: it stood at the wall facing it for good. See {@code RaidStandoff}.
+     */
+    public static volatile boolean raidLetGo = true;
+    /**
+     * Round 3 (12-21): raiders on Minecraft's path (riders, big bodies, after the map gave up) follow the
+     * walk-in map's own way to the village instead of the straight line; a rider's horse searches 40 blocks as
+     * other raiders do; big bodies have a map route to a village over 64 blocks off. Off: as before.
+     */
+    public static volatile boolean raidLegsIn = true;
+    /**
+     * Round 4 (12-21), Bad Omen raids only (the others have time limits): of a wave's last three raiders, one
+     * that got at nobody and no nearer for 2 minutes, with no player near it, leaves (neither beaten nor
+     * escaped), and a looter frozen on its way out has got away. Off: the raid waits for them for ever.
+     */
+    public static volatile boolean raidLost = true;
+    /**
      * Raider plan bug 5 (10-19): an iron door is redstone's, as in Minecraft. Villagers never open
      * or shut one (walk, lead, evening greeting); their routes go through it only while it stands
      * open, looked at once a second ({@code NavGraph.refreshShutIronDoors}). Off: they open and shut
      * iron doors like wooden ones, so a locked iron door keeps nobody in or out, as before.
      */
     public static volatile boolean ironDoors = true;
+    /**
+     * Off the tables R2 (12-21): a route getting onto a table top, a counter or a bench pays 6 tiles more
+     * ({@code AStarPathfinder.TABLE_TOP_COST}), so villagers walk round tables when there is a way round. The tops are
+     * worked out after each change of the map ({@code TableTopMarks}). Off: tables cost what any block climb does.
+     */
+    public static volatile boolean tables = true;
     /**
      * Raider plan bug 24, fix 1 (10-19): the Warlord's walking turns at most
      * {@link #warlordTurnDegrees} a tick (Minecraft: 90), and eases its pace while the way is far
@@ -637,6 +688,21 @@ public final class WalkFeel {
      * cell is put off, and three passes later the order ends with those blocks missing.
      */
     public static volatile boolean buildUnloaded = true;
+    /**
+     * Builder animations (12-22, tools/builder): a move of its own for every place a block goes, the block drawn in his
+     * hands and into its cell; the carry walk, the plan, the knock, standing back. Off: the hammering stand-in.
+     */
+    public static volatile boolean buildMoves = true;
+    /**
+     * Builder animations (12-22): he steps up to a cell before he works on it, where the map has a spot beside it (low
+     * blocks one away, higher ones and digging two). Off, or with no such spot: from up to 5 blocks away.
+     */
+    public static volatile boolean buildClose = true;
+    /**
+     * Builder reach (12-22): 16 blocks instead of 5, for high ceilings and the like, and only as a last resort: a spot where
+     * his hands get at the cell first, else the nearest spot he can walk to that sees it, and from there he throws. Off: 5.
+     */
+    public static volatile boolean buildFar = true;
 
     /**
      * Round 4, drawing only: the most the drawn body turns per tick while
@@ -662,6 +728,7 @@ public final class WalkFeel {
         if (ladderPerch) on.append(" ladderperch");
         if (ladderChain) on.append(" ladderchain");
         if (ladderLedge) on.append(" ladderledge");
+        if (hatches) on.append(" hatches");
         if (ladderSlab) on.append(" ladderslab");
         if (ladderBlame) on.append(" ladderblame");
         if (ladderFace) on.append(" ladderface");
@@ -672,6 +739,8 @@ public final class WalkFeel {
         if (stuckLoop) on.append(" stuckloop");
         if (cornerRound) on.append(" cornerround");
         if (vanillaClimb) on.append(" vanillaclimb");
+        if (roadPace) on.append(" roadpace");
+        if (roadChoice) on.append(" roadchoice");
         if (arrowMap) on.append(" arrowmap");
         if (campMap) on.append(" campmap");
         if (nomadMap) on.append(" nomadmap");
@@ -714,7 +783,12 @@ public final class WalkFeel {
         if (raidLegs) on.append(" raidlegs");
         if (raidFoeNear) on.append(" raidfoenear");
         if (raidBigFresh) on.append(" raidbigfresh");
+        if (raidWayIn) on.append(" raidwayin");
+        if (raidLetGo) on.append(" raidletgo");
+        if (raidLegsIn) on.append(" raidlegsin");
+        if (raidLost) on.append(" raidlost");
         if (ironDoors) on.append(" irondoors");
+        if (tables) on.append(" tables");
         if (warlordTurn) on.append(" warlordturn");
         return on.length() == 0 ? "none" : on.substring(1);
     }

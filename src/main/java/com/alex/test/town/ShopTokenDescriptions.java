@@ -37,6 +37,10 @@ public final class ShopTokenDescriptions {
                     "A fenced pen for village animals.");
             case DynamicVillages.MODID + ":mine" -> Tr.s("item.dynamicvillages.mine.desc",
                     "A stone shaft for village miners.");
+            case DynamicVillages.MODID + ":dig_site" -> Tr.s("item.dynamicvillages.dig_site.desc",
+                    "Hang on the outside of a wall around a dug pit, beside its door or gate. Delvers dig there for clay, stone, sherds and old finds.");
+            case DynamicVillages.MODID + ":map_room" -> Tr.s("item.dynamicvillages.map_room.desc",
+                    "Where Cartographers draw the village map. Hang beside the door of a room with a cartography table.");
             case DynamicVillages.MODID + ":forge" -> Tr.s("item.dynamicvillages.forge.desc",
                     "A workshop for village blacksmiths.");
             case DynamicVillages.MODID + ":stall" -> Tr.s("item.dynamicvillages.stall.desc",
@@ -70,6 +74,10 @@ public final class ShopTokenDescriptions {
                     "Patrols the village and fights threats.");
             case DynamicVillages.MODID + ":rancher_token" -> Tr.s("item.dynamicvillages.rancher_token.desc",
                     "Cares for animals in a ranch.");
+            case DynamicVillages.MODID + ":relic_hunter_token" -> Tr.s("item.dynamicvillages.relic_hunter_token.desc",
+                    "Digs up clay, stone, sherds and old relics at a Dig Site, makes pots, and grinds spare stone into gravel, sand and flint.");
+            case DynamicVillages.MODID + ":cartographer_token" -> Tr.s("item.dynamicvillages.cartographer_token.desc",
+                    "Walks the village and draws its map in a Map Room.");
             case DynamicVillages.MODID + ":cook_token" -> Tr.s("item.dynamicvillages.cook_token.desc",
                     "Prepares meals in a kitchen.");
             case DynamicVillages.MODID + ":butcher_token" -> Tr.s("item.dynamicvillages.butcher_token.desc",

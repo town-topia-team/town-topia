@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.fml.ModList;
 
 import java.util.Arrays;
 import java.util.List;
@@ -20,9 +21,8 @@ import java.util.Locale;
  */
 public final class ClaimRights {
 
-    /** The grid's rows, top to bottom. */
-    public static final List<Act> ROWS = List.of(Act.BUILD, Act.USE, Act.DOOR, Act.PEN_ANIMAL, Act.SHOP, Act.LOOK,
-            Act.MANAGE, Act.HARM_RESIDENT);
+    /** The grid's rows, top to bottom; "Use waystones" only with Waystones installed. */
+    public static final List<Act> ROWS = rows();
     /** The ranks the owner switches; Owner (all on) and Hostile (all off) are fixed. */
     public static final List<ClaimRank> COLUMNS = List.of(ClaimRank.OFFICER, ClaimRank.FRIEND, ClaimRank.VISITOR);
 
@@ -30,6 +30,13 @@ public final class ClaimRights {
     private final int[] allowed = new int[Act.values().length];
 
     private ClaimRights() {}
+
+    private static List<Act> rows() {
+        List<Act> rows = new java.util.ArrayList<>(List.of(Act.BUILD, Act.USE, Act.DOOR, Act.PEN_ANIMAL, Act.SHOP,
+                Act.LOOK, Act.MANAGE, Act.RAID_OMEN, Act.HARM_RESIDENT));
+        if (ModList.get() != null && ModList.get().isLoaded("waystones")) rows.add(rows.indexOf(Act.DOOR) + 1, Act.WAYSTONE);
+        return List.copyOf(rows);
+    }
 
     /**
      * The plan's table: Officer all but hurting residents; Friend also not changing how the village runs; Visitor
@@ -64,6 +71,7 @@ public final class ClaimRights {
     public boolean allows(ClaimRank rank, Act act) {
         if (rank == ClaimRank.OWNER) return true;
         if (rank == ClaimRank.HOSTILE) return false;
+        if (!switchable(rank, act)) return true;
         return (allowed[act.ordinal()] & bit(rank)) != 0;
     }
 
@@ -72,9 +80,14 @@ public final class ClaimRights {
         return COLUMNS.contains(rank);
     }
 
-    /** Switches one cell; false when the rank is fixed or nothing changes. */
+    /** Whether this rank's switch on this row can be changed: as {@link #switchable(ClaimRank)}, but Officers always use waystones. */
+    public static boolean switchable(ClaimRank rank, Act act) {
+        return switchable(rank) && !(act == Act.WAYSTONE && rank == ClaimRank.OFFICER);
+    }
+
+    /** Switches one cell; false when the rank or cell is fixed or nothing changes. */
     boolean set(ClaimRank rank, Act act, boolean on) {
-        if (!switchable(rank) || allows(rank, act) == on) return false;
+        if (!switchable(rank, act) || allows(rank, act) == on) return false;
         allowed[act.ordinal()] ^= bit(rank);
         return true;
     }

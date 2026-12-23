@@ -26,13 +26,16 @@ import java.util.UUID;
  * new owner, a new village, another mod's style). Already written out on the server, so a game never has to
  * ask: the Mayor's title and rename panel read it, and other mods' screens may too ({@code ClientVillageNames}).
  * Worked out again every {@link #CHECK_TICKS}, and the next tick after {@link #markChanged}; sent only when
- * something differs.
+ * something differs. The list goes in parts of {@link #PART_SIZE} (a world with thousands of villages would
+ * otherwise pass the packet size limit); the game swaps in the new list when the last part arrives.
  */
 public final class VillageNameSync {
 
     private static final int CHECK_TICKS = 100;
     /** More than this many villages are not sent (a game only needs the ones near it, and this is plenty). */
     private static final int MAX_SENT = 4096;
+    /** Villages per packet: well under the 1 MiB packet limit even with long, styled names. */
+    private static final int PART_SIZE = 128;
 
     private static volatile boolean changed = true;
     private static List<Entry> last = List.of();
@@ -42,9 +45,11 @@ public final class VillageNameSync {
     /**
      * One village: the name the owner gave it ("" for none), and its name as a title and inside a sentence
      * (written by any formatter, or the owner's default when it has no name), and when a player first claimed
-     * or founded it (real-life ms since 1970, 0 for not yet).
+     * or founded it (real-life ms since 1970, 0 for not yet; {@code foundedDateOnly}: a calendar day an operator
+     * set, see {@link FoundedDate}).
      */
-    public record Entry(UUID villageId, String name, Component title, Component inSentence, long foundedAt) {
+    public record Entry(UUID villageId, String name, Component title, Component inSentence, long foundedAt,
+                        boolean foundedDateOnly) {
         public boolean custom() {
             return !name.isEmpty();
         }
@@ -63,15 +68,26 @@ public final class VillageNameSync {
         List<Entry> now = entries(server);
         if (now.equals(last)) return;
         last = now;
-        PacketDistributor.sendToAllPlayers(new Names(now));
+        for (Names part : parts(now)) PacketDistributor.sendToAllPlayers(part);
     }
 
     @SubscribeEvent
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        List<Entry> now = entries(player.server);
-        last = now;
-        PacketDistributor.sendToPlayer(player, new Names(now));
+        // Only this player: the last list sent is left alone, so a change still waiting for the next check
+        // reaches everyone else too.
+        for (Names part : parts(entries(player.server))) PacketDistributor.sendToPlayer(player, part);
+    }
+
+    /** The list in packets of {@link #PART_SIZE}; at least one, so an empty list still clears the game's. */
+    private static List<Names> parts(List<Entry> entries) {
+        List<Names> out = new ArrayList<>();
+        int size = entries.size();
+        for (int from = 0; from < size || from == 0; from += PART_SIZE) {
+            int to = Math.min(size, from + PART_SIZE);
+            out.add(new Names(entries.subList(from, to), from == 0, to >= size));
+        }
+        return out;
     }
 
     @SubscribeEvent
@@ -88,30 +104,38 @@ public final class VillageNameSync {
             if (village.claim().hasOwner()) VillageNames.noteFounded(village);
             out.add(new Entry(village.getVillageId(), VillageNames.customName(village),
                     VillageNames.get(village, VillageNames.Form.TITLE),
-                    VillageNames.get(village, VillageNames.Form.IN_SENTENCE), VillageNames.foundedAt(village)));
+                    VillageNames.get(village, VillageNames.Form.IN_SENTENCE), VillageNames.foundedAt(village),
+                    VillageNames.foundedDateOnly(village)));
         }
         return List.copyOf(out);
     }
 
-    /** The whole list; the game replaces what it had. */
-    public record Names(List<Entry> entries) implements CustomPacketPayload {
+    /**
+     * One part of the list: {@code first} starts a new list, {@code last} makes it the game's (replacing what
+     * it had).
+     */
+    public record Names(List<Entry> entries, boolean first, boolean last) implements CustomPacketPayload {
         public static final Type<Names> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_names"));
         private static final StreamCodec<FriendlyByteBuf, Component> TEXT = ByteBufCodecs.COMPONENT;
         public static final StreamCodec<FriendlyByteBuf, Names> CODEC = new StreamCodec<>() {
             @Override
             public Names decode(FriendlyByteBuf buffer) {
-                int count = Math.min(buffer.readVarInt(), MAX_SENT);
+                boolean first = buffer.readBoolean();
+                boolean last = buffer.readBoolean();
+                int count = Math.min(buffer.readVarInt(), PART_SIZE);
                 List<Entry> entries = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) {
                     entries.add(new Entry(buffer.readUUID(), buffer.readUtf(VillageNames.MAX_LENGTH * 4),
-                            TEXT.decode(buffer), TEXT.decode(buffer), buffer.readVarLong()));
+                            TEXT.decode(buffer), TEXT.decode(buffer), buffer.readVarLong(), buffer.readBoolean()));
                 }
-                return new Names(List.copyOf(entries));
+                return new Names(List.copyOf(entries), first, last);
             }
 
             @Override
             public void encode(FriendlyByteBuf buffer, Names payload) {
+                buffer.writeBoolean(payload.first());
+                buffer.writeBoolean(payload.last());
                 buffer.writeVarInt(payload.entries().size());
                 for (Entry entry : payload.entries()) {
                     buffer.writeUUID(entry.villageId());
@@ -119,6 +143,7 @@ public final class VillageNameSync {
                     TEXT.encode(buffer, entry.title());
                     TEXT.encode(buffer, entry.inSentence());
                     buffer.writeVarLong(entry.foundedAt());
+                    buffer.writeBoolean(entry.foundedDateOnly());
                 }
             }
         };

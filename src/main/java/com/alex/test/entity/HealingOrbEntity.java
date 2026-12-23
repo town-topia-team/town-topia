@@ -49,8 +49,9 @@ public final class HealingOrbEntity extends Projectile {
 
     private static final Vector3f TRAIL_GREEN = new Vector3f(0.45f, 1.0f, 0.55f);
 
-    /** What happened when an orb landed, for the cleric that threw it. */
-    public record Landing(LivingEntity patient, float healed, List<LivingEntity> splashed, float splashHealed) {}
+    /** What happened when an orb landed, for the cleric that threw it; {@code helped} = the splashed ones that gained health. */
+    public record Landing(LivingEntity patient, float healed, List<LivingEntity> splashed, float splashHealed,
+                          List<LivingEntity> helped) {}
 
     /** How an orb heals, decided by the cleric's skill when it is thrown. */
     public record Blessing(float heal, boolean cleanse, boolean renew, boolean splash,
@@ -165,7 +166,7 @@ public final class HealingOrbEntity extends Projectile {
     private void land(ServerLevel level, LivingEntity patient) {
         Blessing b = blessing;
         float healed = blessOne(patient, b.heal(), b);
-        List<LivingEntity> splashed = new ArrayList<>();
+        List<LivingEntity> splashed = new ArrayList<>(), helped = new ArrayList<>();
         float splashHealed = 0f;
         if (b.splash() && splashWho != null) {
             AABB box = patient.getBoundingBox().inflate(b.splashRadius());
@@ -173,6 +174,7 @@ public final class HealingOrbEntity extends Projectile {
                     e -> e != patient && e.isAlive() && splashWho.test(e))) {
                 float h = blessOne(other, b.heal() * b.splashShare(), b);
                 if (h > 0f || b.cleanse()) splashed.add(other);
+                if (h > 0f) helped.add(other);
                 splashHealed += h;
                 level.sendParticles(ParticleTypes.HEART, other.getX(), other.getY(1.0), other.getZ(),
                         2, 0.25, 0.2, 0.25, 0.0);
@@ -186,7 +188,7 @@ public final class HealingOrbEntity extends Projectile {
                 12, 0.35, 0.5, 0.35, 0.0);
         level.playSound(null, patient.getX(), patient.getY(), patient.getZ(),
                 SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.NEUTRAL, 1.2f, 1.3f);
-        if (onLanded != null) onLanded.accept(new Landing(patient, healed, splashed, splashHealed));
+        if (onLanded != null) onLanded.accept(new Landing(patient, healed, splashed, splashHealed, helped));
         discard();
     }
 

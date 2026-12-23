@@ -4,7 +4,9 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.animation.AnimationBlend;
 import com.alex.test.animation.FastController;
 import com.alex.test.animation.HurryGait;
-import com.alex.test.animation.LumberChopSwing;
+import com.alex.test.animation.LumberShow;
+import com.alex.test.animation.LumberShowPlayer;
+import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.OverlayBlend;
 import com.alex.test.animation.PhasedLoopController;
 import com.alex.test.animation.ProfessionAnimationPreview;
@@ -96,6 +98,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -179,6 +182,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private static final RawAnimation ANIM_CHOP =
             RawAnimation.begin().thenLoop("rok_chop");
+    /** The butcher's clips (tools/butcher), named as their state in lower case: played once and held, the led walk's two looped. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_BUTCHER = butcherClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> butcherClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isButcherWork()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isButcherLoop() ? RawAnimation.begin().thenLoop(name) : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+    /**
+     * The rancher at an animal (tools/rancher), one clip per ranch state, named as the state in lower case. Held at its
+     * last frame, the first one again: the job ends in server ticks, so on a slow server a loop would do it all twice.
+     */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_RANCH = ranchClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> ranchClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (state.isRanchWork()) clips.put(state, RawAnimation.begin().thenPlayAndHold(state.name().toLowerCase(java.util.Locale.ROOT)));
+        }
+        return clips;
+    }
     /**
      * The tilling clips, baked from tools/till/farmer-till-v3.html. Each stroke is 35 ticks, a
      * real pull of the blade along the ground; a loop is two strokes. Never chained with
@@ -235,15 +263,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final RawAnimation ANIM_MINE =
             RawAnimation.begin().thenLoop("mixamo_attack_down");
     /**
-     * The miner's own MINE, made for its 1 x 2 tunnels: a short overhead-to-front strike
-     * kept in the plane of the right side, with the pickaxe in the walking grip
-     * (HeldItemGeoLayer), so arm and pickaxe stay inside the tunnel. The overhand strike
-     * above swings out sideways, through both walls and the roof. 2.5 s, which is
-     * {@code cycleTicks(MINE)}: the miner's pace is counted in whole loops of it.
-     * Baked by tools/mine/MineStrike.java.
+     * The miner's own MINE, made for its 1 x 2 tunnels ({@link MinerSwing}, baked by tools/mine): one swing over and
+     * over until the block breaks. The overhand strike above swings out sideways, through both walls and the roof.
      */
-    private static final RawAnimation ANIM_MINE_TUNNEL =
-            RawAnimation.begin().thenLoop("miner_tunnel_strike");
+    private static final RawAnimation ANIM_MINER = RawAnimation.begin().thenLoop(MinerSwing.CLIP);
     private static final RawAnimation ANIM_FORGE =
             RawAnimation.begin().thenLoop("mixamo_attack_down");
     /** The druid's dance (and the bard's, for now). */
@@ -335,33 +358,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final RawAnimation ANIM_BLOCK =
             RawAnimation.begin().thenLoop("mixamo_block");
     /**
-     * Shield raised (tools/shield/ShieldClips.java bakes these): a 0.2 s raise
-     * played once, then a held 2 s breathing loop, so the shield stays up for as
-     * long as it is raised. Two stances: the close guard (melee) and the high
-     * cover (arrows, a creeper about to blow). The _walk twins key no legs and no
-     * hip height, so the walk shows below. The shield takes hits once the arm is
-     * up (GuardBalance.SHIELD_UP_TICKS).
-     *
-     * <p>The hold-only animations are for a stance change or a walk/stand change
-     * after the raise has played: starting the raise again would dip the shield.
-     * (The old mocap mixamo_block_shield looped down and up every 1.2 s.)
+     * What a guard or captain plays with sword and shield (12-22, tools/guard): blows, ready
+     * stance, shield stances, duty gestures. One per villager, client side.
      */
-    private static final RawAnimation ANIM_SHIELD_GUARD =
-            RawAnimation.begin().thenPlay("shield_guard_raise").thenLoop("shield_guard_hold");
-    private static final RawAnimation ANIM_SHIELD_GUARD_WALK =
-            RawAnimation.begin().thenPlay("shield_guard_raise_walk").thenLoop("shield_guard_hold_walk");
-    private static final RawAnimation ANIM_SHIELD_GUARD_HOLD =
-            RawAnimation.begin().thenLoop("shield_guard_hold");
-    private static final RawAnimation ANIM_SHIELD_GUARD_HOLD_WALK =
-            RawAnimation.begin().thenLoop("shield_guard_hold_walk");
-    private static final RawAnimation ANIM_SHIELD_COVER =
-            RawAnimation.begin().thenPlay("shield_cover_raise").thenLoop("shield_cover_hold");
-    private static final RawAnimation ANIM_SHIELD_COVER_WALK =
-            RawAnimation.begin().thenPlay("shield_cover_raise_walk").thenLoop("shield_cover_hold_walk");
-    private static final RawAnimation ANIM_SHIELD_COVER_HOLD =
-            RawAnimation.begin().thenLoop("shield_cover_hold");
-    private static final RawAnimation ANIM_SHIELD_COVER_HOLD_WALK =
-            RawAnimation.begin().thenLoop("shield_cover_hold_walk");
+    private final com.alex.test.animation.GuardClips guardClips = new com.alex.test.animation.GuardClips();
     /** Hand-keyed: a face animation; no body capture has one. */
     private static final RawAnimation ANIM_NOSE_WIGGLE =
             RawAnimation.begin().thenPlay("nose wiggle");
@@ -461,9 +461,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             RawAnimation.begin().thenLoop("mixamo_enchant_trance");
     private static final RawAnimation ANIM_ENCHANT_RELEASE =
             RawAnimation.begin().thenPlayAndHold("mixamo_enchant_release");
-    /** Hand-keyed on the base rig: book held at chest height, head tipped down, a page turn each loop. */
-    private static final RawAnimation ANIM_READ =
-            RawAnimation.begin().thenLoop("read");
     private static final RawAnimation ANIM_THINK =
             RawAnimation.begin().thenPlayAndHold("mixamo_think");
     /** Chair variants leave hips and legs to the sitting controller. */
@@ -483,6 +480,58 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             RawAnimation.begin().thenPlayAndHold("mixamo_shrug");
     private static final RawAnimation ANIM_CHAIR_SHRUG =
             RawAnimation.begin().thenPlayAndHold("mixamo_shrug_chair");
+    /** Tavern guests (TavernLife, tools/tavern): on a chair, and standing (no legs keyed). */
+    private static final RawAnimation ANIM_TAVERN_SIP = RawAnimation.begin().thenPlayAndHold("tavern_sip");
+    private static final RawAnimation ANIM_TAVERN_SIP_STAND = RawAnimation.begin().thenPlayAndHold("tavern_sip_stand");
+    private static final RawAnimation ANIM_TAVERN_LOOK = RawAnimation.begin().thenPlayAndHold("tavern_look");
+    private static final RawAnimation ANIM_TAVERN_LOOK_STAND = RawAnimation.begin().thenPlayAndHold("tavern_look_stand");
+    private static final RawAnimation ANIM_TAVERN_LAUGH = RawAnimation.begin().thenPlayAndHold("tavern_laugh");
+    private static final RawAnimation ANIM_TAVERN_LAUGH_STAND = RawAnimation.begin().thenPlayAndHold("tavern_laugh_stand");
+    private static final RawAnimation ANIM_TAVERN_STORY = RawAnimation.begin().thenPlayAndHold("tavern_story");
+    private static final RawAnimation ANIM_TAVERN_STORY_STAND = RawAnimation.begin().thenPlayAndHold("tavern_story_stand");
+    private static final RawAnimation ANIM_TAVERN_YAWN = RawAnimation.begin().thenPlayAndHold("tavern_yawn");
+    private static final RawAnimation ANIM_TAVERN_YAWN_STAND = RawAnimation.begin().thenPlayAndHold("tavern_yawn_stand");
+    /** Seated only: the moods settle in once, then loop until TavernLife ends them with the _out clip. */
+    private static final RawAnimation ANIM_TAVERN_LEAN_BACK =
+            RawAnimation.begin().thenPlay("tavern_lean_back_in").thenLoop("tavern_lean_back");
+    private static final RawAnimation ANIM_TAVERN_LEAN_BACK_END = RawAnimation.begin().thenPlayAndHold("tavern_lean_back_out");
+    private static final RawAnimation ANIM_TAVERN_CHIN =
+            RawAnimation.begin().thenPlay("tavern_chin_in").thenLoop("tavern_chin");
+    private static final RawAnimation ANIM_TAVERN_CHIN_END = RawAnimation.begin().thenPlayAndHold("tavern_chin_out");
+    private static final RawAnimation ANIM_TAVERN_DOZE = RawAnimation.begin().thenPlayAndHold("tavern_doze");
+    private static final RawAnimation ANIM_TAVERN_CHEERS_LEFT = RawAnimation.begin().thenPlayAndHold("tavern_cheers_left");
+    private static final RawAnimation ANIM_TAVERN_CHEERS_RIGHT = RawAnimation.begin().thenPlayAndHold("tavern_cheers_right");
+    private static final RawAnimation ANIM_TAVERN_CHEERS_ACROSS = RawAnimation.begin().thenPlayAndHold("tavern_cheers_across");
+    private static final RawAnimation ANIM_TAVERN_CHEERS_STAND = RawAnimation.begin().thenPlayAndHold("tavern_cheers_stand");
+    private static final RawAnimation ANIM_TAVERN_TOAST = RawAnimation.begin().thenPlayAndHold("tavern_toast");
+    private static final RawAnimation ANIM_TAVERN_TOAST_STAND = RawAnimation.begin().thenPlayAndHold("tavern_toast_stand");
+    private static final RawAnimation ANIM_TAVERN_CLAP = RawAnimation.begin().thenPlayAndHold("tavern_clap");
+    private static final RawAnimation ANIM_TAVERN_CLAP_STAND = RawAnimation.begin().thenPlayAndHold("tavern_clap_stand");
+    /** Standing only: leans in once, then loops until TavernLife pushes off with the _out clip. */
+    private static final RawAnimation ANIM_TAVERN_COUNTER_LEAN =
+            RawAnimation.begin().thenPlay("tavern_counter_lean_in_stand").thenLoop("tavern_counter_lean_stand");
+    private static final RawAnimation ANIM_TAVERN_COUNTER_LEAN_END = RawAnimation.begin().thenPlayAndHold("tavern_counter_lean_out_stand");
+    private static final RawAnimation ANIM_TAVERN_RAISE = RawAnimation.begin().thenPlayAndHold("tavern_raise");
+    private static final RawAnimation ANIM_TAVERN_RAISE_STAND = RawAnimation.begin().thenPlayAndHold("tavern_raise_stand");
+    /**
+     * R7 arm wrestling, seated only: the lock once, then the strain loops until the bout ends it with the win or lose clip.
+     * The strain sways the clasped hands over the table; the guest facing north or east plays the mirrored copy, so both
+     * guests' hands go the same way (12-21). {@link #wrestleSide()} picks it.
+     */
+    private static final RawAnimation[] ANIM_TAVERN_WRESTLE = {
+            RawAnimation.begin().thenPlay("tavern_wrestle_lock").thenLoop("tavern_wrestle_strain"),
+            RawAnimation.begin().thenPlay("tavern_wrestle_lock").thenLoop("tavern_wrestle_strain_b")};
+    private static final RawAnimation ANIM_TAVERN_WRESTLE_WIN = RawAnimation.begin().thenPlayAndHold("tavern_wrestle_win");
+    private static final RawAnimation ANIM_TAVERN_WRESTLE_LOSE = RawAnimation.begin().thenPlayAndHold("tavern_wrestle_lose");
+    /** R8 dice, seated only: leaning in, then watching; two loops, so neighbours do not move in step ([seat % 2]). */
+    private static final RawAnimation[] ANIM_TAVERN_DICE_IN = {
+            RawAnimation.begin().thenPlay("tavern_dice_in").thenLoop("tavern_dice_watch"),
+            RawAnimation.begin().thenPlay("tavern_dice_in").thenLoop("tavern_dice_watch_b")};
+    private static final RawAnimation[] ANIM_TAVERN_DICE_WATCH = {
+            RawAnimation.begin().thenLoop("tavern_dice_watch"), RawAnimation.begin().thenLoop("tavern_dice_watch_b")};
+    private static final RawAnimation ANIM_TAVERN_DICE_THROW = RawAnimation.begin().thenPlayAndHold("tavern_dice_throw");
+    private static final RawAnimation ANIM_TAVERN_DICE_WIN = RawAnimation.begin().thenPlayAndHold("tavern_dice_win");
+    private static final RawAnimation ANIM_TAVERN_DICE_GROAN = RawAnimation.begin().thenPlayAndHold("tavern_dice_groan");
     /**
      * The hand-keyed clip, not a capture. The set has no crafting take, and the
      * nearest thing in it -- {@code mixamo_gather} -- is a pick-it-off-the-floor
@@ -504,20 +553,38 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private static final RawAnimation ANIM_CRAFT_TABLE =
             RawAnimation.begin().thenLoop("craft_table");
-    /**
-     * The blacksmith at work, keyed by hand against the anvil, smithing table and furnace
-     * (tools/forge/ForgeTool.java). The anvil clips hold the hammer in the right fist;
-     * the book clips the tool in the right and the book in the left.
-     */
-    private static final RawAnimation ANIM_SMITH_ANVIL = RawAnimation.begin().thenLoop("smith_anvil_steady");
-    private static final RawAnimation ANIM_SMITH_ANVIL_HEAVY = RawAnimation.begin().thenLoop("smith_anvil_heavy");
-    private static final RawAnimation ANIM_SMITH_ENCHANT = RawAnimation.begin().thenLoop("smith_enchant_press");
-    private static final RawAnimation ANIM_SMITH_ENCHANT_TAP = RawAnimation.begin().thenLoop("smith_enchant_tap");
-    private static final RawAnimation ANIM_SMITH_SMITHING = RawAnimation.begin().thenLoop("smith_smithing");
-    private static final RawAnimation ANIM_SMITH_RECYCLE = RawAnimation.begin().thenLoop("smith_recycle");
-    private static final RawAnimation ANIM_SMITH_FURNACE = RawAnimation.begin().thenLoop("smith_furnace");
-    /** Drawing out a bar at the anvil, baked from the sketch in tools/anvil (10-24): the hammer held like a player's. */
-    private static final RawAnimation ANIM_SMITH_ANVIL_DRAW = RawAnimation.begin().thenLoop("smith_anvil_draw");
+    /** The smith's clips (tools/smith), by state: each a job played once and held, but the tending of the fire. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_SMITH = smithClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> smithClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isSmithProps()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state == VillagerAnimationState.SMITH_TEND ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+
+    /** The Builder's clips (tools/builder), by state, named as the state in lower case: each played once and held. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_BUILDER = builderClips();
+    /** The Builder with a block in his arms, on his way to the site and standing (client BuilderProps draws the block). */
+    private static final RawAnimation ANIM_BUILDER_CARRY = RawAnimation.begin().thenLoop("builder_carry");
+    private static final RawAnimation ANIM_BUILDER_CARRY_STAND = RawAnimation.begin().thenLoop("builder_carry_stand");
+    /** The blend into a Builder clip that does not follow on from another one, in clip ticks (BuilderPoses paces for it). */
+    private static final int BUILDER_BLEND = 4;
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> builderClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (state.isBuilderWork()) {
+                clips.put(state, RawAnimation.begin().thenPlayAndHold(state.name().toLowerCase(java.util.Locale.ROOT)));
+            }
+        }
+        return clips;
+    }
+
     /**
      * The farmer's wash at a cauldron, baked from the sketch in tools/wash: hands
      * reach the water only in a full cauldron (fists go no lower than 13.7 px).
@@ -526,9 +593,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final RawAnimation ANIM_WASH =
             RawAnimation.begin().thenPlayAndHold("farmer_wash");
     /**
-     * The cook's 25 work clips (tools/cook, docs/plans/2026-10-24-cook-animations.md), one per
-     * state, named as the state in lower case. The table dishes and the two waits loop; the rest
-     * play once and hold their last frame (each starts and ends on the same ready pose).
+     * The cook's work clips (tools/chef), one per state, named as the state in lower case. The ones
+     * {@code isCookLoop} names loop; the rest play once and hold their last frame.
      */
     private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_COOK = cookClips();
 
@@ -542,14 +608,83 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
         return clips;
     }
+    /** The druid's own moves at a tree, a mine or a Dig Site (tools/druid), one per state, named as the state in lower case. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_DRUID = druidClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> druidClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isDruidWork()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isDruidLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+
+    /** The Cartographer's clips (tools/cartographer), named as the state in lower case like the cook's; a once clip holds its last frame. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_CARTO = cartoClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> cartoClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isCartoWork()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isCartoLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
     /**
-     * The lumberjack's three sideways two-handed chops, baked in
-     * tools/chop/lumberjack-chop-sideways.html, in {@link LumberChopSwing}
-     * order; the axe placed by the axe_hold bone (HeldItemGeoLayer).
+     * The Tradesman's moves (tools/trade), one per state, named as the state in lower case. The merchants have a clip called
+     * trade_polish too, in their own files: go by these names, never by "trade_".
      */
-    private static final RawAnimation[] ANIM_LUMBER_CHOP =
-            Arrays.stream(LumberChopSwing.values())
-                    .map(s -> RawAnimation.begin().thenLoop(s.clip)).toArray(RawAnimation[]::new);
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_TRADE = tradeClips();
+    private static final java.util.Set<String> TRADE_CLIP_NAMES = ANIM_TRADE.values().stream()
+            .map(clip -> clip.getAnimationStages().get(0).animationName()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> tradeClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isTrade()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isTradeLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+    /**
+     * The enchanter's clips (tools/enchanter, animations/enchanter.animation.json), one per state, named as the state in
+     * lower case. Reading, writing and hanging in the trance loop; the rest play once and hold their last frame.
+     */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_ENCHANTER = enchanterClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> enchanterClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isEnchanterWork()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isEnchanterLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+
+    /** The Teacher's moves (tools/teacher), one per state, named as the state in lower case. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_TEACHER = teacherClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> teacherClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isTeacherWork()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isTeacherLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+    /** Client: plays the lumberjack's moves at a tree, one after the other (LUMBER_CHOP). */
+    private final LumberShowPlayer lumberShow = new LumberShowPlayer(this);
 
     private final AnimatableInstanceCache animatableCache = GeckoLibUtil.createInstanceCache(this);
 
@@ -558,6 +693,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * order (client {@code FastAnimationProcessor}). Never saved or sent.
      */
     public Object fastPoseCache;
+
+    /**
+     * Client only: what the Teacher held in the move before this one (client {@code PropEase}), or where the enchanter's
+     * things were last drawn ({@code EnchanterPropEase}). Never saved or sent.
+     */
+    public Object propEase;
 
     /** Server-side countdown until the next nose-wiggle trigger (ticks). */
     private int noseWiggleCooldown = -1; // stagger the first wiggle too
@@ -574,9 +715,28 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * so they play like any hand-keyed clip.
      */
     private RawAnimation workAnimation(VillagerAnimationState animation) {
+        if (animation.isTeacherWork()) return teacherClip(animation);
+        if (animation.isEnchanterWork()) return ANIM_ENCHANTER.get(animation);
         return switch (animation) {
             case CHOP -> ANIM_CHOP;
-            case LUMBER_CHOP -> ANIM_LUMBER_CHOP[lumberChopSwing().ordinal()];
+            case DRUID_TREE_KNEEL, DRUID_TREE_COAX, DRUID_TREE_WHISPER, DRUID_TREE_SOIL, DRUID_TREE_RISE, DRUID_TREE_DRAW,
+                 DRUID_TREE_SWAY, DRUID_TREE_BREATHER, DRUID_TREE_BURST, DRUID_TREE_PROUD, DRUID_MINE_BRACE, DRUID_MINE_HAUL,
+                 DRUID_MINE_SLAM, DRUID_MINE_SHRUG, DRUID_PIT_SCOOP, DRUID_PIT_TAMP -> ANIM_DRUID.get(animation);
+            case RANCH_SHEAR, RANCH_MILK, RANCH_EGG, RANCH_FEED_TALL, RANCH_FEED_PIG, RANCH_FEED_HEN, RANCH_BRUSH ->
+                    ANIM_RANCH.get(animation);
+            case BUTCHER_BLOW_TALL, BUTCHER_GRIND, BUTCHER_BLOW_SHEEP, BUTCHER_BLOW_PIG, BUTCHER_BLOW_CHICKEN,
+                 BUTCHER_CLEAN_COW, BUTCHER_CLEAN_SHEEP, BUTCHER_CLEAN_PIG, BUTCHER_CLEAN_CHICKEN, BUTCHER_CHECK_EDGE,
+                 BUTCHER_STEEL, BUTCHER_CUT_BIG, BUTCHER_CUT_CHICKEN, BUTCHER_FINISH, BUTCHER_GATHER, BUTCHER_LEAD_ON,
+                 BUTCHER_LEAD_WALK, BUTCHER_LEAD_PULL, BUTCHER_LEAD_ON_LOW -> ANIM_BUTCHER.get(animation);
+            case SMITH_MAKE_3, SMITH_MAKE_2, SMITH_MAKE_1, SMITH_LIGHT_3, SMITH_LIGHT_2, SMITH_LIGHT_1,
+                 SMITH_MELT_3, SMITH_MELT_2, SMITH_MELT_1, SMITH_NETHERITE, SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT,
+                 SMITH_BOOK -> ANIM_SMITH.get(animation);
+            case BUILDER_KNEEL_DOWN, BUILDER_SET_LEFT, BUILDER_SET_AHEAD, BUILDER_SET_RIGHT, BUILDER_SET_BELOW,
+                 BUILDER_STAND_UP, BUILDER_PRESS_R, BUILDER_PRESS_L, BUILDER_PUSH_AHEAD, BUILDER_PUSH_ABOVE,
+                 BUILDER_HEAVE_R, BUILDER_HEAVE_L, BUILDER_TOSS_R, BUILDER_TOSS_L, BUILDER_FIX_LOW, BUILDER_FIX_MID,
+                 BUILDER_FIX_HIGH, BUILDER_DIG_UP, BUILDER_PLAN, BUILDER_KNOCK, BUILDER_PROUD ->
+                    ANIM_BUILDER.get(animation);
+            case LUMBER_CHOP -> lumberShow.clip();
             case TILL -> ANIM_TILL;
             case TILL_SKILLED -> ANIM_TILL_SKILLED;
             case PLANT -> ANIM_PLANT[farmVariant(0x51A7, 2)];
@@ -586,7 +746,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case PICK_BUSH -> pickClip(ANIM_PICK_BUSH);
             case PICK_HIGH -> pickClip(ANIM_PICK_HIGH);
             case HARVEST_CHOP -> ANIM_HARVEST_CHOP;
-            case MINE -> getProfession() == Profession.MINER ? ANIM_MINE_TUNNEL : ANIM_MINE;
+            case MINE -> getProfession() == Profession.MINER ? ANIM_MINER : ANIM_MINE;
             case FORGE -> ANIM_FORGE;
             case DANCE -> ANIM_DANCE;
             case JAZZ_PAIR_R -> ANIM_JAZZ_PAIR_R;
@@ -605,6 +765,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case GUITAR_JAM -> ANIM_GUITAR_JAM;
             case GUITAR_PLAY -> ANIM_GUITAR_PLAY;
             case ATTACK -> ANIM_ATTACK;
+            case GUARD_STANCE -> com.alex.test.animation.GuardClips.READY;
             case AIM -> ANIM_AIM;
             case MAGE_BOLT -> ANIM_MAGE_BOLT;
             case MAGE_NOVA -> ANIM_MAGE_NOVA;
@@ -647,6 +808,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // bleed through onto shared bones. Phased: the first loop after loading in
         // starts at a per-villager offset so a freshly loaded village is not in lockstep.
         walkController = new PhasedLoopController<>(this, "walk_controller", BLEND, state -> {
+            noteBuildLoad();
             if (isInWaterOrBubble() || isChairSeated()) {
                 return stopWalk(false);
             }
@@ -654,7 +816,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // or that blend would start from the standing pose written here this
             // frame rather than from the pose on screen. The same for a field clip
             // starting straight over the last one (farmClipRestarting).
-            if (overlaysOwnBase(state) || farmClipRestarting()) {
+            if (overlaysOwnBase(state) || farmClipRestarting() || libraryClipLetsGoOfTheLegs()) {
                 walkReloadForOverlay = true;
                 return stopWalk(false);
             }
@@ -681,8 +843,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 state.getController().setAnimation(ANIM_SAD_IDLE);
                 return PlayState.CONTINUE;
             }
-            if (isWalkingForAnimation(state) || isHurryHop()
-                    || (anim == VillagerAnimationState.WALK && this.entityData.get(ANIM_PREVIEW))) {
+            if (isWalkingForAnimation(state) || isHurryHop() || walksOnTheSpot()) {
                 // A villager in a hurry runs, sad or not: someone needs it.
                 RawAnimation hurry = hurryClip();
                 if (hurry != null) {
@@ -693,6 +854,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     return PlayState.CONTINUE;
                 }
                 playingHurry = HurryGait.NONE;
+                if (loadUpSince >= 0) {
+                    // A block in his arms: sad or not, he walks under its weight, the legs with the ground.
+                    playingSadWalk = false;
+                    playingPacedWalk = true;
+                    state.getController().setAnimation(ANIM_BUILDER_CARRY);
+                    return PlayState.CONTINUE;
+                }
                 playingSadWalk = isSad() && hasSadWalkClip();
                 // Behind a raised shield a guard goes at 0.6 of its pace, and a bard
                 // playing on the move can slow to a quarter: the legs follow the ground.
@@ -709,7 +877,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             playingSadWalk = false;
             playingPacedWalk = false;
             playingHurry = HurryGait.NONE;
-            state.getController().setAnimation(isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE);
+            state.getController().setAnimation(loadUpSince >= 0 ? ANIM_BUILDER_CARRY_STAND
+                    : isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE);
             return PlayState.CONTINUE;
         });
         walkController.setAnimationSpeedHandler(NpcEntity::walkControllerSpeed);
@@ -719,31 +888,76 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // playback speed and a sequence so each tile starts at frame zero.
         // PhaseKeepingController: looping clips keep their beat, so the effects timed from a
         // clip's start (chop thunks, mine dust, till dirt) stay on the blows.
-        controllers.add(new com.alex.test.animation.PhaseKeepingController<NpcEntity>(this, "chop_controller", BLEND, state -> {
+        // At a tree the lumberjack's show has the clock (LumberShowPlayer).
+        controllers.add(new com.alex.test.animation.PhaseKeepingController<NpcEntity>(this, "chop_controller", BLEND, lumberShow, state -> {
             RawAnimation clip = workClip(state);
+            boolean enchanterAnew = clip != null && enchanterClipRestarting();
             if (clip != null) {
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedWorkAnimationSequence) {
-                    state.getController().forceAnimationReset();
+                    // Over the enchanter's next writing move its trance runs on; it does not start afresh.
+                    if (tranceState() == null) state.getController().forceAnimationReset();
                     renderedWorkAnimationSequence = sequence;
                     workClipStartTick = tickCount;
+                    if (getAnimation().isBuilderWork()) noteBuilderClip();
                     if (getAnimation().isBongos()
                             && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
                         keep.startLate(bongoClipLate(sequence, state.getPartialTick()));
                     }
+                    if (getAnimation().isDruidWork()
+                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        double late = druidMoveLate(sequence, state.getPartialTick());
+                        keep.startLate(late);
+                        workClipStartTick = tickCount - (int) late;
+                    }
+                    if (getAnimation().isSmithProps() && sequence == seenWorkSequence
+                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        double late = lateInMove(tickCount - seenWorkSequenceTick + state.getPartialTick(),
+                                getAnimation() == VillagerAnimationState.SMITH_TEND);
+                        keep.startLate(late);
+                        workClipStartTick = tickCount - (int) late;
+                    }
+                    if (getAnimation().isTeacherWork()
+                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        seeTeacherMove();
+                        double late = lateInMove(tickCount - teacherMoveSeenTick + state.getPartialTick(),
+                                getAnimation().isTeacherLoop(), teacherBlend);
+                        keep.startLate(late);
+                        workClipStartTick = tickCount - (int) late;
+                        teacherMoveStart = tickCount + state.getPartialTick() - late;
+                    }
+                    // Not the led walk, which comes without a number of its own; and a preview plays on a track that starts at 0.
+                    if ((getAnimation().isRanchWork() || getAnimation().isButcherWork() && getAnimation() != VillagerAnimationState.BUTCHER_LEAD_WALK)
+                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        double late = sequence == seenWorkSequence && sawWorkBegin && !isProfessionAnimationPreview()
+                                ? lateInPlay(tickCount - seenWorkSequenceTick + state.getPartialTick()) : 0;
+                        keep.startLate(late);
+                        propMoveStart = tickCount + state.getPartialTick() - late;
+                    }
+                }
+                if (enchanterAnew && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                    double late = enchanterClipLate(state.getPartialTick());
+                    if (late > 0) {
+                        keep.forceAnimationReset();
+                        keep.startLate(late);
+                    }
                 }
             }
-            // The shield snaps up: a short blend into its raise, not the work clips' 8 ticks.
-            int in = clip != null && showsShieldUp() && workAnimation(getAnimation()) == null
-                    ? com.alex.test.village.villagers.guard.GuardBalance.SHIELD_BLEND_TICKS : BLEND;
+            startMinerClip(state, clip != null);
+            renderedEnchanterClip = getAnimation().isEnchanterWork() ? shownWorkState() : null;
+            // A blow carries on from the last one or starts from the stance, and the shield
+            // snaps up: short blends of their own, not the work clips' 8 ticks.
+            int in = clip == null ? BLEND : getAnimation().isEnchanterWork() ? noteEnchanterClip() : swingsSword() ? guardClips.swingBlend()
+                    : guardClips.shieldUp() ? guardClips.shieldBlend()
+                    : getAnimation().isBuilderWork() ? builderBlend
+                    : getAnimation().isTeacherWork() ? teacherBlend : BLEND;
             return workBlend.handle(state.getController(), clip, in, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).setAnimationSpeedHandler(npc -> {
-            if (npc.workBlend.blendingOut()) return 1.0;
+            if (npc.workBlend.blendingOut() || npc.guardClips.shieldUp()) return 1.0;
             if (npc.workAnimation(npc.getAnimation()) != null) {
                 return npc.workClipSpeed();
             }
-            if (npc.showsShieldUp()) return 1.0;
             return npc.isCombatReady() ? 1.0 : (double) npc.entityData.get(WORK_ANIMATION_SPEED);
         }));
 
@@ -851,23 +1065,52 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     canBlendOut(), () -> baseClip(state));
         }));
 
-        // Reading: an open book held in front, looping with a page turn. Like
+        // Reading, and all a reader does in the library. Like
         // eating it is registered after the sleep controller, so a seated
         // reader keeps its legs over the chair and only the arms and head change.
-        controllers.add(new FastController<NpcEntity>(this, "read_controller", BLEND, state ->
-                readBlend.handle(state.getController(), readClip(), BLEND, tickCount,
-                        canBlendOut(), () -> baseClip(state))));
+        // Every move of a reader (LibraryMoves) starts afresh, into it with its own blend; the pages keep time with the hands.
+        controllers.add(new com.alex.test.animation.PhaseKeepingController<NpcEntity>(this, "read_controller", BLEND, NO_DRIVE, state -> {
+            seeLibraryMove();
+            RawAnimation clip = readClip();
+            if (clip != null) {
+                stopCarryStep();
+                if (renderedLibraryMove != libraryMoveNumber) {
+                    renderedLibraryMove = libraryMoveNumber;
+                    carryStep.reset();
+                    double late = lateInLibraryMove(tickCount - libraryMoveSeenTick + state.getPartialTick());
+                    state.getController().forceAnimationReset();
+                    if (state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) keep.startLate(late);
+                    libraryMoveStart = tickCount + state.getPartialTick() - late;
+                }
+            }
+            libraryHeldBody = clip != null && getAnimation() != VillagerAnimationState.LIB_CARRY && !isChairSeated();
+            return readBlend.handle(state.getController(), clip, clip != null ? libraryBlend : BLEND, tickCount,
+                    canBlendOut(), () -> baseClip(state));
+        }).ledBy(this::carryStepTicks)
+                .setAnimationSpeedHandler(npc -> npc.readBlend.blendingOut() || npc.libraryMove == null ? 1.0 : npc.workClipSpeed()));
 
-        // Conversation gestures: seated variants only key the head and arms, so
+        // Conversation gestures: the older seated variants only key the head and arms, so
         // the chair controller keeps ownership of the hips, thighs, and shins.
-        controllers.add(new FastController<NpcEntity>(this, "gesture_controller", FLOURISH, state ->
-                gestureBlend.handle(state.getController(), gestureClip(), FLOURISH, tickCount,
-                        canBlendOut(), () -> baseClip(state))));
+        // A talk's seated clips (TalkClips, _sit) key the whole body, legs and seat too.
+        // A Tradesman's preview plays here as in a real talk, at the preview's speed.
+        // A talk's moves (TalkClips) start afresh with every new number of TALK_STYLE, which also says how fast and how big.
+        controllers.add(new FastController<NpcEntity>(this, "gesture_controller", FLOURISH, state -> {
+            RawAnimation clip = gestureClip();
+            if (talkClipRestarting()) state.getController().forceAnimationReset();
+            if (getAnimation().isTalk()) renderedTalkStyle = this.entityData.get(TALK_STYLE);
+            return gestureBlend.handle(state.getController(), clip, FLOURISH, tickCount,
+                    canBlendOut(), () -> baseClip(state));
+        }).sizedBy((npc, clip) -> npc.getAnimation().isTalk() && com.alex.test.animation.TalkClips.isTalk(clip)
+                ? com.alex.test.village.social.TalkManner.size(npc.entityData.get(TALK_STYLE)) : 1.0)
+                .setAnimationSpeedHandler(npc -> npc.getAnimation().isTrade() && npc.isProfessionAnimationPreview()
+                        ? (double) npc.entityData.get(WORK_ANIMATION_SPEED) : npc.talkClip() != null
+                        ? com.alex.test.village.social.TalkManner.speed(npc.entityData.get(TALK_STYLE)) : 1.0));
 
         // Crafting: CRAFT_TABLE at a crafting table, CRAFTING for other work in place,
         // WASH at a cauldron (played once; each wash restarts it on a new sequence).
-        // The cook's clips restart on every new sequence too, and only they are paced:
-        // a once clip at the synced speed (fitted to the batch), a loop at the work pace.
+        // The Cartographer's clips restart on every new sequence too and are never paced (its timetable is
+        // built on their lengths). The cook's clips restart as well, and only they are paced: at the
+        // synced speed (fitted to the batch), slower while sad, as the batch's ticks are.
         controllers.add(new FastController<NpcEntity>(this, "crafting_controller", BLEND, state -> {
             RawAnimation clip = craftClip();
             if (clip == ANIM_WASH) {
@@ -876,20 +1119,17 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     state.getController().forceAnimationReset();
                     renderedWashSequence = sequence;
                 }
-            } else if (clip != null && getAnimation().isCookWork()) {
+            } else if (clip != null && (getAnimation().isCookWork() || getAnimation().isCartoWork())) {
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedCookSequence) {
                     state.getController().forceAnimationReset();
                     renderedCookSequence = sequence;
+                    if (getAnimation().isCookProps()) propMoveStart = tickCount + state.getPartialTick();
                 }
             }
             return craftBlend.handle(state.getController(), clip, BLEND, tickCount,
                     canBlendOut(), () -> baseClip(state));
-        }).setAnimationSpeedHandler(npc -> {
-            VillagerAnimationState anim = npc.getAnimation();
-            if (!anim.isCookWork()) return 1.0;
-            return anim.isCookLoop() ? npc.workClipSpeed() : (double) npc.entityData.get(WORK_ANIMATION_SPEED);
-        }));
+        }).setAnimationSpeedHandler(npc -> npc.getAnimation().isCookWork() ? npc.workClipSpeed() : 1.0));
 
         // Nose-wiggle: triggered from tick() every 45–90 seconds.
         controllers.add(new FastController<>(this, "idle_controller", FLOURISH,
@@ -928,7 +1168,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // A command preview also paces crafting, gestures and reading, whose normal
         // controllers do not use the work-speed multiplier. Last so it owns the pose.
         controllers.add(new FastController<NpcEntity>(this, "profession_preview_controller", BLEND, state -> {
-            if (!isProfessionAnimationPreview()) return PlayState.STOP;
+            // The lumberjack's preview is his own show, on the work track as at a real tree.
+            // So is a guard's or captain's: every move on the tracks of a real fight. And the druid's own moves, and the
+            // Builder's, which follow straight on: this track's longer blend cut off their ends.
+            if (!isProfessionAnimationPreview() || isMinerAtRock() || playsLumberShow() || getProfession().isGuardLike()
+                    || getAnimation().isDruidWork() || getAnimation().isTrade() || getAnimation().isBuilderWork()
+                    || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork()
+                    || getAnimation() == VillagerAnimationState.READ) return PlayState.STOP;
             var clips = ProfessionAnimationPreview.clips(getProfession());
             var clip = clips.stream().filter(c -> c.state() == getAnimation()).findFirst().orElse(com.alex.test.compat.J21.first(clips));
             int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
@@ -938,7 +1184,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             }
             state.getController().setAnimation(clip.animation());
             return PlayState.CONTINUE;
-        }).setAnimationSpeedHandler(npc -> (double) npc.entityData.get(WORK_ANIMATION_SPEED)));
+        }).setAnimationSpeedHandler(npc -> (double) npc.entityData.get(WORK_ANIMATION_SPEED) * npc.getAnimation().clipPace()));
     }
 
     @Override
@@ -1073,6 +1319,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BLOCK_POS);
     private static final EntityDataAccessor<BlockPos> ENCHANTING_ROOM_MAX =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BLOCK_POS);
+    /** The book is nearly done: no trance starts any more. */
+    private static final EntityDataAccessor<Boolean> ENCHANT_ENDING =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /**
      * What a druid is dancing on ({@link DruidCast} ordinal). Clients hear
      * that job's hum from it; a tree's and a crop's go off a moment before
@@ -1083,6 +1332,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Hurrying ({@link HurryGait} ordinal): the walk controller plays that loop while this villager moves. */
     private static final EntityDataAccessor<Byte> HURRY_GAIT =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** Walking at road pace ({@link com.alex.test.village.RoadPace}): the walk plays that much faster. */
+    private static final EntityDataAccessor<Boolean> ROAD_PACE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+    /** Out in the world on a trip ({@link com.alex.test.village.cartography.VillageTrips}): this body waits unseen. */
+    private static final EntityDataAccessor<Boolean> ON_TRIP =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /**
      * Debug view ({@code /villager clericcast_raw}): drawn as plain rigid boxes,
      * without BentLimb welding and bending the limbs, so a clip's raw pose shows.
@@ -1095,6 +1350,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private static final EntityDataAccessor<String> WORK_STATUS =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.STRING);
+    /** How the talk move showing now is made, and a new number for every one that starts (village/social/TalkManner). */
+    private static final EntityDataAccessor<Integer> TALK_STYLE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** He watches two others talk: his head is drawn turned to them ({@link #watchTalk}, client TalkGaze). */
+    private static final EntityDataAccessor<Boolean> WATCHES_TALK =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /** Wellbeing at or below WellbeingSystem.SAD_THRESHOLD: sad walk, and slower walking (SAD_WALK_PACE) and work (SAD_WORK_PACE). */
     private static final EntityDataAccessor<Boolean> SAD =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
@@ -1108,6 +1369,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /** The raised shield is the high cover (arrows, a creeper about to blow), not the close guard. */
     private static final EntityDataAccessor<Boolean> SHIELD_HIGH =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+    /** A guard or captain who may block has a shield in the pack: drawn lowered on the left arm while the sword is out. */
+    private static final EntityDataAccessor<Boolean> SHIELD_ON_ARM =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /** A guard has a live enemy within a few blocks: keep the ready pose between swings while it stands still. */
     private static final EntityDataAccessor<Boolean> COMBAT_READY =
@@ -1158,11 +1422,24 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.ITEM_STACK);
 
     /**
-     * What the cook's clips show in a fist (the fuel, the raw food, the dish): drawn only
-     * (HeldItemGeoLayer), never put in its hands or pack. Empty for none; not saved.
+     * The thing the cook's clips show (the fuel, the raw food, the dish): drawn only
+     * (client CookProps), never put in its hands or pack. Empty for none; not saved.
      */
     private static final EntityDataAccessor<ItemStack> COOK_PROP =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.ITEM_STACK);
+
+    /** R8 tavern dice: the number this throw shows (1-6, 0 for none) + 8 x the seat at the table. Not saved. */
+    private static final EntityDataAccessor<Integer> TAVERN_DIE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+
+    /**
+     * The block the Builder has in hand or is putting in place, and the cell it goes in: drawn only (client BuilderProps),
+     * never in his hands or pack. Empty for none; not saved.
+     */
+    private static final EntityDataAccessor<Optional<BlockState>> BUILD_LOAD =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_STATE);
+    private static final EntityDataAccessor<Optional<BlockPos>> BUILD_CELL =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
 
     /** Stable identity linking this puppet to its logical {@link com.alex.test.village.VillagerModel}. */
     private UUID npcId = UUID.randomUUID();
@@ -1213,6 +1490,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private int renderedWashSequence = -1;
     /** Client: the same for the cook's clips, so each piece of a batch plays from frame zero. */
     private int renderedCookSequence = -1;
+    /** Client: when the cook's, butcher's or rancher's move on screen began, to the fraction of a tick, as its track counts it ({@link #propMoveTicks}). */
+    private double propMoveStart;
+    /** Client: the TALK_STYLE gesture_controller last started a talk move for. */
+    private int renderedTalkStyle = -1;
     // ---- Blending between clips (AnimationBlend, OverlayBlend), client side ----
 
     /** One per controller that plays over the standing and walking loop; see OverlayBlend. */
@@ -1280,7 +1561,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private boolean clipKeysLegs(RawAnimation clip) {
         if (clip.getAnimationStages().isEmpty()) return false;
         String name = clip.getAnimationStages().get(0).animationName();
-        String file = "animations/base_villager.animation.json";
+        String file = clipFile(name);
         String key = file + "#" + name;
         Boolean known = CLIP_KEYS_LEGS.get(key);
         if (known != null) return known;
@@ -1315,10 +1596,23 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * controller has just set to its standing loop this frame (it runs first), so the farmer
      * was drawn standing for a frame (hips 0 instead of 42-60, legs straight) and then sank
      * back. Sitting this one frame out keeps last frame's low pose as the blend's start.
+     * The druid's moves, the Builder's, the Teacher's and the cook's follow each other the same way.
      */
     private boolean farmClipRestarting() {
-        return workBlend.playing() && getAnimation().isFarmWork()
-                && this.entityData.get(WORK_ANIMATION_SEQUENCE) != renderedWorkAnimationSequence;
+        return workBlend.playing() && (isMinerAtRock() || getAnimation().isFarmWork() || getAnimation().isDruidWork()
+                || getAnimation().isBuilderWork() || getAnimation().isTeacherWork()
+                || workClipHeldLegs && getProfession().isGuardLike())
+                && this.entityData.get(WORK_ANIMATION_SEQUENCE) != renderedWorkAnimationSequence
+                // the cook's moves too, on their own controller
+                || craftBlend.playing() && getAnimation().isCookProps()
+                && this.entityData.get(WORK_ANIMATION_SEQUENCE) != renderedCookSequence
+                || workBlend.playing() && enchanterClipRestarting();
+    }
+
+    /** The same for the enchanter's moves, its trance over them included: that changes clips without the server knowing. */
+    private boolean enchanterClipRestarting() {
+        return getAnimation().isEnchanterWork() && (shownWorkState() != renderedEnchanterClip
+                || tranceState() == null && this.entityData.get(WORK_ANIMATION_SEQUENCE) != renderedWorkAnimationSequence);
     }
 
     /** Whether any overlay is ending or easing out, so the walk controller sits this frame out. */
@@ -1335,7 +1629,25 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return eatBlend.ownsBase(t, eatClip() != null)
                 || readBlend.ownsBase(t, readClip() != null)
                 || gestureBlend.ownsBase(t, gestureClip() != null)
+                || (talkClipRestarting() || readBlend.playing() && readClip() != null && renderedLibraryMove != libraryMoveNumber)
+                        && com.alex.test.animation.FastPose.mode() != com.alex.test.animation.FastPose.Mode.FULL
                 || craftBlend.ownsBase(t, craftClip() != null);
+    }
+
+    /**
+     * gesture_controller goes from one talk move straight to the next this frame. Our own posing blends that from the pose
+     * this track showed (FastController); GeckoLib's from what the base controllers wrote this frame, so there they sit it out.
+     */
+    private boolean talkClipRestarting() {
+        return getAnimation().isTalk() && gestureBlend.playing() && this.entityData.get(TALK_STYLE) != renderedTalkStyle;
+    }
+
+    /**
+     * A reader sets off with its book: the move before held the whole body, the walk with the book only holds an arm. The walk
+     * sits this one frame out, and so blends in from the pose on screen instead of being there at once.
+     */
+    private boolean libraryClipLetsGoOfTheLegs() {
+        return libraryHeldBody && readBlend.playing() && getAnimation() == VillagerAnimationState.LIB_CARRY;
     }
 
     /** Easing out makes no sense asleep in bed or in water, where the base pose is not shown. */
@@ -1351,55 +1663,63 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** chop_controller's clip: the work clip for the state, or the guard's stance standing still. */
     @Nullable
     private RawAnimation workClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
-        RawAnimation trance = tranceClip();
-        if (trance != null) return trance;
-        RawAnimation clip = workAnimation(getAnimation());
-        // The block stance is also the guard's ready pose, but only standing still:
-        // it keys the legs, so while the guard walks to its enemy the walk clip must win.
-        if (clip == null && !isSleeping() && !isEating()
-                && (showsShieldUp() || (isCombatReady() && !isWalkingForAnimation(state)))) {
-            // The shield clips live in base_villager's animation file only. Walking
-            // behind the shield, its upper half only, so the walk below shows.
-            if (showsShieldUp() && usesBaseVillagerRig()) {
-                clip = shieldClip(isWalkingForAnimation(state));
-            } else {
-                clip = ANIM_BLOCK;
-            }
+        VillagerAnimationState trance = tranceState();
+        if (trance != null) return ANIM_ENCHANTER.get(trance);
+        RawAnimation clip = swingsSword()
+                ? guardClips.swing(this.entityData.get(WORK_ANIMATION_SEQUENCE), tickCount,
+                        isWalkingForAnimation(state), basePace(VillagerAnimationState.ATTACK))
+                : workAnimation(getAnimation());
+        // A drill's ready stance gives way to the shield, like standing about does.
+        boolean shieldUp = (clip == null || getAnimation() == VillagerAnimationState.GUARD_STANCE)
+                && !isSleeping() && !isEating() && showsShieldUp();
+        if (shieldUp) {
+            // Walking behind the shield: its upper half only, so the walk below shows.
+            clip = guardClips.shield(isShieldHigh(), isWalkingForAnimation(state),
+                    this.entityData.get(WORK_ANIMATION_SEQUENCE), tickCount);
+        } else if (getAnimation() == VillagerAnimationState.GUARD_STANCE && isWalkingForAnimation(state)) {
+            clip = null;   // off already: it keys the legs
+        } else if (clip == null && !isSleeping() && !isEating() && isCombatReady() && !isWalkingForAnimation(state)) {
+            // The ready stance keys the legs, so walking to its enemy the walk clip must win.
+            clip = getProfession().isGuardLike() ? com.alex.test.animation.GuardClips.READY : ANIM_BLOCK;
         }
-        noteShieldShown();
+        if (!shieldUp) guardClips.shieldDown();
         return clip;
     }
 
-    /** Client: tickCount when the shield was last shown coming up, and in which stance. */
-    private int shieldShownAt = Integer.MIN_VALUE / 2;
-    private boolean shieldWasShown;
-    private boolean shieldShownHigh;
+    /** A guard's or captain's blow is on: the clip is one of {@link com.alex.test.animation.GuardSwing}. */
+    private boolean swingsSword() {
+        return getAnimation() == VillagerAnimationState.ATTACK && getProfession().isGuardLike();
+    }
 
-    private void noteShieldShown() {
-        boolean shown = showsShieldUp();
-        if (shown && !shieldWasShown) {
-            shieldShownAt = tickCount;
-            shieldShownHigh = isShieldHigh();
-        }
-        shieldWasShown = shown;
+    /** Whether the duty gestures play the guard's own clips, made for a sword in hand; without one, everybody's. */
+    private boolean hasSwordMoves() {
+        return getProfession().isGuardLike() && getMainHandItem().is(net.minecraft.tags.ItemTags.SWORDS);
+    }
+
+    /** Client: a guard looking around at its post keeps the sword in hand; anyone else does it empty handed. */
+    public boolean keepsSwordLookingAround() {
+        return isLookingAround() && hasSwordMoves();
     }
 
     /**
-     * The shield stance's clip: the raise and hold while the raise is still
-     * playing, the hold alone after that (or when the stance changed meanwhile).
+     * Client: the track whose clip has the arms now (gestures over work over the walk), if that is one of the guard's own
+     * clips; else null. Those key where the sword sits in the fist and the shield on the arm; see {@code client.GuardHold}.
      */
-    private RawAnimation shieldClip(boolean walking) {
-        boolean high = isShieldHigh();
-        boolean raising = shieldWasShown && high == shieldShownHigh
-                && tickCount - shieldShownAt <= com.alex.test.village.villagers.guard.GuardBalance.SHIELD_RAISE_SHOW_TICKS;
-        if (!shieldWasShown) raising = true;   // first frame up: noteShieldShown runs after this
-        if (high) {
-            if (raising) return walking ? ANIM_SHIELD_COVER_WALK : ANIM_SHIELD_COVER;
-            return walking ? ANIM_SHIELD_COVER_HOLD_WALK : ANIM_SHIELD_COVER_HOLD;
+    @Nullable
+    public software.bernie.geckolib.core.animation.AnimationController<?> guardClipTrack() {
+        var tracks = animatableCache.getManagerForId(getId()).getAnimationControllers();
+        for (String name : GUARD_CLIP_TRACKS) {
+            var track = tracks.get(name);
+            if (track == null || track.getAnimationState() == AnimationController.State.STOPPED) continue;
+            var playing = track.getCurrentAnimation();
+            if (playing == null) continue;
+            return playing.animation().name().startsWith(com.alex.test.animation.GuardClips.PREFIX) ? track : null;
         }
-        if (raising) return walking ? ANIM_SHIELD_GUARD_WALK : ANIM_SHIELD_GUARD;
-        return walking ? ANIM_SHIELD_GUARD_HOLD_WALK : ANIM_SHIELD_GUARD_HOLD;
+        return null;
     }
+
+    private static final String[] GUARD_CLIP_TRACKS = {"profession_preview_controller", "mocap_controller",
+            "gesture_controller", "chop_controller", "walk_controller"};
 
     @Nullable
     private RawAnimation eatClip() {
@@ -1408,55 +1728,397 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Nullable
     private RawAnimation readClip() {
-        return getAnimation() == VillagerAnimationState.READ ? ANIM_READ : null;
+        return com.alex.test.animation.LibraryClips.clip(getAnimation(), isLibrarySeated());
     }
 
     @Nullable
     private RawAnimation craftClip() {
         VillagerAnimationState anim = getAnimation();
         if (anim.isCookWork()) return ANIM_COOK.get(anim);
+        if (anim.isCartoWork()) return ANIM_CARTO.get(anim);
         return switch (anim) {
             case CRAFTING -> ANIM_CRAFTING;
             case CRAFT_TABLE -> ANIM_CRAFT_TABLE;
-            case SMITH_ANVIL -> ANIM_SMITH_ANVIL;
-            case SMITH_ANVIL_HEAVY -> ANIM_SMITH_ANVIL_HEAVY;
-            case SMITH_ENCHANT -> ANIM_SMITH_ENCHANT;
-            case SMITH_ENCHANT_TAP -> ANIM_SMITH_ENCHANT_TAP;
-            case SMITH_SMITHING -> ANIM_SMITH_SMITHING;
-            case SMITH_RECYCLE -> ANIM_SMITH_RECYCLE;
-            case SMITH_FURNACE -> ANIM_SMITH_FURNACE;
-            case SMITH_ANVIL_DRAW -> ANIM_SMITH_ANVIL_DRAW;
             case WASH -> ANIM_WASH;
             default -> null;
         };
     }
 
-    /** Conversation and drill gestures; the seated variants key only the head and arms. */
+    /** Conversation and drill gestures; the seated variants key only the head and arms, but a talk's (_sit) the whole body. */
     @Nullable
     private RawAnimation gestureClip() {
         boolean seated = isChairSeated();
-        return switch (getAnimation()) {
+        if (getAnimation().isTrade()) return seated ? null : tradeClip();
+        RawAnimation talk = talkClip();
+        if (talk != null) return talk;
+        VillagerAnimationState shown = getAnimation();
+        // A talk move the file has no clip for: the gesture talks had before.
+        return switch (shown.isTalk() ? com.alex.test.animation.TalkClips.before(shown) : shown) {
             case WAVE -> seated ? ANIM_CHAIR_CHEER : ANIM_CHEER;
-            case SALUTE -> ANIM_SALUTE;
-            case POWER_UP -> ANIM_POWER_UP;
-            case KICK -> ANIM_KICK;
-            case LOOK_AROUND -> ANIM_LOOK_AROUND;
+            case SALUTE -> hasSwordMoves() ? com.alex.test.animation.GuardClips.SALUTE : ANIM_SALUTE;
+            case POWER_UP -> !hasSwordMoves() ? ANIM_POWER_UP : showsShieldOnArm()
+                    ? com.alex.test.animation.GuardClips.CRY : com.alex.test.animation.GuardClips.CRY_BARE;
+            case KICK -> hasSwordMoves() ? com.alex.test.animation.GuardClips.KICK : ANIM_KICK;
+            case LOOK_AROUND -> hasSwordMoves() ? com.alex.test.animation.GuardClips.LOOK : ANIM_LOOK_AROUND;
             case THINK -> seated ? ANIM_CHAIR_THINK : ANIM_THINK;
             case ARM_ON_HIP -> seated ? ANIM_CHAIR_ARM_ON_HIP : ANIM_ARM_ON_HIP;
             case SHRUG -> seated ? ANIM_CHAIR_SHRUG : ANIM_SHRUG;
+            case TAVERN_SIP -> seated ? ANIM_TAVERN_SIP : ANIM_TAVERN_SIP_STAND;
+            case TAVERN_LOOK -> seated ? ANIM_TAVERN_LOOK : ANIM_TAVERN_LOOK_STAND;
+            case TAVERN_LAUGH -> seated ? ANIM_TAVERN_LAUGH : ANIM_TAVERN_LAUGH_STAND;
+            case TAVERN_STORY -> seated ? ANIM_TAVERN_STORY : ANIM_TAVERN_STORY_STAND;
+            case TAVERN_YAWN -> seated ? ANIM_TAVERN_YAWN : ANIM_TAVERN_YAWN_STAND;
+            // chair clips (they key the legs and slide the body on the seat): nothing on foot
+            case TAVERN_LEAN_BACK -> seated ? ANIM_TAVERN_LEAN_BACK : null;
+            case TAVERN_LEAN_BACK_END -> seated ? ANIM_TAVERN_LEAN_BACK_END : null;
+            case TAVERN_CHIN -> seated ? ANIM_TAVERN_CHIN : null;
+            case TAVERN_CHIN_END -> seated ? ANIM_TAVERN_CHIN_END : null;
+            case TAVERN_DOZE -> seated ? ANIM_TAVERN_DOZE : null;
+            // cheers: the seated three on a chair only, the standing clink on foot only
+            case TAVERN_CHEERS_LEFT -> seated ? ANIM_TAVERN_CHEERS_LEFT : null;
+            case TAVERN_CHEERS_RIGHT -> seated ? ANIM_TAVERN_CHEERS_RIGHT : null;
+            case TAVERN_CHEERS_ACROSS -> seated ? ANIM_TAVERN_CHEERS_ACROSS : null;
+            case TAVERN_CHEERS_STAND -> seated ? null : ANIM_TAVERN_CHEERS_STAND;
+            case TAVERN_TOAST -> seated ? ANIM_TAVERN_TOAST : ANIM_TAVERN_TOAST_STAND;
+            case TAVERN_CLAP -> seated ? ANIM_TAVERN_CLAP : ANIM_TAVERN_CLAP_STAND;
+            case TAVERN_COUNTER_LEAN -> seated ? null : ANIM_TAVERN_COUNTER_LEAN;
+            case TAVERN_COUNTER_LEAN_END -> seated ? null : ANIM_TAVERN_COUNTER_LEAN_END;
+            case TAVERN_RAISE -> seated ? ANIM_TAVERN_RAISE : ANIM_TAVERN_RAISE_STAND;
+            case TAVERN_WRESTLE -> seated ? ANIM_TAVERN_WRESTLE[wrestleSide()] : null;
+            case TAVERN_WRESTLE_WIN -> seated ? ANIM_TAVERN_WRESTLE_WIN : null;
+            case TAVERN_WRESTLE_LOSE -> seated ? ANIM_TAVERN_WRESTLE_LOSE : null;
+            case TAVERN_DICE_IN -> seated ? ANIM_TAVERN_DICE_IN[diceSeat() & 1] : null;
+            case TAVERN_DICE_WATCH -> seated ? ANIM_TAVERN_DICE_WATCH[diceSeat() & 1] : null;
+            case TAVERN_DICE_THROW -> seated ? ANIM_TAVERN_DICE_THROW : null;
+            case TAVERN_DICE_WIN -> seated ? ANIM_TAVERN_DICE_WIN : null;
+            case TAVERN_DICE_GROAN -> seated ? ANIM_TAVERN_DICE_GROAN : null;
             default -> null;
         };
     }
 
+    /** Client: the clip of the talk move he makes, standing or on his chair; null: none, or the file lacks it. */
+    @Nullable
+    private RawAnimation talkClip() {
+        return getAnimation().isTalk() ? com.alex.test.animation.TalkClips.clip(getAnimation(), isChairSeated()) : null;
+    }
+
+    /** Client: a talk move shows on him: no shield on the arm. */
+    public boolean makesTalkMove() { return talkClip() != null; }
+
+    /** Client: a talk move shows, so his tool or sword is not drawn; a thing he holds up for the other to see always is. */
+    public boolean emptyHandsForTalk() { return makesTalkMove() && !isDisplayOnly(getMainHandItem()); }
+
+    /**
+     * Server: starts a move of a talk, made his way. It ends by itself (IDLE, or the chair's sit) shortly after the clip is
+     * over; listening ends when nobody calls {@link #keepListening} any more, so a talk that is lost leaves nothing behind.
+     */
+    public void playTalk(com.alex.test.village.social.TalkMoves.Move move, com.alex.test.village.social.TalkManner manner) {
+        if (level().isClientSide || isPreviewingAnimation()) return;
+        this.entityData.set(TALK_STYLE, manner.next(this.entityData.get(TALK_STYLE)));
+        setAnimation(move.state());
+        animationTimer = move.kind() == com.alex.test.village.social.TalkMoves.Kind.LISTEN ? LISTEN_LEASE_TICKS
+                : move.lasts(manner.pace().speed) + 2;
+        talkMoveBegan = level().getGameTime();
+        talkMoveEnds = talkMoveBegan + move.lasts(manner.pace().speed);
+    }
+
+    /** Server: from when to when his last talk move is his ({@link #playTalk}), and when his last own line began. */
+    private long talkMoveBegan, talkMoveEnds, talkLineBegan;
+
+    /** Server: a line of his own begins. */
+    public void talkLineBegins() { talkLineBegan = level().getGameTime(); }
+
+    /** Server: when his next talk move can begin, or when the one he has just begun did (TalkPart). */
+    public long nextTalkMoveAt() {
+        return com.alex.test.village.social.TalkPart.nextMoveAt(com.alex.test.village.social.TalkMoves.of(getAnimation()),
+                talkMoveBegan, talkMoveEnds, talkLineBegan, level().getGameTime());
+    }
+
+    private static final int LISTEN_LEASE_TICKS = 30;
+
+    /** Server: he goes on listening. */
+    public void keepListening() {
+        if (getAnimation() == VillagerAnimationState.LISTEN_A || getAnimation() == VillagerAnimationState.LISTEN_B)
+            animationTimer = LISTEN_LEASE_TICKS;
+    }
+
+    /** Client: how far his head is turned to the one he listens to, on top of the clip (TalkGaze), now and the tick before. */
+    public float gazeYaw, gazeYawBefore, gazePitch, gazePitchBefore;
+    private static final int WATCH_LEASE_TICKS = 5;
+    private long watchesTalkUntil;
+
+    /** Server, every tick he watches two others talk: his head shows where his look control turns it. Ends by itself. */
+    public void watchTalk() {
+        watchesTalkUntil = level().getGameTime() + WATCH_LEASE_TICKS;
+        this.entityData.set(WATCHES_TALK, true);
+    }
+
+    private void expireWatching() {
+        if (watchesTalkUntil == 0 || watchesTalkUntil > level().getGameTime()) return;
+        watchesTalkUntil = 0;
+        this.entityData.set(WATCHES_TALK, false);
+    }
+
+    /** Client: he talks with somebody or watches a talk, so his head turns where he looks. */
+    public boolean looksAtTalker() { return getAnimation().isTalk() || this.entityData.get(WATCHES_TALK); }
+
+    /** Server: the talk is over for him; whatever else he does by now is left alone. */
+    public void endTalk() {
+        if (!level().isClientSide && getAnimation().isTalk()) setAnimation(VillagerAnimationState.IDLE);
+    }
+
+    /** The Tradesman's move, or null while the file lacks it: then he just stands. */
+    @Nullable
+    private RawAnimation tradeClip() {
+        RawAnimation clip = ANIM_TRADE.get(getAnimation());
+        return hasClip(clip.getAnimationStages().get(0).animationName()) ? clip : null;
+    }
+
+    /** A preview of the walk itself, or of the butcher's arm over it with an animal on the lead. */
+    private boolean walksOnTheSpot() {
+        return getAnimation() == VillagerAnimationState.WALK && this.entityData.get(ANIM_PREVIEW)
+                || getAnimation() == VillagerAnimationState.BUTCHER_LEAD_WALK && isProfessionAnimationPreview()
+                || getAnimation() == VillagerAnimationState.LIB_CARRY && isNoAi();      // LibraryShow's figure
+    }
+
     /** The loop the walk controller shows right now, chosen the way it chooses. */
     private RawAnimation baseLoopClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
-        if (isWalkingForAnimation(state) || isHurryHop() || (getAnimation() == VillagerAnimationState.WALK
-                && this.entityData.get(ANIM_PREVIEW))) {
+        if (isWalkingForAnimation(state) || isHurryHop() || walksOnTheSpot()) {
             RawAnimation hurry = hurryClip();
             if (hurry != null) return hurry;
+            if (loadUpSince >= 0) return ANIM_BUILDER_CARRY;
             return isSad() && hasSadWalkClip() ? ANIM_SAD_WALK : ANIM_WALK;
         }
+        if (loadUpSince >= 0) return ANIM_BUILDER_CARRY_STAND;
         return isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE;
+    }
+
+    /** Client: tickCount when the Builder took the block he walks with into his arms, or -1 while he has none. */
+    private int loadUpSince = -1;
+    /** Client: the last tick he had one, to know a clip took it over straight from his arms. */
+    private int loadUpLast = Integer.MIN_VALUE / 2;
+    /** Client: the running Builder clip's blend in, in clip ticks, and whether it began with the load in his arms. */
+    private int builderBlend = BUILDER_BLEND;
+    private boolean builderClipFromCarry;
+    @Nullable private VillagerAnimationState lastBuilderClip;
+
+    /** Client, before the walk loop is chosen: whether the Builder has a block in his arms (not while he hurries). */
+    private void noteBuildLoad() {
+        VillagerAnimationState anim = getAnimation();
+        boolean up = getBuildLoad() != null
+                && (anim == VillagerAnimationState.IDLE || anim == VillagerAnimationState.WALK)
+                && hurryClip() == null && !isSleeping() && hasClip("builder_carry") && hasClip("builder_carry_stand");
+        if (!up) loadUpSince = -1;
+        else {
+            if (loadUpSince < 0) loadUpSince = tickCount;
+            loadUpLast = tickCount;
+        }
+    }
+
+    /** Client: a new Builder clip starts this frame: after a move of his that ended as this one begins, no blend is needed. */
+    private void noteBuilderClip() {
+        builderBlend = workBlend.playing() && lastBuilderClip != null && lastBuilderClip.builderLeadsOn() ? 1 : BUILDER_BLEND;
+        builderClipFromCarry = tickCount - loadUpLast <= 2;
+        lastBuilderClip = getAnimation();
+    }
+
+    /** The Teacher's move, or null while the file lacks it: then he just stands. */
+    @Nullable
+    private RawAnimation teacherClip(VillagerAnimationState animation) {
+        RawAnimation clip = ANIM_TEACHER.get(animation);
+        return hasClip(clip.getAnimationStages().get(0).animationName()) ? clip : null;
+    }
+
+    /** Client: the Teacher's running move, its work sequence, and the tick this client saw it start, drawn or not; null for none. */
+    @Nullable private VillagerAnimationState teacherMove;
+    private int teacherMoveSequence, teacherMoveSeenTick;
+    /** Client: its blend in, in ticks, and when it began on screen ({@link #tickCount} and the part of a tick). */
+    private int teacherBlend = VillagerAnimationState.WORK_BLEND_TICKS;
+    private double teacherMoveStart;
+
+    /**
+     * Client: a new move of the Teacher came in. After one that has ended in the pose this one begins in no blend is needed
+     * ({@link com.alex.test.village.villagers.teacher.TeachMoves#flows}); the server times his moves by the same rule.
+     */
+    private void seeTeacherMove() {
+        VillagerAnimationState move = getAnimation();
+        if (!move.isTeacherWork()) {
+            teacherMove = null;
+            return;
+        }
+        int sequence = workSequence();
+        if (teacherMove != null && sequence == teacherMoveSequence) return;
+        teacherBlend = teacherMove == null || sequence != teacherMoveSequence + 1 ? VillagerAnimationState.WORK_BLEND_TICKS
+                : com.alex.test.village.villagers.teacher.TeachMoves.blendInto(move, teacherMove, teacherBlend,
+                        (tickCount - teacherMoveSeenTick) * workClipSpeed());
+        teacherMove = move;
+        teacherMoveSequence = sequence;
+        teacherMoveSeenTick = tickCount;
+    }
+
+    /** Client: the bones show the Teacher's running move; not yet on the first frame or two of one while they are only replayed. */
+    public boolean isTeacherMovePosed() {
+        return teacherMove != null && workSequence() == renderedWorkAnimationSequence;
+    }
+
+    /** Client: ticks since the Teacher's running move began on screen, its blend in ({@link #teacherBlend}) included. */
+    public float teacherMoveTicks(float partialTick) {
+        return (float) ((tickCount + partialTick - teacherMoveStart) * workClipSpeed());
+    }
+
+    public int teacherBlend() {
+        return teacherBlend;
+    }
+
+    /** Client: clip ticks into the Teacher's running move by the tick it came in, drawn or not; below 0 while it blends in. */
+    public double teacherClipTicks() {
+        return (tickCount - teacherMoveSeenTick) * workClipSpeed() - teacherBlend;
+    }
+
+    /** Client: a reader's running move (READ too), whether on a chair, its work sequence, and the tick this client saw it start; null for none. */
+    @Nullable private VillagerAnimationState libraryMove;
+    private boolean librarySeated;
+    private int libraryMoveSequence, libraryMoveSeenTick;
+    /** Client: the last tick its kind (on a chair or not) was the reader's own. */
+    private int libraryKindTick;
+    /** Client: how many moves this client saw begin, and which of them read_controller shows. */
+    private int libraryMoveNumber, renderedLibraryMove;
+    /** Client: its blend in, in ticks, and when it began on screen ({@link #tickCount} and the part of a tick). */
+    private int libraryBlend = VillagerAnimationState.WORK_BLEND_TICKS;
+    private double libraryMoveStart;
+    /** Client: last frame a reader's move held the whole body, not only an arm. */
+    private boolean libraryHeldBody;
+    /** For a track that keeps its own time ({@link com.alex.test.animation.PhaseKeepingController.Drive}). */
+    private static final com.alex.test.animation.PhaseKeepingController.Drive NO_DRIVE = new com.alex.test.animation.PhaseKeepingController.Drive() {
+        @Override public boolean frame(float partialTick) { return false; }
+        @Override public boolean easingIn() { return false; }
+        @Override public double tick(double easeTicks) { return 0; }
+    };
+
+    /** Client: a reader's new move came in, or it sat down or got up in the middle of one. The server times its moves by the same blends. */
+    private void seeLibraryMove() {
+        VillagerAnimationState move = getAnimation();
+        if (!move.isLibraryMove() && move != VillagerAnimationState.READ) {
+            libraryMove = null;
+            return;
+        }
+        int sequence = workSequence();
+        // lib_carry is for walking only: whoever sits down keeps it until the next move comes in.
+        boolean seated = isChairSeated() && move != VillagerAnimationState.LIB_CARRY;
+        boolean same = move == libraryMove && sequence == libraryMoveSequence;
+        if (!same || seated == librarySeated) libraryKindTick = tickCount;
+        if (same && (seated == librarySeated
+                || com.alex.test.village.brain.LibraryMoves.keepsKind(tickCount - libraryMoveSeenTick, tickCount - libraryKindTick))) return;
+        libraryBlend = com.alex.test.village.brain.LibraryMoves.blendInto(move, seated == librarySeated ? libraryMove : null, seated,
+                libraryBlend, (tickCount - libraryMoveSeenTick) * workClipSpeed());
+        libraryMove = move;
+        librarySeated = seated;
+        libraryMoveSequence = sequence;
+        libraryMoveSeenTick = libraryKindTick = tickCount;
+        libraryMoveNumber++;
+    }
+
+    /** Client: whether a reader's running move shows its clip for a chair: the kind it began with, not whether it sits this very tick. */
+    public boolean isLibrarySeated() {
+        return getAnimation() == libraryMove ? librarySeated : isChairSeated();
+    }
+
+    /** Client: a reader's shut book bounces in step with the plain walk under it (the sad one has another beat: there it is held still). */
+    private final com.alex.test.animation.CarryStep carryStep = new com.alex.test.animation.CarryStep();
+
+    private double walkPhase() {
+        return walkController == null ? Double.NaN : walkController.loopPhase("mixamo_walk");
+    }
+
+    /** Ticks into lib_carry, by the walk's own clock; NaN while read_controller shows something else. The book follows the arm's clip. */
+    private double carryStepTicks() {
+        if (getAnimation() != VillagerAnimationState.LIB_CARRY || libraryMove != VillagerAnimationState.LIB_CARRY
+                || isChairSeated() || renderedLibraryMove != libraryMoveNumber) return Double.NaN;
+        return carryStep.follow(walkPhase(), com.alex.test.village.brain.LibraryMoves.ticks(VillagerAnimationState.LIB_CARRY, false));
+    }
+
+    /** It stopped walking with its book: arm and book go back to the clip's first frame as into a new move, and wait there. */
+    private void stopCarryStep() {
+        if (libraryMove != VillagerAnimationState.LIB_CARRY || !carryStep.hasStopped(walkPhase())) return;
+        libraryBlend = BLEND;
+        libraryMoveSeenTick = tickCount;
+        libraryMoveNumber++;
+    }
+
+    /** {@code late} ticks after a reader's move began, how far on it is shown (as {@link #lateInMove}). */
+    private double lateInLibraryMove(double late) {
+        if (late <= 2) return 0;
+        double speed = Math.max(0.1, workClipSpeed()), blend = libraryBlend / speed;
+        double length = com.alex.test.village.brain.LibraryMoves.ticks(libraryMove, librarySeated) / speed;
+        if (late < blend) return late;
+        return com.alex.test.village.brain.LibraryMoves.shown(libraryMove).isLibraryLoop() ? blend + (late - blend) % length
+                : Math.min(late, blend + length - 2);
+    }
+
+    /** Client: the bones show the reader's running move; not yet on the first frame or two of one while they are only replayed. */
+    public boolean isLibraryMovePosed() {
+        return libraryMove != null && renderedLibraryMove == libraryMoveNumber;
+    }
+
+    /** Client: a number of its own for every move of a reader this client has seen begin. */
+    public int libraryMoveNumber() { return libraryMoveNumber; }
+
+    public int libraryBlend() { return libraryBlend; }
+
+    /** Client: ticks since the reader's running move began on screen, its blend in ({@link #libraryBlend}) included. */
+    public float libraryMoveTicks(float partialTick) {
+        return (float) ((tickCount + partialTick - libraryMoveStart) * workClipSpeed());
+    }
+
+    /** Client: clip ticks into the reader's running move by the tick it came in, drawn or not; below 0 while it blends in. */
+    public double libraryClipTicks() {
+        return (tickCount - libraryMoveSeenTick) * workClipSpeed() - libraryBlend;
+    }
+
+    /** Client: clip ticks into the running Builder clip; below 0 while it still blends in. */
+    public float builderClipTicks(float partialTick) {
+        return workClipTicks(partialTick) - builderBlend;
+    }
+
+    /** Client: the running Builder clip took the block straight from his arms. */
+    public boolean builderClipFromCarry() {
+        return builderClipFromCarry;
+    }
+
+    /** Client: the block that has just gone into its cell, the cell, and until when (tickCount) it is still drawn there. */
+    @Nullable private BlockState landedLoad;
+    @Nullable private BlockPos landedCell;
+    private int landedUntil;
+    /** The real block shows only once its piece of the world has been redrawn, some frames after it was set. */
+    private static final int BUILDER_LANDED_TICKS = 6;
+
+    /** Client: his block has reached {@code cell}; from now it stays there a moment, whatever he goes on to do. */
+    public void noteBuildLanding(BlockState load, BlockPos cell) {
+        landedLoad = load;
+        landedCell = cell;
+        landedUntil = tickCount + BUILDER_LANDED_TICKS;
+    }
+
+    /** Client: the cell where the block he has just put in place is still drawn; null for none. */
+    @Nullable
+    public BlockPos landedBuildCell() {
+        return landedCell != null && tickCount <= landedUntil ? landedCell : null;
+    }
+
+    @Nullable
+    public BlockState landedBuildLoad() { return landedLoad; }
+
+    /**
+     * Client: how far the load's own bone has come into the Builder's arms, 0 to 1. It glides there from the last block's
+     * cell while the carry blends in, up to a block and a half in front of him.
+     */
+    public float builderCarrySettled(float partialTick) {
+        return loadUpSince < 0 ? 0f : Mth.clamp((tickCount + partialTick - loadUpSince - 16f) / 8f, 0f, 1f);
+    }
+
+    /** Client: how much of the load in the Builder's arms shows, 0 to 1: it comes up once the arms are nearly there. */
+    public float builderCarryShown(float partialTick) {
+        return loadUpSince < 0 ? 0f : Mth.clamp((tickCount + partialTick - loadUpSince - 5f) / 4f, 0f, 1f);
     }
     /** Client: tickCount when chop_controller last restarted its clip from frame zero. */
     private int workClipStartTick;
@@ -1590,8 +2252,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** ...down to its slowest at this. */
     private static final float EASE_TURN_FULL = 90.0F;
     private static final float EASE_TURN_SLOWEST = 0.5F;
-    /** Round 6: walking pace (VillagerModel.WALK_SPEED 0.55) and below eases; runs (0.6 and up) do not. */
-    private static final double EASE_MAX_SPEED_MODIFIER = 0.575;
+    /** Round 6: walking pace (VillagerModel.WALK_SPEED 0.55, 0.59 on a road) and below eases; runs (0.6 and up) do not. */
+    private static final double EASE_MAX_SPEED_MODIFIER =
+            com.alex.test.village.villagers.cartographer.CartographerSwitch.ON ? 0.595 : 0.575;
 
     /** Round 6: see {@link #walkEndEase}. Asked for every tick of a walk's last blocks. */
     public void setWalkEndEase(float pace) {
@@ -1621,7 +2284,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // Vanilla leaves MOVE_TO in JUMPING until the mob lands. A planned
             // ladder segment can be airborne for many rungs, so keep steering.
             if (ladderClimbTarget != null
-                    || level().getBlockState(blockPosition()).is(Blocks.LADDER)) {
+                    || level().getBlockState(blockPosition()).is(Blocks.LADDER)
+                    || com.alex.test.village.Hatches.isOverLadder(level(), blockPosition())) {
                 operation = Operation.MOVE_TO;
             }
         }
@@ -1847,7 +2511,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // climb has reached its rung. MoveToCommand owns ladder velocity so it
         // can stop at the selected exit; walking past a ladder stays level.
         BlockPos feet = blockPosition();
-        if (!level().isClientSide && level().getBlockState(feet).is(Blocks.LADDER)) {
+        if (!level().isClientSide && (level().getBlockState(feet).is(Blocks.LADDER)
+                || com.alex.test.village.Hatches.isOverLadder(level(), feet))) {
             // Keep vanilla's fall protection, though. A route cancelled mid-climb
             // (eating, a UI, a stuck re-path) clears the climb target, and the
             // villager used to free-fall the whole shaft and take damage below.
@@ -1984,6 +2649,23 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return new BodyRotationControl(this) {
             @Override
             public void clientTick() {
+                // A rancher at an animal is turned to it by RanchStepUp: shown as it turns there (as fast),
+                // not half a second later by vanilla's rule.
+                // A druid at its work is turned to it the same way (DruidActivity.face).
+                // The Builder to the cell he works on (BuilderPoses.hold).
+                // The Teacher to his class, a child or his lectern (TeacherActivity.hold).
+                // So is a miner at the block it digs (MinerActivity.squareUp): its swings meet the rock straight ahead.
+                // The enchanter to its table or shelf (EnchanterActivity, CraftingStation.face): its book hangs over it.
+                // Two who talk to each other (TalkActor.faceEachOther).
+                // A reader to the shelf, and round to the room with its book (LibraryActivity.hold).
+                if (isMinerAtRock() || isAtAnimal() || getAnimation().isDruidWork() || getAnimation().isBuilderWork()
+                        || getAnimation().isLibraryMove() && !isPassenger() && (getAnimation() != VillagerAnimationState.LIB_CARRY || isStandingStill())
+                        || getAnimation().isTalk() && !isPassenger()
+                                && com.alex.test.village.social.TalkManner.faces(entityData.get(TALK_STYLE))
+                        || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork()) {
+                    setYBodyRot(Mth.approachDegrees(yBodyRot, getYRot(), 25.0F));
+                    return;
+                }
                 if (isLookingAround()) {
                     setYBodyRot(getYRot());
                     return;
@@ -2012,7 +2694,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // is a clip of its own (an aim, a swing, a gesture) that keeps its facing,
         // and so does a raised shield.
         VillagerAnimationState anim = getAnimation();
-        if ((anim != VillagerAnimationState.IDLE && anim != VillagerAnimationState.WALK)
+        if ((anim != VillagerAnimationState.IDLE && anim != VillagerAnimationState.WALK
+                && anim != VillagerAnimationState.BUTCHER_LEAD_WALK && anim != VillagerAnimationState.LIB_CARRY)
                 || showsShieldUp() || isPassenger() || isChairSeated()
                 || getMocapClip() > 0 || isProfessionAnimationPreview()) {
             return;
@@ -2022,6 +2705,23 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (dx * dx + dz * dz <= 2.5E-7) return;
         yBodyRot = Mth.approachDegrees(before, yBodyRot, most);
         yHeadRot = Mth.rotateIfNecessary(yHeadRot, yBodyRot, getMaxHeadYRot());
+    }
+
+    /** Hardly moved this tick, as {@link #easeDrawnBodyTurn} reckons it. */
+    private boolean isStandingStill() {
+        double dx = getX() - xo, dz = getZ() - zo;
+        return dx * dx + dz * dz <= 2.5E-7;
+    }
+
+    /** A rancher working on an animal, or a butcher at its work (ButcherMoves turns it). */
+    private boolean isAtAnimal() {
+        VillagerAnimationState anim = getAnimation();
+        return anim.isRanchWork() || anim.isButcherWork() && anim != VillagerAnimationState.BUTCHER_LEAD_WALK;
+    }
+
+    /** A miner swinging at a block, or setting cobblestone in a hole ({@link MinerSwing}). */
+    public boolean isMinerAtRock() {
+        return getAnimation() == VillagerAnimationState.MINE && getProfession() == Profession.MINER;
     }
 
     /** Playing the guard-post look-around clip. */
@@ -2123,6 +2823,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // A new job starts clean: dirt only shows on skins that have a dirty
             // twin, and an ex-farmer would otherwise carry it unseen forever.
             if (previous != p) setDirt(0f);
+            // Its place at a Dig Site goes to the next Relic Hunter at once.
+            if (previous == Profession.RELIC_HUNTER && p != Profession.RELIC_HUNTER) {
+                com.alex.test.village.villagers.relichunter.DigSites.release(getNpcId());
+            }
         }
         if (!level().isClientSide && professionSkillsInitialized) {
             ensureAssignedProfessionSkill();
@@ -2366,7 +3070,27 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (reason.shouldDestroy() && level() instanceof ServerLevel sl && givenName() != null) {
             VillagerNameBook.get(sl.getServer()).release(givenName(), npcId);
         }
+        if (previewAnimal != null) com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.discard(previewAnimal);
+        if (previewTree != null && reason.shouldDestroy()) previewTree.clear(level());
+        // Killed, not unloaded: the block a preview put in front of him goes with him.
+        if (previewStationPos != null && reason.shouldDestroy() && !level().isClientSide) removePreviewStation();
         super.remove(reason);
+    }
+
+    /** A figure in a scene, gone with it: never written into the world's save. */
+    private boolean neverSaved;
+
+    /** Server: this figure is never saved. Whoever put it there must take it away before its chunk unloads. */
+    public void neverSave() { neverSaved = true; }
+
+    @Override
+    public boolean shouldBeSaved() { return !neverSaved && super.shouldBeSaved(); }
+
+    /** Client: he is gone from this world, and the cracks he made in a trunk with him. */
+    @Override
+    public void onClientRemoval() {
+        lumberShow.stop();
+        super.onClientRemoval();
     }
 
     /** The villager's own name, or null for one without (travellers, previews, the client side). */
@@ -2615,6 +3339,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         this.entityData.define(SHIELD_PRACTICE, false);
         this.entityData.define(SHIELD_HIGH, false);
         this.entityData.define(COMBAT_READY, false);
+        this.entityData.define(SHIELD_ON_ARM, false);
         this.entityData.define(PROFESSION_DATA, Profession.NONE.ordinal());
         this.entityData.define(LUMBERJACK_SKIN, -1);
         this.entityData.define(FARMER_SKIN, -1);
@@ -2625,14 +3350,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         this.entityData.define(BUBBLE, 0);
         this.entityData.define(BUBBLE_ITEM, ItemStack.EMPTY);
         this.entityData.define(COOK_PROP, ItemStack.EMPTY);
+        this.entityData.define(TAVERN_DIE, 0);
+        this.entityData.define(BUILD_LOAD, Optional.empty());
+        this.entityData.define(BUILD_CELL, Optional.empty());
         this.entityData.define(HOLDING_ORB, false);
         this.entityData.define(ENCHANTING, false);
         this.entityData.define(ENCHANTING_ROOM_MIN, BlockPos.ZERO);
         this.entityData.define(ENCHANTING_ROOM_MAX, BlockPos.ZERO);
+        this.entityData.define(ENCHANT_ENDING, false);
         this.entityData.define(DRUID_CAST, (byte) 0);
         this.entityData.define(HURRY_GAIT, (byte) 0);
+        this.entityData.define(ROAD_PACE, false);
+        this.entityData.define(ON_TRIP, false);
         this.entityData.define(RAW_LIMBS, false);
         this.entityData.define(WORK_STATUS, "");
+        this.entityData.define(TALK_STYLE, 0);
+        this.entityData.define(WATCHES_TALK, false);
     }
 
     /** Whether this villager is drawn with rigid, unbent limbs (a debug view; see RAW_LIMBS). */
@@ -2654,32 +3387,121 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /**
-     * This client's trance phase for this enchanter ({@code EnchanterTrance}
-     * NORMAL..RELEASE). Set by the client's trance tracker for its own player
-     * only, never synced: a far player's game keeps it at NORMAL.
+     * This client's trance phase for this enchanter. Set by the client's
+     * trance tracker ({@code EnchanterTranceClient}) for its own player only,
+     * never synced: a far player's game keeps it at NORMAL.
      */
-    private int trancePhase;
+    private com.alex.test.village.villagers.enchanter.EnchanterTrance.Phase trancePhase =
+            com.alex.test.village.villagers.enchanter.EnchanterTrance.Phase.NORMAL;
+    /** Client: how far the trance has turned its head to this client's player (degrees), now and the tick before. */
+    public float tranceTurn, tranceTurnBefore;
+    /** Client: how white its eyes are in the trance (0 to 1), now and the tick before. */
+    public float tranceEyes, tranceEyesBefore;
+    /** Client: the work sequence that began while the trance hid it, so its one-off is not shown from half way. */
+    private int hiddenWorkSequence = -1;
 
-    public int getTrancePhase() {
+    public com.alex.test.village.villagers.enchanter.EnchanterTrance.Phase getTrancePhase() {
         return trancePhase;
     }
 
-    public void setTrancePhase(int phase) {
+    public void setTrancePhase(com.alex.test.village.villagers.enchanter.EnchanterTrance.Phase phase) {
+        if (trancePhase != phase && tranceState() != null) hiddenWorkSequence = entityData.get(WORK_ANIMATION_SEQUENCE);
         trancePhase = phase;
     }
 
-    /** The trance clip over the enchanter's writing clips, while this client's player is in it. */
+    /**
+     * The enchanter's clip this client shows instead of the one the server says, while its player draws it into the
+     * trance; null when there is none. At the end of a book that had it: the slam, not the seal.
+     */
     @Nullable
-    private RawAnimation tranceClip() {
-        if (trancePhase == com.alex.test.village.villagers.enchanter.EnchanterTrance.NORMAL) return null;
-        VillagerAnimationState writing = getAnimation();
-        if (writing != VillagerAnimationState.ENCHANT_WEAVE && writing != VillagerAnimationState.ENCHANT_PONDER
-                && writing != VillagerAnimationState.ENCHANT_FINISH) return null;
+    private VillagerAnimationState tranceState() {
+        VillagerAnimationState pose = getAnimation();
+        if (pose == VillagerAnimationState.ENCH_SEAL) {
+            return trancePhase.possessed() || trancePhase == com.alex.test.village.villagers.enchanter.EnchanterTrance.Phase.SLAM
+                    ? VillagerAnimationState.ENCH_SLAM : null;
+        }
+        if (!pose.isEnchanterWriting()) return null;
         return switch (trancePhase) {
-            case com.alex.test.village.villagers.enchanter.EnchanterTrance.SEIZE -> ANIM_ENCHANT_SEIZE;
-            case com.alex.test.village.villagers.enchanter.EnchanterTrance.TRANCE -> ANIM_ENCHANT_TRANCE;
-            default -> ANIM_ENCHANT_RELEASE;
+            case OMEN -> VillagerAnimationState.ENCH_OMEN;
+            case TAKEN -> VillagerAnimationState.ENCH_TAKEN;
+            case HOLLOW -> VillagerAnimationState.ENCH_HOLLOW;
+            case TWITCH -> VillagerAnimationState.ENCH_TWITCH;
+            case DROPPED -> VillagerAnimationState.ENCH_DROPPED;
+            // Back to its own moves: the one-off under way began out of sight, so it writes until the next move.
+            case NORMAL, WATCHED, SLAM -> pose != VillagerAnimationState.ENCH_WRITE && pose.isEnchanterBookOpen()
+                    && hiddenWorkSequence == entityData.get(WORK_ANIMATION_SEQUENCE) ? VillagerAnimationState.ENCH_WRITE : null;
         };
+    }
+
+    /** Client: the state whose clip is on screen: the server's, or the enchanter's trance over it. */
+    public VillagerAnimationState shownWorkState() {
+        VillagerAnimationState trance = tranceState();
+        return trance != null ? trance : getAnimation();
+    }
+
+    /** Client: the enchanter's clip the work controller last played (null: none). */
+    @Nullable private VillagerAnimationState renderedEnchanterClip;
+    /** Client: the enchanter's clip on screen, the work sequence then, clip ticks shown of it and its blend in. */
+    @Nullable private VillagerAnimationState enchanterClip;
+    private int enchanterClipSequence;
+    private double enchanterClipShown;
+    private int enchanterClipNumber;
+    private int enchanterBlend = BLEND;
+
+    /** Client: the blend in of the enchanter's clip on screen: next to none after one that ended in the pose it begins in. */
+    private int noteEnchanterClip() {
+        VillagerAnimationState shown = shownWorkState();
+        int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
+        if (shown != enchanterClip || sequence != enchanterClipSequence && tranceState() == null) {
+            enchanterBlend = com.alex.test.village.villagers.enchanter.EnchanterMoves.blendInto(enchanterClip, enchanterClipTicks(), shown);
+            enchanterClip = shown;
+            enchanterClipShown = 0;
+            enchanterClipNumber++;
+        }
+        enchanterClipSequence = sequence;
+        return enchanterBlend;
+    }
+
+    /** Client: clip ticks shown of the enchanter's clip on screen; below 0 while it blends in. */
+    public double enchanterClipTicks() {
+        return enchanterClipShown - enchanterBlend;
+    }
+
+    /** Client: the blend in of that clip, in clip ticks. */
+    public int enchanterClipBlend() {
+        return enchanterBlend;
+    }
+
+    /** Client: counts the enchanter's clips, so one that follows itself is told apart too. */
+    public int enchanterClipNumber() {
+        return enchanterClipNumber;
+    }
+
+    /**
+     * Client: how far on, in ticks, its clip should start: 0, unless it began while it was not drawn. Its sounds and flying
+     * letters go by the count of {@link #tickEnchanterClip}, which runs on meanwhile.
+     */
+    private double enchanterClipLate(float partialTick) {
+        noteEnchanterClip();
+        double speed = Math.max(0.1, workClipSpeed()), late = enchanterClipShown / speed + partialTick;
+        if (late <= 2) return 0;
+        VillagerAnimationState clip = shownWorkState();
+        double blend = enchanterBlend / speed, length = VillagerAnimationState.cycleTicks(clip) / speed;
+        if (late < blend) return late;
+        return clip.isEnchanterLoop() ? blend + (late - blend) % length : Math.min(late, blend + length - 2);
+    }
+
+    /** Client, every tick, drawn or not. */
+    private void tickEnchanterClip() {
+        if (getAnimation().isEnchanterWork()) {
+            noteEnchanterClip();
+            enchanterClipShown += workClipSpeed();
+        } else if (enchanterClip == null) {
+            return;
+        } else {
+            enchanterClip = null;
+        }
+        com.alex.test.client.EnchanterMoments.tick(this);
     }
 
     /** Whether this enchanter is writing a book at its table right now. */
@@ -2688,7 +3510,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     public void setEnchanting(boolean enchanting) {
+        setEnchantEnding(false);
         if (isEnchanting() != enchanting) this.entityData.set(ENCHANTING, enchanting);
+    }
+
+    /** Whether the book it writes is nearly done, so a trance lets go (see {@code EnchanterTrance.Hold}). */
+    public boolean isEnchantEnding() {
+        return this.entityData.get(ENCHANT_ENDING);
+    }
+
+    public void setEnchantEnding(boolean ending) {
+        if (isEnchantEnding() != ending) this.entityData.set(ENCHANT_ENDING, ending);
+    }
+
+
+    /**
+     * Writing, and in the pose for it. {@link #isEnchanting()} alone stays true
+     * while it stands facing a player who has its screen open, or a cleric.
+     */
+    public boolean isWritingBook() {
+        return isEnchanting() && getAnimation().isEnchanterWriting();
+    }
+
+    /** Writing, with the book open in the air before it: from here on a trance can start. */
+    public boolean isWritingInOpenBook() {
+        return isEnchanting() && getAnimation().isEnchanterBookOpen();
     }
 
     /** What a druid's magic is working on, for its hum. */
@@ -2848,6 +3694,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         else stopHurry();
     }
 
+    /** Server: ticks road pace is still shown without being asked for again, so a walk that ends leaves nothing on. */
+    private int roadPaceLease;
+    /** Client: how much faster the walk plays, eased in and out. */
+    private double roadPaceRate = 1.0;
+    private static final double ROAD_PACE_EASE = 0.2;
+
+    /** Server, every tick of a walk: whether it goes at road pace. */
+    public void setRoadPace(boolean on) {
+        roadPaceLease = on ? 3 : 0;
+        if (this.entityData.get(ROAD_PACE) != on) this.entityData.set(ROAD_PACE, on);
+    }
+
+    private void tickRoadPaceLease() {
+        if (roadPaceLease > 0 && --roadPaceLease == 0) this.entityData.set(ROAD_PACE, false);
+    }
+
     private void tickHurryLease() {
         if (hurryLease > 0 && --hurryLease == 0) {
             this.entityData.set(HURRY_GAIT, (byte) 0);
@@ -2874,6 +3736,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * top the legs pick the run back up, so they are running when the feet land.
      */
     private void tickClientHurryPace() {
+        double roadPace = this.entityData.get(ROAD_PACE) ? com.alex.test.village.RoadPace.FASTER : 1.0;
+        roadPaceRate += (roadPace - roadPaceRate) * ROAD_PACE_EASE;
         double dx = getX() - xo;
         double dz = getZ() - zo;
         double now = Math.sqrt(dx * dx + dz * dz);
@@ -2921,8 +3785,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private double airRate(HurryGait gait) {
         if (leapHeld || walkController == null) return RunPace.air();
-        double loopTicks = walkController.loopTicks(gait.clip());
-        double phase = walkController.loopPhase(gait.clip());
+        String loop = gait == HurryGait.SWORD_RUN && runsWithSwordLow() ? "guard_run_sword" : gait.clip();
+        double loopTicks = walkController.loopTicks(loop);
+        double phase = walkController.loopPhase(loop);
         if (Double.isNaN(phase)) return RunPace.air();
         double[] distance = gait.leapDistance(phase);
         if (distance[0] <= RunPace.LEAP_WINDOW || distance[1] <= RunPace.LEAP_WINDOW) {
@@ -2953,13 +3818,18 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return hasClip(gait.clip()) ? gait : HurryGait.RUN;
     }
 
+    /** The guard's own sword run: the same legs and hips as the shared one, the blade low at his side. */
+    private boolean runsWithSwordLow() {
+        return hasSwordMoves() && hasClip("guard_run_sword");
+    }
+
     /** The loop for {@link #shownHurryGait}, or null when not hurrying. */
     @Nullable
     private RawAnimation hurryClip() {
         return switch (shownHurryGait()) {
             case NONE -> null;
             case RUN -> ANIM_RUN;
-            case SWORD_RUN -> ANIM_SWORD_RUN;
+            case SWORD_RUN -> runsWithSwordLow() ? com.alex.test.animation.GuardClips.RUN : ANIM_SWORD_RUN;
             case INJURED_RUN -> ANIM_INJURED_RUN;
             case JOG -> ANIM_JOG;
         };
@@ -2972,7 +3842,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private double walkControllerSpeed() {
         if (playingHurry != HurryGait.NONE) return hurryRate;
         if (playingPacedWalk) return RunPace.walkRate(clientGroundSpeed());
-        return playingSadWalk ? (double) com.alex.test.village.stats.WellbeingSystem.SAD_WALK_CLIP_SPEED : 1.0;
+        return (playingSadWalk ? (double) com.alex.test.village.stats.WellbeingSystem.SAD_WALK_CLIP_SPEED : 1.0) * roadPaceRate;
     }
 
     /** Client: the hurry loop on screen and its playback speed, for {@code /runpace}. */
@@ -3143,6 +4013,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public void setAnimation(VillagerAnimationState state) {
         if (previewAnimation != null || isProfessionAnimationPreview()) return;
+        if (!level().isClientSide && state != getAnimation())
+            com.alex.test.village.brain.TavernLife.counted(this, state);   // /vtest tavern info: what played tonight
         applyAnimation(state);
     }
 
@@ -3161,6 +4033,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void startAttackAnimation(int swingTicks) {
         if (level().isClientSide) return;
         int ticks = Math.max(1, swingTicks);
+        if (getProfession().isGuardLike()) {
+            // A drill: cut after cut, right then back from the left, slower while sad.
+            startSwordSwing(nextCut(DRILL_CHAIN_GAP_TICKS), false, Math.round(ticks
+                    * com.alex.test.village.villagers.guard.GuardBalance.STRIKE_POINT), attackAnimationTicks(ticks), true);
+            if (lastSwing.endsLeft) animationTimer += DRILL_CHAIN_GAP_TICKS - com.alex.test.animation.GuardSwing.CHAIN_GAP_TICKS;
+            return;
+        }
         float animationTicks = VillagerAnimationState.cycleTicks(VillagerAnimationState.ATTACK)
                 + VillagerAnimationState.WORK_BLEND_TICKS;
         this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(animationTicks / ticks, 0.25f, 4f));
@@ -3170,6 +4049,55 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // A sad villager's clip plays slower (workClipSpeed); the state lasts the
         // whole of it, or the swing was cut off before the blade came through.
         animationTimer = attackAnimationTicks(ticks) + 2;
+    }
+
+    /** The last blow with the sword and when it was over (tickCount), server side: a cut from the left follows one from the right. */
+    @Nullable private com.alex.test.animation.GuardSwing lastSwing;
+    private int lastSwingEnd = Integer.MIN_VALUE / 2;
+    /** At a drill the breath between two cuts is longer than in a fight; the cut back still follows. */
+    private static final int DRILL_CHAIN_GAP_TICKS = 20;
+
+    /** The plain cut a guard or captain makes next, server side: back from the left if the last blow ended there within {@code gap} ticks. */
+    public com.alex.test.animation.GuardSwing nextCut(int gap) {
+        return com.alex.test.animation.GuardSwing.nextCut(lastSwing, tickCount - lastSwingEnd, gap);
+    }
+
+    /**
+     * One blow of a guard or captain, its blade arriving {@code strikeTicks} from now and the clip restarted from frame zero.
+     *
+     * @param stepsIn        he closes the last bit of the way while it plays: the legs walk (a thrust or a bash only)
+     * @param lastsTicks     how long the blow keeps him
+     * @param slowerWhenSad  at a drill a sad one swings slower. In a fight the server's blows keep their pace whatever the
+     *                       mood, so the clip has to as well (it lagged behind the hit before 12-22).
+     */
+    public void startSwordSwing(com.alex.test.animation.GuardSwing swing, boolean stepsIn, int strikeTicks, int lastsTicks,
+                                boolean slowerWhenSad) {
+        if (level().isClientSide) return;
+        float pace = com.alex.test.animation.GuardSwing.speed(strikeTicks);
+        if (!slowerWhenSad) pace /= sadWorkPace();
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(pace, 0.25f, 4f));
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, swing.sequenceAfter(this.entityData.get(WORK_ANIMATION_SEQUENCE), stepsIn));
+        setAnimation(VillagerAnimationState.ATTACK);
+        // One that ends at his left hip waits there as long as the cut back may follow, or it would start from half way to ready.
+        animationTimer = lastsTicks + 2 + (swing.endsLeft ? com.alex.test.animation.GuardSwing.CHAIN_GAP_TICKS : 0);
+        lastSwing = swing;
+        lastSwingEnd = tickCount + lastsTicks;
+    }
+
+    /** Server: a blow landed on the raised shield; clients play the jolt (a new work sequence while the shield is up). */
+    public void joltShield() {
+        if (level().isClientSide || !isShieldRaised() || getAnimation() == VillagerAnimationState.ATTACK) return;
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
+    }
+
+    /** Server: whether a shield is drawn on the left arm while it is not raised. */
+    public void setShieldOnArm(boolean on) {
+        if (this.entityData.get(SHIELD_ON_ARM) != on) this.entityData.set(SHIELD_ON_ARM, on);
+    }
+
+    /** Client: he has a shield on the arm, and is not sitting. It is drawn only while his sword is too (ShieldGeoLayer). */
+    public boolean showsShieldOnArm() {
+        return this.entityData.get(SHIELD_ON_ARM) && hasSwordMoves() && !isChairSeated();
     }
 
     /**
@@ -3281,10 +4209,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void startWorkAnimation(VillagerAnimationState state, float speed) {
         if (level().isClientSide) return;
         this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(speed, 0.25f, 3f));
-        this.entityData.set(WORK_ANIMATION_SEQUENCE,
-                this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
+        int next = this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1;
+        // A smith's clip is one whole job: whoever comes by halfway must see it from there, so its sequence says when it began.
+        if (state.isSmithProps() && next - 1 != (int) level().getGameTime()) next = (int) level().getGameTime();
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, next);
         setAnimation(state);
     }
+
+    /** The speed the last {@link #startWorkAnimation} asked for; 1 again after any idle moment. */
+    public float getWorkAnimationSpeed() { return this.entityData.get(WORK_ANIMATION_SPEED); }
 
     /**
      * Server-side: the stack the cook's clips show in a fist (the fuel, the raw food, the
@@ -3299,6 +4232,65 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** What the cook's clips show in a fist ({@link #setCookProp}); empty for none. */
     public ItemStack getCookProp() { return this.entityData.get(COOK_PROP); }
+
+    /** Client: when {@link #getCookProp} last became something, or another thing than before, and what it is now. */
+    private int cookPropSince;
+    private ItemStack cookPropShown = ItemStack.EMPTY;
+
+    /** Client: the tick (tickCount) the thing shown appeared; a good taken out in the middle of a talk grows from there (client CookProps). */
+    public int cookPropSince() { return cookPropSince; }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (!COOK_PROP.equals(key) || !level().isClientSide) return;
+        ItemStack shown = getCookProp();
+        if (!shown.isEmpty() && !ItemStack.isSameItem(shown, cookPropShown)) cookPropSince = tickCount;
+        cookPropShown = shown;
+    }
+
+    /** Server-side: the block the Builder's moves show, and the cell it goes in; null for none. Drawn only. */
+    public void setBuildLoad(@Nullable BlockState load, @Nullable BlockPos cell) {
+        if (level().isClientSide) return;
+        this.entityData.set(BUILD_LOAD, Optional.ofNullable(load));
+        this.entityData.set(BUILD_CELL, Optional.ofNullable(cell).map(BlockPos::immutable));
+    }
+
+    /** The block the Builder has in hand ({@link #setBuildLoad}); null for none. */
+    @Nullable
+    public BlockState getBuildLoad() { return this.entityData.get(BUILD_LOAD).orElse(null); }
+
+    /** Client: a block or tool the Builder threw is drawn with him, so it still shows once he himself is out of view. */
+    @Override
+    public net.minecraft.world.phys.AABB getBoundingBoxForCulling() {
+        net.minecraft.world.phys.AABB box = super.getBoundingBoxForCulling();
+        // The things a worker has on the block in front of him (client CookProps) reach 1.5 blocks ahead of him.
+        if (getAnimation().propJob() != null) box = box.inflate(1, 0, 1);
+        BlockPos cell = getBuildCell();
+        if (cell == null) cell = landedBuildCell();
+        return cell == null || !cell.closerThan(blockPosition(), 32) ? box
+                : box.minmax(new net.minecraft.world.phys.AABB(cell));
+    }
+
+    /** The cell that block goes in; null for none (a preview), without a block the one his thrown tool goes at. */
+    @Nullable
+    public BlockPos getBuildCell() { return this.entityData.get(BUILD_CELL).orElse(null); }
+
+    /** R8 tavern dice (TavernDice, server side): the number the next throw shows and the seat at the table. */
+    public void setTavernDie(int roll, int seat) {
+        if (!level().isClientSide) this.entityData.set(TAVERN_DIE, roll + 8 * seat);
+    }
+
+    /** The number its throw shows, 1-6 (HeldItemGeoLayer turns that face up); 0 for none. */
+    public int getTavernDieRoll() { return this.entityData.get(TAVERN_DIE) & 7; }
+
+    private int diceSeat() { return this.entityData.get(TAVERN_DIE) >> 3; }
+
+    /** 1 for a seated guest facing north or east, else 0: two wrestlers across a table face opposite ways, so they differ. */
+    private int wrestleSide() {
+        net.minecraft.core.Direction d = net.minecraft.core.Direction.fromYRot(this.yBodyRot);
+        return d == net.minecraft.core.Direction.NORTH || d == net.minecraft.core.Direction.EAST ? 1 : 0;
+    }
 
     /**
      * A bongo clip started now, in time with the band song. Its sequence is the game time
@@ -3344,90 +4336,98 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * Nor a mage's cast, paced the same way to the moment its spell leaves.
      * Nor the pair dance: a sad partner slowed down would kick out of step.
      */
-    private double workClipSpeed() {
-        double pace = entityData.get(WORK_ANIMATION_SPEED);
-        VillagerAnimationState state = getAnimation();
+    public double workClipSpeed() {
+        double pace = basePace(getAnimation());
+        return swingsSword() ? pace * guardClips.swingPace() : pace;
+    }
+
+    private double basePace(VillagerAnimationState state) {
+        if (state == VillagerAnimationState.GUARD_STANCE) return 1.0;
+        double pace = entityData.get(WORK_ANIMATION_SPEED) * state.clipPace();
         // The bass and violin always play at their own tempo: plucks and bow turns land on the notes.
         if (state.isOnTheBeat()) return 1.0;
+        // The Builder's block is in its cell when the real one appears there.
         return state == VillagerAnimationState.AIM || state.isMageCast()
+                || state.isBuilderWork()
+                // Two readers over one page stay in step, and the hours of the evening are the same for a sad one.
+                || state.isLibraryMove() || state == VillagerAnimationState.READ
                 || state == VillagerAnimationState.JAZZ_PAIR_R
                 || state == VillagerAnimationState.JAZZ_PAIR_L ? pace : pace * sadWorkPace();
     }
 
-    /**
-     * Which of the lumberjack's three chops is playing, from the synced work sequence (server
-     * and clients agree, nothing else sent); set by {@link #startLumberChop}.
-     */
-    public LumberChopSwing lumberChopSwing() {
-        return LumberChopSwing.forSequence(entityData.get(WORK_ANIMATION_SEQUENCE));
+    /** The synced work sequence: a new number is a new clip start. */
+    public int workSequence() {
+        return entityData.get(WORK_ANIMATION_SEQUENCE);
     }
 
+    /** Client: the work sequence as last seen by the tick, drawn or not, and the tick it came in. */
+    private int seenWorkSequence = Integer.MIN_VALUE, seenWorkSequenceTick;
+    /** Client: that sequence came in while he was already here, so {@link #seenWorkSequenceTick} is when it really began. */
+    private boolean sawWorkBegin;
+
     /**
-     * Starts the lumberjack's chop clip as {@code swing}, at the axe's speed. Like
-     * {@link #startWorkAnimation}, but the sequence moves on to the next number that reads as
-     * this swing (one to three steps), so every restart on the same tree plays the same swing.
+     * Starts a miner's swing, which plays on until MINE ends. Like {@link #startWorkAnimation}, but the sequence is
+     * the game time of the start, so that somebody who comes into view later still sees it in time with the hits.
      */
-    public void startLumberChop(LumberChopSwing swing, float speed) {
+    public void startMinerSwing(float speed) {
         if (level().isClientSide) return;
-        int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1;
-        while (LumberChopSwing.forSequence(sequence) != swing) sequence++;
         this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(speed, 0.25f, 3f));
-        this.entityData.set(WORK_ANIMATION_SEQUENCE, sequence);
-        setAnimation(VillagerAnimationState.LUMBER_CHOP);
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, (int) level().getGameTime());
+        setAnimation(VillagerAnimationState.MINE);
     }
 
-
-    /** Client: the work sequence the chop bites below count from, when this client first saw it, and bites heard. */
-    private int chopBiteSequence = -1, chopBiteSeenTick, chopBitesHeard;
+    /** Client: the miner's swing that was last started on screen, by its work sequence. */
+    private int drawnMinerSequence = Integer.MIN_VALUE;
 
     /**
-     * Client: the thunk and the wood chips on the frame the lumberjack's blade lands, timed
-     * from this client's own clip (the chop_controller keeps its loop on the beat,
-     * PhaseKeepingController), so they stay on the blows however long the tree takes. The
-     * server used to send them on its own clock, which ran a few ticks ahead and drifted.
-     * Until the clip has started on screen (off screen when it began), it counts from when the
-     * new swing arrived.
+     * chop_controller, each drawn frame: a miner's swing that began a while ago (he was not drawn, or not even
+     * loaded here) is shown that far on, so the pickaxe still lands with the hits the server counts (MinerActivity).
      */
-    private void tickChopBites() {
-        if (getAnimation() != VillagerAnimationState.LUMBER_CHOP || isProfessionAnimationPreview() || !isAlive()) {
-            chopBiteSequence = -1;
-            return;
+    private void startMinerClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state, boolean playing) {
+        if (!(state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep)) return;
+        boolean mining = playing && isMinerAtRock();
+        int sequence = workSequence();
+        keep.blendWith(mining ? software.bernie.geckolib.core.animation.EasingType.EASE_IN_OUT_SINE : null);   // the pickaxe goes up in one move
+        if (!mining || sequence == drawnMinerSequence) return;
+        drawnMinerSequence = sequence;
+        // the game clock here runs ahead of a server that lags, so it only counts for a swing he already was at when he came into view
+        boolean ticked = sequence == seenWorkSequence;
+        boolean sawItBegin = ticked ? sawWorkBegin : seenWorkSequence != Integer.MIN_VALUE;
+        int late = !sawItBegin ? (int) level().getGameTime() - sequence : ticked ? tickCount - seenWorkSequenceTick : 0;
+        if (late > MINER_LATE_TICKS && late < 24000) {
+            workClipStartTick = tickCount - late;
+            keep.startLate(late + state.getPartialTick());
         }
-        int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
-        LumberChopSwing swing = lumberChopSwing();
-        int start = sequence == renderedWorkAnimationSequence ? workClipStartTick : chopBiteSeenTick;
-        float clip = (float) ((tickCount - start) * workClipSpeed() - VillagerAnimationState.WORK_BLEND_TICKS);
-        int landed = swing.bitesBefore(clip);
-        if (sequence != chopBiteSequence) {
-            chopBiteSequence = sequence;
-            chopBiteSeenTick = tickCount;
-            chopBitesHeard = 0;
-            return;
-        }
-        // only the bite that has just landed: after a jump (back on screen, a pause) catch up quietly
-        boolean play = landed == chopBitesHeard + 1;
-        chopBitesHeard = landed;
-        if (!play) return;
-        int n = landed - 1;
-        double yaw = Math.toRadians(yBodyRot);
-        double ahead = swing.biteAhead(n), right = swing.biteRight(n);
-        double wx = getX() - Math.sin(yaw) * ahead - Math.cos(yaw) * right;
-        double wz = getZ() + Math.cos(yaw) * ahead - Math.sin(yaw) * right;
-        double wy = getY() + swing.biteUp(n);
-        level().playLocalSound(wx, wy, wz, SoundEvents.WOOD_HIT, SoundSource.BLOCKS,
-                0.75f, 0.85f + random.nextFloat() * 0.2f, false);
-        // the blade bites just into the bark: look a hair further along for the log, then half a block
-        BlockState wood = level().getBlockState(BlockPos.containing(wx - Math.sin(yaw) * 0.1, wy, wz + Math.cos(yaw) * 0.1));
-        if (!wood.is(net.minecraft.tags.BlockTags.LOGS)) {
-            wood = level().getBlockState(BlockPos.containing(wx - Math.sin(yaw) * 0.5, wy, wz + Math.cos(yaw) * 0.5));
-        }
-        if (!wood.is(net.minecraft.tags.BlockTags.LOGS)) return;
-        var chips = new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, wood);
-        for (int i = 0; i < 8; i++) {
-            level().addParticle(chips, wx + (random.nextDouble() - 0.5) * 0.1, wy + (random.nextDouble() - 0.5) * 0.16,
-                    wz + (random.nextDouble() - 0.5) * 0.1,
-                    (random.nextDouble() - 0.5) * 0.24, random.nextDouble() * 0.12, (random.nextDouble() - 0.5) * 0.24);
-        }
+    }
+
+    /** A swing seen this much later than it was started is not late yet: that is the way over the network. */
+    private static final int MINER_LATE_TICKS = 1;
+
+    /** Client: the lumberjack's moves at a tree, as this computer shows them. */
+    public LumberShowPlayer lumberShow() {
+        return lumberShow;
+    }
+
+    /** A lumberjack's tree is on: his moves come from {@link #lumberShowNumber}. */
+    public boolean playsLumberShow() {
+        return getAnimation() == VillagerAnimationState.LUMBER_CHOP;
+    }
+
+    /** The synced number his moves at this tree are worked out from ({@link LumberShow#pack}): the work sequence. */
+    public int lumberShowNumber() {
+        return entityData.get(WORK_ANIMATION_SEQUENCE);
+    }
+
+    /**
+     * Starts a lumberjack's show at a tree: every move of it, up to the fall and the ending after it, is worked out
+     * from this one number on the server and on every client ({@link LumberShow}). Renew the state with
+     * {@link #setAnimation} while it runs; only a change of plan (he stopped, or got sad) needs a new show.
+     */
+    public void startLumberShow(int number, float axeSpeed) {
+        if (level().isClientSide) return;
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(axeSpeed, 0.25f, 3f));
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, number);
+        setAnimation(VillagerAnimationState.LUMBER_CHOP);
     }
 
     /**
@@ -3523,14 +4523,92 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
     }
 
+    /** Client: the work sequence of the druid's running move, and the tick this client saw it start, drawn or not. */
+    private int druidMoveSequence = -1, druidMoveSeenTick;
+
+    private void tickDruidMove() {
+        if (!getAnimation().isDruidWork()) {
+            druidMoveSequence = -1;
+            return;
+        }
+        int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
+        if (sequence == druidMoveSequence) return;
+        druidMoveSequence = sequence;
+        druidMoveSeenTick = tickCount;
+    }
+
+    /**
+     * Client: how many ticks ago a druid's move started that is only drawn now (the player looked away), kept under
+     * its blend in + length, so that a hit still lands as the tree or the rock grows; 0 when it started just now.
+     * Two ticks short of the end of one played once: past it on its first frame, GeckoLib would play it again.
+     */
+    private double druidMoveLate(int sequence, float partialTick) {
+        if (sequence != druidMoveSequence) return 0;
+        return lateInMove(tickCount - druidMoveSeenTick + partialTick, getAnimation().isDruidLoop());
+    }
+
+    /** {@code late} ticks after its start, how far on the current work clip is shown (see {@link #druidMoveLate}). */
+    private double lateInMove(double late, boolean loops) {
+        return lateInMove(late, loops, VillagerAnimationState.WORK_BLEND_TICKS);
+    }
+
+    private double lateInMove(double late, boolean loops, int blendTicks) {
+        if (late <= 2) return 0;
+        double speed = Math.max(0.1, workClipSpeed());
+        double blend = blendTicks / speed;
+        double length = VillagerAnimationState.cycleTicks(getAnimation()) / speed;
+        if (late < blend) return late;
+        return loops ? blend + (late - blend) % length : Math.min(late, blend + length - 2);
+    }
+
+    /**
+     * The same for a butcher's or rancher's move. The butcher's lengths are written down with the blend in already, and his
+     * blows' at double speed: taken as the others' he would be shown past a move's end, and play it all again.
+     */
+    private double lateInPlay(double late) {
+        if (late <= 2) return 0;
+        VillagerAnimationState move = getAnimation();
+        boolean loops = move.isButcherLoop();
+        double speed = Math.max(0.1, workClipSpeed());
+        double blend = VillagerAnimationState.WORK_BLEND_TICKS / speed;
+        double clip = VillagerAnimationState.cycleTicks(move);
+        if (move.isButcherWork() && !loops) clip = clip * move.clipPace() - VillagerAnimationState.WORK_BLEND_TICKS;
+        double length = clip / speed;
+        if (late < blend) return late;
+        return loops ? blend + (late - blend) % length : Math.min(late, blend + length - 2);
+    }
+
+    /** Client: the tick the smith's running clip started on, from when it came in while he is not drawn. */
+    public int smithClipStartTick() {
+        return workSequence() == renderedWorkAnimationSequence ? workClipStartTick : seenWorkSequenceTick;
+    }
+
+    /** Client: how far the smith's running clip is, in its own ticks, its blend in first. */
+    public float smithClipTicks(float partialTick) {
+        return (float) ((tickCount + partialTick - smithClipStartTick()) * workClipSpeed());
+    }
+
     /** Client: the tick the running work clip started on (its blend in comes first). */
     public int workClipStartTick() {
         return workClipStartTick;
     }
 
+    /** Goes up by one every time a work clip is started from its first frame, seen on this screen or not. */
+    public int getWorkAnimationSequence() {
+        return entityData.get(WORK_ANIMATION_SEQUENCE);
+    }
+
     /** Client: clip ticks since the running work clip started, at its speed, blend in included. */
     public float workClipTicks(float partialTick) {
         return (float) ((tickCount + partialTick - workClipStartTick) * workClipSpeed());
+    }
+
+    /**
+     * Client: the same for a cook's, butcher's or rancher's move, from its exact start: from a whole tick it would be up to a
+     * tick off, and their things would wait at the first picture. (The cook's track does not set the work clip's start at all.)
+     */
+    public float propMoveTicks(float partialTick) {
+        return (float) ((tickCount + partialTick - propMoveStart) * workClipSpeed());
     }
 
     /**
@@ -3556,6 +4634,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public void previewAnimation(@Nullable VillagerAnimationState state, int ticks) {
         if (isProfessionAnimationPreview()) return;
+        // The Tradesman's moves show a good, which his work gives him at other times; it goes with the preview. So does the
+        // thing the Teacher's lesson is about.
+        if (state != null && (state.isTrade() || state.showsLessonThing())) setCookProp(previewCookProp(state));
+        else if (previewAnimation != null && (previewAnimation.isTrade() || previewAnimation.showsLessonThing())) setCookProp(ItemStack.EMPTY);
         previewAnimation = null;
         this.entityData.set(ANIM_PREVIEW, state != null);
         if (state == null) {
@@ -3589,13 +4671,34 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             for (int i = 0; i < clips.size(); i++) if (clips.get(i).state() == professionPreviewOnly) professionPreviewIndex = i;
         }
         // A blacksmith gets its anvil, smithing table or furnace on the next tile (a cook its
-        // table, furnace, smoker or campfire), so it stands in the middle of its own tile
-        // facing square on, as at its work.
-        if (getProfession() == com.alex.test.village.villagers.core.Profession.BLACKSMITH
+        // table, furnace, smoker or campfire; a cartographer its map table, road tile or post), so it
+        // stands in the middle of its own tile facing square on, as at its work.
+        if (getProfession() == com.alex.test.village.villagers.core.Profession.MINER
+                || getProfession() == com.alex.test.village.villagers.core.Profession.BLACKSMITH
+                || getProfession() == com.alex.test.village.villagers.core.Profession.BUTCHER
+                || getProfession() == com.alex.test.village.villagers.core.Profession.DRUID
+                || getProfession() == com.alex.test.village.villagers.core.Profession.TRADESMAN
+                || getProfession() == com.alex.test.village.villagers.core.Profession.TEACHER
+                || getProfession() == com.alex.test.village.villagers.core.Profession.CARTOGRAPHER
                 || getProfession() == com.alex.test.village.villagers.core.Profession.COOK) {
             BlockPos tile = blockPosition();
             setPos(tile.getX() + 0.5, getY(), tile.getZ() + 0.5);
             setYRot(net.minecraft.core.Direction.fromYRot(getYRot()).toYRot());
+        }
+        // A lumberjack gets a little oak, and stands as far from it as at work.
+        if (getProfession() == com.alex.test.village.villagers.core.Profession.LUMBERJACK) {
+            net.minecraft.core.Direction facing = net.minecraft.core.Direction.fromYRot(getYRot());
+            if (previewTree == null && level() instanceof ServerLevel
+                    && !com.alex.test.village.villagers.lumberjack.LumberPreviewTree.standsAtATree(this, facing)) {
+                // Side on to whoever called him, who looks at his front, the tree to their right.
+                facing = facing.getCounterClockWise();
+                double back = com.alex.test.village.villagers.lumberjack.LumberPreviewTree.STAND - 1.0;
+                BlockPos tile = blockPosition();
+                setPos(tile.getX() + 0.5 - facing.getStepX() * back, getY(), tile.getZ() + 0.5 - facing.getStepZ() * back);
+            }
+            setYRot(facing.toYRot());
+            yBodyRot = yHeadRot = getYRot();
+            if (previewTree == null) previewTree = com.alex.test.village.villagers.lumberjack.LumberPreviewTree.inFrontOf(this);
         }
         professionPreviewPosition = position();
         professionPreviewYaw = getYRot();
@@ -3615,76 +4718,192 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         applyAnimation(clip.state());
         entityData.set(WORK_ANIMATION_SPEED, speed);
         animationTimer = 0;
-        if (clip.state().isBongos()) setBongoSequence();
+        int treeEnding = com.alex.test.village.villagers.lumberjack.LumberPreviewTree.ending(professionPreviewIndex);
+        if (getProfession().isGuardLike()) beginGuardPreview(clip, speed);
+        else if (clip.state().isBongos()) setBongoSequence();
+        else if (previewTree != null) startLumberShow(previewTree.nextShow(this, treeEnding), speed);
+        else if (isMinerAtRock()) startMinerSwing(speed);
         else entityData.set(WORK_ANIMATION_SEQUENCE, entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
         professionPreviewTicks = clip.previewTicks(speed);
         professionPreviewElapsed = 0;
         placePreviewStation(clip.state());
-        setCookProp(previewCookProp(clip.state()));
+        if (clip.state().isButcherWork()) showPreviewLead(clip.state() == VillagerAnimationState.BUTCHER_LEAD_WALK);
+        setBuildLoad(previewBuildLoad(clip.state()), null);
+        setCookProp(previewTree == null ? previewCookProp(clip.state())
+                : (treeEnding & LumberShow.PLANT) != 0 ? new ItemStack(net.minecraft.world.item.Items.OAK_SAPLING) : ItemStack.EMPTY);
+        if (isMinerAtRock()) placePreviewRock();
+        showPreviewTool(clip.state());
         setCustomName(Component.literal(getProfession().displayName() + " preview: "
-                + clip.state().name().toLowerCase(java.util.Locale.ROOT) + " (" + speed + "x)"));
+                + clip.label() + " (" + speed + "x)"));
         setCustomNameVisible(true);
+    }
+
+    /** A butcher's or rancher's preview walking its cow: the lead in hand, as LeadSupply shows it at work; after it the tool it was given. */
+    private void showPreviewLead(boolean lead) {
+        ItemStack held = getMainHandItem();
+        if (held.is(net.minecraft.world.item.Items.LEAD) == lead) return;
+        if (lead) previewTool = held.copy();
+        boolean sword = !lead && getProfession() == com.alex.test.village.villagers.core.Profession.BUTCHER;
+        setItemSlot(EquipmentSlot.MAINHAND, lead ? new ItemStack(net.minecraft.world.item.Items.LEAD)
+                : sword ? new ItemStack(net.minecraft.world.item.Items.IRON_SWORD) : ItemStack.EMPTY);
+        if (!lead && !previewTool.isEmpty()) setItemSlot(EquipmentSlot.MAINHAND, previewTool);
+    }
+
+    /** What a butcher's or rancher's preview had in hand before the lead; empty after a reload in the middle of it. */
+    private ItemStack previewTool = ItemStack.EMPTY;
+
+    /** A guard's preview: the shield up or down and the blow of this clip, played by {@link #workClip} as in a fight. */
+    private void beginGuardPreview(ProfessionAnimationPreview.Clip clip, float speed) {
+        setShieldOnArm(true);
+        setShieldRaised(clip.shieldUp());
+        setShieldHigh(clip.shieldHigh());
+        var blow = clip.blow();
+        if (blow != null) {
+            entityData.set(WORK_ANIMATION_SEQUENCE, blow.sequenceAfter(entityData.get(WORK_ANIMATION_SEQUENCE), false));
+        }
+        entityData.set(WORK_ANIMATION_SPEED, speed);   // raising a shield sets it to 1
     }
 
     /** The block a blacksmith preview works at, put on the tile in front; null when none is placed. */
     @Nullable private BlockPos previewStationPos;
+    /** The oak a lumberjack preview fells; null for every other preview. */
+    @Nullable private com.alex.test.village.villagers.lumberjack.LumberPreviewTree previewTree;
+    /** The still animal a rancher's or butcher's preview works on (RanchPreviewAnimal, ButcherPreviewAnimal); null for none. Never saved. */
+    @Nullable private net.minecraft.world.entity.animal.Animal previewAnimal;
     /** Ticks since the preview's current clip started. */
     private int professionPreviewElapsed;
 
     /**
      * Puts the block this clip works at in front of a blacksmith or cook preview (the clips are
-     * made against the next tile, tools/forge and tools/cook): the anvil end on, the smithing
+     * made against the next tile, tools/smith and tools/chef): the anvil with a long side to him, the smithing
      * table, a lit furnace facing the smith; for the cook a crafting table, a lit furnace (a lit
-     * smoker for the smoke wave) or a lit campfire, and nothing for its moments and the wait
-     * for a busy station. The last one goes first; a tile that is not empty is left alone.
+     * smoker for the smoke wave) or a lit campfire, and nothing for the chef's kiss; for the cartographer a cartography
+     * table for its three table clips. The last one goes first; a tile that is not empty is left alone.
      */
     private void placePreviewStation(VillagerAnimationState clip) {
         removePreviewStation();
         if (getProfession() != com.alex.test.village.villagers.core.Profession.BLACKSMITH
+                && getProfession() != com.alex.test.village.villagers.core.Profession.BUTCHER
+                && getProfession() != com.alex.test.village.villagers.core.Profession.DRUID
+                && getProfession() != com.alex.test.village.villagers.core.Profession.TRADESMAN
+                && getProfession() != com.alex.test.village.villagers.core.Profession.TEACHER
+                && getProfession() != com.alex.test.village.villagers.core.Profession.CARTOGRAPHER
+                && getProfession() != com.alex.test.village.villagers.core.Profession.ENCHANTER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.COOK) return;
         net.minecraft.core.Direction facing = net.minecraft.core.Direction.fromYRot(getYRot());
         net.minecraft.world.level.block.state.BlockState block = switch (clip) {
-            case SMITH_ANVIL, SMITH_ANVIL_HEAVY, SMITH_ENCHANT, SMITH_ENCHANT_TAP, SMITH_RECYCLE ->
-                    net.minecraft.world.level.block.Blocks.ANVIL.defaultBlockState()
-                            .setValue(net.minecraft.world.level.block.AnvilBlock.FACING, facing);
-            // The bar lies along the anvil's long top (tools/anvil): its long side toward him. A vanilla
+            // The clips are made for the anvil's long side toward him (tools/smith). A vanilla
             // anvil's top runs across its FACING, so the anvil faces his right.
-            case SMITH_ANVIL_DRAW -> net.minecraft.world.level.block.Blocks.ANVIL.defaultBlockState()
+            case SMITH_MAKE_3, SMITH_MAKE_2, SMITH_MAKE_1, SMITH_LIGHT_3, SMITH_LIGHT_2, SMITH_LIGHT_1,
+                 SMITH_MELT_3, SMITH_MELT_2, SMITH_MELT_1, SMITH_BOOK -> net.minecraft.world.level.block.Blocks.ANVIL.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.AnvilBlock.FACING, facing.getClockWise());
-            case SMITH_SMITHING -> net.minecraft.world.level.block.Blocks.SMITHING_TABLE.defaultBlockState();
-            case SMITH_FURNACE, COOK_FIRE_LIGHT, COOK_FIRE_FEED, COOK_LOAD, COOK_WAIT_PEEK, COOK_WAIT_HIPS,
-                 COOK_WAIT_SPOON, COOK_WAIT_TIDY, COOK_TAKE ->
+            case ENCH_PULL, ENCH_STUDY, ENCH_AHA -> net.minecraft.world.level.block.Blocks.BOOKSHELF.defaultBlockState();
+            case ENCH_LAY_OUT, ENCH_CRUSH, ENCH_WRITE, ENCH_REACH, ENCH_PAGE, ENCH_STRUGGLE, ENCH_SEAL, ENCH_PAPER, ENCH_BIND,
+                 ENCH_FIT, ENCH_OMEN, ENCH_TAKEN, ENCH_HOLLOW, ENCH_TWITCH, ENCH_DROPPED, ENCH_SLAM ->
+                    net.minecraft.world.level.block.Blocks.ENCHANTING_TABLE.defaultBlockState();
+            case SMITH_NETHERITE -> net.minecraft.world.level.block.Blocks.SMITHING_TABLE.defaultBlockState();
+            case BUTCHER_GRIND, BUTCHER_CHECK_EDGE -> net.minecraft.world.level.block.Blocks.GRINDSTONE.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.GrindstoneBlock.FACE,
+                            net.minecraft.world.level.block.state.properties.AttachFace.FLOOR)
+                    .setValue(net.minecraft.world.level.block.GrindstoneBlock.FACING, facing);
+            case BUTCHER_STEEL, BUTCHER_CUT_BIG, BUTCHER_CUT_CHICKEN, BUTCHER_FINISH ->
+                    net.minecraft.world.level.block.Blocks.STRIPPED_OAK_LOG.defaultBlockState();
+            case SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT,
+                 COOK_FUEL_IN, COOK_PEEL_IN, COOK_PEEL_OUT, COOK_HEAT_PEEK, COOK_HEAT_STAND ->
                     net.minecraft.world.level.block.Blocks.FURNACE.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.FurnaceBlock.FACING, facing.getOpposite())
                     .setValue(net.minecraft.world.level.block.FurnaceBlock.LIT, true);
-            case COOK_KNEAD, COOK_COOKIES, COOK_WHISK, COOK_PIE, COOK_CHOP_STIR, COOK_GILD, COOK_WHITTLE,
-                 COOK_PRESS_CANE -> net.minecraft.world.level.block.Blocks.CRAFTING_TABLE.defaultBlockState();
-            case COOK_WAIT_SMOKE -> net.minecraft.world.level.block.Blocks.SMOKER.defaultBlockState()
+            case COOK_STEW_CHOP, COOK_STEW_STIR, COOK_DOUGH_KNEAD, COOK_DOUGH_ROLL, COOK_POLISH,
+                 COOK_CARVE, COOK_SHOW_PLATE ->
+                    net.minecraft.world.level.block.Blocks.CRAFTING_TABLE.defaultBlockState();
+            case COOK_SMOKE_WAVE -> net.minecraft.world.level.block.Blocks.SMOKER.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.SmokerBlock.FACING, facing.getOpposite())
                     .setValue(net.minecraft.world.level.block.SmokerBlock.LIT, true);
-            case COOK_CAMP_LAY, COOK_CAMP_TURN, COOK_CAMP_WAIT, COOK_CAMP_TAKE ->
+            case COOK_CAMP_WAIT, COOK_PAN_SHAKE, COOK_PAN_FLIP ->
                     net.minecraft.world.level.block.Blocks.CAMPFIRE.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.CampfireBlock.FACING, facing.getOpposite())
                     .setValue(net.minecraft.world.level.block.CampfireBlock.LIT, true);
+            case CARTO_DRAW, CARTO_ROLL, CARTO_STUDY ->
+                    net.minecraft.world.level.block.Blocks.CARTOGRAPHY_TABLE.defaultBlockState();
+            // The druid kneels and heaves at a sapling (a look only: it is taken away before the next move).
+            case DRUID_TREE_KNEEL, DRUID_TREE_COAX, DRUID_TREE_WHISPER, DRUID_TREE_SOIL, DRUID_TREE_RISE, DRUID_TREE_DRAW,
+                 DRUID_TREE_SWAY, DRUID_TREE_BREATHER, DRUID_TREE_BURST ->
+                    net.minecraft.world.level.block.Blocks.OAK_SAPLING.defaultBlockState();
+            // The Tradesman digs in an open barrel, and counts his emeralds into one.
+            case TRADE_RUMMAGE, TRADE_PAYIN -> net.minecraft.world.level.block.Blocks.BARREL.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.BarrelBlock.FACING, net.minecraft.core.Direction.UP)
+                    .setValue(net.minecraft.world.level.block.BarrelBlock.OPEN, true);
+            // The same with a barrel lying on its side, its lid towards him.
+            case TRADE_RUMMAGE_LOW, TRADE_PAYIN_LOW -> net.minecraft.world.level.block.Blocks.BARREL.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.BarrelBlock.FACING, facing.getOpposite())
+                    .setValue(net.minecraft.world.level.block.BarrelBlock.OPEN, true);
+            // The Teacher teaches behind his lectern, and marks on it: with a book of his own, or in the one that lies there.
+            case TEACH_SHOW, TEACH_EXPLAIN, TEACH_POINT, TEACH_ACT_SWING, TEACH_ACT_SWORD, TEACH_ACT_BOW, TEACH_ACT_FOOD,
+                 TEACH_ACT_SMALL, TEACH_READ_ALOUD, TEACH_READ_QUIET, TEACH_MARK, TEACH_MARK_OWN, TEACH_QUESTION ->
+                    net.minecraft.world.level.block.Blocks.LECTERN.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LecternBlock.FACING, facing.getOpposite())
+                    .setValue(net.minecraft.world.level.block.LecternBlock.HAS_BOOK, clip == VillagerAnimationState.TEACH_MARK_OWN);
             default -> null;
         };
         if (block == null) return;
         BlockPos pos = blockPosition().relative(facing);
-        if (!level().getBlockState(pos).isAir()) return;
+        if (!level().getBlockState(pos).isAir() || !block.canSurvive(level(), pos)) return;
         level().setBlock(pos, block, net.minecraft.world.level.block.Block.UPDATE_ALL);
         previewStationPos = pos;
     }
 
+    /**
+     * A miner preview's block: stone at the height of his head (the floor is already there), which takes his
+     * hits as at work ({@link #tickPreviewRock}).
+     */
+    private void placePreviewRock() {
+        BlockPos pos = blockPosition().relative(net.minecraft.core.Direction.fromYRot(getYRot())).above();
+        if (!level().getBlockState(pos).isAir()) return;
+        level().setBlock(pos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),
+                net.minecraft.world.level.block.Block.UPDATE_ALL);
+        level().destroyBlockProgress(getId(), pos, -1);
+        previewStationPos = pos;
+    }
+
+    /** That stone's hits, as at work: sound, chips and more cracks with each, gone with the last. */
+    private void tickPreviewRock(int ticks) {
+        if (previewStationPos == null || !isMinerAtRock() || !(level() instanceof ServerLevel server)) return;
+        float speed = entityData.get(WORK_ANIMATION_SPEED);
+        int hits = ProfessionAnimationPreview.MINER_HITS;
+        for (int hit = 1; hit <= hits; hit++) {
+            if (ticks != MinerSwing.hitTick(hit, speed)) continue;
+            if (hit < hits) {
+                com.alex.test.village.villagers.miner.MinerHit.strike(server, this, previewStationPos);
+                server.destroyBlockProgress(getId(), previewStationPos,
+                        com.alex.test.village.villagers.miner.MinerHit.cracks(hit, hits));
+            } else {
+                server.destroyBlockProgress(getId(), previewStationPos, -1);
+                if (server.getBlockState(previewStationPos).is(net.minecraft.world.level.block.Blocks.STONE)) {
+                    server.destroyBlock(previewStationPos, false);
+                }
+            }
+        }
+    }
+
     /** Takes away the block {@link #placePreviewStation} put down, if it is still one of ours. */
     public void removePreviewStation() {
+        if (previewTree != null) previewTree.clear(level());
         if (previewStationPos == null) return;
+        level().destroyBlockProgress(getId(), previewStationPos, -1);
         var state = level().getBlockState(previewStationPos);
         if (state.getBlock() instanceof net.minecraft.world.level.block.AnvilBlock
                 || state.is(net.minecraft.world.level.block.Blocks.SMITHING_TABLE)
+                || state.is(net.minecraft.world.level.block.Blocks.GRINDSTONE)
+                || state.is(net.minecraft.world.level.block.Blocks.STRIPPED_OAK_LOG)
                 || state.is(net.minecraft.world.level.block.Blocks.FURNACE)
                 || state.is(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE)
                 || state.is(net.minecraft.world.level.block.Blocks.SMOKER)
-                || state.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)) {
+                || state.is(net.minecraft.world.level.block.Blocks.OAK_SAPLING)
+                || state.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                || state.is(net.minecraft.world.level.block.Blocks.CARTOGRAPHY_TABLE)
+                || state.is(net.minecraft.world.level.block.Blocks.BARREL)
+                || state.is(net.minecraft.world.level.block.Blocks.LECTERN)
+                || state.is(net.minecraft.world.level.block.Blocks.STONE)) {
             level().setBlock(previewStationPos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
                     net.minecraft.world.level.block.Block.UPDATE_ALL);
         }
@@ -3694,17 +4913,70 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /**
      * A stand-in for what a cook preview's clip shows in a fist (the real cook shows its own
      * fuel, food and dish): coal for the fire, raw beef going in, cooked beef coming out and
-     * presented, a cookie, a golden apple, the sugar cane. Empty for every other clip.
+     * presented, a cookie, a golden apple, the sugar cane; beetroot soup for the two stew clips,
+     * which take the food's colour from it (client CookProps); for the smith's, what it has made. Empty for every other clip.
      */
     private static ItemStack previewCookProp(VillagerAnimationState clip) {
+        if (clip.isRanchWork()) return com.alex.test.village.villagers.rancher.RanchPreviewAnimal.prop(clip);
+        if (clip.isButcherWork()) return com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.prop(clip);
+        // The thing the lesson is about: the one this move acts out, else a miner's.
+        if (clip.isTeacherWork()) return !clip.showsLessonThing() ? ItemStack.EMPTY : new ItemStack(switch (clip) {
+            case TEACH_ACT_SWORD -> net.minecraft.world.item.Items.IRON_SWORD;
+            case TEACH_ACT_BOW -> net.minecraft.world.item.Items.BOW;
+            case TEACH_ACT_FOOD -> net.minecraft.world.item.Items.BREAD;
+            case TEACH_ACT_SMALL -> net.minecraft.world.item.Items.EMERALD;
+            default -> net.minecraft.world.item.Items.IRON_PICKAXE;
+        });
+        // The good he sells: food to sniff at, a tool to polish, else a log; nothing yet at the hello, no more at the thanks.
+        if (clip.isTrade()) return switch (clip) {
+            case TRADE_GREET, TRADE_THANKS -> ItemStack.EMPTY;
+            case TRADE_SNIFF -> new ItemStack(net.minecraft.world.item.Items.BREAD);
+            case TRADE_POLISH -> new ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE);
+            default -> new ItemStack(net.minecraft.world.item.Items.OAK_LOG);
+        };
         return switch (clip) {
-            case COOK_FIRE_LIGHT, COOK_FIRE_FEED -> new ItemStack(net.minecraft.world.item.Items.COAL);
-            case COOK_LOAD, COOK_CAMP_LAY -> new ItemStack(net.minecraft.world.item.Items.BEEF);
-            case COOK_TAKE, COOK_CAMP_TAKE, COOK_PRESENT -> new ItemStack(net.minecraft.world.item.Items.COOKED_BEEF);
-            case COOK_COOKIES -> new ItemStack(net.minecraft.world.item.Items.COOKIE);
-            case COOK_GILD -> new ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE);
-            case COOK_PRESS_CANE -> new ItemStack(net.minecraft.world.item.Items.SUGAR_CANE);
+            case COOK_FUEL_IN -> new ItemStack(net.minecraft.world.item.Items.COAL);
+            case COOK_PEEL_IN, COOK_PAN_SHAKE, COOK_PAN_FLIP -> new ItemStack(net.minecraft.world.item.Items.BEEF);
+            case COOK_PEEL_OUT -> new ItemStack(net.minecraft.world.item.Items.COOKED_BEEF);
+            // Any item at all: the peel leans on the oven while he waits.
+            case COOK_HEAT_PEEK, COOK_HEAT_STAND, COOK_SMOKE_WAVE -> new ItemStack(net.minecraft.world.item.Items.BEEF);
+            case COOK_DOUGH_ROLL -> new ItemStack(net.minecraft.world.item.Items.COOKIE);
+            case COOK_POLISH, COOK_SHOW_PLATE -> new ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE);
+            case COOK_STEW_CHOP, COOK_STEW_STIR -> new ItemStack(net.minecraft.world.item.Items.BEETROOT_SOUP);
+            case COOK_DOUGH_KNEAD -> new ItemStack(net.minecraft.world.item.Items.BREAD);
+            case COOK_CARVE -> new ItemStack(net.minecraft.world.item.Items.OAK_PLANKS);
+            case SMITH_MAKE_3, ENCH_FIT -> new ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE);
+            case SMITH_MAKE_2, SMITH_BOOK -> new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
+            case SMITH_MAKE_1, SMITH_MELT_3 -> new ItemStack(net.minecraft.world.item.Items.IRON_AXE);
+            case SMITH_LIGHT_3 -> new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE);
+            case SMITH_LIGHT_2 -> new ItemStack(net.minecraft.world.item.Items.SHEARS);
+            case SMITH_LIGHT_1 -> new ItemStack(net.minecraft.world.item.Items.BUCKET);
+            case SMITH_MELT_2 -> new ItemStack(net.minecraft.world.item.Items.GOLDEN_HELMET);
+            case SMITH_MELT_1 -> new ItemStack(net.minecraft.world.item.Items.DIAMOND_SHOVEL);
+            case SMITH_NETHERITE -> new ItemStack(net.minecraft.world.item.Items.NETHERITE_PICKAXE);
+            case SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT -> new ItemStack(net.minecraft.world.item.Items.IRON_INGOT);
             default -> ItemStack.EMPTY;
+        };
+    }
+
+    /** What a cartographer preview has in its hand, for the eye only: a shovel on the road, a fence for the post, else nothing. */
+    private void showPreviewTool(VillagerAnimationState clip) {
+        if (getProfession() != com.alex.test.village.villagers.core.Profession.CARTOGRAPHER) return;
+        if (clip == VillagerAnimationState.CARTO_SHOVEL) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.IRON_SHOVEL), Long.MAX_VALUE);
+        else if (clip == VillagerAnimationState.CARTO_POST) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.OAK_FENCE), Long.MAX_VALUE);
+        else clearDisplayItem();
+    }
+
+    /** What a Builder preview puts in place: stone bricks, for the one-hand moves a flower, a torch and a lantern. */
+    @Nullable
+    private static BlockState previewBuildLoad(VillagerAnimationState clip) {
+        if (!clip.isBuilderPlacing()) return null;
+        return switch (clip) {
+            case BUILDER_FIX_LOW -> net.minecraft.world.level.block.Blocks.POPPY.defaultBlockState();
+            case BUILDER_FIX_MID -> net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState();
+            case BUILDER_FIX_HIGH -> net.minecraft.world.level.block.Blocks.LANTERN.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true);
+            default -> net.minecraft.world.level.block.Blocks.STONE_BRICKS.defaultBlockState();
         };
     }
 
@@ -3738,11 +5010,24 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     private void tickProfessionAnimationPreview() {
         holdProfessionPreviewInPlace();
-        // The hammer's clink on the anvil at each blow, at normal speed only (the blows are ticks).
+        // The deal has thrown the good away: the next move takes out a new one, even if it is the same again.
+        if (professionPreviewTicks == 2 && (getAnimation() == VillagerAnimationState.TRADE_DEAL
+                || getAnimation() == VillagerAnimationState.TRADE_DEAL_SHORT)) setCookProp(ItemStack.EMPTY);
         int clipTicks = professionPreviewElapsed++;
-        if (previewStationPos != null && entityData.get(WORK_ANIMATION_SPEED) == 1f
-                && level() instanceof net.minecraft.server.level.ServerLevel server) {
-            com.alex.test.village.villagers.blacksmith.SmithStrikes.tick(server, previewStationPos, getAnimation(), clipTicks);
+        tickPreviewRock(clipTicks);
+        if (isShieldRaised() && clipTicks == 40) joltShield();   // a guard's preview: a blow lands on the shield
+        // The rancher's moves with the lead are the butcher's.
+        boolean butcher = getProfession() == com.alex.test.village.villagers.core.Profession.BUTCHER || getAnimation().isButcherWork();
+        previewAnimal = butcher ? com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.tick(this, previewAnimal,
+                clipTicks, entityData.get(WORK_ANIMATION_SPEED))
+                : com.alex.test.village.villagers.rancher.RanchPreviewAnimal.tick(this, previewAnimal, clipTicks,
+                entityData.get(WORK_ANIMATION_SPEED));
+        if (previewTree != null) previewTree.tick(level(), clipTicks, entityData.get(WORK_ANIMATION_SPEED));
+        if (entityData.get(WORK_ANIMATION_SPEED) == 1f && level() instanceof net.minecraft.server.level.ServerLevel server) {
+            if (butcher) {
+                com.alex.test.village.villagers.butcher.behavior.ButcherMoves.effects(server,
+                        previewStationPos != null ? previewStationPos : blockPosition(), this, getAnimation(), clipTicks + 1);
+            }
         }
         if (previewMusicTicks >= 0 && professionPreviewOnly != null && professionPreviewOnly.isBongos()) {
             // Clip time 0 is song time 0. The client starts the clip on the tick it sees the
@@ -3771,6 +5056,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (professionPreviewOnly == null && ProfessionAnimationPreview.clips(getProfession()).size() > 1) {
                 professionPreviewIndex++;
                 beginProfessionPreviewClip();
+            } else if (getAnimation().isRanchWork()) {
+                // The sheep loses its wool by the server's clock: start both again, or one lag leaves them apart for good.
+                beginProfessionPreviewClip();
             } else {
                 professionPreviewTicks = Integer.MAX_VALUE;
             }
@@ -3794,7 +5082,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (now == previewStartAt) {
             // Work and eat clips restart on a new sequence, not on the state alone.
             this.entityData.set(WORK_ANIMATION_SPEED, 1f);
-            this.entityData.set(WORK_ANIMATION_SEQUENCE, this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
+            this.entityData.set(WORK_ANIMATION_SEQUENCE, previewAnimation == VillagerAnimationState.LUMBER_CHOP
+                    ? LumberShow.pack(LumberShow.demoFall(1f), false, true, LumberShow.REST | LumberShow.PROUD, true, now)
+                    : this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
             this.entityData.set(EAT_ANIMATION_SEQUENCE, this.entityData.get(EAT_ANIMATION_SEQUENCE) + 1);
         }
         if (getAnimation() != previewAnimation) applyAnimation(previewAnimation);
@@ -3871,15 +5161,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public boolean isEating() {
         return getAnimation() == VillagerAnimationState.EAT;
-    }
-
-    /**
-     * Reading in the library. The open book is drawn by the renderer from this
-     * state alone -- it is a prop, never an inventory item -- so it disappears
-     * the moment the animation changes for any reason.
-     */
-    public boolean isReadingBook() {
-        return getAnimation() == VillagerAnimationState.READ;
     }
 
     /**
@@ -3977,8 +5258,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
         if (cache == null) return false;
         var anims = cache.get(new net.minecraft.resources.ResourceLocation(DynamicVillages.MODID,
-                "animations/base_villager.animation.json"));
+                clipFile(name)));
         return anims != null && anims.getAnimation(name) != null;
+    }
+
+    /** The animation file a clip is in: the guard's moves, the lumberjack's, the butcher's, the smith's, the Tradesman's and the Teacher's have their own. */
+    private static String clipFile(String clip) {
+        return clip.startsWith("ench_") ? "animations/enchanter.animation.json"
+                : clip.startsWith(com.alex.test.animation.GuardClips.PREFIX) ? com.alex.test.animation.GuardClips.FILE
+                : clip.startsWith("teach_") ? "animations/teacher_animations.animation.json"
+                : clip.startsWith("lib_") ? com.alex.test.animation.LibraryClips.FILE
+                : clip.startsWith("lumber_") ? "animations/lumberjack.animation.json"
+                : clip.startsWith("butcher_") ? "animations/butcher.animation.json"
+                : clip.startsWith("smith_") ? "animations/smith.animation.json"
+                : clip.startsWith("miner_") ? MinerSwing.FILE
+                : TRADE_CLIP_NAMES.contains(clip) ? "animations/tradesman_animations.animation.json"
+                : "animations/base_villager.animation.json";
     }
 
     /** Set by the brain each tick from wellbeing; drives the sad walk and the slower pace. */
@@ -4345,9 +5640,78 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return bodyTickTime;
     }
 
+    // -------------------------------------------------------------------------
+    // On a trip
+    //
+    // The villager is out in the world and nobody sees it leave or come: its body stays, or the village would look
+    // for it, free its bed and give its name away. It waits below the world, where nothing in the village can bump
+    // into it, heal it or count it, and does not tick. Whether it is really away is only ever the village's word.
+    // -------------------------------------------------------------------------
+
+    /** How far below the world's floor a body waits: past every reach, above where the void begins to hurt. */
+    private static final int TRIP_DEPTH = 60;
+    private static final int TRIP_CHECK_TICKS = 100;
+    private int tripTicks;
+
+    /** Out on a trip: the body is only kept, nobody sees or meets it. */
+    public boolean isOnTrip() {
+        return this.entityData.get(ON_TRIP);
+    }
+
+    public void setOnTrip(boolean away) {
+        this.entityData.set(ON_TRIP, away);
+        tripTicks = 0;
+    }
+
+    /** Whether the body is down where it waits. */
+    public boolean isBelowWorld() {
+        return getY() < level().getMinBuildHeight();
+    }
+
+    /** Down under the spot it stands on, out of everybody's way. */
+    public void waitBelowWorld() {
+        stopRiding();
+        getNavigation().stop();
+        setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        fallDistance = 0f;
+        moveTo(getX(), level().getMinBuildHeight() - TRIP_DEPTH, getZ(), getYRot(), 0f);
+    }
+
+    private void tickOnTrip() {
+        setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        fallDistance = 0f;
+        if (++tripTicks % TRIP_CHECK_TICKS == 0) com.alex.test.village.cartography.VillageTrips.checkBody(this);
+    }
+
+    @Override
+    public boolean isInvisible() {
+        return isOnTrip() || super.isInvisible();
+    }
+
+    /** Away: players' games are not told of the body at all, or a map mod may show it under the Map Room. */
+    @Override
+    public boolean broadcastToPlayer(net.minecraft.server.level.ServerPlayer player) {
+        return !isOnTrip() && super.broadcastToPlayer(player);
+    }
+
+    @Override
+    public boolean canBeSeenByAnyone() {
+        return !isOnTrip() && super.canBeSeenByAnyone();
+    }
+
+    @Override
+    public boolean isPickable() {
+        return !isOnTrip() && super.isPickable();
+    }
+
     @Override
     public void tick() {
         if (!level().isClientSide) bodyTickTime = level().getGameTime();
+        // One killed by a command while away falls over and goes like any other.
+        if (!level().isClientSide && isOnTrip() && isAlive()) {
+            tickOnTrip();
+            return;
+        }
         if (!level().isClientSide && isProfessionAnimationPreview()) holdProfessionPreviewInPlace();
         boolean chairPreview = !level().isClientSide && getTags().contains(CHAIR_PREVIEW_TAG);
         if (chairPreview) {
@@ -4356,7 +5720,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 return;
             }
             if (!isNoAi()) setNoAi(true);
-            if (getAnimation() != VillagerAnimationState.CHAIR_SIT)
+            // The tavern's clips may play on it (/vtest tavern ...), so a table can be tested at any hour; the library's too.
+            if (getAnimation() != VillagerAnimationState.CHAIR_SIT && !getAnimation().isTalk() && !getAnimation().isLibraryMove()
+                    && !com.alex.test.village.brain.TavernLife.isTavernDoing(getAnimation()))
                 setAnimation(VillagerAnimationState.CHAIR_SIT);
         } else if (!level().isClientSide && !isChairSeated()
                 && getAnimation() == VillagerAnimationState.CHAIR_SIT) {
@@ -4365,9 +5731,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             setAnimation(VillagerAnimationState.IDLE);
         }
         if (!level().isClientSide) expireDisplayItem();
+        if (!level().isClientSide) expireWatching();
         if (!level().isClientSide && villageLink != null) rejectDisallowedEquipment();
         if (!level().isClientSide && villageLink != null
-                && (tickCount + getId()) % ARMOR_STOW_CHECK_TICKS == 0) stowArmorUnlessGuard();
+                && (tickCount + getId()) % ARMOR_STOW_CHECK_TICKS == 0) {
+            stowArmorUnlessGuard();
+            com.alex.test.village.villagers.lumberjack.PendingSaplings.check(this);
+        }
         if (!level().isClientSide && isSleeping()) holdStillWhileSleeping();
         if (!level().isClientSide && isEating()) holdStillWhileEating();
         super.tick();
@@ -4377,15 +5747,35 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (getProfession() == Profession.CAPTAIN) moveCloak();
             tickHandOrbSparkles();
             tickTillDirt();
-            tickChopBites();
+            lumberShow.tick();
+            tickDruidMove();
+            seeTeacherMove();
+            com.alex.test.client.TeacherSounds.tick(this);
+            seeLibraryMove();
+            com.alex.test.client.LibrarySounds.tick(this);
+            com.alex.test.client.TalkGaze.tick(this);
+            if (seenWorkSequence != workSequence()) {
+                sawWorkBegin = seenWorkSequence != Integer.MIN_VALUE;
+                seenWorkSequence = workSequence();
+                seenWorkSequenceTick = tickCount;
+                // A smith already at it when he came into view here: his sequence is the game time he began (startWorkAnimation).
+                int since = (int) level().getGameTime() - seenWorkSequence;
+                if (!sawWorkBegin && getAnimation().isSmithProps() && since > 0 && since < 24000) seenWorkSequenceTick -= since;
+            }
             com.alex.test.client.SmithBlows.tick(this);
+            tickEnchanterClip();
+            com.alex.test.client.CookSmoke.tick(this);
+            com.alex.test.client.TradeDust.tick(this);
         }
         if (!level().isClientSide) {
             if (isProfessionAnimationPreview()) {
                 tickProfessionAnimationPreview();
                 return;
             }
-            if (chairPreview) return;
+            if (chairPreview) {
+                if (animationTimer > 0 && --animationTimer == 0) setAnimation(VillagerAnimationState.CHAIR_SIT);
+                return;
+            }
             if (level() instanceof ServerLevel serverLevel && getProfession().isGuardLike()) {
                 repairEquipmentFromExperience(serverLevel);
             }
@@ -4395,9 +5785,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (com.alex.test.village.brain.TickStagger.isSlot(tickCount, getId(),
                     com.alex.test.village.brain.TickStagger.CHECK_PERIOD_TICKS)) {
                 ensureProfessionSkillsInitialized();
+                setShieldOnArm(isProfessionAnimationPreview()
+                        || com.alex.test.village.villagers.guard.GuardSkillEffects.carriesShield(this));
             }
             if (bubbleTicks > 0 && --bubbleTicks == 0) clearBubble();
             tickHurryLease();
+            tickRoadPaceLease();
             settleRunLanding();
             tickMocapRootMotion();
             tickStairStepAssist();
@@ -4453,6 +5846,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Nods once: a "yes" played over whatever else the villager is doing. Server side. */
     public void nod() {
         if (!level().isClientSide) triggerAnim("nod_controller", "nod");
+    }
+
+    /** On the client a nod is left out over a talk's own clip: that has its own head, and the two would jerk. */
+    @Override
+    public void triggerAnim(@Nullable String controllerName, String animName) {
+        if (level().isClientSide && "nod_controller".equals(controllerName) && makesTalkMove()) return;
+        GeoEntity.super.triggerAnim(controllerName, animName);
     }
 
     /** Puts a display item away now; a real item in hand is left alone. */
@@ -4523,6 +5923,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
         return source.is(net.minecraft.world.damagesource.DamageTypes.SWEET_BERRY_BUSH)
+                || isOnTrip() && !source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)
                 || super.isInvulnerableTo(source);
     }
 
@@ -4842,19 +6243,48 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return manager;
     }
 
+    /** Client only: the fist holding a lead as last drawn, in blocks from the feet (x its right, y up, z behind), and when. */
+    private float leadX, leadY, leadZ;
+    private int leadDrawnTick = -100;
+    /** Client only: the hand that had the lead, and after it changed hands how far off the new one it still is and since when. */
+    private boolean leadLeft;
+    private float leadOffX, leadOffY, leadOffZ, leadOffSince;
+    /** It is over in the other hand after this many ticks, as the arms ease from one clip into the next. */
+    private static final float LEAD_OVER_TICKS = 8f;
+
+    /** The renderer drew the lead in this fist: the rope starts there, after a change of hands over a few ticks from the other. */
+    public void leadDrawnAt(float x, float y, float z, boolean left, float partialTick) {
+        float now = tickCount + partialTick;
+        if (tickCount - leadDrawnTick > 2) {
+            leadOffSince = now - LEAD_OVER_TICKS;
+        } else if (left != leadLeft) {
+            leadOffX = leadX - x;
+            leadOffY = leadY - y;
+            leadOffZ = leadZ - z;
+            leadOffSince = now;
+        }
+        leadLeft = left;
+        float off = Mth.clamp(1f - (now - leadOffSince) / LEAD_OVER_TICKS, 0f, 1f);
+        leadX = x + off * leadOffX;
+        leadY = y + off * leadOffY;
+        leadZ = z + off * leadOffZ;
+        leadDrawnTick = tickCount;
+    }
+
     /**
-     * Where a lead's rope meets this villager: its right hand, not the middle
-     * of its chest. Only changes how the rope is drawn.
+     * Where a lead's rope meets this villager: the fist that holds the lead as it was last drawn, else
+     * about where its right hand is, not the middle of its chest. Only changes how the rope is drawn.
      */
     @Override
     public Vec3 getRopeHoldPosition(float partialTicks) {
         float yaw = Mth.lerp(partialTicks, yBodyRotO, yBodyRot) * Mth.DEG_TO_RAD;
         double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
-        double right = 0.35, forward = 0.25;
+        boolean drawn = level().isClientSide && tickCount - leadDrawnTick <= 2;
+        double right = drawn ? leadX : 0.35, forward = drawn ? -leadZ : 0.25;
         Vec3 pos = getPosition(partialTicks);
         return new Vec3(
                 pos.x - sin * forward - cos * right,
-                pos.y + getBbHeight() * 0.6 * 0.95,
+                pos.y + (drawn ? leadY : getBbHeight() * 0.6 * 0.95),
                 pos.z + cos * forward - sin * right);
     }
 
@@ -4875,15 +6305,36 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return new VillagerMenu(id, this, player);
     }
 
+    /** The stuck watch's outline ({@link #setWatchGlow}). */
+    private boolean watchGlow;
+
+    /**
+     * The white outline round a villager the stuck watch caught. Never saved, unlike Minecraft's own Glowing
+     * flag: a game closed, crashed or walked away from during a catch used to leave the villager glowing for good.
+     */
+    public void setWatchGlow(boolean on) {
+        watchGlow = on;
+        setSharedFlag(FLAG_GLOWING, isCurrentlyGlowing());
+    }
+
+    @Override
+    public boolean isCurrentlyGlowing() {
+        return watchGlow || super.isCurrentlyGlowing();
+    }
+
     // -------------------------------------------------------------------------
     // Persistence
     // -------------------------------------------------------------------------
+
+    /** In every save since the stuck watch stopped using the saved Glowing flag (2026-12-23). */
+    private static final String TAG_GLOW_CLEANED = "WatchGlowCleaned";
 
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         ensureProfessionSkillsInitialized();
         tag.putUUID("NpcId", npcId);
+        tag.putBoolean(TAG_GLOW_CLEANED, true);
         if (!level().isClientSide && villageLink != null) {
             try {
                 VillageManagerRegistry.flushBrainForSave(this);
@@ -4902,6 +6353,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (isProfessionAnimationPreview()) {
             tag.putFloat("ProfessionAnimationPreviewSpeed", entityData.get(WORK_ANIMATION_SPEED));
             if (professionPreviewOnly != null) tag.putInt("ProfessionAnimationPreviewOnly", professionPreviewOnly.getId());
+            if (previewTree != null) tag.put("ProfessionAnimationPreviewTree", previewTree.save());
             if (previewMusicTicks >= 0) tag.putBoolean("ProfessionAnimationPreviewMusic", true);
             if (previewStationPos != null) tag.putLong("ProfessionAnimationPreviewStation", previewStationPos.asLong());
         }
@@ -4910,6 +6362,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (getBardSkin() >= 0) tag.putInt("BardSkin", getBardSkin());
         if (getMinerSkin() >= 0) tag.putInt("MinerSkin3", getMinerSkin());
         if (dirt > 0f) tag.putFloat("Dirt", dirt);
+        if (isOnTrip()) tag.putBoolean("OnTrip", true);
         if (lieDownFrom != null && isSleeping()) tag.putLong("LieDownFrom", lieDownFrom.asLong());
         if (!(this instanceof MayorEntity)) {
             tag.putBoolean("ProfessionSkillsInitialized", professionSkillsInitialized);
@@ -4927,7 +6380,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         super.readAdditionalSaveData(tag);
         loadedFromSave = true;
         if (tag.hasUUID("NpcId")) npcId = tag.getUUID("NpcId");
+        // Once per villager from an older save: a stuck watch glow left on. A summoned one has no NpcId and keeps its own.
+        if (tag.hasUUID("NpcId") && !tag.getBoolean(TAG_GLOW_CLEANED)) setGlowingTag(false);
         if (tag.contains("BrainData")) brainData = tag.getCompound("BrainData");
+        if (tag.getBoolean("OnTrip")) setOnTrip(true);
         lieDownFrom = tag.contains("LieDownFrom", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("LieDownFrom")) : null;
         if (tag.contains("LumberjackSkin", Tag.TAG_INT)) {
             int skin = tag.getInt("LumberjackSkin");
@@ -4993,6 +6449,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (tag.getBoolean("ProfessionAnimationPreviewMusic")) previewMusicTicks = 0;
             if (tag.contains("ProfessionAnimationPreviewStation", Tag.TAG_LONG))
                 previewStationPos = BlockPos.of(tag.getLong("ProfessionAnimationPreviewStation"));
+            if (tag.contains("ProfessionAnimationPreviewTree", Tag.TAG_COMPOUND))
+                previewTree = com.alex.test.village.villagers.lumberjack.LumberPreviewTree.load(
+                        tag.getCompound("ProfessionAnimationPreviewTree"));
             startProfessionAnimationPreview(tag.getFloat("ProfessionAnimationPreviewSpeed"));
         }
     }

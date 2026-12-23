@@ -6,6 +6,7 @@ import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.building.Building;
@@ -182,12 +183,14 @@ public final class MakeTorchesActivity extends Activity {
             }
             case SMELTING -> {
                 CraftingStation.face(ctx.npc(), furnace.table());
+                CraftingBubble.working(ctx.level(), furnace.table(), Items.CHARCOAL);
                 ctx.npc().setAnimation(VillagerAnimationState.CRAFTING);
                 if (timer % PARTICLE_INTERVAL == 0) furnaceEffects(ctx);
                 if (--timer > 0) return Status.RUNNING;
                 setFurnaceLit(ctx, false);
                 furnace.release(ctx);
                 if (!smeltCharcoal(ctx)) return Status.FAILED;
+                CraftingBubble.made(ctx.level(), furnace.table(), new ItemStack(Items.CHARCOAL));
                 if (!walkToTable(ctx)) return Status.FAILED;
             }
             case WALK_TO_TABLE -> {
@@ -206,11 +209,14 @@ public final class MakeTorchesActivity extends Activity {
             }
             case CRAFTING -> {
                 CraftingStation.face(ctx.npc(), table.table());
+                CraftingBubble.working(ctx.level(), table.table(), sticksOnly ? Items.STICK : Items.TORCH);
                 ctx.npc().setAnimation(VillagerAnimationState.CRAFT_TABLE);
                 if (--timer > 0) return Status.RUNNING;
                 ctx.npc().setAnimation(VillagerAnimationState.IDLE);
                 table.release(ctx);
-                return craftAtTable(ctx) ? Status.DONE : Status.FAILED;
+                if (!craftAtTable(ctx)) return Status.FAILED;
+                CraftingBubble.made(ctx.level(), table.table(), new ItemStack(sticksOnly ? Items.STICK : Items.TORCH));
+                return Status.DONE;
             }
         }
         return Status.RUNNING;

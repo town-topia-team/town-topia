@@ -24,8 +24,8 @@ import java.util.UUID;
 /**
  * The soft spell-weaving loop an enchanter makes while it writes a book.
  * Started on this client for each enchanter near the player whose
- * {@link NpcEntity#isEnchanting()} is on; follows it, and fades out when the
- * book is done, the enchanter is gone, or the player walks away. Loud inside
+ * {@link NpcEntity#isWritingBook()} is true; follows it, and fades out when the
+ * book is done or put aside, the enchanter is gone, or the player walks away. Loud inside
  * the library it writes in, softer outside where the walls muffle it.
  */
 @Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
@@ -78,7 +78,7 @@ public final class EnchanterSound extends AbstractTickableSoundInstance {
         if (level == null || player == null || minecraft.isPaused()) return;
         if (level.getGameTime() % SCAN_INTERVAL != 0) return;
         for (NpcEntity npc : level.getEntitiesOfClass(NpcEntity.class,
-                player.getBoundingBox().inflate(START_RANGE), NpcEntity::isEnchanting)) {
+                player.getBoundingBox().inflate(START_RANGE), NpcEntity::isWritingBook)) {
             if (npc.distanceToSqr(player) > START_RANGE * START_RANGE) continue;
             EnchanterSound current = PLAYING.get(npc.getUUID());
             if (current != null && !current.isStopped() && !current.fadingOut) continue;
@@ -109,7 +109,7 @@ public final class EnchanterSound extends AbstractTickableSoundInstance {
             return;
         }
         follow(enchanter);
-        if (!enchanter.isEnchanting() || enchanter.distanceToSqr(minecraft.player) > STOP_RANGE * STOP_RANGE) {
+        if (!enchanter.isWritingBook() || enchanter.distanceToSqr(minecraft.player) > STOP_RANGE * STOP_RANGE) {
             fadingOut = true;
         }
         if (fadingOut) {

@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.mixin.GeoModelAccessor;
@@ -61,7 +62,19 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static final ResourceLocation ANIMATIONS_BASE_VILLAGER = new ResourceLocation(
             DynamicVillages.MODID, "animations/base_villager.animation.json");
     /** The outside animator's clips (flyguys_*), made by tools/flyguys/FlyguysPack.java. Looked in only when base_villager lacks the name. */
-    private static final ResourceLocation[] ANIMATIONS_FLYGUYS = {new ResourceLocation(
+    /** Looked in after base_villager's: the enchanter's moves (tools/enchanter), the guard's moves (tools/guard), the lumberjack's (tools/lumber), the druid's (tools/druid), the butcher's (tools/butcher), the blacksmith's (tools/smith), the miner's (tools/mine), the Tradesman's (tools/trade), the Teacher's (tools/teacher), the readers' (tools/library), the outside animator's clips. */
+    private static final ResourceLocation[] MORE_ANIMATIONS = {new ResourceLocation(
+            DynamicVillages.MODID, "animations/enchanter.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, com.alex.test.animation.GuardClips.FILE), new ResourceLocation(
+            DynamicVillages.MODID, "animations/lumberjack.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, "animations/druid_animations.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, "animations/butcher.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, "animations/smith.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, com.alex.test.animation.MinerSwing.FILE), new ResourceLocation(
+            DynamicVillages.MODID, "animations/tradesman_animations.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, "animations/teacher_animations.animation.json"), new ResourceLocation(
+            DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), new ResourceLocation(
+            DynamicVillages.MODID, com.alex.test.animation.LibraryClips.FILE), new ResourceLocation(
             DynamicVillages.MODID, "animations/flyguys_animations.animation.json")};
     private static final String[] FARMER_SLEEVE_BONES = {"farmer_left_sleeve", "farmer_right_sleeve"};
     private static final String[] BARD_VIOLIN_BONES = {"bard_violin", "bard_bow"};
@@ -192,6 +205,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             case TEACHER -> TEXTURE_TEACHER.key();
             case TRADESMAN -> TEXTURE_TRADESMAN.key();
             case MAGE -> TEXTURE_MAGE.key();
+            case RELIC_HUNTER -> TEXTURE_RELIC_HUNTER.key();
+            case CARTOGRAPHER -> TEXTURE_CARTOGRAPHER.key();
             case CHILD, NONE -> TEXTURE_NITWIT.key();
         };
     }
@@ -267,6 +282,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     private static final VillagerTheme.Skin TEXTURE_RANCHER    = painted("rancher");
+    // Two looks in every set since 12-22, each with a rig of its own (tools/art/*Delver.java).
+    private static final VillagerTheme.Skin TEXTURE_RELIC_HUNTER = painted("relic_hunter");
+    // Painted in Modern only (12-21): the other sets wear that one, outfit and all.
+    private static final VillagerTheme.Skin TEXTURE_CARTOGRAPHER =
+            VillagerTheme.Skin.paintedIn("dynamic_villagers_cartographer", VillagerTheme.MODERN);
     private static final VillagerTheme.Skin TEXTURE_COOK       = painted("cook");
     private static final VillagerTheme.Skin TEXTURE_BLACKSMITH = painted("blacksmith");
     private static final VillagerTheme.Skin TEXTURE_BUTCHER    = painted("butcher");
@@ -276,7 +296,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static final VillagerTheme.Skin TEXTURE_DRUID      = painted("druid");
     private static final VillagerTheme.Skin TEXTURE_ENCHANTER  = painted("enchanter");
     /** A second enchanter (10-24), only in the sets that paint one: there half the enchanters wear it, by UUID. */
-    private static final VillagerTheme.Skin TEXTURE_ENCHANTER_2 = VillagerTheme.Skin.own("dynamic_villagers_enchanter_2");
+    private static final VillagerTheme.Skin TEXTURE_ENCHANTER_2 = secondLook("enchanter");
     private static final VillagerTheme.Skin TEXTURE_TEACHER    = painted("teacher");
     private static final VillagerTheme.Skin TEXTURE_TRADESMAN  = painted("tradesman");
     private static final VillagerTheme.Skin TEXTURE_MERCHANT   = painted("merchant");
@@ -289,6 +309,59 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             painted("nomad_1_hood"), painted("nomad_2_hood")};
     private static final VillagerTheme.Skin[] TEXTURES_NOMAD_HOOD_DOWN = {
             painted("nomad_1_hood_down"), painted("nomad_2_hood_down")};
+
+    /** The jobless villagers' and kids' second look: one file for both, like their first. */
+    private static final VillagerTheme.Skin TEXTURE_NITWIT_2 = secondLook("nitwit");
+
+    /**
+     * Each job with one painted skin, as {first look, second look}. The second (12-07: Modern's "second looks",
+     * tools/art/ModernSkin.java, mostly the other gender in another outfit of the same job; London and Rustic paint an
+     * enchanter's too, every set a Delver's) is an {@link VillagerTheme.Skin#own} skin: in a set that paints it, half the
+     * job's villagers wear it, by UUID ({@link #lookNumber}); elsewhere all wear the first. Not on the Theme tab
+     * ({@link #skinVariants} stays 1): there each job shows its first look.
+     */
+    private static final Map<Profession, VillagerTheme.Skin[]> LOOKS = new java.util.EnumMap<>(Map.ofEntries(
+            Map.entry(Profession.COOK, looks(TEXTURE_COOK, secondLook("cook"))),
+            Map.entry(Profession.BUTCHER, looks(TEXTURE_BUTCHER, secondLook("butcher"))),
+            Map.entry(Profession.BLACKSMITH, looks(TEXTURE_BLACKSMITH, secondLook("blacksmith"))),
+            Map.entry(Profession.RANCHER, looks(TEXTURE_RANCHER, secondLook("rancher"))),
+            Map.entry(Profession.BUILDER, looks(TEXTURE_BUILDER, secondLook("architect"))),
+            Map.entry(Profession.TRADESMAN, looks(TEXTURE_TRADESMAN, secondLook("tradesman"))),
+            Map.entry(Profession.TEACHER, looks(TEXTURE_TEACHER, secondLook("teacher"))),
+            Map.entry(Profession.NONE, looks(TEXTURE_NITWIT, TEXTURE_NITWIT_2)),
+            Map.entry(Profession.CHILD, looks(TEXTURE_NITWIT, TEXTURE_NITWIT_2)),
+            Map.entry(Profession.CLERIC, looks(TEXTURE_CLERIC, secondLook("cleric"))),
+            Map.entry(Profession.DRUID, looks(TEXTURE_DRUID, secondLook("druid"))),
+            Map.entry(Profession.ENCHANTER, looks(TEXTURE_ENCHANTER, TEXTURE_ENCHANTER_2)),
+            Map.entry(Profession.MAGE, looks(TEXTURE_MAGE, secondLook("mage"))),
+            Map.entry(Profession.RELIC_HUNTER, looks(TEXTURE_RELIC_HUNTER, secondLook("relic_hunter"))),
+            Map.entry(Profession.CARTOGRAPHER, looks(TEXTURE_CARTOGRAPHER, VillagerTheme.Skin.secondIn(
+                    "dynamic_villagers_cartographer_2", "dynamic_villagers_cartographer", VillagerTheme.MODERN)))));
+
+    private static VillagerTheme.Skin secondLook(String file) {
+        return VillagerTheme.Skin.second("dynamic_villagers_" + file + "_2", "dynamic_villagers_" + file);
+    }
+
+    private static VillagerTheme.Skin[] looks(VillagerTheme.Skin first, VillagerTheme.Skin second) {
+        return new VillagerTheme.Skin[]{first, second};
+    }
+
+    /**
+     * Which of its job's looks ({@link #LOOKS}) a villager wears: 1 for half of them by UUID, while the set drawn paints
+     * a second look and the first is drawn from that same set (a job the player left out of a set leaves out both);
+     * else 0, and 0 for jobs with no second look.
+     */
+    private static int lookNumber(PathfinderMob entity, Profession job) {
+        VillagerTheme.Skin[] looks = LOOKS.get(job);
+        if (looks == null || uuidVariant(entity, 2) == 0) return 0;
+        ResourceLocation second = looks[1].get();
+        return second != null && VillagerTheme.setOf(second) == VillagerTheme.setOf(looks[0].get()) ? 1 : 0;
+    }
+
+    /** The look a villager of a job in {@link #LOOKS} wears. */
+    private static VillagerTheme.Skin look(PathfinderMob entity, Profession job) {
+        return LOOKS.get(job)[lookNumber(entity, job)];
+    }
 
     /**
      * Each profession's 3D accessories (hats, a pack, a beard...), written into
@@ -320,6 +393,10 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     /** A pack's row for a wearer with no 3D pieces. */
     private static final String[][] NO_PIECES = {{}};
 
+    /** The Modern jobless villagers' and kids' hoodie pieces (one skin, the nitwit's; {@link #PACK_PIECES}). */
+    private static final String[] HOODIE = {
+            "acc_modern_hoodie_hood", "acc_modern_hoodie_strings", "acc_modern_hoodie_headphones"};
+
     /**
      * London and Rustic (10-24): every skin wears its own pieces, kept in its own rig ({@link #getModelResource}),
      * where they always show; none come from this table, and the shared rig's pieces are not in those rigs.
@@ -346,11 +423,79 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             VillagerTheme.CLASSIC, classicPieces(),
             VillagerTheme.LONDON, piecesInOwnRigs(),
             VillagerTheme.RUSTIC, piecesInOwnRigs(),
-            VillagerTheme.MODERN, Map.of(
+            VillagerTheme.MODERN, Map.ofEntries(
                     // The hand-painted farmers' straw hat and puffed sleeves (their texels are on these skins).
-                    "farmer", new String[][]{{"farmer_hat", FARMER_SLEEVE_BONES[0], FARMER_SLEEVE_BONES[1]}},
-                    "guard", NO_PIECES, "captain", NO_PIECES, "archer", NO_PIECES,
-                    "lumberjack", NO_PIECES, "mayor", NO_PIECES, "nomad", NO_PIECES));
+                    Map.entry("farmer", new String[][]{{"farmer_hat", FARMER_SLEEVE_BONES[0], FARMER_SLEEVE_BONES[1]}}),
+                    Map.entry("guard", NO_PIECES), Map.entry("captain", NO_PIECES), Map.entry("archer", NO_PIECES),
+                    Map.entry("lumberjack", NO_PIECES), Map.entry("mayor", NO_PIECES), Map.entry("nomad", NO_PIECES),
+                    // 12-06 trades (tools/art/ModernSkin.java): Classic's hat bones, repainted on these skins. The
+                    // tradesman's cap is the builder's cap bone; it shares texels with his pack, so both are navy.
+                    // 12-07: each job's own acc_modern_* pieces too (tools/art/ModernBones.java wrote them into the
+                    // rig; a bone no pack lists would show on everyone, so every one of them is listed here).
+                    // 12-07: a second row for each job's second look (LOOKS), the same bones painted again on its skin.
+                    Map.entry("cook", new String[][]{{"acc_cook_hat",
+                            "acc_modern_cook_scarf", "acc_modern_cook_towel", "acc_modern_cook_spoon"},
+                            {"acc_modern_cook_towel", "acc_modern_cook_spoon"}}),
+                    Map.entry("butcher", new String[][]{{"acc_butcher_cap",
+                            "acc_modern_butcher_bowtie", "acc_modern_butcher_cleaver", "acc_modern_butcher_steel"},
+                            {"acc_butcher_cap", "acc_modern_butcher_cleaver", "acc_modern_butcher_steel"}}),
+                    Map.entry("blacksmith", new String[][]{{"acc_modern_smith_goggles", "acc_modern_smith_hammer",
+                            "acc_modern_smith_cuff_l", "acc_modern_smith_cuff_r"},
+                            {"acc_modern_smith_goggles", "acc_modern_smith_hammer"}}),
+                    Map.entry("rancher", new String[][]{{"acc_rancher_hat",
+                            "acc_modern_rancher_bandana", "acc_modern_rancher_buckle", "acc_modern_rancher_rope"},
+                            {"acc_rancher_hat", "acc_modern_rancher_buckle", "acc_modern_rancher_rope"}}),
+                    Map.entry("builder", new String[][]{{"acc_architect_cap", "acc_architect_tube",
+                            "acc_modern_builder_pencil", "acc_modern_builder_toolbelt"},
+                            {"acc_architect_cap", "acc_architect_tube", "acc_modern_builder_pencil"}}),
+                    Map.entry("tradesman", new String[][]{{"acc_architect_cap", "acc_tradesman_pack",
+                            "acc_modern_courier_straps", "acc_modern_courier_scanner"},
+                            {"acc_architect_cap", "acc_tradesman_pack",
+                                    "acc_modern_courier_straps", "acc_modern_courier_scanner"}}),
+                    // 12-06 village folk: the teacher's bun (not the mortarboard), the merchant's hat as a bucket hat;
+                    // jobless villagers and kids share the nitwit skin and its hoodie pieces.
+                    Map.entry("teacher", new String[][]{{"acc_teacher_bun",
+                            "acc_modern_teacher_pencil", "acc_modern_teacher_card", "acc_modern_teacher_apple"},
+                            {"acc_modern_teacher_card", "acc_modern_teacher_apple"}}),
+                    Map.entry("merchant", new String[][]{{"acc_merchant_hat"}}),
+                    Map.entry("none", new String[][]{HOODIE, {"acc_modern_hoodie_headphones"}}),
+                    Map.entry("child", new String[][]{HOODIE, {"acc_modern_hoodie_headphones"}}),
+                    // 12-07 the doctor, the herbalist druid (leaf crown = the bard's wreath bone, antlers over it),
+                    // the wizard enchanter (Classic's whole hat) and the hooded mage. Second looks: the druid's
+                    // headscarf and the enchanter's circlet are the festival bard's headband bone.
+                    Map.entry("cleric", new String[][]{{"acc_modern_doctor_stethoscope", "acc_modern_doctor_pens"},
+                            {"acc_modern_doctor_stethoscope", "acc_modern_doctor_pens"}}),
+                    Map.entry("druid", new String[][]{{"bard_wreath", "acc_modern_druid_antler_l",
+                            "acc_modern_druid_antler_r", "acc_modern_druid_collar", "acc_modern_druid_satchel"},
+                            {"acc_modern_bard_headband", "acc_modern_druid_satchel"}}),
+                    Map.entry("enchanter", new String[][]{{"acc_enchanter_hat", "acc_enchanter_hat_tip",
+                            "acc_enchanter_hat_tip2", "acc_enchanter_hat_tip3",
+                            "acc_modern_wizard_beard", "acc_modern_wizard_book"},
+                            {"acc_modern_bard_headband", "acc_modern_wizard_book"}}),
+                    Map.entry("mage", new String[][]{{"acc_mage_hood", "acc_mage_hood_peak",
+                            "acc_modern_mage_potions", "acc_modern_mage_staff"},
+                            {"acc_modern_mage_potions", "acc_modern_mage_staff"}}),
+                    // 12-07 the band, one row per skin in TEXTURES_BARD order: rock, folk, jazz, festival.
+                    Map.entry("bard", new String[][]{
+                            {"acc_modern_bard_flannel", "acc_modern_bard_wristband", "acc_modern_bard_chain"},
+                            {"acc_modern_bard_flatcap", "acc_modern_bard_collar", "acc_modern_bard_harmonica"},
+                            {"acc_modern_bard_beret", "acc_modern_bard_shades", "acc_modern_bard_pocketsquare"},
+                            {"acc_modern_bard_headband", "acc_modern_bard_roundglasses", "acc_modern_bard_beads"}}),
+                    // 12-07 three new miners (TEXTURES_MINER order), all in the hard hat.
+                    Map.entry("miner", new String[][]{
+                            {"acc_modern_miner_helmet", "acc_modern_miner_battery", "acc_modern_miner_rescuer"},
+                            {"acc_modern_miner_helmet", "acc_modern_miner_earmuffs",
+                                    "acc_modern_kneepad_l", "acc_modern_kneepad_r"},
+                            {"acc_modern_miner_helmet", "acc_modern_miner_detector", "acc_modern_miner_hatglasses"}}),
+                    // 12-22: both Delvers have rigs of their own (geo/modern/, bones mod_*).
+                    Map.entry("relic_hunter", NO_PIECES),
+                    // 12-21 (tools/art/ModernCartographer.java): the builder's plan tube as a map tube on both looks.
+                    // The pencil and the beret share texels: never both on one look.
+                    Map.entry("cartographer", new String[][]{{"acc_architect_tube", "acc_modern_bard_roundglasses",
+                            "acc_modern_builder_pencil"}, {"acc_modern_bard_beret", "acc_architect_tube"}})));
+
+    /** Pieces in base_villager.json nobody wears any more: listed so they stay hidden, or they would show on everyone. */
+    private static final String[] RETIRED_BONES = {"acc_modern_relic_satchel", "acc_modern_relic_tools"};
 
     /**
      * The base pack ("Victorian English" on the Theme tab; Modern is the default since 10-25): one Victorian hat each for the six jobs drawn in that
@@ -386,6 +531,10 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             "acc_enchanter_hat", "acc_enchanter_hat_tip", "acc_enchanter_hat_tip2", "acc_enchanter_hat_tip3",
             "acc_teacher_cap", "acc_architect_cap", "acc_merchant_hat", "acc_mage_hood", "acc_mage_hood_peak",
             "acc_butcher_cap", "acc_butcher_cap_tails",
+            "acc_modern_druid_antler_l", "acc_modern_druid_antler_r", "acc_modern_smith_goggles",
+            "acc_modern_builder_pencil", "acc_modern_teacher_pencil",
+            "acc_modern_bard_flatcap", "acc_modern_bard_beret", "acc_modern_bard_headband", "acc_modern_bard_shades",
+            "acc_modern_bard_roundglasses", "acc_modern_miner_helmet", "acc_modern_miner_hatglasses",
             "bard_hat", "bard_cavalier", "bard_cap", "bard_wreath", "miner_cap", "miner_slouch",
             "victorian_farmer_hat", "victorian_guard_hat", "victorian_archer_hat", "victorian_lumberjack_hat",
             "victorian_mayor_hat");
@@ -414,6 +563,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         // Every bard and miner extra, even one no row wears yet: it stays hidden instead of showing on everyone.
         all.addAll(java.util.List.of(BARD_OUTFIT_BONES));
         all.addAll(java.util.List.of(MINER_OUTFIT_BONES));
+        all.addAll(java.util.List.of(RETIRED_BONES));
         for (Map<String, String[][]> pack : PACK_PIECES.values())
             for (String[][] rows : pack.values())
                 for (String[] row : rows) all.addAll(java.util.List.of(row));
@@ -467,13 +617,13 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             case FARMER -> farmerSkin(npc);
             case BARD -> bardSkin(npc);
             case MINER -> minerSkin(npc);
-            default -> 0;
+            default -> lookNumber(npc, npc.getProfession());
         };
     }
 
     /**
-     * The rig: the skin's own in its set ({@link VillagerTheme#geoOf}: London and Rustic skins carry their 3D pieces
-     * there), else the shared one. Follows the picture drawn, so a skin the player left out goes back to the shared rig.
+     * The rig: the skin's own in its set ({@link VillagerTheme#geoOf}: London and Rustic skins, and every set's Delvers,
+     * carry their 3D pieces there), else the shared one. Follows the picture drawn, so a skin the player left out goes back to the shared rig.
      */
     @Override
     public ResourceLocation getModelResource(T entity) {
@@ -486,10 +636,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
 
     @javax.annotation.Nullable
     private ResourceLocation ownRig(T entity) {
-        VillagerTheme set = VillagerTheme.setOf(getTextureResource(entity));
-        if (set == VillagerTheme.CLASSIC) return null;
+        ResourceLocation texture = getTextureResource(entity);
+        // An add-on's villagers (jobs and skins of its own) keep the shared rig.
+        if (!texture.getNamespace().equals(DynamicVillages.MODID)) return null;
         String skin = rigSkin(entity);
-        return skin == null ? null : set.geoOf(skin);
+        return skin == null ? null : VillagerTheme.setOf(texture).geoOf(skin);
     }
 
     /** {@link FarmerDirtTextures#changeName} of each farmer skin, made once (asked every frame). */
@@ -514,14 +665,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return switch (npc.getProfession()) {
             case CAPTAIN -> ownCaptainSkin() ? TEXTURE_CAPTAIN.key() : nth(TEXTURES_GUARD, skinNumber(npc));
             case FARMER -> FARMER_KEYS[farmerSkin(npc)];
-            case ENCHANTER -> enchanterSkin(npc).key();
             case CHILD, NONE -> null;
-            default -> skinKey(npc.getProfession(), skinNumber(npc));
+            default -> LOOKS.containsKey(npc.getProfession())
+                    ? look(npc, npc.getProfession()).key()
+                    : skinKey(npc.getProfession(), skinNumber(npc));
         };
-    }
-
-    private static VillagerTheme.Skin enchanterSkin(NpcEntity npc) {
-        return uuidVariant(npc, 2) == 1 && TEXTURE_ENCHANTER_2.get() != null ? TEXTURE_ENCHANTER_2 : TEXTURE_ENCHANTER;
     }
 
     /**
@@ -552,26 +700,12 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
                 }
                 // Each farmer's own skin at its synced dirt stage.
                 case FARMER -> FarmerDirtTextures.texture(farmerSkin(npc), npc.getDirtStage());
-                case RANCHER -> TEXTURE_RANCHER.get();
-                case COOK -> TEXTURE_COOK.get();
-                case BLACKSMITH -> TEXTURE_BLACKSMITH.get();
-                case BUTCHER -> TEXTURE_BUTCHER.get();
                 case MINER -> TEXTURES_MINER[minerSkin(npc)].get();
-                case BUILDER -> TEXTURE_BUILDER.get();
                 case BARD -> TEXTURES_BARD[bardSkin(npc)].get();
-                case CLERIC -> TEXTURE_CLERIC.get();
-                case DRUID -> TEXTURE_DRUID.get();
-                case ENCHANTER -> enchanterSkin(npc).get();
-                case TEACHER -> TEXTURE_TEACHER.get();
-                case TRADESMAN -> TEXTURE_TRADESMAN.get();
                 case ARCHER -> pickVariant(TEXTURES_ARCHER, entity);
-                // Its hooded midnight robe (tools/art/skins/prof_mage.py).
-                case MAGE -> TEXTURE_MAGE.get();
-                // Children wear the plain skin: being visibly unequipped is the
-                // point, the same as the jobless.
-                case CHILD -> TEXTURE_NITWIT.get();
-                // The jobless keep the plain skin — having no tabard is the point.
-                case NONE -> TEXTURE_NITWIT.get();
+                // Every other job: its own painted skin, or its second look ({@link #LOOKS}). Children and the
+                // jobless wear the plain nitwit skin: being visibly unequipped is the point.
+                default -> look(npc, npc.getProfession()).get();
             };
         }
         return TEXTURE_NITWIT.get();
@@ -584,7 +718,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
 
     @Override
     public ResourceLocation[] getAnimationResourceFallbacks(T entity) {
-        return ANIMATIONS_FLYGUYS;
+        return MORE_ANIMATIONS;
     }
 
     /**
@@ -630,7 +764,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             return switch (npc.getProfession()) {
                 case FARMER, GUARD, CAPTAIN, ARCHER, LUMBERJACK,
                      RANCHER, COOK, BLACKSMITH, BUTCHER, MINER, BUILDER, BARD,
-                     CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN, MAGE -> true;
+                     CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN, MAGE, RELIC_HUNTER, CARTOGRAPHER -> true;
                 default -> false;
             };
         }
@@ -685,6 +819,12 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         // An archer backing off mid-draw walks its legs rather than gliding in its stance.
         if (entity instanceof NpcEntity npc) {
             AimWalkLegs.apply(npc, name -> (GeoBone) getAnimationProcessor().getBone(name), animationState.getPartialTick());
+            // An enchanter in its trance turns its head to this client's player.
+            EnchanterTranceLook.apply(npc, name -> (GeoBone) getAnimationProcessor().getBone(name), animationState.getPartialTick());
+            // Two who talk, and whoever watches them, look at the one they listen to.
+            TalkGaze.apply(npc, name -> (GeoBone) getAnimationProcessor().getBone(name), animationState.getPartialTick());
+            // The Builder watches a far throw land, and catches the tool he threw.
+            BuilderThrow.pose(npc, name -> (GeoBone) getAnimationProcessor().getBone(name), animationState.getPartialTick());
         }
     }
 
@@ -769,7 +909,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * instead of about forty lookups per villager per frame. Null where the rig lacks one
      * (the nomad rigs lack most); {@code pieces} follows {@link #PIECE_BONES}.
      */
-    private record VisibilityBones(GeoBone anchor, GeoBone[] pieces, GeoBone[] alwaysHidden, GeoBone[][] ownPieces) {}
+    private record VisibilityBones(GeoBone anchor, GeoBone[] pieces, GeoBone[] alwaysHidden, GeoBone[][] ownPieces,
+                                   GeoBone[] rusticSkirts, GeoBone[] butcherBelt, GeoBone[] overChest) {}
+
+    /** The butcher's tools as they hang on its belt: Modern's cleaver and steel, Rustic's cleaver (null on other rigs). */
+    private static final String[] BUTCHER_BELT = {"acc_modern_butcher_cleaver", "acc_modern_butcher_steel", "rus_butcher_cleaver"};
 
     /** Armour slots, in the order of {@link VisibilityBones#ownPieces}. */
     private static final EquipmentSlot[] ARMOUR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
@@ -780,6 +924,24 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      */
     private static final String[] OVER_ARMOUR = {"sword", "dagger", "pouch", "lantern", "shield", "whistle",
             "tash", "moustache", "beard"};
+
+    /** Skirts that stay on under leggings (12-22): London's third guard has bare legs under hers. */
+    private static final String[] UNDER_LEGGINGS = {"vic_guard3_skirt", "vic_guard3_hem"};
+    /**
+     * Skirts that stay on under Rustic leggings only: those hang their plates over them ({@link GuardArmorGeoLayer}).
+     * Another set's leggings sit close to the leg and would show through the cloth in patches.
+     */
+    private static final String[] UNDER_RUSTIC_LEGGINGS = {"rus_guard_skirt", "rus_guard2_skirt", "rus_guard3_skirt",
+            "rus_guard4_skirt", "rus_captain_skirt"};
+
+    /**
+     * Gear that makes room for a chestplate (12-22): the shield on the back of Rustic's third guard hangs behind the
+     * back plate, and London's fourth guard and both its Delvers leave the lantern off when the breastplate has one of
+     * its own (London's). The shield first, then the lanterns: a rig has one of them at most.
+     */
+    private static final String[] OVER_CHEST = {"rus_guard3_shield", "vic_guard4_lantern", "vic_delver_lantern", "vic_delver2_lantern"};
+    /** How far back that shield moves, in model pixels: past the back plate and London's cape. */
+    private static final float SHIELD_OVER_PLATE = 1.1f;
 
     /**
      * The lookups per rig, by its head bone (a resource reload or another rig brings other bone objects, the head
@@ -793,7 +955,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         if (known != null) return known;
         GeoBone[] hiddenAlways = bones(new String[]{BARD_VIOLIN_BONES[0], BARD_VIOLIN_BONES[1],
                 BardFluteGeoLayer.FLUTE_LOCATOR, ShieldGeoLayer.SHIELD_BONE});
-        VisibilityBones found = new VisibilityBones(anchor, bones(PIECE_BONES), hiddenAlways, ownPieces());
+        VisibilityBones found = new VisibilityBones(anchor, bones(PIECE_BONES), hiddenAlways, ownPieces(), rusticSkirts(),
+                bones(BUTCHER_BELT), bones(OVER_CHEST));
         if (anchor != null) {                              // a rig without a head is looked up each time
             if (visibilityByRig.size() > 256) visibilityByRig.clear();   // rigs of past reloads
             visibilityByRig.put(anchor, found);
@@ -802,10 +965,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     /**
-     * A per-skin rig's own pieces (bones named {@code vic_*} / {@code rus_*}) by the armour slot that hides them,
+     * A per-skin rig's own pieces ({@link #OWN_PIECES}) by the armour slot that hides them,
      * {@link #ARMOUR_SLOTS} order: on the head under a helmet (like {@link #HAT_BONES}), on the hips and arms under a
      * chestplate, on the thighs under leggings, on the shins under boots. Gear and faces ({@link #OVER_ARMOUR}) are
-     * left out, so they show over armour.
+     * left out, so they show over armour, and so are the skirts that armor goes on top of ({@link #UNDER_LEGGINGS},
+     * {@link #rusticSkirts}).
      */
     private GeoBone[][] ownPieces() {
         java.util.List<java.util.List<GeoBone>> out = new java.util.ArrayList<>();
@@ -824,13 +988,34 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return bySlot;
     }
 
+    /** How the bones of a per-skin rig's own pieces begin: London, Rustic, Modern, Victorian English (Classic). */
+    private static final String[] OWN_PIECES = {"vic_", "rus_", "mod_", "eng_"};
+
     private static boolean isOwnPiece(String name) {
-        return name.startsWith("vic_") || name.startsWith("rus_");
+        for (String set : OWN_PIECES) if (name.startsWith(set)) return true;
+        return false;
     }
 
     private static boolean showsOverArmour(String name) {
         for (String word : OVER_ARMOUR) if (name.contains(word)) return true;
+        return startsWithAny(name, UNDER_LEGGINGS) || startsWithAny(name, UNDER_RUSTIC_LEGGINGS);
+    }
+
+    private static boolean startsWithAny(String name, String[] starts) {
+        for (String start : starts) if (name.startsWith(start)) return true;
         return false;
+    }
+
+    /** This rig's {@link #UNDER_RUSTIC_LEGGINGS}; none on most rigs. */
+    private GeoBone[] rusticSkirts() {
+        java.util.List<GeoBone> out = new java.util.ArrayList<>();
+        for (GeoBone bone : GeoBones.all(getAnimationProcessor()))
+            if (startsWithAny(bone.getName(), UNDER_RUSTIC_LEGGINGS)) out.add(bone);
+        return out.toArray(new GeoBone[0]);
+    }
+
+    private static boolean isCaptain(PathfinderMob entity) {
+        return entity instanceof NpcEntity npc && npc.getProfession() == Profession.CAPTAIN;
     }
 
     /** Index in {@link #ARMOUR_SLOTS} of the armour that covers this body bone; -1: none. */
@@ -880,6 +1065,27 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             for (GeoBone piece : own[slot])
                 hide(piece, covered);
         }
+        GeoBone[] skirts = bones.rusticSkirts();
+        if (skirts.length > 0) {
+            boolean covered = entity.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
+                    && VillagerTheme.armorFor(getTextureResource(entity), isCaptain(entity)) != VillagerTheme.RUSTIC;
+            for (GeoBone skirt : skirts) hide(skirt, covered);
+        }
+        GeoBone backShield = bones.overChest()[0], lantern = null;
+        for (int i = 1; i < bones.overChest().length; i++) if (bones.overChest()[i] != null) lantern = bones.overChest()[i];
+        if (backShield != null || lantern != null) {
+            boolean chest = entity.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
+            if (backShield != null) backShield.setPosZ(chest ? SHIELD_OVER_PLATE : 0);
+            // London's captain has no lantern on the breastplate: one in that guard's clothes keeps it.
+            hide(lantern, chest && !isCaptain(entity)
+                    && VillagerTheme.armorFor(getTextureResource(entity), false) == VillagerTheme.LONDON);
+        }
+        // The butcher at the block has its cleaver (and its steel) in its hands, not on its belt too (CookProps draws them).
+        VillagerAnimationState doing = entity instanceof NpcEntity npc ? npc.getAnimation() : VillagerAnimationState.IDLE;
+        GeoBone[] belt = bones.butcherBelt();
+        if (doing.isButcherCleaver()) hide(belt[0], true);
+        if (doing == VillagerAnimationState.BUTCHER_STEEL) hide(belt[1], true);
+        hide(belt[2], doing.isButcherCleaver());
         // Always hidden: BardViolinGeoLayer and BardFluteGeoLayer draw the violin, bow and
         // flute at those bones (boxless locators in base_villager; the nomad rigs still carry
         // the old boxed violin and flute on them, never shown). The shield bone's box is only

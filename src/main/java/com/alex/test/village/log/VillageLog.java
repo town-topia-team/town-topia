@@ -40,7 +40,9 @@ public final class VillageLog {
      */
     public enum Kind {
         DEATH, BIRTH, GREW_UP, JOINED, TAKEN, JOB,
-        RAID, RAID_WON, RAID_LOST, RAID_LEFT, BUILDING, BUILDING_LOST, TOWN_HALL
+        RAID, RAID_WON, RAID_LOST, RAID_LEFT, BUILDING, BUILDING_LOST, TOWN_HALL,
+        /** The Cartographer: the first full map, a road, a bigger border, a trip. */
+        MAP
     }
 
     /**

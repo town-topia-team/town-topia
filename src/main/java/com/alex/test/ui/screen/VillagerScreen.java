@@ -162,13 +162,15 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     @Override
     protected void init() {
+        if (!menu.isProfessionReplacement()) sizeForTab();
         super.init();
         if (menu.isProfessionReplacement()) return;
-        // The tabs stand above the window: keep them on screen on short windows.
-        topPos = Math.max(topPos, TAB_HEIGHT);
-        // Redesign round 4: a tab change that resized the window keeps the window's top (tabs and header stay put).
-        if (keptTop >= 0) topPos = com.alex.test.compat.J21.clamp(keptTop, TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight));
-        keptTop = -1;
+        // The window's top is where the Profile window's top is on Profile and Logs (redesign round 4): the tabs and
+        // header don't jump between them. The grown Diary window is centred on the screen itself, with the tabs' room
+        // above it and a row of controls' room under it. Kept on screen on short windows.
+        topPos = tab == TAB_DIARY
+                ? com.alex.test.compat.J21.clamp((height - imageHeight) / 2, TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight - DIARY_BOTTOM_ROOM))
+                : com.alex.test.compat.J21.clamp(baseTop(), TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight));
         if (diaryPage == null) diaryPage = new DiaryPage(font, menu.getDiary(), menu.getGoodDays(), menu.getProfession(), menu.getVillagerId(),
                 menu.getLeanings(), menu.getDiaryNumber());
         if (logsPage == null && menu.logsAllowed()) logsPage = new LogsPage(font, menu.getVillagerId());
@@ -253,6 +255,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             if (tab == TAB_DIARY) {
                 diaryPage.render(graphics, x, top, imageWidth, panelHeight, menu.getWorkReason(), menu.getWorkItem(), menu.getWorkNote(), mouseX, mouseY);
             } else if (logsPage != null) {
+                // The search box sits in the free strip right of the tabs, level with their bottom half.
+                int searchLeft = x + tabShift() + tabX(tabCount()) + 4;
+                logsPage.placeSearch(searchLeft, y - LogsPage.SEARCH_H - 3, x + imageWidth - 2 - searchLeft);
                 logsPage.render(graphics, x, top, imageWidth, panelHeight, mouseX, mouseY);
             }
             return;
@@ -458,7 +463,14 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             toggleProgression(null);
             return true;
         }
+        if (tab == TAB_LOGS && logsPage != null && logsPage.keyPressed(keyCode)) return true;
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (tab == TAB_LOGS && logsPage != null && logsPage.charTyped(codePoint)) return true;
+        return super.charTyped(codePoint, modifiers);
     }
 
     /** Slots behind the Skill Progression window are neither hovered nor clicked while it is open. */
@@ -569,9 +581,11 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     /** The job line's width in the header, the same rule drawHeader fits it to. */
     private int headerTextWidth() {
-        // A wider settings button takes its extra width from the name and job lines.
-        if (!menu.canAccessSettings() && menu.settingsLockedBy().isEmpty()) return 216;
-        return switch (menu.getProfession()) {
+        // A wider settings button takes its extra width from the name and job lines; the grown Diary window gives
+        // its extra width to them (bigger book round 1).
+        int extra = Math.max(0, imageWidth - baseWidth());
+        if (!menu.canAccessSettings() && menu.settingsLockedBy().isEmpty()) return 216 + extra;
+        return extra + switch (menu.getProfession()) {
             case TRADESMAN -> 102;
             case BUILDER -> 106;
             default -> 134;
@@ -745,7 +759,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     private void drawTabs(GuiGraphics graphics, int x, int y, int localMouseX, int localMouseY) {
         for (int i = 0; i < tabCount(); i++) {
             boolean open = i == tab;
-            int left = x + tabX(i);
+            int left = x + tabShift() + tabX(i);
             int top = y - TAB_HEIGHT + (open ? 0 : 3);
             int bottom = open ? y + 2 : y;
             boolean hovered = !open && tabAt(localMouseX, localMouseY) == i;
@@ -766,7 +780,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     private int tabAt(int localX, int localY) {
         if (menu.isProfessionReplacement()) return -1;
         for (int i = 0; i < tabCount(); i++) {
-            if (inside(localX, localY, tabX(i), -TAB_HEIGHT, TAB_WIDTH, TAB_HEIGHT)) return i;
+            if (inside(localX, localY, tabShift() + tabX(i), -TAB_HEIGHT, TAB_WIDTH, TAB_HEIGHT)) return i;
         }
         return -1;
     }
@@ -775,8 +789,51 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         return logsPage != null ? 3 : 2;
     }
 
-    /** Top to keep through a resize from {@link #showTab} (-1: centre as usual). */
-    private int keptTop = -1;
+    /** Biggest Diary window (bigger book round 1): wider lines stop being easy to read. */
+    private static final int DIARY_MAX_WIDTH = 480, DIARY_MAX_HEIGHT = 300;
+    /**
+     * Screen kept free beside and under the grown Diary window. The room underneath is one row of controls (24): add-ons
+     * draw bars and buttons right below the villager window, and with only a few pixels left they had to go above it,
+     * on top of the tabs.
+     */
+    private static final int DIARY_SIDE_ROOM = 8, DIARY_BOTTOM_ROOM = 24;
+
+    /**
+     * The window's size for the tab shown (docs/features/village-life/2026-12-05-diary-bigger-book.plan.md round 1).
+     * Profile: its own size. Logs: as tall as the window with the pack (redesign round 4). Diary: grows into the free
+     * screen, wider on both sides and taller both ways (centred on the screen, init), never smaller than Logs.
+     * Reads the screen's size, so call it before {@code super.init()}.
+     */
+    private void sizeForTab() {
+        int baseWidth = baseWidth();
+        imageWidth = baseWidth;
+        imageHeight = tab == TAB_PROFILE ? baseHeight() : INVENTORY_HEIGHT;
+        if (tab != TAB_DIARY) return;
+        imageWidth = com.alex.test.compat.J21.clamp(width - DIARY_SIDE_ROOM * 2L, baseWidth, Math.max(baseWidth, DIARY_MAX_WIDTH));
+        imageHeight = com.alex.test.compat.J21.clamp(height - (long) TAB_HEIGHT - DIARY_BOTTOM_ROOM, INVENTORY_HEIGHT, DIARY_MAX_HEIGHT);
+    }
+
+    /** The Profile window's width and height: the size the tabs and the window's top are placed by. */
+    private int baseWidth() {
+        return guardProfile() ? GUARD_WIDTH : WIDTH;
+    }
+
+    private int baseHeight() {
+        return menu.hasInventoryView() ? INVENTORY_HEIGHT : READ_ONLY_HEIGHT;
+    }
+
+    /** Where the Profile window's top is: centred, with room for the tabs above it. */
+    private int baseTop() {
+        return Math.max(TAB_HEIGHT, (height - baseHeight()) / 2);
+    }
+
+    /**
+     * How far right of the window's left edge the tabs sit: 0 on Profile and Logs; on the grown Diary window the
+     * tabs stay where the Profile window's corner puts them on screen (bigger book round 1).
+     */
+    private int tabShift() {
+        return Math.max(0, (width - baseWidth()) / 2 - leftPos);
+    }
 
     private void showTab(int shown) {
         if (shown == tab) return;
@@ -784,13 +841,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         menu.setSlotsShown(shown == TAB_PROFILE);
         if (shown != TAB_PROFILE) progression = null;
         if (shown == TAB_LOGS && logsPage != null) logsPage.request();
-        // Redesign round 4: without the pack, the Diary and Logs tabs get the full window's height.
-        int wanted = !menu.hasInventoryView() && shown != TAB_PROFILE ? INVENTORY_HEIGHT : READ_ONLY_HEIGHT;
-        if (!menu.hasInventoryView() && !menu.isProfessionReplacement() && wanted != imageHeight) {
-            imageHeight = wanted;
-            keptTop = topPos;
-            rebuildWidgets();
-        }
+        int oldWidth = imageWidth, oldHeight = imageHeight;
+        sizeForTab();
+        if (!menu.isProfessionReplacement() && (imageWidth != oldWidth || imageHeight != oldHeight)) rebuildWidgets();
         if (minecraft != null) {
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }

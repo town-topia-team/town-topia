@@ -29,6 +29,9 @@ public final class VillageClaim {
     private static final String TAG_RANK = "rank";
     private static final String TAG_RIGHTS = "rights";
     private static final String TAG_GUARDS_OFF = "guardsOff";
+    /** The realm this village was founded into with a Charter; absent = a realm of one (its own ID). */
+    private static final String TAG_REALM = "realm";
+    private static final String TAG_LOCK_RADIUS = "lockRadius";
     /** A list longer than this is refused, so the Mayor's opening data stays small. */
     public static final int MAX_MEMBERS = 64;
 
@@ -44,6 +47,32 @@ public final class VillageClaim {
     private ClaimRights rights = ClaimRights.defaults();
     /** The land guards the owner switched off (bit = {@link LandGuard.Kind} ordinal, round 10); 0 = all on. */
     private int guardsOff;
+    /**
+     * The realm (plan docs/features/economy/2026-12-19-linked-villages.plan.md): set once, when a Charter founds
+     * the village, and never changed after, since every stamped item in the village carries it. Null = the
+     * village's own ID. Not an owner fact: {@link #clearOwner} keeps it, and it is saved with or without an owner.
+     */
+    @Nullable private UUID realmId;
+
+    /** The realm this village was founded into; null for a realm of one (use {@code VillageManager.realmId()}). */
+    @Nullable
+    public UUID foundedRealm() {
+        return realmId;
+    }
+
+    /** Only at founding, before anything is stamped: a realm ID never changes on a village that has stock. */
+    public void setFoundedRealm(@Nullable UUID realm) {
+        realmId = realm;
+    }
+
+    /**
+     * How many chunks each way round the Town Hall the lock reaches, fixed when the village first got an owner and
+     * only ever lowered after (a smaller border, a later owner); -1 = not fixed yet (older saves, a village never
+     * owned): the border, at most the standard size. Growing the border never widens the lock, so a neighbour's house
+     * in the new ring stays theirs. Kept when the owner gives the village up: else giving up and claiming again
+     * would widen it.
+     */
+    private int lockRadius = -1;
 
     public boolean hasOwner() {
         return ownerId != null;
@@ -62,6 +91,17 @@ public final class VillageClaim {
         return playerId.equals(ownerId);
     }
 
+    /** See {@link #lockRadius}; -1 when not fixed yet. */
+    public int lockRadius() {
+        return lockRadius;
+    }
+
+    public void setLockRadius(int chunks) {
+        if (chunks == lockRadius) return;
+        lockRadius = chunks;
+        ClaimLock.markDirty();
+    }
+
     public void setOwner(UUID playerId, String name) {
         ownerId = playerId;
         ownerName = name == null ? "" : name;
@@ -69,7 +109,10 @@ public final class VillageClaim {
         ClaimLock.markDirty();
     }
 
-    /** No owner, and so nobody listed either: whoever claims it next starts with an empty list. */
+    /**
+     * No owner, and so nobody listed either: whoever claims it next starts with an empty list. The lock's size stays
+     * ({@link #lockRadius}).
+     */
     public void clearOwner() {
         ownerId = null;
         ownerName = "";
@@ -171,6 +214,23 @@ public final class VillageClaim {
         return true;
     }
 
+    /**
+     * Realms: this town moves to {@code newOwnerId} along with the town where the hand-over was pressed, so the
+     * heir need not be listed here (a Hostile listing here is dropped: they own it now). The old owner stays on as
+     * an Officer when the list has room; the town moves even when it has none.
+     */
+    public void handOverWithRealm(UUID newOwnerId, String newOwnerName) {
+        UUID oldOwner = ownerId;
+        String oldName = ownerName;
+        members.remove(newOwnerId);
+        ownerId = newOwnerId;
+        ownerName = newOwnerName == null ? "" : newOwnerName;
+        if (oldOwner != null && !oldOwner.equals(newOwnerId) && (members.containsKey(oldOwner) || !isFull())) {
+            members.put(oldOwner, new Member(oldName, ClaimRank.OFFICER));
+        }
+        ClaimLock.markDirty();
+    }
+
     /** The player played under another name: true when a saved name (owner or listed) changed. */
     public boolean renamePlayer(UUID playerId, String name) {
         if (name == null) return false;
@@ -188,9 +248,19 @@ public final class VillageClaim {
         return changed;
     }
 
-    /** Empty when nobody owns the village, so older saves and unowned villages write nothing. */
+    /**
+     * A saved claim (an older save) of an owned village whose lock has no size yet gets this one, before its border
+     * is grown at load (the old generated villages, 6 to 9 chunks): the ring it grows into stays unlocked.
+     */
+    public static void fixLockInSave(CompoundTag tag, int chunks) {
+        if (tag.hasUUID(TAG_OWNER) && !tag.contains(TAG_LOCK_RADIUS, Tag.TAG_INT)) tag.putInt(TAG_LOCK_RADIUS, chunks);
+    }
+
+    /** Empty when nobody owns the village and it is a realm of one, so older saves and unowned villages write nothing (but a lock size, once fixed). */
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
+        // The realm stays when nobody owns the village (given up): its stock still carries it.
+        if (realmId != null) tag.putUUID(TAG_REALM, realmId);
         if (ownerId != null) {
             tag.putUUID(TAG_OWNER, ownerId);
             tag.putString(TAG_OWNER_NAME, ownerName);
@@ -214,11 +284,16 @@ public final class VillageClaim {
                 tag.put(TAG_GUARDS_OFF, off);
             }
         }
+        // Also with nobody owning it: a village given up keeps its lock's size for whoever claims it next.
+        if (lockRadius >= 0) tag.putInt(TAG_LOCK_RADIUS, lockRadius);
         return tag;
     }
 
     public void load(@Nullable CompoundTag tag) {
         clearOwner();
+        realmId = tag != null && tag.hasUUID(TAG_REALM) ? tag.getUUID(TAG_REALM) : null;
+        lockRadius = -1;
+        if (tag != null && tag.contains(TAG_LOCK_RADIUS, Tag.TAG_INT)) lockRadius = Math.max(0, tag.getInt(TAG_LOCK_RADIUS));
         if (tag == null || !tag.hasUUID(TAG_OWNER)) return;
         setOwner(tag.getUUID(TAG_OWNER), tag.getString(TAG_OWNER_NAME));
         ListTag list = tag.getList(TAG_MEMBERS, Tag.TAG_COMPOUND);

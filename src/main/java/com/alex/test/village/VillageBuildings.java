@@ -13,9 +13,12 @@ import com.alex.test.village.building.EnclosureScanner;
 import com.alex.test.village.building.ForgeBuilding;
 import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.ButcheryBuilding;
+import com.alex.test.village.building.DigSiteBuilding;
+import com.alex.test.village.building.PitScanner;
 import com.alex.test.village.building.KitchenBuilding;
 import com.alex.test.village.building.LibraryBuilding;
 import com.alex.test.village.building.MageTowerBuilding;
+import com.alex.test.village.building.MapRoomBuilding;
 import com.alex.test.village.building.MerchantStallBuilding;
 import com.alex.test.village.building.MineBuilding;
 import com.alex.test.village.building.RanchBuilding;
@@ -91,6 +94,8 @@ final class VillageBuildings {
      */
     private final Map<UUID, Building> buildings = new LinkedHashMap<>();
     private final Map<UUID, SavedBuilding> savedBuildingMarkers = new LinkedHashMap<>();
+    /** Saved markers the restore has tried at least once (see {@link #savedDigSiteLoading}). */
+    private final Set<UUID> restoreTried = new java.util.HashSet<>();
 
     /**
      * Time one tick may spend restoring saved building markers during play.
@@ -139,6 +144,15 @@ final class VillageBuildings {
     }
 
     private final Map<UUID, FailedToken> failedTokens = new LinkedHashMap<>();
+
+    /**
+     * The last failure said for each frame and when (12-21). One click reached the check twice, a tick or two apart,
+     * so every failure showed twice in chat; the same failure for the same frame within {@link #ECHO_TICKS} is not
+     * said again, nor counted as a second try.
+     */
+    private record SaidFailure(RegistrationFailure reason, long at) {}
+    private final Map<UUID, SaidFailure> lastSaidFailure = new HashMap<>();
+    private static final int ECHO_TICKS = 10;
 
     /**
      * Failed tries at one kind of building, whichever frame they were in: a
@@ -320,6 +334,53 @@ final class VillageBuildings {
         return false;
     }
 
+    /**
+     * The saved boxes of buildings not back yet after a load (asleep, paused, or their land not loaded yet), so the
+     * claim keeps them locked meanwhile; a village that never tries to restore (asleep, paused) stays locked, the safe
+     * side. A building a restore found gone (token or door) has no box any more ({@link #restoreSavedBuildings}).
+     * Walks every marker (each registered building has one): a few dozen, no allocation unless one is waiting.
+     */
+    List<VillageManager.Shell> waitingShells() {
+        if (savedBuildingMarkers.isEmpty()) return List.of();
+        List<VillageManager.Shell> out = null;
+        for (Map.Entry<UUID, SavedBuilding> entry : savedBuildingMarkers.entrySet()) {
+            SavedBuilding saved = entry.getValue();
+            if (saved.shell() == null || buildings.containsKey(entry.getKey())) continue;
+            if (out == null) out = new ArrayList<>();
+            out.add(saved.shell());
+        }
+        return out == null ? List.of() : out;
+    }
+
+    /**
+     * What the village's claim locks past its protected square may have changed (a building came, went or changed
+     * size): games hear it again. Only an owned village whose border reaches past its lock has such buildings.
+     */
+    private void claimLandChanged() {
+        if (village.hasWorkedRing()) com.alex.test.village.claims.ClaimLock.markDirty();
+    }
+
+    /**
+     * Rescans a building's room. A box that changed (x and z) is saved soon, so a restart locks the right one, and the
+     * games hear the claim lock again.
+     */
+    private void rebuildRoom(ServerLevel sl, Building building, UUID frameId) {
+        VillageManager.Shell before = shellOf(building);
+        building.rebuild(sl, village.getGraph(), rivalEntries(frameId));
+        if (!java.util.Objects.equals(before, shellOf(building))) {
+            village.markPersistentDataDirty();
+            claimLandChanged();
+        }
+    }
+
+    @Nullable
+    private static VillageManager.Shell shellOf(Building building) {
+        if (!building.hasShell()) return null;
+        BlockPos min = building.shellMin();
+        BlockPos max = building.shellMax();
+        return new VillageManager.Shell(min.getX(), min.getZ(), max.getX(), max.getZ());
+    }
+
     boolean isBarracks(UUID frameId) {
         Building building = buildings.get(frameId);
         if (building != null) return building instanceof BarracksBuilding;
@@ -392,7 +453,7 @@ final class VillageBuildings {
         if (frame == null || !frame.getUUID().equals(frameId) || !acceptTokenFrame(sl, frame)) {
             return false;
         }
-        existing.rebuild(sl, village.getGraph(), rivalEntries(frameId));
+        rebuildRoom(sl, existing, frameId);
         existing.setAccessValid(accessFailure(existing) == null);
         boolean valid = existing.isValid();
         ItemFrameTokenRegistry.setRegisteredGlint(frame, valid);
@@ -459,16 +520,29 @@ final class VillageBuildings {
                     || !ItemFrameTokenRegistry.savedTypeMatches(saved.type(), frame.getItem())
                     || !acceptTokenFrame(sl, frame))) {
                 savedBuildingMarkers.remove(saved.itemFrameId());
+                claimLandChanged();
                 if ("mine".equals(saved.type())) village.onMineLayoutChanged();
                 ItemFrameTokenRegistry.setRegisteredGlint(frame, false);
                 village.markPersistentDataDirty();
                 continue;
             }
+            restoreTried.add(saved.itemFrameId());
             Building building = createBuildingFromSaved(sl, saved);
             if (building == null) {
                 if (frame != null && sl.hasChunkAt(saved.doorPos())
                         && sl.hasChunkAt(saved.itemFramePos())) {
                     ItemFrameTokenRegistry.setRegisteredGlint(frame, false);
+                }
+                // Tried with its land and its token's entities loaded, and its token or door is gone (what a live
+                // building is removed for): it does not come back on its own, so its saved box stops being locked,
+                // for good (dropped from the marker, saved). Only the room failing its scan (a roof blown off, a map
+                // not caught up yet) keeps the box locked. A door put back still brings it back, with a box again.
+                boolean landLoaded = sl.hasChunkAt(saved.doorPos()) && sl.hasChunkAt(saved.itemFramePos())
+                        && sl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(saved.itemFramePos()));
+                if (landLoaded && saved.shell() != null && (frame == null || !entranceIntact(sl, saved))) {
+                    savedBuildingMarkers.put(saved.itemFrameId(), saved.withoutShell());
+                    village.markPersistentDataDirty();
+                    claimLandChanged();
                 }
                 continue;
             }
@@ -479,6 +553,7 @@ final class VillageBuildings {
         }
 
         if (restored > 0) {
+            claimLandChanged();
             village.beds().hydrateSavedBedAssignments();
             village.beds().reconcileBedAssignments();
             int waiting = 0;
@@ -490,6 +565,54 @@ final class VillageBuildings {
         }
     }
 
+    /**
+     * Whether a saved Dig Site is not back yet only because the world is still
+     * loading: the map is not built, its chunk is not loaded, or the restore has
+     * not reached it. Its Relic Hunters then say nothing for those seconds
+     * instead of "no workplace" (12-07 diaries: a blip at every world load).
+     * A marker tried with its chunk loaded and still not built (gate broken)
+     * is not loading: the hunters say "no workplace" as before.
+     */
+    boolean savedDigSiteLoading() {
+        ServerLevel sl = village.getLevel();
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            if (!DigSiteBuilding.SAVED_TYPE.equals(saved.type()) || buildings.containsKey(saved.itemFrameId())) continue;
+            if (sl == null || village.getGraph() == null || !restoreTried.contains(saved.itemFrameId())
+                    || !sl.hasChunkAt(saved.doorPos())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Saved buildings the restore has not reached yet: the first seconds after a world load. Until then nobody can say
+     * which rooms and beds this village has.
+     */
+    boolean isRestoring() {
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            if (!buildings.containsKey(saved.itemFrameId())
+                    && (village.getGraph() == null || !restoreTried.contains(saved.itemFrameId()))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@link #savedDigSiteLoading} for any saved building ({@code frameId} null) or for one: not back yet only because
+     * the restore has not reached it or its land is not loaded. One tried there and still not built is broken, not loading.
+     */
+    boolean savedBuildingLoading(@Nullable UUID frameId) {
+        ServerLevel sl = village.getLevel();
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            UUID id = saved.itemFrameId();
+            if (frameId != null && !frameId.equals(id) || buildings.containsKey(id)) continue;
+            if (sl == null || village.getGraph() == null || !restoreTried.contains(id) || !sl.hasChunkAt(saved.doorPos())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Registers a building rebuilt from its saved marker. Silent: it was already registered before. */
     private void installRestoredBuilding(ServerLevel sl, UUID frameId, Building building,
                                          @Nullable ItemFrame frame) {
@@ -499,6 +622,24 @@ final class VillageBuildings {
         if (building.isValid() && building instanceof TownHallBuilding townHall) {
             village.mayors().onTownHallRegistered(sl, townHall);
         }
+    }
+
+    /** The saved building's door or gate is still there (an open stall, a mine and a watchtower have none). */
+    private boolean entranceIntact(ServerLevel sl, SavedBuilding saved) {
+        boolean enclosure = "farm".equals(saved.type()) || "ranch".equals(saved.type())
+                || ArcheryRangeBuilding.SAVED_TYPE.equals(saved.type());
+        // A mine has no door or room, and its anchor material is unrestricted.
+        boolean outcrop = "mine".equals(saved.type());
+        // An open-air stall has no entrance at all; the frame check is the whole test.
+        boolean openStall = MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved.type());
+        // A watchtower is its token and the platform around it: no entrance either.
+        boolean tower = WatchtowerBuilding.SAVED_TYPE.equals(saved.type());
+        // A Dig Site may be entered through a fence gate or a wooden door (12-21).
+        if (DigSiteBuilding.SAVED_TYPE.equals(saved.type())) {
+            return isGateBase(sl, saved.doorPos()) || isDoorBase(sl, saved.doorPos());
+        }
+        return openStall || outcrop || tower
+                || (enclosure ? isGateBase(sl, saved.doorPos()) : isDoorBase(sl, saved.doorPos()));
     }
 
     @Nullable
@@ -515,8 +656,9 @@ final class VillageBuildings {
     private Building createBuildingFromSaved(ServerLevel sl, SavedBuilding saved,
                                              @Nullable ItemFrame knownFrame) {
         if (!sl.hasChunkAt(saved.doorPos()) || !sl.hasChunkAt(saved.itemFramePos())) return null;
+        boolean digSite = DigSiteBuilding.SAVED_TYPE.equals(saved.type());
         boolean enclosure = "farm".equals(saved.type()) || "ranch".equals(saved.type())
-                || ArcheryRangeBuilding.SAVED_TYPE.equals(saved.type());
+                || ArcheryRangeBuilding.SAVED_TYPE.equals(saved.type()) || digSite;
         // A mine has no door or room, and its anchor material is unrestricted.
         boolean outcrop = "mine".equals(saved.type());
         // An open-air stall has no entrance at all; the frame check below is
@@ -524,9 +666,7 @@ final class VillageBuildings {
         boolean openStall = MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved.type());
         // A watchtower is its token and the platform around it: no entrance either.
         boolean tower = WatchtowerBuilding.SAVED_TYPE.equals(saved.type());
-        boolean entranceIntact = openStall || outcrop || tower
-                || (enclosure ? isGateBase(sl, saved.doorPos()) : isDoorBase(sl, saved.doorPos()));
-        if (!entranceIntact) return null;
+        if (!entranceIntact(sl, saved)) return null;
         ItemFrame frame = knownFrame != null
                 ? knownFrame
                 : ItemFrameTokenRegistry.findExactFrameAt(sl, saved.itemFramePos());
@@ -537,7 +677,15 @@ final class VillageBuildings {
         }
 
         NavGraph navGraph = village.getGraph();
-        Set<BlockPos> roomBlocks = openStall
+        PitScanner.Result pitScan = digSite
+                ? PitScanner.scan(sl, saved.doorPos(), saved.interiorDirection(),
+                        saved.workSpot() == null ? null : Long.valueOf(
+                                com.alex.test.village.villagers.relichunter.Columns.key(
+                                        saved.workSpot().getX(), saved.workSpot().getZ())))
+                : null;
+        Set<BlockPos> roomBlocks = pitScan != null
+                ? pitScan.tiles()
+                : openStall
                 ? MerchantStallBuilding.openAreaTiles(navGraph, saved.itemFramePos(),
                 saved.interiorDirection())
                 : tower
@@ -616,11 +764,23 @@ final class VillageBuildings {
             case ArcheryRangeBuilding.SAVED_TYPE -> new ArcheryRangeBuilding(
                     saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
                     saved.interiorDirection(), new LinkedHashSet<>(roomBlocks));
+            case DigSiteBuilding.SAVED_TYPE -> new DigSiteBuilding(
+                    saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
+                    saved.interiorDirection(), new LinkedHashSet<>(roomBlocks), saved.workSpot());
+            case MapRoomBuilding.SAVED_TYPE -> new MapRoomBuilding(
+                    saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
+                    saved.interiorDirection(), new LinkedHashSet<>(roomBlocks));
             default -> null;
         };
         if (building == null) return null;
+        if (building instanceof DigSiteBuilding site && pitScan != null) {
+            site.adopt(pitScan);
+            site.fixLadderAndDigLine();
+        }
         // Before the scan, so the scan puts the player's chosen butcher's spot first.
         if (building instanceof ButcheryBuilding butchery) butchery.chooseKillSpot(saved.workSpot());
+        // The note block or jukebox the player picked as the stage (12-21).
+        if (building instanceof TavernBuilding tavern) tavern.chooseStage(saved.workSpot());
         building.validate(sl);
         return building;
     }
@@ -633,7 +793,11 @@ final class VillageBuildings {
                 building.getItemFramePos(),
                 building.getInteriorDirection(),
                 building instanceof HouseBuilding house ? house.getCapacity() : 0,
-                building instanceof ButcheryBuilding butchery ? butchery.chosenKillSpot() : null);
+                building instanceof ButcheryBuilding butchery ? butchery.chosenKillSpot()
+                        : building instanceof TavernBuilding tavern ? tavern.chosenStage()
+                        : building instanceof DigSiteBuilding site ? site.savedSpot() : null,
+                building.hasShell() ? new VillageManager.Shell(building.shellMin().getX(), building.shellMin().getZ(),
+                        building.shellMax().getX(), building.shellMax().getZ()) : null);
     }
 
     private static String buildingType(Building building) {
@@ -655,6 +819,8 @@ final class VillageBuildings {
         if (building instanceof ArcheryRangeBuilding range)
             return range.isIndoor() ? ArcheryRangeBuilding.ROOM_SAVED_TYPE : ArcheryRangeBuilding.SAVED_TYPE;
         if (building instanceof WatchtowerBuilding) return WatchtowerBuilding.SAVED_TYPE;
+        if (building instanceof DigSiteBuilding) return DigSiteBuilding.SAVED_TYPE;
+        if (building instanceof MapRoomBuilding) return MapRoomBuilding.SAVED_TYPE;
         return "unknown";
     }
 
@@ -814,7 +980,19 @@ final class VillageBuildings {
         for (ItemFrame frame : sl.getEntitiesOfClass(ItemFrame.class, searchBox)) {
             if (buildings.containsKey(frame.getUUID())) continue;
             ItemStack itemStack = frame.getItem();
-            if (itemStack.isEmpty() || !ItemFrameTokenRegistry.isBuildingToken(itemStack)) continue;
+            if (itemStack.isEmpty()) continue;
+            // A Dig Site entered through this door (12-21). It does not end the
+            // search: a room token at the same door is still looked for.
+            if (ItemFrameTokenRegistry.tokenType(itemStack) == ItemFrameTokenRegistry.TokenType.DIG_SITE) {
+                BlockPos support = frame.blockPosition().relative(frame.getDirection().getOpposite());
+                if (doorBase.equals(findDoorNear(sl, support))) {
+                    LOGGER.info("[VillageManager {}] Auto-scan: Dig Site frame at {} door {}.",
+                            village.shortId(), frame.blockPosition(), doorBase);
+                    tryCreateBuildingFromScan(sl, frame);
+                }
+                continue;
+            }
+            if (!ItemFrameTokenRegistry.isBuildingToken(itemStack)) continue;
             BlockPos support = frame.blockPosition().relative(frame.getDirection().getOpposite());
             if (!doorBase.equals(findDoorNear(sl, support))) continue;
             LOGGER.info("[VillageManager {}] Auto-scan: frame at {}     door {}.",
@@ -1044,7 +1222,7 @@ final class VillageBuildings {
             if (existing != null) {
                 boolean wasValid = existing.isValid();
                 boolean wasAccessible = existing.isAccessValid();
-                existing.rebuild(sl, village.getGraph(), rivalEntries(frameId));
+                rebuildRoom(sl, existing, frameId);
                 // A player asked about this building: answer now, no grace period.
                 accessLostSince.remove(existing);
                 existing.setAccessValid(accessFailure(existing) == null);
@@ -1139,6 +1317,11 @@ final class VillageBuildings {
         // room to scan — they take a completely separate path.
         // An Archery Range token beside a door (and no gate) is an indoor range:
         // it carries on to the room scan below instead.
+        // A Dig Site has a gate too, but a pit inside: its own scan.
+        if (ItemFrameTokenRegistry.tokenType(frame.getItem()) == ItemFrameTokenRegistry.TokenType.DIG_SITE) {
+            tryCreateDigSite(sl, frame, supportBlock, interiorDir);
+            return;
+        }
         boolean rangeRoom = ItemFrameTokenRegistry.tokenType(frame.getItem())
                 == ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE
                 && findGateNear(sl, supportBlock) == null && findDoorNear(sl, supportBlock) != null;
@@ -1262,6 +1445,9 @@ final class VillageBuildings {
                     new java.util.LinkedHashSet<>(roomBlocks));
         } else if (tokenType == ItemFrameTokenRegistry.TokenType.MAGE_TOWER) {
             building = new MageTowerBuilding(frameId, doorBase, framePos, interiorDir,
+                    new java.util.LinkedHashSet<>(roomBlocks));
+        } else if (tokenType == ItemFrameTokenRegistry.TokenType.MAP_ROOM) {
+            building = new MapRoomBuilding(frameId, doorBase, framePos, interiorDir,
                     new java.util.LinkedHashSet<>(roomBlocks));
         } else {
             LOGGER.info("[VillageManager {}]      FAIL: item {} is not a recognised building trigger "
@@ -1541,6 +1727,11 @@ final class VillageBuildings {
         UUID frameId = frame.getUUID();
         ItemFrameTokenRegistry.TokenType tokenType =
                 ItemFrameTokenRegistry.tokenType(frame.getItem());
+        // A pen too small to breed in would sit there doing nothing: say so now.
+        if (tokenType != ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE && tiles.size() < RanchBuilding.REQUIRED_TILES) {
+            announceFailure(sl, frame, RegistrationFailure.RANCH_TOO_SMALL, gateBase, tiles.size(), RanchBuilding.REQUIRED_TILES);
+            return;
+        }
         Building building = tokenType == ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE
                 ? new ArcheryRangeBuilding(frameId, gateBase, frame.blockPosition(), interiorDir,
                         new LinkedHashSet<>(tiles))
@@ -1565,6 +1756,144 @@ final class VillageBuildings {
                 village.shortId(), valid ? "VALID" : "INCOMPLETE",
                 building.getClass().getSimpleName(), gateBase,
                 tiles.size(), building.getFunctionalBlocks().size());
+    }
+
+    /**
+     * Creates a Dig Site from a token frame hung on the ring beside its gate.
+     * Like a ranch it is entered through the gate; unlike one, the ground
+     * inside drops into a pit, so {@link PitScanner} measures it. A new site
+     * fixes its ladder column and dig line here; both are saved with it.
+     */
+    private void tryCreateDigSite(ServerLevel sl, ItemFrame frame,
+                                  BlockPos supportBlock, Direction interiorDir) {
+        boolean[] ironDoor = {false};
+        List<DigEntrance> entrances = digEntrances(sl, supportBlock, ironDoor);
+        if (entrances.isEmpty()) {
+            announceFailure(sl, frame, ironDoor[0] ? RegistrationFailure.DIG_SITE_IRON_DOOR
+                    : RegistrationFailure.DIG_SITE_NO_ENTRANCE, supportBlock);
+            return;
+        }
+        UUID frameId = frame.getUUID();
+        List<BlockPos> rivals = rivalEntries(frameId);
+        // Every entrance, each side along its axis (the frame's side first), is
+        // read once.
+        List<DigSide> sides = new ArrayList<>();
+        for (DigEntrance entrance : entrances) {
+            List<Direction> directions = new ArrayList<>();
+            if (interiorDir.getAxis() == entrance.axis()) directions.add(interiorDir);
+            for (Direction candidate : Direction.Plane.HORIZONTAL) {
+                if (candidate.getAxis() == entrance.axis() && !directions.contains(candidate)) directions.add(candidate);
+            }
+            for (Direction candidate : directions) {
+                sides.add(new DigSide(entrance.base(), candidate, PitScanner.scan(sl, entrance.base(), candidate)));
+            }
+        }
+        // The token's own side (12-21): a closed ring holding the ground just
+        // behind the token. When there is one, only it counts: a flat fenced
+        // square with no pit yet took the grass bowl outside its gate, and a
+        // hole in that bowl, as the site. Its pit problem is told instead.
+        boolean tokenSideClosed = false;
+        for (DigSide side : sides) {
+            if (isTokenSide(side.scan(), supportBlock, interiorDir)) tokenSideClosed = true;
+        }
+        // Each side left goes through the whole check; the first that passes is
+        // the site. When none does, the failure that got furthest is the one worth telling.
+        DigSiteBuilding site = null;
+        BlockPos gateBase = null;
+        DigFailure best = null;
+        {
+            for (DigSide side : sides) {
+                if (tokenSideClosed && !isTokenSide(side.scan(), supportBlock, interiorDir)) {
+                    LOGGER.info("[VillageManager {}]      dig site: entrance {} side {} skipped, the token's own side is a closed ring.",
+                            village.shortId(), side.base(), side.dir());
+                    continue;
+                }
+                Direction candidate = side.dir();
+                BlockPos base = side.base();
+                BlockPos inside = base.relative(candidate);
+                PitScanner.Result scan = side.scan();
+                if (!scan.found()) {
+                    RegistrationFailure reason = scan.failure() != null ? scan.failure()
+                            : RegistrationFailure.DIG_SITE_OPEN_OR_TOO_LARGE;
+                    best = DigFailure.better(best, new DigFailure(reason, base, inside, scan.shape()));
+                    continue;
+                }
+                RegistrationFailure access = BuildingAccess.ranch(village.getGraph(), village.getBellPos(),
+                        base, candidate, scan.tiles());
+                if (access != null) {
+                    // The shared check speaks of a gate and a fenced area: say it for a Dig Site.
+                    RegistrationFailure said = switch (access) {
+                        case RANCH_GATE_UNREACHABLE -> RegistrationFailure.DIG_SITE_UNREACHABLE;
+                        case RANCH_CANNOT_ENTER_GATE, RANCH_NO_REACHABLE_TILES -> RegistrationFailure.DIG_SITE_CANNOT_ENTER;
+                        default -> access;
+                    };
+                    best = DigFailure.better(best, new DigFailure(said, base, base, null));
+                    continue;
+                }
+                BlockPos rival = PitScanner.rivalInside(scan, rivals);
+                if (rival != null) {
+                    best = DigFailure.better(best, new DigFailure(RegistrationFailure.DIG_SITE_SHARED, base, rival, null));
+                    continue;
+                }
+                DigSiteBuilding tried = new DigSiteBuilding(frameId, base, frame.blockPosition(), candidate,
+                        new LinkedHashSet<>(scan.tiles()), null);
+                tried.adopt(scan);
+                if (!tried.fixLadderAndDigLine()) {
+                    best = DigFailure.better(best, new DigFailure(RegistrationFailure.DIG_SITE_NO_LADDER_SPOT, base, base, null));
+                    continue;
+                }
+                site = tried;
+                gateBase = base;
+                break;
+            }
+        }
+        if (site == null) {
+            int count = 0, required = 0;
+            if (best.shape() != null) {
+                if (best.reason() == RegistrationFailure.DIG_SITE_TOO_SMALL) {
+                    count = best.shape().pitTiles();
+                    required = com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_PIT_TILES;
+                } else if (best.reason() == RegistrationFailure.DIG_SITE_TOO_SHALLOW) {
+                    count = best.shape().deepest();
+                    required = com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_DEPTH;
+                }
+            }
+            LOGGER.info("[VillageManager {}]      FAIL: dig site at entrance {} ({} tried): {}.",
+                    village.shortId(), best.entrance(), entrances.size(), best.reason());
+            announceFailure(sl, frame, best.reason(), best.at(), count, required);
+            return;
+        }
+        boolean valid = site.validate(sl);
+        buildings.put(frameId, site);
+        saveNewMarker(sl, frameId, site, valid);
+        // Mines now stop short of this site (MineReservations.DigBox).
+        village.onMineLayoutChanged();
+        village.markPersistentDataDirty();
+        ItemFrameTokenRegistry.setRegisteredGlint(frame, valid);
+        ItemFrameTokenRegistry.TokenType tokenType = ItemFrameTokenRegistry.TokenType.DIG_SITE;
+        // Said after a quiet recheck too (12-21): a failed Dig Site is now looked at again by itself
+        // (tickFailedTokens), and the player who dug the pit should hear the whole "ready" message.
+        if (valid) {
+            TokenFeedback.announceRegistered(sl, frame.blockPosition(), tokenType,
+                    BuildingRegistrationMessages.forDigSite(site, villageHasNo(
+                            com.alex.test.village.villagers.core.Profession.RELIC_HUNTER)));
+            triesByType.remove(tokenType);
+        } else {
+            announceTokenOutcome(sl, frame, valid, null);
+        }
+        LOGGER.info("[VillageManager {}] {} DigSite at gate {} ({} pit tiles, deepest {}, ladder {},{} dig line {}).",
+                village.shortId(), valid ? "VALID" : "INCOMPLETE", gateBase,
+                site.pitCells().size(), site.shape() == null ? 0 : site.shape().deepest(),
+                site.ladderX(), site.ladderZ(), site.digLineY());
+    }
+
+    /** True when no villager of the village has this job (or none could be checked). */
+    private boolean villageHasNo(com.alex.test.village.villagers.core.Profession profession) {
+        for (VillagerModel model : village.getVillagers()) {
+            com.alex.test.entity.NpcEntity npc = model.puppet();
+            if (npc != null && npc.getProfession() == profession) return false;
+        }
+        return true;
     }
 
     /**
@@ -1604,6 +1933,11 @@ final class VillageBuildings {
                     BuildingRegistrationMessages.forSchool(sl, village.getGraph(), school));
             return;
         }
+        if (valid && building instanceof com.alex.test.village.building.TavernBuilding tavern) {
+            TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
+                    BuildingRegistrationMessages.forTavern(sl, village.getGraph(), tavern));
+            return;
+        }
         if (valid && type == ItemFrameTokenRegistry.TokenType.MINE
                 && building instanceof MineBuilding mine) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
@@ -1628,6 +1962,12 @@ final class VillageBuildings {
         net.minecraft.network.chat.Component cramped = valid && building.countsCrowding()
                 ? BuildingRegistrationMessages.forSpace(building) : null;
         if (cramped != null) TokenFeedback.announce(sl, frame.blockPosition(), cramped);
+        if (valid && building instanceof com.alex.test.village.building.MapRoomBuilding
+                && villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.CARTOGRAPHER)) {
+            TokenFeedback.announce(sl, frame.blockPosition(), com.alex.test.Tr.c("chat.dynamicvillages.building.map_room.no_cartographer",
+                    "Nobody draws maps here yet. You need a Cartographer: buy a Cartographer token from the Mayor.")
+                    .withStyle(net.minecraft.ChatFormatting.GOLD));
+        }
         if (valid && building instanceof BarracksBuilding) {
             com.alex.test.village.chat.CaptainNotices.barracksReady(sl, village, frame.blockPosition());
         }
@@ -1682,6 +2022,13 @@ final class VillageBuildings {
         ItemFrameTokenRegistry.setRegisteredGlint(frame, false);
         // Re-checked by itself while the player builds: only success is worth saying.
         if (quietChecks) return;
+        long saidAt = sl.getGameTime();
+        SaidFailure said = lastSaidFailure.get(frame.getUUID());
+        if (said != null && said.reason() == reason && saidAt >= said.at() && saidAt - said.at() <= ECHO_TICKS) return;
+        lastSaidFailure.put(frame.getUUID(), new SaidFailure(reason, saidAt));
+        if (lastSaidFailure.size() > 64) {
+            lastSaidFailure.values().removeIf(old -> saidAt < old.at() || saidAt - old.at() > ECHO_TICKS);
+        }
         if (!PlacementHelp.covers(type)) {
             TokenFeedback.announceFailure(sl, frame.blockPosition(), type, reason,
                     problemPos, count, required);
@@ -1798,6 +2145,10 @@ final class VillageBuildings {
      * villager whose body is not loaded could be one, and then this says no.
      */
     private boolean villageHasNoArcher() {
+        return villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.ARCHER);
+    }
+
+    private boolean villageSurelyHasNo(com.alex.test.village.villagers.core.Profession profession) {
         boolean unknown = false;
         for (VillagerModel model : village.getVillagers()) {
             com.alex.test.entity.NpcEntity npc = model.puppet();
@@ -1805,7 +2156,7 @@ final class VillageBuildings {
                 unknown = true;
                 continue;
             }
-            if (npc.getProfession() == com.alex.test.village.villagers.core.Profession.ARCHER) return false;
+            if (npc.getProfession() == profession) return false;
         }
         return !unknown;
     }
@@ -1847,10 +2198,13 @@ final class VillageBuildings {
     /** Where to show red for a failure that names a place: the token, or the spot it points at. */
     private static List<Vec3> badSpotsFor(RegistrationFailure reason, BlockPos framePos, BlockPos problemPos) {
         return switch (reason) {
-            case RANCH_NO_GATE, ROOM_NO_DOOR, TOWER_NO_PLATFORM, OUTSIDE_VILLAGE, WRONG_TOWN_HALL ->
+            case RANCH_NO_GATE, ROOM_NO_DOOR, TOWER_NO_PLATFORM, OUTSIDE_VILLAGE, WRONG_TOWN_HALL,
+                 DIG_SITE_NO_ENTRANCE, DIG_SITE_IRON_DOOR ->
                     List.of(PlacementSparkles.inBlock(framePos));
             case RANCH_BLOCKED_ENTRANCE, RANCH_GATE_UNREACHABLE, RANCH_CANNOT_ENTER_GATE, ROOM_NO_CEILING,
-                 ROOM_BAD_FLOOR, ROOM_BLOCKED_HEADROOM, ROOM_UNSAFE_LEDGE, ROOM_UNREACHABLE ->
+                 ROOM_BAD_FLOOR, ROOM_BLOCKED_HEADROOM, ROOM_UNSAFE_LEDGE, ROOM_UNREACHABLE,
+                 DIG_SITE_BLOCKED_ENTRANCE, DIG_SITE_GATE_OVER_DROP, DIG_SITE_UNREACHABLE, DIG_SITE_CANNOT_ENTER,
+                 DIG_SITE_SHARED ->
                     List.of(PlacementSparkles.inBlock(problemPos));
             default -> List.of();
         };
@@ -2111,6 +2465,18 @@ final class VillageBuildings {
     /** Gate analogue of {@link #findDoorNear}: fence-gate base near the frame support. */
     @Nullable
     private static BlockPos findGateNear(Level level, BlockPos supportBlock) {
+        BlockPos close = findGateClose(level, supportBlock);
+        if (close != null) return close;
+        // A frame on a fence post rarely ends up exactly beside the gate: the
+        // post it hangs on is often the corner post, or the next one along. Take
+        // the nearest gate within two blocks before giving up.
+        List<BlockPos> reach = gatesWithinReach(level, supportBlock);
+        return reach.isEmpty() ? null : reach.get(0);
+    }
+
+    /** The first part of {@link #findGateNear}: a gate at, under or beside the support block. */
+    @Nullable
+    private static BlockPos findGateClose(Level level, BlockPos supportBlock) {
         if (isGateBase(level, supportBlock)) return supportBlock;
         for (int dy = 0; dy <= 3; dy++) {
             BlockPos below = supportBlock.below(dy);
@@ -2123,24 +2489,113 @@ final class VillageBuildings {
                 if (isGateBase(level, candidate)) return candidate;
             }
         }
-        // A frame on a fence post rarely ends up exactly beside the gate: the
-        // post it hangs on is often the corner post, or the next one along. Take
-        // the nearest gate within two blocks before giving up.
-        BlockPos nearest = null;
-        int nearestDistance = Integer.MAX_VALUE;
+        return null;
+    }
+
+    /**
+     * Every gate within {@link #GATE_SEARCH_REACH} of the support block, nearest
+     * first. Equal distances keep the search order, so the first is the gate
+     * {@link #findGateNear} has always taken.
+     */
+    private static List<BlockPos> gatesWithinReach(Level level, BlockPos supportBlock) {
+        List<BlockPos> found = new ArrayList<>();
+        List<Integer> distances = new ArrayList<>();
         for (int dx = -GATE_SEARCH_REACH; dx <= GATE_SEARCH_REACH; dx++) {
             for (int dz = -GATE_SEARCH_REACH; dz <= GATE_SEARCH_REACH; dz++) {
                 for (int dy = 0; dy <= 3; dy++) {
                     BlockPos candidate = supportBlock.offset(dx, -dy, dz);
+                    if (!isGateBase(level, candidate)) continue;
                     int distance = Math.abs(dx) + Math.abs(dz) + dy;
-                    if (distance < nearestDistance && isGateBase(level, candidate)) {
-                        nearest = candidate;
-                        nearestDistance = distance;
-                    }
+                    int at = found.size();
+                    while (at > 0 && distances.get(at - 1) > distance) at--;
+                    found.add(at, candidate);
+                    distances.add(at, distance);
                 }
             }
         }
-        return nearest;
+        return found;
+    }
+
+    /**
+     * One way into a Dig Site: a fence gate or a wooden door at {@code base}
+     * (a door's lower half), passed along {@code axis}.
+     */
+    private record DigEntrance(BlockPos base, Direction.Axis axis, boolean door) {}
+
+    /**
+     * The ways in a Dig Site token may mean, most likely first (2026-12-21,
+     * docs/features/relic-hunter/2026-12-21-dig-site-doors.plan.md): a fence
+     * gate at or beside the support block, then a wooden door there, and only
+     * when neither is there the gates within {@link #GATE_SEARCH_REACH}, nearest
+     * first. A gate ring with its gate beside the token tries that gate first,
+     * as before doors were allowed. Iron doors are left out: villagers never
+     * open one by hand. {@code ironDoor[0]} says one was skipped.
+     */
+    private static List<DigEntrance> digEntrances(Level level, BlockPos supportBlock, boolean[] ironDoor) {
+        List<DigEntrance> entrances = new ArrayList<>();
+        BlockPos gate = findGateClose(level, supportBlock);
+        if (gate != null) entrances.add(gateEntrance(level, gate));
+        BlockPos door = findDoorNear(level, supportBlock);
+        if (door != null) {
+            BlockState state = level.getBlockState(door);
+            if (state.getBlock() instanceof DoorBlock doorBlock && doorBlock.type().canOpenByHand()) {
+                entrances.add(new DigEntrance(door, state.getValue(DoorBlock.FACING).getAxis(), true));
+            } else {
+                ironDoor[0] = true;
+            }
+        }
+        if (!entrances.isEmpty()) return entrances;
+        for (BlockPos far : gatesWithinReach(level, supportBlock)) entrances.add(gateEntrance(level, far));
+        return entrances;
+    }
+
+    /** One side of one Dig Site entrance, with its pit check. */
+    private record DigSide(BlockPos base, Direction dir, PitScanner.Result scan) {}
+
+    /**
+     * Whether {@code scan} is the token's own side: a closed ring (found, or
+     * failed only on its pit) whose ground holds the column just behind the
+     * token, or the one behind that (a table or chest may stand right behind it).
+     */
+    private static boolean isTokenSide(PitScanner.Result scan, BlockPos supportBlock, Direction interiorDir) {
+        if (!scan.closedRing()) return false;
+        BlockPos behind = supportBlock.relative(interiorDir);
+        BlockPos further = behind.relative(interiorDir);
+        return scan.groundY().containsKey(com.alex.test.village.villagers.relichunter.Columns.key(behind.getX(), behind.getZ()))
+                || scan.groundY().containsKey(com.alex.test.village.villagers.relichunter.Columns.key(further.getX(), further.getZ()));
+    }
+
+    /**
+     * One entrance and side that did not make a Dig Site: why, which entrance,
+     * where to point the player, and the pit's measurements when it was read.
+     */
+    private record DigFailure(RegistrationFailure reason, BlockPos entrance, BlockPos at,
+                              @Nullable com.alex.test.village.villagers.relichunter.PitShape.Result shape) {
+
+        /**
+         * How far the check got before this failure: the ring not closed or
+         * its entrance blocked (1), a pit measured too small or shallow (2),
+         * villagers unable to get in (3), another building's entrance inside
+         * (4), nowhere for the ladder (5).
+         */
+        int progress() {
+            return switch (reason) {
+                case DIG_SITE_TOO_SMALL, DIG_SITE_TOO_SHALLOW -> 2;
+                case DIG_SITE_UNREACHABLE, DIG_SITE_CANNOT_ENTER, PATH_GRAPH_UNAVAILABLE -> 3;
+                case DIG_SITE_SHARED -> 4;
+                case DIG_SITE_NO_LADDER_SPOT -> 5;
+                default -> 1;
+            };
+        }
+
+        /** The one to tell: the further one; on a tie the earlier (the likelier entrance and side). */
+        static DigFailure better(@Nullable DigFailure kept, DigFailure next) {
+            return kept == null || next.progress() > kept.progress() ? next : kept;
+        }
+    }
+
+    private static DigEntrance gateEntrance(Level level, BlockPos gate) {
+        return new DigEntrance(gate, level.getBlockState(gate).getValue(FenceGateBlock.FACING).getAxis(), false);
     }
 
     /** How far, in blocks along each horizontal axis, a token frame's support may be from its gate. */
@@ -2260,7 +2715,7 @@ final class VillageBuildings {
         boolean wasAccessible = b.isAccessValid();
         String rangeBefore = b instanceof ArcheryRangeBuilding range ? range.summaryKey()
                 : b instanceof WatchtowerBuilding tower ? tower.summaryKey() : null;
-        b.rebuild(sl, village.getGraph(), rivalEntries(id));
+        rebuildRoom(sl, b, id);
         if (!graphStale || followUp) {
             recheckAccessWithGrace(sl, b);
         }
@@ -2616,6 +3071,7 @@ final class VillageBuildings {
         // A marker already saved (one waiting to be restored, or the same token again) is no news.
         boolean known = savedBuildingMarkers.containsKey(frameId);
         savedBuildingMarkers.put(frameId, savedBuilding(building));
+        claimLandChanged();
         if (valid && !known) {
             logBuilding(sl, building, VillageLog.Kind.BUILDING, "registered",
                     Tr.c("log.dynamicvillages.building.registered", "%s registered", buildingName(building)), null);
@@ -2683,7 +3139,7 @@ final class VillageBuildings {
     }
 
     /** "Storage Room": the building's name as its token calls it. */
-    private static Component buildingName(Building building) {
+    static Component buildingName(Building building) {
         String saved = buildingType(building);
         if (MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved)) saved = ItemFrameTokenRegistry.TokenType.STALL.savedBuildingType();
         if (ArcheryRangeBuilding.ROOM_SAVED_TYPE.equals(saved)) saved = ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE.savedBuildingType();
@@ -2733,8 +3189,10 @@ final class VillageBuildings {
         if (removed == null) return;
         logBuilding(sl, removed, VillageLog.Kind.BUILDING_LOST, "removed",
                 Tr.c("log.dynamicvillages.building.removed", "%s removed", buildingName(removed)), why);
-        if (removed instanceof MineBuilding) village.onMineLayoutChanged();
+        // A Dig Site keeps mines from tunnelling under it (MineReservations.DigBox).
+        if (removed instanceof MineBuilding || removed instanceof DigSiteBuilding) village.onMineLayoutChanged();
         savedBuildingMarkers.remove(frameId);
+        claimLandChanged();
         if (frame != null) ItemFrameTokenRegistry.setRegisteredGlint(frame, false);
         else ItemFrameTokenRegistry.setRegisteredGlintAt(sl, removed.getItemFramePos(), false);
         if (removed instanceof TownHallBuilding townHall) {

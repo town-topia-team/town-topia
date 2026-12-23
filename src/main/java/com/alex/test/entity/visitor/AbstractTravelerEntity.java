@@ -57,6 +57,11 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     private boolean loggedReturnPathFailure;
     private final TravelerThreatResponse threatResponse = new TravelerThreatResponse(this);
     private boolean fleeing;
+    /**
+     * Server: what he and a villager he chats with do with their bodies (TravelerTalk), or null. Kept here and not in a map
+     * by traveller: it knows him, so the map would never let go of him.
+     */
+    @Nullable public com.alex.test.village.brain.VisitorChat chat;
     /** The walk home on the village map; off the map, vanilla navigation walks. */
     private static final TravelerGraphWalk HOME_WALK = new TravelerGraphWalk("Return");
     /**
@@ -93,8 +98,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     private long stuckSince = -1L;
     private long stuckLastTick = -1L;
     private boolean stuckHopped;
-    /** A trade screen open at leave time holds the departure this long at most (1 in-game hour). */
-    private static final long SCREEN_HOLD_TICKS = 1_000L;
+
     /** When the leave time came due (-1: not due), and for which leave time. Transient. */
     private long departureDueSince = -1L;
     private long departureDueFor = -1L;
@@ -120,6 +124,9 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
         lastObservedDayTime = currentDayTime;
     }
     public boolean isReturningHome() { return returningHome; }
+
+    /** His leave time has come, and only what he is at still keeps him. */
+    protected final boolean isDueToLeave() { return !returningHome && departureDueSince >= 0; }
 
     /** This traveller's own villager movement model, shared by its walks and its flee. */
     public VillagerModel travelMovement() { return threatResponse.movement(); }
@@ -194,11 +201,13 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
         // A new leave time (a storm keeps it overnight) cancels the one that came due.
         if (departureDueSince >= 0 && departureDueFor != departureAtGameTime) departureDueSince = -1L;
         // Someone mid-trade: wait for the screen to close, up to an in-game hour.
+        // His stall still out (the merchant): he packs up first, held as long as a trade screen at most.
         if (!returningHome && departureDueSince >= 0
-                && (!uiInteraction().isMenuOpen(this, serverLevel)
-                        || now - departureDueSince >= SCREEN_HOLD_TICKS)) {
+                && ((!uiInteraction().isMenuOpen(this, serverLevel) && !holdsDeparture(serverLevel))
+                        || now - departureDueSince >= TravelerLifecycleRules.LEAVE_HOLD_TICKS)) {
             returningHome = true;
             returnStartedAt = now;
+            onSetOff(serverLevel);
             nextReturnPathAt = 0L;
             departureDueSince = -1L;
             getNavigation().stop();
@@ -216,12 +225,21 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             return;
         }
         if (tickWaterRescue(serverLevel)) return;
-        if (returningHome) tickReturnHome(serverLevel, now);
-        else if (isAlive() && !isRemoved()
+        // On his way home too, a player's open screen (a merchant caught leaving, 12-21) holds him still facing them;
+        // the stuck watch starts its count over after the gap.
+        if (returningHome) {
+            if (!uiInteraction().tickTraveler(this, serverLevel)) tickReturnHome(serverLevel, now);
+        } else if (isAlive() && !isRemoved()
                 && !uiInteraction().tickTraveler(this, serverLevel)) tickTraveler(serverLevel);
     }
 
     /** Returns true while fleeing; the walk home re-paths as soon as it ends. */
+    /** He has just set off home (once per visit); the merchant names what he wants next time. */
+    protected void onSetOff(ServerLevel level) {}
+
+    /** Running from a threat right now (server side). */
+    public boolean isFleeing() { return fleeing; }
+
     private boolean tickFlee(ServerLevel level) {
         if (threatResponse.tick(level)) {
             fleeing = true;
@@ -516,6 +534,12 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     protected abstract void onVisitEnded(ServerLevel level, String reason);
     protected abstract String lifecycleName();
     protected abstract void tickTraveler(ServerLevel level);
+
+    /** Something to finish before leaving (the merchant packing his stall up); asked each tick his leaving is due. */
+    protected boolean holdsDeparture(ServerLevel level) { return false; }
+
+    /** Whether he turns to face a player who has his screen open (the merchant at his counter does not). */
+    public boolean facesMenuPlayer() { return true; }
 
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {

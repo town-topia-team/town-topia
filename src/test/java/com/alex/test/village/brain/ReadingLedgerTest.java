@@ -32,7 +32,7 @@ class ReadingLedgerTest {
 
     @Test
     void theShortestVisitStillPaysHalfAPoint() {
-        // A 1,200-tick stay less breaks and a short start: about 870 reading ticks.
+        // LibraryMovesTest plays the shortest visit through: 870 reading ticks and more.
         ReadingLedger ledger = new ReadingLedger();
         assertEquals(0.52f, read(ledger, 3, 870), 1e-5);
     }

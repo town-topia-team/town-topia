@@ -1,0 +1,50 @@
+{
+  "credit": "TownTopia teacher prop, made by tools/art/TeacherPropsModel.java",
+  "texture_size": [64, 64],
+  "textures": {"0": "towntopia:item/teacher_props", "particle": "towntopia:item/teacher_props"},
+  "elements": [
+    {"from": [7.75, 8, 7.75], "to": [8.25, 11.9, 8.25], "faces": {
+      "north": {"uv": [2.5, 3.75, 2.75, 4], "texture": "#0"},
+      "east": {"uv": [2.5, 3.75, 2.75, 4], "texture": "#0"},
+      "south": {"uv": [2.5, 3.75, 2.75, 4], "texture": "#0"},
+      "west": {"uv": [2.5, 3.75, 2.75, 4], "texture": "#0"},
+      "down": {"uv": [2.5, 3.75, 2.75, 4], "texture": "#0"}
+    }},
+    {"from": [7.2, 12.2, 7.5], "to": [8.8, 13.2, 8.5], "faces": {
+      "north": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "east": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "south": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "west": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "up": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "down": {"uv": [3, 3.75, 3.25, 4], "texture": "#0"}
+    }},
+    {"from": [7.5, 12.2, 7.2], "to": [8.5, 13.2, 7.5], "faces": {
+      "north": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "east": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "west": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "up": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "down": {"uv": [3, 3.75, 3.25, 4], "texture": "#0"}
+    }},
+    {"from": [7.5, 12.2, 8.5], "to": [8.5, 13.2, 8.8], "faces": {
+      "east": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "south": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "west": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "up": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "down": {"uv": [3, 3.75, 3.25, 4], "texture": "#0"}
+    }},
+    {"from": [7.5, 11.9, 7.5], "to": [8.5, 12.2, 8.5], "faces": {
+      "north": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "east": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "south": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "west": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "down": {"uv": [3, 3.75, 3.25, 4], "texture": "#0"}
+    }},
+    {"from": [7.5, 13.2, 7.5], "to": [8.5, 13.5, 8.5], "faces": {
+      "north": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "east": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "south": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "west": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"},
+      "up": {"uv": [2.75, 3.75, 3, 4], "texture": "#0"}
+    }}
+  ]
+}

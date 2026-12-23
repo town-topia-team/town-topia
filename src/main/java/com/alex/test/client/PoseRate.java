@@ -37,6 +37,16 @@ final class PoseRate {
 
     private PoseRate() {}
 
+    /**
+     * The last posing is three posings late: the screen stuttered ({@link #every} is set once a second, so it still counts on
+     * the fast screen of a moment ago). Each slow frame would then show an arm long out of date, while what goes by the clock
+     * runs ahead of it: a guard's shield ({@link GuardHold}) tipped over at the start of a move (12-22). Posed anew instead,
+     * and shown as it is.
+     */
+    private static boolean stuttered(StandIn.Kept kept) {
+        return System.nanoTime() - kept.newerNanos > 3_000_000_000L / Math.max(1, cap);
+    }
+
     /** {@code npc} is posed at this rate now (world pass, fast enough screen), not by GeckoLib every frame. */
     static boolean paces(NpcEntity npc) {
         roll();
@@ -55,7 +65,7 @@ final class PoseRate {
         int since = frame - kept.newerFrame;
         // Drawn twice this frame (the shader shadow pass first): the same pose again.
         if (since != 0) {
-            if (since < 0 || since >= 2 * every) return false;           // gone a while: start over
+            if (since < 0 || since >= 2 * every || stuttered(kept)) return false;           // gone a while: start over
             if (since >= every && Math.floorMod(frame + entity.getId(), every) == 0) return false;
         }
         StandIn.write(kept, frame);
@@ -75,7 +85,7 @@ final class PoseRate {
             KEPT.put(entity, kept);
         }
         boolean fresh = kept.newerFrame == Integer.MIN_VALUE || frame - kept.newerFrame >= 2 * every
-                || frame <= kept.newerFrame;
+                || frame <= kept.newerFrame || stuttered(kept);
         if (!fresh) {
             float[] swap = kept.older;
             kept.older = kept.newer;
@@ -84,6 +94,7 @@ final class PoseRate {
         }
         StandIn.read(bones, kept.newer);
         kept.newerFrame = frame;
+        kept.newerNanos = System.nanoTime();
         if (fresh) {
             // Nothing recent to blend from: show the new pose as it is.
             System.arraycopy(kept.newer, 0, kept.older, 0, kept.newer.length);

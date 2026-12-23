@@ -148,6 +148,7 @@ public final class LumberjackAway implements AwayJob {
         private final Set<BlockPos> tooBig = new HashSet<>();
         private final Set<BlockPos> noWay = new HashSet<>();
         private final Set<BlockPos> heldByOther = new HashSet<>();
+        private final Set<BlockPos> outsideArea = new HashSet<>();
         private int felled;
         private int logBlocks;
         private int logsGot;
@@ -213,12 +214,20 @@ public final class LumberjackAway implements AwayJob {
             for (AwayTrees.Tree tree : order) {
                 BlockPos base = tree.base();
                 if (noWay.contains(base)) continue;
+                if (!ctx.mgr.mayCutTreeNear(base)) {
+                    outsideArea.add(base);
+                    continue;
+                }
                 if (!trees.mayTake(tree, id)) {
                     heldByOther.add(base);
                     continue;
                 }
                 TreeStructure structure = trees.judge(tree);
                 if (structure == null) continue;
+                if (!ctx.mgr.mayCutTree(structure)) {
+                    outsideArea.add(base);
+                    continue;
+                }
                 if (!settings.isTreeEnabled(structure.treeTypeId())) {
                     kindOff.add(base);
                     continue;
@@ -457,10 +466,11 @@ public final class LumberjackAway implements AwayJob {
             ctx.stoppedPartway(stop);
             LOGGER.info("[AwayLumberjack] {} day {}: felled {} {} ({} log block(s): {} log(s), {} stick(s), {} apple(s)), "
                             + "{} tick(s) left of {}; {} axe(s) broke, {} fetched, banked {}, trips {}; passed by: "
-                            + "{} kind off, {} big without an iron axe, {} no way in, {} held by another; made {}{}",
+                            + "{} kind off, {} big without an iron axe, {} no way in, {} held by another{}; made {}{}",
                     npc.getNpcId().toString().substring(0, 8), ctx.day.index() + 1, felled, felledByKind, logBlocks,
                     logsGot, sticks, apples, Math.max(0L, end - t), end, broken, axes, banks, trips, kindOff.size(),
-                    tooBig.size(), noWay.size(), heldByOther.size(), AwayRun.counts(gross),
+                    tooBig.size(), noWay.size(), heldByOther.size(),
+                    outsideArea.isEmpty() ? "" : ", " + outsideArea.size() + " outside the lumber areas", AwayRun.counts(gross),
                     stop == null ? "" : "; stopped: " + stop);
         }
     }

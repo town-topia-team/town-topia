@@ -42,11 +42,17 @@ public class NpcAttributes {
                         .add(Attributes.MOVEMENT_SPEED, 0.5)
                         .add(Attributes.FOLLOW_RANGE, 256.0)
                         .build());
+        event.put(DynamicVillages.NIGHT_PEDDLER.get(),
+                com.alex.test.entity.peddler.NightPeddlerEntity.createAttributes().build());
         event.put(DynamicVillages.RAID_WARLORD.get(),
                 com.alex.test.village.raid.warlord.RaidWarlord.createAttributes().build());
+        event.put(DynamicVillages.RAIDING_THIEF.get(),
+                com.alex.test.village.raid.RaidThief.createAttributes().build());
         event.put(DynamicVillages.MINI_MERCHANT_PREVIEW.get(),
                 com.alex.test.entity.MiniMerchantPreview.createAttributes().build());
         event.put(DynamicVillages.MID_MERCHANT_PREVIEW.get(),
+                com.alex.test.entity.MiniMerchantPreview.createAttributes().build());
+        event.put(DynamicVillages.LARGE_MERCHANT_PREVIEW.get(),
                 com.alex.test.entity.MiniMerchantPreview.createAttributes().build());
         event.put(
                 DynamicVillages.MAYOR.get(),

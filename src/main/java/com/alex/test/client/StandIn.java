@@ -49,6 +49,8 @@ final class StandIn {
         final GeoBone[] bones;
         float[] older, newer;
         int olderFrame, newerFrame = Integer.MIN_VALUE;
+        /** When the newer pose was made (System.nanoTime); only {@link PoseRate} uses it. */
+        long newerNanos;
 
         Kept(GeoBone[] bones) {
             this.bones = bones;
@@ -193,6 +195,13 @@ final class StandIn {
         }
     }
 
+    /**
+     * The cook props' clock ({@link CookProps}): on that bone x is the clip's time, and z, its state's id times 10, is far
+     * past any real move. When the clip starts over, halfway back would be the middle of the clip, and every prop would
+     * jump there for a frame; so the time switches instead.
+     */
+    private static final float CLOCK_Z = 1000f;
+
     /** The pose {@code frame} shows: from the older kept pose at the newer one's frame to the newer one a turn later. */
     static void write(Kept kept, int frame) {
         int span = kept.newerFrame - kept.olderFrame;
@@ -201,10 +210,19 @@ final class StandIn {
         GeoBone[] bones = kept.bones;
         for (int i = 0, k = 0; i < bones.length; i++, k += FLOATS) {
             GeoBone bone = bones[i];
-            bone.setRotX(turn(a[k], b[k], t));
-            bone.setRotY(turn(a[k + 1], b[k + 1], t));
-            bone.setRotZ(turn(a[k + 2], b[k + 2], t));
-            bone.setPosX(a[k + 3] + (b[k + 3] - a[k + 3]) * t);
+            float ax = a[k], ay = a[k + 1], az = a[k + 2];
+            if (Math.abs(b[k] - ax) + Math.abs(b[k + 1] - ay) + Math.abs(b[k + 2] - az) > Math.PI) {
+                // The same turn can be written two ways; a clip that begins with the other one is no movement (the lumberjack's axe).
+                double[] near = com.alex.test.animation.EulerForms.nearest(ax, ay, az, b[k], b[k + 1], b[k + 2]);
+                ax = (float) near[0];
+                ay = (float) near[1];
+                az = (float) near[2];
+            }
+            bone.setRotX(turn(ax, b[k], t));
+            bone.setRotY(turn(ay, b[k + 1], t));
+            bone.setRotZ(turn(az, b[k + 2], t));
+            bone.setPosX(b[k + 5] > CLOCK_Z && b[k + 3] < a[k + 3] ? (t < 0.5f ? a[k + 3] : b[k + 3])
+                    : a[k + 3] + (b[k + 3] - a[k + 3]) * t);
             bone.setPosY(a[k + 4] + (b[k + 4] - a[k + 4]) * t);
             bone.setPosZ(a[k + 5] + (b[k + 5] - a[k + 5]) * t);
             bone.setScaleX(a[k + 6] + (b[k + 6] - a[k + 6]) * t);

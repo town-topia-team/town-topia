@@ -264,7 +264,7 @@ public final class PlaythroughCommands {
                 Commands.argument("target", StringArgumentType.word())
                         .then(Commands.argument("profession", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
-                                        java.util.Arrays.stream(Profession.values())
+                                        Profession.open().stream()
                                                 .map(Enum::name).toList(), b))
                                 .executes(PlaythroughCommands::job)));
     }
@@ -672,7 +672,7 @@ public final class PlaythroughCommands {
                 .toUpperCase(java.util.Locale.ROOT);
 
         Profession profession = null;
-        for (Profession candidate : Profession.values()) {
+        for (Profession candidate : Profession.open()) {
             if (candidate.name().equals(name)) profession = candidate;
         }
         if (profession == null) return err(ctx, "unknown profession '" + name + "'");

@@ -133,6 +133,13 @@ public final class ForgeOrderBook {
         private final int[][] byTier = new int[KINDS.length][TIER_NETHERITE + 1];
         /** Owned tools per kind that are not worn, any tier. */
         private final int[] fresh = new int[KINDS.length];
+        /**
+         * Of {@link #users}, those the smith makes nothing better than iron for: a Relic Hunter's pickaxe, and
+         * a Miner's whose settings allow neither diamond nor netherite.
+         */
+        private final int[] ironUsers = new int[KINDS.length];
+        /** Owned diamond and netherite tools per kind that are not worn and not in an iron user's pack. */
+        private final int[] freshFine = new int[KINDS.length];
         /** Owned armour per {@link #ARMOR_SLOTS} index, by tier (leather = wood rank). */
         private final int[][] armor = new int[ARMOR_SLOTS.length][TIER_NETHERITE + 1];
         private final Map<Item, Integer> exact = new HashMap<>();
@@ -141,6 +148,8 @@ public final class ForgeOrderBook {
         private int freshShields;
         private int shearsUsers;
         private int freshShears;
+        private int brushUsers;
+        private int freshBrushes;
         private final java.util.List<Recyclable> recyclables = new java.util.ArrayList<>();
 
         private Stock() {}
@@ -153,6 +162,19 @@ public final class ForgeOrderBook {
         /** How many villagers work with this kind of tool right now. */
         public int users(ToolKind kind) {
             return users[kind.ordinal()];
+        }
+
+        /**
+         * Of {@link #users}, those a tool better than iron is made for: everybody but the Relic Hunters, who
+         * cut stone with a pickaxe now and then and leave the diamonds to the Miners, and the Miners who may not use one.
+         */
+        public int fineUsers(ToolKind kind) {
+            return users[kind.ordinal()] - ironUsers[kind.ordinal()];
+        }
+
+        /** Diamond and netherite tools of a kind for {@link #fineUsers}, with more than a quarter left. */
+        public int freshFine(ToolKind kind) {
+            return freshFine[kind.ordinal()];
         }
 
         /** How many villagers want a set of armour: guards and captains ({@link #wearsArmor}). */
@@ -178,6 +200,16 @@ public final class ForgeOrderBook {
         /** Shears that are not about to break. */
         public int freshShears() {
             return freshShears;
+        }
+
+        /** Relic Hunters: each brushes with one. */
+        public int brushUsers() {
+            return brushUsers;
+        }
+
+        /** Brushes that are not about to break. */
+        public int freshBrushes() {
+            return freshBrushes;
         }
 
         /** Everything of a kind at or above a given tier — see {@link #tierOf}. */
@@ -209,12 +241,19 @@ public final class ForgeOrderBook {
         }
 
         private void add(ItemStack stack) {
+            add(stack, false);
+        }
+
+        /** @param delver in a Relic Hunter's pack: a better pickaxe there counts as iron, it is not the Miners' */
+        private void add(ItemStack stack, boolean delver) {
             int tier = tierOf(stack.getItem());
             boolean worn = isWorn(stack);
             for (ToolKind kind : KINDS) {
+                boolean ironUser = delver && kind == ToolKind.PICKAXE;
                 if (stack.is(kind.tag())) {
-                    byTier[kind.ordinal()][tier] += stack.getCount();
+                    byTier[kind.ordinal()][ironUser ? Math.min(tier, TIER_IRON) : tier] += stack.getCount();
                     if (!worn) fresh[kind.ordinal()] += stack.getCount();
+                    if (!worn && !ironUser && tier > TIER_IRON) freshFine[kind.ordinal()] += stack.getCount();
                 }
             }
             if (stack.getItem() instanceof ArmorItem armorItem) {
@@ -223,6 +262,7 @@ public final class ForgeOrderBook {
             }
             if (!worn && stack.is(Items.SHIELD)) freshShields += stack.getCount();
             if (!worn && stack.is(Items.SHEARS)) freshShears += stack.getCount();
+            if (!worn && stack.is(Items.BRUSH)) freshBrushes += stack.getCount();
             exact.merge(stack.getItem(), stack.getCount(), Integer::sum);
         }
     }
@@ -292,6 +332,10 @@ public final class ForgeOrderBook {
             if (kind == ToolKind.HOE && !com.alex.test.village.villagers.farmer.FarmerManager.needsHoe(
                     com.alex.test.village.villagers.farmer.settings.FarmerSettings.of(npc))) kind = null;
             if (kind != null) stock.users[kind.ordinal()]++;
+            // A Miner set to neither diamond nor netherite would leave such a pickaxe lying (or to a Relic Hunter).
+            if (npc.getProfession() == Profession.MINER && kind == ToolKind.PICKAXE && !mayUseFinePickaxe(npc)) {
+                stock.ironUsers[kind.ordinal()]++;
+            }
             // A farmer growing melons or pumpkins harvests them with an axe as well.
             if (npc.getProfession() == Profession.FARMER && kind != ToolKind.AXE
                     && ctx.mgr().farmers().wantsHarvestTool(npc,
@@ -307,17 +351,34 @@ public final class ForgeOrderBook {
                             com.alex.test.village.villagers.farmer.crops.HarvestTool.SHEARS))) {
                 stock.shearsUsers++;
             }
+            boolean relicHunter = npc.getProfession() == Profession.RELIC_HUNTER;
+            if (relicHunter) {
+                stock.brushUsers++;
+                // A pickaxe for the stone under the earth, iron at most.
+                if (com.alex.test.village.villagers.relichunter.PickaxeSupply.cutsStone(npc)) {
+                    stock.users[ToolKind.PICKAXE.ordinal()]++;
+                    stock.ironUsers[ToolKind.PICKAXE.ordinal()]++;
+                }
+            }
             InventoryManager inv = npc.getInventory();
             if (inv == null) continue;
             for (int i = 0; i < InventoryManager.SIZE; i++) {
                 ItemStack stack = inv.getSlot(i);
-                if (isTracked(stack) && inv.mayUse(stack)) stock.add(stack);
+                if (isTracked(stack) && inv.mayUse(stack)) stock.add(stack, relicHunter);
             }
             for (ItemStack worn : npc.getArmorSlots()) {
                 if (isTracked(worn) && inv.mayUse(worn)) stock.add(worn);
             }
         }
         return stock;
+    }
+
+    private static boolean mayUseFinePickaxe(com.alex.test.entity.NpcEntity miner) {
+        var settings = com.alex.test.village.villagers.settings.ProfessionSettings.of(miner,
+                com.alex.test.village.villagers.miner.settings.MinerSettingsSchema.SCHEMA);
+        String tiers = com.alex.test.village.villagers.miner.settings.MinerSettingsSchema.ALLOWED_PICKAXE_TIERS;
+        return settings.isAllowed(tiers, com.alex.test.village.villagers.miner.settings.MinerSettingsSchema.TIER_DIAMOND)
+                || settings.isAllowed(tiers, com.alex.test.village.villagers.miner.settings.MinerSettingsSchema.TIER_NETHERITE);
     }
 
     /**
@@ -327,7 +388,7 @@ public final class ForgeOrderBook {
     private static boolean isTracked(ItemStack stack) {
         if (stack.isEmpty()) return false;
         if (stack.getItem() instanceof ArmorItem || stack.is(Items.SHIELD)
-                || stack.is(Items.SHEARS)) return true;
+                || stack.is(Items.SHEARS) || stack.is(Items.BRUSH)) return true;
         for (ToolKind kind : KINDS) {
             if (stack.is(kind.tag())) return true;
         }

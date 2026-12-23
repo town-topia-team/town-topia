@@ -3,9 +3,11 @@ package com.alex.test.ui.screen;
 import com.alex.test.Tr;
 import com.alex.test.client.ClientVillagerLogs;
 import com.alex.test.network.VillagerLogsPayloads;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -14,18 +16,25 @@ import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The villager screen's Logs tab, for operators only (tabs round B of
  * docs/features/village-life/2026-12-04-villager-diary-and-work-reasons.plan.md): a "Now" line,
  * then the raw diary lines from the server, small, newest at the bottom, scrolled to the end
  * when they arrive. Refresh asks again; Copy puts everything on the clipboard for a bug report.
+ * The search box (in the strip beside the tabs, above the window, so the log keeps its room) shows only the lines that contain what is typed (any case),
+ * e.g. "FOOD" or "WHY"; it keeps its text between villagers, so one search can be checked on
+ * several of them. Esc in the box empties it first.
  * The server checks the permission on every request; this page only asks.
  */
 final class LogsPage {
 
     private static final float SCALE = 0.75F;
-    private static final int PAD = 6, BUTTON_H = 14, SCROLLBAR = 3;
+    private static final int PAD = 6, BUTTON_H = 14, SCROLLBAR = 3, MAX_QUERY = 64;
+    static final int SEARCH_H = BUTTON_H;
+    /** The search text, kept between villagers and screens. */
+    private static String query = "";
 
     private final Font font;
     private final int villagerId;
@@ -35,6 +44,10 @@ final class LogsPage {
     private List<FormattedCharSequence> lines = List.of();
     private List<FormattedCharSequence> nowLines = List.of();
     private int builtWidth = -1;
+    private String builtQuery = "";
+    private int matches;
+    private boolean searchFocused;
+    private int searchX, searchY, searchW;
     private int scroll;
     private boolean stickToEnd = true;
     private int lastMax;
@@ -56,13 +69,18 @@ final class LogsPage {
         if (!asked) request();
         int textWidth = (int) ((width - PAD * 2 - SCROLLBAR - 2) / SCALE);
         boolean fresh = ClientVillagerLogs.villagerId() == villagerId;
-        if (fresh && (ClientVillagerLogs.version() != shownVersion || textWidth != builtWidth)) {
-            if (ClientVillagerLogs.version() != shownVersion) stickToEnd = true;
+        if (fresh && (ClientVillagerLogs.version() != shownVersion || textWidth != builtWidth || !query.equals(builtQuery))) {
+            if (ClientVillagerLogs.version() != shownVersion || !query.equals(builtQuery)) stickToEnd = true;
             shownVersion = ClientVillagerLogs.version();
             builtWidth = textWidth;
+            builtQuery = query;
             nowLines = font.split(Component.literal(ClientVillagerLogs.now()).withStyle(s -> s.withColor(VillagerScreen.COL_ACCENT)), textWidth);
             List<FormattedCharSequence> out = new ArrayList<>();
+            String find = query.trim().toLowerCase(Locale.ROOT);
+            matches = 0;
             for (String line : ClientVillagerLogs.lines()) {
+                if (!find.isEmpty() && !line.toLowerCase(Locale.ROOT).contains(find)) continue;
+                matches++;
                 out.addAll(font.split(Component.literal(line).withStyle(s -> s.withColor(colour(line))), textWidth));
             }
             lines = out;
@@ -82,6 +100,7 @@ final class LogsPage {
                 x + PAD, y + PAD + 1, VillagerScreen.COL_MUTED, false);
 
         int small = Math.round(font.lineHeight * SCALE);
+        if (searchW > 0) drawSearch(graphics, mouseX, mouseY);
         int top = y + PAD + BUTTON_H + 3;
         if (!fresh) {
             graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.asking", "Asking the server..."),
@@ -89,6 +108,12 @@ final class LogsPage {
             return;
         }
         top = drawSmall(graphics, nowLines, 0, nowLines.size(), x + PAD, top, small) + 3;
+        if (!builtQuery.isBlank() && matches == 0) {
+            graphics.fill(x + PAD, top - 2, x + width - PAD, top - 1, VillagerScreen.COL_SLOT_OUTLINE);
+            graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.no_match", "No lines match."),
+                    x + PAD, top + 2, VillagerScreen.COL_MUTED, false);
+            return;
+        }
         graphics.fill(x + PAD, top - 2, x + width - PAD, top - 1, VillagerScreen.COL_SLOT_OUTLINE);
         int bottom = y + height - PAD;
         int visible = Math.max(1, (bottom - top) / small);
@@ -107,6 +132,76 @@ final class LogsPage {
             graphics.fill(barX, top, barX + SCROLLBAR, bottom, VillagerScreen.COL_TRACK);
             graphics.fill(barX, barTop, barX + SCROLLBAR, barTop + barHeight, VillagerScreen.COL_OUTLINE);
         }
+    }
+
+    /**
+     * Where the search box goes this frame: the free strip right of the tabs. It is inside the
+     * window's width and the tab row is always kept on screen, so it fits at every GUI scale.
+     * A width under 40 hides it.
+     */
+    void placeSearch(int x, int y, int width) {
+        searchX = x;
+        searchY = y;
+        searchW = width >= 40 ? width : 0;
+        if (searchW == 0) searchFocused = false;
+    }
+
+    private void drawSearch(GuiGraphics graphics, int mouseX, int mouseY) {
+        boolean hovered = mouseX >= searchX && mouseX < searchX + searchW && mouseY >= searchY && mouseY < searchY + BUTTON_H;
+        graphics.fill(searchX, searchY, searchX + searchW, searchY + BUTTON_H,
+                searchFocused ? VillagerScreen.COL_ACCENT : hovered ? 0xFF666666 : VillagerScreen.COL_OUTLINE);
+        graphics.fill(searchX + 1, searchY + 1, searchX + searchW - 1, searchY + BUTTON_H - 1, VillagerScreen.COL_SLOT);
+        int textX = searchX + 4, textY = searchY + 3, room = searchW - 8;
+        if (query.isEmpty() && !searchFocused) {
+            graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.search", "Search the logs..."), textX, textY, VillagerScreen.COL_MUTED, false);
+            return;
+        }
+        String shown = query;
+        // A long search shows its end, where the typing is.
+        while (shown.length() > 0 && font.width(shown + "_") > room) shown = shown.substring(1);
+        graphics.drawString(font, shown, textX, textY, VillagerScreen.COL_TEXT, false);
+        if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0) {
+            graphics.drawString(font, "_", textX + font.width(shown), textY, VillagerScreen.COL_TEXT, false);
+        }
+        if (!query.isBlank() && ClientVillagerLogs.villagerId() == villagerId) {
+            String count = matches + " / " + ClientVillagerLogs.lines().size();
+            int countX = searchX + searchW - 4 - font.width(count);
+            if (countX > textX + font.width(shown) + 8) graphics.drawString(font, count, countX, textY, VillagerScreen.COL_MUTED, false);
+        }
+    }
+
+    /** Typing in the search box. True when the key was used (so E or the hotbar keys don't act). */
+    boolean keyPressed(int keyCode) {
+        if (!searchFocused) return false;
+        if (keyCode == InputConstants.KEY_ESCAPE) {
+            if (query.isEmpty()) searchFocused = false;
+            else query = "";
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_BACKSPACE) {
+            if (!query.isEmpty()) query = Screen.hasControlDown() ? "" : query.substring(0, query.length() - 1);
+            return true;
+        }
+        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+            searchFocused = false;
+            return true;
+        }
+        if (Screen.isPaste(keyCode)) {
+            add(Minecraft.getInstance().keyboardHandler.getClipboard());
+            return true;
+        }
+        return true;
+    }
+
+    boolean charTyped(char c) {
+        if (!searchFocused) return false;
+        if (c >= ' ' && c != 127) add(String.valueOf(c));
+        return true;
+    }
+
+    private void add(String text) {
+        String clean = text.replaceAll("[\\p{Cntrl}]", "");
+        query = (query + clean).substring(0, Math.min(MAX_QUERY, query.length() + clean.length()));
     }
 
     /** Draws lines {@code from} to {@code to} at {@link #SCALE}; returns the y under the last. */
@@ -128,8 +223,11 @@ final class LogsPage {
         graphics.drawCenteredString(font, label, x + width / 2, y + 3, VillagerScreen.COL_TEXT);
     }
 
-    /** True when the click hit Refresh or Copy. */
+    /** True when the click hit Refresh, Copy or the search box (a click anywhere else leaves the box). */
     boolean mouseClicked(double mouseX, double mouseY) {
+        boolean onSearch = searchW > 0 && mouseX >= searchX && mouseX < searchX + searchW && mouseY >= searchY && mouseY < searchY + BUTTON_H;
+        searchFocused = onSearch;
+        if (onSearch) return true;
         if (mouseY < buttonY || mouseY >= buttonY + BUTTON_H) return false;
         if (mouseX >= refreshX && mouseX < refreshX + refreshW) {
             click();

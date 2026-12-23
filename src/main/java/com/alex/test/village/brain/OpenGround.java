@@ -61,15 +61,24 @@ public final class OpenGround {
     public static Predicate<NavNode> openTest(VillageManager mgr) {
         List<Set<BlockPos>> ranchTiles = new ArrayList<>();
         List<BlockPos> ranchGates = new ArrayList<>();
+        // A Dig Site's pit: a stroll (or a night outside) ending down there leaves a villager in the
+        // Relic Hunter's way, or on a block it is about to brush away.
+        List<com.alex.test.village.building.DigSiteBuilding> digSites = new ArrayList<>();
         for (Building building : mgr.getBuildings()) {
             if (building instanceof RanchBuilding ranch) {
                 ranchTiles.add(ranch.getNavMeshBlocks());
                 ranchGates.add(ranch.getGatePos());
+            } else if (building instanceof com.alex.test.village.building.DigSiteBuilding site) {
+                digSites.add(site);
             }
         }
-        if (ranchGates.isEmpty()) return node -> true;
+        if (ranchGates.isEmpty() && digSites.isEmpty()) return node -> true;
         return node -> {
             BlockPos feet = node.feetPos();
+            for (com.alex.test.village.building.DigSiteBuilding site : digSites) {
+                if (site.isRingHole(feet.getX(), feet.getZ()) && feet.getY() <= site.rimY()) return false;
+            }
+            if (ranchGates.isEmpty()) return true;
             if (ranchGates.contains(feet) || inRanch(ranchTiles, feet)) return false;
             // A second gate the player added: any doorway that opens onto a pen tile.
             if (node.portal) {

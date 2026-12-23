@@ -98,6 +98,13 @@ public final class GuardSkillEffects {
         event.setStrength(event.getStrength() * GuardBalance.KNOCKBACK_TAKEN_FACTOR);
     }
 
+    /** A guard or captain who may block and has a shield to do it with: it shows on the arm, lowered, while the sword is out. */
+    public static boolean carriesShield(NpcEntity npc) {
+        int level = activeLevel(npc);
+        return level > 0 && CombatRank.of(npc.getProfession()).hasShieldBlock(level)
+                && findShieldSlot(npc.getInventory()) >= 0;
+    }
+
     /** The best usable shield in the pack, or -1. */
     public static int findShieldSlot(InventoryManager inventory) {
         return ToolSelectionHelper.findBestUsableToolSlot(inventory, Tags.Items.TOOLS_SHIELDS,
@@ -143,6 +150,7 @@ public final class GuardSkillEffects {
             if (slot >= 0) {
                 event.setCanceled(true);
                 stance.markBlocked(now);
+                npc.joltShield();
                 // The shooter is remembered, as for a blocked blow, so self-defence answers it.
                 if (source.getEntity() instanceof LivingEntity shooter) npc.setLastHurtByMob(shooter);
                 if (!npc.keepsGearWhole()) ToolSelectionHelper.wearTool(level, npc.getInventory(), slot);
@@ -191,6 +199,7 @@ public final class GuardSkillEffects {
         float blocked = event.getAmount();
         event.setCanceled(true);
         stance.markBlocked(now);
+        npc.joltShield();
         LivingEntity attacker = source.getDirectEntity() instanceof LivingEntity direct ? direct : null;
         // As a vanilla shield block does: the attacker is still remembered, so
         // self-defence answers it.
@@ -288,11 +297,8 @@ public final class GuardSkillEffects {
      */
     public static int sweep(ServerLevel level, NpcEntity npc, LivingEntity target, float damage,
                             float fraction) {
-        AABB box = target.getBoundingBox().inflate(GuardBalance.SWEEP_RADIUS, 0.25, GuardBalance.SWEEP_RADIUS);
         int kills = 0;
-        for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class, box)) {
-            if (other == target || other == npc || !other.isAlive()) continue;
-            if (!GuardThreatRules.isHostileMonsterForGuard(npc, other)) continue;
+        for (LivingEntity other : sweptBeside(level, npc, target)) {
             boolean hit = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(npc,
                     () -> other.hurt(npc.damageSources().mobAttack(npc), damage * fraction));
             if (hit && !other.isAlive()) {
@@ -305,6 +311,18 @@ public final class GuardSkillEffects {
         level.playSound(null, npc.getX(), npc.getY(), npc.getZ(), SoundEvents.PLAYER_ATTACK_SWEEP,
                 npc.getSoundSource(), 0.7F, 1.0F);
         return kills;
+    }
+
+    /** Whether a sweeping strike at {@code target} would catch anyone beside it. */
+    public static boolean wouldSweep(ServerLevel level, NpcEntity npc, LivingEntity target) {
+        return !sweptBeside(level, npc, target).isEmpty();
+    }
+
+    /** The hostiles right next to the target. */
+    private static java.util.List<LivingEntity> sweptBeside(ServerLevel level, NpcEntity npc, LivingEntity target) {
+        AABB box = target.getBoundingBox().inflate(GuardBalance.SWEEP_RADIUS, 0.25, GuardBalance.SWEEP_RADIUS);
+        return level.getEntitiesOfClass(LivingEntity.class, box, other -> other != target && other != npc
+                && other.isAlive() && GuardThreatRules.isHostileMonsterForGuard(npc, other));
     }
 
     /**

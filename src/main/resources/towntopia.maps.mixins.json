@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.alex.test.compat.maps.mixin",
+  "plugin": "com.alex.test.compat.maps.mixin.MapMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "DioramaChildIconMixin",
+    "DioramaRadarMixin",
+    "XaeroMinimapHighlightsMixin",
+    "XaeroWorldMapHighlightsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

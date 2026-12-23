@@ -1,6 +1,7 @@
 package com.alex.test.village.visitors;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.LegacyModId;
 import com.alex.test.ModBlocks;
 import com.alex.test.Tr;
 import com.alex.test.block.TravelerCampfireBlock;
@@ -110,6 +111,9 @@ public final class TravelerCamp {
     private long merchantPackingQuietUntil;
     /** Village day the tavern last welcomed its visitors (one line a night). */
     private long welcomedDay = Long.MIN_VALUE;
+    /** On how many evenings a player gets the tavern line, ever. */
+    private static final int TAVERN_LINE_TIMES = 3;
+    private static final String TAVERN_LINE_KEY = LegacyModId.SAVE_PREFIX + ":tavern_line_seen";
     /** Tonight's guest beds (head positions) and who has them. */
     private final Map<BlockPos, Booking> bookings = new java.util.LinkedHashMap<>();
     /** Guests who lay down in their bed tonight. */
@@ -177,15 +181,14 @@ public final class TravelerCamp {
     /**
      * How long a visitor (or a group needing {@code bedsNeeded} beds) arriving
      * now stays. Free guest beds for all of them make an overnight stay more
-     * likely; a tavern without enough free beds counts as none.
+     * likely (in one tavern or several); too few count as none.
      */
     public TravelerLifecycleRules.StayPlan planFor(ServerLevel level, int bedsNeeded) {
         long dayTime = level.getDayTime();
         if (TravelerLifecycleRules.dayIndex(dayTime) == scriptedStayDay) {
             return TravelerLifecycleRules.StayPlan.NIGHT;
         }
-        TavernBuilding tavern = tavernOf();
-        boolean beds = tavern != null && freeBeds(level, tavern).size() >= Math.max(1, bedsNeeded);
+        boolean beds = !bedsFor(freeBeds(level), Math.max(1, bedsNeeded)).isEmpty();
         return TravelerLifecycleRules.rollStayPlan(dayTime, beds, level.random.nextDouble());
     }
 
@@ -196,12 +199,23 @@ public final class TravelerCamp {
     /** A guest bed taken for tonight: by whom, and whether that is the merchant. */
     private record Booking(UUID visitor, boolean merchant) {}
 
-    @Nullable
-    private TavernBuilding tavernOf() {
+    /** Who has a guest bed for tonight, for the Tavern window (12-21). */
+    public record TakenBed(BlockPos bed, UUID visitor, boolean merchant) {}
+
+    /** Tonight's guest beds that are taken, in the order they were. */
+    public List<TakenBed> takenBeds() {
+        List<TakenBed> taken = new ArrayList<>();
+        bookings.forEach((bed, booking) -> taken.add(new TakenBed(bed, booking.visitor(), booking.merchant())));
+        return taken;
+    }
+
+    /** The village's working taverns: visitors sleep in any of them (12-21; only the first one before). */
+    private List<TavernBuilding> taverns() {
+        List<TavernBuilding> taverns = new ArrayList<>();
         for (Building building : village.getBuildings()) {
-            if (building instanceof TavernBuilding tavern && tavern.isValid()) return tavern;
+            if (building instanceof TavernBuilding tavern && tavern.isValid()) taverns.add(tavern);
         }
-        return null;
+        return taverns;
     }
 
     /**
@@ -215,15 +229,35 @@ public final class TravelerCamp {
         return beds;
     }
 
-    /** The tavern's guest beds nobody lies in and nobody has taken for tonight. */
-    private List<BlockPos> freeBeds(ServerLevel level, TavernBuilding tavern) {
-        List<BlockPos> free = new ArrayList<>();
-        for (BlockPos bed : guestBeds(level, tavern)) {
-            if (bookings.containsKey(bed)) continue;
-            BlockState state = level.getBlockState(bed);
-            if (state.getBlock() instanceof BedBlock && !state.getValue(BedBlock.OCCUPIED)) free.add(bed);
+    /** Per working tavern: its guest beds nobody lies in and nobody has taken for tonight. */
+    private List<List<BlockPos>> freeBeds(ServerLevel level) {
+        List<List<BlockPos>> perTavern = new ArrayList<>();
+        Set<BlockPos> seen = new HashSet<>();
+        for (TavernBuilding tavern : taverns()) {
+            // A further tavern out of sight is left out: looking would load its land, and no guest could walk there.
+            if (!perTavern.isEmpty() && !level.isLoaded(tavern.getDoorPos())) continue;
+            List<BlockPos> free = new ArrayList<>();
+            for (BlockPos bed : guestBeds(level, tavern)) {
+                if (bookings.containsKey(bed)) continue;
+                BlockState state = level.getBlockState(bed);
+                if (state.getBlock() instanceof BedBlock && !state.getValue(BedBlock.OCCUPIED) && seen.add(bed)) free.add(bed);
+            }
+            perTavern.add(free);
         }
-        return free;
+        return perTavern;
+    }
+
+    /**
+     * At least {@code count} of those beds for a group: all in the first tavern that has enough, so the group stays
+     * together, else from several taverns. Empty when there are too few.
+     */
+    private static List<BlockPos> bedsFor(List<List<BlockPos>> free, int count) {
+        List<BlockPos> all = new ArrayList<>();
+        for (List<BlockPos> beds : free) {
+            if (beds.size() >= count) return List.copyOf(beds);
+            all.addAll(beds);
+        }
+        return all.size() >= count ? all : List.of();
     }
 
     /** The guest bed this visitor has for tonight, or null. */
@@ -244,8 +278,9 @@ public final class TravelerCamp {
 
     /** "2 (1 taken tonight)", or "none". For {@code /villager day}. */
     public String guestBedSummary(ServerLevel level) {
-        TavernBuilding tavern = tavernOf();
-        int beds = tavern == null ? 0 : guestBeds(level, tavern).size();
+        Set<BlockPos> all = new HashSet<>();
+        for (TavernBuilding tavern : taverns()) all.addAll(guestBeds(level, tavern));
+        int beds = all.size();
         return beds == 0 ? "none" : beds + " (" + bookings.size() + " taken tonight)";
     }
 
@@ -255,25 +290,28 @@ public final class TravelerCamp {
      * otherwise they camp together. Whoever got a bed leaves {@code staying}.
      */
     private void bookGuestBeds(ServerLevel level, Map<UUID, Long> staying) {
-        TavernBuilding tavern = tavernOf();
-        if (tavern == null) return;
-        List<BlockPos> free = freeBeds(level, tavern);
         UUID merchantId = village.visitors().activeMerchantId();
         boolean merchantBooked = false;
-        if (merchantId != null && staying.containsKey(merchantId) && !isBooked(merchantId) && !free.isEmpty()) {
-            bookings.put(free.remove(0).immutable(), new Booking(merchantId, true));
-            bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
-            merchantBooked = true;
+        if (merchantId != null && staying.containsKey(merchantId) && !isBooked(merchantId)) {
+            List<BlockPos> beds = bedsFor(freeBeds(level), 1);
+            if (!beds.isEmpty()) {
+                bookings.put(beds.get(0).immutable(), new Booking(merchantId, true));
+                bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+                merchantBooked = true;
+            }
         }
         List<UUID> nomads = new ArrayList<>();
         for (UUID id : staying.keySet()) {
             if (!id.equals(merchantId) && !isBooked(id)) nomads.add(id);
         }
         boolean nomadsBooked = false;
-        if (!nomads.isEmpty() && free.size() >= nomads.size()) {
-            for (UUID id : nomads) bookings.put(free.remove(0).immutable(), new Booking(id, false));
-            bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
-            nomadsBooked = true;
+        if (!nomads.isEmpty()) {
+            List<BlockPos> beds = bedsFor(freeBeds(level), nomads.size());
+            if (!beds.isEmpty()) {
+                for (int i = 0; i < nomads.size(); i++) bookings.put(beds.get(i).immutable(), new Booking(nomads.get(i), false));
+                bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+                nomadsBooked = true;
+            }
         }
         staying.keySet().removeIf(this::isBooked);
         if (merchantBooked || nomadsBooked) {
@@ -307,8 +345,8 @@ public final class TravelerCamp {
             bookings.remove(entry.getKey());
             sleptInBed.remove(entry.getValue().visitor());
         }
-        TavernBuilding tavern = tavernOf();
-        List<BlockPos> free = tavern == null ? List.of() : freeBeds(level, tavern);
+        List<BlockPos> free = new ArrayList<>();
+        freeBeds(level).forEach(free::addAll);
         for (Map.Entry<BlockPos, Booking> entry : wrong) {
             Booking booking = entry.getValue();
             BlockPos moved = free.isEmpty() ? null : free.remove(0).immutable();
@@ -325,7 +363,8 @@ public final class TravelerCamp {
     private void settleBeds(ServerLevel level) {
         boolean merchantPaid = false;
         int nomadsPaid = 0;
-        GiftSpot where = null;
+        // Each their own: they may have slept in different taverns.
+        GiftSpot merchantSpot = null, nomadSpot = null;
         for (Map.Entry<BlockPos, Booking> entry : bookings.entrySet()) {
             Booking booking = entry.getValue();
             if (!sleptInBed.contains(booking.visitor())) continue;
@@ -346,14 +385,17 @@ public final class TravelerCamp {
                 gifts.add(gift);
                 nomadsPaid++;
             }
-            for (ItemStack gift : gifts) where = leave(level, entry.getKey(), gift);
+            for (ItemStack gift : gifts) {
+                GiftSpot spot = leave(level, entry.getKey(), gift);
+                if (booking.merchant()) merchantSpot = spot;
+                else nomadSpot = spot;
+            }
         }
         bookings.clear();
         sleptInBed.clear();
         village.markPersistentDataDirty();
-        if (where == null) return;
         if (merchantPaid) {
-            Component line = switch (where) {
+            Component line = switch (merchantSpot) {
                 case TAVERN_CHEST -> Tr.c("chat.dynamicvillages.travelers.merchant_paid.tavern_chest",
                         "[Village] The merchant left %s emeralds in the tavern chest for the night's bed.",
                         MERCHANT_BED_PAYMENT);
@@ -367,7 +409,7 @@ public final class TravelerCamp {
             announce(level, line.copy().withStyle(ChatFormatting.AQUA));
         }
         if (nomadsPaid > 0) {
-            Component line = switch (where) {
+            Component line = switch (nomadSpot) {
                 case TAVERN_CHEST -> Tr.c("chat.dynamicvillages.travelers.nomads_paid.tavern_chest",
                         "[Village] The nomads left some food in the tavern chest to thank you for the beds.");
                 case STORAGE -> Tr.c("chat.dynamicvillages.travelers.nomads_paid.storage",
@@ -382,10 +424,14 @@ public final class TravelerCamp {
     /** Where a guest's thank-you ended up: each place has its own sentences. */
     private enum GiftSpot { TAVERN_CHEST, STORAGE, BED }
 
-    /** Puts a guest's thank-you somewhere safe; says where. */
+    /** Puts a guest's thank-you somewhere safe, first in a chest of the tavern it slept in; says where. */
     private GiftSpot leave(ServerLevel level, BlockPos bed, ItemStack gift) {
-        TavernBuilding tavern = tavernOf();
-        BlockPos chest = tavern != null ? tavern.containerInside(level) : null;
+        BlockPos chest = null;
+        for (TavernBuilding tavern : taverns()) {
+            if (!tavern.holdsGuestBed(bed)) continue;
+            chest = tavern.containerInside(level);
+            break;
+        }
         if (chest != null && level.getBlockEntity(chest) instanceof net.minecraft.world.Container container) {
             ItemStack rest = net.minecraft.world.level.block.entity.HopperBlockEntity.addItem(null, container, gift, null);
             if (rest.isEmpty()) return GiftSpot.TAVERN_CHEST;
@@ -707,7 +753,7 @@ public final class TravelerCamp {
      * only set up once a night.
      */
     private void nudgeTowardGuestBeds(ServerLevel level) {
-        if (tavernOf() == null) return;
+        if (taverns().isEmpty()) return;
         announce(level, Tr.c("chat.dynamicvillages.travelers.tavern_beds_hint",
                         "Beds in your tavern would give them somewhere to sleep.")
                 .withStyle(ChatFormatting.GRAY));
@@ -793,7 +839,7 @@ public final class TravelerCamp {
                 BlockPos feet = ground.above();
                 if (!level.hasChunkAt(ground) || !village.contains(feet)) return null;
                 if (!isNaturalGround(level.getBlockState(ground)) || !isOpenAbove(level, ground)) return null;
-                if (village.isProtectedRoomBlock(feet)) return null;
+                if (village.isProtectedRoomBlock(feet) || village.keepsClear(feet)) return null;
                 for (Building building : buildings) {
                     if (building.getNavMeshBlocks().contains(feet) || building.isNearRoom(feet)) return null;
                 }
@@ -1011,12 +1057,28 @@ public final class TravelerCamp {
 
     /**
      * The first visitor of the night walks into the tavern: one line, with the
-     * bard's welcome tune when a bard is there.
+     * bard's welcome tune when a bard is there. A player gets it on
+     * {@link #TAVERN_LINE_TIMES} evenings in all (counted on the player, kept
+     * through death), then never again: every night was annoying.
      */
-    public void welcomeAtTavern(ServerLevel level, com.alex.test.village.building.TavernBuilding tavern) {
+    public void welcomeAtTavern(ServerLevel level, TavernBuilding tavern) {
         long today = TravelerLifecycleRules.dayIndex(level.getDayTime());
         if (welcomedDay == today) return;
         welcomedDay = today;
+        Component line = null;
+        for (ServerPlayer player : level.players()) {
+            if (!isInAnnounceRange(player)) continue;
+            CompoundTag kept = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+            int seen = kept.getInt(TAVERN_LINE_KEY);
+            if (seen >= TAVERN_LINE_TIMES) continue;
+            kept.putInt(TAVERN_LINE_KEY, seen + 1);
+            player.getPersistentData().put(Player.PERSISTED_NBT_TAG, kept);
+            if (line == null) line = tavernLine(tavern);
+            player.sendSystemMessage(line);
+        }
+    }
+
+    private Component tavernLine(TavernBuilding tavern) {
         boolean bard = false;
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
@@ -1027,12 +1089,12 @@ public final class TravelerCamp {
                 break;
             }
         }
-        announce(level, (bard
+        return (bard
                 ? Tr.c("chat.dynamicvillages.travelers.welcome_bard",
                         "[Village] The bard strikes up a welcome tune as the travelers come into the tavern.")
                 : Tr.c("chat.dynamicvillages.travelers.welcome",
                         "[Village] The travelers are spending the evening at the tavern."))
-                .withStyle(ChatFormatting.AQUA));
+                .withStyle(ChatFormatting.AQUA);
     }
 
     // =========================================================================

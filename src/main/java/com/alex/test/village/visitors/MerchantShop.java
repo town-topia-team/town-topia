@@ -1,0 +1,310 @@
+package com.alex.test.village.visitors;
+
+import com.alex.test.entity.merchant.MerchantKind;
+import com.alex.test.entity.merchant.MerchantWares;
+import com.alex.test.entity.visitor.VisitorEntity;
+import com.alex.test.village.economy.MarketPrices;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The merchant's own wares and the player buying them (project 2 R6-R7,
+ * docs/features/visitors/2026-12-19-real-merchant-on-stall.plan.md): picked when he comes ({@link MerchantWares}),
+ * saved on him, bought with emeralds from his screen. The server checks the stock and the player's emeralds on every
+ * click; the emeralds go into his purse.
+ */
+public final class MerchantShop {
+
+    private MerchantShop() {}
+
+    /** Saplings he may bring (the Large): trees a village often lacks. */
+    private static final List<String> SAPLINGS = List.of("minecraft:cherry_sapling", "minecraft:dark_oak_sapling",
+            "minecraft:jungle_sapling", "minecraft:acacia_sapling", "minecraft:spruce_sapling",
+            "minecraft:birch_sapling", "minecraft:mangrove_propagule");
+
+    /** One ware: what a purchase gives, its price in emeralds, and how many purchases are left. */
+    public static final class Ware {
+        public final ItemStack lot;
+        public final int price;
+        public int left;
+        /** Today's rare ware (a gold edge on his screen, a sparkle on his rug). */
+        public boolean rare;
+
+        public Ware(ItemStack lot, int price, int left) {
+            this.lot = lot;
+            this.price = price;
+            this.left = left;
+        }
+
+        CompoundTag save(HolderLookup.Provider registries) {
+            CompoundTag t = new CompoundTag();
+            t.put("Item", lot.save(new net.minecraft.nbt.CompoundTag()));
+            t.putInt("Price", price);
+            t.putInt("Left", left);
+            if (rare) t.putBoolean("Rare", true);
+            return t;
+        }
+
+        static Ware load(CompoundTag t, HolderLookup.Provider registries) {
+            ItemStack lot = ItemStack.of(t.getCompound("Item"));
+            if (lot.isEmpty()) return null;
+            // lot and price from today's list, not the save: a merchant saved before the fair list (12-19) gets it too
+            MerchantWares.Deal deal = dealFor(null, lot);
+            Ware w = new Ware(lot.copyWithCount(deal.lot()), deal.price(), Math.max(0, t.getInt("Left")));
+            w.rare = t.getBoolean("Rare");
+            return w;
+        }
+    }
+
+    /** His wares for the visit. */
+    public static List<Ware> roll(ServerLevel level, MerchantKind kind, RandomSource random) {
+        return roll(level, kind, random, null);
+    }
+
+    /** His wares for this visit; a sapling is of a tree {@code village} has no logs of in its storage (plan part C). */
+    public static List<Ware> roll(ServerLevel level, MerchantKind kind, RandomSource random,
+                                  @javax.annotation.Nullable com.alex.test.village.VillageManager village) {
+        List<Ware> out = new ArrayList<>();
+        for (String id : MerchantWares.pick(kind, random::nextInt)) {
+            ItemStack one = itemFor(id, level, random, village);
+            if (one.isEmpty()) continue;
+            MerchantWares.Deal deal = dealFor(kind, one);
+            out.add(new Ware(one.copyWithCount(deal.lot()), deal.price(), MerchantWares.lots(kind, random::nextInt)));
+        }
+        // the rare item of the day takes one spot (plan 2026-12-19-merchant-rare-item-tidy A)
+        if (!out.isEmpty()) {
+            ItemStack rare = ItemStack.EMPTY;
+            List<String> tries = new ArrayList<>(MerchantWares.rarePool(kind));
+            java.util.Collections.swap(tries, 0, random.nextInt(tries.size()));
+            for (String id : tries) {                     // the first that can be made (a map may find nothing)
+                rare = rareItem(id, level, random, village);
+                if (!rare.isEmpty()) break;
+            }
+            if (!rare.isEmpty()) {
+                MerchantWares.Deal deal = dealFor(kind, rare);
+                Ware w = new Ware(rare.copyWithCount(deal.lot()), deal.price(), MerchantWares.rareLots(random::nextInt));
+                w.rare = true;
+                out.set(random.nextInt(out.size()), w);
+            }
+        }
+        return out;
+    }
+
+    /** Music discs he may bring: the common ones found in dungeons and chests, not the rarest. */
+    private static final List<String> DISCS = List.of("13", "cat", "blocks", "chirp", "far", "mall", "mellohi", "stal",
+            "strad", "ward", "wait", "11");
+
+    /** A rare ware as a real item; empty when it cannot be made (no structure for a map). */
+    private static ItemStack rareItem(String id, ServerLevel level, RandomSource random,
+                                      @javax.annotation.Nullable com.alex.test.village.VillageManager village) {
+        switch (id) {
+            case MerchantWares.MUSIC_DISC -> id = "minecraft:music_disc_" + DISCS.get(random.nextInt(DISCS.size()));
+            case MerchantWares.TRIM -> {
+                List<net.minecraft.world.item.Item> trims = BuiltInRegistries.ITEM.stream()
+                        .filter(i -> BuiltInRegistries.ITEM.getKey(i).getPath().endsWith("_armor_trim_smithing_template")).toList();
+                return trims.isEmpty() ? ItemStack.EMPTY : new ItemStack(trims.get(random.nextInt(trims.size())));
+            }
+            case MerchantWares.EXPLORER_MAP -> { return explorerMap(level, random, village); }
+            default -> { }
+        }
+        var item = BuiltInRegistries.ITEM.get(new ResourceLocation(id));
+        return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+    }
+
+    /**
+     * Search radius for an explorer map's structure, in the structure's own grid cells (a mansion's cell is 80 chunks,
+     * a monument's 32): 6 cells reach about 7,700 blocks for a mansion and 3,000 for a monument. Searched only when a
+     * player buys the map, never as he picks his wares (the cartographer's 100 can freeze a server for seconds).
+     */
+    static final int MAP_SEARCH_CELLS = 6;
+    /** On a not-yet-drawn explorer map ware: which kind (index into {@link #mapKinds}). */
+    private static final String MAP_KIND_KEY = "towntopia_explorer_map";
+
+    private record MapKind(net.minecraft.tags.TagKey<net.minecraft.world.level.levelgen.structure.Structure> tag,
+                           net.minecraft.world.level.saveddata.maps.MapDecoration.Type mark,
+                           String name) {}
+
+    private static List<MapKind> mapKinds() {
+        return List.of(
+                new MapKind(net.minecraft.tags.StructureTags.ON_OCEAN_EXPLORER_MAPS,
+                        net.minecraft.world.level.saveddata.maps.MapDecoration.Type.MONUMENT, "filled_map.monument"),
+                new MapKind(net.minecraft.tags.StructureTags.ON_WOODLAND_EXPLORER_MAPS,
+                        net.minecraft.world.level.saveddata.maps.MapDecoration.Type.MANSION, "filled_map.mansion"));
+    }
+
+    /**
+     * An explorer map ware (ocean monument or woodland mansion, as a cartographer's; 1.21 has trial chambers too): only a promise as
+     * he picks his wares (a map item named for its kind, no place yet); the real map is drawn when a player buys it
+     * ({@link #drawExplorerMap}). Empty when this world makes no structures (another rare ware is brought then).
+     */
+    private static ItemStack explorerMap(ServerLevel level, RandomSource random,
+                                         @javax.annotation.Nullable com.alex.test.village.VillageManager village) {
+        if (!level.getServer().getWorldData().worldGenOptions().generateStructures()) return ItemStack.EMPTY;
+        List<MapKind> kinds = mapKinds();
+        int k = random.nextInt(kinds.size());
+        ItemStack map = new ItemStack(Items.FILLED_MAP);
+        CompoundTag tag = new CompoundTag();
+        tag.putInt(MAP_KIND_KEY, k);
+        com.alex.test.compat.CustomData.set(map, tag);
+        com.alex.test.compat.ItemData.setItemName(map,
+                net.minecraft.network.chat.Component.translatable(kinds.get(k).name()));
+        com.alex.test.compat.ItemData.setLore(map, List.of(
+                com.alex.test.Tr.c("item.dynamicvillages.merchant_map.lore", "Drawn for you when you buy it")
+                        .withStyle(net.minecraft.ChatFormatting.GRAY)));
+        return map;
+    }
+
+    /** Which kind of explorer map a not-yet-drawn map ware is, or -1 (any other item, an already drawn map). */
+    private static int explorerMapKind(ItemStack lot) {
+        if (!lot.is(Items.FILLED_MAP)) return -1;
+        var data = com.alex.test.compat.CustomData.get(lot);
+        if (data == null) return -1;
+        CompoundTag t = data.copyTag();
+        return t.contains(MAP_KIND_KEY) ? t.getInt(MAP_KIND_KEY) : -1;
+    }
+
+    /**
+     * The real explorer map for a buyer: the nearest structure of its kind from {@code from} not yet on another map
+     * (vanilla marks it as found then, as for the cartographer). Empty when none is in reach.
+     */
+    private static ItemStack drawExplorerMap(ServerLevel level, int kind, net.minecraft.core.BlockPos from) {
+        List<MapKind> kinds = mapKinds();
+        MapKind k = kinds.get(Math.floorMod(kind, kinds.size()));
+        net.minecraft.core.BlockPos found = level.findNearestMapStructure(k.tag(), from, MAP_SEARCH_CELLS, true);
+        if (found == null) return ItemStack.EMPTY;
+        ItemStack map = net.minecraft.world.item.MapItem.create(level, found.getX(), found.getZ(), (byte) 2, true, true);
+        net.minecraft.world.item.MapItem.renderBiomePreviewMap(level, map);
+        net.minecraft.world.level.saveddata.maps.MapItemSavedData.addTargetDecoration(map, found, "+", k.mark());
+        com.alex.test.compat.ItemData.setItemName(map, net.minecraft.network.chat.Component.translatable(k.name()));
+        return map;
+    }
+
+    /**
+     * What one purchase gives and costs: the fair list ({@link MerchantWares#deal}); an enchanted book by its enchantments;
+     * a ware not on the list by the market formula ({@code kind} null: the Mid's rule).
+     */
+    static MerchantWares.Deal dealFor(MerchantKind kind, ItemStack one) {
+        String id = BuiltInRegistries.ITEM.getKey(one.getItem()).toString();
+        MerchantWares.Deal deal = MerchantWares.deal(id);
+        if (deal == null) {
+            MerchantKind k = kind == null ? MerchantKind.MID : kind;
+            int stack = one.getMaxStackSize();
+            int lot = MerchantWares.lotSize(k, stack);
+            deal = new MerchantWares.Deal(lot, MerchantWares.price(k, MarketPrices.basePrice(one.getItem()), lot, stack));
+        }
+        var stored = one.is(Items.ENCHANTED_BOOK) ? com.alex.test.compat.ItemEnchantments.of(one)
+                : com.alex.test.compat.ItemEnchantments.EMPTY;
+        if (!stored.isEmpty())                            // what is on it: its stored enchantments' levels
+            deal = new MerchantWares.Deal(1, MerchantWares.bookPrice(
+                    stored.entrySet().stream().mapToInt(e -> e.getIntValue()).toArray(), deal.price()));
+        return deal;
+    }
+
+    private static ItemStack itemFor(String id, ServerLevel level, RandomSource random,
+                                     @javax.annotation.Nullable com.alex.test.village.VillageManager village) {
+        if (MerchantWares.SAPLING.equals(id)) {
+            List<String> lacked = lackedSaplings(level, village);
+            id = lacked.get(random.nextInt(lacked.size()));
+        }
+        if ("minecraft:enchanted_book".equals(id))       // a real book: one to three enchantments, as from a table
+            return EnchantmentHelper.enchantItem(random, new ItemStack(Items.BOOK), 5 + random.nextInt(26), true);
+        var item = BuiltInRegistries.ITEM.get(new ResourceLocation(id));
+        return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+    }
+
+    /**
+     * The saplings of trees the village has no logs of in its storage rooms (user 12-19: a tree it lacks); all of them
+     * when it has every kind or no village is known. The log is the sapling's name with {@code _log}.
+     */
+    static List<String> lackedSaplings(ServerLevel level, @javax.annotation.Nullable com.alex.test.village.VillageManager village) {
+        if (village == null) return SAPLINGS;
+        List<String> out = new ArrayList<>();
+        for (String sapling : SAPLINGS) {
+            String log = sapling.replace("_sapling", "_log").replace("_propagule", "_log");
+            var item = BuiltInRegistries.ITEM.get(new ResourceLocation(log));
+            int have = 0;
+            for (var b : village.getBuildings())
+                if (b instanceof com.alex.test.village.building.StorageBuilding s && s.isValid()) have += s.countItem(level, item);
+            if (have == 0) out.add(sapling);
+        }
+        return out.isEmpty() ? SAPLINGS : out;
+    }
+
+    /** The spots' item ids for his rugs, a sold-out ware's spot empty. */
+    public static List<String> spotIds(List<Ware> wares) {
+        List<String> out = new ArrayList<>();
+        for (Ware w : wares) out.add(new com.alex.test.entity.merchant.MerchantWares.Spot(
+                BuiltInRegistries.ITEM.getKey(w.lot.getItem()).toString(), w.lot.getCount(), w.price, w.left, w.rare).write());
+        return out;
+    }
+
+    public static ListTag save(List<Ware> wares, HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        for (Ware w : wares) list.add(w.save(registries));
+        return list;
+    }
+
+    public static List<Ware> load(ListTag list, HolderLookup.Provider registries) {
+        List<Ware> out = new ArrayList<>();
+        for (Tag t : list) {
+            Ware w = t instanceof CompoundTag c ? Ware.load(c, registries) : null;
+            if (w != null) out.add(w);
+        }
+        return out;
+    }
+
+    public record Outcome(boolean success, String message) {}
+
+    /** A player buys one lot of ware {@code index}: checked here against his stock and the player's emeralds. */
+    public static Outcome buy(ServerPlayer player, VisitorEntity merchant, int index) {
+        List<Ware> wares = merchant.wares();
+        if (index < 0 || index >= wares.size()) return new Outcome(false, "He doesn't sell that.");
+        Ware w = wares.get(index);
+        if (w.left <= 0) return new Outcome(false, "Sold out.");
+        var inv = player.getInventory();
+        if (!player.getAbilities().instabuild && inv.countItem(Items.EMERALD) < w.price)
+            return new Outcome(false, "You don't have enough emeralds.");
+        ItemStack bought = w.lot.copy();
+        int mapKind = explorerMapKind(w.lot);
+        if (mapKind >= 0) {                               // an explorer map is drawn now, before anything is paid
+            bought = drawExplorerMap(player.serverLevel(), mapKind, merchant.blockPosition());
+            if (bought.isEmpty()) {                       // nothing of its kind near: the map is off his list
+                w.left = 0;
+                merchant.waresChanged();
+                player.containerMenu.broadcastChanges();
+                return new Outcome(false, com.alex.test.Tr.s("chat.dynamicvillages.merchant.map_none",
+                        "He finds nothing near enough to map. Nothing was paid."));
+            }
+        }
+        if (!player.getAbilities().instabuild) {
+            int owed = w.price;
+            for (int i = 0; i < inv.getContainerSize() && owed > 0; i++) {
+                ItemStack s = inv.getItem(i);
+                if (!s.is(Items.EMERALD)) continue;
+                int take = Math.min(owed, s.getCount());
+                s.shrink(take);
+                owed -= take;
+            }
+        }
+        if (!inv.add(bought)) player.drop(bought, false);
+        w.left--;
+        if (merchant.purse() >= 0) merchant.setPurse(merchant.purse() + w.price);    // his to pay with again
+        merchant.waresChanged();
+        player.containerMenu.broadcastChanges();
+        return new Outcome(true, "Bought " + w.lot.getCount() + " " + w.lot.getHoverName().getString() + ".");
+    }
+}

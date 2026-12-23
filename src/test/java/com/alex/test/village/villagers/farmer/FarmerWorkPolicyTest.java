@@ -2,6 +2,7 @@ package com.alex.test.village.villagers.farmer;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FarmerWorkPolicyTest {
@@ -26,4 +27,10 @@ class FarmerWorkPolicyTest {
         assertTrue(planting > harvest);
     }
 
+    @Test
+    void aSealedFieldIsLeftOutAfterItsTries() {
+        assertFalse(FarmerWorkPolicy.outOfStandTries(0));
+        assertFalse(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES - 1));
+        assertTrue(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES));
+    }
 }

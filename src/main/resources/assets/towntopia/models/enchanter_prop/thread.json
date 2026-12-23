@@ -1,0 +1,13 @@
+{
+  "credit": "Minecraft's block/white_wool, cut out by tools/enchanter/VanillaProps.java",
+  "textures": {"0": "minecraft:block/white_wool", "particle": "minecraft:block/white_wool"},
+  "elements": [
+    {"from": [7.5, 7.88, 7.88], "to": [8.5, 8.12, 8.12], "faces": {
+      "up": {"uv": [4, 4, 5, 5], "texture": "#0"},
+      "down": {"uv": [4, 4, 5, 5], "texture": "#0"},
+      "north": {"uv": [4, 4, 5, 5], "texture": "#0"},
+      "south": {"uv": [4, 4, 5, 5], "texture": "#0"},
+      "east": {"uv": [4, 4, 5, 5], "texture": "#0"},
+      "west": {"uv": [4, 4, 5, 5], "texture": "#0"}}}
+  ]
+}

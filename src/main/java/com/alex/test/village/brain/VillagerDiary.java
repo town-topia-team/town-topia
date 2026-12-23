@@ -371,6 +371,7 @@ public final class VillagerDiary {
     /** Server stopped: every diary lets go of its file, so the world folder can be moved or deleted. */
     public static void closeAll() {
         for (VillagerDiary diary : List.copyOf(OPEN)) diary.close();
+        DiaryBook.worldClosed();
     }
 
     /**
@@ -379,6 +380,7 @@ public final class VillagerDiary {
      * pre-12-04 {@code villager-diaries} folder in the game folder (its .log files only).
      */
     public static void onServerStarted(MinecraftServer server) {
+        DiaryBook.worldOpened(server.overworld().getDayTime());
         Path dir = folder(server);
         Path oldDir = Path.of(OLD_FOLDER);
         FILES.execute(() -> {

@@ -265,6 +265,9 @@ public final class AwayContext {
     /** The village's mines for this catch-up, shared by the miners (round 8). */
     public AwayMines mines() { return run.mines(); }
 
+    /** The village's Dig Sites for this catch-up, shared by the Relic Hunters. */
+    public AwayDigSites digSites() { return run.digSites(); }
+
     /** The Stock tab orders forged this catch-up, told at WRITE (round 9). */
     public AwayOrders orders() { return run.orders(); }
 

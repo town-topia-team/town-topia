@@ -62,9 +62,11 @@ public final class VillageRules {
     private static final String TAG_RAID_STATE = "raidState";
     private static final String TAG_DEFENDER_TEAMS = "defenderTeams";
     private static final String TAG_VILLAGE_LOG = "villageLog";
+    private static final String TAG_MAP_ORDERS = "mapOrders";
     private static final String TAG_NAME = "name";
     private static final String TAG_GENERATED_NAME = "generatedName";
     private static final String TAG_FOUNDED_AT = "foundedAt";
+    private static final String TAG_FOUNDED_DATE_ONLY = "foundedDateOnly";
 
     private PlayerHurtBell playerHurtBell = PlayerHurtBell.DEFAULT;
     private boolean towerAlarmEndsWhenClear = true;
@@ -80,6 +82,8 @@ public final class VillageRules {
     private CompoundTag raidState = new CompoundTag();
     /** What happened in the village (Mayor > Village Log). */
     private final VillageLog log = new VillageLog();
+    /** What the players drew on the village's map (the Cartographer's areas). */
+    private final com.alex.test.village.cartography.MapOrders mapOrders = new com.alex.test.village.cartography.MapOrders();
     /**
      * The name the owner gave the village, "" for none ({@link com.alex.test.village.names.VillageNames}). Kept
      * here so it stays with the village when it changes hands, loses its owner or pauses.
@@ -123,7 +127,26 @@ public final class VillageRules {
     }
 
     public void setFoundedAt(long value) {
+        setFoundedAt(value, false);
+    }
+
+    /**
+     * True when an operator set the date ({@code /village founded <date>}): a calendar day kept as midnight UTC,
+     * shown as that day to every player ({@link com.alex.test.village.names.FoundedDate}).
+     */
+    private boolean foundedDateOnly;
+
+    public boolean foundedDateOnly() {
+        return foundedDateOnly;
+    }
+
+    public void setFoundedAt(long value, boolean dateOnly) {
         foundedAt = Math.max(0L, value);
+        foundedDateOnly = dateOnly && foundedAt > 0;
+    }
+
+    public com.alex.test.village.cartography.MapOrders mapOrders() {
+        return mapOrders;
     }
 
     public VillageLog log() {
@@ -195,9 +218,11 @@ public final class VillageRules {
         if (!raidState.isEmpty()) tag.put(TAG_RAID_STATE, raidState.copy());
         tag.put(TAG_DEFENDER_TEAMS, defenderTeams.save());
         if (!log.isEmpty()) tag.put(TAG_VILLAGE_LOG, log.save());
+        if (!mapOrders.isEmpty()) tag.put(TAG_MAP_ORDERS, mapOrders.save());
         if (!name.isEmpty()) tag.putString(TAG_NAME, name);
         if (!generatedName.isEmpty()) tag.putString(TAG_GENERATED_NAME, generatedName);
         if (foundedAt > 0) tag.putLong(TAG_FOUNDED_AT, foundedAt);
+        if (foundedDateOnly) tag.putBoolean(TAG_FOUNDED_DATE_ONLY, true);
         return tag;
     }
 
@@ -225,10 +250,12 @@ public final class VillageRules {
         raidState = tag.contains(TAG_RAID_STATE, net.minecraft.nbt.Tag.TAG_COMPOUND)
                 ? tag.getCompound(TAG_RAID_STATE).copy() : new CompoundTag();
         log.load(tag.contains(TAG_VILLAGE_LOG, net.minecraft.nbt.Tag.TAG_COMPOUND) ? tag.getCompound(TAG_VILLAGE_LOG) : null);
+        mapOrders.load(tag.getCompound(TAG_MAP_ORDERS));
         // Older saves have none: the village goes by its owner's name.
         name = tag.getString(TAG_NAME);
         generatedName = tag.getString(TAG_GENERATED_NAME);
         foundedAt = Math.max(0L, tag.getLong(TAG_FOUNDED_AT));
+        foundedDateOnly = foundedAt > 0 && tag.getBoolean(TAG_FOUNDED_DATE_ONLY);
     }
 
     /** The name in saved rules, for a village whose dimension has not loaded yet; "" for none. */

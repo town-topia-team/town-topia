@@ -1,5 +1,6 @@
 package com.alex.test;
 
+import com.alex.test.block.DiscardBinBlock;
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.block.TallWoodenChairBlock;
 import com.alex.test.block.TravelerCampfireBlock;
@@ -67,6 +68,13 @@ public final class ModBlocks {
             registerPianoVariants("zalith_piano", () -> new ZalithPianoBlock(pianoProperties(2.5F)));
     public static final Map<String, RegistryObject<ZalithPianoBenchBlock>> ZALITH_PIANO_BENCH_VARIANTS =
             registerPianoVariants("zalith_piano_bench", () -> new ZalithPianoBenchBlock(pianoProperties(2.0F)));
+
+    /**
+     * The Discard Bin (storage plan 12-21 round 7): a barrel-like box a storage room empties at dawn. Barrel's own
+     * strength, sound and burning, so it feels like the barrel it is crafted from.
+     */
+    public static final RegistryObject<DiscardBinBlock> DISCARD_BIN =
+            BLOCKS.register("discard_bin", () -> new DiscardBinBlock(BlockBehaviour.Properties.copy(Blocks.BARREL)));
 
     /** Lava-lit also makes the chair burn in fire, see {@link WoodenChairBlock#getFlammability}. */
     private static BlockBehaviour.Properties chairProperties(String wood) {

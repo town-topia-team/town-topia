@@ -697,6 +697,48 @@ final class BuilderDeskProjectsTab {
                 && inside(mouseX, mouseY, giveX(), footerY(), giveW(), BUTTON_H);
     }
 
+    /** The full status under the mouse when its line had to be cut short (the picked order's, or a card's), or null. */
+    @Nullable
+    private String cutStatusAt(int mouseX, int mouseY) {
+        BuildOrderPayloads.ProjectRow row = pickedRow();
+        if (row != null) {
+            int x = textX(), statusW = (textRight() - x) * 2 / 5;
+            if (inside(mouseX, mouseY, x, top + 31, statusW, 10) && font.width(row.status()) > statusW) return row.status();
+        }
+        List<BuildOrderPayloads.ProjectRow> rows = menu.projects();
+        if (rows == null || !overCards(mouseX, mouseY)) return null;
+        int x = cardX(), w = cardW();
+        for (int i = 0; i < rows.size(); i++) {
+            BuildOrderPayloads.ProjectRow card = rows.get(i);
+            int y = cardY(i);
+            String percent = card.progress() + "%";
+            int statusW = x + w - 6 - font.width(percent) - 6 - (x + 18);
+            if (inside(mouseX, mouseY, x + 18, y + 15, statusW, 10) && font.width(card.status()) > statusW) {
+                return card.status();
+            }
+        }
+        return null;
+    }
+
+    /** Splits {@code text} into lines no wider than {@code width}, at spaces where it can. */
+    private List<String> wrap(String text, int width) {
+        List<String> out = new ArrayList<>();
+        String rest = text.trim();
+        while (!rest.isEmpty()) {
+            if (font.width(rest) <= width) {
+                out.add(rest);
+                break;
+            }
+            String part = font.plainSubstrByWidth(rest, width);
+            int space = part.lastIndexOf(' ');
+            if (space > 0) part = part.substring(0, space);
+            if (part.isEmpty()) part = rest.substring(0, 1);
+            out.add(part);
+            rest = rest.substring(part.length()).trim();
+        }
+        return out;
+    }
+
     /** The give bar control under the mouse, or null. */
     @Nullable
     private BarControl barAt(double mouseX, double mouseY) {
@@ -720,6 +762,14 @@ final class BuilderDeskProjectsTab {
                     ? List.of(Component.literal("Resume"), gray("The Builder picks this order up again."))
                     : List.of(Component.literal("Pause"), gray("The Builder skips this order"),
                             gray("until you press Resume."));
+        }
+        String status = cutStatusAt(mouseX, mouseY);
+        if (status != null) {
+            // A status too long for its line ("Waiting for: Granite (couldn't...") is shown whole here.
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal("Status"));
+            for (String part : wrap(status, 200)) lines.add(gray(part));
+            return lines;
         }
         if (overCancel(mouseX, mouseY)) {
             return List.of(Component.literal("Cancel this order"), gray("Click twice to be sure."),

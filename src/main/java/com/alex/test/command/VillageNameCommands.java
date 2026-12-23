@@ -46,7 +46,8 @@ public final class VillageNameCommands {
             return 0;
         }
         Component name = VillageNames.get(village, VillageNames.Form.TITLE);
-        Component line = com.alex.test.village.names.FoundedDate.line(VillageNames.foundedAt(village));
+        Component line = com.alex.test.village.names.FoundedDate.line(VillageNames.foundedAt(village),
+                VillageNames.foundedDateOnly(village));
         source.sendSuccess(() -> Tr.c("chat.dynamicvillages.founded.show", "%1$s: %2$s", name, line), false);
         return 1;
     }
@@ -70,11 +71,12 @@ public final class VillageNameCommands {
             source.sendFailure(Tr.c("chat.dynamicvillages.founded.future", "The founding date can't be in the future."));
             return 0;
         }
-        long millis = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
-        VillageNames.setFoundedAt(village, millis);
+        // A calendar day: every player sees the date typed, whatever their time zone.
+        VillageNames.setFoundedDay(village, day);
+        long millis = VillageNames.foundedAt(village);
         Component name = VillageNames.get(village, VillageNames.Form.TITLE);
         source.sendSuccess(() -> Tr.c("chat.dynamicvillages.founded.set", "%1$s: %2$s", name,
-                com.alex.test.village.names.FoundedDate.line(millis)), true);
+                com.alex.test.village.names.FoundedDate.line(millis, true)), true);
         return 1;
     }
 

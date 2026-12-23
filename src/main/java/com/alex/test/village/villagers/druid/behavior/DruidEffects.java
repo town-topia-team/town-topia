@@ -1,6 +1,8 @@
 package com.alex.test.village.villagers.druid.behavior;
 
+import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.village.villagers.druid.DruidBalance;
+import com.alex.test.village.villagers.druid.DruidHands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -18,8 +20,9 @@ import javax.annotation.Nullable;
  * What the druid's magic looks like. Purely visual: nothing here changes what
  * the druid grows or how long it takes.
  *
- * <p>While it dances, motes travel from its hands into the crop, sapling or
- * mine it is working on, and the stream gets fuller with its band: a novice
+ * <p>While it works, motes travel from its hands into the crop, sapling or
+ * mine it is working on (in its own moves from where the fists really are,
+ * {@link DruidHands}), and the stream gets fuller with its band: a novice
  * makes a thin thread, from the third band a glyph now and then flies in as
  * well, and from the fourth its hands glow. Each finished step ends in a
  * burst that fits the job. All of it is sent as ordinary particles, so a
@@ -70,13 +73,43 @@ final class DruidEffects {
     static void danceTick(ServerLevel level, LivingEntity druid, Kind kind, Vec3 target, int skillLevel) {
         long tick = level.getGameTime() + druid.getId();
         if (tick % BEAT_TICKS != 0) return;
-        int band = DruidBalance.band(skillLevel);
         Vec3 ahead = forward(druid);
         // Roughly where the hands are: chest height, a little in front.
         Vec3 from = druid.position().add(ahead.x, 1.15, ahead.z);
         // The druid stands on the crop it tends; aimed at the crop's middle
         // the stream would end inside its legs, so aim at the part in front.
-        if (kind == Kind.CROP) target = target.add(ahead);
+        stream(level, tick, kind, from, target.add(ahead), skillLevel);
+    }
+
+    /**
+     * One tick of its own moves: the same stream, out of one fist and then the
+     * other, where they are {@code clipTick} ticks into {@code clip} (below
+     * zero while it blends in). At a Dig Site the earth it lifts runs out of
+     * its hands.
+     */
+    static void moveTick(ServerLevel level, LivingEntity druid, Kind kind, Vec3 target, int skillLevel,
+                         VillagerAnimationState clip, float clipTick, long workTicks) {
+        // Not game time: a sad druid skips one tick in four, always the same beat.
+        long tick = workTicks + druid.getId();
+        if (clip == VillagerAnimationState.DRUID_PIT_SCOOP) pour(level, druid, clip, clipTick);
+        if (tick % BEAT_TICKS != 0) return;
+        Vec3 from = fist(druid, clip, clipTick, tick / BEAT_TICKS % 2 == 0);
+        if (from != null) stream(level, tick, kind, from, target, skillLevel);
+    }
+
+    /** The middle of a fist in the world; null when the clip is not one of the druid's own. */
+    @Nullable
+    private static Vec3 fist(LivingEntity druid, VillagerAnimationState clip, float clipTick, boolean right) {
+        float[] px = DruidHands.at(clip, clipTick, right);
+        if (px == null) return null;
+        double yaw = Math.toRadians(druid.yBodyRot);
+        double ahead = -px[2] / 16.0, aside = px[0] / 16.0;
+        return druid.position().add(-Math.sin(yaw) * ahead - Math.cos(yaw) * aside, px[1] / 16.0,
+                Math.cos(yaw) * ahead - Math.sin(yaw) * aside);
+    }
+
+    private static void stream(ServerLevel level, long tick, Kind kind, Vec3 from, Vec3 target, int skillLevel) {
+        int band = DruidBalance.band(skillLevel);
         Vec3 path = target.subtract(from);
 
         // The stream: each beat a mote a quarter further along, so over four
@@ -107,6 +140,33 @@ final class DruidEffects {
             level.sendParticles(ParticleTypes.END_ROD, from.x, from.y, from.z, 0,
                     0.0, 1.0, 0.0, 0.01);
         }
+    }
+
+    /** Clip ticks of {@code druid_pit_scoop} in which its fists are in the ground, and in which the earth falls out of them. */
+    private static final int DIG_FROM = 4, DIG_TO = 10, POUR_FROM = 19, POUR_TO = 24;
+
+    private static void pour(ServerLevel level, LivingEntity druid, VillagerAnimationState clip, float clipTick) {
+        int at = Math.floorMod((int) clipTick, VillagerAnimationState.cycleTicks(clip));
+        if (clipTick < 0) return;
+        boolean digging = at >= DIG_FROM && at <= DIG_TO && at % 3 == 1;
+        boolean pouring = at >= POUR_FROM && at <= POUR_TO;
+        if (!digging && !pouring) return;
+        // It tips the earth out over its right fist; the left lets go early.
+        Vec3 hand = fist(druid, clip, clipTick, digging ? at % 2 == 0 : at != POUR_FROM + 1);
+        if (hand == null) return;
+        BlockState ground = level.getBlockState(BlockPos.containing(druid.getX(), druid.getY() - 0.5, druid.getZ()));
+        if (ground.isAir()) return;
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground),
+                hand.x, hand.y - (digging ? 0.0 : 0.1), hand.z, 2, 0.08, 0.02, 0.08, 0.0);
+    }
+
+    /** Stone dust from under its foot and off the rock as it stamps (the hit of {@code druid_mine_slam}). */
+    static void stamp(ServerLevel level, LivingEntity druid) {
+        BlockState ground = level.getBlockState(BlockPos.containing(druid.getX(), druid.getY() - 0.5, druid.getZ()));
+        if (ground.isAir()) return;
+        Vec3 foot = druid.position().add(forward(druid));
+        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground), foot.x, foot.y + 0.05, foot.z,
+                6, 0.2, 0.02, 0.2, 0.0);
     }
 
     /** The slow extra at the target itself, once a second. */

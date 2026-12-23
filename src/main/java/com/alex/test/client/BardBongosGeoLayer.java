@@ -39,17 +39,19 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
 
     private static final ResourceLocation BONGOS_MODEL =
             new ResourceLocation(DynamicVillages.MODID, "geo/bard_bongos.geo.json");
-    private static final ResourceLocation BONGOS_TEXTURE =
-            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bongos.png");
+    private static final VillagerTheme.Prop BONGOS_TEXTURE = new VillagerTheme.Prop(
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bongos.png"));
     private static final ResourceLocation STOOL_MODEL =
             new ResourceLocation(DynamicVillages.MODID, "geo/bard_stool.geo.json");
-    private static final ResourceLocation STOOL_TEXTURE =
-            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_stool.png");
+    private static final VillagerTheme.Prop STOOL_TEXTURE = new VillagerTheme.Prop(
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_stool.png"));
 
     /** One prop: its model bone (cached per bake) and where this villager's goes this frame. */
     private final class Prop {
         final String locator, boneName;
-        final ResourceLocation model, texture;
+        final ResourceLocation model;
+        /** Drawn from the set the bard's skin comes from (VillagerTheme.Prop). */
+        final VillagerTheme.Prop texture;
         @Nullable BakedGeoModel bakedFor;
         @Nullable GeoBone bone;
         /** Noted while the body was drawn; null when none is waiting. */
@@ -57,7 +59,7 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         @Nullable T poseFor;
         int light;
 
-        Prop(String locator, String boneName, ResourceLocation model, ResourceLocation texture) {
+        Prop(String locator, String boneName, ResourceLocation model, VillagerTheme.Prop texture) {
             this.locator = locator;
             this.boneName = boneName;
             this.model = model;
@@ -115,7 +117,7 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             prop.poseFor = entity;
             prop.light = packedLight;
         } else {
-            drawCubes(poseStack, model, bufferSource.getBuffer(RenderType.entityCutoutNoCull(prop.texture)), packedLight);
+            drawCubes(poseStack, model, bufferSource.getBuffer(RenderType.entityCutoutNoCull(prop.texture.forSkin(getTextureResource(entity)))), packedLight);
         }
         poseStack.popPose();
     }
@@ -134,7 +136,7 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         GeoBone model = prop.bone();
         if (prop.poseFor == entity && model != null) {
             drawCubes(DrawBatching.at(prop.pose), model,
-                    bufferSource.getBuffer(RenderType.entityCutoutNoCull(prop.texture)), prop.light);
+                    bufferSource.getBuffer(RenderType.entityCutoutNoCull(prop.texture.forSkin(getTextureResource(entity)))), prop.light);
         }
         prop.pose = null;
         prop.poseFor = null;

@@ -1,7 +1,9 @@
 package com.alex.test.village.villagers.farmer;
 
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 
@@ -88,6 +90,58 @@ class FarmerManagerPlanningTest {
         assertEquals(Set.of(0), associations.get(0));
         assertEquals(Set.of(0), associations.get(1));
         assertTrue(associations.get(2).isEmpty());
+    }
+
+    /**
+     * The quick water matching against the plain one that asks all 162 spots
+     * around every tile: same water for every field, listed in the same order.
+     */
+    @Test
+    void quickWaterMatchingAnswersLikeAskingEveryTile() {
+        Random random = new Random(20261221L);
+        int matches = 0;
+        for (int round = 0; round < 3000; round++) {
+            int span = 6 + random.nextInt(70);
+            int originX = random.nextInt(400) - 200;
+            int originZ = random.nextInt(400) - 200;
+            // Drawn from a small box, so some water is listed twice.
+            List<FarmerPlanning.Point> water = randomPoints(random, random.nextInt(200), originX, originZ, span);
+            List<Set<FarmerPlanning.Point>> fields = FarmerPlanning.connectedComponents(
+                    randomPoints(random, random.nextInt(120), originX, originZ, span));
+
+            List<Set<Integer>> expected = FarmerPlanning.waterComponentIndicesByTile(fields, water);
+            List<Set<Integer>> actual = FarmerPlanning.waterComponentIndices(fields, water);
+
+            assertEquals(expected.size(), actual.size());
+            for (int field = 0; field < expected.size(); field++) {
+                assertEquals(List.copyOf(expected.get(field)), List.copyOf(actual.get(field)),
+                        "round " + round + ", field " + field);
+                matches += expected.get(field).size();
+            }
+        }
+        assertTrue(matches > 10_000, "the random fields must really touch water: " + matches);
+    }
+
+    @Test
+    void waterMatchingHandlesNoTilesNoWaterAndAFieldTooWideForTheGrid() {
+        FarmerPlanning.Point water = new FarmerPlanning.Point(0, 64, 0);
+        Set<FarmerPlanning.Point> wide = Set.of(new FarmerPlanning.Point(3, 64, 0),
+                new FarmerPlanning.Point(20_000, 65, 20_000));
+
+        assertEquals(List.of(), FarmerPlanning.waterComponentIndices(List.of(), List.of(water)));
+        assertEquals(List.of(Set.of()), FarmerPlanning.waterComponentIndices(List.of(Set.of()), List.of(water)));
+        assertEquals(List.of(Set.of()), FarmerPlanning.waterComponentIndices(List.of(wide), List.of()));
+        assertEquals(List.of(Set.of(0)), FarmerPlanning.waterComponentIndices(List.of(wide), List.of(water)));
+    }
+
+    private static List<FarmerPlanning.Point> randomPoints(
+            Random random, int count, int originX, int originZ, int span) {
+        List<FarmerPlanning.Point> points = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            points.add(new FarmerPlanning.Point(originX + random.nextInt(span),
+                    random.nextInt(6) - 60, originZ + random.nextInt(span)));
+        }
+        return points;
     }
 
     @Test

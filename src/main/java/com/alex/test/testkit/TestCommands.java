@@ -83,7 +83,7 @@ public final class TestCommands {
 
     private static final SuggestionProvider<CommandSourceStack> PROFESSIONS =
             (ctx, builder) -> SharedSuggestionProvider.suggest(
-                    java.util.Arrays.stream(Profession.values()).map(Enum::name).toList(), builder);
+                    Profession.open().stream().map(Enum::name).toList(), builder);
 
     private TestCommands() {}
 
@@ -113,6 +113,8 @@ public final class TestCommands {
         for (LiteralArgumentBuilder<CommandSourceStack> node : BuilderTestCommands.nodes()) {
             root.then(node);
         }
+        root.then(EnchanterTestCommands.node());
+        root.then(LibraryTestCommands.node());
 
         dispatcher.register(root
 
@@ -160,6 +162,8 @@ public final class TestCommands {
                 .then(raidNode())
 
                 .then(com.alex.test.village.brain.PairDanceCommands.node())
+
+                .then(com.alex.test.village.brain.TavernLifeCommands.node())
 
                 .then(villageNode())
 
@@ -475,6 +479,8 @@ public final class TestCommands {
                         .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                 java.util.Arrays.stream(
                                         com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.values())
+                                        .filter(type -> Profession.CARTOGRAPHER.isOpen()
+                                                || type != com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.MAP_ROOM)
                                         .map(Enum::name).toList(), b))
                         .executes(ctx -> requirements(ctx,
                                 StringArgumentType.getString(ctx, "token"))));
@@ -862,6 +868,9 @@ public final class TestCommands {
             type = com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType
                     .valueOf(tokenName.toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException e) {
+            return err(ctx, "unknown token '" + tokenName + "'");
+        }
+        if (type == com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.MAP_ROOM && !Profession.CARTOGRAPHER.isOpen()) {
             return err(ctx, "unknown token '" + tokenName + "'");
         }
         List<String> briefing =
@@ -1460,14 +1469,15 @@ public final class TestCommands {
                 .map(BlockPos::toShortString)
                 .reduce((a, b) -> a + " | " + b).orElse("");
         return ok(ctx, "path len=" + path.size() + " [" + preview
-                + (path.size() > 8 ? " ..." : "") + "]" + routePrice(route.tiles()));
+                + (path.size() > 8 ? " ..." : "") + "]" + routePrice(route.tiles(), mgr.getGraph()));
     }
 
     /**
      * Climb cost 2D: a route's price at the prices now set and what the planner expects on it
      * (full-block climbs, stair steps walked, drops off ledges, ladder entries).
      */
-    private static String routePrice(java.util.List<com.alex.test.village.NavNode> tiles) {
+    private static String routePrice(java.util.List<com.alex.test.village.NavNode> tiles,
+                                     com.alex.test.village.NavGraph graph) {
         int climbs = 0, stairSteps = 0, drops = 0, ladders = 0;
         for (int i = 1; i < tiles.size(); i++) {
             com.alex.test.village.NavNode a = tiles.get(i - 1), b = tiles.get(i);
@@ -1484,7 +1494,7 @@ public final class TestCommands {
         boolean priced = com.alex.test.village.WalkFeel.climbCost;
         return String.format(java.util.Locale.ROOT,
                 " tiles=%d price=%d (%s) climbs=%d stairSteps=%d drops=%d ladders=%d",
-                tiles.size(), com.alex.test.village.AStarPathfinder.price(tiles),
+                tiles.size(), com.alex.test.village.AStarPathfinder.price(tiles, graph),
                 priced ? "tenths of a tile" : "old prices", climbs, stairSteps, drops, ladders);
     }
 
@@ -1572,7 +1582,7 @@ public final class TestCommands {
         // Profession.byName falls back to NONE, which would turn a typo into a
         // silently jobless villager and a confusing test failure.
         Profession profession = null;
-        for (Profession candidate : Profession.values()) {
+        for (Profession candidate : Profession.open()) {
             if (candidate.name().equals(professionName)) profession = candidate;
         }
         if (profession == null) {
@@ -1617,8 +1627,12 @@ public final class TestCommands {
             switch (stat) {
                 case "hunger" -> brain.needs().hunger = value;
                 case "wellbeing", "happiness", "motivation" -> brain.needs().wellbeing = value;
+                // Only ever up: a rancher's work level, 1 to 100.
+                case "rancher_level" -> brain.skills().setRancherLevelAtLeast(Math.max(1, (int) value));
+                // The same for a butcher (from 50 on the last stroke is the clean one).
+                case "butcher_level" -> brain.skills().setButcherLevelAtLeast(Math.max(1, (int) value));
                 default -> { return err(ctx, "unknown stat '" + stat
-                        + "' (hunger|happiness)"); }
+                        + "' (hunger|happiness|rancher_level|butcher_level)"); }
             }
             brain.needs().clamp();
             applied++;

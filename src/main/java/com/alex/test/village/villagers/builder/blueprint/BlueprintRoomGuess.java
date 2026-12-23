@@ -56,6 +56,8 @@ public final class BlueprintRoomGuess {
                 && (c.enchantingTables > 0 || c.lecterns > 0)) {
             return TokenType.MAGE_TOWER;
         }
+        if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
+                && c.cartographyTables > 0 && c.beds == 0) return TokenType.MAP_ROOM;
         if (c.targets > 0) return TokenType.ARCHERY_RANGE;
         if (c.anvils > 0) return TokenType.FORGE;
         if (c.lecterns > 0 && c.enchantingTables == 0) return TokenType.SCHOOL;
@@ -107,13 +109,15 @@ public final class BlueprintRoomGuess {
             case ARCHERY_RANGE -> "ArcheryRangeBuilding";
             case WATCHTOWER -> "WatchtowerBuilding";
             case MAGE_TOWER -> "MageTowerBuilding";
+            case DIG_SITE -> "DigSiteBuilding";
+            case MAP_ROOM -> "MapRoomBuilding";
         };
     }
 
     /** Telling blocks, counted once per object (bed foot, lower door half). */
     private static final class Counts {
         int beds, containers, heat, anvils, bookshelves, enchantingTables, lecterns, amethyst;
-        int musicBlocks, targets, grindstones, strippedLogs, ladders, fences, gates, doors;
+        int musicBlocks, targets, grindstones, strippedLogs, ladders, fences, gates, doors, cartographyTables;
 
         void add(BlockState state, int n) {
             Block block = state.getBlock();
@@ -129,6 +133,8 @@ public final class BlueprintRoomGuess {
                 bookshelves += n;
             } else if (block == Blocks.ENCHANTING_TABLE) {
                 enchantingTables += n;
+            } else if (block == Blocks.CARTOGRAPHY_TABLE) {
+                cartographyTables += n;
             } else if (block == Blocks.LECTERN) {
                 lecterns += n;
             } else if (block == Blocks.AMETHYST_BLOCK || block == Blocks.AMETHYST_CLUSTER

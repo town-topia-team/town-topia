@@ -5,6 +5,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.building.Building;
@@ -222,6 +223,9 @@ public class GetToolActivity extends Activity {
             }
             case CRAFTING -> {
                 CraftingStation.face(ctx.npc(), craftingTablePos);
+                if (CraftingBubble.due(ctx.level(), craftingTablePos)) {
+                    CraftingBubble.working(ctx.level(), craftingTablePos, requirement.craftedTool(ctx).getItem());
+                }
                 if (--craftTimer <= 0) {
                     ctx.npc().setAnimation(VillagerAnimationState.IDLE);
                     station.release(ctx);
@@ -244,6 +248,7 @@ public class GetToolActivity extends Activity {
                         ItemLossLog.drop(ctx, crafted, "crafted tool could not be carried or stored");
                         return Status.FAILED;
                     }
+                    CraftingBubble.made(ctx.level(), craftingTablePos, crafted);
                     requirement.onAcquireSuccess(ctx);
                     return Status.DONE;
                 }

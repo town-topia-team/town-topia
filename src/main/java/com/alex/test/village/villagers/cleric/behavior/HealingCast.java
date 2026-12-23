@@ -140,6 +140,13 @@ final class HealingCast {
                 fz * RELEASE_AHEAD + rz * RELEASE_RIGHT);
     }
 
+    /** Its diary counts the others it healed today, each once; animals and golems are not people. */
+    private static void noteForDiary(Activity.Context ctx, LivingEntity patient) {
+        if (patient != ctx.npc() && (patient instanceof NpcEntity || patient instanceof ServerPlayer)) {
+            com.alex.test.village.brain.DiaryWork.helped(ctx, "HEALED", patient.getUUID());
+        }
+    }
+
     /** The orb landed: pay the cleric, thank it, and let the patient go on. */
     private void onLanded(Activity.Context ctx, HealingOrbEntity.Landing landing) {
         NpcEntity cleric = ctx.npc();
@@ -159,6 +166,8 @@ final class HealingCast {
                 landing.splashed().isEmpty() ? ""
                         : String.format(" + %d nearby %.1f hp", landing.splashed().size(), landing.splashHealed()));
         ctx.brain().onClericCare(ctx, points, what);
+        if (landing.healed() > 0f) noteForDiary(ctx, patient);
+        for (LivingEntity other : landing.helped()) noteForDiary(ctx, other);
         ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " CLERIC orb landed on " + patientName
                 + String.format(" (hp %.1f/%.1f, level %d)", patient.getHealth(), patient.getMaxHealth(), level));
 

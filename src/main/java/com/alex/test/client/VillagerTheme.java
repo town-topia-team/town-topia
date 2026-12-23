@@ -33,12 +33,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Theme tab's card order; settings name a set, never its number.
  *
  * <p>Covers the skins {@link VillagerGeoModel} picks (villagers, the Mayor, merchants, nomads) and
- * the farmers' dirt stages ({@link FarmerDirtTextures}). Not capes, guard armour, instruments,
- * held items or raiders: those keep their files in every set.
+ * the farmers' dirt stages ({@link FarmerDirtTextures}), and the bards' instruments ({@link Prop}, 12-07: drawn from
+ * the set the bard's skin comes from). Every set also has its own guard and captain armor (12-22,
+ * {@link GuardArmorGeoLayer}): it goes with the set each guard's clothes are from, unless the player picked another
+ * ({@link #armorFor}). Not capes, held items or raiders: those keep their files in every set.
  *
  * <p>The player can change single skins of a set ({@link ClientConfig#skinChanges}): while that set is in use, a
  * skin can be drawn from another set instead (left out: from Classic; brought in: from the set it was liked in).
- * Each skin keeps those changes as an array by set in use, so drawing stays an array read.
+ * Each skin keeps those changes as an array by set in use, so drawing stays an array read. The armor is changed the
+ * same way, under the names {@link #GUARD_ARMOR} and {@link #CAPTAIN_ARMOR}.
  */
 public enum VillagerTheme {
     CLASSIC("textures/entity/"),
@@ -54,6 +57,12 @@ public enum VillagerTheme {
     private static final VillagerTheme[] VALUES = values();
     /** A skin with no changes: shared by all of them, never written to. */
     private static final VillagerTheme[] NO_CHANGES = new VillagerTheme[VALUES.length];
+    /** What the guards' and the captain's armor go by in the player's changes, like a skin's name ("modern: guard_armor = rustic"). */
+    public static final String GUARD_ARMOR = "guard_armor";
+    public static final String CAPTAIN_ARMOR = "captain_armor";
+    /** Per set in use, the set the player took that armor from (null: none picked). Replaced whole at every {@link #refresh}. */
+    private static volatile VillagerTheme[] guardArmor = NO_CHANGES;
+    private static volatile VillagerTheme[] captainArmor = NO_CHANGES;
     /**
      * The player's changes, read from the config: per skin name, per set in use, the set its picture comes from
      * (null: the set itself). Replaced whole at every {@link #refresh}.
@@ -71,6 +80,8 @@ public enum VillagerTheme {
     private static int filesVersion;
     /** Set only while one preview villager is drawn (the Mayor's Theme tab): that drawing wears this set. Render thread only. */
     private static VillagerTheme forced;
+    /** The set that same drawing's armor comes from. */
+    private static VillagerTheme forcedArmor;
 
     private final String folder;
     /** {@code geo/<set>/}: the set's own rigs, one per skin that wears 3D pieces of its own ({@link #geoOf}). */
@@ -89,13 +100,13 @@ public enum VillagerTheme {
     private static final ResourceLocation NO_GEO = new ResourceLocation(DynamicVillages.MODID, "none");
 
     /**
-     * This set's own rig for a skin ({@code geo/london/guard_2.json}: base_villager with that skin's 3D pieces), or
+     * This set's own rig for a skin ({@code geo/london/guard_2.json}: base_villager with that skin's 3D pieces; Classic's
+     * are in {@code geo/classic/}), or
      * null when the set has none and the skin is drawn on the shared rig. {@code skin} as in
      * {@link VillagerGeoModel#skinKey}. Looked for once per reload, then a map read.
      */
     @Nullable
     ResourceLocation geoOf(String skin) {
-        if (this == CLASSIC) return null;
         ResourceLocation geo = geos.get(skin);
         if (geo == null) {
             ResourceLocation file = new ResourceLocation(DynamicVillages.MODID, geoFolder + skin + ".json");
@@ -145,7 +156,25 @@ public enum VillagerTheme {
      * preview drawing, on the render thread, always undone in a {@code finally}.
      */
     public static void drawAs(@Nullable VillagerTheme set) {
+        drawAs(set, set);
+    }
+
+    /** The same, in the armor of {@code armor}. */
+    public static void drawAs(@Nullable VillagerTheme set, @Nullable VillagerTheme armor) {
         forced = set;
+        forcedArmor = armor;
+    }
+
+    /**
+     * The set whose armor a guard (or a captain) dressed in the picture {@code skin} wears now: the one a preview
+     * drawing forces, else the player's pick for the set in use, else the set its clothes are from, so the two always
+     * go together. Allocation-free: asked for every armored villager drawn.
+     */
+    static VillagerTheme armorFor(ResourceLocation skin, boolean captain) {
+        VillagerTheme set = forcedArmor;
+        if (set != null) return set;
+        set = (captain ? captainArmor : guardArmor)[current.ordinal()];
+        return set != null ? set : setOf(skin);
     }
 
     /** Changes at every resource reload (a pack switched, F3+T): which files each set has may have changed. */
@@ -160,7 +189,9 @@ public enum VillagerTheme {
     public static void refresh() {
         current = ClientConfig.villagerTheme();
         changes = readChanges(ClientConfig.skinChanges());
-        for (Skin skin : Skin.ALL) skin.from = changesFor(skin.key);
+        for (Skin skin : Skin.ALL) skin.from = skin.changesNow();
+        guardArmor = changesFor(GUARD_ARMOR);
+        captainArmor = changesFor(CAPTAIN_ARMOR);
         FarmerDirtTextures.readChanges();
         changesVersion++;
     }
@@ -185,7 +216,7 @@ public enum VillagerTheme {
         return changesFor(skin)[inUse.ordinal()];
     }
 
-    /** How many skins the player changed for {@code inUse} (the Theme tab's "3 changes"). */
+    /** How many skins and armors the player changed for {@code inUse} (the Theme tab's "3 changes"). */
     public static int changeCount(VillagerTheme inUse) {
         int count = 0;
         for (VillagerTheme[] from : changes.values()) {
@@ -196,8 +227,8 @@ public enum VillagerTheme {
 
     /**
      * The player's change lines with this one change made: every line for {@code skin} while {@code inUse} is in use
-     * goes, and one line is added unless {@code from} is null or the set itself (no change). Lines not understood are
-     * kept as written.
+     * goes, and one line is added unless {@code from} is null or, for a skin, the set itself (no change). Lines not
+     * understood are kept as written.
      */
     public static List<String> withChange(List<? extends String> lines, VillagerTheme inUse, String skin,
                                           @Nullable VillagerTheme from) {
@@ -206,11 +237,19 @@ public enum VillagerTheme {
             Change change = Change.parse(line);
             if (change == null || change.inUse() != inUse || !change.skin().equals(skin)) out.add(line);
         }
-        if (from != null && from != inUse) out.add(new Change(inUse, skin, from).line());
+        if (from != null && (from != inUse || isArmor(skin))) out.add(new Change(inUse, skin, from).line());
         return out;
     }
 
-    /** The player's change lines without any for {@code inUse}: every skin of that set wears its own picture again. */
+    /**
+     * An armor can be picked from the set in use itself: every guard then wears it, also one the player gave the
+     * clothes of another set, whose armor would go with those clothes otherwise.
+     */
+    private static boolean isArmor(String skin) {
+        return skin.equals(GUARD_ARMOR) || skin.equals(CAPTAIN_ARMOR);
+    }
+
+    /** The player's change lines without any for {@code inUse}: every skin and armor of that set is its own again. */
     public static List<String> withoutChanges(List<? extends String> lines, VillagerTheme inUse) {
         List<String> out = new ArrayList<>();
         for (String line : lines) {
@@ -234,9 +273,9 @@ public enum VillagerTheme {
                 LOGGER.warn("[Skin sets] Skipped the skinChanges line \"{}\": it should look like \"rustic: guard_2 = classic\"", line);
                 continue;
             }
-            // A later line for the same skin and set wins; its own set again means no change.
+            // A later line for the same skin and set wins; a skin from its own set again means no change.
             out.computeIfAbsent(change.skin(), skin -> new VillagerTheme[VALUES.length])[change.inUse().ordinal()] =
-                    change.from() == change.inUse() ? null : change.from();
+                    change.from() == change.inUse() && !isArmor(change.skin()) ? null : change.from();
         }
         return Map.copyOf(out);
     }
@@ -245,7 +284,11 @@ public enum VillagerTheme {
     private static Set<String> knownSkins() {
         Set<String> known = new HashSet<>();
         for (Skin skin : Skin.ALL) known.add(skin.key);
-        if (!known.isEmpty()) FarmerDirtTextures.addChangeNames(known);
+        if (!known.isEmpty()) {
+            FarmerDirtTextures.addChangeNames(known);
+            known.add(GUARD_ARMOR);
+            known.add(CAPTAIN_ARMOR);
+        }
         return known;
     }
 
@@ -295,6 +338,7 @@ public enum VillagerTheme {
     /** At every resource reload (F3+T, a pack switched): every set's files are looked for again. */
     static void forgetFiles() {
         for (Skin skin : Skin.ALL) skin.forget();
+        for (Prop prop : Prop.ALL) prop.forget();
         for (VillagerTheme set : VALUES) set.geos.clear();
         paintedBySet = null;
         filesVersion++;
@@ -317,7 +361,8 @@ public enum VillagerTheme {
         // Each of today's files, with the one it is only drawn with (null: none).
         Map<ResourceLocation, ResourceLocation> files = new LinkedHashMap<>();
         for (Skin skin : Skin.ALL) {
-            if (!skin.own) files.put(skin.classic, null);
+            // A skin with a fallback set has no Classic file: not one of today's files to repaint.
+            if (!skin.own && skin.fallback == null) files.put(skin.classic, null);
         }
         FarmerDirtTextures.addClassicFiles(files);
         counts = new int[VALUES.length];
@@ -348,24 +393,38 @@ public enum VillagerTheme {
         private final boolean own;
         /** Its name in the player's changes: the file name without "dynamic_villagers_" (guard_2). */
         private final String key;
+        /** The look this one is the second of (its name in the player's changes); null: none. */
+        @Nullable private final String first;
+        /**
+         * The set drawn wherever the set in use has no file of its own, instead of Classic's ({@link #paintedIn}); null:
+         * Classic's. Such a skin has no Classic file (the Cartographer wears its Modern skin in every set that has not
+         * painted it, rather than a copy of another job's).
+         */
+        @Nullable private final VillagerTheme fallback;
         /** Per set in use, the set its picture comes from ({@link #changesFor}); replaced whole when the config changes. */
         private volatile VillagerTheme[] from;
         /** Per set: the file to draw, or null until it has been looked for. CLASSIC is always filled. */
         private final ResourceLocation[] bySet = new ResourceLocation[VALUES.length];
 
-        private Skin(ResourceLocation classic, String key, boolean own) {
+        private Skin(ResourceLocation classic, String key, boolean own, @Nullable String first) {
+            this(classic, key, own, first, null);
+        }
+
+        private Skin(ResourceLocation classic, String key, boolean own, @Nullable String first, @Nullable VillagerTheme fallback) {
             this.classic = classic;
+            this.fallback = fallback;
             this.key = key;
+            this.first = first;
             this.own = own;
-            this.from = changesFor(key);
-            if (!own) bySet[CLASSIC.ordinal()] = classic;
+            this.from = changesNow();
+            if (!own && fallback == null) bySet[CLASSIC.ordinal()] = classic;
             ALL.add(this);
         }
 
         /** {@code textures/entity/<name>.png} of this mod. */
         public static Skin of(String name) {
             return new Skin(new ResourceLocation(DynamicVillages.MODID,
-                    CLASSIC_FOLDER + name + ".png"), changeName(name), false);
+                    CLASSIC_FOLDER + name + ".png"), changeName(name), false, null);
         }
 
         /**
@@ -374,7 +433,38 @@ public enum VillagerTheme {
          */
         public static Skin own(String name) {
             return new Skin(new ResourceLocation(DynamicVillages.MODID,
-                    CLASSIC_FOLDER + name + ".png"), changeName(name), true);
+                    CLASSIC_FOLDER + name + ".png"), changeName(name), true, null);
+        }
+
+        /**
+         * A job's second look ({@code first}: the file of its first), an {@link #own} skin. It goes where its first look
+         * goes: the Theme tab changes the first only, and a job worn from another set brings both of that set's looks
+         * (12-22). A line of its own in the config still wins.
+         */
+        public static Skin second(String name, String first) {
+            return new Skin(new ResourceLocation(DynamicVillages.MODID,
+                    CLASSIC_FOLDER + name + ".png"), changeName(name), true, changeName(first));
+        }
+
+        /** {@link #of} for a skin painted only in {@code set} and the sets that paint it again: every other set draws {@code set}'s file, and so that set's outfit. */
+        public static Skin paintedIn(String name, VillagerTheme set) {
+            return new Skin(new ResourceLocation(DynamicVillages.MODID,
+                    CLASSIC_FOLDER + name + ".png"), changeName(name), false, null, set);
+        }
+
+        /** {@link #second} for a job {@link #paintedIn} one set. */
+        public static Skin secondIn(String name, String first, VillagerTheme set) {
+            return new Skin(new ResourceLocation(DynamicVillages.MODID,
+                    CLASSIC_FOLDER + name + ".png"), changeName(name), true, changeName(first), set);
+        }
+
+        /** The player's changes for this skin, and where there is none its first look's. */
+        private VillagerTheme[] changesNow() {
+            VillagerTheme[] mine = changesFor(key);
+            if (first == null) return mine;
+            VillagerTheme[] both = changesFor(first).clone();
+            for (int i = 0; i < both.length; i++) if (mine[i] != null) both[i] = mine[i];
+            return both;
         }
 
         /** Its name in the player's changes (guard_2). */
@@ -392,7 +482,10 @@ public enum VillagerTheme {
             ResourceLocation file = bySet[theme.ordinal()];
             if (file == null) {
                 ResourceLocation inSet = theme.inThisSet(classic);
-                file = exists(inSet) ? inSet : own ? NO_GEO : classic;
+                ResourceLocation stead = fallback != null ? fallback.inThisSet(classic) : null;
+                file = exists(inSet) ? inSet
+                        : stead != null && exists(stead) ? stead
+                        : own ? NO_GEO : classic;
                 bySet[theme.ordinal()] = file;
             }
             return file == NO_GEO ? null : file;
@@ -400,8 +493,42 @@ public enum VillagerTheme {
 
         private void forget() {
             for (int i = 0; i < bySet.length; i++) {
-                if (own || i != CLASSIC.ordinal()) bySet[i] = null;
+                if (own || fallback != null || i != CLASSIC.ordinal()) bySet[i] = null;
             }
+        }
+    }
+
+    /**
+     * A prop drawn with a villager (12-07: the bards' instruments) that a set may paint again in its own folder under
+     * the same name. It is drawn from the set its villager's skin comes from ({@link #setOf}), so a Modern bard plays
+     * the Modern instruments and a bard the player left out of Modern plays today's. A set without its own file draws
+     * today's. Looked for once per set, and again after a resource reload.
+     */
+    public static final class Prop {
+        private static final List<Prop> ALL = new CopyOnWriteArrayList<>();
+
+        private final ResourceLocation classic;
+        private final ResourceLocation[] bySet = new ResourceLocation[VALUES.length];
+
+        public Prop(ResourceLocation classic) {
+            this.classic = classic;
+            ALL.add(this);
+        }
+
+        /** The file to draw for a villager whose skin is this file. */
+        public ResourceLocation forSkin(ResourceLocation skin) {
+            VillagerTheme set = setOf(skin);
+            ResourceLocation file = bySet[set.ordinal()];
+            if (file == null) {
+                ResourceLocation inSet = set.inThisSet(classic);
+                file = exists(inSet) ? inSet : classic;
+                bySet[set.ordinal()] = file;
+            }
+            return file;
+        }
+
+        private void forget() {
+            java.util.Arrays.fill(bySet, null);
         }
     }
 }

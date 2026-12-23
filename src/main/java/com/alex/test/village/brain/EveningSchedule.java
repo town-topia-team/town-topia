@@ -51,7 +51,8 @@ public final class EveningSchedule {
     /** Time at a venue, counted from arrival, so the walk does not eat into it. */
     public static final int TAVERN_STAY_MIN  = 1_500;
     public static final int TAVERN_STAY_MAX  = 2_400;
-    public static final int LIBRARY_STAY_MIN = 1_200;
+    /** The shortest has room for the shelf, the walks, 825 ticks with the book open and the book's own move twice: ReadingLedger, LibraryMovesTest. */
+    public static final int LIBRARY_STAY_MIN = 1_560;
     public static final int LIBRARY_STAY_MAX = 2_100;
     public static final int VISIT_MIN        = 400;
     public static final int VISIT_MAX        = 900;

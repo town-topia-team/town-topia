@@ -367,6 +367,10 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
             return Tr.s("setting.dynamicvillages.patrol_at_night_only.desc", "ON: guards at night and rests\nby day.\nOFF: guards by day and rests\nat night.");
         }
         if (GuardSettingsMenu.USE_GUARD_POSTS_ID.equals(id)) {
+            if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON) {
+                return Tr.s("setting.dynamicvillages.use_guard_posts.map.desc", "ON: walks between guard posts and\nwaits at each.\n"
+                        + "OFF: walks around the village.\nA patrol drawn on the village map\ncomes first. Locked while Following\nYou is on.");
+            }
             return Tr.s("setting.dynamicvillages.use_guard_posts.desc", "ON: walks between guard posts and\nwaits at each.\n"
                     + "OFF: walks around the village.\nLocked while Following You is on.");
         }

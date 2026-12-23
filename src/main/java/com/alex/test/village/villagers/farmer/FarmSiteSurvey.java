@@ -238,7 +238,10 @@ final class FarmSiteSurvey {
             if (site.hydration.contains(anchor)) continue;
             classifyTile(level, village, site, anchor, candidateTillable);
         }
-        site.everFarmland.removeIf(pos -> horizontalDistanceToSet(pos, site.anchors) > 2);
+        // Nearly every old plot is an anchor itself (distance 0). Asking that first
+        // saves measuring it against every tile of the field.
+        site.everFarmland.removeIf(pos -> !site.anchors.contains(pos)
+                && horizontalDistanceToSet(pos, site.anchors) > 2);
         // A dirt block only becomes tillable when an unbroken chain of valid
         // dirt/farmland tiles connects it back to a water source. Anything in
         // between that is not part of that walkable set - fence, path,
@@ -267,7 +270,7 @@ final class FarmSiteSurvey {
         if (!site.stackBases.isEmpty()) {
             for (BlockPos feet : site.hydration) {
                 CropDefinition match = matchingStackDefinition(level, feet);
-                if (match != null) site.stackPlantable.put(feet.immutable(), match);
+                if (match != null && !village.keepsClear(feet)) site.stackPlantable.put(feet.immutable(), match);
             }
             site.tillable.removeAll(site.stackPlantable.keySet());
         }
@@ -580,6 +583,8 @@ final class FarmSiteSurvey {
         // Existing/reverted farmland is allowed to recover. New dirt inside any
         // registered room, road-adjacent workspace or functional block remains untouched.
         if (site.everFarmland.contains(feet)) return false;
+        // Marked "Keep clear" on the village map: no new ground, below the line above so a field already there lives on.
+        if (village.keepsClear(feet)) return true;
         for (Building building : village.getBuildings()) {
             // Generic migration bridge: an old agricultural enclosure exposes
             // its soil through the shared functional-block API. Farmers do not

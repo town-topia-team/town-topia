@@ -44,11 +44,20 @@ public final class MerchantTransactions {
 
     /**
      * Whether {@code merchant} is still trading for {@code village}: alive, not
-     * leaving, the village awake, and its visit still on the books.
+     * leaving, the village awake, and its visit still on the books. A villager who
+     * wants to begin a sale asks {@link VisitorEntity#takesNewSale} too: he may be packing up.
      */
     public static boolean isOpenForTrade(ServerLevel level, VillageManager village, VisitorEntity merchant) {
+        return !merchant.isReturningHome() && isOpenForPlayer(level, village, merchant);
+    }
+
+    /**
+     * Whether a player may still trade with {@code merchant}: as {@link #isOpenForTrade}, but also while he walks off
+     * (user 12-21: a player who catches him leaving can still trade; he stands still while their screen is open).
+     * The village's own sellers (Tradesman, Enchanter, pots) stop when he sets off.
+     */
+    public static boolean isOpenForPlayer(ServerLevel level, VillageManager village, VisitorEntity merchant) {
         return village != null && village.getLevel() == level && merchant.isAlive()
-                && !merchant.isReturningHome()
                 && village.getVillageId().equals(merchant.getVillageId())
                 && !VillageManagerRegistry.get(level.getServer())
                         .isVillageDormantOrReconciling(merchant.getVillageId())
@@ -69,7 +78,7 @@ public final class MerchantTransactions {
         ServerLevel level = player.serverLevel();
         VillageManager village = merchant.getVillageId() == null ? null
                 : VillageManagerRegistry.get(level.getServer()).get(merchant.getVillageId());
-        if (!isOpenForTrade(level, village, merchant) || player.distanceToSqr(merchant) >= SELL_RANGE_SQ)
+        if (!isOpenForPlayer(level, village, merchant) || player.distanceToSqr(merchant) >= SELL_RANGE_SQ)
             return new Outcome(false, "This merchant is no longer trading.");
         if (offerIndex < 0 || offerIndex >= merchant.getOffers().size())
             return new Outcome(false, "That offer is unavailable.");

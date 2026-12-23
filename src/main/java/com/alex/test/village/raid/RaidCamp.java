@@ -50,8 +50,8 @@ public final class RaidCamp {
      * distance): the camp takes the spot with the most, 10 when it can, else
      * 9, 8, 7, and never a spot with a build 6 or closer.
      */
-    private static final int CLEAR_BEST = 10;
-    private static final int CLEAR_MIN = 6;
+    static final int CLEAR_BEST = 10;
+    static final int CLEAR_MIN = 6;
 
     private RaidCamp() {}
 
@@ -83,7 +83,7 @@ public final class RaidCamp {
 
     /** {minX, minZ, maxX, maxZ, y} over every building door, or null. */
     @Nullable
-    private static int[] builtBox(VillageManager village) {
+    static int[] builtBox(VillageManager village) {
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         long ySum = 0;
@@ -329,7 +329,7 @@ public final class RaidCamp {
         return placed.isEmpty();
     }
 
-    private static boolean isFlat(ServerLevel level, BlockPos centre) {
+    static boolean isFlat(ServerLevel level, BlockPos centre) {
         for (int dx = -3; dx <= 3; dx++) {
             for (int dz = -3; dz <= 3; dz++) {
                 int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, centre.getX() + dx, centre.getZ() + dz);
@@ -339,7 +339,7 @@ public final class RaidCamp {
         return true;
     }
 
-    private static boolean isNatural(BlockState ground) {
+    static boolean isNatural(BlockState ground) {
         return ground.is(BlockTags.DIRT) || ground.is(BlockTags.SAND) || ground.is(Blocks.GRAVEL)
                 || ground.is(Blocks.SNOW_BLOCK) || ground.is(Blocks.SNOW) || ground.is(BlockTags.BASE_STONE_OVERWORLD)
                 || ground.is(BlockTags.TERRACOTTA) || ground.is(Blocks.CLAY);
@@ -351,7 +351,7 @@ public final class RaidCamp {
      * there is none that close. Looked at ring by ring from the middle, so a
      * spot next to a build is turned down after a few blocks.
      */
-    private static int buildDistance(ServerLevel level, BlockPos centre) {
+    static int buildDistance(ServerLevel level, BlockPos centre) {
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int r = 0; r <= CLEAR_BEST; r++) {
             for (int dx = -r; dx <= r; dx++) {

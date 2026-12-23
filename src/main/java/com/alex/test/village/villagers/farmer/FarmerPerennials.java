@@ -541,6 +541,7 @@ public final class FarmerPerennials {
     }
 
     private static boolean isProtected(VillageManager village, BlockPos feet) {
+        if (village.keepsClear(feet)) return true;
         for (Building building : village.getBuildings()) {
             if (building.isNearRoom(feet) || building.getFunctionalBlocks().contains(feet)
                     || building.getFunctionalBlocks().contains(feet.below())) return true;

@@ -103,6 +103,8 @@ public final class FieldPickup {
 
     private static boolean isDanger(Mob mob) {
         if (!GuardMobPolicy.isHostileCreature(mob)) return false;
+        // A thief nobody has noticed.
+        if (mob instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen()) return false;
         // An enderman or a zombified piglin minding its own business is no fight.
         return !(mob instanceof NeutralMob neutral) || neutral.isAngry();
     }

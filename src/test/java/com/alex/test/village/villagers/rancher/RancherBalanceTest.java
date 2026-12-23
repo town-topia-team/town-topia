@@ -6,6 +6,7 @@ import com.alex.test.village.villagers.core.Profession;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RancherBalanceTest {
@@ -30,8 +31,8 @@ class RancherBalanceTest {
 
     @Test
     void bonusesGrowWithLevel() {
-        assertEquals(50, RancherBalance.actTicks(1));
-        assertEquals(30, RancherBalance.actTicks(100));
+        assertEquals(70, RancherBalance.actTicks(1));
+        assertEquals(40, RancherBalance.actTicks(100));
         assertEquals(2.0, RancherBalance.averageWool(1), 1e-9);
         assertEquals(2.5, RancherBalance.averageWool(100), 1e-9);
         assertEquals(9000L, RancherBalance.eggIntervalTicks(24));
@@ -41,15 +42,42 @@ class RancherBalanceTest {
     }
 
     @Test
-    void wholeSwingFitsEveryLevel() {
-        // startWorkAnimation caps a clip at 3x; faster than that and the swing is cut again.
-        int chop = VillagerAnimationState.cycleTicks(VillagerAnimationState.CHOP);
+    void wholeClipFitsEveryLevel() {
+        // startWorkAnimation caps a clip at 3x; faster than that and its end is cut.
         for (int level = 1; level <= RancherBalance.MAX_LEVEL; level++) {
-            float speed = RancherBalance.clipSpeed(level, chop);
+            float speed = RancherBalance.clipSpeed(level, VillagerAnimationState.RANCH_TICKS);
             assertTrue(speed >= 1f && speed <= 3f, "level " + level + " speed " + speed);
         }
-        assertEquals(56f / 46f, RancherBalance.clipSpeed(1, chop), 1e-6);
-        assertEquals(56f / 26f, RancherBalance.clipSpeed(100, chop), 1e-6);
+        assertEquals(68f / 66f, RancherBalance.clipSpeed(1, VillagerAnimationState.RANCH_TICKS), 1e-6);
+        assertEquals(68f / 36f, RancherBalance.clipSpeed(100, VillagerAnimationState.RANCH_TICKS), 1e-6);
+    }
+
+    @Test
+    void theJobIsDoneInsideItsClip() {
+        int clips = 0;
+        for (VillagerAnimationState clip : VillagerAnimationState.values()) {
+            if (!clip.isRanchWork()) continue;
+            clips++;
+            assertEquals(VillagerAnimationState.RANCH_TICKS, VillagerAnimationState.cycleTicks(clip), clip.name());
+            assertTrue(Float.isInfinite(VillagerAnimationState.getDuration(clip)), clip.name());
+            assertTrue(clip.ranchMoment() > 0 && clip.ranchMoment() < VillagerAnimationState.RANCH_TICKS, clip.name());
+            for (int level = 1; level <= RancherBalance.MAX_LEVEL; level++) {
+                int at = RancherBalance.ticksTo(clip.ranchMoment(),
+                        RancherBalance.clipSpeed(level, VillagerAnimationState.RANCH_TICKS));
+                assertTrue(at > 0 && at < RancherBalance.actTicks(level), clip + " at level " + level + ": " + at);
+            }
+        }
+        assertEquals(7, clips);
+        // The wool, 40 ticks into the clip and 8 of blend: 48 at 1.03x and at 1.89x.
+        assertEquals(47, RancherBalance.ticksTo(40, RancherBalance.clipSpeed(1, VillagerAnimationState.RANCH_TICKS)));
+        assertEquals(25, RancherBalance.ticksTo(40, RancherBalance.clipSpeed(100, VillagerAnimationState.RANCH_TICKS)));
+    }
+
+    @Test
+    void feathersStopOnceAStackIsStored() {
+        assertTrue(RancherBalance.featherWithEgg(0));
+        assertTrue(RancherBalance.featherWithEgg(RancherBalance.FEATHER_STORAGE_STOP - 1));
+        assertFalse(RancherBalance.featherWithEgg(RancherBalance.FEATHER_STORAGE_STOP));
     }
 
     @Test

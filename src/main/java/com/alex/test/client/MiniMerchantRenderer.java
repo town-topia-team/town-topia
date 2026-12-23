@@ -1,27 +1,21 @@
 package com.alex.test.client;
 
-import com.alex.test.DynamicVillages;
 import com.alex.test.entity.MiniMerchantPreview;
+import com.alex.test.entity.merchant.MerchantStock;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.resources.ResourceLocation;
-import software.bernie.geckolib.model.DefaultedEntityGeoModel;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
 
 /**
- * Draws {@link MiniMerchantPreview} with {@code geo/entity/mini_merchant.geo.json} and
- * {@code textures/entity/mini_merchant.png}, or another merchant model's files of the same
- * name (the Mid Merchant uses {@code mid_merchant}). GeckoLib turns the "head" bone (and the
- * top hat on it) toward where the merchant looks.
+ * Draws the test figures ({@link MiniMerchantPreview}: Mini, Mid, Large, one entity type each) through
+ * {@link MerchantGeoModel} (his kind's files, clips, the head's look, the unpacked pieces). His stock is drawn at each
+ * item spot ({@code x_spot_N}) while it shows ({@link MerchantStockLayer}): the sample stock ({@link MerchantStock#sample}).
  */
 public final class MiniMerchantRenderer extends GeoEntityRenderer<MiniMerchantPreview> {
 
     public MiniMerchantRenderer(EntityRendererProvider.Context context) {
-        this(context, "mini_merchant");
-    }
-
-    public MiniMerchantRenderer(EntityRendererProvider.Context context, String model) {
-        super(context, new DefaultedEntityGeoModel<>(
-                new ResourceLocation(DynamicVillages.MODID, model), true));
+        super(context, new MerchantGeoModel<>());
         this.shadowRadius = 0.5F;
+        addRenderLayer(new MerchantStockLayer<>(this, MiniMerchantPreview::kind, MiniMerchantPreview::wareIds));
+        addRenderLayer(new MerchantHeldGoodLayer<>(this));
     }
 }

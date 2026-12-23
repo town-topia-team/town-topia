@@ -114,7 +114,8 @@ public final class HungerSystem {
             case LUMBERJACK -> 1.3f;
             case BUTCHER, BLACKSMITH -> 1.2f;
             case GUARD, CAPTAIN, BUILDER -> 1.1f;
-            case FARMER, RANCHER, DRUID -> 1.0f;
+            // Walks the village most of the day, with sittings at the table.
+            case FARMER, RANCHER, DRUID, CARTOGRAPHER -> 1.0f;
             case ARCHER, MAGE -> 0.9f;
             case COOK, BARD -> 0.8f;
             case CLERIC -> 0.7f;

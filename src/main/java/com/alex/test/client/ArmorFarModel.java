@@ -20,8 +20,8 @@ import java.util.List;
  * sides wears the texture of the biggest panel face lying on that side, stretched to
  * fill it, so it keeps the piece's colours. A side the panels mostly leave open (the
  * top of a sleeve, where the arm goes in) is left out like the original: the limb
- * shows there, never a hole; an open wall (a boot's heel) keeps the panels' own faces lying
- * there. About 30 quads a piece become 4 to 7. Pieces that are
+ * shows there, never a hole; an open wall (a boot's heel, or its front with a metal toe) keeps the panels' own
+ * faces lying there or just behind. About 30 quads a piece become 4 to 7. Pieces that are
  * one panel already (elbow and knee caps) or have tilted panels stay as they are; a
  * stud poking out past its plate (the knob on the upper sleeve) is drawn as it is, on
  * top of the box, so it does not stretch the box past that plate.
@@ -33,6 +33,19 @@ final class ArmorFarModel {
     private static final double EPS = 1e-4;
     /** A side whose panel faces cover less than this share of it is left open. */
     private static final double OPEN_SIDE = 0.5;
+    /**
+     * A panel face at most this far inside a side still counts as part of that wall (0.6 of a model pixel): shoulder
+     * plates each a little smaller than the one above, a breastplate's raised middle, a buckle on its belt.
+     */
+    private static final double SAME_WALL = 0.6 / 16;
+    /** On a wall left open, a panel face up to this far behind it is kept too: a boot's shaft behind its metal toe. */
+    private static final double BEHIND_WALL = 1.25 / 16;
+    /** ... when it is at least this share of the wall. */
+    private static final double BEHIND_SHARE = 0.1;
+    /** How much of a crowd stand-in's chest or back one panel must fill to be stretched over all of it. */
+    private static final double WHOLE_CHEST = 0.75;
+    /** A helmet panel smaller than this (cubic model pixels) is left out of its crowd stand-in; gear on a chest is this small. */
+    private static final double SMALL_ON_HELMET = 20;
 
     private ArmorFarModel() {}
 
@@ -42,6 +55,14 @@ final class ArmorFarModel {
      * piece should stay as it is: fewer than two cubes, or a tilted one.
      */
     static List<GeoCube> merge(List<GeoCube> solid) {
+        return merge(solid, 0);
+    }
+
+    /**
+     * The same; a front or back whose biggest panel fills less than {@code whole} of it keeps all the panels' own
+     * faces instead of that one stretched over them (a cape over a breastplate, a plate on a dark vest).
+     */
+    private static List<GeoCube> merge(List<GeoCube> solid, double whole) {
         if (solid.size() < 2) return null;
         for (GeoCube cube : solid)
             if (tilted(cube)) return null;
@@ -59,7 +80,7 @@ final class ArmorFarModel {
         List<GeoQuad> rims = new ArrayList<>();
         boolean any = false;
         for (Direction side : Direction.values()) {
-            GeoQuad face = side(shell, side, min, max);
+            GeoQuad face = side(shell, side, min, max, side.getAxis() == Direction.Axis.Z ? whole : 0);
             faces[side.ordinal()] = face;
             any |= face != null;
             if (face == null && side.getAxis() != Direction.Axis.Y) covered(shell, side, min, max, null, rims);
@@ -131,28 +152,57 @@ final class ArmorFarModel {
     }
 
     /**
-     * A helmet's or chestplate's crowd stand-in ({@link StandIn}): its upright panels
-     * ({@code solid}, trims left out) as one box, its tilted ones as they are. With
-     * {@code keepBiggest} the biggest panel stays apart: the helmet's cap, so the brim over the
-     * forehead stays while the face, mostly open, is left open. Null when nothing merges.
+     * A chestplate's crowd stand-in ({@link StandIn}): its upright panels
+     * ({@code solid}, trims left out) as one box, its tilted ones as they are, and so is small gear hung on the
+     * front ({@link #takeGear}). Null when nothing merges.
      */
-    static List<GeoCube> standIn(List<GeoCube> solid, boolean keepBiggest) {
-        List<GeoCube> upright = new ArrayList<>(), tilted = new ArrayList<>();
+    static List<GeoCube> standIn(List<GeoCube> solid) {
+        List<GeoCube> upright = new ArrayList<>(), apart = new ArrayList<>();
         for (GeoCube cube : solid)
-            (tilted(cube) ? tilted : upright).add(cube);
-        GeoCube kept = null;
-        if (keepBiggest) {
-            for (GeoCube cube : upright)
-                if (kept == null || volume(cube) > volume(kept)) kept = cube;
-            if (kept != null) upright.remove(kept);
-        }
-        List<GeoCube> box = merge(upright);
+            (tilted(cube) ? apart : upright).add(cube);
+        takeGear(upright, apart);
+        List<GeoCube> box = merge(upright, WHOLE_CHEST);
         if (box == null) return null;
-        List<GeoCube> out = new ArrayList<>();
-        if (kept != null) out.add(kept);
-        out.addAll(box);
-        out.addAll(tilted);
+        List<GeoCube> out = new ArrayList<>(box);
+        out.addAll(apart);
         return List.copyOf(out);
+    }
+
+    /**
+     * Small gear on the front of a breastplate (the London guard's belt lantern, 12-22) would stretch the box out to
+     * it: the plate behind is then too deep to count, the front stays open and the coat shows there. Those cubes are
+     * moved from {@code shell} to {@code apart} when the front is covered without them. Belt pouches, which leave it
+     * covered, stay in the box: fewer faces.
+     */
+    private static void takeGear(List<GeoCube> shell, List<GeoCube> apart) {
+        double[] min = new double[3], max = new double[3];
+        if (!bounds(shell, min, max) || covered(shell, Direction.NORTH, min, max) >= OPEN_SIDE) return;
+        List<GeoCube> gear = new ArrayList<>(), rest = new ArrayList<>(shell);
+        while (rest.size() > 1 && bounds(rest, min, max) && covered(rest, Direction.NORTH, min, max) < OPEN_SIDE) {
+            GeoCube front = null;
+            for (GeoCube cube : rest) {
+                double[] lo = new double[3], hi = new double[3];
+                if (bounds(List.of(cube), lo, hi) && lo[2] <= min[2] + EPS) front = cube;
+            }
+            if (front == null || volume(front) >= SMALL_ON_HELMET) return;
+            rest.remove(front);
+            gear.add(front);
+        }
+        if (rest.size() < 2) return;
+        shell.clear();
+        shell.addAll(rest);
+        apart.addAll(gear);
+    }
+
+    /**
+     * A helmet's crowd stand-in: its big panels as they are (the steps of a dome, a brim, the neck guard), the small
+     * ones left out. One box round a dome and its brim would be a block as wide as the brim and as high as the dome.
+     */
+    static List<GeoCube> standInHelmet(List<GeoCube> solid) {
+        List<GeoCube> big = new ArrayList<>();
+        for (GeoCube cube : solid)
+            if (volume(cube) >= SMALL_ON_HELMET) big.add(cube);
+        return big.isEmpty() ? null : List.copyOf(big);
     }
 
     private static double volume(GeoCube cube) {
@@ -202,11 +252,11 @@ final class ArmorFarModel {
     }
 
     /**
-     * The box's face on {@code side}: the biggest panel face lying there, its corners
+     * The box's face on {@code side}: the biggest panel face lying there ({@link #SAME_WALL}), its corners
      * moved out to the box's corners (texture kept), or null when the panels leave
-     * most of that side open.
+     * most of that side open or the biggest fills less than {@code whole} of it.
      */
-    private static GeoQuad side(List<GeoCube> solid, Direction side, double[] min, double[] max) {
+    private static GeoQuad side(List<GeoCube> solid, Direction side, double[] min, double[] max, double whole) {
         int a = side.getAxis().ordinal();
         boolean positive = side.getAxisDirection() == Direction.AxisDirection.POSITIVE;
         double at = positive ? max[a] : min[a];
@@ -215,6 +265,8 @@ final class ArmorFarModel {
         GeoQuad[] biggest = new GeoQuad[1];
         if (covered(solid, side, min, max, biggest, null) < OPEN_SIDE) return null;
         GeoQuad best = biggest[0];
+        if (extent(best.vertices(), b) * extent(best.vertices(), c)
+                < whole * (max[b] - min[b]) * (max[c] - min[c])) return null;
 
         GeoVertex[] from = best.vertices();
         double fromMinB = Double.MAX_VALUE, fromMinC = Double.MAX_VALUE;
@@ -241,7 +293,7 @@ final class ArmorFarModel {
 
     /**
      * The same; when given, the biggest of those faces into {@code biggest[0]} (null when there
-     * is none) and every one of them into {@code lying}.
+     * is none) and every one of them, and the big ones just behind the wall ({@link #BEHIND_WALL}), into {@code lying}.
      */
     private static double covered(List<GeoCube> solid, Direction side, double[] min, double[] max,
                                   GeoQuad[] biggest, List<GeoQuad> lying) {
@@ -250,6 +302,7 @@ final class ArmorFarModel {
         double at = positive ? max[a] : min[a];
         int b = (a + 1) % 3, c = (a + 2) % 3;
 
+        double sideArea = (max[b] - min[b]) * (max[c] - min[c]);
         GeoQuad best = null;
         double bestArea = 0, covered = 0;
         for (GeoCube cube : solid) {
@@ -265,11 +318,16 @@ final class ArmorFarModel {
                 if (quad == null) continue;
                 GeoVertex[] v = quad.vertices();
                 double here = v[0].position().get(a);
-                if (Math.abs(here - at) > EPS || !flatAlong(v, a)) continue;
+                double depth = Math.abs(here - at);
+                if (depth > (lying == null ? SAME_WALL : BEHIND_WALL) + EPS || !flatAlong(v, a)) continue;
                 // Which way it faces: the cube's far end on that axis is its outer face.
                 boolean facesUp = cubeMax - cubeMin > EPS ? Math.abs(here - cubeMax) <= EPS : quad.normal().get(a) > 0;
                 if (facesUp != positive) continue;
                 double area = extent(v, b) * extent(v, c);
+                if (depth > SAME_WALL + EPS) {
+                    if (area >= BEHIND_SHARE * sideArea) lying.add(quad);
+                    continue;
+                }
                 covered += area;
                 if (lying != null && area > EPS * EPS) lying.add(quad);
                 if (area > bestArea) {
@@ -279,7 +337,6 @@ final class ArmorFarModel {
             }
         }
         if (biggest != null) biggest[0] = best;
-        double sideArea = (max[b] - min[b]) * (max[c] - min[c]);
         return best == null || sideArea <= 0 ? 0 : covered / sideArea;
     }
 

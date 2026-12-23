@@ -132,6 +132,12 @@ final class WorkReasonText {
             case NO_FREE_LECTERN -> Tr.s("screen.dynamicvillages.why.no_free_lectern", "Needs a free lectern");
             case NO_PUPILS -> Tr.s("screen.dynamicvillages.why.no_pupils", "No children to teach");
             case WAITING_FOR_MERCHANT -> Tr.s("screen.dynamicvillages.why.waiting_for_merchant", "Waiting for a merchant");
+            case NEEDS_BRUSH -> Tr.s("screen.dynamicvillages.why.needs_brush", "Needs a brush");
+            case NEEDS_LADDERS -> Tr.s("screen.dynamicvillages.why.needs_ladders", "Needs ladders");
+            case DIG_SITE_DUG_OUT -> Tr.s("screen.dynamicvillages.why.dig_site_dug_out", "Dig Site is dug out");
+            case DIG_SITE_REFILLING -> Tr.s("screen.dynamicvillages.why.dig_site_refilling", "Waiting for the druid");
+            case NO_TREES_IN_AREA -> Tr.s("screen.dynamicvillages.why.no_trees_in_area", "No trees in the lumber areas");
+            case DIG_SITE_FULL -> Tr.s("screen.dynamicvillages.why.dig_site_full", "Dig Site is full");
         };
     }
 
@@ -244,6 +250,18 @@ final class WorkReasonText {
                     "All is well. Its lessons are\nready, but no children are\nthere to learn. Children come\nwhen the village grows.");
             case WAITING_FOR_MERCHANT -> Tr.lines("screen.dynamicvillages.why.waiting_for_merchant.fix",
                     "All is well. No merchant is in\nthe village to trade with. It\ngoes to work when one comes.");
+            case NEEDS_BRUSH -> Tr.lines("screen.dynamicvillages.why.needs_brush.fix",
+                    "It has no brush and none waits\nin storage. The Blacksmith makes\nthem from copper, a feather and\na stick. Or put one in storage.");
+            case NEEDS_LADDERS -> Tr.lines("screen.dynamicvillages.why.needs_ladders.fix",
+                    "It needs a ladder to get into\nthe pit. Put ladders or sticks\nin storage. With a crafting table\nat the Dig Site it makes its own.");
+            case DIG_SITE_DUG_OUT -> Tr.lines("screen.dynamicvillages.why.dig_site_dug_out.fix",
+                    "Nothing left it can dig safely:\nthe depth limit, a cave below, or\nstone with Cutting Stone off. A druid\ngrows the pit back, or fill it yourself.");
+            case DIG_SITE_REFILLING -> Tr.lines("screen.dynamicvillages.why.dig_site_refilling.fix",
+                    "All is well. A druid is growing\nfresh earth back into the pit.\nIt goes down again once\nthere is something to dig.");
+            case NO_TREES_IN_AREA -> Tr.lines("screen.dynamicvillages.why.no_trees_in_area.fix",
+                    "No trees are left where the village\nmap lets it cut. Draw a new Cut here\narea, or erase one.");
+            case DIG_SITE_FULL -> Tr.lines("screen.dynamicvillages.why.dig_site_full.fix",
+                    "Every place at the Dig Site is\ntaken. Each 16 tiles of pit holds\none Delver. Make the pit\nbigger or build another Dig Site.");
         };
     }
 
@@ -436,8 +454,27 @@ final class WorkReasonText {
                     Tr.s("screen.dynamicvillages.why.no_pupils.diary2", "An empty classroom today. I tidied the desks."),
             };
             case WAITING_FOR_MERCHANT -> new String[] {
-                    Tr.s("screen.dynamicvillages.why.waiting_for_merchant.diary", "No merchant came by today. I kept the goods ready."),
-                    Tr.s("screen.dynamicvillages.why.waiting_for_merchant.diary2", "I watched the road for traders. None came."),
+                    Tr.s("screen.dynamicvillages.why.waiting_for_merchant.diary", "No merchant to trade with right now. I kept the goods ready."),
+                    Tr.s("screen.dynamicvillages.why.waiting_for_merchant.diary2", "I watched the road for traders. Nobody there."),
+            };
+            case NEEDS_BRUSH -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.needs_brush.diary", "My brush wore out and there was no other to be had."),
+            };
+            case NEEDS_LADDERS -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.needs_ladders.diary", "No ladder to climb down. I watched the pit from the edge."),
+            };
+            case DIG_SITE_DUG_OUT -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.dig_site_dug_out.diary", "The pit is as deep as it goes. Nothing left to sift."),
+            };
+            case DIG_SITE_REFILLING -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.dig_site_refilling.diary", "The druid was growing earth back into the pit. I waited my turn."),
+            };
+            case NO_TREES_IN_AREA -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.no_trees_in_area.diary", "The trees I may cut are all gone. The others are not for my axe."),
+                    Tr.s("screen.dynamicvillages.why.no_trees_in_area.diary2", "Good trees all round, but none inside the lines on the map."),
+            };
+            case DIG_SITE_FULL -> new String[] {
+                    Tr.s("screen.dynamicvillages.why.dig_site_full.diary", "Every spot at the dig was taken. No room for my brush."),
             };
         };
     }

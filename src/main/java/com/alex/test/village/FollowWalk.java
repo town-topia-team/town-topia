@@ -199,6 +199,13 @@ public final class FollowWalk extends MoveToCommand {
     private static final int DOOR_ROUTE_AHEAD = 3;
     /** ...and only with its floor this close to the body's height: this floor, not the one above or below. */
     private static final double DOOR_SAME_FLOOR = 1.5;
+    /**
+     * Hatches are opened for the route's tiles this many ahead of the body (and the one it is in):
+     * on a ladder a rung is a block, so the hatch is open before the head gets there.
+     */
+    private static final int HATCH_TILES_AHEAD = 3;
+    /** The longest a walk waits, all told, for someone to step off a hatch it needs, before its stuck rules count again. */
+    private static final int HATCH_WAIT_MOST_TICKS = 200;
 
     /** Within this of a drop's edge the body is "dropping" for the stuck catcher. */
     private static final double DROP_NEAR = 0.5;
@@ -212,6 +219,11 @@ public final class FollowWalk extends MoveToCommand {
 
     /** Speed asked for above the shared walk speed (0.55): a hurried walk, for the counts. */
     private static final float  HURRIED_SPEED = 0.6F;
+    /** Road pace: a step up or down this near (blocks), or a door this near (tiles), is met at a normal walk. */
+    private static final double ROAD_CLEAR_AHEAD = 3.0;
+    private static final int    ROAD_DOOR_TILES = 3;
+    /** Road pace goes on this long off the road, about a block and a half. */
+    private static final int    ROAD_LINGER_TICKS = 8;
 
     private static final Predicate<BlockPos> NO_DOORS = pos -> false;
 
@@ -237,6 +249,9 @@ public final class FollowWalk extends MoveToCommand {
     /** Distance from the first tile's middle to each tile's, along the tiles (for the stuck catcher). */
     private final double[] tileArc;
     private final Predicate<BlockPos> routeDoorTest = this::isRouteDoorNear;
+    private final RouteDoorHandler.HatchesAhead hatchesAhead = this::collectHatchesAhead;
+    /** Ticks this walk has waited for someone to step off a hatch (see {@link #waitingForHatch}). */
+    private int hatchWaitTicks;
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 
     private int sectionIndex;
@@ -317,6 +332,10 @@ public final class FollowWalk extends MoveToCommand {
     @Nullable private RouteLine.StepMark paceMark;
     private int paceTicks;
     private int ladderTicks;
+
+    /** Ticks of road pace left since the body last stood on a road, and whether it goes at that pace now. */
+    private int roadTicks;
+    private boolean roadPaced;
 
     private FollowWalk(NavGraph graph, FollowRoute.Result route, OpenArea area, float speed, boolean detailed) {
         super(route.feet());
@@ -412,7 +431,7 @@ public final class FollowWalk extends MoveToCommand {
         Stats stats = Stats.of(npc);
         if (route.tiles().isEmpty()) return stats.refuse("no tile list");
         long started = System.nanoTime();
-        OpenArea area = FollowRoute.area(graph, excluded, !smoothed && stuckRepaths > 0);
+        OpenArea area = FollowRoute.area(graph, excluded, !smoothed && stuckRepaths > 0, RoadPace.roadsFor(graph, npc, speed));
         FollowRoute.Result built = FollowRoute.build(level, npc, route.tiles(), true, area);
         if (built.refused() != null) {
             stats.timed(System.nanoTime() - started);
@@ -454,7 +473,7 @@ public final class FollowWalk extends MoveToCommand {
             if (node == null) return null;
             nodes.add(node);
         }
-        OpenArea area = FollowRoute.area(graph, excluded, !smoothed && stuckRepaths > 0);
+        OpenArea area = FollowRoute.area(graph, excluded, !smoothed && stuckRepaths > 0, RoadPace.roadsFor(graph, npc, speed));
         FollowRoute.Result built = FollowRoute.build(level, npc, nodes, false, area);
         if (built.refused() != null) return null;
         FollowWalk walk = new FollowWalk(graph, built, area, speed, !smoothed);
@@ -545,7 +564,7 @@ public final class FollowWalk extends MoveToCommand {
     private Status tickJoin(PathfinderMob npc, ServerLevel level) {
         WalkBody.ladderTarget(npc, null);
         if (npc.getNavigation().isInProgress()) npc.getNavigation().stop();
-        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS);
+        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS, hatchesAhead);
         if (hopCooldown > 0) hopCooldown--;
         RouteTile first = tiles.get(0);
         double x = npc.getX(), z = npc.getZ();
@@ -585,9 +604,14 @@ public final class FollowWalk extends MoveToCommand {
     }
 
     private Status tickLadder(PathfinderMob npc, ServerLevel level) {
-        // Doors opened before the ladder still shut behind; the leg opens its own.
-        doorHandler.tick(npc, NO_DOORS);
+        // Doors opened before the ladder still shut behind; the leg opens its own. Hatches are the
+        // walk's: the one at the top of the shaft opens a few rungs before the head gets there.
+        doorHandler.tick(npc, NO_DOORS, hatchesAhead);
         LadderLeg leg = ladder;
+        if (waitingForHatch()) {
+            leg.waitForHatch();
+            note = "waiting for someone to step off a hatch";
+        }
         Status status = leg.tick(npc);
         ahead = Mth.clamp(ladderFrom + leg.currentWaypointIndex(), 0, tiles.size() - 1);
         stepNow = "ladder";
@@ -623,10 +647,13 @@ public final class FollowWalk extends MoveToCommand {
     private Status tickLine(PathfinderMob npc, ServerLevel level) {
         WalkBody.ladderTarget(npc, null);
         if (npc.getNavigation().isInProgress()) npc.getNavigation().stop();
-        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS);
+        doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS, hatchesAhead);
         if (hopCooldown > 0) hopCooldown--;
         boolean onGround = npc.onGround();
         boolean inWater = npc.isInWaterOrBubble();
+        // Stands where it is a few tiles short of a hatch someone stands on, rather than walking
+        // up the steps into its shut plate (and jumping at it).
+        if (onGround && !inWater && hopPushTicks == 0 && waitingForHatch()) return holdForHatch(npc);
         double x = npc.getX(), z = npc.getZ();
 
         pursuit.update(x, z);
@@ -659,14 +686,34 @@ public final class FollowWalk extends MoveToCommand {
         threading = threadNarrow(level, npc);
         aimX = threading ? threadAimX : pursuit.aimX();
         aimZ = threading ? threadAimZ : pursuit.aimZ();
-        if (!hopping && nearStairs(level, npc)) WalkBody.stairAssist(npc, STAIR_ASSIST_TICKS);
+        boolean stairs = !hopping && nearStairs(level, npc);
+        if (stairs) WalkBody.stairAssist(npc, STAIR_ASSIST_TICKS);
+        roadPaced = !hopping && !threading && !stairs && onGround && !inWater && openRoadAhead(npc, level, mark, lastSection);
+        WalkBody.roadPace(npc, roadPaced);
         // Own height as the wanted height: Minecraft's move control never jumps by itself.
-        npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, speed);
+        npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, roadPaced ? RoadPace.ROAD_SPEED : speed);
         if (WalkFeel.ease && !hopping && !threading && lastSection) easeTowardEnd(npc);
         stepNow = stepWord(npc, mark, onGround, inWater, hopping || jumpWanted);
         timePace(npc, mark, onGround, inWater, lastSection);
 
         return checkStuck(npc, level, mark, onGround, lastSection);
+    }
+
+    /**
+     * Cartographer round 9: true while this walk goes at road pace. On a road (or just off one, so an edge walked
+     * along does not switch it on and off), with no door, jump or drop close ahead and not in the walk's last blocks.
+     */
+    private boolean openRoadAhead(PathfinderMob npc, ServerLevel level, @Nullable RouteLine.StepMark mark, boolean lastSection) {
+        if (!RoadPace.mayHurry(npc, speed)) return false;
+        if (RoadPace.onRoad(npc, level)) roadTicks = ROAD_LINGER_TICKS;
+        else if (roadTicks > 0) roadTicks--;
+        if (roadTicks == 0 || pursuit.remaining() < END_EASE_FROM) return false;
+        if (mark != null && (mark.step().kind() == StepKind.JUMP || mark.step().kind() == StepKind.DROP)
+                && mark.riserArc() - pursuit.progress() < ROAD_CLEAR_AHEAD) return false;
+        for (int k : narrow) {
+            if (k >= ahead - 1 && k <= ahead + ROAD_DOOR_TILES) return false;
+        }
+        return true;
     }
 
     /**
@@ -713,6 +760,10 @@ public final class FollowWalk extends MoveToCommand {
         if (!onGround || hopPushTicks > 0 || threading || npc.horizontalCollision) return;
         if (lastSection && pursuit.remaining() < END_EASE_FROM) return;
         if (p - paceLastRiser < PACE_AFTER_STEP) return;
+        if (roadPaced) {
+            stats.timedRoad(gain);
+            return;
+        }
         double dy = tiles.get(ahead).stand() - tiles.get(Math.max(lineFirst, ahead - 1)).stand();
         stats.timedGround(dy > RouteLine.FLAT ? 1 : dy < -RouteLine.FLAT ? -1 : 0, gain);
     }
@@ -1296,6 +1347,52 @@ public final class FollowWalk extends MoveToCommand {
         return false;
     }
 
+    /**
+     * The hatches ({@link Hatches}) the route's tiles meet, from the one the body is in to
+     * {@link #HATCH_TILES_AHEAD} ahead, on the ground or on a ladder. Gone through: one in a tile's
+     * feet, head or the cell over the head. A ladder's top rung has the hatch in its head cell, the
+     * rung through it in its feet cell; the lowest step under a staircase hatch has it over the
+     * head, and the body rises into that cell stepping up to the next step. Walked across: one
+     * that is a ground tile's floor.
+     */
+    private void collectHatchesAhead(ServerLevel level, Set<BlockPos> through, Set<BlockPos> over) {
+        int last = Math.min(feet.size() - 1, ahead + HATCH_TILES_AHEAD);
+        for (int k = Math.max(0, ahead - 1); k <= last; k++) {
+            BlockPos at = feet.get(k);
+            for (int up = 0; up <= 2; up++) {
+                BlockPos cell = at.above(up);
+                if (Hatches.isHatch(level, cell)) through.add(cell);
+            }
+            if (kind[k] != FollowRoute.LADDER) {
+                BlockPos floor = at.below();
+                if (Hatches.isHatch(level, floor)) over.add(floor);
+            }
+        }
+    }
+
+    /**
+     * True while the door handler left a hatch this route needs shut because someone stands on it
+     * ({@link RouteDoorHandler#waitingForHatch}), for at most {@link #HATCH_WAIT_MOST_TICKS} in
+     * all: someone who never steps off does not hold the walk forever, its stuck rules take over.
+     */
+    private boolean waitingForHatch() {
+        if (!doorHandler.waitingForHatch() || hatchWaitTicks >= HATCH_WAIT_MOST_TICKS) return false;
+        hatchWaitTicks++;
+        return true;
+    }
+
+    /** One tick standing still on the ground for a hatch to come free: no stuck counted. */
+    private Status holdForHatch(PathfinderMob npc) {
+        npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), speed);
+        threading = false;
+        ticksSinceGain = 0;
+        blockedTicks = 0;
+        offLineTicks = 0;
+        stepNow = "wait";
+        note = "waiting for someone to step off a hatch";
+        return Status.RUNNING;
+    }
+
     private Status finish(PathfinderMob npc, String why) {
         finished = true;
         note = why;
@@ -1632,8 +1729,8 @@ public final class FollowWalk extends MoveToCommand {
          * on half-steps up and down; timed jumps and drops (ticks over the two blocks round each
          * riser); ladder rungs and ticks, floor to floor; walking climbs that fell back.
          */
-        private double flatArc, upArc, downArc;
-        private int flatTicks, upTicks, downTicks, climbs, climbTicks, drops, dropTicks;
+        private double flatArc, upArc, downArc, roadArc;
+        private int flatTicks, upTicks, downTicks, roadTicks, climbs, climbTicks, drops, dropTicks;
         int ladderRungs, ladderTicks, climbsFellBack;
 
         private Stats(String tag) {
@@ -1656,6 +1753,12 @@ public final class FollowWalk extends MoveToCommand {
                 flatArc += gain;
                 flatTicks++;
             }
+        }
+
+        /** A tick at road pace; kept out of the level ground's own number. */
+        void timedRoad(double gain) {
+            roadArc += gain;
+            roadTicks++;
         }
 
         void timedStep(StepKind kind, int ticks) {
@@ -1730,17 +1833,19 @@ public final class FollowWalk extends MoveToCommand {
          * says how walking climbs were done ({@link WalkFeel#vanillaClimb}).
          */
         private void flushPace() {
-            if (flatTicks + upTicks + downTicks + climbs + drops + ladderRungs == 0) {
+            if (flatTicks + upTicks + downTicks + roadTicks + climbs + drops + ladderRungs == 0) {
                 climbsFellBack = 0;
                 return;
             }
             double flatPace = flatArc <= 0.0 ? Double.NaN : flatArc / flatTicks;
             double flatTwo = 2.0 * PACE_WINDOW / flatPace;
-            LOGGER.info("[FollowPace] last 60 s, walking, climb {}: flat {} b/s ({} s timed), half-steps up {} b/s ({} s)"
+            LOGGER.info("[FollowPace] last 60 s, walking, climb {}: flat {} b/s ({} s timed){}, half-steps up {} b/s ({} s)"
                             + " / down {} b/s ({} s), full-block climbs {} at {} s per 2 blocks ({} s over flat,"
                             + " {} fell back), drops {} at {} s ({} s over flat), ladders {} rungs at {} s each",
                     WalkFeel.vanillaClimb ? "Minecraft" : "quick",
-                    pace(flatArc, flatTicks), secs(flatTicks), pace(upArc, upTicks), secs(upTicks),
+                    pace(flatArc, flatTicks), secs(flatTicks),
+                    roadTicks == 0 ? "" : ", on roads " + pace(roadArc, roadTicks) + " b/s (" + secs(roadTicks) + " s)",
+                    pace(upArc, upTicks), secs(upTicks),
                     pace(downArc, downTicks), secs(downTicks),
                     climbs, perStep(climbTicks, climbs), overFlat(climbTicks, climbs, flatTwo), climbsFellBack,
                     drops, perStep(dropTicks, drops), overFlat(dropTicks, drops, flatTwo),
@@ -1749,8 +1854,8 @@ public final class FollowWalk extends MoveToCommand {
         }
 
         private void clearPace() {
-            flatArc = upArc = downArc = 0.0;
-            flatTicks = upTicks = downTicks = climbs = climbTicks = drops = dropTicks = 0;
+            flatArc = upArc = downArc = roadArc = 0.0;
+            flatTicks = upTicks = downTicks = roadTicks = climbs = climbTicks = drops = dropTicks = 0;
             ladderRungs = ladderTicks = climbsFellBack = 0;
         }
 

@@ -14,6 +14,12 @@ public final class TravelerLifecycleRules {
     public static final int ARRIVAL_WINDOW_END = 1_000;
     public static final long MIN_DEPARTURE_SPACING_TICKS = 120L;
     public static final long REPATH_INTERVAL_TICKS = 60L;
+    /**
+     * What a traveller is at when its leave time comes (a trade screen open, a talk with a seller, the merchant's stall
+     * to pack up) holds the leaving this long at most: 1 in-game hour. The merchant's wait for a talk
+     * ({@code LeaveWait}) and all of his packing have to fit in.
+     */
+    public static final long LEAVE_HOLD_TICKS = 1_000L;
     public static final long RETURN_TIMEOUT_TICKS = 6_000L;
     public static final double RETURN_WALK_SPEED = 0.55D;
     public static final double HOME_RADIUS_SQ = 3.5D * 3.5D;

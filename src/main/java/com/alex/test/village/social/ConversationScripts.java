@@ -175,6 +175,16 @@ public final class ConversationScripts {
         return new ConversationScript(List.copyOf(lines), LINE_TICKS);
     }
 
+    /** {@code chat} opened with {@code first} and an answer to it, in place of its hello. */
+    public static ConversationScript opening(ThoughtIcon first, ConversationScript chat, RandomSource rnd) {
+        java.util.List<ConversationScript.Line> lines = new java.util.ArrayList<>();
+        lines.add(new ConversationScript.Line(true, first));
+        lines.add(new ConversationScript.Line(false, reply(first, first, null, rnd)));
+        for (ConversationScript.Line line : chat.lines())
+            if (lines.size() > 2 || line.icon() != ThoughtIcon.EMOTE_GREETING) lines.add(line);
+        return new ConversationScript(lines, chat.lineTicks(), List.of(), chat.topics());
+    }
+
     /**
      * A script trimmed so the whole exchange fits in {@code maxTicks}. Used by
      * the Mayor, whose chats are on a shorter leash than the coordinator's.

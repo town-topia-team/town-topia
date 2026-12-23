@@ -18,6 +18,9 @@ public final class ModCreativeModeTabs {
             CREATIVE_MODE_TABS.register("dynamic_villages", () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup.dynamicvillages"))
                     .icon(() -> new ItemStack(ModItems.TOWN_HALL.get()))
+                    // NeoForge's search bar: typing "house" shows only items whose
+                    // name or tooltip says house. "#tag" searches by item tag.
+                    .withSearchBar()
                     .displayItems((parameters, output) -> ModItems.ITEMS.getEntries().stream()
                             // The Builder's plan only comes from the Builder's desk.
                             .filter(item -> item != ModItems.BUILDER_PLAN)

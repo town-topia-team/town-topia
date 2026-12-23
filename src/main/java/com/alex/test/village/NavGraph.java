@@ -767,6 +767,7 @@ public final class NavGraph {
         }
 
         version++;
+        tilesVersion++;   // off the tables R2: the tiles themselves changed
         cells.markChanged(touched, version);
         // Where the door hunt and the building re-check should look: the
         // cells this patch regrouped, and the cells of pieces whose Town Hall
@@ -1127,55 +1128,22 @@ public final class NavGraph {
                 // an ordinary walkable surface. Resolve the ladder first so
                 // that its bottom node keeps the vertical chain attached.
                 NavNode ladderEntry = scanLadderNeighbour(level, nodes, queue, cur, nx, nz, levelMinY, levelMaxY);
-                if (ladderEntry != null) continue;
+                // A hatch over the ladder's top is a rung and, shut, a floor as well: the floor
+                // over it is read below too, so a room with a hatch in it is still walked across
+                // it, and only a route going down the ladder steps into the hatch's own cell.
+                if (ladderEntry != null && !Hatches.isOverLadder(level, ladderEntry.feetPos())) continue;
 
-                Integer surfY = findReachableSurfaceY(level, cur.feetY, nx, nz, levelMinY, levelMaxY);
+                Integer surfY = findReachableSurfaceY(level, cur.feetY, cur.feetY, nx, nz, levelMinY, levelMaxY);
                 if (surfY != null) {
-                    // A ladder one block above this node is not a floor. It
-                    // becomes reachable only through a real ladder entry.
-                    if (isLadder(level, nx, surfY + 1, nz)) continue;
-                    // A higher landing is usable only if the villager can rise
-                    // to that height while still in the ladder column. A roof
-                    // over the rung can block that climb even when the landing
-                    // itself has two clear blocks above it.
-                    if (cur.climb && surfY + 1 > cur.feetY
-                            && (!isPassable(level, cur.x, surfY + 1, cur.z)
-                            || !isPassable(level, cur.x, surfY + 2, cur.z))) continue;
-                    // A door or gate is walked through the way it faces, never
-                    // sideways. The two leaves of a double door are neighbouring
-                    // cells, and a route that stepped from one into the other
-                    // went in through one leaf and turned round inside the frame.
-                    if (!isAlongPortalAxis(level, cur, nx, surfY + 1, nz)) continue;
-                    // An open trapdoor's cell is passable, but not through its
-                    // plate: a row of them set up as a wall is still a wall.
-                    if (crossesTrapdoorPlate(level, cur, nx, surfY + 1, nz)) continue;
-                    double nbStand = standY(level, nx, surfY, nz);
-                    if (!hasStepHeadroom(level, cur.x, cur.surfaceY, cur.z, cur.standY,
-                            nx, surfY, nz, nbStand)) continue;
-                    long key = NavNode.key(nx, surfY + 1, nz);
-
-                    // Edges stay two-way so a region rebuild can find and cut
-                    // every link into the box it removes. A route checks the
-                    // climb direction itself (NavNode.canStepTo).
-                    if (nodes.containsKey(key)) {
-                        NavNode existing = nodes.get(key);
-                        cur.addNeighbour(existing);
-                        existing.addNeighbour(cur);
-                        continue;
+                    linkFloor(level, nodes, queue, cur, nx, nz, surfY);
+                    // A shut hatch over a staircase is a floor, and the step under it the way
+                    // down: read that step too, or the stairs (and all below) are cut off from
+                    // a map read from above with the hatch shut. (Over a ladder its rung is.)
+                    BlockPos surfPos = new BlockPos(nx, surfY, nz);
+                    if (Hatches.isHatch(level, surfPos) && !Hatches.isOverLadder(level, surfPos)) {
+                        Integer under = findReachableSurfaceY(level, surfY - 1, cur.feetY, nx, nz, levelMinY, levelMaxY);
+                        if (under != null) linkFloor(level, nodes, queue, cur, nx, nz, under);
                     }
-
-                    // But the fill only spreads the way a villager can walk:
-                    // a ledge one and a half blocks up gets a node only if it
-                    // can be reached some other way.
-                    if (!cur.climb && !cur.waterDrop
-                            && nbStand - cur.standY > MAX_STEP_UP + 1.0E-4) continue;
-
-                    NavNode nb = makeNode(level, nx, nz, surfY);
-                    nodes.put(key, nb);
-                    record(nb);
-                    cur.addNeighbour(nb);
-                    nb.addNeighbour(cur);
-                    queue.add(nb);
                     continue;
                 }
 
@@ -1185,6 +1153,56 @@ public final class NavGraph {
             }
         }
         return processed;
+    }
+
+    /** Links {@code cur} to the floor at {@code surfY} in the column beside it, or makes that floor's node. */
+    private static void linkFloor(Level level, Map<Long, NavNode> nodes, Queue<NavNode> queue,
+                                  NavNode cur, int nx, int nz, int surfY) {
+        // A ladder one block above this node is not a floor. It
+        // becomes reachable only through a real ladder entry.
+        if (isLadder(level, nx, surfY + 1, nz)) return;
+        // A higher landing is usable only if the villager can rise
+        // to that height while still in the ladder column. A roof
+        // over the rung can block that climb even when the landing
+        // itself has two clear blocks above it.
+        if (cur.climb && surfY + 1 > cur.feetY
+                && (!isPassable(level, cur.x, surfY + 1, cur.z)
+                || !isPassable(level, cur.x, surfY + 2, cur.z))) return;
+        // A door or gate is walked through the way it faces, never
+        // sideways. The two leaves of a double door are neighbouring
+        // cells, and a route that stepped from one into the other
+        // went in through one leaf and turned round inside the frame.
+        if (!isAlongPortalAxis(level, cur, nx, surfY + 1, nz)) return;
+        // An open trapdoor's cell is passable, but not through its
+        // plate: a row of them set up as a wall is still a wall.
+        if (crossesTrapdoorPlate(level, cur, nx, surfY + 1, nz)) return;
+        double nbStand = standY(level, nx, surfY, nz);
+        if (!hasStepHeadroom(level, cur.x, cur.surfaceY, cur.z, cur.standY,
+                nx, surfY, nz, nbStand)) return;
+        long key = NavNode.key(nx, surfY + 1, nz);
+
+        // Edges stay two-way so a region rebuild can find and cut
+        // every link into the box it removes. A route checks the
+        // climb direction itself (NavNode.canStepTo).
+        if (nodes.containsKey(key)) {
+            NavNode existing = nodes.get(key);
+            cur.addNeighbour(existing);
+            existing.addNeighbour(cur);
+            return;
+        }
+
+        // But the fill only spreads the way a villager can walk:
+        // a ledge one and a half blocks up gets a node only if it
+        // can be reached some other way.
+        if (!cur.climb && !cur.waterDrop
+                && nbStand - cur.standY > MAX_STEP_UP + 1.0E-4) return;
+
+        NavNode nb = makeNode(level, nx, nz, surfY);
+        nodes.put(key, nb);
+        record(nb);
+        cur.addNeighbour(nb);
+        nb.addNeighbour(cur);
+        queue.add(nb);
     }
 
     /** Rebuilds both XZ indexes and the Y bounds from the node map. */
@@ -1251,10 +1269,11 @@ public final class NavGraph {
     // Helpers
     // =========================================================================
 
-    private static Integer findReachableSurfaceY(Level level, int fromFeetY,
+    /** The highest floor in column {@code nx, nz} from {@code topY} down to two under {@code fromFeetY}. */
+    private static Integer findReachableSurfaceY(Level level, int topY, int fromFeetY,
                                                  int nx, int nz,
                                                  int minY, int maxY) {
-        for (int ny = fromFeetY; ny >= fromFeetY - 2; ny--) {
+        for (int ny = topY; ny >= fromFeetY - 2; ny--) {
             if (ny < minY || ny > maxY) continue;
             if (!isSolidSurface(level, nx, ny, nz)) continue;
             int feetY = ny + 1;
@@ -1387,7 +1406,9 @@ public final class NavGraph {
         boolean portal = feet.getBlock() instanceof DoorBlock
                 || feet.getBlock() instanceof FenceGateBlock;
         boolean openTrapdoor = isOpenTrapdoor(feet)
-                || isOpenTrapdoor(level.getBlockState(new BlockPos(x, surfY + 2, z)));
+                || isOpenTrapdoor(level.getBlockState(new BlockPos(x, surfY + 2, z)))
+                || Hatches.isHatch(level, new BlockPos(x, surfY + 1, z), feet)
+                || Hatches.isHatch(level, new BlockPos(x, surfY + 2, z));
         return new NavNode(x, z, surfY, standY(level, x, surfY, z), surf.getBlock(),
                 portal, false, false, false, openTrapdoor, isBesideCauldron(level, x, surfY + 1, z),
                 halfStepSides(level, x, surfY, z, surf), NavNode.portalKindOf(feet.getBlock()));
@@ -1496,6 +1517,8 @@ public final class NavGraph {
         // height inside the ladder column.
         if (!hasStepHeadroom(level, cur.x, cur.surfaceY, cur.z, cur.standY,
                 nx, entryY - 1, nz, entryY)) return null;
+        // Nor through the plate of an open trapdoor (or of a hatch once it is open) on that side.
+        if (crossesPlate(level, cur.x, cur.z, nx, nz, Math.max(cur.feetY, entryY))) return null;
 
         NavNode entry = obtainLadderNode(level, nodes, queue, nx, entryY, nz);
         cur.addNeighbour(entry);
@@ -1520,8 +1543,13 @@ public final class NavGraph {
         return level.getBlockState(new BlockPos(x, y, z)).is(Blocks.LADDER);
     }
 
+    /** A ladder, or a hatch straight above one ({@link Hatches}): the ladder goes on through it. */
+    static boolean isRung(Level level, BlockPos pos) {
+        return level.getBlockState(pos).is(Blocks.LADDER) || Hatches.isOverLadder(level, pos);
+    }
+
     private static boolean isClimbableRung(Level level, int x, int y, int z, int maxY) {
-        return y + 1 <= maxY && isLadder(level, x, y, z)
+        return y + 1 <= maxY && isRung(level, new BlockPos(x, y, z))
                 && isPassable(level, x, y, z)
                 && isPassable(level, x, y + 1, z);
     }
@@ -1660,6 +1688,9 @@ public final class NavGraph {
         // its collision shape is full height, so it read as a solid block to
         // stand on. Set in a floor it is a hole.
         if (isOpenTrapdoor(state)) return false;
+        // A shut hatch over a ladder or a staircase is still a floor to walk across, as any shut
+        // trapdoor is. The way down through it is the extra climb step its own cell gives
+        // (isRung, isPassable): the two live side by side, one feet cell apart.
         // A carpet, or a closed trapdoor lying on the floor, is not a floor of
         // its own: the block under it is. Counting it put every tile on a
         // carpet one block above the room's real floor — above the bed and
@@ -1695,6 +1726,8 @@ public final class NavGraph {
         // The same plate leaves the middle of the cell clear for a 0.6-wide
         // villager, and vanilla navigation walks past it too.
         if (isOpenTrapdoor(state)) return true;
+        // A hatch is opened on the way, like a door.
+        if (Hatches.isHatch(level, pos, state)) return true;
         // A floor covering is where the feet go, a step of a sixteenth or so up.
         if (floorCoveringHeight(level, x, y, z) >= 0) return true;
         // LadderBlock has a thin collision shape, so the generic shape test
@@ -1794,6 +1827,9 @@ public final class NavGraph {
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof CarpetBlock || state.getBlock() instanceof TrapDoorBlock)) return -1;
         if (!state.getFluidState().isEmpty() || isOpenTrapdoor(state)) return -1;
+        // A hatch is a way through, not a covering: over a staircase it would stand the top step
+        // on its plate, a block and a fifth over the step below, too high to walk up to.
+        if (Hatches.isHatch(level, pos, state)) return -1;
         VoxelShape shape = state.getCollisionShape(level, pos);
         if (shape.isEmpty()) return -1;
         if (shape.min(Direction.Axis.Y) > 1.0E-4) return -1;
@@ -1804,22 +1840,40 @@ public final class NavGraph {
 
     /** True when the step from {@code cur} to the neighbour walks through an open trapdoor's plate. */
     private static boolean crossesTrapdoorPlate(Level level, NavNode cur, int nx, int nFeetY, int nz) {
+        int hi = Math.max(cur.feetY, nFeetY);
+        // Off a rung the body climbs to the landing's height first, over a plate in the floor.
+        int lo = cur.climb ? hi : Math.min(cur.feetY, nFeetY);
         Direction step = nx > cur.x ? Direction.EAST : nx < cur.x ? Direction.WEST
                 : nz > cur.z ? Direction.SOUTH : Direction.NORTH;
-        int lo = Math.min(cur.feetY, nFeetY);
-        int hi = Math.max(cur.feetY, nFeetY) + 1;
-        for (int y = lo; y <= hi; y++) {
-            if (hasTrapdoorPlateOn(level, cur.x, y, cur.z, step)) return true;
+        for (int y = lo; y <= hi + 1; y++) {
+            // A shut hatch one of the two stands on is its floor, walked over, not through.
+            if (y != cur.surfaceY && hasTrapdoorPlateOn(level, cur.x, y, cur.z, step)) return true;
+            if (y != nFeetY - 1 && hasTrapdoorPlateOn(level, nx, y, nz, step.getOpposite())) return true;
+        }
+        return false;
+    }
+
+    private static boolean crossesPlate(Level level, int x, int z, int nx, int nz, int feetY) {
+        return crossesPlate(level, x, z, nx, nz, feetY, feetY);
+    }
+
+    /** A plate between the two columns, from feet height {@code lo} to the head over feet height {@code hi}. */
+    private static boolean crossesPlate(Level level, int x, int z, int nx, int nz, int lo, int hi) {
+        Direction step = nx > x ? Direction.EAST : nx < x ? Direction.WEST
+                : nz > z ? Direction.SOUTH : Direction.NORTH;
+        for (int y = lo; y <= hi + 1; y++) {
+            if (hasTrapdoorPlateOn(level, x, y, z, step)) return true;
             if (hasTrapdoorPlateOn(level, nx, y, nz, step.getOpposite())) return true;
         }
         return false;
     }
 
-    /** True when an open trapdoor in this cell has its plate on the given side. */
+    /** True when an open trapdoor in this cell, or a hatch once opened, has its plate on the given side. */
     private static boolean hasTrapdoorPlateOn(Level level, int x, int y, int z, Direction side) {
-        BlockState state = level.getBlockState(new BlockPos(x, y, z));
+        BlockPos pos = new BlockPos(x, y, z);
+        BlockState state = level.getBlockState(pos);
         // Opened, the plate swings to the edge opposite the way it faces.
-        return isOpenTrapdoor(state) && state.getValue(TrapDoorBlock.FACING).getOpposite() == side;
+        return (isOpenTrapdoor(state) || Hatches.isHatch(level, pos, state)) && Hatches.openPlateSide(state) == side;
     }
 
     private static boolean isVanillaImpassable(BlockState state) {
@@ -2111,6 +2165,34 @@ public final class NavGraph {
      * ({@link #refreshShutIronDoors}). Replaced whole, so a route search on a worker thread may read it.
      */
     private volatile it.unimi.dsi.fastutil.longs.LongSet shutIronDoors = it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
+    /**
+     * Off the tables R2 (12-21, {@link WalkFeel#tables}): feet-cell keys ({@link NavNode#key}) of the tiles on a table top,
+     * a counter or a bench ({@link TableTops}). Worked out on the server thread by {@code TableTopMarks} after each change
+     * of the map and replaced whole, so a route search on a worker thread may read it.
+     */
+    private volatile it.unimi.dsi.fastutil.longs.LongSet tableTops = it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET;
+
+    /**
+     * Moves only when a patch changed the map's tiles ({@link #version} also moves for a failed or lapsed jump, which can
+     * be every few seconds in a busy village). A new map object starts again from its own count. Off the tables R2.
+     */
+    private volatile long tilesVersion;
+
+    public long tilesVersion() { return tilesVersion; }
+
+    /** The table-top tiles as last worked out (empty before the first time). */
+    public it.unimi.dsi.fastutil.longs.LongSet tableTops() { return tableTops; }
+
+    /** Server thread: hands the map its table-top tiles, worked out whole. */
+    void setTableTops(it.unimi.dsi.fastutil.longs.LongSet tops) { tableTops = tops; }
+
+    /** Cartographer round 10: the tiles that are road, replaced whole by {@link RoadTiles.Marks} on the server thread. */
+    private volatile RoadTiles roadTiles = RoadTiles.NONE;
+
+    public RoadTiles roadTiles() { return roadTiles; }
+
+    void setRoadTiles(RoadTiles roads) { roadTiles = roads; }
+
     /** The map's iron door tiles, found again whenever {@link #version} moved. Server thread only. */
     private long[] ironDoorKeys = new long[0];
     private long ironDoorsVersion = -1L;

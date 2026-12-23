@@ -1,8 +1,10 @@
 package com.alex.test.village.raid;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.WalkFeel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -50,7 +52,10 @@ final class RaidLegs {
     @Nullable
     static Path far(PathfinderMob raider, Function<PathNavigation, Path> ask) {
         PathNavigation nav = raider.getNavigation();
-        AttributeInstance follow = raider.getAttribute(Attributes.FOLLOW_RANGE);
+        // Raiders reach the village, round 3 (12-21, raidlegsin): a rider's navigation is its horse's, which
+        // searches as far as the horse sees (16), whatever the rider's own range.
+        Mob walker = WalkFeel.raidLegsIn && raider.getControlledVehicle() instanceof Mob mount ? mount : raider;
+        AttributeInstance follow = walker.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow == null) return ask.apply(nav);
         if (com.alex.test.compat.Modifiers.has(follow, REACH_ID)) com.alex.test.compat.Modifiers.remove(follow, REACH_ID);
         double range = follow.getValue();

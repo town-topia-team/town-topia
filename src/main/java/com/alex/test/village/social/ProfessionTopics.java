@@ -39,6 +39,7 @@ public final class ProfessionTopics {
         SHOP_TALK.put(Profession.DRUID,      ThoughtIcon.TOPIC_NATURE);
         SHOP_TALK.put(Profession.ENCHANTER,  ThoughtIcon.TOPIC_ENCHANTING);
         SHOP_TALK.put(Profession.TEACHER,    ThoughtIcon.TOPIC_LEARNING);
+        SHOP_TALK.put(Profession.CARTOGRAPHER, ThoughtIcon.TOPIC_LEARNING);
         SHOP_TALK.put(Profession.TRADESMAN,  ThoughtIcon.TOPIC_TRADING);
         SHOP_TALK.put(Profession.CHILD,      ThoughtIcon.TOPIC_LEARNING);
     }

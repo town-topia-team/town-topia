@@ -1,7 +1,7 @@
 package com.alex.test.village.villagers.lumberjack.behavior;
 
 import com.alex.test.Config;
-import com.alex.test.animation.LumberChopSwing;
+import com.alex.test.animation.LumberShow;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.animation.WorkAnimationStagger;
 import com.alex.test.entity.NpcEntity;
@@ -16,6 +16,7 @@ import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.villagers.lumberjack.AxeUtils;
 import com.alex.test.village.villagers.lumberjack.LumberjackBalance;
 import com.alex.test.village.villagers.lumberjack.LumberjackBigTrees;
+import com.alex.test.village.villagers.lumberjack.PendingSaplings;
 import com.alex.test.village.villagers.lumberjack.data.LevelTreeView;
 import com.alex.test.village.villagers.lumberjack.data.TreeJudge;
 import com.alex.test.village.villagers.lumberjack.data.TreeStructure;
@@ -76,6 +77,8 @@ public final class ChopTreeActivity extends Activity {
      * something behind it is in the way.
      */
     private static final double STAND_DISTANCE = 1.5;
+    /** From the bark to where it stands: his moves (tools/lumber) were made with the bark this far ahead of his feet. */
+    private static final double BARK_DISTANCE = STAND_DISTANCE - 0.5;
 
     private static final double SETTLE_DONE_SQ = 0.2 * 0.2;
     private static final int SETTLE_MAX_TICKS = 40;
@@ -95,7 +98,10 @@ public final class ChopTreeActivity extends Activity {
      */
     private static final int MAX_APPROACH_RETRIES = 2;
 
-    private static final int CHOP_ANIM_PERIOD = 19;
+    private static final int CHOP_CHECK_PERIOD = 19;
+    /** The show on screen may run this far (ticks) off the work done before it is started anew, and at most this often. */
+    private static final float SHOW_DRIFT = 6f;
+    private static final int SHOW_RESTART_TICKS = 100;
     private static final int CLEANUP_TIMEOUT_TICKS = 1200;
 
     private enum Phase { CHOPPING, CLEANUP }
@@ -108,18 +114,32 @@ public final class ChopTreeActivity extends Activity {
     private boolean claimed;
     private Phase phase = Phase.CHOPPING;
     private int chopTimer;
-    private int requiredChopTicks;
-    /** The axe's ToolSpeed: how fast the tree comes down and how fast the swing clip plays. */
+    /**
+     * The chop tick the tree falls at. The whole job takes {@link LumberjackBalance#chopTicks}; what follows the
+     * fall (stepping back, planting or resting) is part of it, so the tree falls that much earlier.
+     */
+    private int fallAt;
+    /** What he does after the fall: {@link LumberShow#PLANT} or {@link LumberShow#REST}, now and then {@link LumberShow#PROUD}. */
+    private int ending = LumberShow.REST;
+    /** The axe's ToolSpeed: how fast the tree comes down and how fast the swings play. */
     private float chopSpeed = 1f;
-    /** Ticks between chop sounds and log checks: CHOP_ANIM_PERIOD at the swing's speed. */
-    private int chopSoundPeriod = CHOP_ANIM_PERIOD;
+    /** Ticks between log checks: CHOP_CHECK_PERIOD at the axe's speed. */
+    private int chopCheckPeriod = CHOP_CHECK_PERIOD;
     private int axeSlot = -1;
     private ItemStack activeAxe = ItemStack.EMPTY;
     private double logChance;
     private boolean guaranteedLogAwarded;
     private int animationStartDelay;
-    /** The swing this tree is felled with, picked when the first chop starts; kept to the end. */
-    private LumberChopSwing swing;
+    /** The show on now ({@link LumberShow#pack}), the chop tick and the game time it began at. */
+    private int show;
+    private int showFrom;
+    private long showSince;
+    /** After the fall his moves go on beside the cleanup, until {@link #endingOver} (cleanup ticks) or he is interrupted. */
+    private boolean endingOn;
+    private int plantAt;
+    private int endingOver;
+    /** This tree's saplings are on {@link PendingSaplings}' list. */
+    private boolean noted;
     private int cleanupTimer;
     private int logsCollected;
     private int leavesRemoved;
@@ -156,6 +176,9 @@ public final class ChopTreeActivity extends Activity {
     private Set<BlockPos> saplingPositions = Set.of();
     /** The felled group's other trunks (replantall): one spot or a 2x2 each, low corner first. */
     private List<List<BlockPos>> otherSaplings = List.of();
+    /** Whether the trunk he stands at, and the others, have been seen to; how many saplings that made. */
+    private boolean mainReplanted, othersReplanted;
+    private int replanted;
     /** The blocks under the trunk's feet when it was last judged (chopcheck). */
     private final Map<BlockPos, BlockState> groundSeen = new LinkedHashMap<>();
 
@@ -213,8 +236,13 @@ public final class ChopTreeActivity extends Activity {
         logChance = LumberjackBalance.logChance(skill);
         // The axe alone sets the pace; the swing clip and its sound keep up with it.
         chopSpeed = (float) ToolSpeed.of(activeAxe);
-        chopSoundPeriod = Math.max(1, Math.round(CHOP_ANIM_PERIOD / chopSpeed));
-        requiredChopTicks = LumberjackBalance.chopTicks(tree.logs().size(), tree.twoByTwo(), chopSpeed);
+        chopCheckPeriod = Math.max(1, Math.round(CHOP_CHECK_PERIOD / chopSpeed));
+        ending = LumberjackSettings.of(npc).shouldReplant(tree.treeTypeId()) && tree.sapling(ctx.level()) != null
+                && !keptClear(ctx, tree.saplingPositions())
+                ? LumberShow.PLANT : LumberShow.REST;
+        if (npc.getRandom().nextInt(LumberShow.PROUD_ONE_IN) == 0) ending |= LumberShow.PROUD;
+        fallAt = LumberjackBalance.chopTicks(tree.logs().size(), tree.twoByTwo(), chopSpeed)
+                - LumberShow.endingTicks(ending, chopSpeed);
         ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, activeAxe.copy());
 
         plan = TreeApproachPlanner.plan(ctx, tree, failedEntries);
@@ -282,7 +310,7 @@ public final class ChopTreeActivity extends Activity {
 
         if (animationStartDelay > 0) {
             animationStartDelay--;
-            if (animationStartDelay == 0) playChopAnimation(ctx);
+            if (animationStartDelay == 0) startShow(ctx);
             return Status.RUNNING;
         }
 
@@ -290,7 +318,7 @@ public final class ChopTreeActivity extends Activity {
         // Kept where it survives this activity being rebuilt: an interruption
         // should cost the walk back, not the whole tree.
         ctx.mgr().setChopProgress(ctx.model().npcId, treeBase, chopTimer);
-        if (chopTimer % chopSoundPeriod == 0) {
+        if (chopTimer % chopCheckPeriod == 0) {
             if (WalkFeel.chopCheck && !groundStillHolds(ctx)) return failNotATree(ctx);
             if (activeLog == null
                     || !ctx.level().getBlockState(activeLog).is(BlockTags.LOGS)
@@ -301,10 +329,10 @@ public final class ChopTreeActivity extends Activity {
                 beginTarget(ctx, replacement);
                 return Status.RUNNING;
             }
-            keepChopping(npc);
         }
+        keepShow(ctx);
 
-        if (chopTimer < requiredChopTicks) return Status.RUNNING;
+        if (chopTimer < fallAt) return Status.RUNNING;
 
         if (ctx.npc().getInventory().getSlot(axeSlot) != activeAxe) {
             releaseClaim(ctx);
@@ -326,10 +354,8 @@ public final class ChopTreeActivity extends Activity {
         if (WalkFeel.treeKeep) ctx.mgr().getKnowledge().remove(KnowledgeBase.Category.TREE, treeBase);
 
         // Durability is charged per log received during cleanup, not here.
-        npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-
-        npc.setAnimation(VillagerAnimationState.IDLE);
         phase = Phase.CLEANUP;
+        beginEnding(ctx);
         LOGGER.debug(
                 "[ChopTreeActivity] Lumberjack {} completed chopping tree {}; cleanup started with {} blocks.",
                 ctx.model().npcId, treeBase, cleanupQueue.size());
@@ -358,7 +384,34 @@ public final class ChopTreeActivity extends Activity {
         if (npc != null) {
             npc.setAnimation(VillagerAnimationState.IDLE);
             npc.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            if (phase == Phase.CLEANUP) npc.setCookProp(ItemStack.EMPTY);
         }
+    }
+
+    /** The tree is down: the work is done, whatever cuts the rest of it short. */
+    public boolean isFelled() {
+        return phase == Phase.CLEANUP;
+    }
+
+    /** Down and cleared away, every log of it counted; he may still be at his ending. */
+    public boolean isCleared() {
+        return isFelled() && cleanupQueue.isEmpty();
+    }
+
+    /** The fall: his moves go on (the call, then the sapling or a rest on the axe) while the tree is cleared away. */
+    private void beginEnding(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        LumberShow on = LumberShow.of(show, npc.getId(), chopSpeed);
+        endingOn = true;
+        plantAt = (int) Math.ceil(on.planted() - on.fall());
+        endingOver = (int) Math.ceil(on.end() - on.fall());
+        if (!replants(ctx)) return;
+        List<Collection<BlockPos>> spots = new ArrayList<>(otherSaplings);
+        if (!saplingPositions.isEmpty()) spots.add(0, saplingPositions);
+        if (spots.isEmpty()) return;
+        PendingSaplings.note(npc, sapling, spots);
+        noted = true;
+        if ((ending & LumberShow.PLANT) != 0) npc.setCookProp(new ItemStack(sapling));
     }
 
     @Override
@@ -380,9 +433,11 @@ public final class ChopTreeActivity extends Activity {
         }
 
         sapling = cleanupTree.sapling(ctx.level());
-        saplingPositions = cleanupTree.saplingPositions();
+        // "Keep clear" on the village map: the tree goes and nothing grows back there.
+        saplingPositions = keptClear(ctx, cleanupTree.saplingPositions()) ? Set.of() : cleanupTree.saplingPositions();
         // Read while the trunks still stand: cleanup takes their logs away.
-        otherSaplings = WalkFeel.replantAll ? otherTrunkSpots(ctx) : List.of();
+        otherSaplings = WalkFeel.replantAll
+                ? otherTrunkSpots(ctx).stream().filter(spot -> !keptClear(ctx, spot)).toList() : List.of();
         List<BlockPos> logs = new ArrayList<>(cleanupTree.logs());
         logs.sort(Comparator
                 .comparing((BlockPos pos) -> !pos.equals(treeBase))
@@ -398,7 +453,14 @@ public final class ChopTreeActivity extends Activity {
     }
 
     private Status tickCleanup(Context ctx) {
-        if (++cleanupTimer > CLEANUP_TIMEOUT_TICKS) {
+        NpcEntity npc = ctx.npc();
+        cleanupTimer++;
+        endingOn = endingOn && cleanupTimer < endingOver && showIsOn(npc);
+        if (endingOn) {
+            faceTree(npc);
+            npc.setAnimation(VillagerAnimationState.LUMBER_CHOP);
+        }
+        if (cleanupTimer > CLEANUP_TIMEOUT_TICKS && !cleanupQueue.isEmpty()) {
             LOGGER.warn(
                     "[ChopTreeActivity] Timed out cleaning tree at {} with {} blocks remaining.",
                     treeBase, cleanupQueue.size());
@@ -439,9 +501,11 @@ public final class ChopTreeActivity extends Activity {
             }
         }
 
-        if (!cleanupQueue.isEmpty()) return Status.RUNNING;
-
-        int replantedSaplings = replantSaplings(ctx);
+        boolean cleared = cleanupQueue.isEmpty();
+        // The spot he stands at when he plants it (a tree still coming down there: as soon as it is gone).
+        if (!mainReplanted && (!endingOn || cleanupTimer >= plantAt) && (cleared || mainSpotFree(ctx))) replantMain(ctx);
+        if (cleared && mainReplanted && !othersReplanted) replantOthers(ctx);
+        if (!cleared || endingOn) return Status.RUNNING;
 
         ctx.mgr().getKnowledge().remove(KnowledgeBase.Category.TREE, treeBase);
         releaseClaim(ctx);
@@ -452,7 +516,7 @@ public final class ChopTreeActivity extends Activity {
         LOGGER.info(
                 "[ChopTreeActivity] Cleaned tree at {}: {} logs, {} leaves, {} sticks, {} apples; replanted {} sapling(s).{}",
                 treeBase, logsCollected, leavesRemoved, leafRewards.sticks(), leafRewards.apples(),
-                replantedSaplings, leftUnloaded > 0 ? " " + leftUnloaded + " block(s) left in unloaded chunks." : "");
+                replanted, leftUnloaded > 0 ? " " + leftUnloaded + " block(s) left in unloaded chunks." : "");
         return Status.DONE;
     }
 
@@ -521,7 +585,6 @@ public final class ChopTreeActivity extends Activity {
      */
     private void finishFelledTree(Context ctx) {
         NpcEntity npc = ctx.npc();
-        if (cleanupQueue.isEmpty()) return;
         if (npc == null || (npc.isRemoved() && npc.getRemovalReason() != null && npc.getRemovalReason().shouldSave())) {
             LOGGER.info("[ChopTreeActivity] Lumberjack unloaded during cleanup of {}; {} block(s) left standing.",
                     treeBase, cleanupQueue.size());
@@ -531,7 +594,8 @@ public final class ChopTreeActivity extends Activity {
         boolean alive = npc.isAlive() && !npc.isRemoved();
         int logsBefore = logsCollected;
         dropRestOfTree(ctx, alive);
-        int replanted = alive ? replantSaplings(ctx) : 0;
+        replantMain(ctx);
+        replantOthers(ctx);
         ctx.mgr().getKnowledge().remove(KnowledgeBase.Category.TREE, treeBase);
         LOGGER.info("[ChopTreeActivity] Chop stopped during cleanup of {}: {} more log item(s) at once, "
                         + "{} block(s) left in unloaded chunks, replanted {} sapling(s).",
@@ -555,37 +619,44 @@ public final class ChopTreeActivity extends Activity {
         }
     }
 
-    private int replantSaplings(Context ctx) {
-        if (!LumberjackSettings.of(ctx.npc()).shouldReplant(tree.treeTypeId())) return 0;
-        if (sapling == null) return 0;
+    private boolean replants(Context ctx) {
+        return sapling != null && LumberjackSettings.of(ctx.npc()).shouldReplant(tree.treeTypeId());
+    }
 
-        BlockState saplingState = sapling.defaultBlockState();
-        int planted = plantSpot(ctx, saplingState, saplingPositions, cleanupTree.replantAnchor());
-        // Each other trunk on its own: one that does not fit leaves the rest planted.
-        for (List<BlockPos> spot : otherSaplings) {
-            planted += plantSpot(ctx, saplingState, spot, spot.get(0));
-        }
-        return planted;
+    /** Any of these places is under a "Keep clear" area of the village map: nothing is planted there. */
+    private static boolean keptClear(Context ctx, Collection<BlockPos> spot) {
+        for (BlockPos pos : spot) if (ctx.mgr().keepsClear(pos)) return true;
+        return false;
+    }
+
+    private boolean mainSpotFree(Context ctx) {
+        return sapling != null && PendingSaplings.fits(ctx.level(), sapling.defaultBlockState(), saplingPositions);
+    }
+
+    /** The trunk he stands at (one sapling, or four for a 2x2 tree). Done once, whether or not it fits. */
+    private void replantMain(Context ctx) {
+        if (mainReplanted) return;
+        mainReplanted = true;
+        if (replants(ctx)) plantSpot(ctx, saplingPositions, cleanupTree.replantAnchor());
+    }
+
+    /** Each other trunk on its own: one that does not fit leaves the rest planted. Nothing is owed after this. */
+    private void replantOthers(Context ctx) {
+        if (othersReplanted) return;
+        othersReplanted = true;
+        if (replants(ctx)) for (List<BlockPos> spot : otherSaplings) plantSpot(ctx, spot, spot.get(0));
+        if (noted) PendingSaplings.settle(ctx.npc());
+        noted = false;
     }
 
     /** One trunk's sapling(s), all or none. */
-    private int plantSpot(Context ctx, BlockState saplingState, Collection<BlockPos> spot, BlockPos anchor) {
-        if (spot.isEmpty()) return 0;
-        for (BlockPos position : spot) {
-            if (!ctx.level().hasChunkAt(position)
-                    || !ctx.level().getBlockState(position).canBeReplaced()
-                    || !saplingState.canSurvive(ctx.level(), position)) {
-                LOGGER.warn(
-                        "[ChopTreeActivity] Could not safely replant {} sapling pattern at {}.",
-                        spot.size(), anchor);
-                return 0;
-            }
+    private void plantSpot(Context ctx, Collection<BlockPos> spot, BlockPos anchor) {
+        if (spot.isEmpty()) return;
+        int planted = PendingSaplings.plant(ctx.level(), sapling.defaultBlockState(), spot);
+        replanted += planted;
+        if (planted == 0) {
+            LOGGER.warn("[ChopTreeActivity] Could not safely replant {} sapling pattern at {}.", spot.size(), anchor);
         }
-
-        for (BlockPos position : spot) {
-            ctx.level().setBlock(position, saplingState, 3);
-        }
-        return spot.size();
     }
 
     /** Where the felled group's other trunks stand (replantall); see {@link TreeJudge#otherTrunks}. */
@@ -921,10 +992,12 @@ public final class ChopTreeActivity extends Activity {
         Vec3 trunkCentre = new Vec3(trunk.getX() + 0.5, standSpot.getY(), trunk.getZ() + 0.5);
         Vec3 out = spotCentre.subtract(trunkCentre);
         double spotDist = out.horizontalDistance();
-        if (spotDist <= 0 || spotDist >= STAND_DISTANCE) return spotCentre;
+        if (spotDist <= 0) return spotCentre;
 
         Vec3 dir = out.scale(1.0 / spotDist);
-        for (double dist = STAND_DISTANCE; dist > spotDist; dist -= 0.25) {
+        // The bark is half a block from the middle on a side, more toward a corner.
+        double stand = BARK_DISTANCE + 0.5 / Math.max(Math.abs(dir.x), Math.abs(dir.z));
+        for (double dist = stand; dist > spotDist; dist -= 0.25) {
             Vec3 point = trunkCentre.add(dir.scale(dist));
             AABB box = npc.getBoundingBox()
                     .move(point.x - npc.getX(), point.y - npc.getY(), point.z - npc.getZ())
@@ -1015,7 +1088,8 @@ public final class ChopTreeActivity extends Activity {
         if (isAtStandPoint(ctx.npc())) {
             activeLog = target;
             pendingLog = null;
-            startChoppingTarget(ctx);
+            // Every log is cut from this spot with the same swings: only the log he means changes.
+            if (!showIsOn(ctx.npc())) startChoppingTarget(ctx);
             return;
         }
         activeLog = null;
@@ -1028,33 +1102,50 @@ public final class ChopTreeActivity extends Activity {
         faceTree(ctx.npc());
         animationStartDelay = WorkAnimationStagger.delayTicks(ctx.npc().getId());
         if (animationStartDelay == 0) {
-            playChopAnimation(ctx);
+            startShow(ctx);
         } else {
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         }
     }
 
-    private void playChopAnimation(Context ctx) {
-        // The thunks come with the blows, on each client (NpcEntity.tickChopBites).
-        keepChopping(ctx.npc());
+    /**
+     * Starts the lumberjack's moves at this tree (LUMBER_CHOP): sizing it up the first time, then swings and breathers
+     * in an order of their own up to the last blow, which lands on {@link #fallAt}, and the ending after it. Clients
+     * play all of it, with the thunks and chips, from the one number sent here ({@link LumberShow}). Started anew after
+     * every interruption, for the time that is left.
+     */
+    private void startShow(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        int left = Math.max(fallAt - chopTimer, LumberShow.shortest(chopSpeed));
+        fallAt = chopTimer + left;
+        showFrom = chopTimer;
+        showSince = ctx.level().getGameTime();
+        show = LumberShow.pack(left, npc.isSad(), chopTimer == 0 && left >= LumberShow.roomForOpening(chopSpeed),
+                ending, false, showSince);
+        npc.startLumberShow(show, chopSpeed);
+    }
+
+    private boolean showIsOn(NpcEntity npc) {
+        return show != 0 && npc.playsLumberShow() && npc.lumberShowNumber() == show;
     }
 
     /**
-     * The swing at the axe's speed: the lumberjack's own two-handed chop
-     * (LUMBER_CHOP; the rancher keeps CHOP). A clip already playing carries on
-     * looping (every way out of it goes through IDLE, which resets the speed, so
-     * the state here is always this tree's); anything else starts it fresh at the
-     * axe's speed, as this tree's swing, picked at random the first time.
+     * Each chop tick: renews the moves (their state runs out by itself), or starts them for the time left when
+     * something else took over (a pause, a talk) or when they and the work have come apart: getting sad or happy
+     * again changes how much work a tick does, and the last blow has to land on the fall.
      */
-    private void keepChopping(NpcEntity npc) {
-        if (npc.getAnimation() == VillagerAnimationState.LUMBER_CHOP) {
-            npc.setAnimation(VillagerAnimationState.LUMBER_CHOP);
-        } else {
-            if (swing == null) {
-                LumberChopSwing[] all = LumberChopSwing.values();
-                swing = all[npc.getRandom().nextInt(all.length)];
-            }
-            npc.startLumberChop(swing, chopSpeed);
+    private void keepShow(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (!showIsOn(npc)) {
+            startShow(ctx);
+            return;
+        }
+        npc.setAnimation(VillagerAnimationState.LUMBER_CHOP);
+        long now = ctx.level().getGameTime();
+        float drift = LumberShow.elapsed(show, now) - (chopTimer - showFrom);
+        if (Math.abs(drift) > SHOW_DRIFT && now - showSince >= SHOW_RESTART_TICKS
+                && fallAt - chopTimer > 2 * LumberShow.shortest(chopSpeed)) {
+            startShow(ctx);
         }
     }
 

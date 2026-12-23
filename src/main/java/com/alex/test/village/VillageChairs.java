@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -109,6 +110,37 @@ public final class VillageChairs {
             if (node != null && node.isRoutable()) return tile;
         }
         return null;
+    }
+
+    /**
+     * For libraries: every chair one can sit down on from a tile of this {@code floor}. The sides are tried in the same order as
+     * in {@link #approachTile}, but one that is walkable and not of the floor (under a staircase) does not lose the chair: the next side is tried.
+     */
+    public static List<Chair> onFloor(ServerLevel level, NavGraph graph, Set<BlockPos> floor) {
+        List<Chair> found = new ArrayList<>();
+        if (graph == null || floor.isEmpty()) return found;
+        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BlockPos t : floor) {
+            minX = Math.min(minX, t.getX()); maxX = Math.max(maxX, t.getX());
+            minY = Math.min(minY, t.getY()); maxY = Math.max(maxY, t.getY());
+            minZ = Math.min(minZ, t.getZ()); maxZ = Math.max(maxZ, t.getZ());
+        }
+        for (BlockPos pos : BlockPos.betweenClosed(minX - 1, minY, minZ - 1, maxX + 1, maxY, maxZ + 1)) {
+            if (!level.isLoaded(pos)) continue;
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof WoodenChairBlock)) continue;
+            Direction front = state.getValue(WoodenChairBlock.FACING);
+            for (Direction side : new Direction[] {
+                    front, front.getClockWise(), front.getCounterClockWise(), front.getOpposite()}) {
+                BlockPos tile = pos.relative(side);
+                NavNode node = floor.contains(tile) ? graph.nodeAt(tile.getX(), tile.getY(), tile.getZ()) : null;
+                if (node == null || !node.isRoutable()) continue;
+                found.add(new Chair(pos.immutable(), front, tile));
+                break;
+            }
+        }
+        return found;
     }
 
     /** Somebody (villager or player) is sitting on this chair right now. */

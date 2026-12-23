@@ -1,6 +1,7 @@
 package com.alex.test.village.brain;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.TableTops;
 import com.alex.test.village.VillageChairs;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
@@ -64,9 +65,8 @@ public final class EveningActivity extends Activity {
     }
 
     /** Chairs outside the tavern still count as its seats up to this far from its door. */
-    private static final int TAVERN_OUTDOOR_CHAIRS = 8;
-    /** Standing guests a tavern allows: 0 to this many, rolled per tavern per night. */
-    public static final int MAX_TAVERN_STANDERS = 3;
+    static final int TAVERN_OUTDOOR_CHAIRS = 8;
+    /** Tonight's swing in a tavern's standing room (standing guests plan R2; was the 0-3 roll). */
     private static final long SALT_STANDERS = 0x57A4D;
     /** Share of picks at home that take a free chair rather than standing. */
     private static final float HOME_SIT_CHANCE = 0.85f;
@@ -108,8 +108,13 @@ public final class EveningActivity extends Activity {
     private int      picks;
     private int      walkFailures;
     private int      settledTicks;
+    /** A tavern guest's small doings once settled (the tankard); unused in other modes. */
+    private final TavernLife tavernLife = new TavernLife();
     private int      driftIn;
     private int      noiseIn;
+    /** Standing guests plan R3: where a standing tavern guest turns to (its group's middle), NaN for nowhere; looked again at 0. */
+    private float    faceYaw = Float.NaN;
+    private int      faceIn;
 
     // --- A guest's visit (VISIT mode) ----------------------------------------
     /** How the guest gets in: at the door, or straight in. */
@@ -218,6 +223,8 @@ public final class EveningActivity extends Activity {
             }
             ctx.npc().standUpFromChair();
         }
+        // Standing guests plan R3: back from a chat on its feet, in a standing group: keeps its tile.
+        if (mode == Mode.TAVERN && !ctx.npc().isChairSeated() && keepGroupTile(ctx)) return;
         pickTarget(ctx);
         // A guest from outside comes to the door on some visits: rolled per visit.
         if (mode == Mode.VISIT && !venue.getNavMeshBlocks().contains(ctx.npc().blockPosition())) {
@@ -280,8 +287,15 @@ public final class EveningActivity extends Activity {
             }
             arrived = true;
             settledTicks = 0;
+            if (mode == Mode.TAVERN && standing && chair == null) settleOnTarget(ctx);
             driftIn = driftDelay(ctx);
+            // Asked before the arrival is noted: a chat or a meal starts a new activity, but is not a new arrival.
+            boolean walkedIn = ctx.brain().eveningState().arrivalAt(venue.getItemFrameId()) == Long.MIN_VALUE;
             if (mode != Mode.HOME) ctx.brain().onEveningArrived(ctx, venue);
+            // R6: walked into the tavern (the first time it settles tonight): a guest or two may raise a tankard to it.
+            if (mode == Mode.TAVERN && walkedIn) {
+                TavernMoments.welcome(ctx, venue);
+            }
             if (mode == Mode.VISIT) onGuestSettled(ctx);
             return Status.RUNNING;
         }
@@ -289,6 +303,8 @@ public final class EveningActivity extends Activity {
         // Knocked off the chair (it was broken): stay on foot.
         if (chair != null && !ctx.npc().isChairSeated()) releaseChair(ctx);
         settledTicks++;
+        if (mode == Mode.TAVERN) tavernLife.tick(ctx, venue);
+        if (mode == Mode.TAVERN && standing && chair == null) faceGroup(ctx);
 
         if (snackTimer > 0) tickSnack(ctx);
         if (waveTimer > 0) {
@@ -328,7 +344,11 @@ public final class EveningActivity extends Activity {
                     quiet ? 0.12f : 0.35f, 0.9f + ctx.npc().getRandom().nextFloat() * 0.2f);
         }
 
-        if (--driftIn <= 0) drift(ctx);
+        // A tavern guest mid-doing (a mood, a toast) finishes it before wandering to another spot.
+        if (--driftIn <= 0) {
+            if (mode == Mode.TAVERN && tavernLife.busy(ctx.npc())) driftIn = 20;
+            else drift(ctx);
+        }
         return Status.RUNNING;
     }
 
@@ -649,7 +669,7 @@ public final class EveningActivity extends Activity {
                 float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90f;
                 if (Math.abs(Mth.wrapDegrees(yaw - host.yBodyRot)) > 75f) continue;
             }
-            if (taken(ctx, t)) continue;
+            if (taken(ctx, t) || tableTop(ctx, t)) continue;
             double d = t.distSqr(ctx.npc().blockPosition());
             if (d < bestDist) { bestDist = d; best = t; }
         }
@@ -933,7 +953,7 @@ public final class EveningActivity extends Activity {
             if (Math.abs(t.getY() - host.getBlockY()) > 1) continue;
             double dx = t.getX() + 0.5 - host.getX(), dz = t.getZ() + 0.5 - host.getZ();
             double flat = dx * dx + dz * dz;
-            if (flat < 1.0 || flat > 5.0 || taken(ctx, t)) continue;
+            if (flat < 1.0 || flat > 5.0 || taken(ctx, t) || tableTop(ctx, t)) continue;
             double d = t.distSqr(ctx.npc().blockPosition());
             if (d < bestDist) { bestDist = d; best = t; }
         }
@@ -1150,6 +1170,7 @@ public final class EveningActivity extends Activity {
 
     @Override
     public void stop(Context ctx) {
+        if (mode == Mode.TAVERN) tavernLife.stop(ctx.npc());
         if (snackTimer > 0) {
             if (ctx.npc().isEating()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             endSnack(ctx);
@@ -1266,8 +1287,11 @@ public final class EveningActivity extends Activity {
             resetMove();
             return;
         }
-        // On its feet: a chair that has come free first.
-        VillageChairs.Chair free = pickChair(ctx, chairs);
+        // On its feet: a chair that has come free first; one in a standing group only now and then (plan R3).
+        boolean grouped = mode == Mode.TAVERN && standing && inGroup(ctx);
+        VillageChairs.Chair free = !grouped
+                || ctx.npc().getRandom().nextInt(TavernLifeBalance.GROUP_CHAIR_ONE_IN) == 0
+                ? pickChair(ctx, chairs) : null;
         if (free != null) {
             takeChair(ctx, free);
             standing = false;
@@ -1277,6 +1301,8 @@ public final class EveningActivity extends Activity {
         }
         if (ctx.npc().getRandom().nextBoolean()) return;
         BlockPos next = standingTile(ctx);
+        // In a group: a new tile within the same group would only be a shuffle sideways; it stays instead.
+        if (grouped && next != null && near(List.of(next), ctx.npc().blockPosition()) > 0) return;
         if (next != null && !next.equals(target)) {
             standOn(ctx, next);
             arrived = false;
@@ -1291,10 +1317,32 @@ public final class EveningActivity extends Activity {
         releaseStand(ctx);
     }
 
-    /** Whether the tavern still has standing room tonight for one more guest. */
-    /** Standing guests the tavern allows tonight: 0-3, rolled per tavern per night. */
-    static int standingAllowance(UUID tavernId, long day) {
-        return EveningSchedule.sharedRoll(tavernId, day, SALT_STANDERS, MAX_TAVERN_STANDERS + 1);
+    /**
+     * Standing guests the tavern allows tonight, from its open floor (standing guests plan R2, 12-21; was 0-3 rolled):
+     * {places, open tiles}. See {@link TavernTables#standingRoom}.
+     */
+    static int[] standingRoom(Context ctx, Building tavern, long day) {
+        int swing = EveningSchedule.sharedRoll(tavern.getItemFrameId(), day, SALT_STANDERS,
+                2 * TavernLifeBalance.STAND_NIGHT_SWING + 1) - TavernLifeBalance.STAND_NIGHT_SWING;
+        return TavernTables.standingRoom(ctx.level(), ctx.mgr().getGraph(), tavern, day,
+                () -> SocializeActivity.venueChairs(ctx, tavern, 0), swing);
+    }
+
+    static int standingAllowance(Context ctx, Building tavern, long day) {
+        return standingRoom(ctx, tavern, day)[0];
+    }
+
+    /** For /vtest tavern info: tonight's standing room and how much of it is used. */
+    static String standingLine(Context ctx, Building tavern) {
+        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        int[] room = standingRoom(ctx, tavern, day);
+        int standers = 0;
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            if (m.brain().currentActivity() instanceof EveningActivity e && e.venue == tavern && e.isTavernStander()) standers++;
+        }
+        return "Standing room tonight: " + standers + " of " + room[0] + " places taken (" + room[1]
+                + " open floor tiles, 1 place per " + TavernLifeBalance.STAND_TILES_PER_GUEST + ", "
+                + TavernLifeBalance.STAND_MIN + "-" + TavernLifeBalance.STAND_MAX + ")";
     }
 
     /**
@@ -1305,12 +1353,13 @@ public final class EveningActivity extends Activity {
      */
     static int tavernCapacity(Context ctx, Building tavern, long day) {
         return SocializeActivity.venueChairs(ctx, tavern, TAVERN_OUTDOOR_CHAIRS).size()
-                + standingAllowance(tavern.getItemFrameId(), day);
+                + standingAllowance(ctx, tavern, day);
     }
 
+    /** Whether the tavern still has standing room tonight for one more guest. */
     private boolean standingRoomLeft(Context ctx) {
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        int allowed = standingAllowance(venue.getItemFrameId(), day);
+        int allowed = standingAllowance(ctx, venue, day);
         if (allowed <= 0) return false;
         int standers = 0;
         for (VillagerModel m : ctx.mgr().getVillagers()) {
@@ -1323,9 +1372,140 @@ public final class EveningActivity extends Activity {
 
     /** A tile to stand on: beside somebody when possible, else near the usual corner. */
     private BlockPos standingTile(Context ctx) {
-        BlockPos mingle = style != Style.STAND || ctx.npc().getRandom().nextBoolean()
-                ? tileBesideSomeone(ctx) : null;
+        // R6: an adult at the tavern often heads for a free spot beside a bar counter, to lean on it.
+        if (mode == Mode.TAVERN && TavernLife.mayHoldTankard(ctx.npc())
+                && ctx.npc().getRandom().nextFloat() < TavernLifeBalance.COUNTER_SPOT_CHANCE) {
+            BlockPos bar = freeCounterTile(ctx);
+            if (bar != null) return bar;
+        }
+        boolean social = style != Style.STAND || ctx.npc().getRandom().nextBoolean();
+        // Standing guests plan R3: join a standing group before standing beside somebody seated.
+        BlockPos group = mode == Mode.TAVERN && social ? groupTile(ctx) : null;
+        if (group != null) return group;
+        BlockPos mingle = social ? tileBesideSomeone(ctx) : null;
         return mingle != null ? mingle : pickTile(ctx);
+    }
+
+    // ---- Standing guests plan R3: standing groups ----------------------------------------------------------
+
+    /** Where the tavern's other standing guests stand, or are walking to. */
+    private List<BlockPos> standerSpots(Context ctx) {
+        List<BlockPos> out = new ArrayList<>();
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity other = m.puppet();
+            if (other == null || other == ctx.npc() || !other.isAlive()) continue;
+            if (!(m.brain().currentActivity() instanceof EveningActivity e) || e.venue != venue || !e.isTavernStander()) continue;
+            out.add(e.standSpot != null ? e.standSpot : other.blockPosition());
+        }
+        return out;
+    }
+
+    /** Of {@code spots}, how many are within talking distance of {@code at} (flat, a block up or down). */
+    private static int near(List<BlockPos> spots, BlockPos at) {
+        int n = 0;
+        for (BlockPos s : spots) {
+            if (Math.abs(s.getY() - at.getY()) > 1) continue;
+            double dx = s.getX() - at.getX(), dz = s.getZ() - at.getZ();
+            if (dx * dx + dz * dz <= MAX_MINGLE_SQ) n++;
+        }
+        return n;
+    }
+
+    /** Standing with somebody (another stander within talking distance), or at the bar. */
+    private boolean inGroup(Context ctx) {
+        BlockPos here = ctx.npc().blockPosition();
+        return near(standerSpots(ctx), here) > 0 || TavernTables.spotAt(ctx.level(), here) != null;
+    }
+
+    /** Not where a guest stands to sit down (table tops are already off limits). */
+    private boolean groupTileOk(Context ctx, BlockPos tile) {
+        for (VillageChairs.Chair c : chairs) if (c.approach().equals(tile)) return false;
+        return true;
+    }
+
+    /**
+     * A free tile right beside another stander (side by side first, so a face-to-face clink fits, else corner to corner),
+     * on its level, where the group would not go over {@link TavernLifeBalance#GROUP_MAX}. Null with no stander or no room.
+     */
+    @Nullable
+    private BlockPos groupTile(Context ctx) {
+        List<BlockPos> members = standerSpots(ctx);
+        if (members.isEmpty()) return null;
+        java.util.Set<BlockPos> tiles = venue.getNavMeshBlocks();
+        List<BlockPos> beside = new ArrayList<>(), corner = new ArrayList<>();
+        for (BlockPos m : members) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+                    BlockPos t = m.offset(dx, 0, dz);
+                    if (!tiles.contains(t) || members.contains(t) || offLimits(ctx, t) || !groupTileOk(ctx, t)) continue;
+                    if (near(members, t) >= TavernLifeBalance.GROUP_MAX) continue;
+                    (dx == 0 || dz == 0 ? beside : corner).add(t);
+                }
+            }
+        }
+        List<BlockPos> from = !beside.isEmpty() ? beside : corner;
+        return from.isEmpty() ? null : from.get(ctx.npc().getRandom().nextInt(from.size()));
+    }
+
+    /** Back on its feet after a chat: stays where it stands if that is a good tile in a group and there is room. */
+    private boolean keepGroupTile(Context ctx) {
+        BlockPos here = ctx.npc().blockPosition();
+        if (!venue.getNavMeshBlocks().contains(here) || offLimits(ctx, here) || !groupTileOk(ctx, here)) return false;
+        if (near(standerSpots(ctx), here) == 0 || !standingRoomLeft(ctx)) return false;
+        picks++;
+        standing = true;
+        standOn(ctx, here);
+        return true;
+    }
+
+    /** Arrived on its standing tile: onto the tile's middle (so a face-to-face clink fits) when already close to it. */
+    private void settleOnTarget(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        faceIn = 0;
+        if (target == null || target.getY() != npc.blockPosition().getY()) return;
+        double dx = target.getX() + 0.5 - npc.getX(), dz = target.getZ() + 0.5 - npc.getZ();
+        if (dx * dx + dz * dz > TavernLifeBalance.GROUP_SNAP_MAX * TavernLifeBalance.GROUP_SNAP_MAX) return;
+        npc.setPos(target.getX() + 0.5, npc.getY(), target.getZ() + 0.5);
+    }
+
+    /** Turns, a little each tick, to the middle of the standers round it. Not mid-doing, mid-pair or at the bar. */
+    private void faceGroup(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (npc.isChairSeated() || tavernLife.busy(npc) || TavernMoments.inPair(npc)) return;
+        // Watching a guest come in or an arm wrestle close by: those turn the head each tick, and turning here too would jitter.
+        if (waveTimer > 0 || TavernMoments.boutNear(npc, ctx.level().getGameTime(), TavernLifeBalance.WATCH_RADIUS) != null) return;
+        if (--faceIn <= 0) {
+            faceIn = TavernLifeBalance.GROUP_FACE_REFRESH_TICKS;
+            faceYaw = Float.NaN;
+            BlockPos here = npc.blockPosition();
+            if (TavernTables.spotAt(ctx.level(), here) != null) return;   // at the bar: the lean decides
+            double x = 0, z = 0;
+            int n = 0;
+            for (BlockPos s : standerSpots(ctx)) {
+                if (near(List.of(s), here) == 0) continue;
+                x += s.getX() + 0.5;
+                z += s.getZ() + 0.5;
+                n++;
+            }
+            if (n == 0) return;
+            x /= n;
+            z /= n;
+            if ((x - npc.getX()) * (x - npc.getX()) + (z - npc.getZ()) * (z - npc.getZ()) < 0.01) return;
+            faceYaw = (float) Math.toDegrees(Math.atan2(z - npc.getZ(), x - npc.getX())) - 90f;
+        }
+        if (Float.isNaN(faceYaw) || Math.abs(Mth.wrapDegrees(faceYaw - npc.getYRot())) < 2f) return;
+        TavernMoments.turnToward(npc, faceYaw, TavernLifeBalance.STAND_TURN_PER_TICK);
+    }
+
+    /** A free tile beside one of the tavern's counters, or null. */
+    @Nullable
+    private BlockPos freeCounterTile(Context ctx) {
+        List<BlockPos> free = new ArrayList<>();
+        for (TavernTables.CounterSpot s : TavernTables.counterSpots(ctx.level(), venue)) {
+            if (!taken(ctx, s.tile()) && !tableTop(ctx, s.tile())) free.add(s.tile());
+        }
+        return free.isEmpty() ? null : free.get(ctx.npc().getRandom().nextInt(free.size()));
     }
 
     /**
@@ -1379,16 +1559,21 @@ public final class EveningActivity extends Activity {
             int limit = Math.min(tiles.size(), 6);
             for (int i = 0; i < limit; i++) {
                 BlockPos t = tiles.get(ctx.npc().getRandom().nextInt(limit));
-                if (!taken(ctx, t)) return t;
+                if (!offLimits(ctx, t)) return t;
             }
         }
-        BlockPos fallback = null;
+        // Every try taken: the first tried that is no table top (off the tables, 12-21), else the first tried.
+        BlockPos fallback = null, anyTile = null;
         for (int attempt = 0; attempt < SPOT_TRIES; attempt++) {
             BlockPos t = tiles.get(ctx.npc().getRandom().nextInt(tiles.size()));
-            if (fallback == null) fallback = t;
-            if (!taken(ctx, t)) return t;
+            if (anyTile == null) anyTile = t;
+            if (offLimits(ctx, t)) {
+                if (fallback == null && !tableTop(ctx, t)) fallback = t;
+                continue;
+            }
+            return t;
         }
-        return fallback;
+        return fallback != null ? fallback : anyTile;
     }
 
     /** A free venue tile a conversation's distance from somebody already settled here. */
@@ -1409,7 +1594,7 @@ public final class EveningActivity extends Activity {
             if (Math.abs(t.getY() - pick.getBlockY()) > 1) continue;
             double dx = t.getX() + 0.5 - pick.getX(), dz = t.getZ() + 0.5 - pick.getZ();
             double flat = dx * dx + dz * dz;
-            if (flat >= MIN_MINGLE_SQ && flat <= MAX_MINGLE_SQ && !taken(ctx, t)) near.add(t);
+            if (flat >= MIN_MINGLE_SQ && flat <= MAX_MINGLE_SQ && !offLimits(ctx, t)) near.add(t);
         }
         return near.isEmpty() ? null : near.get(ctx.npc().getRandom().nextInt(near.size()));
     }
@@ -1476,6 +1661,19 @@ public final class EveningActivity extends Activity {
         standSpot = null;
     }
 
+    /**
+     * Taken, a table top (off the tables, 12-21: every venue), or (standing guests plan R2) a tile by the tavern's door,
+     * kept free for coming and going.
+     */
+    private boolean offLimits(Context ctx, BlockPos tile) {
+        return mode == Mode.TAVERN && TavernTables.byDoor(venue, tile) || tableTop(ctx, tile) || taken(ctx, tile);
+    }
+
+    /** On top of a table, a counter or a bench: never a spot to stand on (off the tables plan R1, 12-21). */
+    private static boolean tableTop(Context ctx, BlockPos tile) {
+        return TableTops.isTop(ctx.level(), ctx.mgr().getGraph(), tile);
+    }
+
     /** Somebody stands there, or has claimed it on the way. */
     private static boolean taken(Context ctx, BlockPos tile) {
         return occupied(ctx, tile) || !StandClaims.isFreeFor(ctx.level(), tile, ctx.npc().getUUID());
@@ -1493,6 +1691,11 @@ public final class EveningActivity extends Activity {
     /** Seated villagers stay a good while (1,000-2,000 ticks at home); standing ones move sooner. */
     private int driftDelay(Context ctx) {
         boolean seated = chair != null || ctx.npc().isChairSeated();
+        // Standing guests plan R3: a stander in a group or at the bar stays about as long as a sitter.
+        if (!seated && mode == Mode.TAVERN && standing && inGroup(ctx)) {
+            return TavernLifeBalance.GROUP_STAY_MIN_TICKS + ctx.npc().getRandom().nextInt(
+                    TavernLifeBalance.GROUP_STAY_MAX_TICKS - TavernLifeBalance.GROUP_STAY_MIN_TICKS + 1);
+        }
         if (seated) {
             return mode == Mode.HOME
                     ? 1_000 + ctx.npc().getRandom().nextInt(1_001)

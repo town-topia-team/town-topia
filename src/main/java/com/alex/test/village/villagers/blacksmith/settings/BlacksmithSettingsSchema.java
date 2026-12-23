@@ -53,7 +53,7 @@ public final class BlacksmithSettingsSchema {
             "stone_axe", "iron_axe", "diamond_axe", "netherite_axe",
             "stone_hoe", "iron_hoe", "diamond_hoe", "netherite_hoe",
             "stone_sword", "iron_sword", "diamond_sword", "netherite_sword",
-            "shield", "shears", "bucket",
+            "shield", "shears", "bucket", "brush",
             "leather_helmet", "leather_chestplate", "leather_leggings", "leather_boots",
             "iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots",
             "diamond_helmet", "diamond_chestplate", "diamond_leggings", "diamond_boots",
@@ -110,6 +110,10 @@ public final class BlacksmithSettingsSchema {
                     ? new SettingsSchema.AllowListEntry(id, label(id), true,
                             "For the farmers' wash cauldrons\nand the rancher's milk.\n"
                                     + "Only made when they need one.")
+                    : id.equals("brush")
+                    ? new SettingsSchema.AllowListEntry(id, label(id), true,
+                            "For the Delvers, one each\nand a spare. Never uses the\n"
+                                    + "feathers the archers keep.")
                     : new SettingsSchema.AllowListEntry(id, label(id), true));
         }
         return entries;

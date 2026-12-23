@@ -1,0 +1,114 @@
+package com.alex.test.village.raid;
+
+import com.alex.test.Config;
+import com.alex.test.Tr;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.claims.ClaimLock;
+import com.alex.test.village.names.VillageNames;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.TickTask;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+
+import javax.annotation.Nullable;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Who may bring a Bad Omen raid on a village. In a village someone owns (claims on), only players its
+ * {@link ClaimLock.Act#RAID_OMEN} row allows: the Owner, and Officers and Friends to start with. A passing stranger's
+ * Bad Omen does nothing there, even while nobody from the village is online. Operators with
+ * {@code /villager claim bypass} and machines pass; {@code /raid omen} is not asked. Server switch:
+ * {@link Config#badOmenNeedsRight()}.
+ *
+ * <p>Two ways in, both covered: our own Bad Omen raid ({@link RaidEvents#onPlayerTick}, a player in the border), and
+ * Minecraft's own raid ({@code RaidsOmenRightsMixin}), which a Raid Omen taken just outside the border can start: it
+ * centres on the occupied village beds and workstations within 64 blocks, and the village then takes it over.
+ */
+public final class OmenRights {
+    private OmenRights() {}
+
+    /** How far Minecraft's own raid looks around the omen for the village it falls on (Raids.createOrExtendRaid). */
+    private static final int VANILLA_REACH = 64;
+    /** Ticks between two refusal lines for one player (the omen is looked at every 5 seconds). */
+    private static final int TELL_EVERY = 1200;
+    /** How long a refused omen comes back for, as when the village refuses it for any other reason. */
+    private static final int GIVE_BACK_TICKS = 6000;
+
+    private static final Map<UUID, Integer> lastTold = new HashMap<>();
+
+    /** May this player start (or add to) a Bad Omen raid on this village? */
+    public static boolean mayBring(ServerPlayer player, VillageManager village) {
+        return !Config.badOmenNeedsRight() || ClaimLock.mayIn(player, village, ClaimLock.Act.RAID_OMEN);
+    }
+
+    /**
+     * For Minecraft's own raid about to start (or grow) at this spot: an owned village close enough for the raid to
+     * fall on it that does not let this player bring one; null when none.
+     */
+    @Nullable
+    public static VillageManager refusingNear(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        if (!Config.badOmenNeedsRight() || level.getServer() == null) return null;
+        double x = pos.getX() + 0.5;
+        double z = pos.getZ() + 0.5;
+        for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
+            if (village.getLevel() != level || !village.claim().hasOwner()) continue;
+            AABB border = village.borderBounds();
+            boolean near;
+            if (border != null) {
+                AABB reach = border.inflate(VANILLA_REACH, 0, VANILLA_REACH);
+                near = x >= reach.minX && x <= reach.maxX && z >= reach.minZ && z <= reach.maxZ;
+            } else {
+                near = village.contains(pos) || village.getBellPos().closerThan(pos, VANILLA_REACH * 2);
+            }
+            if (near && !mayBring(player, village)) return village;
+        }
+        return null;
+    }
+
+    /** Says why the omen did nothing, at most once a minute per player. */
+    public static void tellRefused(ServerPlayer player, VillageManager village) {
+        int now = player.server.getTickCount();
+        Integer last = lastTold.get(player.getUUID());
+        if (last != null && now >= last && now - last < TELL_EVERY) return;
+        lastTold.put(player.getUUID(), now);
+        RaidMessages.tell(player, RaidMessages.MARK_WARNING, ChatFormatting.YELLOW,
+                Tr.c("chat.dynamicvillages.raid.omen_refused.rights",
+                        "Your Bad Omen has no effect on %s: only people %s lets bring raids there can start one.",
+                        VillageNames.get(village, VillageNames.Form.IN_SENTENCE), village.claim().ownerName()));
+    }
+
+    /**
+     * Minecraft had already turned the omen into a Raid Omen: the player gets their Bad Omen back. Given on the next
+     * tick, as this can be asked while the player's effects are being ticked.
+     */
+    public static void giveBack(ServerPlayer player, int omenLevel) {
+        player.server.tell(new TickTask(player.server.getTickCount() + 1, () -> {
+            if (player.isRemoved()) return;
+            player.removeEffect(com.alex.test.ModEffects.RAID_OMEN.get());
+            if (!player.hasEffect(MobEffects.BAD_OMEN)) {
+                player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, GIVE_BACK_TICKS,
+                        RaidOmenMath.clampLevel(omenLevel) - 1));
+            }
+        }));
+    }
+
+    @SubscribeEvent
+    public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        lastTold.remove(event.getEntity().getUUID());
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        lastTold.clear();
+    }
+}

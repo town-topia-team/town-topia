@@ -336,6 +336,11 @@ final class RaiderMapWalk {
         clearShore();
     }
 
+    /** The next plan may start at once, not a second after the last one (a thief running for its life). */
+    void planNow() {
+        lastPlan = Long.MIN_VALUE / 2;
+    }
+
     /** Round 4: the last false answer gave up on {@code to} itself (see {@link #gaveUp}). */
     boolean gaveUpOn(BlockPos to) {
         return gaveUp != null && gaveUp.equals(to);
@@ -540,6 +545,8 @@ final class RaiderMapWalk {
             BlockPos beside = besideContainer(village, graph, r, to);
             if (beside != null) return beside;
         }
+        BlockPos street = kind == Goal.PLACE ? streetSide(graph, r, to) : null;
+        if (street != null) return street;
         NavNode near = graph.nearestRoutable(to, GOAL_SNAP, GOAL_SNAP, r::mayEnter);
         if (near != null) return near.feetPos();
         boolean foeNear = WalkFeel.raidFoeNear && kind == Goal.MOVING;
@@ -561,6 +568,19 @@ final class RaiderMapWalk {
             if (entry != null && entry.isRoutable() && r.mayEnter(entry)) return entryTile;
         }
         return exitToward(graph, r, raider.blockPosition(), to);
+    }
+
+    /**
+     * Raiders reach the village, round 1 (12-21, switch {@code raidwayin}): the tile at building door
+     * {@code to} this raider's walk in leads to. The dead open no doors: the tile nearest one was the room
+     * behind it half the time, so they had no route to that door at all. Null for any other goal.
+     */
+    @Nullable
+    private BlockPos streetSide(NavGraph graph, RouteRules r, BlockPos to) {
+        WayIn way = WalkFeel.raidWayIn ? raid.wayOf(raider) : null;
+        BlockPos at = way == null ? null : way.tileAt(to);
+        NavNode node = at == null ? null : graph.nodeAt(at.getX(), at.getY(), at.getZ());
+        return node != null && node.isRoutable() && r.mayEnter(node) ? at : null;
     }
 
     /** The floor tile in the container's own room beside it, as a villager would stand to use it. */

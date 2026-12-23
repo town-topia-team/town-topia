@@ -77,6 +77,7 @@
   "entity.dynamicvillages.raid_warlord": "Illager Warlord",
   "entity.dynamicvillages.mini_merchant_preview": "Mini Merchant",
   "entity.dynamicvillages.mid_merchant_preview": "Mid Merchant",
+  "entity.dynamicvillages.large_merchant_preview": "Large Merchant",
   "item.dynamicvillages.warlord_helm": "Warlord's Helm",
   "entity.dynamicvillages.raid_scout": "Scout"
 }

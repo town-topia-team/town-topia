@@ -26,9 +26,40 @@ import java.util.Set;
  */
 public final class ChunkHold {
 
+    /**
+     * A chunk and the hold that asks for it. Two tickets that are equal count as one, so without the hold's own number
+     * the first of two holds to finish would let the chunk go for the other as well.
+     */
+    private record Key(long chunk, int hold) {}
+
+    private static final Comparator<Key> ORDER = Comparator.comparingLong(Key::chunk).thenComparingInt(Key::hold);
     /** Level 33 (full chunk, no ticking) until removed by hand. */
-    private static final TicketType<ChunkPos> TICKET = TicketType.create(
-            "dynamicvillages_wake_up", Comparator.comparingLong(ChunkPos::toLong));
+    private static final TicketType<Key> TICKET = TicketType.create("dynamicvillages_wake_up", ORDER);
+    /** The same, but gone by itself after {@link #LIFESPAN} ticks without {@link #renew}. */
+    private static final TicketType<Key> SHORT_TICKET = TicketType.create("dynamicvillages_look", ORDER, ChunkHold.LIFESPAN);
+    private static final int LIFESPAN = 300;
+    private static int holds;
+
+    private final int number = holds++;
+    private final TicketType<Key> ticket;
+    private long renewedAt;
+
+    /** Holds until told to let go. */
+    public ChunkHold() {
+        this(TICKET);
+    }
+
+    private ChunkHold(TicketType<Key> ticket) {
+        this.ticket = ticket;
+    }
+
+    /**
+     * A hold for somebody who may be gone from one tick to the next (his village falls asleep or is deleted): without
+     * {@link #renew} the chunks let themselves go.
+     */
+    public static ChunkHold thatRunsOut() {
+        return new ChunkHold(SHORT_TICKET);
+    }
 
     private final Set<ChunkPos> held = new LinkedHashSet<>();
     private List<ChunkPos> waitingFor = List.of();
@@ -46,10 +77,19 @@ public final class ChunkHold {
     /** Holds the chunks loaded, and makes them the ones {@link #loaded} waits for. */
     public void hold(ServerLevel level, List<ChunkPos> chunks) {
         for (ChunkPos pos : chunks) {
-            if (held.add(pos)) level.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
+            if (held.add(pos)) level.getChunkSource().addRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
         }
+        renewedAt = level.getGameTime();
         waitingFor = List.copyOf(chunks);
         waitStartedAt = level.getGameTime();
+    }
+
+    /** Still needed: call it every tick for a hold {@link #thatRunsOut}. */
+    public void renew(ServerLevel level) {
+        if (level.getGameTime() - renewedAt < LIFESPAN / 3) return;
+        renewedAt = level.getGameTime();
+        // Asking for a ticket that is there already starts its time again.
+        for (ChunkPos pos : held) level.getChunkSource().addRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
     }
 
     /** True once every chunk waited for is loaded, or {@code timeoutTicks} have passed. */
@@ -81,7 +121,7 @@ public final class ChunkHold {
         Iterator<ChunkPos> it = held.iterator();
         for (int i = 0; i < max && it.hasNext(); i++) {
             ChunkPos pos = it.next();
-            level.getChunkSource().removeRegionTicket(TICKET, pos, 0, pos);
+            level.getChunkSource().removeRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
             it.remove();
         }
         if (held.isEmpty()) waitingFor = List.of();

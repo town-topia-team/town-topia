@@ -64,6 +64,17 @@ final class JobReasonText {
                 case ALL_WELL -> Tr.s("screen.dynamicvillages.why.all_well.druid", "Nothing to grow");
                 default -> null;
             };
+            case RELIC_HUNTER -> switch (reason) {
+                case NO_WORKPLACE -> Tr.s("screen.dynamicvillages.why.no_workplace.relic_hunter", "Needs a Dig Site");
+                case NEEDS_PICKAXE -> Tr.s("screen.dynamicvillages.why.needs_pickaxe.relic_hunter", "Needs a pickaxe for stone");
+                default -> null;
+            };
+            case CARTOGRAPHER -> switch (reason) {
+                case NO_WORKPLACE -> Tr.s("screen.dynamicvillages.why.no_workplace.cartographer", "Needs a Map Room");
+                case STATION_BUSY -> Tr.s("screen.dynamicvillages.why.station_busy.cartographer", "Every map table is in use");
+                case WORK_UNREACHABLE -> Tr.s("screen.dynamicvillages.why.work_unreachable.cartographer", "Can't reach its map table");
+                default -> null;
+            };
             case GUARD, CAPTAIN, ARCHER, MAGE -> switch (reason) {
                 case OFF_DUTY -> Tr.s("screen.dynamicvillages.why.off_duty.guard", "Off shift");
                 default -> null;
@@ -132,9 +143,25 @@ final class JobReasonText {
             };
             case DRUID -> switch (reason) {
                 case ALL_WELL -> Tr.lines("screen.dynamicvillages.why.all_well.druid.fix",
-                        "No crop, sapling or mine needs\nits magic right now. Plant\nsaplings or crops to give it\nwork.");
+                        "No crop, sapling, mine or Dig\nSite needs its magic right now.\nPlant saplings or crops to give\nit work.");
                 case TASK_SWITCHED_OFF -> Tr.lines("screen.dynamicvillages.why.task_switched_off.druid.fix",
-                        "Crop Growing, Tree Growing and\nMine Refilling are all off on\nits Settings page. Switch one on.");
+                        "Crop Growing, Tree Growing,\nMine Refilling and Dig Site\nRefilling are all off on its\nSettings page. Switch one on.");
+                default -> null;
+            };
+            case RELIC_HUNTER -> switch (reason) {
+                case NO_WORKPLACE -> Tr.lines("screen.dynamicvillages.why.no_workplace.relic_hunter.fix",
+                        "It digs only at a Dig Site. Dig\na pit at least 3 deep, wall it\nin with a door or a gate, and\nhang a Dig Site token by it.");
+                case NEEDS_PICKAXE -> Tr.lines("screen.dynamicvillages.why.needs_pickaxe.relic_hunter.fix",
+                        "Only stone is left in its pit.\nPut a pickaxe in a storage room,\nor wood so it can make one.\nMiners without one go first.");
+                default -> null;
+            };
+            case CARTOGRAPHER -> switch (reason) {
+                case NO_WORKPLACE -> Tr.lines("screen.dynamicvillages.why.no_workplace.cartographer.fix",
+                        "It draws maps only in a Map Room.\nPut a cartography table in a room\nand hang a Map Room token in a\nframe beside its door.");
+                case STATION_BUSY -> Tr.lines("screen.dynamicvillages.why.station_busy.cartographer.fix",
+                        "One Cartographer works at each\ntable. Add another cartography\ntable to the Map Room.");
+                case WORK_UNREACHABLE -> Tr.lines("screen.dynamicvillages.why.work_unreachable.cartographer.fix",
+                        "It finds no floor to stand on\nbeside the cartography table, or\nno way into the room. Leave a free\nspot next to the table.");
                 default -> null;
             };
             case GUARD, CAPTAIN, ARCHER, MAGE -> switch (reason) {
@@ -249,6 +276,28 @@ final class JobReasonText {
             case BARD -> switch (reason) {
                 case WORK_SWITCHED_OFF -> new String[] {
                         Tr.s("screen.dynamicvillages.why.work_switched_off.bard.diary", "No songs today. My lute stayed in its case."),
+                };
+                default -> null;
+            };
+            case RELIC_HUNTER -> switch (reason) {
+                case NO_WORKPLACE -> new String[] {
+                        Tr.s("screen.dynamicvillages.why.no_workplace.relic_hunter.diary", "No dig site here. My brush stayed in my pocket."),
+                };
+                case NEEDS_PICKAXE -> new String[] {
+                        Tr.s("screen.dynamicvillages.why.needs_pickaxe.relic_hunter.diary", "Down to the stone, and no pickaxe to cut it with."),
+                };
+                default -> null;
+            };
+            case CARTOGRAPHER -> switch (reason) {
+                case NO_WORKPLACE -> new String[] {
+                        Tr.s("screen.dynamicvillages.why.no_workplace.cartographer.diary", "No map room. I drew a map in the dirt with a stick."),
+                        Tr.s("screen.dynamicvillages.why.no_workplace.cartographer.diary2", "All these places to draw, and no table to draw them on."),
+                };
+                case STATION_BUSY -> new String[] {
+                        Tr.s("screen.dynamicvillages.why.station_busy.cartographer.diary", "Someone else had the map table. Two pens, one table. It never works."),
+                };
+                case WORK_UNREACHABLE -> new String[] {
+                        Tr.s("screen.dynamicvillages.why.work_unreachable.cartographer.diary", "I make maps for a living and could not find the way to my own table."),
                 };
                 default -> null;
             };

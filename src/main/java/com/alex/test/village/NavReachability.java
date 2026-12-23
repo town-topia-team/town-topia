@@ -27,6 +27,13 @@ public final class NavReachability {
 
     private NavReachability() {}
 
+    /** The tiles that can be walked to from {@code start}, to ask about many of them in one go; null when it is nowhere on the map. */
+    @javax.annotation.Nullable
+    public static java.util.function.Predicate<NavNode> reachableFrom(NavGraph graph, BlockPos start) {
+        NavNode from = graph == null || start == null ? null : AStarPathfinder.nearestPreferredStart(graph, start);
+        return from == null || from.piece() == null ? null : node -> graph.cells().reaches(from, node);
+    }
+
     /** Same answer as {@code AStarPathfinder.findPath(graph, start, goal) != null}. */
     public static boolean canReach(NavGraph graph, BlockPos start, BlockPos goal) {
         if (graph == null || start == null || goal == null) return false;

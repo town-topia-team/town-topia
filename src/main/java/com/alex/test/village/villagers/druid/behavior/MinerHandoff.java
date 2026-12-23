@@ -19,7 +19,8 @@ import java.util.UUID;
  * while it does -- the same claim a miner takes, so the two never work one
  * shaft at once. A miner that turns up wanting the mine walks over to the
  * druid and asks for it: once the druid has grown back a minimum for the visit
- * (see DruidActivity's MIN_BLOCKS_BEFORE_HANDOFF) and finished the dance it is
+ * (DruidActivity's MIN_BLOCKS_BEFORE_HANDOFF, or WORKED_OUT_HANDOFF_BLOCKS in a
+ * mine that was dug out) and finished the dance it is
  * in, the two have a short chat -- mining, tools, mining -- and the druid
  * leaves. It always asks now. It used to ask only now and then and otherwise
  * wait out the visit, which was fine while a visit was capped at a few dozen

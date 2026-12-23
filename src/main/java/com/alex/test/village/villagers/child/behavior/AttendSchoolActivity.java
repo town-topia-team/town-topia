@@ -90,6 +90,7 @@ public final class AttendSchoolActivity extends WorkActivity {
     @Nullable private Vec3 dreamLook;
     private int dreamLookTimer;
     private final Random random = new Random();
+    private final com.alex.test.village.brain.QuietReader reading = new com.alex.test.village.brain.QuietReader(false);
 
     @Override
     protected void start(Context ctx) {
@@ -275,6 +276,7 @@ public final class AttendSchoolActivity extends WorkActivity {
         ServerLevel level = ctx.level();
         UUID me = ctx.model().npcId;
         if (SchoolClasses.isDaydreaming(level, me)) {
+            reading.stop();
             show(ctx, rest(ctx));
             if (--dreamLookTimer <= 0 || dreamLook == null) {
                 dreamLookTimer = 60 + random.nextInt(60);
@@ -293,8 +295,15 @@ public final class AttendSchoolActivity extends WorkActivity {
             case QUESTION -> me.equals(cue.pupil()) ? VillagerAnimationState.ARM_ON_HIP : rest(ctx);
             default -> phase == SchoolDay.Phase.READING ? VillagerAnimationState.READ : rest(ctx);
         };
+        if (want == VillagerAnimationState.READ) {
+            // Its hands go down first, unless it reads already: a class does not open its books all at once.
+            if (!ctx.npc().getAnimation().isLibraryMove()) show(ctx, rest(ctx));
+            reading.tick(ctx.npc(), SESSION_TICKS);
+            shown = ctx.npc().getAnimation();
+            return;
+        }
+        reading.stop();
         show(ctx, want);
-        if (want == VillagerAnimationState.READ) return;
         lookAtTeacher(ctx);
     }
 
@@ -310,7 +319,8 @@ public final class AttendSchoolActivity extends WorkActivity {
     /** Back to plain sitting or standing, whatever stage pose it had on. */
     private void resetPose(Context ctx) {
         VillagerAnimationState current = ctx.npc().getAnimation();
-        if (current == VillagerAnimationState.READ || current == VillagerAnimationState.THINK
+        reading.stop();
+        if (current.isLibraryMove() || current == VillagerAnimationState.READ || current == VillagerAnimationState.THINK
                 || current == VillagerAnimationState.ARM_ON_HIP || current == VillagerAnimationState.DANCE
                 || current == VillagerAnimationState.WAVE) {
             ctx.npc().setAnimation(rest(ctx));

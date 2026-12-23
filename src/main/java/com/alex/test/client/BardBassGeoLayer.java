@@ -38,8 +38,8 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
 
     private static final ResourceLocation MODEL =
             new ResourceLocation(DynamicVillages.MODID, "geo/bard_bass.geo.json");
-    private static final ResourceLocation TEXTURE =
-            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bass.png");
+    private static final VillagerTheme.Prop TEXTURE = new VillagerTheme.Prop(
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bass.png"));
 
     /** The bass bone of the last baked model, rebuilt when a resource reload bakes a new one. */
     private static BakedGeoModel bakedFor;
@@ -85,7 +85,7 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
             bassFor = entity;
             bassLight = packedLight;
         } else {
-            drawCubes(poseStack, bass, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)), packedLight);
+            drawCubes(poseStack, bass, bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity)))), packedLight);
         }
         poseStack.popPose();
     }
@@ -99,7 +99,7 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
         GeoBone bass = bassBone();
         if (bassFor == entity && bass != null) {
             drawCubes(DrawBatching.at(bassPose), bass,
-                    bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE)), bassLight);
+                    bufferSource.getBuffer(RenderType.entityCutoutNoCull(TEXTURE.forSkin(getTextureResource(entity)))), bassLight);
         }
         bassPose = null;
         bassFor = null;

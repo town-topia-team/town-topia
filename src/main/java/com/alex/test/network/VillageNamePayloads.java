@@ -41,17 +41,28 @@ public final class VillageNamePayloads {
                     }
                 }));
         registrar.playToClient(VillageNameSync.Names.TYPE, VillageNameSync.Names.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.ClientVillageNames.set(payload.entries())));
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.ClientVillageNames.receive(
+                        payload.entries(), payload.first(), payload.last())));
         registrar.playToClient(VillageWelcome.Shown.TYPE, VillageWelcome.Shown.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.VillageWelcomeClient.show(payload)));
     }
 
     /** From the Mayor the player has open: rename the village, or give it back its first name. */
     private static void handleRename(Rename payload, Player sender) {
-        MayorEntity mayor = RaidPayloads.mayorFor(payload.mayorId(), sender);
-        if (mayor == null || !(sender instanceof ServerPlayer player)) return;
+        if (!(sender instanceof ServerPlayer player)) return;
+        // Always answered: the panel waits on "Asking the Mayor..." until it hears back.
+        MayorEntity mayor = com.alex.test.town.MayorBook.changing(payload.mayorId(), sender);
+        if (mayor == null) {
+            PacketDistributor.sendToPlayer(player, new RenameReply(payload.mayorId(), false, com.alex.test.Tr.c(
+                    "chat.dynamicvillages.name.too_far", "You're too far from the Mayor. Step closer and try again.")));
+            return;
+        }
         VillageManager village = mayor.resolveManager();
-        if (village == null) return;
+        if (village == null) {
+            PacketDistributor.sendToPlayer(player, new RenameReply(payload.mayorId(), false, com.alex.test.Tr.c(
+                    "chat.dynamicvillages.name.no_village", "This Mayor has no village to rename.")));
+            return;
+        }
         Component refused = VillageNames.rename(player.server, player, village, payload.reset() ? null : payload.name());
         Component message = refused != null ? refused : payload.reset()
                 ? com.alex.test.Tr.c("chat.dynamicvillages.name.reset_done", "The village is called %s again.",

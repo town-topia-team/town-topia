@@ -25,6 +25,9 @@ public final class TavernBuilding extends Building {
 
     public static final int REQUIRED_INSTRUMENTS = 1;
 
+    /** The instrument the player picked as the stage in the Tavern window (12-21); null = the first one found. */
+    @Nullable private BlockPos chosenStage;
+
     public TavernBuilding(UUID itemFrameId, BlockPos doorPos, BlockPos itemFramePos,
                           Direction interiorDirection, Set<BlockPos> initialNavMeshBlocks) {
         super(itemFrameId, doorPos, itemFramePos, interiorDirection, initialNavMeshBlocks);
@@ -38,7 +41,7 @@ public final class TavernBuilding extends Building {
                     BlockPos pos = new BlockPos(x, y, z);
                     if (!isFunctionalBlockAccessibleFromRoom(pos)) continue;
                     BlockState state = level.getBlockState(pos);
-                    if (state.is(Blocks.NOTE_BLOCK) || state.is(Blocks.JUKEBOX)) {
+                    if (isInstrument(state)) {
                         functionalBlocks.add(pos);
                     }
                 }
@@ -47,9 +50,28 @@ public final class TavernBuilding extends Building {
         return functionalBlocks.size() >= REQUIRED_INSTRUMENTS;
     }
 
-    /** Where the bard stands to perform. */
+    /** A note block or jukebox: a stage, never a bar to lean on. */
+    public static boolean isInstrument(BlockState state) {
+        return state.is(Blocks.NOTE_BLOCK) || state.is(Blocks.JUKEBOX);
+    }
+
+    /**
+     * The player's pick for the stage, or null for automatic. A pick whose block is gone is kept: the first instrument
+     * found is used until it is back.
+     */
+    public void chooseStage(@Nullable BlockPos instrument) {
+        chosenStage = instrument == null ? null : instrument.immutable();
+    }
+
+    @Nullable
+    public BlockPos chosenStage() {
+        return chosenStage;
+    }
+
+    /** The instrument the band plays round: the player's pick while it is in the room, else the first one found. */
     @Nullable
     public BlockPos getStagePos() {
+        if (chosenStage != null && functionalBlocks.contains(chosenStage)) return chosenStage;
         return functionalBlocks.isEmpty() ? null : functionalBlocks.iterator().next();
     }
 

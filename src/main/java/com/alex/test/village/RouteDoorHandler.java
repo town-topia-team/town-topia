@@ -1,6 +1,7 @@
 package com.alex.test.village;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.mixin.TrapDoorBlockAccessor;
 import net.minecraft.world.entity.PathfinderMob;
 import java.util.HashSet;
 import java.util.Set;
@@ -9,12 +10,17 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockSetType;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -54,16 +60,55 @@ public final class RouteDoorHandler {
      * active route. This avoids touching doors the NPC merely walks past.
      */
     public void tick(PathfinderMob npc, Predicate<BlockPos> routeContainsDoor) {
+        tick(npc, routeContainsDoor, null);
+    }
+
+    /**
+     * The hatches ({@link Hatches}) a walk's route meets next, from the tile the body is in to a few
+     * ahead: {@code through}, each one in a tile's feet, head or the cell over the head (the body
+     * rises into it stepping up a staircase), opened; {@code over}, each one that is a tile's floor,
+     * walked across shut. Any other trapdoor is left as it is.
+     */
+    @FunctionalInterface
+    public interface HatchesAhead {
+        void collect(ServerLevel level, Set<BlockPos> through, Set<BlockPos> over);
+    }
+
+    /** {@link #tick(PathfinderMob, Predicate)}, and the hatches the route meets next. */
+    public void tick(PathfinderMob npc, Predicate<BlockPos> routeContainsDoor, @Nullable HatchesAhead hatchesAhead) {
         // The look for doors to open reads 50 blocks, and a walker covers well
         // under a block in 3 ticks while doors open from 2.5 blocks away, so
         // every 3rd tick still opens them in time. The first call of a new
         // handler (a new walk) looks at once. Closing is checked every tick.
         if (ticksToNextDoorLook <= 0) {
             openRouteDoors(npc, routeContainsDoor);
+            hatchesWanted.clear();
+            hatchesUnderfoot.clear();
+            hatchBlocked = false;
+            if (hatchesAhead != null && WalkFeel.hatches && npc instanceof NpcEntity) useRouteHatches(npc, hatchesAhead);
             ticksToNextDoorLook = DOOR_LOOK_EVERY_TICKS;
         }
         ticksToNextDoorLook--;
         closePassedDoors(npc);
+    }
+
+    /** Hatches the route goes through next, as last looked: kept open, never shut, while listed. */
+    private final Set<BlockPos> hatchesWanted = new HashSet<>();
+    /** Hatches the route walks across next, as last looked (reused each look). */
+    private final Set<BlockPos> hatchesUnderfoot = new HashSet<>();
+    /** At the last look a hatch the route meets next could not be made ready: the walker waits. */
+    private boolean hatchBlocked;
+    /** A hatch the route meets is worked this near (the body to its middle); the route lists it a few tiles ahead. */
+    private static final double HATCH_OPEN_DIST_SQ = 4.5 * 4.5;
+
+    /**
+     * True when at the last look a hatch the route meets next was left as it is because working it
+     * would hurt someone: shut with someone stood on it (the route goes through it), or open with
+     * someone on the ladder or the steps under it (the route walks across it). The walker waits
+     * instead of pressing on (see {@link #useRouteHatches}).
+     */
+    public boolean waitingForHatch() {
+        return hatchBlocked;
     }
 
     private static final int DOOR_LOOK_EVERY_TICKS = 3;
@@ -78,6 +123,75 @@ public final class RouteDoorHandler {
                 tryUseRouteDoor(sl, base.offset(dx, 1, dz), base, npc, routeContainsDoor);
             }
         }
+    }
+
+    /**
+     * Opens the shut hatches the route goes through next, a few tiles before the body gets there,
+     * so the head meets an open one on a ladder or a staircase. Never one someone else stands on:
+     * opened, it would drop them down the ladder or the steps. It stays shut until they step off,
+     * and {@link #waitingForHatch} tells the walker to wait. The walker itself is not asked about:
+     * the route takes it through that hatch anyway.
+     *
+     * <p>A hatch the route walks across is a floor only shut (the map is not read again when one is
+     * opened). Found open, by another villager on its way through or left open by a player, it is
+     * shut, as a person would before stepping on; with someone on the ladder or the steps under it
+     * it is left open and the walker waits for them to come through.
+     */
+    private void useRouteHatches(PathfinderMob npc, HatchesAhead hatchesAhead) {
+        if (!(npc.level() instanceof ServerLevel sl)) return;
+        hatchesAhead.collect(sl, hatchesWanted, hatchesUnderfoot);
+        for (BlockPos pos : hatchesWanted) {
+            BlockState state = sl.getBlockState(pos);
+            if (!(state.getBlock() instanceof TrapDoorBlock) || state.getValue(TrapDoorBlock.OPEN)) continue;
+            if (!Hatches.isHatch(sl, pos, state)) continue;
+            if (pos.distToCenterSqr(npc.position()) > HATCH_OPEN_DIST_SQ) continue;
+            if (isHatchStoodOn(sl, pos, npc)) {
+                hatchBlocked = true;
+                continue;
+            }
+            setOpen(sl, pos, true, npc);
+            // One found open stays open: only what this walk opened is shut behind it.
+            openedDoors.add(pos);
+        }
+        for (BlockPos pos : hatchesUnderfoot) {
+            if (hatchesWanted.contains(pos)) continue;
+            BlockState state = sl.getBlockState(pos);
+            if (!(state.getBlock() instanceof TrapDoorBlock) || !state.getValue(TrapDoorBlock.OPEN)) continue;
+            if (!Hatches.isHatch(sl, pos, state)) continue;
+            if (pos.distToCenterSqr(npc.position()) > HATCH_OPEN_DIST_SQ) continue;
+            // An iron one no hand shuts, or someone coming through: wait rather than step in.
+            if (!Hatches.handOpens(state) || isHatchInUse(sl, pos, npc)) {
+                hatchBlocked = true;
+                continue;
+            }
+            setOpen(sl, pos, false, npc);
+            openedDoors.remove(pos);
+        }
+    }
+
+    /**
+     * Someone other than the walker stands on the shut hatch at {@code pos}: a villager, a player or
+     * an animal with its feet on the plate (a plate at the bottom of the cell or at its top) and its
+     * middle over the hatch's column, so the open hole would drop it. Someone under it, on the ladder
+     * or the steps, is not on it; nor is someone beside it whose body only reaches over its edge.
+     */
+    private static boolean isHatchStoodOn(ServerLevel sl, BlockPos pos, PathfinderMob walker) {
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        AABB over = new AABB(x, y, z, x + 1, y + 2, z + 1);
+        return !sl.getEntitiesOfClass(LivingEntity.class, over,
+                e -> e != walker && e.isAlive() && !e.isSpectator() && !(e instanceof ArmorStand)
+                        && e.getY() >= y + 0.1 && e.getY() <= y + 1.25
+                        && Mth.floor(e.getX()) == x && Mth.floor(e.getZ()) == z).isEmpty();
+    }
+
+    /**
+     * A villager or player other than the walker in the open hatch at {@code pos} or on the ladder or
+     * the steps under it: shut now, it would close on them or shut them below.
+     */
+    private static boolean isHatchInUse(ServerLevel sl, BlockPos pos, PathfinderMob walker) {
+        return !sl.getEntitiesOfClass(LivingEntity.class, hatchColumn(sl, pos),
+                e -> e != walker && e.isAlive()
+                        && (e instanceof NpcEntity || (e instanceof Player p && !p.isSpectator()))).isEmpty();
     }
 
     /**
@@ -134,6 +248,9 @@ public final class RouteDoorHandler {
         return null;
     }
 
+    /** A hatch stays open while someone is on the ladder under it, looked at this far down. */
+    private static final int MAX_LADDER_UNDER_HATCH = 32;
+
     /** The most fence gates one tall gateway is taken to stack. */
     private static final int MAX_STACKED_GATES = 3;
 
@@ -177,6 +294,9 @@ public final class RouteDoorHandler {
         openedDoors.removeIf(anchor -> {
             // Held open for a led animal: leave it, and try again next tick.
             if (DoorHolds.isHeld(sl, anchor)) return false;
+            // A hatch the route still goes through: opened a few tiles early, so it may be further
+            // off than a door is when it opens. Shut only once the route has passed it.
+            if (hatchesWanted.contains(anchor)) return false;
             // Someone else is still in the doorway: kept, and tried again next tick.
             if (isDoorwayOccupied(sl, anchor, npc)) return false;
             if (anchor.distSqr(npcPos) > DOOR_CLOSE_DIST_SQ) {
@@ -240,10 +360,19 @@ public final class RouteDoorHandler {
      * not count: a ranch gate still shuts behind a villager with a sheep in
      * the gateway, or the animals walk out.
      */
+    /** A hatch's cell, the one over it, and the ladder or the steps under it: whoever is still on them, or just stepping off. */
+    private static AABB hatchColumn(ServerLevel sl, BlockPos hatch) {
+        int down = 1;
+        while (down < MAX_LADDER_UNDER_HATCH && sl.getBlockState(hatch.below(down + 1)).is(Blocks.LADDER)) down++;
+        return new AABB(hatch).expandTowards(0, -down, 0).expandTowards(0, 1, 0);
+    }
+
     private static boolean isDoorwayOccupied(ServerLevel sl, BlockPos anchor, PathfinderMob walker) {
         AABB box = new AABB(anchor);
         // Both halves of a door.
-        if (sl.getBlockState(anchor).getBlock() instanceof DoorBlock) box = box.expandTowards(0, 1, 0);
+        BlockState state = sl.getBlockState(anchor);
+        if (state.getBlock() instanceof DoorBlock) box = box.expandTowards(0, 1, 0);
+        if (state.getBlock() instanceof TrapDoorBlock) box = hatchColumn(sl, anchor);
         return !sl.getEntitiesOfClass(LivingEntity.class, box,
                 e -> e.isAlive() && (e == walker || e instanceof NpcEntity
                         || (e instanceof Player p && !p.isSpectator()))).isEmpty();
@@ -303,6 +432,15 @@ public final class RouteDoorHandler {
         BlockState state = sl.getBlockState(anchor);
         // Bug 5 (irondoors): no walker opens or shuts an iron door; only redstone does.
         if (!handOpens(state)) return;
+        if (state.getBlock() instanceof TrapDoorBlock) {
+            if (state.getValue(TrapDoorBlock.OPEN) == open || !Hatches.handOpens(state)) return;
+            sl.setBlock(anchor, state.setValue(TrapDoorBlock.OPEN, open), 10);
+            BlockSetType type = ((TrapDoorBlockAccessor) state.getBlock()).towntopia$type();
+            sl.playSound(null, anchor, open ? type.trapdoorOpen() : type.trapdoorClose(),
+                    SoundSource.BLOCKS, 1.0F, sl.getRandom().nextFloat() * 0.1F + 0.9F);
+            sl.gameEvent(npc, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, anchor);
+            return;
+        }
         if (state.getBlock() instanceof FenceGateBlock gate) {
             if (state.getValue(BlockStateProperties.OPEN) != open) {
                 sl.setBlock(anchor, state.setValue(BlockStateProperties.OPEN, open), 10);

@@ -41,11 +41,13 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
      * One selectable container. {@code framed}: items in item frames on it, which decide over
      * everything else; {@code chosen}: items picked in this screen, which decide over the
      * categories; {@code filters}: the categories, never empty; {@code keptOut}: categories it
-     * never takes.
+     * never takes; {@code discard}: a Discard Bin block (storage plan 12-21 round 7), which is no storage
+     * at all, so its categories, picked items and lock mean nothing.
      */
     public record ContainerMarker(BlockPos pos, @Nullable BlockPos partner, boolean barrel,
                                   Set<StorageBuilding.DepositFilter> filters, Set<StorageBuilding.DepositFilter> keptOut,
-                                  int items, int slots, List<Item> framed, List<Item> chosen, boolean locked) {
+                                  int items, int slots, List<Item> framed, List<Item> chosen, boolean locked,
+                                  boolean discard) {
         public ContainerMarker {
             filters = java.util.Collections.unmodifiableSet(StorageBuilding.DepositFilter.normalized(filters));
             keptOut = java.util.Collections.unmodifiableSet(StorageBuilding.DepositFilter.normalizedKeptOut(filters, keptOut));
@@ -53,8 +55,10 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
 
         ContainerMarker with(Set<StorageBuilding.DepositFilter> filters, Set<StorageBuilding.DepositFilter> keptOut,
                              List<Item> chosen, boolean locked) {
-            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked);
+            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked,
+                    discard);
         }
+
     }
 
     /** A dish the stock limit can keep ingredients for, straight from the cook's recipes. */
@@ -133,9 +137,28 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
                     storage.depositFilters(level, primary), storage.depositKeptOut(level, primary), items, slots,
                     List.copyOf(storage.frameFilter(level, primary)),
                     storage.chosenItems(level, primary),
-                    storage.isLocked(level, primary)));
+                    storage.isLocked(level, primary), false));
         }
-        this.initialSelection = selected == null ? null : storage.primaryContainerPos(level, selected);
+        // Discard bins after the storage containers, so the storage ones keep their numbers.
+        // Since round 7 a bin is the Discard Bin block: one block, read through binInventories.
+        for (BlockPos pos : storage.getDiscardBlocks()) {
+            if (!level.isLoaded(pos) || !seen.add(pos)) continue;
+            List<StorageInventory> bin = StorageBuilding.binInventories(level, List.of(pos));
+            if (bin.isEmpty()) continue;
+            int items = 0;
+            int slots = 0;
+            for (StorageInventory container : bin) {
+                slots += container.size();
+                for (int slot = 0; slot < container.size(); slot++) {
+                    items += container.peek(slot).getCount();
+                }
+            }
+            containers.add(new ContainerMarker(pos, null, true,
+                    java.util.EnumSet.of(StorageBuilding.DepositFilter.NONE), java.util.EnumSet.noneOf(StorageBuilding.DepositFilter.class),
+                    items, slots, List.of(), List.of(), false, true));
+        }
+        this.initialSelection = selected == null ? null : storage.isDiscardBin(selected)
+                ? selected : storage.primaryContainerPos(level, selected);
 
         VillageManager village = StorageRoomAccess.villageOf(level, storage);
         List<StorageBuilding> rooms = new ArrayList<>();
@@ -187,7 +210,9 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
             List<Item> framed = readItems(buf);
             List<Item> chosen = readItems(buf);
             boolean locked = buf.readBoolean();
-            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked);
+            boolean discard = buf.readBoolean();
+            return new ContainerMarker(pos, partner, barrel, filters, keptOut, items, slots, framed, chosen, locked,
+                    discard);
         }));
         this.table = buffer.readBoolean() ? buffer.readBlockPos() : null;
         this.furnace = buffer.readBoolean() ? buffer.readBlockPos() : null;
@@ -221,6 +246,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
             writeItems(buf, marker.framed());
             writeItems(buf, marker.chosen());
             buf.writeBoolean(marker.locked());
+            buf.writeBoolean(marker.discard());
         });
         buffer.writeBoolean(table != null);
         if (table != null) buffer.writeBlockPos(table);
@@ -312,7 +338,46 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     public void setLockedLocally(BlockPos pos, boolean locked) {
-        update(pos, marker -> marker.with(marker.filters(), marker.keptOut(), marker.chosen(), locked));
+        update(pos, marker -> marker.discard() ? marker : marker.with(marker.filters(), marker.keptOut(), marker.chosen(), locked));
+    }
+
+    /** The Overview tab's counts; empty until the first answer. */
+    private StorageRoomPayloads.OverviewStatus overview;
+
+    public StorageRoomPayloads.OverviewStatus overview() {
+        if (overview == null) overview = StorageRoomPayloads.OverviewStatus.empty(frameId);
+        return overview;
+    }
+
+    private boolean overviewArrived;
+
+    /** True once the server has answered at least once. */
+    public boolean hasOverview() {
+        return overviewArrived;
+    }
+
+    /** A fresh Overview from the server, for this screen only. */
+    public void setOverview(StorageRoomPayloads.OverviewStatus status) {
+        if (!status.frameId().equals(frameId)) return;
+        overview = status;
+        overviewArrived = true;
+    }
+
+    /** The client's copy after a limit edit; the server's next status replaces it. */
+    public void setLimitLocally(net.minecraft.resources.ResourceLocation item, int limit) {
+        List<StorageRoomPayloads.OverviewRow> rows = new ArrayList<>(overview().rows());
+        boolean found = false;
+        for (int i = 0; i < rows.size(); i++) {
+            StorageRoomPayloads.OverviewRow row = rows.get(i);
+            if (row.item().equals(item)) {
+                rows.set(i, new StorageRoomPayloads.OverviewRow(item, row.village(), row.room(), limit));
+                found = true;
+            }
+        }
+        if (!found && limit >= 0) rows.add(new StorageRoomPayloads.OverviewRow(item, 0, 0, limit));
+        StorageRoomPayloads.OverviewStatus old = overview();
+        overview = new StorageRoomPayloads.OverviewStatus(frameId, old.roomUsed(), old.roomSlots(), old.villageUsed(),
+                old.villageSlots(), old.rooms(), old.bins(), old.binItems(), rows);
     }
 
     /** The client's copy after a row edit; the server's next status replaces it. */

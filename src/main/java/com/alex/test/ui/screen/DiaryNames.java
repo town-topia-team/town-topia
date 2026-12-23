@@ -1,0 +1,93 @@
+package com.alex.test.ui.screen;
+
+import com.alex.test.Tr;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.Item;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Item names as someone would write them in a sentence (diary characters round 5): "cookies", "24 oak logs", "three
+ * loaves of bread" instead of "cookie", "24 oak log", "3 bread". The rules are English; any other language gets the
+ * item's own name unchanged.
+ */
+final class DiaryNames {
+
+    private DiaryNames() {}
+
+    /** Last words of names that have no plural: "some bread", "64 cobblestone". */
+    private static final Set<String> UNCOUNTED = Set.of("bread", "beef", "mutton", "pork", "rabbit", "cod", "salmon", "fish",
+            "stew", "soup", "flesh", "kelp", "honey", "milk", "wool", "leather", "string", "coal", "charcoal", "redstone",
+            "wheat", "sugar", "bamboo", "sand", "gravel", "dirt", "cobblestone", "stone", "clay", "flint", "iron", "gold",
+            "copper", "chicken", "pufferfish", "lazuli", "dust", "gunpowder", "meal", "deepslate", "andesite", "diorite", "granite", "tuff",
+            "calcite", "obsidian", "ice", "snow", "glass", "sandstone", "basalt", "netherrack", "mud", "moss", "wax",
+            "paper", "quartz", "rice", "pasta", "cheese", "butter", "salad", "jam", "juice", "tea", "coffee", "bacon",
+            "ham", "meat", "dough", "flour", "salt", "corn", "popcorn", "chocolate", "porridge", "curry", "toast", "tofu",
+            "cane", "blackstone", "dripstone", "terracotta", "concrete", "powder", "debris", "seagrass", "grass", "wood");
+
+    static boolean english() {
+        return Minecraft.getInstance().getLanguageManager().getSelected().startsWith("en");
+    }
+
+    /** The name for "some ...": "cookies", "bread", "rabbit stew". */
+    static String some(Item item) {
+        String name = item.getDescription().getString();
+        return english() ? plural(name.toLowerCase(Locale.ROOT)) : name;
+    }
+
+    /** An amount of it, small numbers in words: "24 steaks", "one steak", "three loaves of bread". */
+    static String amount(Item item, int count) {
+        String name = item.getDescription().getString();
+        if (!english()) return count + " " + name;
+        name = name.toLowerCase(Locale.ROOT);
+        String number = number(count);
+        if (name.endsWith("bread")) return number + (count == 1 ? " loaf of " : " loaves of ") + name;
+        if (name.endsWith(" stew") || name.endsWith(" soup")) return number + (count == 1 ? " bowl of " : " bowls of ") + name;
+        if (uncounted(name)) return number + (count == 1 ? " piece of " : " pieces of ") + name;
+        return number + " " + (count == 1 ? name : plural(name));
+    }
+
+    /** One to twelve in words, above that in digits. */
+    static String number(int count) {
+        String[] words = DiaryVoice.lines(DiaryDayWords.numbers());
+        return count >= 1 && count <= words.length ? words[count - 1] : Integer.toString(count);
+    }
+
+    /** "once", "twice", "three times" ... and "many, many times" past the list. */
+    static String times(int count) {
+        String[] words = DiaryVoice.lines(DiaryDayWords.times());
+        return words.length == 0 ? Integer.toString(count) : words[com.alex.test.compat.J21.clamp(count, 1, words.length) - 1];
+    }
+
+    /** "cookies", "cookies and bread", "cookies, carrots and bread", "cookies, carrots, bread and more". */
+    static String list(List<String> names) {
+        return switch (names.size()) {
+            case 0 -> "";
+            case 1 -> names.get(0);
+            case 2 -> Tr.s("screen.dynamicvillages.diary.list.two", "%s and %s", names.get(0), names.get(1));
+            case 3 -> Tr.s("screen.dynamicvillages.diary.list.three", "%s, %s and %s", names.get(0), names.get(1), names.get(2));
+            default -> Tr.s("screen.dynamicvillages.diary.list.more", "%s, %s, %s and more", names.get(0), names.get(1), names.get(2));
+        };
+    }
+
+    private static boolean uncounted(String name) {
+        return UNCOUNTED.contains(name.substring(name.lastIndexOf(' ') + 1));
+    }
+
+    /** English plural of a lower case item name; "block of iron" gives "blocks of iron". */
+    static String plural(String name) {
+        int of = name.indexOf(" of ");
+        if (of > 0) return plural(name.substring(0, of)) + name.substring(of);
+        if (name.isEmpty() || uncounted(name)) return name;
+        char last = name.charAt(name.length() - 1);
+        char before = name.length() > 1 ? name.charAt(name.length() - 2) : ' ';
+        if (name.endsWith("ss") || name.endsWith("us") || name.endsWith("sh") || name.endsWith("ch") || last == 'x') return name + "es";
+        if (last == 's') return name;
+        if (last == 'y' && "aeiou".indexOf(before) < 0) return name.substring(0, name.length() - 1) + "ies";
+        if (name.endsWith("loaf")) return name.substring(0, name.length() - 1) + "ves";
+        if (name.endsWith("potato") || name.endsWith("tomato")) return name + "es";
+        return name + "s";
+    }
+}

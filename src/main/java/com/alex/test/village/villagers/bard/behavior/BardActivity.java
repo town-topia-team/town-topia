@@ -13,6 +13,7 @@ import com.alex.test.village.brain.EveningSchedule;
 import com.alex.test.village.brain.FleeActivity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.OpenGround;
+import com.alex.test.village.brain.StandClaims;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.building.Building;
@@ -327,6 +328,7 @@ public final class BardActivity extends WorkActivity {
             band.leave(ctx.npc());
             band = null;
         }
+        if (bandSpot != null && bardId != null) StandClaims.release(ctx.level(), bandSpot, bardId);
     }
 
     private void stopPiano(Context ctx) {
@@ -398,11 +400,13 @@ public final class BardActivity extends WorkActivity {
         // The music is on: guests may get up and dance to it.
         if (myPiano || eveningInstruments) {
             com.alex.test.village.brain.TavernDances.duringSet(ctx, eveningVenue);
+            com.alex.test.village.brain.DiaryBook.gotThere(ctx.npc(), com.alex.test.village.brain.EveningPlanner.Plan.BARD);
         }
         if (myPiano) {
             if (piano.finished(now)) {
                 workedThisSession = true;
                 stopPiano(ctx);
+                com.alex.test.village.brain.TavernMoments.songEnded(eveningVenue.getItemFrameId(), now);   // guests clap or toast
                 eveningInstruments = true;
                 diary(ctx, "BARD piano finished; the band plays on");
                 return Status.RUNNING;
@@ -419,6 +423,7 @@ public final class BardActivity extends WorkActivity {
                 lastPianoAward = now;
                 boostNearbyHappiness(ctx, null);
                 ctx.brain().onBardBurstCompleted(ctx);
+                com.alex.test.village.brain.DiaryWork.count(ctx, "PLAYED", 160);
             }
             return Status.RUNNING;
         }
@@ -426,31 +431,49 @@ public final class BardActivity extends WorkActivity {
             BlockPos stage = eveningVenue instanceof TavernBuilding tavern ? tavern.getStagePos() : null;
             pianoStage = tileNearest(stage != null ? stage : eveningVenue.getDoorPos());
             if (pianoStage == null) return Status.FAILED;
-            bandSpot = band.claimSpot(bardId, eveningVenue, pianoStage, band.audience(ctx, eveningVenue, now));
-            if (bandSpot == null) bandSpot = pianoStage;
-            if (bandSpot.distSqr(ctx.npc().blockPosition()) > 2) {
-                move = new MoveActivity(bandSpot, VillagerModel.WALK_SPEED);
+            pianoStage = band.keepStage(bardId, eveningVenue, pianoStage);
+            bandSpot = band.claimSpot(bardId, ctx.level(), ctx.mgr().getGraph(), eveningVenue, pianoStage,
+                    band.audience(ctx, eveningVenue, now), tile -> bandTileFree(ctx, tile));
+            if (bandSpot == null) {
+                diary(ctx, "BARD finds no free place in the band by the stage; dances this set out");
+            } else {
+                walkToBandSpot(ctx);
             }
         }
         if (move != null) {
+            // Band spots R1: the place stays claimed on the way, so no guest picks it meanwhile.
+            if (bandSpot != null) StandClaims.claim(ctx.level(), bandSpot, bardId);
             ctx.npc().setAnimation(VillagerAnimationState.WALK);
             Status status = move.tickOuter(ctx);
             if (status == Status.RUNNING) return status;
             move.stop(ctx);
             move = null;
             if (status == Status.FAILED) {
-                // Its place in the line could not be reached: it stands at the stage instead.
-                // Giving up here used to end the bard's set for the whole night.
+                // Its place in the line could not be reached. Giving up here used to end the bard's set for the
+                // whole night. Band spots R1: it stands at the stage only when no other bard has a place (the stage
+                // is the first bard's), else it gives the place up and dances this set out.
                 if (bandSpot == null || bandSpot.equals(pianoStage)) return status;
-                diary(ctx, "BARD could not reach its place in the band at " + bandSpot.toShortString()
-                        + "; playing from the stage");
-                bandSpot = pianoStage;
-                if (bandSpot.distSqr(ctx.npc().blockPosition()) > 2) {
-                    move = new MoveActivity(bandSpot, VillagerModel.WALK_SPEED);
-                    return Status.RUNNING;
+                StandClaims.release(ctx.level(), bandSpot, bardId);
+                band.giveUpSpot(bardId);
+                if (band.othersHaveSpots(bardId)) {
+                    diary(ctx, "BARD could not reach its place in the band at " + bandSpot.toShortString()
+                            + "; dances this set out");
+                    bandSpot = null;
+                } else {
+                    diary(ctx, "BARD could not reach its place in the band at " + bandSpot.toShortString()
+                            + "; playing from the stage");
+                    bandSpot = pianoStage;
+                    if (walkToBandSpot(ctx)) return Status.RUNNING;
                 }
             }
         }
+        if (bandSpot == null) {
+            // Band spots R1: no place in the band: it dances (stands, with Dancing off) where it is, as a fifth bard does.
+            ctx.npc().setAnimation(danceOrStand(settings));
+            faceGuests(ctx, now);
+            return Status.RUNNING;
+        }
+        holdBandSpot(ctx);
         BardInstrument given = band.ready(bardId);
         if (given != null) {
             bandPart = given;
@@ -656,6 +679,41 @@ public final class BardActivity extends WorkActivity {
     }
 
     /** Waits at the stage until guests come. */
+    /** Band spots R1: as far as a bard is moved onto its tile's middle when it stands close (blocks). */
+    private static final double BAND_SNAP_MAX = 0.6;
+
+    /** Band spots R1: no other villager stands on the tile or has claimed it on the way. */
+    private boolean bandTileFree(Context ctx, BlockPos tile) {
+        if (!StandClaims.isFreeFor(ctx.level(), tile, bardId)) return false;
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity other = m.puppet();
+            if (other != null && other != ctx.npc() && other.isAlive() && NavGraph.feetCell(other).equals(tile)) return false;
+        }
+        return true;
+    }
+
+    /** Band spots R1: walks onto its band tile itself (not only near it); true when a walk was started. */
+    private boolean walkToBandSpot(Context ctx) {
+        StandClaims.claim(ctx.level(), bandSpot, bardId);
+        if (bandSpot.equals(NavGraph.feetCell(ctx.npc()))) return false;
+        move = new MoveActivity(bandSpot, VillagerModel.WALK_SPEED, true, true);
+        return true;
+    }
+
+    /**
+     * Band spots R1: at its place, every tick. Keeps the tile claimed (guests choosing where to stand skip it) and, once
+     * on it or close beside it, stands on its middle, so bards a tile apart never touch.
+     */
+    private void holdBandSpot(Context ctx) {
+        StandClaims.claim(ctx.level(), bandSpot, bardId);
+        NpcEntity npc = ctx.npc();
+        if (!npc.onGround() || NavGraph.feetCell(npc).getY() != bandSpot.getY()) return;
+        double dx = bandSpot.getX() + 0.5 - npc.getX(), dz = bandSpot.getZ() + 0.5 - npc.getZ();
+        double d2 = dx * dx + dz * dz;
+        if (d2 < 0.0025 || d2 > BAND_SNAP_MAX * BAND_SNAP_MAX) return;
+        npc.setPos(bandSpot.getX() + 0.5, npc.getY(), bandSpot.getZ() + 0.5);
+    }
+
     private void waitAtStage(Context ctx) {
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         BlockPos door = eveningVenue.getDoorPos();
@@ -668,10 +726,27 @@ public final class BardActivity extends WorkActivity {
 
     @Nullable
     private BlockPos tileNearest(@Nullable BlockPos anchor) {
+        return tileNearest(eveningVenue, anchor);
+    }
+
+    /** Tavern window (12-21): where the bards of a full band ({@link #BAND_MOST}) would stand here, first bard first. */
+    public static java.util.List<BlockPos> bandPlaces(net.minecraft.server.level.ServerLevel level, @Nullable NavGraph graph,
+                                                                 TavernBuilding tavern) {
+        // With no note block or jukebox they play nearest the door, as in the evening itself.
+        BlockPos instrument = tavern.getStagePos();
+        BlockPos stage = tileNearest(tavern, instrument != null ? instrument : tavern.getDoorPos());
+        return stage == null ? java.util.List.of() : TavernBand.places(level, graph, tavern, stage);
+    }
+
+    /** The most bards one tavern's band takes. */
+    public static final int BAND_MOST = TavernBand.MAX_PLAYERS;
+
+    @Nullable
+    private static BlockPos tileNearest(Building venue, @Nullable BlockPos anchor) {
         if (anchor == null) return null;
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (BlockPos tile : eveningVenue.getNavMeshBlocks()) {
+        for (BlockPos tile : venue.getNavMeshBlocks()) {
             double d = tile.distSqr(anchor);
             if (d < bestDist) { bestDist = d; best = tile; }
         }
@@ -758,6 +833,8 @@ public final class BardActivity extends WorkActivity {
         if (--stopTimer > 0) return;
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         restTimer = REST_TICKS;
+        // A bard playing alone at the tavern (no band song) finished a piece: the guests may clap or toast.
+        if (eveningVenue != null) com.alex.test.village.brain.TavernMoments.songEnded(eveningVenue.getItemFrameId(), ctx.level().getGameTime());
     }
 
     /**
@@ -800,6 +877,7 @@ public final class BardActivity extends WorkActivity {
         // Music volume is only how loud players hear it, day and tavern alike (F2: the tavern used to skip volume 0).
         int boosted = boostNearbyHappiness(ctx, null);
         ctx.brain().onBardBurstCompleted(ctx);
+        com.alex.test.village.brain.DiaryWork.count(ctx, "PLAYED", AWARD_TICKS);
         diary(ctx, "BARD burst " + burstsCompleted + " complete, "
                 + boosted + " listener(s) happier");
     }
@@ -934,6 +1012,15 @@ public final class BardActivity extends WorkActivity {
         if (serenadeTarget == null) return;
         VISITS.put(serenadeTarget.npcId, new Visit(ctx.npc().getUUID(), ctx.npc().blockPosition(),
                 ctx.level().getGameTime()));
+    }
+
+    /**
+     * The tavern set plays on while a player has the bard's menu open, and so does a serenade piece
+     * already playing: the music cannot be paused, so the pose is not.
+     */
+    @Override
+    public boolean carriesOnWithScreenOpen() {
+        return isEveningSet() || isPlayingPiece();
     }
 
     /** Whether a serenade piece or a stop's track is playing now: it is played to its end, even with the bard's menu open. */
@@ -1084,6 +1171,7 @@ public final class BardActivity extends WorkActivity {
         String name = listener != null ? listener.getName().getString() : target.npcId.toString().substring(0, 8);
         diary(ctx, String.format("BARD played for %s (wellbeing %.0f -> %.0f), %d listener(s) happier",
                 name, before, wellbeing(target), boosted));
+        com.alex.test.village.brain.DiaryWork.count(ctx, "PLAYED", serenadePiece.holdTicks);
         clearSerenade(ctx);
     }
 

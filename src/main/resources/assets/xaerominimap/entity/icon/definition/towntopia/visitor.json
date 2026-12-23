@@ -1,0 +1,6 @@
+{
+  "_comment": "Visiting merchants show as an emerald on Xaero's Minimap and Diorama. A resource pack can replace this file.",
+  "variants": {
+    "default": "item:minecraft:emerald"
+  }
+}

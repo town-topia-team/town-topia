@@ -108,6 +108,39 @@ public final class BuildingRegistrationMessages {
     }
 
     /**
+     * A Tavern (12-21): what it uses, then what this one offers (chairs, bar spots, standing room, guest beds), and a
+     * short tip for each that is missing. Without the walking map yet only the list is said, since nothing could be
+     * counted.
+     */
+    public static List<Component> forTavern(net.minecraft.server.level.ServerLevel level,
+                                            @Nullable com.alex.test.village.NavGraph graph,
+                                            com.alex.test.village.building.TavernBuilding tavern) {
+        List<Component> messages = new ArrayList<>(forType(TokenType.TAVERN));
+        if (graph == null) return List.copyOf(messages);
+        com.alex.test.village.brain.TavernTables.Offer offer =
+                com.alex.test.village.brain.TavernTables.offer(level, graph, tavern);
+        messages.add(Tr.c("chat.dynamicvillages.building.tavern.offer",
+                "Chairs: %1$s, bar spots: %2$s, standing room: %3$s, guest beds: %4$s.",
+                offer.chairs(), offer.barSpots(), offer.standing(), offer.guestBeds())
+                .withStyle(ChatFormatting.GRAY));
+        if (offer.chairs() == 0) {
+            messages.add(Tr.c("chat.dynamicvillages.building.tavern.no_chairs",
+                    "No chairs yet: put chairs at tables so guests can sit.").withStyle(ChatFormatting.GOLD));
+        }
+        if (offer.barSpots() == 0) {
+            messages.add(Tr.c("chat.dynamicvillages.building.tavern.no_bar",
+                    "No bar yet: a row of blocks with floor beside it makes one.").withStyle(ChatFormatting.GRAY));
+        }
+        if (offer.guestBeds() == 0) {
+            messages.add(Tr.c("chat.dynamicvillages.building.tavern.no_beds",
+                    "No guest beds: beds inside let visitors stay the night.").withStyle(ChatFormatting.GRAY));
+        }
+        messages.add(Tr.c("chat.dynamicvillages.building.tavern.window",
+                "Right click the token to see the room and what it still needs.").withStyle(ChatFormatting.GRAY));
+        return List.copyOf(messages);
+    }
+
+    /**
      * The Mine briefing, kept to two lines (three when deep): its height and
      * ores, then what to keep clear and where its settings are. Tunnel lengths,
      * ore heights and the Mayor's setting are left to the Mine screen and the guide.
@@ -214,6 +247,42 @@ public final class BuildingRegistrationMessages {
         if (noArcher) {
             messages.add(Tr.c("chat.dynamicvillages.building.range.no_archer",
                     "Nobody will practise here yet. You need an archer: buy an Archer token from the Mayor.")
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        return List.copyOf(messages);
+    }
+
+    /**
+     * A ready Dig Site: registered and what it uses, then how big and deep, how many Delvers fit, its
+     * workshop and grindstone, a tip for each missing, and one when the village has no Delver yet.
+     */
+    public static List<Component> forDigSite(com.alex.test.village.building.DigSiteBuilding site,
+                                             boolean noRelicHunter) {
+        // 12-21: the same opening as other buildings ("registered", then what it uses), then what this one has.
+        List<Component> messages = new ArrayList<>(forType(TokenType.DIG_SITE));
+        int deepest = site.shape() == null ? 0 : site.shape().deepest();
+        messages.add(Tr.c("chat.dynamicvillages.building.dig_site.has",
+                "This one: a pit of %1$s blocks of ground, %2$s deep, room for %3$s Delver(s).",
+                site.pitCells().size(), deepest, site.hunterSlots()).withStyle(ChatFormatting.GRAY));
+        Component yes = Tr.c("chat.dynamicvillages.building.dig_site.yes", "yes");
+        Component no = Tr.c("chat.dynamicvillages.building.dig_site.no", "no");
+        messages.add(Tr.c("chat.dynamicvillages.building.dig_site.workshop_has",
+                "Crafting table: %1$s, furnace: %2$s, grindstone: %3$s.",
+                site.craftingTable() != null ? yes : no, site.furnace() != null ? yes : no,
+                site.hasGrindstone() ? yes : no).withStyle(ChatFormatting.GRAY));
+        if (!site.hasWorkshop()) {
+            messages.add(Tr.c("chat.dynamicvillages.building.dig_site.no_workshop",
+                    "Put a crafting table and a furnace on the flat ground inside, so the Delver can make bricks, ladders and pots.")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (!site.hasGrindstone()) {
+            messages.add(Tr.c("chat.dynamicvillages.building.dig_site.no_grindstone",
+                    "Add a grindstone there too, and the Delver grinds spare stone into gravel, sand and flint.")
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (noRelicHunter) {
+            messages.add(Tr.c("chat.dynamicvillages.building.dig_site.no_hunter",
+                    "Nobody digs here yet. You need a Delver: buy a Delver token from the Mayor.")
                     .withStyle(ChatFormatting.GOLD));
         }
         return List.copyOf(messages);

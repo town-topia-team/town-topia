@@ -1,5 +1,7 @@
 package com.alex.test.village.building;
 
+import com.alex.test.block.DiscardBinBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import com.alex.test.ui.StorageRoomMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -49,9 +51,11 @@ public final class StorageRoomAccess {
     }
 
     @Nullable public static StorageBuilding forContainer(ServerLevel level, BlockPos pos) {
-        if (!StorageContainers.isStorageBlock(level.getBlockState(pos))) return null;
+        BlockState state = level.getBlockState(pos);
+        if (!StorageContainers.isStorageBlock(state) && !DiscardBinBlock.isBin(state)) return null;
         for (StorageBuilding storage : rooms(level)) {
-            if (storage.getFunctionalBlocks().contains(pos)) return storage;
+            // A Discard Bin is no storage, but it is still managed from its room's screen.
+            if (storage.getFunctionalBlocks().contains(pos) || storage.isDiscardBin(pos)) return storage;
         }
         return null;
     }
@@ -114,7 +118,8 @@ public final class StorageRoomAccess {
         if (!canOpenFromContainer(player, pos)) return false;
         StorageBuilding storage = forContainer((ServerLevel) player.level(), pos);
         if (storage == null) return false;
-        open(player, storage, storage.primaryContainerPos((ServerLevel) player.level(), pos));
+        ServerLevel level = (ServerLevel) player.level();
+        open(player, storage, storage.isDiscardBin(pos) ? pos : storage.primaryContainerPos(level, pos));
         return true;
     }
 

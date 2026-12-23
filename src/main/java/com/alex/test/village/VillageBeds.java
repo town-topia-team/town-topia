@@ -723,6 +723,15 @@ final class VillageBeds {
         return false;
     }
 
+    /** @see VillageManager#isBedOutOfSight */
+    boolean isBedOutOfSight(UUID villagerId) {
+        SavedBedAssignment claim = claimOf(villagerId);
+        ServerLevel level = village.getLevel();
+        if (claim == null || level == null) return false;
+        return !level.isLoaded(claim.bedPos())
+                || !buildings.isRegistered(claim.buildingId()) && buildings.savedBuildingLoading(claim.buildingId());
+    }
+
     /** @see VillageManager#isVillagerBed */
     boolean isVillagerBed(BlockPos bed) {
         if (bedOwners.containsKey(bed.asLong())) return true;

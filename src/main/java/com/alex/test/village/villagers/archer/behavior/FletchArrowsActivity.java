@@ -5,6 +5,7 @@ import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.VillagerDiary;
@@ -333,6 +334,7 @@ public final class FletchArrowsActivity extends Activity {
             }
             case CRAFTING -> {
                 CraftingStation.face(ctx.npc(), table.table());
+                CraftingBubble.working(ctx.level(), table.table(), product == Product.BOW ? Items.BOW : Items.ARROW);
                 ctx.npc().setAnimation(workAnimation(ctx));
                 if (--timer > 0) return Status.RUNNING;
                 ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -562,6 +564,7 @@ public final class FletchArrowsActivity extends Activity {
         }
         ctx.level().playSound(null, table.table(), SoundEvents.VILLAGER_WORK_FLETCHER,
                 SoundSource.NEUTRAL, 0.8f, 1.0f);
+        CraftingBubble.made(ctx.level(), table.table(), new ItemStack(product == Product.BOW ? Items.BOW : Items.ARROW));
         return true;
     }
 

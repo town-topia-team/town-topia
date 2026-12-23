@@ -1,6 +1,8 @@
 package com.alex.test.village.brain;
 
 import com.alex.test.village.stats.VillagerStats;
+import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity;
 
 /**
  * Top-level leisure activity: scores between {@link WanderActivity},
@@ -39,6 +41,9 @@ public final class LeisureActivity extends Activity {
     /** Time of day (9000 = mid afternoon) from which the campfire is the favourite place to idle. */
     private static final long CAMPFIRE_EVENING_FROM = 9_000L;
 
+    /** An enchanter waiting for lapis or blank books reads in this many of a hundred free moments. */
+    private static final int WAITING_ENCHANTER_READS = 75;
+
     private Activity sub;
     private int ticks;
 
@@ -55,7 +60,8 @@ public final class LeisureActivity extends Activity {
             sub = null;
             return Status.DONE;
         }
-        if (++ticks >= SLICE_TICKS) {
+        // A book off the shelf is read and put back first: 20 seconds at most.
+        if (++ticks >= SLICE_TICKS && !(sub instanceof EnchanterActivity shelf && shelf.isReading())) {
             sub.stop(ctx);
             sub = null;
             return Status.DONE;
@@ -94,6 +100,11 @@ public final class LeisureActivity extends Activity {
         if (ctx.brain().profession() == com.alex.test.village.villagers.core.Profession.CHILD
                 && com.alex.test.village.villagers.child.behavior.KidPlayActivity.worthPlaying(ctx)) {
             return new com.alex.test.village.villagers.child.behavior.KidPlayActivity();
+        }
+        // An enchanter out of lapis or blank books mostly reads at the library's shelves until some come.
+        if (ctx.brain().profession() == Profession.ENCHANTER && EnchanterActivity.readsWhileWaiting(ctx)
+                && ctx.npc().getRandom().nextInt(100) < WAITING_ENCHANTER_READS) {
+            return EnchanterActivity.whileWaiting();
         }
         // A lit campfire in the village draws people in: one free moment in three by day,
         // two in three from late afternoon on, when the day's work is winding down.

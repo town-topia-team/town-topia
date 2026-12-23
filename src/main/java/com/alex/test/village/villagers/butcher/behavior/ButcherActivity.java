@@ -25,7 +25,6 @@ import com.alex.test.village.villagers.butcher.lead.LeadWalk;
 import com.alex.test.village.villagers.butcher.lead.LedAnimals;
 import com.alex.test.village.villagers.butcher.lead.RanchStrays;
 import com.alex.test.village.villagers.butcher.settings.ButcherSettingsSchema;
-import com.alex.test.village.villagers.guard.GuardBalance;
 import com.alex.test.village.villagers.guard.GuardSwordUtils;
 import com.alex.test.village.villagers.rancher.RanchAnimals;
 import com.alex.test.village.villagers.rancher.RanchClaims;
@@ -53,7 +52,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -80,7 +81,10 @@ import java.util.UUID;
  * through, then shut behind it ({@link LeadDoorways}). At the chopping block
  * the butcher kills it the vanilla way, sword blow by sword blow; the animal
  * drops its own loot table, the butcher's skill adds to it
- * ({@link ButcherDrops}), and the butcher gathers it up (COLLECT).
+ * ({@link ButcherDrops}), and the butcher gathers it up (COLLECT). The meat is
+ * then cut up on the block (BLOCK): a show, it is in the pack already.
+ *
+ * <p>How each of these looks is {@link ButcherMoves}' business.
  *
  * <p>Up to {@link ButcherBalance#cullsPerShift} animals a shift, then the pack is banked.
  * Every way a walk can go wrong ends in {@link #abandonLead}, which lets the
@@ -89,22 +93,16 @@ import java.util.UUID;
  */
 public final class ButcherActivity extends WorkActivity {
 
-    private enum State { PICK, GO_TO_ANIMAL, LEASH, LEAD_OUT, WALK_BACK, ENTER, KILL, COLLECT, SHARPEN, DEPOSIT, STRAY }
+    private enum State { PICK, GO_TO_ANIMAL, LEASH, LEAD_OUT, WALK_BACK, ENTER, KILL, COLLECT, BLOCK, SHARPEN, DEPOSIT, STRAY }
 
     /**
      * Ticks per sword swing: a level-1 guard's pace and a little slower, a
      * deliberate chop rather than a fight (well past the 10-tick hurt immunity).
+     * The clips are made for it: another pace needs new ones (tools/butcher).
      */
-    public static final int BLOW_TICKS = GuardBalance.attackTicks(1) + 4;
-    /**
-     * Ticks into a swing when the blade lands: the overhead chop is blended in
-     * first, then comes down at {@link VillagerAnimationState#ATTACK_DOWN_CONTACT}
-     * of its clip, both paced to fit the swing (NpcEntity.startChopAnimation).
-     */
-    private static final int STRIKE_TICKS = Math.max(1, Math.round(BLOW_TICKS
-            * (VillagerAnimationState.WORK_BLEND_TICKS
-                    + VillagerAnimationState.ATTACK_DOWN_CONTACT * VillagerAnimationState.ATTACK_DOWN_TICKS)
-            / (VillagerAnimationState.WORK_BLEND_TICKS + VillagerAnimationState.ATTACK_DOWN_TICKS)));
+    public static final int BLOW_TICKS = VillagerAnimationState.BUTCHER_BLOW_TICKS;
+    /** Ticks into a swing when the blade lands, in every blow clip. */
+    private static final int STRIKE_TICKS = VillagerAnimationState.BUTCHER_BLOW_HIT;
     /** Blows without a kill before the butcher gives the animal up. */
     private static final int MAX_BLOWS = 12;
     /** Meat the pack must have room for before a kill: a vanilla roll's worth. */
@@ -115,18 +113,35 @@ public final class ButcherActivity extends WorkActivity {
     private static final int COLLECT_LIMIT = 200;
     /** Marked drops this far from where the animal fell are gathered. */
     private static final double COLLECT_RADIUS = 4.0;
-    /** Ticks at the grindstone. */
-    public static final int SHARPEN_TICKS = 80;
+    /** This near a drop the butcher bends down for it; one further off, in reach too, it walks up to first. */
+    private static final double SCOOP_SQ = 1.5 * 1.5;
+    /** The meat of this many animals a day is cut up on the block: those that pay in full. */
+    public static final int CUT_UP_A_DAY = ButcherBalance.FULL_DAY_KILLS;
+    /** Further than this from the chopping block, the shift ends without a last look at it. */
+    private static final double FINISH_RANGE_SQ = 8.0 * 8.0;
+    /** Ticks at the grindstone, the look at the edge after it included. */
+    public static final int SHARPEN_TICKS = VillagerAnimationState.BUTCHER_GRIND_TICKS + VillagerAnimationState.BUTCHER_CHECK_TICKS;
     /** Durability a grindstone visit gives back: 1 or 2, once a day. It slows the wear, it does not undo it. */
     private static final int SHARPEN_MIN = 1;
     private static final int SHARPEN_MAX = 2;
     /** The village day of the last grindstone visit, on the butcher's brain data (survives a reload). */
     private static final String TAG_SHARPEN_DAY = "ButcherSharpenDay";
+    /** Where a kill's drops lie until they are gathered, and when they fell: kept over the end of a shift and a reload. */
+    private static final String TAG_DROPS_AT = "ButcherDropsAt", TAG_DROPS_SINCE = "ButcherDropsSince";
+    /** Items lie on the ground this long (5 minutes). */
+    private static final long DROPS_LAST_TICKS = 6000L;
+    /** Further from its last kill than this at a shift's start, it does not go back. */
+    private static final double DROPS_BACK_RANGE = 96.0;
 
     /** A Butchery further than this from the ranch gate is no use to it. */
     public static final double MAX_BUTCHERY_DIST = 96.0;
 
     private static final double REACH_SQ = 6.25;
+    /**
+     * Stepping up to the animal with the lead he lets it go only this far off: at {@link #REACH_SQ} one that ambled along at the
+     * edge of his reach sent him back and forth every other tick. {@code RanchStepUp} covers about three blocks.
+     */
+    private static final double LET_GO_SQ = 9.0;
     /** Walks that found no way to the animal before the butcher leaves it. */
     private static final int MAX_CHASE_REPATHS = 4;
     /** And the longest a chase goes on: 30 s. */
@@ -147,6 +162,12 @@ public final class ButcherActivity extends WorkActivity {
     private static final int PUT_IN_TICKS = 100;
     /** Put in only while it is this near the butcher: stuck by the door, not lost down the street. */
     private static final double PUT_IN_RANGE = 8.0;
+    /** What the leaf of an open single door leaves of the doorway (13/16): a cow, a pig or a sheep, 0.9 wide, never fits. */
+    private static final double DOOR_GAP = 13.0 / 16.0;
+    /** Hauled at that long, two heaves on the rope with the second just done, and one too wide for the door is through it. */
+    private static final int HAULED_IN_TICKS = 64;
+    /** Only one this near: right outside the door, not lagging down the street. */
+    private static final double HAUL_RANGE = 4.5;
 
     private State state = State.PICK;
 
@@ -156,6 +177,8 @@ public final class ButcherActivity extends WorkActivity {
     @Nullable private ButcheryBuilding.WorkSpots spots;
     @Nullable private MoveActivity move;
     @Nullable private BlockPos chaseDest;
+    /** This chase ended with a fence between them: on to the animal's own tile. */
+    private boolean roundByGate;
     @Nullable private Activity sub;
     @Nullable private GetToolActivity fetchTool;
     /** What {@link #fetchTool} is fetching: the lead or the sword. */
@@ -179,7 +202,33 @@ public final class ButcherActivity extends WorkActivity {
     private int enterTicks;
     /** Why the last try to put the animal in said no on this walk, for the give-up's log line. */
     @Nullable private String putInNo;
+    /** The lead going on, from the last steps up to the animal on; null when it is not at it. */
+    @Nullable private ButcherMoves.LeadOn leadOn;
+    /** Butcher and animal in their places for the blows. */
+    @Nullable private ButcherMoves.Stance stance;
+    private boolean squaredUp;
     private int blows;
+    /** The last stroke of a kill is still being played, sword in hand, while the drops land. */
+    private boolean swordOut;
+    /** Ticks the drops get this time: at least {@link #DROP_SETTLE_TICKS}, and the end of that stroke. */
+    private int settleFor = DROP_SETTLE_TICKS;
+    /** Ticks into bending down for the drops in reach; -1 when it is not. */
+    private int scoop = -1;
+    /** Something in reach did not fit the pack at the last scoop. */
+    private boolean leftForRoom;
+    /** The walk up to a drop is over, in reach of it but no nearer: gathered from there. */
+    private boolean scoopFromHere;
+    /** The meat of the last kill, cut up on the block next; empty when there is none, or it is done. */
+    private ItemStack cutNext = ItemStack.EMPTY;
+    /** What is still to do at the block, the first one now; the walk there comes first ({@link #blockTicks} -1). */
+    private final java.util.ArrayDeque<VillagerAnimationState> blockMoves = new java.util.ArrayDeque<>();
+    @Nullable private ButcheryBuilding.WorkSpots blockAt;
+    private int blockTicks = -1;
+    /** The last little step onto the tile's middle, at the block and at the grindstone. */
+    @Nullable private com.alex.test.village.brain.CraftingStation footing;
+    @Nullable private BlockPos sharpenAt;
+    /** This shift: the cleaver was drawn along the steel, meat was cut, the cleaver was put away for the day. */
+    private boolean steeled, cutThisSession, finished;
     private int collectTicks;
     /** Drops this gathering walked to and could not get within reach of; they are left where they lie. */
     private final Set<UUID> skippedDrops = new HashSet<>();
@@ -187,6 +236,8 @@ public final class ButcherActivity extends WorkActivity {
     @Nullable private ItemEntity walkingTo;
     /** Where the last kill fell; its drops are gathered from around here. Null once gathered. */
     @Nullable private BlockPos dropsAt;
+    /** This shift has looked for drops the last one left lying ({@link #leftBehind}). */
+    private boolean lookedBack;
     /** What the last kill's drops came to, for its diary line. */
     private final Map<Item, Integer> haul = new HashMap<>();
     @Nullable private String killNote;
@@ -259,6 +310,7 @@ public final class ButcherActivity extends WorkActivity {
             case ENTER -> tickEnter(ctx);
             case KILL -> tickKill(ctx);
             case COLLECT -> tickCollect(ctx);
+            case BLOCK -> tickBlock(ctx);
             case SHARPEN -> tickSharpen(ctx);
             case DEPOSIT -> tickDeposit(ctx);
             case STRAY -> tickStray(ctx);
@@ -283,9 +335,31 @@ public final class ButcherActivity extends WorkActivity {
         for (UUID id : claimed) RanchClaims.release(id, me);
         claimed.clear();
         target = null;
+        // Called away (a raid, a fright) right after a kill: what lies at its feet comes along, nobody comes back for it.
+        if (state == State.COLLECT && dropsAt != null && ctx.npc().isAlive()) {
+            for (ItemEntity drop : dropsInReach(ctx)) take(ctx, drop);
+            logHaul(ctx, " (called away)");
+            dropsAt = null;
+        }
+        endMoves(ctx);
         showNothing(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
+    }
+
+    /** Whatever it was in the middle of showing is over: its clip, what that clip had in its hands, and its own notes on it. */
+    private void endMoves(Context ctx) {
+        leadOn = null;
+        stance = null;
+        swordOut = false;
+        scoop = -1;
+        scoopFromHere = false;
+        blockMoves.clear();
+        blockAt = null;
+        blockTicks = -1;
+        footing = null;
+        sharpenAt = null;
+        ButcherMoves.stop(ctx.npc());
     }
 
     @Override
@@ -324,6 +398,15 @@ public final class ButcherActivity extends WorkActivity {
     // =========================================================================
 
     private Status tickPick(Context ctx) {
+        if (!lookedBack) {
+            lookedBack = true;
+            if (dropsAt == null) dropsAt = leftBehind(ctx);
+        }
+        // Drops left on the floor when the pack was full come first, also with no lead or sword left.
+        if (dropsAt != null) {
+            beginCollect(ctx, "back for the drops left on the floor");
+            return Status.RUNNING;
+        }
         if (!LeadSupply.hasLead(ctx.npc())) {
             if (!GetToolActivity.canAcquire(ctx, LeadSupply.REQUIREMENT)) {
                 ButcherStatus.set(ctx, ButcherStatus.NEEDS_LEAD);
@@ -343,11 +426,6 @@ public final class ButcherActivity extends WorkActivity {
             fetchTool = new GetToolActivity(ButcherSword.REQUIREMENT);
             return Status.RUNNING;
         }
-        // Drops left on the floor when the pack was full come first.
-        if (dropsAt != null) {
-            beginCollect(ctx, "back for the drops left on the floor");
-            return Status.RUNNING;
-        }
         // An animal left in the Butchery when the pack was full comes first.
         Animal stranded = strandedAnimal(ctx);
         if (stranded != null && !butchery.canButcher()) {
@@ -363,12 +441,16 @@ public final class ButcherActivity extends WorkActivity {
             beginChase(ctx, "fetching the " + name(stranded) + " left in the Butchery");
             return Status.RUNNING;
         }
-        if (culledThisSession >= cullsPerShift(ctx)) return goDeposit(ctx);
+        if (culledThisSession >= cullsPerShift(ctx)) {
+            if (beginFinish(ctx)) return Status.RUNNING;
+            return goDeposit(ctx);
+        }
 
         boolean[] noRoom = new boolean[1];
         String[] problem = new String[1];
         Pick pick = findCull(ctx, noRoom, problem);
         if (pick == null) {
+            if (beginFinish(ctx)) return Status.RUNNING;
             if (noRoom[0]) {
                 if (DepositActivity.countDepositable(ctx) > 0) return goDeposit(ctx);
                 // Nothing can be banked, so the pack stays full: say why.
@@ -400,6 +482,7 @@ public final class ButcherActivity extends WorkActivity {
         routeFails = 0;
         move = null;
         farLead = false;
+        roundByGate = false;
         footsteps.clear();
         transition(ctx, State.GO_TO_ANIMAL, why);
     }
@@ -409,11 +492,7 @@ public final class ButcherActivity extends WorkActivity {
             dropTarget(ctx, "target gone");
             return Status.RUNNING;
         }
-        if (ctx.npc().distanceToSqr(target) <= REACH_SQ) {
-            if (move != null) { move.stop(ctx); move = null; }
-            transition(ctx, State.LEASH, "reached " + name(target));
-            return Status.RUNNING;
-        }
+        if (ctx.npc().distanceToSqr(target) <= REACH_SQ && nothingBetween(ctx, target)) return reachedAnimal(ctx);
         footsteps.record(ctx.npc());
         if (move != null) {
             Status status = move.tickOuter(ctx);
@@ -426,6 +505,19 @@ public final class ButcherActivity extends WorkActivity {
             }
             move.stop(ctx);
             move = null;
+            if (ctx.npc().distanceToSqr(target) <= REACH_SQ) {
+                // A walk ends about two blocks off, fence or no fence: once more, onto its very tile, so round through the gate.
+                // Still a fence between them after that: over it after all.
+                if (roundByGate || status == Status.FAILED || nothingBetween(ctx, target)) return reachedAnimal(ctx);
+                roundByGate = true;
+                return Status.RUNNING;
+            }
+            // Two tiles off counts as arrived but can be out of reach: he "arrived" on the spot for 30 s beside a cow boxed into a
+            // corner. So on to its very tile, and if the others will not let him through, the lead goes on from here.
+            if (NavGraph.feetCell(ctx.npc()).distSqr(target.blockPosition()) <= 4.0) {
+                if (roundByGate && leadFromHere(ctx)) return Status.RUNNING;
+                roundByGate = true;
+            }
             if (status == Status.FAILED && ++repaths > MAX_CHASE_REPATHS) {
                 if (leadFromHere(ctx)) return Status.RUNNING;
                 RanchClaims.markUnreachable(ctx.npc().getUUID(), target.getUUID(), ctx.level().getGameTime());
@@ -443,8 +535,25 @@ public final class ButcherActivity extends WorkActivity {
             return Status.RUNNING;
         }
         chaseDest = target.blockPosition();
-        move = new MoveActivity(chaseDest, CHASE_SPEED);
+        move = new MoveActivity(chaseDest, CHASE_SPEED, roundByGate, roundByGate);
         return Status.RUNNING;
+    }
+
+    private Status reachedAnimal(Context ctx) {
+        if (move != null) { move.stop(ctx); move = null; }
+        transition(ctx, State.LEASH, "reached " + name(target));
+        return Status.RUNNING;
+    }
+
+    /**
+     * No fence, gate or wall between him and the animal at knee height. An animal at the pen's edge used to count as reached
+     * while he still walked past outside: led from there it stood behind its fence until the stuck rules brought it over.
+     */
+    private static boolean nothingBetween(Context ctx, Animal animal) {
+        Vec3 from = ctx.npc().position().add(0, 0.4, 0);
+        Vec3 to = animal.position().add(0, 0.4, 0);
+        return ctx.level().clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, ctx.npc()))
+                .getType() == HitResult.Type.MISS;
     }
 
     /**
@@ -462,30 +571,35 @@ public final class ButcherActivity extends WorkActivity {
         return true;
     }
 
+    /**
+     * Up to the animal's face and the lead over its head, one move ({@link ButcherMoves.LeadOn}); the real rope goes on in
+     * the middle of it, and at its end they walk off. A lead put on from a distance goes on at once.
+     */
     private Status tickLeash(Context ctx) {
+        if (leading) {
+            if (tickLeadSafety(ctx) == null) return Status.RUNNING;
+            if (leadOn == null || leadOn.tick(ctx.npc()) == ButcherMoves.LeadOn.Step.DONE) walkOff(ctx);
+            return Status.RUNNING;
+        }
         if (target == null || !target.isAlive()) {
             dropTarget(ctx, "target gone before the lead went on");
             return Status.RUNNING;
         }
-        if (!farLead && ctx.npc().distanceToSqr(target) > REACH_SQ) {
+        if (!farLead && ctx.npc().distanceToSqr(target) > LET_GO_SQ) {
+            endMoves(ctx);
             transition(ctx, State.GO_TO_ANIMAL, name(target) + " moved off");
             return Status.RUNNING;
         }
-        boolean fromStranded = target.getUUID().equals(strandedInside);
-        // A player named or saddled it while it waited: a pet or a ride, never culled.
-        if (fromStranded && isPlayersAnimal(target)) {
-            dropTarget(ctx, name(target) + whyPlayers(target)); // ends the wait: its pen takes it back
-            return Status.RUNNING;
+        // One that would not stand for it for so long gets the lead at once.
+        if (!farLead && (leadOn != null || ctx.clock() - chaseSince <= CHASE_LIMIT_TICKS)) {
+            if (leadOn == null) {
+                if (!mayLeadOff(ctx)) return Status.RUNNING;
+                leadOn = new ButcherMoves.LeadOn(target);
+            }
+            if (leadOn.tick(ctx.npc()) == ButcherMoves.LeadOn.Step.BUSY) return Status.RUNNING;
         }
-        if (!fromStranded && !stillCullable(ctx, target)) {
-            dropTarget(ctx, name(target) + " is no longer spare");
-            return Status.RUNNING;
-        }
-        ButcheryBuilding place = butchery != null && butchery.canButcher() ? butchery : null;
-        if (place == null) {
-            dropTarget(ctx, "the Butchery is gone");
-            return Status.RUNNING;
-        }
+        if (!mayLeadOff(ctx)) return Status.RUNNING;
+        ButcheryBuilding place = butchery;
         ctx.npc().getLookControl().setLookAt(target, 30f, 30f);
         if (!LedAnimals.start(target, ctx.npc())) {
             dropTarget(ctx, "could not put the lead on " + name(target));
@@ -500,10 +614,35 @@ public final class ButcherActivity extends WorkActivity {
         showLead(ctx);
         doorways = new LeadDoorways();
         spots = freeSpots(ctx, place);
+        if (leadOn == null) walkOff(ctx);
+        return Status.RUNNING;
+    }
+
+    /** The lead is on: off to the Butchery. */
+    private void walkOff(Context ctx) {
+        leadOn = null;
         startLeadMove(ctx);
         waitTicks = 0;
         transition(ctx, State.LEAD_OUT, "leading " + name(target) + " to the Butchery");
-        return Status.RUNNING;
+    }
+
+    /** The cull rules and the Butchery once more, before the lead goes on. False: the animal was dropped. */
+    private boolean mayLeadOff(Context ctx) {
+        boolean fromStranded = target.getUUID().equals(strandedInside);
+        // A player named or saddled it while it waited: a pet or a ride, never culled.
+        if (fromStranded && isPlayersAnimal(target)) {
+            dropTarget(ctx, name(target) + whyPlayers(target)); // ends the wait: its pen takes it back
+            return false;
+        }
+        if (!fromStranded && !stillCullable(ctx, target)) {
+            dropTarget(ctx, name(target) + " is no longer spare");
+            return false;
+        }
+        if (butchery == null || !butchery.canButcher()) {
+            dropTarget(ctx, "the Butchery is gone");
+            return false;
+        }
+        return true;
     }
 
     private void startLeadMove(Context ctx) {
@@ -525,6 +664,11 @@ public final class ButcherActivity extends WorkActivity {
         boolean waiting = waitTicks > 0;
         if (result == LeadWalk.Result.TOO_FAR || behind >= WAIT_BEHIND || (waiting && behind > RESUME_BEHIND)) {
             ctx.model().holdStillForCare();
+            ButcherMoves.leading(ctx.npc(), target, waitTicks);
+            if (hauledIn(ctx, waitTicks)) {
+                waitTicks = 0;
+                return Status.RUNNING;
+            }
             if (++waitTicks >= WAIT_LIMIT) {
                 if (walkBacks >= MAX_WALK_BACKS) {
                     abandonLead(ctx, Kind.FELL_BEHIND, name(target) + " could not keep up");
@@ -540,6 +684,7 @@ public final class ButcherActivity extends WorkActivity {
             return Status.RUNNING;
         }
         waitTicks = 0;
+        ButcherMoves.leading(ctx.npc(), target, 0);
 
         if (move == null) startLeadMove(ctx);
         Status status = move.tickOuter(ctx);
@@ -561,6 +706,7 @@ public final class ButcherActivity extends WorkActivity {
         LeadWalk.Result result = tickLeadSafety(ctx);
         if (result == null) return Status.RUNNING;
         if (result == LeadWalk.Result.STUCK) return killOnTheWay(ctx);
+        ButcherMoves.leading(ctx.npc(), target, 0);
         boolean close = ctx.npc().distanceToSqr(target) <= REACH_SQ;
         Status status = close ? Status.DONE : move == null ? Status.FAILED : move.tickOuter(ctx);
         if (status == Status.RUNNING) return Status.RUNNING;
@@ -623,6 +769,11 @@ public final class ButcherActivity extends WorkActivity {
             }
         }
         boolean onSpot = spot != null && horizontalDist(target.position(), spot) <= 0.7;
+        ButcherMoves.leading(ctx.npc(), target, inside ? 0 : enterTicks);
+        if (!inside && hauledIn(ctx, enterTicks)) {
+            enterTicks = 0;
+            return Status.RUNNING;
+        }
         enterTicks++;
         if (inside && (onSpot || (enterTicks >= 60 && target.distanceTo(ctx.npc()) <= 2.0))) {
             return beginKill(ctx);
@@ -687,6 +838,15 @@ public final class ButcherActivity extends WorkActivity {
         return putInNo("no room tile fits it");
     }
 
+    /**
+     * One that cannot fit through a single door comes in with the second heave on the rope, instead of standing outside until
+     * the stuck rules run out (8 s). A double door it walks through by itself.
+     */
+    private boolean hauledIn(Context ctx, int waited) {
+        return waited >= HAULED_IN_TICKS && (waited - HAULED_IN_TICKS) % 32 == 0 && target.getBbWidth() > DOOR_GAP
+                && ctx.npc().distanceTo(target) <= HAUL_RANGE && putInside(ctx, "hauled through the door");
+    }
+
     /** Keeps why {@link #putInside} said no; always false. */
     private boolean putInNo(String why) {
         putInNo = why;
@@ -744,21 +904,41 @@ public final class ButcherActivity extends WorkActivity {
             strandedInside = animal.getUUID();
             strandedRanch = ranch;
             target = null;
+            endMoves(ctx);
+            showNothing(ctx);
             diary(ctx, "BUTCHER pack full; left " + name(animal) + " in the Butchery, banking first");
             return goDeposit(ctx);
         }
         blows = 0;
-        startSwing(ctx);
+        actTimer = 0;
+        endMoves(ctx);
+        // It stands from here on: no last footsteps to follow while it is put in its place.
+        LeadWalk walk = LedAnimals.trailOf(animal);
+        if (walk != null) walk.restartFrom(ctx.npc().position());
+        equipSword(ctx);
+        stance = new ButcherMoves.Stance(ctx.npc(), animal);
+        squaredUp = false;
         transition(ctx, State.KILL, "killing " + name(animal));
         return Status.RUNNING;
     }
 
-    /** One overhead chop onto the block, the blade landing {@link #STRIKE_TICKS} in. */
+    /** One blow at the animal, the blade landing {@link #STRIKE_TICKS} in. */
     private void startSwing(Context ctx) {
         equipSword(ctx);
         ctx.npc().swing(InteractionHand.MAIN_HAND);
-        ctx.npc().startChopAnimation(BLOW_TICKS);
+        // Level 50's one clean stroke is the last one: a weaker sword's blows before it are ordinary ones.
+        boolean clean = ButcherBalance.alwaysCrit(skillLevel(ctx)) && target.getHealth() <= blowDamage(ctx, swordInPack(ctx));
+        ctx.npc().startWorkAnimation(ButcherMoves.blow(target, clean), 1f);
         actTimer = BLOW_TICKS;
+    }
+
+    private static ItemStack swordInPack(Context ctx) {
+        int slot = ButcherSword.slot(ctx.npc());
+        return slot >= 0 ? ctx.npc().getInventory().getSlot(slot) : ItemStack.EMPTY;
+    }
+
+    private static float blowDamage(Context ctx, ItemStack sword) {
+        return ButcherBalance.blowDamage(skillLevel(ctx), GuardSwordUtils.attackDamage(sword));
     }
 
     private Status tickKill(Context ctx) {
@@ -768,7 +948,6 @@ public final class ButcherActivity extends WorkActivity {
             leading = false;
             actTimer = 0;
             closeDoorways(ctx);
-            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             showNothing(ctx);
             // Still alive at the block with no lead on it: its pen takes it back.
             if (target != null) letGoToPen(ctx, ranch, target);
@@ -777,7 +956,19 @@ public final class ButcherActivity extends WorkActivity {
         }
         LedAnimals.tickWalk(ctx.npc(), target); // keeps the lead alive; the trail is empty, it stands
         tickDoorways(ctx);
-        ctx.npc().getLookControl().setLookAt(target, 30f, 30f);
+        // Side by side in their places before the first blow, and held there between them.
+        boolean placed = stance.tick(ctx.npc());
+        if (!squaredUp) {
+            if (!placed) return Status.RUNNING;
+            squaredUp = true;
+            startSwing(ctx);
+            return Status.RUNNING;
+        }
+        // Stood still for a player meanwhile (VillagerBrain put the clip away): this blow once more, or the next one.
+        if (!ctx.npc().getAnimation().isButcherBlow()) {
+            startSwing(ctx);
+            return Status.RUNNING;
+        }
         actTimer--;
         if (actTimer == BLOW_TICKS - STRIKE_TICKS) {
             blows++;
@@ -798,11 +989,9 @@ public final class ButcherActivity extends WorkActivity {
      * first so the meat comes off cooked. True when it went down.
      */
     private boolean strike(Context ctx, Animal animal) {
-        int slot = ButcherSword.slot(ctx.npc());
-        ItemStack sword = slot >= 0 ? ctx.npc().getInventory().getSlot(slot) : ItemStack.EMPTY;
-        int level = skillLevel(ctx);
-        boolean crit = ButcherBalance.alwaysCrit(level);
-        float damage = ButcherBalance.blowDamage(level, GuardSwordUtils.attackDamage(sword));
+        ItemStack sword = swordInPack(ctx);
+        boolean crit = ButcherBalance.alwaysCrit(skillLevel(ctx));
+        float damage = blowDamage(ctx, sword);
         double fire = ToolSelectionHelper.effectiveEnchantmentLevel(sword, com.alex.test.compat.EnchantmentKeys.FIRE_ASPECT);
         if (fire > 0) {
             // 1.21's igniteForSeconds: only ever longer.
@@ -810,8 +999,10 @@ public final class ButcherActivity extends WorkActivity {
             if (animal.getRemainingFireTicks() < ticks) animal.setRemainingFireTicks(ticks);
         }
         // A player's sword: Looting on the kill at its share (PlayerGear).
+        Vec3 stood = animal.getDeltaMovement();
         boolean landed = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(ctx.npc(),
                 () -> animal.hurt(ctx.npc().damageSources().mobAttack(ctx.npc()), damage));
+        animal.setDeltaMovement(stood);   // on the lead and held: a blow does not throw it across the room
         if (landed) {
             ctx.level().playSound(null, animal.blockPosition(),
                     crit ? SoundEvents.PLAYER_ATTACK_CRIT : SoundEvents.PLAYER_ATTACK_STRONG,
@@ -829,28 +1020,38 @@ public final class ButcherActivity extends WorkActivity {
     private Status onKilled(Context ctx, Animal animal) {
         if (LedAnimals.isLedBy(animal, ctx.npc())) LedAnimals.release(animal, "killed");
         leading = false;
+        // The stroke is played out, sword in hand, while the drops land (tickCollect puts it away).
+        int strokeLeft = actTimer;
         actTimer = 0;
+        stance = null;
         if (animal.getUUID().equals(strandedInside)) {
             strandedInside = null;
             strandedRanch = null;
         }
         closeDoorways(ctx);
-        showNothing(ctx);
         target = null;
         workedThisSession = true;
         culledThisSession++;
         killNote = name(animal) + " (lvl " + skillLevel(ctx) + ", " + blows
                 + (blows == 1 ? " blow)" : " blows)");
         haul.clear();
+        cutNext = ItemStack.EMPTY;
         bankedForDrops = false;
         dropsAt = animal.blockPosition();
+        ctx.npc().getBrainData().putLong(TAG_DROPS_AT, dropsAt.asLong());
+        ctx.npc().getBrainData().putLong(TAG_DROPS_SINCE, ctx.level().getGameTime());
         ctx.brain().onButcherKill(ctx);
         beginCollect(ctx, "killed " + killNote + ", gathering the drops");
+        swordOut = true;
+        settleFor = Math.max(DROP_SETTLE_TICKS, strokeLeft);
         return Status.RUNNING;
     }
 
     private void beginCollect(Context ctx, String why) {
         collectTicks = 0;
+        settleFor = DROP_SETTLE_TICKS;
+        scoop = -1;
+        scoopFromHere = false;
         // A new gathering tries every drop again, leftovers from before included.
         skippedDrops.clear();
         walkingTo = null;
@@ -860,42 +1061,57 @@ public final class ButcherActivity extends WorkActivity {
 
     /**
      * Picks up what the kill dropped (only drops marked for this butcher,
-     * {@link ButcherDrops}). A full pack banks first and comes back for the
-     * rest. A drop it walks to and cannot reach is skipped and the others are
-     * still gathered; the whole gathering ends after {@link #COLLECT_LIMIT}.
+     * {@link ButcherDrops}): bends down once for all in reach. A full pack
+     * banks first and comes back for the rest. A drop it walks to and cannot
+     * reach is skipped and the others are still gathered; the whole gathering
+     * ends after {@link #COLLECT_LIMIT}, the bending down and the way back from
+     * the storage not counted.
      */
     private Status tickCollect(Context ctx) {
         if (dropsAt == null) return afterKill(ctx);
-        if (++collectTicks < DROP_SETTLE_TICKS) {
+        if (scoop >= 0) return tickScoop(ctx);
+        // Still on its way back to them (it banked first), the time does not run yet.
+        if (collectTicks < settleFor || ctx.npc().blockPosition().closerThan(dropsAt, COLLECT_RADIUS + 3.0)) collectTicks++;
+        if (collectTicks < settleFor) {
             ctx.model().holdStillForCare();
             return Status.RUNNING;
         }
-        ItemEntity next = collectTicks > COLLECT_LIMIT ? null : nearestDrop(ctx);
+        if (swordOut) {
+            endMoves(ctx);
+            showNothing(ctx);
+        }
+        ItemEntity next = nearestDrop(ctx);
+        if (next != null && collectTicks > COLLECT_LIMIT) {
+            // Out of time: what lies in reach is still picked up, no more walking after the rest.
+            if (ctx.npc().distanceToSqr(next) <= REACH_SQ) scoopFromHere = true;
+            else next = null;
+        }
         if (next == null) {
             if (move != null) { move.stop(ctx); move = null; }
             boolean leftSome = collectTicks > COLLECT_LIMIT || !skippedDrops.isEmpty();
             logHaul(ctx, leftSome ? " (left some, out of reach)" : "");
-            dropsAt = null;
+            gathered(ctx);
             return afterKill(ctx);
         }
-        if (ctx.npc().distanceToSqr(next) <= REACH_SQ) {
+        double away = ctx.npc().distanceToSqr(next);
+        if (away <= SCOOP_SQ || away <= REACH_SQ && scoopFromHere) {
             if (move != null) { move.stop(ctx); move = null; }
             walkingTo = null;
-            if (!take(ctx, next)) {
-                if (bankedForDrops) {
-                    // Banked and still no room (storage full): leave the rest.
-                    logHaul(ctx, " (pack still full, left the rest)");
-                    dropsAt = null;
-                    return afterKill(ctx);
-                }
-                bankedForDrops = true;
-                logHaul(ctx, " (pack full, banking first)");
-                return goDeposit(ctx);
-            }
+            List<ItemEntity> inReach = dropsInReach(ctx);
+            if (inReach.stream().noneMatch(drop -> fitting(ctx, drop.getItem()).getCount() > 0)) return packFull(ctx);
+            ctx.model().holdStillForCare();
+            if (!ButcherMoves.face(ctx.npc(), next.getX(), next.getZ())) return Status.RUNNING;
+            // In its arms: the meat, or whatever there is (feathers, wool, a hide).
+            ItemStack shown = next.getItem();
+            for (ItemEntity drop : inReach) if (ButcherMoves.cut(drop.getItem()) != null) shown = drop.getItem();
+            ctx.npc().setCookProp(shown);
+            ctx.npc().startWorkAnimation(VillagerAnimationState.BUTCHER_GATHER, 1f);
+            scoop = 0;
             return Status.RUNNING;
         }
         if (move == null) {
-            move = new MoveActivity(next.blockPosition(), CHASE_SPEED, true);
+            // To its very tile, or as near as the way goes: that ends the walk too, and it reaches out from there.
+            move = new MoveActivity(next.blockPosition(), CHASE_SPEED, true, true);
             walkingTo = next;
         }
         Status status = move.tickOuter(ctx);
@@ -905,11 +1121,69 @@ public final class ButcherActivity extends WorkActivity {
             // The walk is over (arrived or no way): a drop still out of reach is left, the others are still gathered.
             ItemEntity tried = walkingTo;
             walkingTo = null;
-            if (tried != null && tried.isAlive() && ctx.npc().distanceToSqr(tried) > REACH_SQ) {
-                skippedDrops.add(tried.getUUID());
+            if (tried != null && tried.isAlive()) {
+                if (ctx.npc().distanceToSqr(tried) > REACH_SQ) skippedDrops.add(tried.getUUID());
+                else scoopFromHere = true;
             }
         }
         return Status.RUNNING;
+    }
+
+    /** Bent over the drops: all in reach go up with its arms, at {@link VillagerAnimationState#BUTCHER_GATHER_TAKE}. */
+    private Status tickScoop(Context ctx) {
+        ctx.model().holdStillForCare();
+        // Stood still for a player meanwhile (VillagerBrain put the clip away): taken without it.
+        boolean cutShort = ctx.npc().getAnimation() != VillagerAnimationState.BUTCHER_GATHER;
+        boolean before = scoop < VillagerAnimationState.BUTCHER_GATHER_TAKE;
+        scoop++;
+        if (before && (cutShort || scoop >= VillagerAnimationState.BUTCHER_GATHER_TAKE)) {
+            leftForRoom = false;
+            for (ItemEntity drop : dropsInReach(ctx)) leftForRoom |= !take(ctx, drop);
+        }
+        if (!cutShort && scoop < VillagerAnimationState.BUTCHER_GATHER_TICKS) return Status.RUNNING;
+        endMoves(ctx);
+        return leftForRoom ? packFull(ctx) : Status.RUNNING;
+    }
+
+    /** Drops on the floor and no room for them: bank first and come back, once. */
+    private Status packFull(Context ctx) {
+        if (bankedForDrops) {
+            // Banked and still no room (storage full): leave the rest.
+            logHaul(ctx, " (pack still full, left the rest)");
+            gathered(ctx);
+            return afterKill(ctx);
+        }
+        bankedForDrops = true;
+        logHaul(ctx, " (pack full, banking first)");
+        return goDeposit(ctx);
+    }
+
+    /** Done with the last kill's drops. */
+    private void gathered(Context ctx) {
+        dropsAt = null;
+        ctx.npc().getBrainData().remove(TAG_DROPS_AT);
+        ctx.npc().getBrainData().remove(TAG_DROPS_SINCE);
+    }
+
+    /** Where drops of its last kill still lie: it was called away from them, or the world was closed. Null when none do. */
+    @Nullable
+    private BlockPos leftBehind(Context ctx) {
+        var data = ctx.npc().getBrainData();
+        if (!data.contains(TAG_DROPS_AT)) return null;
+        BlockPos at = BlockPos.of(data.getLong(TAG_DROPS_AT));
+        long lain = ctx.level().getGameTime() - data.getLong(TAG_DROPS_SINCE);
+        UUID me = ctx.npc().getUUID();
+        if (lain >= 0 && lain <= DROPS_LAST_TICKS && at.closerThan(ctx.npc().blockPosition(), DROPS_BACK_RANGE) && ctx.level().isLoaded(at)
+                && !ctx.level().getEntitiesOfClass(ItemEntity.class, new AABB(at).inflate(COLLECT_RADIUS),
+                        e -> e.isAlive() && ButcherDrops.isFor(e, me)).isEmpty()) return at;
+        gathered(ctx);
+        return null;
+    }
+
+    private List<ItemEntity> dropsInReach(Context ctx) {
+        UUID me = ctx.npc().getUUID();
+        return ctx.level().getEntitiesOfClass(ItemEntity.class, new AABB(dropsAt).inflate(COLLECT_RADIUS),
+                e -> e.isAlive() && ButcherDrops.isFor(e, me) && ctx.npc().distanceToSqr(e) <= REACH_SQ);
     }
 
     @Nullable
@@ -929,9 +1203,8 @@ public final class ButcherActivity extends WorkActivity {
         return best;
     }
 
-    /** As much of {@code item} as fits, into the pack as the village's. False when none fits. */
-    private boolean take(Context ctx, ItemEntity item) {
-        ItemStack stack = item.getItem();
+    /** As much of {@code stack} as fits the pack, as the village's; empty when none does. */
+    private static ItemStack fitting(Context ctx, ItemStack stack) {
         ItemStack owned = stack.copy();
         // Not mayUse: raw meat is also "a player's food", which villagers may use unbound, so the
         // meat of a kill stayed plain (the Cook would not touch it, the Merchant would not buy it).
@@ -939,9 +1212,20 @@ public final class ButcherActivity extends WorkActivity {
             owned = com.alex.test.village.tokens.VillageItemOwnership.produce(owned, ctx.mgr());
         }
         int fit = owned.isEmpty() ? 0 : Math.min(owned.getCount(), ctx.npc().getInventory().capacityFor(owned));
-        if (fit <= 0) return false;
-        ctx.npc().getInventory().addItem(owned.copyWithCount(fit));
+        return fit <= 0 ? ItemStack.EMPTY : owned.copyWithCount(fit);
+    }
+
+    /** As much of {@code item} as fits, into the pack as the village's. False when some of it stays on the floor. */
+    private boolean take(Context ctx, ItemEntity item) {
+        ItemStack stack = item.getItem();
+        ItemStack owned = fitting(ctx, stack);
+        if (owned.isEmpty()) return false;
+        int fit = owned.getCount();
+        ctx.npc().getInventory().addItem(owned);
         haul.merge(stack.getItem(), fit, Integer::sum);
+        if (ButcherMoves.cut(stack) != null) cutNext = stack.copyWithCount(1);
+        ctx.npc().take(item, fit);   // it flies to its arms, with the sound, on every player's screen
+        boolean all = fit >= stack.getCount();
         if (fit >= stack.getCount()) {
             item.discard();
         } else {
@@ -949,10 +1233,7 @@ public final class ButcherActivity extends WorkActivity {
             rest.shrink(fit);
             item.setItem(rest);
         }
-        ctx.npc().getLookControl().setLookAt(item, 30f, 30f);
-        ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL,
-                0.2f, 1.4f + ctx.npc().getRandom().nextFloat() * 0.4f);
-        return true;
+        return all;
     }
 
     private void logHaul(Context ctx, String suffix) {
@@ -969,8 +1250,18 @@ public final class ButcherActivity extends WorkActivity {
         haul.clear();
     }
 
-    /** After a kill's drops are in: the grindstone once a day if the sword is worn, else the next animal. */
+    /** After a kill's drops are in: the meat cut up on the block, the grindstone once a day if the sword is worn, else the next animal. */
     private Status afterKill(Context ctx) {
+        VillagerAnimationState cut = ButcherMoves.cut(cutNext);
+        ItemStack meat = cutNext;
+        cutNext = ItemStack.EMPTY;
+        // The first animal of a shift: the cleaver along the steel first. On a day of many animals it hurries on after the
+        // first ones instead, so the show does not cost a big farm its meat.
+        if (cut != null && ctx.brain().butcherKillsToday() <= CUT_UP_A_DAY
+                && settings(ctx).getBool(ButcherSettingsSchema.WORK_ENABLED) && beginBlock(ctx, meat, "cutting the "
+                + meat.getHoverName().getString() + " up", steeled ? List.of(cut) : List.of(VillagerAnimationState.BUTCHER_STEEL, cut))) {
+            return Status.RUNNING;
+        }
         // Working off: the shift ends at the next tick, and today's grindstone visit is kept for later.
         if (settings(ctx).getBool(ButcherSettingsSchema.WORK_ENABLED)
                 && !sharpenedToday(ctx) && wantsSharpening(ctx) && butchery != null && butchery.getGrindstone() != null) {
@@ -984,42 +1275,150 @@ public final class ButcherActivity extends WorkActivity {
         return Status.RUNNING;
     }
 
+    // -------------------------------------------------------------------------
+    // At the chopping block: only shown, the meat is in the pack already
+    // -------------------------------------------------------------------------
+
+    /**
+     * Off to the block for {@code moves}, one after the other, {@code shown} being what lies on it. False when there is no
+     * block it can work on: nothing is shown then, and nothing is lost.
+     */
+    private boolean beginBlock(Context ctx, ItemStack shown, String why, List<VillagerAnimationState> moves) {
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null || butchery == null || !butchery.canButcher()) return false;
+        ButcheryBuilding.WorkSpots at = null;
+        List<ButcheryBuilding.WorkSpots> pairs = new ArrayList<>(butchery.getWorkSpots());
+        if (spots != null && pairs.remove(spots)) pairs.add(0, spots);   // the one it just used first
+        for (ButcheryBuilding.WorkSpots pair : pairs) {
+            // Never where another butcher (or an animal) stands: villagers do not push each other, two would stand in one spot.
+            if (occupied(ctx, pair.killSpot()) || !ButcherMoves.isClear(ctx.level(), pair.chop())
+                    || !ctx.model().canReach(graph, pair.killSpot())) continue;
+            at = pair;
+            break;
+        }
+        if (at == null) return false;
+        endMoves(ctx);
+        if (move != null) { move.stop(ctx); move = null; }
+        blockAt = at;
+        blockMoves.addAll(moves);
+        ctx.npc().setCookProp(shown);
+        transition(ctx, State.BLOCK, why);
+        return true;
+    }
+
+    /** The end of a shift with meat cut: the cleaver put down in the block, hands wiped. Once, and only if it is still about there. */
+    private boolean beginFinish(Context ctx) {
+        if (finished || !cutThisSession || butchery == null || butchery.killSpot() == null
+                || ctx.npc().distanceToSqr(Vec3.atBottomCenterOf(butchery.killSpot())) > FINISH_RANGE_SQ) return false;
+        finished = true;
+        return beginBlock(ctx, ItemStack.EMPTY, "done at the block for this shift", List.of(VillagerAnimationState.BUTCHER_FINISH));
+    }
+
+    private Status tickBlock(Context ctx) {
+        VillagerAnimationState clip = blockMoves.peek();
+        if (clip == null || blockAt == null) return endBlock(ctx);
+        BlockPos chop = blockAt.chop();
+        if (blockTicks < 0) {
+            if (footing == null) {
+                if (move == null) move = new MoveActivity(blockAt.killSpot(), CHASE_SPEED, true, true);
+                Status status = move.tickOuter(ctx);
+                if (status == Status.RUNNING) return Status.RUNNING;
+                move.stop(ctx);
+                move = null;
+                if (status == Status.FAILED) return endBlock(ctx);
+                footing = new com.alex.test.village.brain.CraftingStation(chop);
+            }
+            if (occupied(ctx, blockAt.killSpot())) return endBlock(ctx);   // someone was there first
+            if (!footing.settle(ctx, blockAt.killSpot())) return Status.RUNNING;
+            if (!ButcherMoves.canWorkOn(ctx.level(), ctx.npc(), chop)) return endBlock(ctx);
+            startBlockMove(ctx, clip);
+            return Status.RUNNING;
+        }
+        ctx.model().holdStillForCare();
+        // Stood still for a player meanwhile (VillagerBrain put the clip away): only a show, so no more of it.
+        if (ctx.npc().getAnimation() != clip) return endBlock(ctx);
+        ButcherMoves.face(ctx.npc(), chop.getX() + 0.5, chop.getZ() + 0.5);
+        blockTicks++;
+        if (((Object) ctx.level()) instanceof ServerLevel server) ButcherMoves.effects(server, chop, ctx.npc(), clip, blockTicks);
+        if (blockTicks < VillagerAnimationState.cycleTicks(clip)) return Status.RUNNING;
+        blockMoves.poll();
+        if (blockMoves.isEmpty()) return endBlock(ctx);
+        startBlockMove(ctx, blockMoves.peek());
+        return Status.RUNNING;
+    }
+
+    private void startBlockMove(Context ctx, VillagerAnimationState clip) {
+        ctx.npc().startWorkAnimation(clip, 1f);
+        blockTicks = 0;
+        if (clip == VillagerAnimationState.BUTCHER_STEEL) steeled = true;
+        else if (clip != VillagerAnimationState.BUTCHER_FINISH) cutThisSession = true;
+    }
+
+    private Status endBlock(Context ctx) {
+        endMoves(ctx);
+        return afterKill(ctx);
+    }
+
     private Status tickSharpen(Context ctx) {
         BlockPos grindstone = butchery == null ? null : butchery.getGrindstone();
         NavGraph graph = ctx.mgr().getGraph();
         if (grindstone == null || graph == null) {
+            if (actTimer > 0) endSharpen(ctx);   // taken away under its hands
+            if (move != null) { move.stop(ctx); move = null; }
+            endMoves(ctx);
             transition(ctx, State.PICK, "no grindstone after all");
             return Status.RUNNING;
         }
         if (actTimer == 0) {
-            if (move == null) {
-                BlockPos stand = butchery.getWalkTargetNear(grindstone, graph, ctx.npc().blockPosition(), 2);
-                if (stand == null) {
-                    transition(ctx, State.PICK, "cannot stand at the grindstone");
+            if (footing == null) {
+                if (move == null) {
+                    sharpenAt = ButcherMoves.standAt(ctx, butchery, graph, grindstone);
+                    if (sharpenAt == null) {
+                        transition(ctx, State.PICK, "cannot stand at the grindstone");
+                        return Status.RUNNING;
+                    }
+                    move = new MoveActivity(sharpenAt, CHASE_SPEED, true, true);
+                }
+                Status status = move.tickOuter(ctx);
+                if (status == Status.RUNNING) return Status.RUNNING;
+                move.stop(ctx);
+                move = null;
+                if (status == Status.FAILED) {
+                    transition(ctx, State.PICK, "could not reach the grindstone");
                     return Status.RUNNING;
                 }
-                move = new MoveActivity(stand, CHASE_SPEED, true);
+                footing = new com.alex.test.village.brain.CraftingStation(grindstone);
             }
-            Status status = move.tickOuter(ctx);
-            if (status == Status.RUNNING) return Status.RUNNING;
-            move.stop(ctx);
-            move = null;
-            if (status == Status.FAILED) {
-                transition(ctx, State.PICK, "could not reach the grindstone");
-                return Status.RUNNING;
-            }
+            if (!footing.settle(ctx, sharpenAt)) return Status.RUNNING;
             equipSword(ctx);
-            ctx.npc().setAnimation(VillagerAnimationState.CRAFTING);
+            ctx.npc().startWorkAnimation(VillagerAnimationState.BUTCHER_GRIND, 1f);
             actTimer = SHARPEN_TICKS;
         }
-        ctx.npc().getLookControl().setLookAt(Vec3.atCenterOf(grindstone));
-        if (actTimer % 10 == 0 && ((Object) ctx.level()) instanceof ServerLevel server) grindstoneEffects(server, grindstone);
+        ctx.model().holdStillForCare();
+        ButcherMoves.face(ctx.npc(), grindstone.getX() + 0.5, grindstone.getZ() + 0.5);
+        int into = SHARPEN_TICKS - actTimer;
+        if (into == VillagerAnimationState.BUTCHER_GRIND_TICKS) {
+            ctx.npc().startWorkAnimation(VillagerAnimationState.BUTCHER_CHECK_EDGE, 1f);
+        } else if (ctx.npc().getAnimation() != (into < VillagerAnimationState.BUTCHER_GRIND_TICKS
+                ? VillagerAnimationState.BUTCHER_GRIND : VillagerAnimationState.BUTCHER_CHECK_EDGE)) {
+            actTimer = 1;   // stood still for a player meanwhile (VillagerBrain put the clip away): sharp enough
+        } else if (((Object) ctx.level()) instanceof ServerLevel server) {
+            boolean grinding = into < VillagerAnimationState.BUTCHER_GRIND_TICKS;
+            ButcherMoves.effects(server, grindstone, ctx.npc(),
+                    grinding ? VillagerAnimationState.BUTCHER_GRIND : VillagerAnimationState.BUTCHER_CHECK_EDGE,
+                    grinding ? into : into - VillagerAnimationState.BUTCHER_GRIND_TICKS);
+        }
         if (--actTimer > 0) return Status.RUNNING;
         sharpen(ctx);
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-        ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        endSharpen(ctx);
         transition(ctx, State.PICK, "sword sharpened");
         return Status.RUNNING;
+    }
+
+    private void endSharpen(Context ctx) {
+        actTimer = 0;
+        endMoves(ctx);
+        showNothing(ctx);
     }
 
     private Status tickStray(Context ctx) {
@@ -1184,6 +1583,7 @@ public final class ButcherActivity extends WorkActivity {
         leading = false;
         if (move != null) { move.stop(ctx); move = null; }
         closeDoorways(ctx);
+        endMoves(ctx);
         showNothing(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         if (animal != null) {
@@ -1268,6 +1668,7 @@ public final class ButcherActivity extends WorkActivity {
             why += target.isAlive() ? "; given up waiting, its pen takes it back" : "; no longer waiting";
         }
         if (move != null) { move.stop(ctx); move = null; }
+        endMoves(ctx);
         target = null;
         leading = false;
         waitTicks = 0;
@@ -1450,10 +1851,12 @@ public final class ButcherActivity extends WorkActivity {
     }
 
     private static boolean blocked(Context ctx, BlockPos tile) {
-        AABB box = new AABB(tile);
-        return !ctx.level().getEntitiesOfClass(LivingEntity.class, box,
-                        e -> e != ctx.npc() && e.isAlive()).isEmpty()
-                || !ctx.level().getEntitiesOfClass(ItemEntity.class, box).isEmpty();
+        return occupied(ctx, tile) || !ctx.level().getEntitiesOfClass(ItemEntity.class, new AABB(tile)).isEmpty();
+    }
+
+    private static boolean occupied(Context ctx, BlockPos tile) {
+        return !ctx.level().getEntitiesOfClass(LivingEntity.class, new AABB(tile),
+                e -> e != ctx.npc() && e.isAlive()).isEmpty();
     }
 
     @Nullable
@@ -1544,6 +1947,8 @@ public final class ButcherActivity extends WorkActivity {
             int count = dropped + ButcherDrops.extraHide(level, dropped, random);
             if (count > 0) yield.merge(hide, count, Integer::sum);
         }
+        // The same level multiplier live kills get (ButcherDrops).
+        yield.replaceAll((item, count) -> ButcherBalance.scaledYield(count, level, random.nextDouble()));
         return yield;
     }
 
@@ -1563,8 +1968,9 @@ public final class ButcherActivity extends WorkActivity {
     /** One beat of sharpening, every 10 ticks at the wheel: its sound and a few sparks where the blade meets it. */
     public static void grindstoneEffects(ServerLevel level, BlockPos grindstone) {
         level.playSound(null, grindstone, SoundEvents.GRINDSTONE_USE, SoundSource.BLOCKS, 0.6f, 1.0f);
-        level.sendParticles(ParticleTypes.CRIT, grindstone.getX() + 0.5, grindstone.getY() + 0.9,
-                grindstone.getZ() + 0.5, 4, 0.15, 0.05, 0.15, 0.15);
+        // Off the top of the wheel, where the steel lies: any lower and they start inside it and drip out at its foot.
+        level.sendParticles(ParticleTypes.CRIT, grindstone.getX() + 0.5, grindstone.getY() + 1.05,
+                grindstone.getZ() + 0.5, 5, 0.12, 0.02, 0.12, 0.2);
     }
 
     /** Any wear at all is worth the daily visit. */

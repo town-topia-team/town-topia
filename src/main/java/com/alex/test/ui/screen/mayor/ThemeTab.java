@@ -229,7 +229,7 @@ final class ThemeTab extends MayorPart {
     }
 
     private static Component[] openTip() {
-        return linesOf(Tr.s("screen.dynamicvillages.mayor.theme.open_tip", "Click to see every skin."));
+        return linesOf(Tr.s("screen.dynamicvillages.mayor.theme.open_tip", "Click to see every skin\nand the guards' armor."));
     }
 
     /** One card: "Your look" for a null set. */

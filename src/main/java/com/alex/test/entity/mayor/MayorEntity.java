@@ -131,6 +131,11 @@ public final class MayorEntity extends NpcEntity {
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int id, Inventory inventory, Player player) {
+        return menuFor(id, inventory, player, false);
+    }
+
+    /** The Mayor's window for this player; {@code byBook}: opened by the Mayor's Book, not standing here. */
+    public MayorStatsMenu menuFor(int id, Inventory inventory, Player player, boolean byBook) {
         VillageManager village = resolveManager();
         MayorStatsSnapshot snapshot = TownStatsService.snapshot(village, player);
         VillageManager paused = resolvePausedVillage();
@@ -145,9 +150,14 @@ public final class MayorEntity extends NpcEntity {
         // A paused village keeps its owner: its page needs the player's rank too (Buy greyed, round 7a).
         com.alex.test.village.claims.LandView land = level() instanceof ServerLevel serverLevel
                 ? com.alex.test.village.claims.LandView.of(serverLevel, village != null ? village : paused) : null;
-        return new MayorStatsMenu(id, inventory, this, snapshot, paused == null || townHall == null ? null
+        com.alex.test.ui.MayorBookInfo book = com.alex.test.town.MayorBook.infoFor(player, village, byBook);
+        MayorStatsMenu menu = new MayorStatsMenu(id, inventory, this, snapshot, paused == null || townHall == null ? null
                 : new MayorStatsMenu.PausedVillage(paused.getVillageId(), townHall), townAlerts, everyInjury,
-                village != null ? village.getVillageId() : null, unclaimed, land);
+                village != null ? village.getVillageId() : null, unclaimed, land,
+                // What the shop or the new token is paid in: the realm's stamp (its own for a realm of one).
+                village != null ? village.realmId() : paused != null ? paused.realmId() : null, book);
+        if (village != null) menu.setProblemsListed(com.alex.test.town.VillageProblems.now(village));
+        return menu;
     }
 
     /**

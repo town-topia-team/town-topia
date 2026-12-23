@@ -57,6 +57,8 @@ public final class GuardThreatEvents {
         if (!(event.getEntity() instanceof Monster monster)) return;
         // The Warlord picks its own targets (defenders first); these would sit on top of them.
         if (monster instanceof com.alex.test.village.raid.warlord.RaidWarlord) return;
+        // Nor does the Raiding Thief go looking for villagers: it fights who finds it out.
+        if (monster instanceof com.alex.test.village.raid.RaidThief) return;
         // Checked on the goal list itself, not by UUID: a monster reloaded from
         // its chunk is a fresh object with the same UUID and none of our goals.
         for (WrappedGoal goal : monster.targetSelector.getAvailableGoals()) {
@@ -255,8 +257,9 @@ public final class GuardThreatEvents {
         java.util.Set<net.minecraft.world.entity.LivingEntity> raiders = new java.util.LinkedHashSet<>();
         com.alex.test.village.raid.RaidManager raid = manager.raids();
         if (raid != null && raid.inProgress()) {
-            for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
-                if (entity instanceof net.minecraft.world.entity.LivingEntity mob && mob.isAlive() && raid.isRaider(mob)) {
+            // By id: a ring (or a player clicking it fast) never walks every loaded entity.
+            for (java.util.UUID id : raid.raiderIds()) {
+                if (level.getEntity(id) instanceof net.minecraft.world.entity.LivingEntity mob && mob.isAlive() && raid.isRaider(mob)) {
                     raiders.add(mob);
                 }
             }

@@ -161,20 +161,36 @@ public final class WalkDebug {
     /** The clip a state plays that keys the legs, described; null for one that leaves them to the walk. */
     @Nullable
     private static String legClip(VillagerAnimationState anim) {
+        if (anim.isTalk()) return "talk move " + name(anim) + " (holds the legs)";
+        // Walking with the book only holds an arm.
+        if (anim.isLibraryMove()) return anim == VillagerAnimationState.LIB_CARRY ? null : "library move " + name(anim) + " (holds the legs)";
         return switch (anim) {
-            case ATTACK -> "sword swing (the slash holds the legs)";
+            case ATTACK -> "sword swing (holds the legs, unless he steps in with it)";
+            case GUARD_STANCE -> null;   // gives way to the walk
             case KICK, POWER_UP, SALUTE, WAVE, THINK, ARM_ON_HIP, SHRUG, LOOK_AROUND -> "gesture " + name(anim) + " (holds the legs)";
             case CAST -> "healing throw (holds the legs)";
-            case CHOP, LUMBER_CHOP, TILL, TILL_SKILLED, PLANT, HARVEST, PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, HARVEST_CHOP,
-                 MINE, FORGE, DANCE, CRAFTING, CRAFT_TABLE, WASH, SMITH_ANVIL, SMITH_ANVIL_HEAVY, SMITH_ENCHANT,
-                 SMITH_ENCHANT_TAP, SMITH_SMITHING, SMITH_RECYCLE, SMITH_FURNACE, SMITH_ANVIL_DRAW,
-                 VIOLIN_PLAY, VIOLIN_DANCE, FLUTE_PLAY, FLUTE_DANCE, GUITAR_PLAY, GUITAR_JAM, MAGE_BOLT,
+            case CHOP, BUTCHER_BLOW_TALL, BUTCHER_GRIND, BUTCHER_BLOW_SHEEP, BUTCHER_BLOW_PIG, BUTCHER_BLOW_CHICKEN,
+                 BUTCHER_CLEAN_COW, BUTCHER_CLEAN_SHEEP, BUTCHER_CLEAN_PIG, BUTCHER_CLEAN_CHICKEN, BUTCHER_CHECK_EDGE,
+                 BUTCHER_STEEL, BUTCHER_CUT_BIG, BUTCHER_CUT_CHICKEN, BUTCHER_FINISH, BUTCHER_GATHER, BUTCHER_LEAD_ON,
+                 BUTCHER_LEAD_PULL, BUTCHER_LEAD_ON_LOW, LUMBER_CHOP, TILL, TILL_SKILLED, PLANT, HARVEST, PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, HARVEST_CHOP,
+                 MINE, FORGE, DANCE, CRAFTING, CRAFT_TABLE, WASH, SMITH_MAKE_3, SMITH_MAKE_2,
+                 SMITH_MAKE_1, SMITH_LIGHT_3, SMITH_LIGHT_2, SMITH_LIGHT_1, SMITH_MELT_3, SMITH_MELT_2, SMITH_MELT_1,
+                 SMITH_NETHERITE, SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT, SMITH_BOOK,
+                 DRUID_TREE_KNEEL, DRUID_TREE_COAX, DRUID_TREE_WHISPER, DRUID_TREE_SOIL, DRUID_TREE_RISE, DRUID_TREE_DRAW,
+                 DRUID_TREE_SWAY, DRUID_TREE_BREATHER, DRUID_TREE_BURST, DRUID_TREE_PROUD, DRUID_MINE_BRACE, DRUID_MINE_HAUL,
+                 DRUID_MINE_SLAM, DRUID_MINE_SHRUG, DRUID_PIT_SCOOP, DRUID_PIT_TAMP,
+                 TEACH_SHOW, TEACH_EXPLAIN, TEACH_POINT, TEACH_ACT_SWING, TEACH_ACT_SWORD, TEACH_ACT_BOW, TEACH_ACT_FOOD,
+                 TEACH_ACT_SMALL, TEACH_READ_ALOUD, TEACH_READ_QUIET, TEACH_MARK, TEACH_MARK_OWN, TEACH_QUESTION, TEACH_LEAN_IN,
+                 TEACH_LEAN_IN_STAND, TEACH_WAKE, TEACH_WAKE_STAND, TEACH_BELL, TEACH_BELL_HOME, TEACH_WATCH, TEACH_TRIP,
+                 ENCH_PULL, ENCH_STUDY, ENCH_AHA, ENCH_LAY_OUT, ENCH_CRUSH, ENCH_WRITE, ENCH_REACH, ENCH_PAGE, ENCH_STRUGGLE,
+                 ENCH_SEAL, ENCH_PAPER, ENCH_BIND, ENCH_FIT, ENCH_OMEN, ENCH_TAKEN, ENCH_HOLLOW, ENCH_TWITCH, ENCH_DROPPED,
+                 ENCH_SLAM, VIOLIN_PLAY, VIOLIN_DANCE, FLUTE_PLAY, FLUTE_DANCE, GUITAR_PLAY, GUITAR_JAM, MAGE_BOLT,
                  MAGE_NOVA, MAGE_CHAIN, MAGE_WARD, MAGE_STARFALL,
-                 COOK_KNEAD, COOK_COOKIES, COOK_WHISK, COOK_PIE, COOK_CHOP_STIR, COOK_GILD, COOK_WHITTLE,
-                 COOK_PRESS_CANE, COOK_FIRE_LIGHT, COOK_FIRE_FEED, COOK_LOAD, COOK_WAIT_PEEK, COOK_WAIT_HIPS,
-                 COOK_WAIT_SPOON, COOK_WAIT_TIDY, COOK_WAIT_SMOKE, COOK_TAKE, COOK_CAMP_LAY, COOK_CAMP_TURN,
-                 COOK_CAMP_WAIT, COOK_CAMP_TAKE, COOK_WAIT_STATION, COOK_PRESENT, COOK_KISS,
-                 COOK_SLEEVES -> "work clip " + name(anim) + " (holds the legs)";
+                 COOK_CAMP_WAIT, COOK_STEW_CHOP, COOK_STEW_STIR, COOK_DOUGH_KNEAD, COOK_DOUGH_ROLL, COOK_POLISH, COOK_CARVE,
+                 COOK_FUEL_IN, COOK_PEEL_IN, COOK_PEEL_OUT, COOK_HEAT_PEEK, COOK_HEAT_STAND, COOK_SMOKE_WAVE,
+                 COOK_PAN_SHAKE, COOK_PAN_FLIP, COOK_SHOW_PLATE, COOK_CHEFS_KISS, RANCH_SHEAR, RANCH_MILK, RANCH_EGG,
+                 RANCH_FEED_TALL, RANCH_FEED_PIG, RANCH_FEED_HEN, RANCH_BRUSH,
+                 CARTO_LOOK, CARTO_NOTE, CARTO_DRAW, CARTO_ROLL, CARTO_STUDY, CARTO_SHOVEL, CARTO_POST -> "work clip " + name(anim) + " (holds the legs)";
             case SITDOWN, CHAIR_SIT, SLEEP_SITTING_DOWN, SITUP, SLEEP_LYING_DOWN,
                  WALL_SITDOWN, WALL_SLEEP, WALL_SITUP -> "sitting or lying (" + name(anim) + ")";
             // The archer's draw blends walking legs in (AimWalkLegs); eating and reading key the arms only.

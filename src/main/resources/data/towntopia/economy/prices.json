@@ -81,6 +81,23 @@
 
     "minecraft:gold_ingot": 7,
 
+    "minecraft:clay_ball": 2,
+    "minecraft:brick": 3,
+    "minecraft:bricks": 4,
+    "minecraft:flower_pot": 4,
+    "minecraft:music_disc_13": 6,
+    "minecraft:music_disc_cat": 6,
+    "minecraft:music_disc_blocks": 6,
+    "minecraft:music_disc_chirp": 6,
+    "minecraft:music_disc_far": 6,
+    "minecraft:music_disc_mall": 6,
+    "minecraft:music_disc_mellohi": 6,
+    "minecraft:music_disc_stal": 6,
+    "minecraft:music_disc_strad": 6,
+    "minecraft:music_disc_ward": 6,
+    "minecraft:music_disc_wait": 6,
+    "minecraft:music_disc_relic": 6,
+
     "minecraft:diamond": 24
   },
   "tags": {
@@ -88,7 +105,8 @@
     "minecraft:wool": 2,
     "minecraft:planks": 1,
     "c:crops": 2,
-    "c:foods": 3
+    "c:foods": 3,
+    "minecraft:decorated_pot_sherds": 2
   },
   "books": {
     "level_5": 6,

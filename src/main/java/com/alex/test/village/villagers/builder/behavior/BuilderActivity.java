@@ -54,6 +54,8 @@ public final class BuilderActivity extends WorkActivity {
     @Nullable private MoveActivity move;
     private int inspectTimer;
     private final BuildSiteWork building = new BuildSiteWork();
+    /** The knock on a wall at an inspection (tools/builder). */
+    private final BuilderPoses poses = new BuilderPoses();
     /** The Build setting as last seen, so switching it off stops the build work once (bug review round 5). */
     private boolean buildWasOn;
 
@@ -107,11 +109,13 @@ public final class BuilderActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
-        if (inspectTimer > 0) {
-            inspectTimer--;
+        boolean knocking = poses.busy(ctx.npc());
+        if (inspectTimer > 0 || knocking) {
+            if (inspectTimer > 0) inspectTimer--;
             return Status.RUNNING;
         }
 
+        poses.finish(ctx.npc(), false);
         finishInspection(ctx);
         return Status.RUNNING;
     }
@@ -120,6 +124,7 @@ public final class BuilderActivity extends WorkActivity {
     protected void doStop(Context ctx) {
         if (move != null) { move.stop(ctx); move = null; }
         building.stop(ctx);
+        poses.drop(ctx.npc());
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
         target = null;
@@ -137,10 +142,15 @@ public final class BuilderActivity extends WorkActivity {
 
     private void beginInspecting(Context ctx) {
         inspectTimer = INSPECT_TICKS;
-        // No dedicated inspection pose exists yet in VillagerAnimationState, so
-        // this stands in for it — see the assignment note on that tradeoff.
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         BlockPos door = target.getDoorPos();
+        // With a wall beside him he knocks on it and listens; elsewhere he looks the building over from the door.
+        BlockPos wall = WalkFeel.buildMoves ? BuilderPoses.wallBeside(ctx.npc()) : null;
+        if (wall != null) {
+            poses.knock(ctx.npc(), wall);
+            diary(ctx, "BUILDER inspecting building at " + door.toShortString());
+            return;
+        }
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.npc().getLookControl().setLookAt(
                 door.getX() + 0.5, door.getY() + 0.5, door.getZ() + 0.5, 30f, 30f);
         diary(ctx, "BUILDER inspecting building at " + door.toShortString());

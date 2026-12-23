@@ -201,6 +201,22 @@ final class VillageDormancy {
         }
     }
 
+    /** The village was deleted. */
+    void forget(UUID villageId) {
+        dormantVillages.remove(villageId);
+        reconcilingVillages.remove(villageId);
+        dormantSinceGameTime.remove(villageId);
+        dormantSinceEmpty.remove(villageId);
+        dormantSinceVillageTime.remove(villageId);
+        dormancyMissStreak.remove(villageId);
+        reconcilingTicksRemaining.remove(villageId);
+        catchUps.remove(villageId);
+        owedSkips.remove(villageId);
+        watchedTicks.remove(villageId);
+        ownerAwayTicks.remove(villageId);
+        watchSpots.remove(villageId);
+    }
+
     /** What {@link #restore} reads back, beside the dormant flags and dormantSince. */
     CompoundTag saveExtra(UUID villageId) {
         CompoundTag tag = new CompoundTag();
@@ -368,7 +384,7 @@ final class VillageDormancy {
 
                 CatchUp away = catchUps.get(villageId);
                 if (away == null) {
-                    away = startCatchUp(sl, villageId);
+                    away = startCatchUp(sl, villageId, mgr);
                     catchUps.put(villageId, away);
                     markDirty.run();
                 }
@@ -518,7 +534,7 @@ final class VillageDormancy {
      * what children age by. The away calculator works the days right after
      * everyone left, from that time of day.
      */
-    private CatchUp startCatchUp(ServerLevel sl, UUID villageId) {
+    private CatchUp startCatchUp(ServerLevel sl, UUID villageId, VillageManager mgr) {
         long gameTime = sl.getGameTime();
         long awayTicks = Math.max(0L, gameTime - dormantSinceGameTime.getOrDefault(villageId, gameTime));
         long emptyTicks = Math.max(0L, emptyServerTicks - dormantSinceEmpty.getOrDefault(villageId, emptyServerTicks));
@@ -531,6 +547,8 @@ final class VillageDormancy {
         Long sinceVillageTime = dormantSinceVillageTime.get(villageId);
         long villageElapsed = sinceVillageTime != null ? villageNow - sinceVillageTime : awayTicks;
         long counted = AwayClock.countedTicks(awayTicks, offline + watched);
+        // The Cartographer's trip stood still as long as nobody of the village was in the game.
+        mgr.mapOrders().trip().rested(offline);
         long start = sinceVillageTime != null ? sinceVillageTime : villageNow - awayTicks;
         return new AwayRun(villageId, awayTicks, counted, villageElapsed, start).watchedFromOutside(watched)
                 .ownerOffline(ownerAway);

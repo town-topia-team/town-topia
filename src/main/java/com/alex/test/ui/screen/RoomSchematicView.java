@@ -1,6 +1,7 @@
 package com.alex.test.ui.screen;
 
 import com.mojang.blaze3d.platform.Lighting;
+import com.alex.test.client.ThoughtBubbleRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -100,7 +101,9 @@ final class RoomSchematicView {
     private final Styler styler;
 
     private double yaw = DEFAULT_YAW;
-    private double pitch = DEFAULT_PITCH;
+    /** The tilt the view opens at and is fitted for. */
+    private final double startPitch;
+    private double pitch;
     private double zoom = 1;
     private double panX, panY;
     private int dragButton = -1;
@@ -127,6 +130,8 @@ final class RoomSchematicView {
     private final List<Box> boxes = new ArrayList<>();
     private final List<BlockDraw> blockDraws = new ArrayList<>();
     private final List<EntityDraw> entityDraws = new ArrayList<>();
+    /** Cells the view leaves out although the ground goes on there: see {@link #addBuried}. */
+    private final Set<BlockPos> buried = new HashSet<>();
     private double roomX, roomY, roomZ;
     private double radius = 1, minY, maxY;
     private double ledgeDepth = 0.18;
@@ -147,7 +152,14 @@ final class RoomSchematicView {
     private final List<Label> labels = new ArrayList<>();
 
     RoomSchematicView(Styler styler) {
+        this(styler, DEFAULT_PITCH);
+    }
+
+    /** {@code startPitch} in radians: steeper than usual to look down into something (the Dig Site's pit). */
+    RoomSchematicView(Styler styler, double startPitch) {
         this.styler = styler;
+        this.startPitch = Mth.clamp(startPitch, MIN_PITCH, MAX_PITCH);
+        this.pitch = this.startPitch;
     }
 
     // =========================================================================
@@ -159,6 +171,7 @@ final class RoomSchematicView {
         boxes.clear();
         blockDraws.clear();
         entityDraws.clear();
+        buried.clear();
         shadowFootprints.clear();
         recordings = null;
         hovered = null;
@@ -394,6 +407,14 @@ final class RoomSchematicView {
     }
 
     /**
+     * The world's block at {@code pos} is not drawn, but the faces against it are left out as if it were.
+     * A pit's walls so show only the side towards the pit, and nothing flickers inside the earth.
+     */
+    void addBuried(BlockPos pos) {
+        buried.add(pos.immutable());
+    }
+
+    /**
      * Draws {@code stand}, a block entity made up for the view, at {@code pos} through its own
      * renderer: the world's block there, recoloured, or one that is no longer there at all.
      */
@@ -484,7 +505,7 @@ final class RoomSchematicView {
 
     void resetCamera() {
         yaw = DEFAULT_YAW;
-        pitch = DEFAULT_PITCH;
+        pitch = startPitch;
         zoom = 1;
         panX = panY = 0;
         viewDirty = true;
@@ -536,12 +557,12 @@ final class RoomSchematicView {
     // Projection
     // =========================================================================
 
-    /** Scale that fits the whole room at any yaw. Measured at the default tilt so tilting never rescales. */
+    /** Scale that fits the whole room at any yaw. Measured at the opening tilt so tilting never rescales. */
     private double fitScale() {
         double halfWidth = (viewRight - viewLeft) / 2.0 - 12;
         double height = viewBottom - viewTop - 24;
         return Math.max(1, Math.min(halfWidth / radius,
-                height / (2 * radius * Math.sin(DEFAULT_PITCH) + (maxY - minY) * Math.cos(DEFAULT_PITCH))));
+                height / (2 * radius * Math.sin(startPitch) + (maxY - minY) * Math.cos(startPitch))));
     }
 
     private void updateView() {
@@ -845,7 +866,7 @@ final class RoomSchematicView {
     }
 
     private static final ResourceLocation ENTITY_SHADOW = new ResourceLocation("textures/misc/shadow.png");
-    /** True only while {@link #renderEntities} draws: their name tags stay off. */
+    /** True only while {@link #renderEntities} draws: their name tags stay off (and thought bubbles). */
     private static boolean drawingEntities;
 
     static {
@@ -906,6 +927,7 @@ final class RoomSchematicView {
         dispatcher.setRenderShadow(false);
         dispatcher.setRenderHitBoxes(false);
         drawingEntities = true;
+        ThoughtBubbleRenderer.off = true;
         try {
             for (int i = 0; i < live.size(); i++) {
                 Entity entity = live.get(i);
@@ -918,6 +940,7 @@ final class RoomSchematicView {
             }
         } finally {
             drawingEntities = false;
+            ThoughtBubbleRenderer.off = false;
             dispatcher.setRenderShadow(true);
             dispatcher.setRenderHitBoxes(hitBoxes);
             pose.popPose();
@@ -1036,6 +1059,8 @@ final class RoomSchematicView {
             shown.add(draw.pos());
             if (draw.cropTop() >= 1f) fullHeight.add(draw.pos());
         }
+        shown.addAll(buried);
+        fullHeight.addAll(buried);
         // A cut-down wall hides its sides against anything, as they are always covered. A full
         // block must keep its side next to a cut-down wall, whose top half is open air -- so
         // full blocks are shaded against a world where the cut walls are not there.

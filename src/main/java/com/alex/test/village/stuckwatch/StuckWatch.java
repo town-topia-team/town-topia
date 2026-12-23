@@ -136,8 +136,6 @@ public final class StuckWatch {
 
     private record Cooldown(long tick, BlockPos feet) {}
 
-    private record Glow(NpcEntity npc, boolean had) {}
-
     private static boolean enabled;
     private static boolean recordOnly;
     private static boolean early;
@@ -154,7 +152,7 @@ public final class StuckWatch {
     /** The tick rate before {@code play} slowed it, or -1. */
     private static float savedRate = -1.0F;
     private static int catchCounter;
-    private static final Map<UUID, Glow> GLOWED = new HashMap<>();
+    private static final Map<UUID, NpcEntity> GLOWED = new HashMap<>();
     private static final Map<VillagerModel, Boolean> BRAIN_HELD = new IdentityHashMap<>();
     private static final Map<String, Cooldown> COOLDOWNS = new HashMap<>();
 
@@ -336,9 +334,7 @@ public final class StuckWatch {
             held.getKey().setBrainSuspended(held.getValue());
         }
         BRAIN_HELD.clear();
-        for (Glow glow : GLOWED.values()) {
-            if (glow.npc().isAlive()) glow.npc().setGlowingTag(glow.had());
-        }
+        GLOWED.values().forEach(npc -> npc.setWatchGlow(false));
         GLOWED.clear();
         viewing = false;
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -518,8 +514,8 @@ public final class StuckWatch {
     // -------------------------------------------------------------------------
 
     private static void glow(NpcEntity npc) {
-        GLOWED.putIfAbsent(npc.getUUID(), new Glow(npc, npc.hasGlowingTag()));
-        npc.setGlowingTag(true);
+        GLOWED.put(npc.getUUID(), npc);
+        npc.setWatchGlow(true);
     }
 
     private static void restoreDoors(ServerLevel level, List<BlackBox.DoorState> doors) {

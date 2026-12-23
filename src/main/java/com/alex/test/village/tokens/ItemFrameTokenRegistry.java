@@ -2,6 +2,7 @@ package com.alex.test.village.tokens;
 
 import com.alex.test.ModItems;
 import com.alex.test.village.building.MerchantStallBuilding;
+import com.alex.test.village.villagers.cartographer.CartographerSwitch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -34,7 +35,11 @@ public final class ItemFrameTokenRegistry {
         ARCHERY_RANGE("archery_range"),
         WATCHTOWER("watchtower"),
         // Appended: the mages' room (see MageTowerBuilding).
-        MAGE_TOWER("mage_tower");
+        MAGE_TOWER("mage_tower"),
+        // Appended: the Relic Hunters' pit (see DigSiteBuilding).
+        DIG_SITE("dig_site"),
+        // Appended: the Cartographers' room (see MapRoomBuilding).
+        MAP_ROOM("map_room");
 
         private final String savedBuildingType;
         private final int housingCapacity;
@@ -86,6 +91,8 @@ public final class ItemFrameTokenRegistry {
         if (item == ModItems.ARCHERY_RANGE.get()) return TokenType.ARCHERY_RANGE;
         if (item == ModItems.WATCHTOWER.get()) return TokenType.WATCHTOWER;
         if (item == ModItems.MAGE_TOWER.get()) return TokenType.MAGE_TOWER;
+        if (item == ModItems.DIG_SITE.get()) return TokenType.DIG_SITE;
+        if (CartographerSwitch.ON && item == ModItems.MAP_ROOM.get()) return TokenType.MAP_ROOM;
         return null;
     }
 
@@ -104,6 +111,7 @@ public final class ItemFrameTokenRegistry {
                 || type == TokenType.FORGE
                 || type == TokenType.TAVERN
                 || type == TokenType.LIBRARY
+                || type == TokenType.MAP_ROOM
                 || type == TokenType.SCHOOL
                 || type == TokenType.STALL
                 || type == TokenType.BARRACKS
@@ -127,7 +135,7 @@ public final class ItemFrameTokenRegistry {
     /** Gate-based fenced enclosures (ranches, archery ranges) — no door, no ceiling. */
     public static boolean isEnclosureToken(ItemStack stack) {
         TokenType type = tokenType(stack);
-        return type == TokenType.RANCH || type == TokenType.ARCHERY_RANGE;
+        return type == TokenType.RANCH || type == TokenType.ARCHERY_RANGE || type == TokenType.DIG_SITE;
     }
 
     /** A Watchtower: the token hangs on the platform itself; no door, no room. */

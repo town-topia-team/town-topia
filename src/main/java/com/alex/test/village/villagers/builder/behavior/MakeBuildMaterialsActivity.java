@@ -6,6 +6,7 @@ import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.ItemLossLog;
@@ -288,6 +289,9 @@ final class MakeBuildMaterialsActivity extends Activity {
     private Status workTick(Context ctx) {
         MaterialPlanner.Step now = plan.steps().get(step);
         CraftingStation.face(ctx.npc(), station.table());
+        if (CraftingBubble.due(ctx.level(), station.table())) {
+            CraftingBubble.working(ctx.level(), station.table(), RecipeBook.item(now.recipe().result()));
+        }
         ctx.npc().setAnimation(VillagerAnimationState.CRAFT_TABLE);
         if (now.recipe().kind() == Kind.CUT && timer % 10 == 0) {
             ctx.level().playSound(null, station.table(), SoundEvents.UI_STONECUTTER_TAKE_RESULT, SoundSource.BLOCKS,
@@ -298,6 +302,8 @@ final class MakeBuildMaterialsActivity extends Activity {
         if (!(giver == null ? swapInPack(ctx, now) : swapGiven(ctx, now))) {
             return fail(ctx, "what it fetched went missing");
         }
+        // A fresh copy for the eye: the real blocks are in the pack, or with the player who gave them.
+        CraftingBubble.made(ctx.level(), station.table(), new ItemStack(RecipeBook.item(now.recipe().result())));
         if (now.recipe().result().equals(item)) made += now.gives();
         // The same station next is worked on without letting go of it (beginStep).
         return beginStep(ctx, step + 1);

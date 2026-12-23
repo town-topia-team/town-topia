@@ -28,6 +28,33 @@ repositories {
             includeGroup("com.eliotlash.mclib")
         }
     }
+    // Optional mods, compile only (com.alex.test.compat): Waystones, Balm, Jade, JourneyMap, Xaero's maps and Diorama from Modrinth, WTHIT and The One Probe from their own mavens.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "Modrinth"
+                url = "https://api.modrinth.com/maven"
+            }
+        }
+        filter {
+            includeGroup("maven.modrinth")
+        }
+    }
+    maven {
+        name = "WTHIT"
+        url "https://maven.bai.lol"
+        content {
+            includeGroup("mcp.mobius.waila")
+            includeGroup("lol.bai")
+        }
+    }
+    maven {
+        name = "The One Probe"
+        url "https://maven.k-4u.nl"
+        content {
+            includeGroup("mcjty.theoneprobe")
+        }
+    }
 }
 
 base {
@@ -170,12 +197,13 @@ mixin {
     add sourceSets.main, "${mod_id}.refmap.json"
     config "${mod_id}.mixins.json"
     config "${mod_id}.geckolib.mixins.json"
+    config "${mod_id}.maps.mixins.json"
 }
 
 // runData writes straight into src/main/resources (datagen/SettingsLangData), so src/generated/resources
 // only ever gets runData's .cache. A standard data provider would write there: add it back as a srcDir then.
 
-// Notes (.md) and .webp reference pictures beside the sources stay out of the game:
+// Notes (.md) and the .webp reference pictures beside the sources stay out of the game:
 // Minecraft only takes lower-case file names, so each one logged "Invalid path in pack".
 tasks.named('processResources', ProcessResources).configure {
     exclude '**/*.md', '**/*.webp'
@@ -185,7 +213,7 @@ tasks.named('processResources', ProcessResources).configure {
 tasks.named('jar', Jar).configure {
     from('LICENSE')
     // Forge 1.20.1 finds a mod's mixin configs only through this manifest entry (NeoForge read mods.toml).
-    manifest.attributes('MixinConfigs': "${mod_id}.mixins.json,${mod_id}.geckolib.mixins.json")
+    manifest.attributes('MixinConfigs': "${mod_id}.mixins.json,${mod_id}.geckolib.mixins.json,${mod_id}.maps.mixins.json")
 }
 
 // Villagers judge food with VillageItemOwnership.isVillagerFood / villagerFood, never with raw food data:
@@ -226,6 +254,17 @@ tasks.named('compileJava').configure { dependsOn checkVillagerFood }
 // "optional", meaning it will not be pulled by dependents of this mod.
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    journeymapJar { transitive = false }
+}
+
+// JourneyMap does not publish its plugin API for 1.20.1 on its own: it is a jar inside the mod's jar. Compile only.
+def journeymapApi = tasks.register("journeymapApi", Copy) {
+    from({ zipTree(configurations.journeymapJar.singleFile) }) {
+        include "META-INF/jarjar/journeymap-api-*.jar"
+        eachFile { it.path = "journeymap-api.jar" }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir("journeymap-api")
 }
 
 dependencies {
@@ -256,6 +295,20 @@ dependencies {
     modImplementation "software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolibVersion}"
     // Keyframe values are mclib types on 1.20.1; GeckoLib's jar carries mclib to the game, so compile only.
     compileOnly "com.eliotlash.mclib:mclib:20"
+    // Optional mods. modCompileOnly: their jars are in SRG names too. TownTopia runs without any of them.
+    // A waystone for each village when Waystones is installed (com.alex.test.compat.waystones)
+    modCompileOnly "maven.modrinth:waystones:14.1.21+forge-1.20.1"
+    modCompileOnly "maven.modrinth:balm:7.3.44+forge-1.20.1"
+    // Look-at tooltips (com.alex.test.compat)
+    modCompileOnly "maven.modrinth:jade:11.13.4+forge"
+    modCompileOnly("mcp.mobius.waila:wthit-api:forge-8.22.0") { transitive = false }
+    modCompileOnly("mcjty.theoneprobe:theoneprobe:1.20.1-10.0.5-4") { transitive = false }
+    // Map mods (com.alex.test.compat.maps). JourneyMap's API comes out of its own jar (journeymapApi above).
+    modCompileOnly "maven.modrinth:xaeros-minimap:forge-1.20.1-26.6.0"
+    modCompileOnly "maven.modrinth:xaeros-world-map:forge-1.20.1-1.47.0"
+    modCompileOnly "maven.modrinth:diorama-map:0.10.2+forge-1.20.1"
+    journeymapJar "maven.modrinth:journeymap:1.20.1-6.0.9+forge"
+    compileOnly files(layout.buildDirectory.file("journeymap-api/journeymap-api.jar")) { builtBy journeymapApi }
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"

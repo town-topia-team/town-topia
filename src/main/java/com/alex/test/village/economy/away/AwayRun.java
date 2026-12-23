@@ -103,6 +103,8 @@ public final class AwayRun implements CatchUp {
     @Nullable private AwayTrees trees;
     /** The mines, read at READ (round 8). */
     @Nullable private AwayMines mines;
+    /** The Dig Sites, read at READ (Relic Hunter). */
+    @Nullable private AwayDigSites digSites;
     /** The Stock tab orders forged away, told at WRITE (round 9). */
     private AwayOrders orders = new AwayOrders();
     /** The day's work hours have grown (once per day, before its first turn). */
@@ -235,6 +237,7 @@ public final class AwayRun implements CatchUp {
         }
         book = AwayBook.read(level, mgr);
         for (UUID id : mgr.getVillagerIds()) {
+            if (mgr.isOnTrip(id)) continue; // out in the world: neither works nor eats here
             AwayVillager villager = AwayVillager.read(id, mgr.getModel(id));
             if (villager == null) {
                 noBody++;
@@ -251,6 +254,8 @@ public final class AwayRun implements CatchUp {
         pens = AwayPens.read(level, mgr, sleptAt, startVillageTime, countedTicks);
         trees = AwayTrees.read(level, mgr, villagers);
         mines = AwayMines.read(level, mgr);
+        digSites = AwayDigSites.read(level, mgr, sleptAt);
+        farm.useDigSites(digSites);
         orders = new AwayOrders();
         days =AwayDays.cut(startVillageTime, countedTicks, EveningSchedule.DAY_TICKS, EveningSchedule.WAKE_TIME,
                 EveningSchedule.MEAN_END_WORK, EveningSchedule.PROJECTED_BEDTIME);
@@ -277,6 +282,7 @@ public final class AwayRun implements CatchUp {
         LOGGER.info("[AwayRun] village {} pens: {}", shortId(villageId), pens.describe());
         LOGGER.info("[AwayRun] village {} trees: {}", shortId(villageId), trees.describe());
         LOGGER.info("[AwayRun] village {} mines: {}", shortId(villageId), mines.describe());
+        LOGGER.info("[AwayRun] village {} dig sites: {}", shortId(villageId), digSites.describe());
     }
 
     /**
@@ -310,6 +316,7 @@ public final class AwayRun implements CatchUp {
         if (!dayBegun) {
             dayBegun = true;
             farm.startDay(day);
+            ladderRungsBack(level, mgr, day);
             kitchen.startDay(day);
             pens.startDay(day);
         }
@@ -324,6 +331,32 @@ public final class AwayRun implements CatchUp {
         villagerIndex = 0;
         dayBegun = false;
         return dayIndex < days.size();
+    }
+
+    /**
+     * Rungs the druids grew over at the Dig Sites this morning go into storage
+     * as ladders (live: the druid carries them back), on the book's copies.
+     * What storage cannot take is lost and logged.
+     */
+    private void ladderRungsBack(ServerLevel level, VillageManager mgr, AwayDays.Day day) {
+        int back = digSites.takeLaddersBack();
+        if (back <= 0) return;
+        net.minecraft.world.item.ItemStack ladders = com.alex.test.village.tokens.VillageItemOwnership.produce(
+                new net.minecraft.world.item.ItemStack(Items.LADDER, back), mgr);
+        book.open();
+        try {
+            for (com.alex.test.village.building.StorageBuilding room : book.storageRooms()) {
+                if (ladders.isEmpty()) break;
+                room.depositItems(level, ladders);
+            }
+            book.changed();
+        } finally {
+            book.close();
+        }
+        if (!ladders.isEmpty()) {
+            LOGGER.info("[AwayRun] village {} day {}: {} ladder(s) back from the dig sites did not fit in storage",
+                    shortId(villageId), day.index() + 1, ladders.getCount());
+        }
     }
 
     /** One villager's job for one day, on its copy with the book open; the real state is back after. */
@@ -478,6 +511,8 @@ public final class AwayRun implements CatchUp {
     AwayTrees trees() { return trees; }
 
     AwayMines mines() { return mines; }
+
+    AwayDigSites digSites() { return digSites; }
 
     AwayOrders orders() { return orders; }
 

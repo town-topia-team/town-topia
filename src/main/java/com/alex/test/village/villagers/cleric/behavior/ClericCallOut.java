@@ -252,7 +252,9 @@ public final class ClericCallOut {
         AABB box = who.getBoundingBox().inflate(radius, 4.0, radius);
         Mob best = null;
         double bestDist = radius * radius;
-        for (Mob mob : level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive())) {
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive()
+                // A thief nobody has noticed.
+                && !(m instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen()))) {
             double dist = mob.distanceToSqr(who);
             // Sight last: it is a ray through the world, the rest is arithmetic.
             if (dist <= bestDist && who.hasLineOfSight(mob)) {
