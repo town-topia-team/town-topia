@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -23,7 +23,7 @@ public final class GenericSettingsPayloads {
     private GenericSettingsPayloads() {}
 
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "open_profession_settings"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -41,7 +41,7 @@ public final class GenericSettingsPayloads {
             String settingId,
             String encodedValue) implements CustomPacketPayload {
 
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Update> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_profession_settings"));
         public static final StreamCodec<FriendlyByteBuf, Update> CODEC = new StreamCodec<>() {
             @Override public Update decode(FriendlyByteBuf buffer) {
@@ -62,7 +62,7 @@ public final class GenericSettingsPayloads {
     /** Changes one tradesman's choice for an item currently present in village storage. */
     public record SaleItemUpdate(int villagerId, ResourceLocation itemId, boolean allowed)
             implements CustomPacketPayload {
-        public static final Type<SaleItemUpdate> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SaleItemUpdate> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_tradesman_sale_item"));
         public static final StreamCodec<FriendlyByteBuf, SaleItemUpdate> CODEC = new StreamCodec<>() {
             @Override public SaleItemUpdate decode(FriendlyByteBuf buffer) {
@@ -83,7 +83,7 @@ public final class GenericSettingsPayloads {
      */
     public record SaleKeepUpdate(int villagerId, ResourceLocation itemId, int keep)
             implements CustomPacketPayload {
-        public static final Type<SaleKeepUpdate> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SaleKeepUpdate> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_tradesman_sale_keep"));
         public static final StreamCodec<FriendlyByteBuf, SaleKeepUpdate> CODEC = new StreamCodec<>() {
             @Override public SaleKeepUpdate decode(FriendlyByteBuf buffer) {

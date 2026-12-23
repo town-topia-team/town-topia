@@ -337,7 +337,7 @@ final class VillageBeds {
         SavedBedAssignment current = claimOf(model.npcId);
         List<MageTowerBuilding> order = new ArrayList<>(towers);
         if (current != null && buildings.get(current.buildingId()) instanceof MageTowerBuilding own
-                && order.remove(own)) order.addFirst(own);
+                && order.remove(own)) order.add(0, own);
         for (MageTowerBuilding tower : order) {
             if (!canClaimTower(tower, model.npcId)) continue;
             for (BlockPos bed : tower.getBeds()) {
@@ -539,7 +539,7 @@ final class VillageBeds {
         List<BarracksBuilding> order = new ArrayList<>(barracks);
         // A replacement for a destroyed bed stays in the same barracks when possible.
         if (current != null && buildings.get(current.buildingId()) instanceof BarracksBuilding own
-                && order.remove(own)) order.addFirst(own);
+                && order.remove(own)) order.add(0, own);
         for (BarracksBuilding building : order) {
             if (!canClaimBarracks(building, model.npcId)) continue;
             if (captain && hasCaptain(building, model.npcId)) continue;
@@ -948,7 +948,7 @@ final class VillageBeds {
     private BlockPos claimFreeBed(VillagerModel model, @Nullable HouseBuilding preferred) {
         UUID villagerId = model.npcId;
         List<Building> order = new java.util.ArrayList<>(buildings.all());
-        if (preferred != null && order.remove(preferred)) order.addFirst(preferred);
+        if (preferred != null && order.remove(preferred)) order.add(0, preferred);
         for (Building b : order) {
             if (!(b instanceof HouseBuilding house) || !house.isValid()) continue;
             if (!hasRoom(house, villagerId)) continue;

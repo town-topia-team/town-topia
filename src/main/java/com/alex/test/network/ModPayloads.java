@@ -42,9 +42,9 @@ import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.RegisterPayloadHandlersEvent;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 /**
  * Registers every custom payload the mod sends, and handles the ones that
@@ -98,8 +98,6 @@ public final class ModPayloads {
                 SellBoxNotePayload.TYPE,
                 SellBoxNotePayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.SellBoxNote.receive(payload)));
-        registrar.playToClient(PianoOwnerPayload.TYPE, PianoOwnerPayload.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.block.PianoLock.setClientOwner(payload.owner())));
         registrar.playToClient(ClaimLandPayload.TYPE, ClaimLandPayload.STREAM_CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.village.claims.ClaimLock.setClientLocked(
                         payload.dimension(), payload.squares())));
@@ -259,7 +257,7 @@ public final class ModPayloads {
                     }
 
                     villager.markUiOpened(player);
-                    player.openMenu(
+                    net.minecraftforge.network.NetworkHooks.openScreen(player, 
                             new SimpleMenuProvider(
                                     (id, inventory, ignored) ->
                                             new LumberjackSettingsMenu(id, inventory, villager),
@@ -283,7 +281,7 @@ public final class ModPayloads {
                     }
 
                     villager.markUiOpened(player);
-                    player.openMenu(
+                    net.minecraftforge.network.NetworkHooks.openScreen(player, 
                             new SimpleMenuProvider(
                                     (id, inventory, ignored) ->
                                             new GuardSettingsMenu(id, inventory, villager),
@@ -307,7 +305,7 @@ public final class ModPayloads {
                     }
 
                     villager.markUiOpened(player);
-                    player.openMenu(
+                    net.minecraftforge.network.NetworkHooks.openScreen(player, 
                             new SimpleMenuProvider(
                                     (id, inventory, ignored) ->
                                             new FarmerSettingsMenu(id, inventory, villager),
@@ -527,7 +525,7 @@ public final class ModPayloads {
 
 
                     villager.markUiOpened(player);
-                    player.openMenu(
+                    net.minecraftforge.network.NetworkHooks.openScreen(player, 
                             new SimpleMenuProvider(
                                     (id, inventory, ignored) ->
                                             new GenericSettingsMenu(id, inventory, villager),
@@ -807,7 +805,7 @@ public final class ModPayloads {
 
     /** The storage screen a payload edits, when the sender really has that room open. */
     @javax.annotation.Nullable
-    private static StorageRoomMenu openStorageMenu(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
+    private static StorageRoomMenu openStorageMenu(com.alex.test.network.compat.IPayloadContext ctx,
                                                    java.util.UUID frameId) {
         if (!(ctx.player() instanceof ServerPlayer player)
                 || !(player.containerMenu instanceof StorageRoomMenu menu)
@@ -822,7 +820,7 @@ public final class ModPayloads {
      * Only the owner and their Officers make those; anyone else is told why and nothing changes.
      */
     @javax.annotation.Nullable
-    private static StorageRoomMenu openStorageMenuToManage(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
+    private static StorageRoomMenu openStorageMenuToManage(com.alex.test.network.compat.IPayloadContext ctx,
                                                            java.util.UUID frameId) {
         StorageRoomMenu menu = openStorageMenu(ctx, frameId);
         if (menu == null) return null;
@@ -837,7 +835,7 @@ public final class ModPayloads {
     }
 
     /** Applies a Stock tab change for the player's open storage screen, then sends back the new state. */
-    private static void editStock(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
+    private static void editStock(com.alex.test.network.compat.IPayloadContext ctx,
                                   java.util.UUID frameId, StockChange change) {
         StorageRoomMenu menu = openStorageMenu(ctx, frameId);
         if (menu == null) return;
@@ -858,7 +856,7 @@ public final class ModPayloads {
     }
 
     /** Applies an Enchanter page change for the player's open storage screen, then sends back its new state. */
-    private static void editBookOrders(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
+    private static void editBookOrders(com.alex.test.network.compat.IPayloadContext ctx,
                                        java.util.UUID frameId, BookOrderChange change) {
         StorageRoomMenu menu = openStorageMenu(ctx, frameId);
         if (menu == null) return;
@@ -928,7 +926,7 @@ public final class ModPayloads {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.taken",
                     "[Village] %s claimed this village first.", village.claim().ownerName()));
         }
-        player.openMenu(mayor);
+        mayor.openFor(player);
         mayor.markUiOpened(player);
     }
 
@@ -956,7 +954,7 @@ public final class ModPayloads {
         switch (action) {
             case ADD_NAME -> {
                 String name = payload.name().trim();
-                if (!net.minecraft.util.StringUtil.isValidPlayerName(name) || name.isEmpty()) {
+                if (!com.alex.test.compat.J21.isValidPlayerName(name) || name.isEmpty()) {
                     replyPeople(player, mayor, village, com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_FOUND, name);
                     return;
                 }
@@ -973,7 +971,8 @@ public final class ModPayloads {
                     return;
                 }
                 int mayorId = payload.mayorId();
-                cache.getAsync(name).thenAcceptAsync(profile -> {
+                // 1.20.1 runs this callback on the server thread (1.21: thenAcceptAsync on the server).
+                cache.getAsync(name, profile -> {
                     // The window may have closed, or the village changed hands, while the name was looked up.
                     if (player.hasDisconnected()) return;
                     MayorEntity again = resolveShopMayor(mayorId, player);
@@ -990,7 +989,7 @@ public final class ModPayloads {
                     var found = profile.get();
                     replyPeople(player, again, stillHere, com.alex.test.village.claims.VillageClaims.addPerson(
                             player, stillHere, found.getId(), found.getName(), rank), found.getName());
-                }, player.server);
+                });
                 return;
             }
             case ADD_ONLINE -> {
@@ -1012,7 +1011,7 @@ public final class ModPayloads {
                 com.alex.test.village.claims.VillageClaims.giveUp(player, village);
                 player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.gave_up",
                         "[Village] You gave this village up. Nobody owns it now."));
-                player.openMenu(mayor);
+                mayor.openFor(player);
                 mayor.markUiOpened(player);
                 return;
             }

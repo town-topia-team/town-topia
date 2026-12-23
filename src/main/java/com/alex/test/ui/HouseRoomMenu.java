@@ -16,12 +16,11 @@ import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.network.HouseRoomPayloads;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Inventory;
@@ -202,7 +201,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
                 + building.getDisplayName();
     }
 
-    public HouseRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public HouseRoomMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.HOUSE_ROOM_MENU.get(), id);
         this.village = null;
         this.building = null;
@@ -219,7 +218,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
         this.lockOwner = buffer.readUtf(64);
     }
 
-    public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
+    public void writeOpeningData(FriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(doorPos);
         buffer.writeVarInt(capacity);
@@ -259,7 +258,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
             Profession profession = npc != null ? npc.getProfession() : null;
             // Only mages may be given a Mage Tower bed, so only mages are offered.
             if (tower && profession != Profession.MAGE) continue;
-            Item icon = BuiltInRegistries.ITEM.get(ResourceLocation.parse(TownStatsService.professionIcon(profession)));
+            Item icon = BuiltInRegistries.ITEM.get(new ResourceLocation(TownStatsService.professionIcon(profession)));
             var claim = village.bedClaimOf(model.npcId);
             HomeKind home = claim == null ? HomeKind.NONE
                     : houseId.equals(claim.buildingId()) ? HomeKind.HERE : HomeKind.ELSEWHERE;

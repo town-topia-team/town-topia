@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "P": {
+      "item": "minecraft:warped_planks"
+    }
+  },
+  "pattern": [
+    "P P",
+    "PPP",
+    "P P"
+  ],
+  "result": {
+    "item": "towntopia:warped_wooden_chair"
+  }
+}

@@ -7,13 +7,13 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.log.VillageLog;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 /**
  * The Mayor's Village Log tab. The window asks when the tab opens and every 5 s while it shows ({@link RequestLog},
@@ -53,7 +53,7 @@ public final class VillageLogPayloads {
 
     /** "Send me this village's log, unless it is still the version I have" (-1: I have none). */
     public record RequestLog(int mayorId, long knownVersion) implements CustomPacketPayload {
-        public static final Type<RequestLog> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RequestLog> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_log_request"));
         public static final StreamCodec<FriendlyByteBuf, RequestLog> CODEC = new StreamCodec<>() {
             @Override public RequestLog decode(FriendlyByteBuf buffer) {
@@ -69,7 +69,7 @@ public final class VillageLogPayloads {
 
     /** The whole log, as it is saved ({@link VillageLog#save}); at most 200 entries. */
     public record Log(int mayorId, long version, CompoundTag data) implements CustomPacketPayload {
-        public static final Type<Log> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Log> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_log"));
         public static final StreamCodec<FriendlyByteBuf, Log> CODEC = new StreamCodec<>() {
             @Override public Log decode(FriendlyByteBuf buffer) {

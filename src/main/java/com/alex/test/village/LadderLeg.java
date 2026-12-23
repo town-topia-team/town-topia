@@ -546,7 +546,7 @@ final class LadderLeg extends MoveToCommand {
         double dz = npc.getZ() - (target.getZ() + 0.5D);
         double reach = 0.5D + npc.getBbWidth() * 0.5D + STEP_UP_FORWARD_SLACK;
         if (dx * dx + dz * dz > reach * reach) return;
-        npc.jumpFromGround();
+        ((com.alex.test.mixin.LivingEntityJumpInvoker) npc).towntopia$jumpFromGround();
         stepUpJumpCooldown = STEP_UP_JUMP_COOLDOWN_TICKS;
     }
 

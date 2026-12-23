@@ -4,7 +4,6 @@ import com.alex.test.LegacyModId;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.tokens.VillageItemOwnership;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.food.FoodProperties;
@@ -66,8 +65,9 @@ public final class MealLeftovers {
     /** The container vanilla hands back after eating {@code meal}, or EMPTY. */
     public static ItemStack containerOf(ItemStack meal) {
         if (meal.getItem() instanceof HoneyBottleItem) return new ItemStack(Items.GLASS_BOTTLE);
-        // raw food data: the cook's dishes carry their own food values without the bowl; ask the item.
-        FoodProperties vanilla = meal.getItem().components().get(DataComponents.FOOD);
-        return vanilla == null ? ItemStack.EMPTY : vanilla.usingConvertsTo().map(ItemStack::copy).orElse(ItemStack.EMPTY);
+        // 1.20.1 hands the bowl back from the item (BowlFoodItem, suspicious stew), not from food data.
+        if (meal.getItem() instanceof net.minecraft.world.item.BowlFoodItem
+                || meal.getItem() instanceof net.minecraft.world.item.SuspiciousStewItem) return new ItemStack(Items.BOWL);
+        return ItemStack.EMPTY;
     }
 }

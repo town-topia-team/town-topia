@@ -1,7 +1,6 @@
 package com.alex.test.ui.screen;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -10,7 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
 import org.joml.Matrix4f;
@@ -54,7 +53,7 @@ final class VillageTerrainMesh {
     private int sampled, meshed;
     private int minHeight = Integer.MAX_VALUE, maxHeight = Integer.MIN_VALUE;
     private double centerX, centerY, centerZ;
-    @Nullable private ByteBufferBuilder bytes;
+    @Nullable private VillageModelView.OwnedBuilder bytes;
     @Nullable private BufferBuilder builder;
     @Nullable private VertexBuffer buffer;
     private boolean ready, closed;
@@ -221,8 +220,8 @@ final class VillageTerrainMesh {
         }
         centerY = Double.isNaN(fixedCenterY) ? (minHeight + maxHeight + 1) / 2.0 : fixedCenterY;
         // Top quads always, sides roughly one per cell; the builder grows if a steep village needs more.
-        bytes = new ByteBufferBuilder(heights.length * 8 * DefaultVertexFormat.POSITION_COLOR.getVertexSize());
-        builder = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        bytes = new VillageModelView.OwnedBuilder(heights.length * 8 * DefaultVertexFormat.POSITION_COLOR.getVertexSize());
+        builder = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
     }
 
     private void mesh() {
@@ -239,10 +238,10 @@ final class VillageTerrainMesh {
             float z0 = (float) (minZ + cj * cell - centerZ);
             float z1 = (float) (Math.min(minZ + (cj + 1) * cell, maxZ + 1) - centerZ);
             float y = (float) (top - centerY);
-            out.addVertex(x0, y, z0).setColor(color);
-            out.addVertex(x0, y, z1).setColor(color);
-            out.addVertex(x1, y, z1).setColor(color);
-            out.addVertex(x1, y, z0).setColor(color);
+            out.vertex(x0, y, z0).color(color).endVertex();
+            out.vertex(x0, y, z1).color(color).endVertex();
+            out.vertex(x1, y, z1).color(color).endVertex();
+            out.vertex(x1, y, z0).color(color).endVertex();
             // Sides down to each lower neighbour, darker the way the world shades them.
             int eastWest = shade(color, 0.72), northSouth = shade(color, 0.84);
             side(out, top, neighbourTop(ci - 1, cj), x0, z0, x0, z1, eastWest);
@@ -262,10 +261,10 @@ final class VillageTerrainMesh {
     private void side(BufferBuilder out, int top, int below, float ax, float az, float bx, float bz, int color) {
         if (below >= top) return;
         float y1 = (float) (top - centerY), y0 = (float) (below - centerY);
-        out.addVertex(ax, y0, az).setColor(color);
-        out.addVertex(ax, y1, az).setColor(color);
-        out.addVertex(bx, y1, bz).setColor(color);
-        out.addVertex(bx, y0, bz).setColor(color);
+        out.vertex(ax, y0, az).color(color).endVertex();
+        out.vertex(ax, y1, az).color(color).endVertex();
+        out.vertex(bx, y1, bz).color(color).endVertex();
+        out.vertex(bx, y0, bz).color(color).endVertex();
     }
 
     static int shade(int color, double factor) {

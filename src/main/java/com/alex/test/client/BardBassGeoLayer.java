@@ -15,7 +15,7 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 import javax.annotation.Nullable;
 
@@ -37,9 +37,9 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
     public static final String LOCATOR = "bard_bass";
 
     private static final ResourceLocation MODEL =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/bard_bass.geo.json");
+            new ResourceLocation(DynamicVillages.MODID, "geo/bard_bass.geo.json");
     private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/bard_bass.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bass.png");
 
     /** The bass bone of the last baked model, rebuilt when a resource reload bakes a new one. */
     private static BakedGeoModel bakedFor;
@@ -78,7 +78,7 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
         poseStack.pushPose();
         // GeckoLib has turned the frame about the locator's pivot; the bass is authored
         // with its endpin at the origin, so carry it out to the pivot (baked: x already mirrored).
-        RenderUtil.translateToPivotPoint(poseStack, bone);
+        RenderUtils.translateToPivotPoint(poseStack, bone);
         if (DrawBatching.afterBody) {
             // Drawn once the body is done; see DrawBatching.
             bassPose = DrawBatching.keep(poseStack);
@@ -109,7 +109,7 @@ public class BardBassGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> imp
         GeoRenderer<T> renderer = getRenderer();
         for (GeoCube cube : bass.getCubes()) {
             poseStack.pushPose();
-            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, GeoColour.r(0xFFFFFFFF), GeoColour.g(0xFFFFFFFF), GeoColour.b(0xFFFFFFFF), GeoColour.a(0xFFFFFFFF));
             poseStack.popPose();
         }
     }

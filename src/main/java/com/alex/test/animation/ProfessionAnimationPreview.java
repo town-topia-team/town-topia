@@ -1,7 +1,7 @@
 package com.alex.test.animation;
 
 import com.alex.test.village.villagers.core.Profession;
-import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.core.animation.RawAnimation;
 
 import java.util.List;
 

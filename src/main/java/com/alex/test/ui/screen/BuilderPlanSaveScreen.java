@@ -99,7 +99,7 @@ final class BuilderPlanSaveScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics graphics) {
         // No blur: the copy's box stays in sight.
     }
 

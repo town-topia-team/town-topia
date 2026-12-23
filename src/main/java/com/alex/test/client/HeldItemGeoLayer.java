@@ -23,7 +23,7 @@ import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 /**
  * Renders the NPC's held item on its rig's hand bone. While eating, the food
@@ -68,7 +68,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     /**
      * The lumberjack's axe is drawn this much bigger, walking and chopping; the sideways chops
      * (LumberChopSwing) were baked with it. Two fists only fit on the handle clear of the arms
-     * and chest from about 1.55x (tools/chop/CLAUDE.md; 1.45x sinks an arm into the chest).
+     * and chest from about 1.55x (1.45x sinks an arm into the chest).
      */
     private static final float LUMBERJACK_AXE_SCALE = 1.55f;
 
@@ -228,7 +228,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                                centeredHandItem ? 0f : placement.offsetZ() + tool.offsetZ());
         if (grip == null) {
             // Not a limb -- nothing to hang an item on, but place it rather than drop it.
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             if (centeredHandItem) {
@@ -296,7 +296,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         BentLimb.Grip grip = BentLimb.handGrip(bone, EAT_GRIP_UP, placement.offsetX(),
                 placement.offsetZ() + EAT_GRIP_FORWARD);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             poseStack.mulPose(grip.rotation());
@@ -351,7 +351,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                               LumberChopSwing turnInto) {
         AxeHold hold = AXE_HOLDS.get(entity);
         if (chopping) {
-            GeoBone bone = getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE);
+            GeoBone bone = ((GeoBone) getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE));
             if (bone == null) return;
             if (hold == null) AXE_HOLDS.put(entity, hold = new AxeHold());
             hold.position.set(-bone.getPosX() / 16f, bone.getPosY() / 16f, bone.getPosZ() / 16f);
@@ -420,12 +420,12 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         if (entity.hasRawLimbs()) {
             // Rigid boxes: the fist is wherever the forearm box's own transform puts it.
             if (!BentLimb.toRigidHandPoint(poseStack, bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ())) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
+                RenderUtils.translateToPivotPoint(poseStack, bone);
             }
         } else {
             BentLimb.Grip grip = BentLimb.handGrip(bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ());
             if (grip == null) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
+                RenderUtils.translateToPivotPoint(poseStack, bone);
             } else {
                 poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             }
@@ -505,7 +505,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     private static final String PICK_ITEM_BONE = "pick_item", PICK_ITEM_R_BONE = "pick_item_r";
 
     private boolean fistFull(String flagBone) {
-        GeoBone flag = getGeoModel().getAnimationProcessor().getBone(flagBone);
+        GeoBone flag = ((GeoBone) getGeoModel().getAnimationProcessor().getBone(flagBone));
         return flag != null && flag.getPosY() > 0.5f;
     }
 
@@ -535,7 +535,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                       HeldItemTransform placement) {
         if (entity.getMocapClip() != 0) return;
         // The smith's tongs and hot bar at the anvil, held like a player's tool (round 3, tools/anvil).
-        if (SmithTongs.render(poseStack, entity, bone, getGeoModel().getAnimationProcessor().getBone(SmithTongs.HOLD_BONE),
+        if (SmithTongs.render(poseStack, entity, bone, ((GeoBone) getGeoModel().getAnimationProcessor().getBone(SmithTongs.HOLD_BONE)),
                 bufferSource, packedLight, packedOverlay)) return;
         ItemStack stack = entity.getAnimation().isCookWork() ? cookLeftHand(entity)
                 : entity.getProfession() == Profession.BLACKSMITH ? smithLeftHand(entity) : farmerLeftHand(entity);
@@ -544,7 +544,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, CENTERED_GRIP_UP, -CENTERED_GRIP_SIDE, 0f);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             Vector3f centeredOffset = new Quaternionf()
@@ -625,7 +625,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * (tools/cook); read to the nearest whole number.
      */
     private int fistSlot(String flagBone) {
-        GeoBone flag = getGeoModel().getAnimationProcessor().getBone(flagBone);
+        GeoBone flag = ((GeoBone) getGeoModel().getAnimationProcessor().getBone(flagBone));
         return flag == null ? 0 : Math.round(flag.getPosY());
     }
 
@@ -779,7 +779,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, 0f, placement.offsetX(), placement.offsetZ() + PLAYER_HAND_Z);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             poseStack.mulPose(grip.rotation());
@@ -809,7 +809,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, AIMED_BOW_GRIP_UP, placement.offsetX(), placement.offsetZ());
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
         }

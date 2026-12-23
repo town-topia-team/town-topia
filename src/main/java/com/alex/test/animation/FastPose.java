@@ -2,10 +2,10 @@ package com.alex.test.animation;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.fml.ModList;
+import net.minecraftforge.fml.ModList;
 import org.slf4j.Logger;
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
+import software.bernie.geckolib.core.animation.Animation;
+import software.bernie.geckolib.core.keyframe.BoneAnimation;
 import software.bernie.geckolib.cache.GeckoLibCache;
 import software.bernie.geckolib.loading.object.BakedAnimations;
 

@@ -20,7 +20,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 import org.joml.Vector2i;
 import org.lwjgl.glfw.GLFW;
 
@@ -926,11 +926,11 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (rename.isOpen()) return true;
-        if (wikiOpen) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (wikiOpen) return super.mouseScrolled(mouseX, mouseY, scrollY);
         if (themeSet.isOpen()) {
-            return themeSet.mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            return themeSet.mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollY);
         }
         int pageMax = pageScrollMax();
         if (pageMax > 0 && inside(mouseX, mouseY, leftPos + CONTENT_X, topPos + BODY_Y,
@@ -943,7 +943,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             list.setScroll(clampScroll(list.scroll(), list.maxScroll(), scrollY));
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     /** The list on screen under the mouse, its side bar included. */

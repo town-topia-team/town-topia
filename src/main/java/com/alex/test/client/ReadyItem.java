@@ -13,17 +13,16 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.BuiltInModel;
 import net.minecraft.client.resources.model.SimpleBakedModel;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.entity.BannerPatternLayers;
-import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.client.extensions.common.IClientItemExtensions;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -99,11 +98,14 @@ final class ReadyItem {
         return true;
     }
 
-    /** A shield with no banner on it, drawn by Minecraft's own item renderer: always the same picture. */
+    /**
+     * A shield with no banner on it, drawn by Minecraft's own item renderer: always the same picture.
+     * 1.20.1 keeps a shield's colour and patterns in its {@code BlockEntityTag}; the renderer draws the
+     * banner version whenever that tag is there at all, so only a stack without it is plain.
+     */
     private static boolean plainShield(ItemStack stack) {
         return stack.is(Items.SHIELD)
-                && stack.getOrDefault(DataComponents.BANNER_PATTERNS, BannerPatternLayers.EMPTY).layers().isEmpty()
-                && stack.get(DataComponents.BASE_COLOR) == null
+                && BlockItem.getBlockEntityData(stack) == null
                 && IClientItemExtensions.of(stack) == IClientItemExtensions.DEFAULT;
     }
 
@@ -149,8 +151,10 @@ final class ReadyItem {
     }
 
     private static boolean isGlint(RenderType type) {
+        // glintDirect: 1.20.1's getFoilBufferDirect shimmer for an item drawn without an entity (the shield's).
         return type == RenderType.glint() || type == RenderType.glintTranslucent() || type == RenderType.entityGlint()
-                || type == RenderType.entityGlintDirect() || type == RenderType.armorEntityGlint();
+                || type == RenderType.entityGlintDirect() || type == RenderType.armorEntityGlint()
+                || type == RenderType.glintDirect();
     }
 
     /** A new frame: last frame's counts are kept for the reports. */
@@ -205,8 +209,11 @@ final class ReadyItem {
                     normal.transform(nx, ny, nz, NORMAL);
                     if (NORMAL.lengthSquared() > 0f) NORMAL.normalize();
                 }
-                out.addVertex(POS.x, POS.y, POS.z, colours[i], corners[f + 3], corners[f + 4], overlay, light,
-                        NORMAL.x, NORMAL.y, NORMAL.z);
+                // 1.20.1's whole-vertex call takes colour as floats; c / 255 * 255 comes back exact for every byte.
+                int c = colours[i];
+                out.vertex(POS.x, POS.y, POS.z, FastColor.ARGB32.red(c) / 255f, FastColor.ARGB32.green(c) / 255f,
+                        FastColor.ARGB32.blue(c) / 255f, FastColor.ARGB32.alpha(c) / 255f, corners[f + 3], corners[f + 4],
+                        overlay, light, NORMAL.x, NORMAL.y, NORMAL.z);
             }
         }
     }
@@ -254,7 +261,11 @@ final class ReadyItem {
         boolean lit;
 
         @Override
-        public VertexConsumer addVertex(float x, float y, float z) {
+        public VertexConsumer vertex(double x, double y, double z) {
+            return addVertex((float) x, (float) y, (float) z);
+        }
+
+        private VertexConsumer addVertex(float x, float y, float z) {
             if (count == colours.length) {
                 colours = Arrays.copyOf(colours, count * 2);
                 corners = Arrays.copyOf(corners, count * 16);
@@ -270,13 +281,13 @@ final class ReadyItem {
         }
 
         @Override
-        public VertexConsumer setColor(int red, int green, int blue, int alpha) {
+        public VertexConsumer color(int red, int green, int blue, int alpha) {
             if (count > 0) colours[count - 1] = FastColor.ARGB32.color(alpha, red, green, blue);
             return this;
         }
 
         @Override
-        public VertexConsumer setUv(float u, float v) {
+        public VertexConsumer uv(float u, float v) {
             if (count > 0) {
                 corners[count * 8 - 5] = u;
                 corners[count * 8 - 4] = v;
@@ -285,18 +296,18 @@ final class ReadyItem {
         }
 
         @Override
-        public VertexConsumer setUv1(int u, int v) {
+        public VertexConsumer overlayCoords(int u, int v) {
             return this;                                         // hurt tint: the frame's is used
         }
 
         @Override
-        public VertexConsumer setUv2(int u, int v) {
+        public VertexConsumer uv2(int u, int v) {
             if (u != 0 || v != 0) lit = true;
             return this;
         }
 
         @Override
-        public VertexConsumer setNormal(float x, float y, float z) {
+        public VertexConsumer normal(float x, float y, float z) {
             if (count > 0) {
                 corners[count * 8 - 3] = x;
                 corners[count * 8 - 2] = y;
@@ -306,13 +317,27 @@ final class ReadyItem {
         }
 
         @Override
-        public void addVertex(float x, float y, float z, int colour, float u, float v, int overlay, int light,
-                              float normalX, float normalY, float normalZ) {
+        public void endVertex() {
+        }
+
+        /** Models and item quads write whole vertices; the colour as a BufferBuilder would store it. */
+        @Override
+        public void vertex(float x, float y, float z, float red, float green, float blue, float alpha, float u, float v,
+                           int overlay, int light, float normalX, float normalY, float normalZ) {
             addVertex(x, y, z);
-            colours[count - 1] = colour;
-            setUv(u, v);
+            colours[count - 1] = FastColor.ARGB32.color((int) (alpha * 255.0F), (int) (red * 255.0F),
+                    (int) (green * 255.0F), (int) (blue * 255.0F));
+            uv(u, v);
             if (light != 0) lit = true;
-            setNormal(normalX, normalY, normalZ);
+            normal(normalX, normalY, normalZ);
+        }
+
+        @Override
+        public void defaultColor(int red, int green, int blue, int alpha) {
+        }
+
+        @Override
+        public void unsetDefaultColor() {
         }
     }
 }

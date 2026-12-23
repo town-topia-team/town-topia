@@ -48,7 +48,7 @@ public final class RanchRoomAccess {
 
     /** Opens the Ranch screen; {@code mayor} is the Mayor it was opened through (round 8), or null. */
     public static void open(ServerPlayer player, VillageManager village, RanchBuilding ranch, @Nullable MayorEntity mayor) {
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                 (id, inventory, ignored) -> new RanchRoomMenu(id, inventory, village, ranch, mayor),
                 Component.literal(RanchRoomMenu.titleFor(ranch))),
                 buffer -> new RanchRoomMenu(0, player.getInventory(), village, ranch, mayor)

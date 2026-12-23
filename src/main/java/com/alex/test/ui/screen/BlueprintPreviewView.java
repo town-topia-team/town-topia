@@ -37,7 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -622,7 +622,7 @@ final class BlueprintPreviewView {
         int[] order = area > 0 ? new int[] {0, 3, 2, 1} : new int[] {0, 1, 2, 3};
         Matrix4f pose = graphics.pose().last().pose();
         VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.gui());
-        for (int i : order) buffer.addVertex(pose, px[i], py[i], pz[i]).setColor(PLATE);
+        for (int i : order) buffer.vertex(pose, px[i], py[i], pz[i]).color(PLATE).endVertex();
     }
 
     private void renderBlocks(GuiGraphics graphics, Minecraft minecraft) {
@@ -631,7 +631,7 @@ final class BlueprintPreviewView {
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
+        RoomSchematicView.mulPose(pose, viewRotation);
         Matrix3f normal = pose.last().normal();
         // Light the stand-ins the way the world lights entities, turning with the model.
         RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),

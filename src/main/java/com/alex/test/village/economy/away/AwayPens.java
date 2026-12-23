@@ -310,7 +310,7 @@ public final class AwayPens {
             for (BlockPos tile : ranch.getNavMeshBlocks()) {
                 BlockState feet = level.getBlockState(tile);
                 BlockState below = level.getBlockState(tile.below());
-                BlockState shortGrass = feet.is(Blocks.SHORT_GRASS) ? feet : null;
+                BlockState shortGrass = feet.is(Blocks.GRASS) ? feet : null;
                 BlockState grass = below.is(Blocks.GRASS_BLOCK) ? below : null;
                 if (shortGrass != null || grass != null) pen.patches.add(new Patch(tile.immutable(), shortGrass, grass));
             }

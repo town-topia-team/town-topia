@@ -5,13 +5,15 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
+
+import java.lang.reflect.Field;
 
 /**
  * Whether a mob stands only in chunk sections the camera cannot see (plan step 0e,
@@ -30,6 +32,8 @@ final class SectionVisibility {
     private static int lastSections;
     /** False once the list could not be read (another Minecraft, a mod replacing the renderer). */
     private static boolean usable = true;
+    /** {@code LevelRenderer.RenderChunkInfo.chunk}, found by its type: the class is package-private and its field names are SRG at run time. */
+    private static Field chunkField;
 
     private SectionVisibility() {}
 
@@ -66,11 +70,29 @@ final class SectionVisibility {
         frame = now;
         VISIBLE.clear();
         LevelRenderer renderer = Minecraft.getInstance().levelRenderer;
-        for (SectionRenderDispatcher.RenderSection section : ((LevelRendererAccessor) renderer).getVisibleSections()) {
-            BlockPos origin = section.getOrigin();
+        for (Object info : ((LevelRendererAccessor) renderer).getVisibleSections()) {
+            BlockPos origin = chunkOf(info).getOrigin();
             VISIBLE.add(SectionPos.asLong(SectionPos.blockToSectionCoord(origin.getX()),
                     SectionPos.blockToSectionCoord(origin.getY()), SectionPos.blockToSectionCoord(origin.getZ())));
         }
         lastSections = VISIBLE.size();
+    }
+
+    private static ChunkRenderDispatcher.RenderChunk chunkOf(Object info) {
+        try {
+            if (chunkField == null) {
+                for (Field f : info.getClass().getDeclaredFields()) {
+                    if (f.getType() == ChunkRenderDispatcher.RenderChunk.class) {
+                        f.setAccessible(true);
+                        chunkField = f;
+                        break;
+                    }
+                }
+                if (chunkField == null) throw new IllegalStateException("no RenderChunk field on " + info.getClass());
+            }
+            return (ChunkRenderDispatcher.RenderChunk) chunkField.get(info);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

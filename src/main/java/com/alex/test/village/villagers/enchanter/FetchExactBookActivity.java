@@ -89,7 +89,7 @@ final class FetchExactBookActivity extends ChestActivity {
         if (chest == null) return -1;
         for (int i = 0; i < chest.size(); i++) {
             ItemStack stack = chest.peek(i);
-            if (ItemStack.isSameItemSameComponents(stack, book) && storage.mayUse(ctx.level(), stack)) return i;
+            if (ItemStack.isSameItemSameTags(stack, book) && storage.mayUse(ctx.level(), stack)) return i;
         }
         return -1;
     }

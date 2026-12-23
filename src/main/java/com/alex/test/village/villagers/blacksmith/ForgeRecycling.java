@@ -1,11 +1,10 @@
 package com.alex.test.village.villagers.blacksmith;
 
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.CustomData;
+import com.alex.test.compat.CustomData;
 
 import javax.annotation.Nullable;
 import java.util.Map;
@@ -112,7 +111,7 @@ public final class ForgeRecycling {
     public static void stampReturned(ItemStack stack, long gameTime) {
         if (stack.isEmpty() || !stack.isDamageableItem() || salvageOf(stack.getItem()) == null) return;
         int damage = stack.getDamageValue();
-        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+        com.alex.test.compat.CustomData.update(stack, tag -> {
             tag.putLong(KEY_TIME, gameTime);
             tag.putInt(KEY_DAMAGE, damage);
         });
@@ -125,7 +124,7 @@ public final class ForgeRecycling {
      */
     public static boolean isRecyclable(ItemStack stack, long gameTime) {
         if (stack.isEmpty() || stack.isEnchanted() || salvageOf(stack.getItem()) == null) return false;
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         if (data == null) return false;
         CompoundTag tag = data.getUnsafe();
         if (!tag.contains(KEY_TIME)) return false;

@@ -38,7 +38,7 @@ class FarmerManagerPlanningTest {
                 new FarmerPlanning.Point(2, 65, 1)));
 
         assertEquals(1, components.size());
-        assertEquals(3, components.getFirst().size());
+        assertEquals(3, components.get(0).size());
     }
 
     @Test

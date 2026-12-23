@@ -561,8 +561,8 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                                 + whole(CaptainBalance.RALLY_RADIUS) + " blocks deal +"
                                 + percent(CaptainBalance.RALLY_DAMAGE_BONUS)
                                 + " damage and fall back later"))),
-                new Milestone(CaptainBalance.SHOCKWAVE_LEVEL, "Shockwave Bash", Items.MACE, List.of(
-                        new Unlock(Items.MACE, "Shockwave bash", "A block just as the shield comes up is a"
+                new Milestone(CaptainBalance.SHOCKWAVE_LEVEL, "Shockwave Bash", Items.SHIELD, List.of(
+                        new Unlock(Items.SHIELD, "Shockwave bash", "A block just as the shield comes up is a"
                                 + " parry, and every " + CaptainBalance.BASH_EVERY_HITS
                                 + "rd hit while it carries a shield a bash: either one knocks back and"
                                 + " stuns every hostile around the target"))),

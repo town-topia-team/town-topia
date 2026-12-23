@@ -1,6 +1,6 @@
 package com.alex.test.town;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
 
 import java.util.List;
@@ -36,14 +36,14 @@ public record MayorStatsSnapshot(
     public record OverviewFacts(int homeless, int hungry, int raidsWon, int raidsLost) {
         public static final OverviewFacts NONE = new OverviewFacts(0, 0, 0, 0);
 
-        void write(RegistryFriendlyByteBuf buffer) {
+        void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(homeless);
             buffer.writeVarInt(hungry);
             buffer.writeVarInt(raidsWon);
             buffer.writeVarInt(raidsLost);
         }
 
-        static OverviewFacts read(RegistryFriendlyByteBuf buffer) {
+        static OverviewFacts read(FriendlyByteBuf buffer) {
             return new OverviewFacts(buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
         }
     }
@@ -54,14 +54,14 @@ public record MayorStatsSnapshot(
                     com.alex.test.village.VillageRules.PlayerHurtBell.DEFAULT.ordinal(), true,
                     com.alex.test.village.DefenderTeamRules.DEFAULT, OverviewFacts.NONE);
 
-    public void write(RegistryFriendlyByteBuf buffer) {
+    public void write(FriendlyByteBuf buffer) {
         buffer.writeVarInt(buildingCount);
-        buffer.writeCollection(buildings, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
-        buffer.writeCollection(buildingInstances, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        buffer.writeCollection(buildings, (buf, entry) -> entry.write((FriendlyByteBuf) buf));
+        buffer.writeCollection(buildingInstances, (buf, entry) -> entry.write((FriendlyByteBuf) buf));
         buffer.writeVarInt(villagerCount);
-        buffer.writeCollection(villagers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        buffer.writeCollection(villagers, (buf, entry) -> entry.write((FriendlyByteBuf) buf));
         buffer.writeVarInt(villageSize);
-        buffer.writeCollection(offers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        buffer.writeCollection(offers, (buf, entry) -> entry.write((FriendlyByteBuf) buf));
         buffer.writeBoolean(birthsEnabled);
         buffer.writeVarInt(minerSideBranchDistance);
         buffer.writeVarInt(playerHurtBell);
@@ -70,18 +70,18 @@ public record MayorStatsSnapshot(
         overview.write(buffer);
     }
 
-    public static MayorStatsSnapshot read(RegistryFriendlyByteBuf buffer) {
+    public static MayorStatsSnapshot read(FriendlyByteBuf buffer) {
         int buildingCount = buffer.readVarInt();
         List<BuildingStatsEntry> buildings =
-                buffer.readList(buf -> BuildingStatsEntry.read((RegistryFriendlyByteBuf) buf));
+                buffer.readList(buf -> BuildingStatsEntry.read((FriendlyByteBuf) buf));
         List<BuildingInstanceEntry> buildingInstances =
-                buffer.readList(buf -> BuildingInstanceEntry.read((RegistryFriendlyByteBuf) buf));
+                buffer.readList(buf -> BuildingInstanceEntry.read((FriendlyByteBuf) buf));
         int villagerCount = buffer.readVarInt();
         List<VillagerStatsEntry> villagers =
-                buffer.readList(buf -> VillagerStatsEntry.read((RegistryFriendlyByteBuf) buf));
+                buffer.readList(buf -> VillagerStatsEntry.read((FriendlyByteBuf) buf));
         int villageSize = buffer.readVarInt();
         List<TradeOfferEntry> offers =
-                buffer.readList(buf -> TradeOfferEntry.read((RegistryFriendlyByteBuf) buf));
+                buffer.readList(buf -> TradeOfferEntry.read((FriendlyByteBuf) buf));
         boolean birthsEnabled = buffer.readBoolean();
         int minerSideBranchDistance = buffer.readVarInt();
         int playerHurtBell = buffer.readVarInt();

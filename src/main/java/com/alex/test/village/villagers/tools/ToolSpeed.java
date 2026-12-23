@@ -45,7 +45,7 @@ public final class ToolSpeed {
 
     public static double of(Item tool, double efficiencyLevel) {
         return Math.min(MAX_SPEED, 1.0 + materialBonus(tool)
-                + EFFICIENCY_PER_LEVEL * Math.clamp(efficiencyLevel, 0.0, 5.0));
+                + EFFICIENCY_PER_LEVEL * com.alex.test.compat.J21.clamp(efficiencyLevel, 0.0, 5.0));
     }
 
     /**
@@ -54,7 +54,7 @@ public final class ToolSpeed {
      */
     public static double of(ItemStack tool) {
         if (tool.isEmpty()) return 1.0;
-        return of(tool.getItem(), ToolSelectionHelper.effectiveEnchantmentLevel(tool, Enchantments.EFFICIENCY));
+        return of(tool.getItem(), ToolSelectionHelper.effectiveEnchantmentLevel(tool, com.alex.test.compat.EnchantmentKeys.EFFICIENCY));
     }
 
     /** The tool-choice rule for these jobs: fastest first, then enchantments, then uses left. */

@@ -4,7 +4,6 @@ import com.alex.test.ui.BuilderDeskMenu;
 import com.mojang.logging.LogUtils;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
@@ -32,12 +31,12 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 
@@ -100,16 +99,16 @@ final class VillageBlockMesh {
     private static final int UNSET = Integer.MIN_VALUE + 1;
     private static final int MISSING = Integer.MIN_VALUE;
 
-    private static final RenderType SOLID = mapType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.BLOCK_SHEET_MIPPED, RenderStateShard.NO_TRANSPARENCY);
+    private static final RenderType SOLID = mapType("solid", RoomSchematicView.Shards.RENDERTYPE_SOLID_SHADER,
+            RoomSchematicView.Shards.BLOCK_SHEET_MIPPED, RoomSchematicView.Shards.NO_TRANSPARENCY);
     private static final RenderType CUTOUT_MIPPED = mapType("cutout_mipped",
-            RenderStateShard.RENDERTYPE_CUTOUT_MIPPED_SHADER, RenderStateShard.BLOCK_SHEET_MIPPED,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType CUTOUT = mapType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.BLOCK_SHEET, RenderStateShard.NO_TRANSPARENCY);
+            RoomSchematicView.Shards.RENDERTYPE_CUTOUT_MIPPED_SHADER, RoomSchematicView.Shards.BLOCK_SHEET_MIPPED,
+            RoomSchematicView.Shards.NO_TRANSPARENCY);
+    private static final RenderType CUTOUT = mapType("cutout", RoomSchematicView.Shards.RENDERTYPE_CUTOUT_SHADER,
+            RoomSchematicView.Shards.BLOCK_SHEET, RoomSchematicView.Shards.NO_TRANSPARENCY);
     private static final RenderType TRANSLUCENT = mapType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.BLOCK_SHEET_MIPPED,
-            RenderStateShard.TRANSLUCENT_TRANSPARENCY);
+            RoomSchematicView.Shards.RENDERTYPE_TRANSLUCENT_SHADER, RoomSchematicView.Shards.BLOCK_SHEET_MIPPED,
+            RoomSchematicView.Shards.TRANSLUCENT_TRANSPARENCY);
     /** Drawn in this order; translucent last. */
     private static final RenderType[] LAYERS = {SOLID, CUTOUT_MIPPED, CUTOUT, TRANSLUCENT};
 
@@ -118,13 +117,13 @@ final class VillageBlockMesh {
                                       RenderStateShard.TextureStateShard texture,
                                       RenderStateShard.TransparencyStateShard transparency) {
         return RenderType.create("dynamicvillages_village_map_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
+                VertexFormat.Mode.QUADS, 262144, false, transparency != RoomSchematicView.Shards.NO_TRANSPARENCY,
                 RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
+                        .setLightmapState(RoomSchematicView.Shards.LIGHTMAP)
                         .setShaderState(shader)
                         .setTextureState(texture)
                         .setTransparencyState(transparency)
-                        .setCullState(RenderStateShard.NO_CULL)
+                        .setCullState(RoomSchematicView.Shards.NO_CULL)
                         .createCompositeState(false));
     }
 
@@ -159,7 +158,7 @@ final class VillageBlockMesh {
     // The piece being built: its next column and height, and the buffers being written.
     @Nullable private Piece current;
     private int pieceColumn, y = Integer.MIN_VALUE, columnTop;
-    private final ByteBufferBuilder[] bytes = new ByteBufferBuilder[LAYERS.length];
+    private final VillageModelView.OwnedBuilder[] bytes = new VillageModelView.OwnedBuilder[LAYERS.length];
     private final BufferBuilder[] builders = new BufferBuilder[LAYERS.length];
     private final MapConsumer[] consumers = new MapConsumer[LAYERS.length];
 
@@ -331,8 +330,8 @@ final class VillageBlockMesh {
             pieceColumn = 0;
             y = Integer.MIN_VALUE;
             for (int i = 0; i < LAYERS.length; i++) {
-                bytes[i] = new ByteBufferBuilder(i == 0 ? 256 << 10 : 32 << 10);
-                builders[i] = new BufferBuilder(bytes[i], VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
+                bytes[i] = new VillageModelView.OwnedBuilder(i == 0 ? 256 << 10 : 32 << 10);
+                builders[i] = bytes[i].begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
                 consumers[i] = new MapConsumer(builders[i]);
             }
             return true;
@@ -585,6 +584,8 @@ final class VillageBlockMesh {
     /**
      * Writes into a layer's buffer at full brightness (a night-time village still shows),
      * moving positions by an offset (the liquid renderer's chunk-section positions).
+     * 1.20.1 writes a vertex either element by element (in the format's order, closed by
+     * {@code endVertex}) or all at once (block models' quads): both are passed on.
      */
     private static final class MapConsumer implements VertexConsumer {
         private final BufferBuilder inner;
@@ -601,29 +602,44 @@ final class VillageBlockMesh {
             oz = z;
         }
 
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            inner.addVertex(x + ox, y + oy, z + oz);
-            vertices++;
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            inner.vertex(x + ox, y + oy, z + oz);
             return this;
         }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            inner.setColor(r, g, b, a);
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
+            inner.color(r, g, b, a);
             return this;
         }
-        @Override public VertexConsumer setUv(float u, float v) {
-            inner.setUv(u, v);
+        @Override public VertexConsumer uv(float u, float v) {
+            inner.uv(u, v);
             return this;
         }
-        @Override public VertexConsumer setUv1(int u, int v) {
+        @Override public VertexConsumer overlayCoords(int u, int v) {
             return this; // the block format has no overlay
         }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
+        @Override public VertexConsumer uv2(int u, int v) {
+            inner.uv2(LightTexture.FULL_BRIGHT);
             return this;
         }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            inner.setNormal(x, y, z);
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            inner.normal(x, y, z);
             return this;
+        }
+        @Override public void endVertex() {
+            inner.endVertex();
+            vertices++;
+        }
+        @Override public void vertex(float x, float y, float z, float red, float green, float blue, float alpha,
+                                     float u, float v, int overlay, int light, float nx, float ny, float nz) {
+            inner.vertex(x + ox, y + oy, z + oz, red, green, blue, alpha, u, v, overlay, LightTexture.FULL_BRIGHT,
+                    nx, ny, nz);
+            vertices++;
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) {
+            inner.defaultColor(r, g, b, a);
+        }
+        @Override public void unsetDefaultColor() {
+            inner.unsetDefaultColor();
         }
     }
 

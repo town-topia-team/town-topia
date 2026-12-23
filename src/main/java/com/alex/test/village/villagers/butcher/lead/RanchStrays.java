@@ -96,7 +96,7 @@ public final class RanchStrays {
     /** As {@link #strayFor(Activity.Context)}, only strays {@code wanted} accepts (a rancher's Managed animals). */
     @Nullable
     public static Stray strayFor(Activity.Context ctx, Predicate<Animal> wanted) {
-        if (!(ctx.level() instanceof ServerLevel level)) return null;
+        if (!(((Object) ctx.level()) instanceof ServerLevel level)) return null;
         NavGraph graph = ctx.mgr().getGraph();
         if (graph == null) return null;
         long now = level.getGameTime();

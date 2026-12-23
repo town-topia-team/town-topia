@@ -156,7 +156,7 @@ public final class MageBalance {
 
     /** Same curve as the guard's: 20·(L−1) + 0.2·(L−1)². */
     public static float experienceForLevel(int level) {
-        return GuardBalance.experienceForLevel(Math.clamp(level, 1, MAX_LEVEL));
+        return GuardBalance.experienceForLevel(com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL));
     }
 
     private static float progress(int level) {
@@ -262,6 +262,6 @@ public final class MageBalance {
 
     /** Stars in one Starfall: one per mob in the pack, from three to five. */
     public static int starCount(int mobsInPack) {
-        return Math.clamp(mobsInPack, STARFALL_MIN_STARS, STARFALL_MAX_STARS);
+        return com.alex.test.compat.J21.clamp(mobsInPack, STARFALL_MIN_STARS, STARFALL_MAX_STARS);
     }
 }

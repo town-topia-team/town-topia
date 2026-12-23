@@ -5,7 +5,7 @@ import com.alex.test.network.LocateVillagerPayload;
 import com.alex.test.town.VillagerStatsEntry;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;

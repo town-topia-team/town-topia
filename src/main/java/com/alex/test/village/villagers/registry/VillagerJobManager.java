@@ -66,7 +66,7 @@ public final class VillagerJobManager {
         if (profession == null || profession == Profession.NONE || profession == Profession.CHILD) {
             return Items.AIR;
         }
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        ResourceLocation id = new ResourceLocation(
                 DynamicVillages.MODID, profession.name().toLowerCase(java.util.Locale.ROOT) + "_token");
         Item item = BuiltInRegistries.ITEM.get(id);
         return item == null ? Items.AIR : item;
@@ -286,9 +286,10 @@ public final class VillagerJobManager {
             villager.markUiOpened(serverPlayer);
             VillagerModel model = village.getModel(villager.getNpcId());
             if (model != null) model.pauseMovingForUi();
-            if (serverPlayer.openMenu(villager, buffer ->
-                    com.alex.test.ui.VillagerMenu.writeOpeningData(buffer, villager, serverPlayer))
-                    .isEmpty()) {
+            net.minecraftforge.network.NetworkHooks.openScreen(serverPlayer, villager, buffer ->
+                    com.alex.test.ui.VillagerMenu.writeOpeningData(buffer, villager, serverPlayer));
+            // Forge's openScreen returns nothing; no window opened leaves the player in their own inventory.
+            if (serverPlayer.containerMenu == serverPlayer.inventoryMenu) {
                 villager.cancelProfessionChange(serverPlayer);
                 return InteractionResult.SUCCESS;
             }

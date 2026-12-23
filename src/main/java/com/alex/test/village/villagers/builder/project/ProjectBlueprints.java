@@ -5,8 +5,8 @@ import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
 import net.minecraft.Util;
 import net.minecraft.server.MinecraftServer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 
 import javax.annotation.Nullable;
 import java.nio.file.Files;

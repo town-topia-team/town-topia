@@ -172,7 +172,7 @@ public final class ButcheryChecks {
             int swordLeft = sword.isEmpty() ? Butcher.NO_SWORD : !sword.isDamageableItem() ? Butcher.NO_WEAR
                     : (sword.getMaxDamage() - sword.getDamageValue()) * 100 / sword.getMaxDamage();
             long sharpenDay = ButcherActivity.sharpenDay(npc.getBrainData());
-            int sharpened = sharpenDay == Long.MIN_VALUE ? Butcher.NEVER : (int) Math.clamp(today - sharpenDay, 0, 9999);
+            int sharpened = sharpenDay == Long.MIN_VALUE ? Butcher.NEVER : (int) com.alex.test.compat.J21.clamp(today - sharpenDay, 0, 9999);
             butchers.add(new Butcher(VillageManager.displayName(model), status, workOn,
                     ButcherActivity.keepAdults(settings), List.copyOf(allowed), model.brain().butcherKillsToday(),
                     model.brain().butcherStraysToday(), swordLeft, sharpened));

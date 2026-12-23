@@ -205,12 +205,12 @@ public final class GuardBalance {
     private GuardBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /** Total experience for level L = 20·(L−1) + 0.2·(L−1)²; the last level costs ~3× the first. */
     public static float experienceForLevel(int level) {
-        int steps = Math.clamp(level, 1, MAX_LEVEL) - 1;
+        int steps = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1;
         return XP_LINEAR * steps + XP_SQUARE * steps * steps;
     }
 
@@ -282,7 +282,7 @@ public final class GuardBalance {
 
     /** Progress from shield block (25) to 100, 0..1. */
     private static double shieldProgress(int level) {
-        return (Math.clamp(level, SHIELD_LEVEL, MAX_LEVEL) - SHIELD_LEVEL)
+        return (com.alex.test.compat.J21.clamp(level, SHIELD_LEVEL, MAX_LEVEL) - SHIELD_LEVEL)
                 / (double) (MAX_LEVEL - SHIELD_LEVEL);
     }
 

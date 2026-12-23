@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.InfestedBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 
 import java.util.Set;
 
@@ -52,7 +52,7 @@ final class NaturalBlocks {
         if (block == Blocks.SANDSTONE || block == Blocks.RED_SANDSTONE) return Kind.SANDSTONE;
         if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
                 || state.is(BlockTags.BASE_STONE_NETHER) || state.is(Tags.Blocks.ORES)
-                || state.is(Tags.Blocks.GRAVELS) || state.is(BlockTags.FLOWERS) || state.is(BlockTags.SAPLINGS)
+                || state.is(Tags.Blocks.GRAVEL) || state.is(BlockTags.FLOWERS) || state.is(BlockTags.SAPLINGS)
                 || state.is(BlockTags.CROPS) || EXTRA.contains(block)) {
             return Kind.NATURAL;
         }
@@ -80,7 +80,7 @@ final class NaturalBlocks {
                 || state.is(Tags.Blocks.ORES) || ROCK_EXTRA.contains(block)) {
             return Land.ROCK;
         }
-        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(Tags.Blocks.GRAVELS)
+        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(Tags.Blocks.GRAVEL)
                 || SOIL_EXTRA.contains(block)) {
             return Land.SOIL;
         }

@@ -42,7 +42,7 @@ import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -399,16 +399,16 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             // Round 9: the client's own animal, live. This box only keeps the view's fit (no target: the
             // model is picked where it is now).
             EntityDimensions size = type.getDimensions();
-            double half = size.width() / 2 * (beast.baby() ? 0.5 : 1);
-            double tall = size.height() * (beast.baby() ? 0.5 : 1);
+            double half = size.width / 2 * (beast.baby() ? 0.5 : 1);
+            double tall = size.height * (beast.baby() ? 0.5 : 1);
             view.addBox(x - half, y, z - half, x + half, y + tall, z + half, 0, null, null, 0, false);
             return;
         }
         if (figure == null) {
             // Not one of the Rancher's kinds: a plain grey block its size.
             EntityDimensions size = type != null ? type.getDimensions() : EntityDimensions.scalable(0.6f, 0.8f);
-            double half = size.width() * 0.4 * (beast.baby() ? 0.55 : 1);
-            double tall = size.height() * 0.85 * (beast.baby() ? 0.55 : 1);
+            double half = size.width * 0.4 * (beast.baby() ? 0.55 : 1);
+            double tall = size.height * 0.85 * (beast.baby() ? 0.55 : 1);
             view.addBox(x - half, y, z - half, x + half, y + tall, z + half, OTHER, target, null, 0, true);
             view.addShadowFootprint(x - half, y, z - half, x + half, z + half);
             return;
@@ -455,7 +455,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     /** A woolly sheep's colour from its dye id; bare skin when sheared (-1). */
     private static int woolColor(int dyeId) {
         if (dyeId < 0) return SHEARED;
-        return 0xFF000000 | DyeColor.byId(dyeId).getTextureDiffuseColor();
+        return 0xFF000000 | com.alex.test.compat.J21.rgb(DyeColor.byId(dyeId).getTextureDiffuseColors());
     }
 
     /** The legs: the body's colour, darker. */
@@ -991,7 +991,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         EntityType<?> type = EntityType.byString(out.type()).orElse(null);
         List<Component> lines = new ArrayList<>();
         lines.add(Component.literal(outsiderTitle(out, type)));
-        lines.add(RanchRoundUp.text(out.why()).withColor(toneColor(RanchRoundUp.tone(out.why().reason()))));
+        lines.add(RanchRoundUp.text(out.why()).withStyle(style -> style.withColor(toneColor(RanchRoundUp.tone(out.why().reason())))));
         if (!out.leader().isEmpty()) {
             lines.add(Tr.c("screen.dynamicvillages.ranch.tip.led", "Being led by %s", who(out.leader())).withStyle(ChatFormatting.GRAY));
         }
@@ -1126,7 +1126,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             BlockState cell = world.getBlockState(tile);
             BlockPos below = tile.below();
             BlockState ground = world.getBlockState(below);
-            if (ground.is(Blocks.GRASS_BLOCK) || cell.is(Blocks.SHORT_GRASS)) grass++;
+            if (ground.is(Blocks.GRASS_BLOCK) || cell.is(Blocks.GRASS)) grass++;
             if (world.getBrightness(LightLayer.BLOCK, tile) == 0 && cell.getCollisionShape(world, tile).isEmpty()
                     && cell.getFluidState().isEmpty() && ground.isFaceSturdy(world, below, Direction.UP)) {
                 dark++;
@@ -1205,7 +1205,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         lines.add(Component.literal(kindName(kind.type())));
         RanchStatus.KindLine line = lineFor(kind.type());
         if (line != null) {
-            lines.add(RanchStatus.text(line, gameTime()).withColor(toneColor(RanchStatus.tone(line.reason()))));
+            lines.add(RanchStatus.text(line, gameTime()).withStyle(style -> style.withColor(toneColor(RanchStatus.tone(line.reason())))));
         }
         int[] herd = herd(kind.type());
         lines.add(Tr.c("screen.dynamicvillages.ranch.tip.kind.room", "Room: %s of %s", herd[0] + herd[1],
@@ -1428,8 +1428,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 }

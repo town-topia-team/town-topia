@@ -554,7 +554,7 @@ final class BuildSiteWork {
         tag.putInt("y", pos.getY());
         tag.putInt("z", pos.getZ());
         try {
-            entity.loadWithComponents(tag, level.registryAccess());
+            entity.load(tag);
             if (opOnly && entity instanceof SignBlockEntity sign) {
                 // A sign's click command runs at operator level for whoever clicks it.
                 sign.setText(withoutClicks(sign.getFrontText()), true);

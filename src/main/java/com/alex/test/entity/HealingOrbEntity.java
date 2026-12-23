@@ -102,7 +102,7 @@ public final class HealingOrbEntity extends Projectile {
     }
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+    protected void defineSynchedData() {}
 
     @Override
     public void tick() {
@@ -197,7 +197,7 @@ public final class HealingOrbEntity extends Projectile {
         if (b.cleanse()) {
             List<MobEffectInstance> harmful = new ArrayList<>();
             for (MobEffectInstance effect : who.getActiveEffects()) {
-                if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) harmful.add(effect);
+                if (effect.getEffect().getCategory() == MobEffectCategory.HARMFUL) harmful.add(effect);
             }
             for (MobEffectInstance effect : harmful) who.removeEffect(effect.getEffect());
             who.clearFire();

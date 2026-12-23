@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -15,7 +15,7 @@ import java.util.List;
  * counts change.
  */
 public record SellBoxNotePayload(int containerId, List<String> lines) implements CustomPacketPayload {
-    public static final Type<SellBoxNotePayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+    public static final Type<SellBoxNotePayload> TYPE = new Type<>(new ResourceLocation(
             DynamicVillages.MODID, "sell_box_note"));
     public static final StreamCodec<FriendlyByteBuf, SellBoxNotePayload> CODEC = new StreamCodec<>() {
         @Override public SellBoxNotePayload decode(FriendlyByteBuf buf) {

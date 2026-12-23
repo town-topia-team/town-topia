@@ -749,7 +749,7 @@ public final class CookPlanner {
         int logs = (planksShort + WoodCutting.PLANKS_PER_LOG - 1) / WoodCutting.PLANKS_PER_LOG;
         Recipe recipe = new Recipe(WoodCutting.planksFor(log), WoodCutting.PLANKS_PER_LOG,
                 Map.of(log, 1), false, 0);
-        return new Plan(recipe, null, Math.clamp(logs, 1, pantry.count(log)));
+        return new Plan(recipe, null, com.alex.test.compat.J21.clamp(logs, 1, pantry.count(log)));
     }
 
     /** Three planks of the most plentiful woods, for one batch of bowls; null with fewer than three. */

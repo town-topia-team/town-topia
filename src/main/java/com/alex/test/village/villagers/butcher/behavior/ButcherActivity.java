@@ -268,7 +268,7 @@ public final class ButcherActivity extends WorkActivity {
     @Override
     public void doStop(Context ctx) {
         if (leading && target != null) abandonLead(ctx, Kind.CALLED_AWAY, "the shift was interrupted");
-        if (doorways != null && ctx.level() instanceof ServerLevel level) {
+        if (doorways != null && ((Object) ctx.level()) instanceof ServerLevel level) {
             doorways.releaseAll(level, ctx.npc(), target);
             doorways = null;
         }
@@ -618,7 +618,7 @@ public final class ButcherActivity extends WorkActivity {
             // along the trail (which ends where the butcher stands), and the
             // door can shut behind it.
             if (spot != null) lastSteps(ctx, walk, spot);
-            if (doorways != null && ctx.level() instanceof ServerLevel level) {
+            if (doorways != null && ((Object) ctx.level()) instanceof ServerLevel level) {
                 doorways.closeClearOf(level, ctx.npc(), target);
             }
         }
@@ -803,8 +803,12 @@ public final class ButcherActivity extends WorkActivity {
         int level = skillLevel(ctx);
         boolean crit = ButcherBalance.alwaysCrit(level);
         float damage = ButcherBalance.blowDamage(level, GuardSwordUtils.attackDamage(sword));
-        double fire = ToolSelectionHelper.effectiveEnchantmentLevel(sword, Enchantments.FIRE_ASPECT);
-        if (fire > 0) animal.igniteForSeconds((float) (4.0 * fire));
+        double fire = ToolSelectionHelper.effectiveEnchantmentLevel(sword, com.alex.test.compat.EnchantmentKeys.FIRE_ASPECT);
+        if (fire > 0) {
+            // 1.21's igniteForSeconds: only ever longer.
+            int ticks = net.minecraft.util.Mth.floor(4.0 * fire * 20.0);
+            if (animal.getRemainingFireTicks() < ticks) animal.setRemainingFireTicks(ticks);
+        }
         // A player's sword: Looting on the kill at its share (PlayerGear).
         boolean landed = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(ctx.npc(),
                 () -> animal.hurt(ctx.npc().damageSources().mobAttack(ctx.npc()), damage));
@@ -812,7 +816,7 @@ public final class ButcherActivity extends WorkActivity {
             ctx.level().playSound(null, animal.blockPosition(),
                     crit ? SoundEvents.PLAYER_ATTACK_CRIT : SoundEvents.PLAYER_ATTACK_STRONG,
                     SoundSource.NEUTRAL, 1.0f, 1.0f);
-            if (crit && ctx.level() instanceof ServerLevel server) {
+            if (crit && ((Object) ctx.level()) instanceof ServerLevel server) {
                 server.sendParticles(ParticleTypes.CRIT, animal.getX(), animal.getY(0.6), animal.getZ(),
                         8, 0.3, 0.3, 0.3, 0.1);
             }
@@ -1009,7 +1013,7 @@ public final class ButcherActivity extends WorkActivity {
             actTimer = SHARPEN_TICKS;
         }
         ctx.npc().getLookControl().setLookAt(Vec3.atCenterOf(grindstone));
-        if (actTimer % 10 == 0 && ctx.level() instanceof ServerLevel server) grindstoneEffects(server, grindstone);
+        if (actTimer % 10 == 0 && ((Object) ctx.level()) instanceof ServerLevel server) grindstoneEffects(server, grindstone);
         if (--actTimer > 0) return Status.RUNNING;
         sharpen(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -1155,14 +1159,14 @@ public final class ButcherActivity extends WorkActivity {
 
     /** True when a doorway has been held too long. */
     private boolean tickDoorways(Context ctx) {
-        if (doorways == null || !(ctx.level() instanceof ServerLevel level) || target == null) return false;
+        if (doorways == null || !(((Object) ctx.level()) instanceof ServerLevel level) || target == null) return false;
         LeadWalk walk = LedAnimals.trailOf(target);
         if (walk == null) return false;
         return doorways.tick(level, ctx.npc(), target, walk, ctx.clock());
     }
 
     private void closeDoorways(Context ctx) {
-        if (doorways == null || !(ctx.level() instanceof ServerLevel level)) return;
+        if (doorways == null || !(((Object) ctx.level()) instanceof ServerLevel level)) return;
         doorways.releaseAll(level, ctx.npc(), target != null && target.isAlive() ? target : null);
         doorways = null;
     }
@@ -1454,7 +1458,7 @@ public final class ButcherActivity extends WorkActivity {
 
     @Nullable
     private Animal strandedAnimal(Context ctx) {
-        if (strandedInside == null || !(ctx.level() instanceof ServerLevel level)) return null;
+        if (strandedInside == null || !(((Object) ctx.level()) instanceof ServerLevel level)) return null;
         if (!(level.getEntity(strandedInside) instanceof Animal animal) || !animal.isAlive() || animal.isLeashed()) {
             strandedInside = null; // gone, or someone else has it on a lead now
             strandedRanch = null;
@@ -1551,7 +1555,7 @@ public final class ButcherActivity extends WorkActivity {
 
     /** One use of wear per blow, the vanilla way. */
     private void wearSword(Context ctx) {
-        if (ctx.level() instanceof ServerLevel level) {
+        if (((Object) ctx.level()) instanceof ServerLevel level) {
             ToolSelectionHelper.wearTool(level, ctx.npc().getInventory(), ButcherSword.slot(ctx.npc()));
         }
     }
@@ -1617,7 +1621,7 @@ public final class ButcherActivity extends WorkActivity {
     public static int blowsToKill(float health, ItemStack sword, int level) {
         float damage = ButcherBalance.blowDamage(level, GuardSwordUtils.attackDamage(sword));
         if (damage <= 0f) return MAX_BLOWS;
-        return Math.clamp((int) Math.ceil(health / damage), 1, MAX_BLOWS);
+        return com.alex.test.compat.J21.clamp((int) Math.ceil(health / damage), 1, MAX_BLOWS);
     }
 
     /** Whether the butcher with {@code data} went to the grindstone on village day {@code day} (the away catch-up). */

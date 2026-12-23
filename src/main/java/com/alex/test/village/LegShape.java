@@ -3,7 +3,7 @@ package com.alex.test.village;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 
 /**
  * The start of a path Minecraft planned, measured from where the villager
@@ -45,8 +45,8 @@ public final class LegShape {
     }
 
     /** {@code PathNavigation#canCutCorner}: doors and fire are walked to their middle. */
-    public static boolean cutsCorners(PathType type) {
-        return type != PathType.DANGER_FIRE && type != PathType.DANGER_OTHER
-                && type != PathType.WALKABLE_DOOR;
+    public static boolean cutsCorners(BlockPathTypes type) {
+        return type != BlockPathTypes.DANGER_FIRE && type != BlockPathTypes.DANGER_OTHER
+                && type != BlockPathTypes.WALKABLE_DOOR;
     }
 }

@@ -32,12 +32,12 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.client.RenderTypeHelper;
-import net.neoforged.neoforge.client.event.RenderNameTagEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.TriState;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.client.RenderTypeHelper;
+import net.minecraftforge.client.event.RenderNameTagEvent;
+import net.minecraftforge.client.model.data.ModelData;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.Event;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -771,7 +771,7 @@ final class RoomSchematicView {
             int color = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
             int end = face * 12 + 12;
             for (int v = face * 12; v < end; v += 3) {
-                buffer.addVertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).setColor(color);
+                buffer.vertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).color(color).endVertex();
             }
         }
         renderBlocks(graphics);
@@ -782,8 +782,8 @@ final class RoomSchematicView {
         if (shadowCount > 0) {
             VertexConsumer shadow = graphics.bufferSource().getBuffer(RenderType.gui());
             for (int i = 0; i < shadowCount * 4; i++) {
-                shadow.addVertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
-                        .setColor(0f, 0f, 0f, shadowAlphas[i]);
+                shadow.vertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
+                        .color(0f, 0f, 0f, shadowAlphas[i]).endVertex();
             }
             graphics.flush();
         }
@@ -810,7 +810,7 @@ final class RoomSchematicView {
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
+        mulPose(pose, viewRotation);
         // Block entities are lit like entities. Aim that light the way the world's is, rather
         // than the GUI's fixed item light, so they shade like the blocks around them as the room
         // turns. Restored by render once the batch is drawn.
@@ -844,13 +844,13 @@ final class RoomSchematicView {
         pose.popPose();
     }
 
-    private static final ResourceLocation ENTITY_SHADOW = ResourceLocation.withDefaultNamespace("textures/misc/shadow.png");
+    private static final ResourceLocation ENTITY_SHADOW = new ResourceLocation("textures/misc/shadow.png");
     /** True only while {@link #renderEntities} draws: their name tags stay off. */
     private static boolean drawingEntities;
 
     static {
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderNameTagEvent.class, event -> {
-            if (drawingEntities) event.setCanRender(TriState.FALSE);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderNameTagEvent.class, event -> {
+            if (drawingEntities) event.setResult(Event.Result.DENY);
         });
     }
 
@@ -863,13 +863,13 @@ final class RoomSchematicView {
         if (entityDraws.isEmpty()) return;
         Minecraft minecraft = Minecraft.getInstance();
         EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
-        float partialTick = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
+        float partialTick = minecraft.getPartialTick();
         MultiBufferSource buffers = graphics.bufferSource();
         PoseStack pose = graphics.pose();
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
+        mulPose(pose, viewRotation);
         org.joml.Matrix3f normal = pose.last().normal();
         RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
                 new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
@@ -936,32 +936,72 @@ final class RoomSchematicView {
         int[][] windings = {{0, 1, 2, 3}, {3, 2, 1, 0}};
         for (int[] winding : windings) {
             for (int i : winding) {
-                VertexConsumer vertex = out.addVertex(matrix, xs[i], (float) y, zs[i]).setColor(color);
+                VertexConsumer vertex = out.vertex(matrix, xs[i], (float) y, zs[i]).color(color);
                 if (textured) {
-                    vertex.setUv(us[i], vs[i]).setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(LightTexture.FULL_BRIGHT).setNormal(0, 1, 0);
+                    vertex.uv(us[i], vs[i]).overlayCoords(OverlayTexture.NO_OVERLAY)
+                            .uv2(LightTexture.FULL_BRIGHT).normal(0, 1, 0);
                 }
+                vertex.endVertex();
             }
+        }
+    }
+
+    /**
+     * 1.21's {@code PoseStack.mulPose(Matrix4f)}: 1.20.1's {@code mulPoseMatrix} leaves the normal
+     * matrix alone, and the views' lighting and replayed normals need it turned with the pose.
+     */
+    static void mulPose(PoseStack stack, Matrix4f matrix) {
+        stack.mulPoseMatrix(matrix);
+        if ((matrix.properties() & Matrix4f.PROPERTY_TRANSLATION) != 0) return;
+        PoseStack.Pose last = stack.last();
+        if ((matrix.properties() & Matrix4f.PROPERTY_ORTHONORMAL) != 0) {
+            last.normal().mul(new org.joml.Matrix3f(matrix));
+        } else {
+            last.normal().set(last.pose()).invert().transpose();
+        }
+    }
+
+    /**
+     * {@code RenderStateShard}'s parts are protected in 1.20.1: a RenderType subclass may read
+     * them, so this one hands them to the views in this package. Never made.
+     */
+    static final class Shards extends RenderType {
+        static final RenderStateShard.ShaderStateShard RENDERTYPE_SOLID_SHADER = RenderStateShard.RENDERTYPE_SOLID_SHADER;
+        static final RenderStateShard.ShaderStateShard RENDERTYPE_CUTOUT_MIPPED_SHADER =
+                RenderStateShard.RENDERTYPE_CUTOUT_MIPPED_SHADER;
+        static final RenderStateShard.ShaderStateShard RENDERTYPE_CUTOUT_SHADER = RenderStateShard.RENDERTYPE_CUTOUT_SHADER;
+        static final RenderStateShard.ShaderStateShard RENDERTYPE_TRANSLUCENT_SHADER =
+                RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER;
+        static final RenderStateShard.TextureStateShard BLOCK_SHEET = RenderStateShard.BLOCK_SHEET;
+        static final RenderStateShard.TextureStateShard BLOCK_SHEET_MIPPED = RenderStateShard.BLOCK_SHEET_MIPPED;
+        static final RenderStateShard.TransparencyStateShard NO_TRANSPARENCY = RenderStateShard.NO_TRANSPARENCY;
+        static final RenderStateShard.TransparencyStateShard TRANSLUCENT_TRANSPARENCY =
+                RenderStateShard.TRANSLUCENT_TRANSPARENCY;
+        static final RenderStateShard.LightmapStateShard LIGHTMAP = RenderStateShard.LIGHTMAP;
+        static final RenderStateShard.CullStateShard NO_CULL = RenderStateShard.NO_CULL;
+
+        private Shards() {
+            super("", DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS, 0, false, false, () -> { }, () -> { });
         }
     }
 
     // The world's block render types without mipmaps, as inventory icons draw. Mip levels
     // switch with the viewing angle, which made patterned textures shimmer as the room turned.
-    private static final RenderType VIEW_SOLID = viewType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_CUTOUT = viewType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
+    private static final RenderType VIEW_SOLID = viewType("solid", Shards.RENDERTYPE_SOLID_SHADER,
+            Shards.NO_TRANSPARENCY);
+    private static final RenderType VIEW_CUTOUT = viewType("cutout", Shards.RENDERTYPE_CUTOUT_SHADER,
+            Shards.NO_TRANSPARENCY);
     private static final RenderType VIEW_TRANSLUCENT = viewType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.TRANSLUCENT_TRANSPARENCY);
+            Shards.RENDERTYPE_TRANSLUCENT_SHADER, Shards.TRANSLUCENT_TRANSPARENCY);
 
     private static RenderType viewType(String name, RenderStateShard.ShaderStateShard shader,
                                        RenderStateShard.TransparencyStateShard transparency) {
         return RenderType.create("dynamicvillages_room_view_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
+                VertexFormat.Mode.QUADS, 262144, false, transparency != Shards.NO_TRANSPARENCY,
                 RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
+                        .setLightmapState(Shards.LIGHTMAP)
                         .setShaderState(shader)
-                        .setTextureState(RenderStateShard.BLOCK_SHEET)
+                        .setTextureState(Shards.BLOCK_SHEET)
                         .setTransparencyState(transparency)
                         .createCompositeState(true));
     }
@@ -1067,6 +1107,8 @@ final class RoomSchematicView {
     /**
      * Stores vertices as the tesselator emits them, and replays them through a view.
      * Also used by {@link BlueprintPreviewView} (as are viewRenderType and ViewConsumer).
+     * Each element call writes into the vertex last opened, so their order does not
+     * matter; {@code endVertex} has nothing left to do.
      */
     static final class Recorder implements VertexConsumer {
         // Per vertex: x y z u v nx ny nz, and colour + overlay.
@@ -1074,7 +1116,10 @@ final class RoomSchematicView {
         private int[] ints = new int[256 * 2];
         private int size;
 
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            return addVertex((float) x, (float) y, (float) z);
+        }
+        private VertexConsumer addVertex(float x, float y, float z) {
             if ((size + 1) * 8 > floats.length) {
                 floats = java.util.Arrays.copyOf(floats, floats.length * 2);
                 ints = java.util.Arrays.copyOf(ints, ints.length * 2);
@@ -1088,28 +1133,34 @@ final class RoomSchematicView {
             size++;
             return this;
         }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
             ints[(size - 1) * 2] = a << 24 | r << 16 | g << 8 | b;
             return this;
         }
-        @Override public VertexConsumer setUv(float u, float v) {
+        @Override public VertexConsumer uv(float u, float v) {
             floats[(size - 1) * 8 + 3] = u;
             floats[(size - 1) * 8 + 4] = v;
             return this;
         }
-        @Override public VertexConsumer setUv1(int u, int v) {
+        @Override public VertexConsumer overlayCoords(int u, int v) {
             ints[(size - 1) * 2 + 1] = u | v << 16;
             return this;
         }
-        @Override public VertexConsumer setUv2(int u, int v) {
+        @Override public VertexConsumer uv2(int u, int v) {
             return this; // replayed full-bright
         }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
+        @Override public VertexConsumer normal(float x, float y, float z) {
             int f = (size - 1) * 8;
             floats[f + 5] = x;
             floats[f + 6] = y;
             floats[f + 7] = z;
             return this;
+        }
+        @Override public void endVertex() {
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) {
+        }
+        @Override public void unsetDefaultColor() {
         }
 
         /**
@@ -1149,13 +1200,15 @@ final class RoomSchematicView {
                 pose.transformPosition(floats[f], floats[f + 1], floats[f + 2], position);
                 normal.transform(floats[f + 5], floats[f + 6], floats[f + 7], direction);
                 if (direction.lengthSquared() > 0) direction.normalize();
-                out.addVertex(position.x, position.y, position.z)
-                        .setColor((int) (((color >> 16) & 255) * tint[0]), (int) (((color >> 8) & 255) * tint[1]),
+                // The format's order (a block format has no overlay and skips it).
+                out.vertex(position.x, position.y, position.z)
+                        .color((int) (((color >> 16) & 255) * tint[0]), (int) (((color >> 8) & 255) * tint[1]),
                                 (int) ((color & 255) * tint[2]), color >>> 24)
-                        .setUv(floats[f + 3], floats[f + 4])
-                        .setOverlay(ints[i * 2 + 1])
-                        .setLight(LightTexture.FULL_BRIGHT)
-                        .setNormal(direction.x, direction.y, direction.z);
+                        .uv(floats[f + 3], floats[f + 4])
+                        .overlayCoords(ints[i * 2 + 1])
+                        .uv2(LightTexture.FULL_BRIGHT)
+                        .normal(direction.x, direction.y, direction.z)
+                        .endVertex();
             }
         }
     }
@@ -1177,29 +1230,43 @@ final class RoomSchematicView {
      * picks up the world's light and turns dark in an unlit room.
      */
     record ViewConsumer(VertexConsumer inner, float red, float green, float blue) implements VertexConsumer {
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            inner.addVertex(x, y, z);
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            inner.vertex(x, y, z);
             return this;
         }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            inner.setColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
+            inner.color((int) (r * red), (int) (g * green), (int) (b * blue), a);
             return this;
         }
-        @Override public VertexConsumer setUv(float u, float v) {
-            inner.setUv(u, v);
+        @Override public VertexConsumer uv(float u, float v) {
+            inner.uv(u, v);
             return this;
         }
-        @Override public VertexConsumer setUv1(int u, int v) {
-            inner.setUv1(u, v);
+        @Override public VertexConsumer overlayCoords(int u, int v) {
+            inner.overlayCoords(u, v);
             return this;
         }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
+        @Override public VertexConsumer uv2(int u, int v) {
+            inner.uv2(LightTexture.FULL_BRIGHT);
             return this;
         }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            inner.setNormal(x, y, z);
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            inner.normal(x, y, z);
             return this;
+        }
+        @Override public void endVertex() {
+            inner.endVertex();
+        }
+        // Models write whole vertices this way: kept whole, so a BufferBuilder's fast path still runs.
+        @Override public void vertex(float x, float y, float z, float r, float g, float b, float a, float u, float v,
+                                     int overlay, int light, float nx, float ny, float nz) {
+            inner.vertex(x, y, z, r * red, g * green, b * blue, a, u, v, overlay, LightTexture.FULL_BRIGHT, nx, ny, nz);
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) {
+            inner.defaultColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
+        }
+        @Override public void unsetDefaultColor() {
+            inner.unsetDefaultColor();
         }
     }
 

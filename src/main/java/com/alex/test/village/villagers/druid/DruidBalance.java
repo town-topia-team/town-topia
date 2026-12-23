@@ -133,7 +133,7 @@ public final class DruidBalance {
 
     /** 1 to 5. */
     public static int band(int level) {
-        int skill = Math.clamp(level, 1, MAX_LEVEL);
+        int skill = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL);
         if (skill >= GRANDMASTER_LEVEL) return 5;
         if (skill >= MASTER_LEVEL) return 4;
         if (skill >= EXPERT_LEVEL) return 3;
@@ -169,7 +169,7 @@ public final class DruidBalance {
 
     /** Chance a regrown block is ore at all: 0.5% at level 1, 7% at level 100, linear between. */
     public static double oreChance(int level) {
-        double progress = (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        double progress = (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
         return MIN_ORE_CHANCE + (MAX_ORE_CHANCE - MIN_ORE_CHANCE) * progress;
     }
 
@@ -178,7 +178,7 @@ public final class DruidBalance {
      * level 100 needs {@link #EXPERIENCE_FOR_MAX_LEVEL}.
      */
     public static float experienceForLevel(int level) {
-        double progress = (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        double progress = (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
         return (float) (EXPERIENCE_FOR_MAX_LEVEL
                 * (XP_LINEAR_SHARE * progress + (1.0 - XP_LINEAR_SHARE) * progress * progress));
     }

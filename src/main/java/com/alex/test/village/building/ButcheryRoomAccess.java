@@ -49,7 +49,7 @@ public final class ButcheryRoomAccess {
     /** Opens the Butchery screen; {@code mayor} is the Mayor it was opened through (round 7), or null. */
     public static void open(ServerPlayer player, VillageManager village, ButcheryBuilding butchery,
                             @Nullable MayorEntity mayor) {
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                 (id, inventory, ignored) -> new ButcheryRoomMenu(id, inventory, village, butchery, mayor),
                 Component.literal(ButcheryRoomMenu.titleFor(butchery))),
                 buffer -> new ButcheryRoomMenu(0, player.getInventory(), village, butchery, mayor)

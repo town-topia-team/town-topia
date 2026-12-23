@@ -28,7 +28,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import com.alex.test.village.brain.WorkReason;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -99,8 +99,8 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     static final int COL_INTELLIGENCE = 0xFF0A84FF;
     /** The favourite job from school: its heart, outline and words. */
     static final int COL_FAVOURITE = 0xFFFF7EB6;
-    private static final ResourceLocation HEALTH_HEART_SPRITE =
-            ResourceLocation.withDefaultNamespace("hud/heart/full");
+    /** The HUD's heart: a sprite in 1.21; the full heart at (52, 0) on 1.20.1's icons sheet. */
+    private static final ResourceLocation HUD_ICONS = new ResourceLocation("textures/gui/icons.png");
 
     private static final int STAT_X = INFO_X + 8;
     private static final int STAT_WIDTH = 75;
@@ -167,7 +167,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         // The tabs stand above the window: keep them on screen on short windows.
         topPos = Math.max(topPos, TAB_HEIGHT);
         // Redesign round 4: a tab change that resized the window keeps the window's top (tabs and header stay put).
-        if (keptTop >= 0) topPos = Math.clamp(keptTop, TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight));
+        if (keptTop >= 0) topPos = com.alex.test.compat.J21.clamp(keptTop, TAB_HEIGHT, Math.max(TAB_HEIGHT, height - imageHeight));
         keptTop = -1;
         if (diaryPage == null) diaryPage = new DiaryPage(font, menu.getDiary(), menu.getGoodDays(), menu.getProfession(), menu.getVillagerId(),
                 menu.getLeanings(), menu.getDiaryNumber());
@@ -437,7 +437,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (tab != TAB_PROFILE && progression == null) {
             if (tab == TAB_DIARY) diaryPage.mouseScrolled(scrollY, imageHeight - PROFILE_Y - 2);
             else if (logsPage != null) logsPage.mouseScrolled(scrollY);
@@ -449,7 +449,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             }
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     @Override
@@ -585,11 +585,13 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 x + PORTRAIT_WIDTH - 7, y + PROFILE_Y + PROFILE_HEIGHT - 6, COL_PANEL_DARK);
         LivingEntity entity = findDisplayedEntity();
         if (entity != null) {
-            InventoryScreen.renderEntityInInventoryFollowsMouse(
-                    graphics,
-                    x + 7, y + PROFILE_Y + 5,
-                    x + PORTRAIT_WIDTH - 7, y + PROFILE_Y + PROFILE_HEIGHT - 5,
-                    30, 0.0F, mouseX, mouseY, entity);
+            // 1.20.1's takes the feet's point and turns toward the mouse from there (1.21 took the box).
+            int left = x + 7, top = y + PROFILE_Y + 5, right = x + PORTRAIT_WIDTH - 7, bottom = y + PROFILE_Y + PROFILE_HEIGHT - 5;
+            int feetX = (left + right) / 2, feetY = (top + bottom) / 2 + 30;
+            graphics.enableScissor(left, top, right, bottom);
+            InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, feetX, feetY, 30,
+                    feetX - mouseX, feetY - 50 - mouseY, entity);
+            graphics.disableScissor();
             return;
         }
         graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG),
@@ -605,7 +607,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     private void drawStat(GuiGraphics graphics, int x, int y, Item icon, int color, int stat) {
         if (stat == VillagerMenu.STAT_HEALTH) {
-            graphics.blitSprite(HEALTH_HEART_SPRITE, x + 1, y + 1, 13, 13);
+            graphics.blit(HUD_ICONS, x + 1, y + 1, 13, 13, 52f, 0f, 9, 9, 256, 256); // 1.20.1: hearts on icons.png
         } else {
             graphics.renderFakeItem(new ItemStack(icon), x, y);
         }
@@ -697,7 +699,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     private static Item traitIcon(PersonalityTraits.Trait trait) {
         return switch (trait) {
             case QUICK_HANDS -> Items.SUGAR;
-            case SLOW_AND_STEADY -> Items.TURTLE_SCUTE;
+            case SLOW_AND_STEADY -> Items.SCUTE;
             case HARD_WORKER -> Items.IRON_PICKAXE;
             case EASYGOING -> Items.POPPY;
             case CHATTY -> Items.BELL;
@@ -709,7 +711,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     private void drawFavouriteHeart(GuiGraphics graphics, int x, int y) {
         graphics.pose().pushPose();
         graphics.pose().translate(0.0F, 0.0F, 200.0F);
-        graphics.blitSprite(HEALTH_HEART_SPRITE, x, y, 9, 9);
+        graphics.blit(HUD_ICONS, x, y, 9, 9, 52f, 0f, 9, 9, 256, 256); // 1.20.1: hearts on icons.png
         graphics.pose().popPose();
     }
 
@@ -925,7 +927,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         WorkReason why = menu.getWorkReason();
         if (why != WorkReason.NONE && overReason(localX, localY)) {
             List<Component> lines = new java.util.ArrayList<>();
-            lines.add(Component.literal(WorkReasonText.title(why, menu.getProfession())).withColor(WorkReasonText.colour(why)));
+            lines.add(Component.literal(WorkReasonText.title(why, menu.getProfession())).withStyle(s -> s.withColor(WorkReasonText.colour(why))));
             for (Component line : WorkReasonText.fix(why, menu.getProfession())) lines.add(line.copy().withStyle(ChatFormatting.GRAY));
             Item needed = menu.getWorkItem();
             if (needed != null) lines.add(WorkReasonText.needed(needed));

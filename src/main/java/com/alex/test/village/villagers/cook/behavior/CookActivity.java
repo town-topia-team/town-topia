@@ -33,7 +33,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.food.FoodProperties;
@@ -436,7 +435,7 @@ public final class CookActivity extends WorkActivity {
                 Item item = entry.getKey();
                 if (countItem(ctx, item) >= entry.getValue()) continue;
                 if (storageWithItem(ctx, item) == null) continue;
-                int amount = Math.min(entry.getValue() * plan.batches(), item.getDefaultMaxStackSize());
+                int amount = Math.min(entry.getValue() * plan.batches(), item.getMaxStackSize());
                 sub = FetchFromStorageActivity.forItem(
                         ingredientSample(ctx, item), amount, "fetch_" + itemName(item));
                 return Status.RUNNING;
@@ -462,7 +461,7 @@ public final class CookActivity extends WorkActivity {
                 if (fuel != null) {
                     int amount = (int) Math.ceil((needed - have) / CookPlanner.smeltsPerFuel(fuel));
                     sub = FetchFromStorageActivity.forItem(new ItemStack(fuel),
-                            Math.clamp(amount, 1, fuel.getDefaultMaxStackSize()), "fetch_fuel");
+                            com.alex.test.compat.J21.clamp(amount, 1, fuel.getMaxStackSize()), "fetch_fuel");
                     return Status.RUNNING;
                 }
                 if (have < 1) return null;
@@ -510,7 +509,7 @@ public final class CookActivity extends WorkActivity {
             for (Map.Entry<Item, Integer> entry : candidate.inputsPerBatch().entrySet()) {
                 Item item = entry.getKey();
                 if (countItem(ctx, item) >= entry.getValue()) continue;
-                int amount = Math.min(entry.getValue() * batches, item.getDefaultMaxStackSize());
+                int amount = Math.min(entry.getValue() * batches, item.getMaxStackSize());
                 sub = FetchFromStorageActivity.forItem(
                         ingredientSample(ctx, item), amount, "fetch_" + itemName(item));
                 return Status.RUNNING;
@@ -919,15 +918,14 @@ public final class CookActivity extends WorkActivity {
     public static void applyProducedFoodProperties(ItemStack stack) {
         for (Recipe recipe : RECIPES) {
             if (recipe.result() != stack.getItem()) continue;
-            if (recipe.nutrition() > 0) stack.set(DataComponents.FOOD,
-                    new FoodProperties.Builder()
+            if (recipe.nutrition() > 0) com.alex.test.compat.ItemData.setFood(stack, new FoodProperties.Builder()
                             .nutrition(recipe.nutrition())
-                            .saturationModifier(0.6f)
+                            .saturationMod(0.6f)
                             .build());
             // A villager's nine slots cannot hold a food reserve of stews one
             // per slot, which is all vanilla allows.
             if (recipe.inputsPerBatch().containsKey(Items.BOWL)) {
-                stack.set(DataComponents.MAX_STACK_SIZE, STEW_STACK);
+                com.alex.test.compat.ItemData.setMaxStackSize(stack, STEW_STACK);
             }
             return;
         }
@@ -1368,7 +1366,7 @@ public final class CookActivity extends WorkActivity {
         }
         for (ItemStack stack : after) {
             if (!stack.isEmpty() && stack.isStackable()
-                    && ItemStack.isSameItemSameComponents(stack, result)
+                    && ItemStack.isSameItemSameTags(stack, result)
                     && stack.getCount() + result.getCount() <= stack.getMaxStackSize()) {
                 return true;
             }

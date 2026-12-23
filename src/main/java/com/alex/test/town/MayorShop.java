@@ -207,7 +207,7 @@ public final class MayorShop {
 
     /** The owned part of the multiplier: 1, 1.1, 1.2... up to 1.5 at five owned. */
     public static double ownedMultiplier(int owned) {
-        return 1.0 + PRICE_GROWTH_PER_OWNED * Math.clamp(owned, 0, MAX_OWNED_STEPS);
+        return 1.0 + PRICE_GROWTH_PER_OWNED * com.alex.test.compat.J21.clamp(owned, 0, MAX_OWNED_STEPS);
     }
 
     /** The whole shop, priced for this village. */
@@ -272,7 +272,7 @@ public final class MayorShop {
         } else {
             var type = com.alex.test.village.tokens.ItemFrameTokenRegistry.tokenType(new ItemStack(item));
             if (type == com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType.GUARD_POST) {
-                if (village.getLevel() instanceof net.minecraft.server.level.ServerLevel level) {
+                if (((Object) village.getLevel()) instanceof net.minecraft.server.level.ServerLevel level) {
                     count += com.alex.test.village.villagers.guard.behavior.GuardPostRegistry.get(level)
                             .countValidPosts(level, village);
                 }

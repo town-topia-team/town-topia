@@ -38,7 +38,7 @@ public final class LumberjackSettings {
         AxeTier(String displayName, Item axeItem) {
             this.displayName = displayName;
             this.axeItem = axeItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "axe_" + name().toLowerCase(Locale.ROOT));
+            this.settingId = new ResourceLocation(DynamicVillages.MODID, "axe_" + name().toLowerCase(Locale.ROOT));
         }
 
         public static AxeTier bySettingId(ResourceLocation id) {
@@ -49,15 +49,15 @@ public final class LumberjackSettings {
 
     /** Setting ID for the axe-crafting toggle (used in the UI list). */
     public static final ResourceLocation AXE_CRAFT_SETTING_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "axe_allow_craft");
+            new ResourceLocation(DynamicVillages.MODID, "axe_allow_craft");
 
     /** Setting ID for the sapling planting toggle (used in the UI list). */
     public static final ResourceLocation PLANT_SAPLINGS_SETTING_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "plant_saplings");
+            new ResourceLocation(DynamicVillages.MODID, "plant_saplings");
 
     /** Sentinel ID used to render a non-clickable section divider in the settings list. */
     public static final ResourceLocation SEPARATOR_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "separator");
+            new ResourceLocation(DynamicVillages.MODID, "separator");
 
     // =========================================================================
 

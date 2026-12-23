@@ -17,7 +17,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.client.ClientHooks;
+import net.minecraftforge.client.ForgeHooksClient;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -62,7 +62,7 @@ final class FlatItem {
 
         // ItemRenderer.render, with the card for the quads.
         poseStack.pushPose();
-        BakedModel placed = ClientHooks.handleCameraTransforms(poseStack, model, context, false);
+        BakedModel placed = ForgeHooksClient.handleCameraTransforms(poseStack, model, context, false);
         poseStack.translate(-0.5F, -0.5F, -0.5F);
         for (RenderType type : placed.getRenderTypes(stack, true)) {
             VertexConsumer out = ItemRenderer.getFoilBufferDirect(buffers, type, true, stack.hasFoil());

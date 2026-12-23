@@ -1,6 +1,6 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
-import com.alex.test.block.PianoLock;
+import com.alex.test.block.ZalithPianoBlock;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -77,7 +77,7 @@ public final class BlueprintMaterials {
         if (state.isAir()) return 0;
         Block block = state.getBlock();
         if (block instanceof LiquidBlock) return 0;
-        if (PianoLock.isLocked(state)) return 0; // never built (BuildSite.need)
+        if (ZalithPianoBlock.isPianoOrBench(state)) return 0; // never built (BuildSite.need)
         if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
                 && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) return 0;
         if (state.hasProperty(BlockStateProperties.BED_PART)

@@ -44,7 +44,7 @@ public final class BardSettingsSchema {
 
     /**
      * One play of a track in whole seconds, shown beside it on the Music tab; 0 for an unknown id.
-     * Keep in step with the recordings (bard/behavior/CLAUDE.md lists the exact tick lengths).
+     * Keep in step with the recordings and their exact tick lengths.
      */
     public static int trackSeconds(String tracksSetting, String trackId) {
         // The bongos' Show Off 1 to 4 share the violin's ids but are played once, 10.29 s.
@@ -141,7 +141,7 @@ public final class BardSettingsSchema {
                             tracks(GUITAR_TRACKS, "Guitar tracks",
                                     track(VILLAGE_TUNE, "Village Tune", "The note block tune, 13 s."),
                                     track("get_up_and_go", "Get Up and Go", "A lively strummed tune, 18 s.")),
-                            // B1/B3, 10-24: the user's recordings, played once on the stool.
+                            // B1/B3, 10-24: the author's recordings, played once on the stool.
                             SettingsSchema.Row.header("Bongos Tracks"),
                             tracks(BONGO_TRACKS, "Bongos tracks",
                                     track("show_off_1", "Show Off 1", "Busy, with quick double hits,\n10 s."),

@@ -57,12 +57,12 @@ public final class BlacksmithBalance {
     private BlacksmithBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /** Total experience for level L = 20·(L−1) + 0.2·(L−1)². */
     public static float experienceForLevel(int level) {
-        int steps = Math.clamp(level, 1, MAX_LEVEL) - 1;
+        int steps = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1;
         return XP_LINEAR * steps + XP_SQUARE * steps * steps;
     }
 
@@ -89,7 +89,7 @@ public final class BlacksmithBalance {
     /** Chance a finished tool or armour piece comes out with Unbreaking I. */
     public static float temperedChance(int level) {
         if (level < TEMPERED_LEVEL) return 0f;
-        return (float) (0.05 + 0.20 * (Math.clamp(level, TEMPERED_LEVEL, MAX_LEVEL) - TEMPERED_LEVEL)
+        return (float) (0.05 + 0.20 * (com.alex.test.compat.J21.clamp(level, TEMPERED_LEVEL, MAX_LEVEL) - TEMPERED_LEVEL)
                 / (double) (MAX_LEVEL - TEMPERED_LEVEL));
     }
 
@@ -102,6 +102,6 @@ public final class BlacksmithBalance {
 
     /** Forge points for one finished item of a {@code ForgeOrderBook} tier. */
     public static float craftPoints(int tier) {
-        return CRAFT_POINTS[Math.clamp(tier, 0, CRAFT_POINTS.length - 1)];
+        return CRAFT_POINTS[com.alex.test.compat.J21.clamp(tier, 0, CRAFT_POINTS.length - 1)];
     }
 }

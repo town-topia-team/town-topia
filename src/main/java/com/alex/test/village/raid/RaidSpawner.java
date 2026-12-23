@@ -14,7 +14,7 @@ import net.minecraft.world.entity.raid.Raid;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.neoforged.neoforge.event.EventHooks;
+import net.minecraftforge.event.ForgeEventFactory;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -53,7 +53,7 @@ public final class RaidSpawner {
             case ZOMBIE_VILLAGER -> EntityType.ZOMBIE_VILLAGER;
             case SKELETON_RIDER, SKELETON -> EntityType.SKELETON;
             case STRAY_RIDER -> EntityType.STRAY;
-            case BOGGED_RIDER -> EntityType.BOGGED;
+            case BOGGED_RIDER -> EntityType.SKELETON; // 1.20.1 has no bogged: a skeleton with poison arrows
             case WARLORD -> com.alex.test.DynamicVillages.RAID_WARLORD.get();
         };
     }
@@ -91,7 +91,7 @@ public final class RaidSpawner {
         net.minecraft.world.entity.animal.horse.SkeletonHorse horse = EntityType.SKELETON_HORSE.create(level);
         if (horse == null) return null;
         horse.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, level.random.nextFloat() * 360.0F, 0.0F);
-        EventHooks.finalizeMobSpawn(horse, level, level.getCurrentDifficultyAt(at), MobSpawnType.EVENT, null);
+        ForgeEventFactory.onFinalizeSpawn(horse, level, level.getCurrentDifficultyAt(at), MobSpawnType.EVENT, null, null);
         horse.setTamed(true);
         horse.setAge(0);
         horse.setPersistenceRequired();
@@ -102,8 +102,7 @@ public final class RaidSpawner {
     /** Extra health for a brute, on top of a zombie's 20. */
     private static final double BRUTE_EXTRA_HEALTH = 20.0;
     // Saved on the raider: keeps the old prefix (LegacyModId.SAVE_PREFIX) so old brutes keep one bonus.
-    private static final net.minecraft.resources.ResourceLocation BRUTE_HEALTH = net.minecraft.resources.ResourceLocation
-            .fromNamespaceAndPath(com.alex.test.LegacyModId.SAVE_PREFIX, "raid_brute_health");
+    private static final net.minecraft.resources.ResourceLocation BRUTE_HEALTH = new net.minecraft.resources.ResourceLocation(com.alex.test.LegacyModId.SAVE_PREFIX, "raid_brute_health");
 
     /**
      * A raider of {@code kind} placed near {@code around}, tagged, equipped
@@ -125,13 +124,16 @@ public final class RaidSpawner {
             if (!kind.boss() || level.noCollision(raider)) at = spot;
         }
         if (at == null) return null;
-        EventHooks.finalizeMobSpawn(raider, level, level.getCurrentDifficultyAt(at), MobSpawnType.EVENT, null);
+        ForgeEventFactory.onFinalizeSpawn(raider, level, level.getCurrentDifficultyAt(at), MobSpawnType.EVENT, null, null);
         // Picked-up drops (spoils, villagers' things) would vanish with it at sunrise.
         raider.setCanPickUpLoot(false);
         if (leader && raider instanceof Raider illager) {
             illager.setPatrolLeader(true);
-            illager.setItemSlot(EquipmentSlot.HEAD,
-                    Raid.getLeaderBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
+            // 1.20.1 gives Bad Omen for killing a patrol leader wearing exactly vanilla's banner (1.21 dropped an
+            // ominous bottle, which RaidEvents took away). One mark on the banner and it is no longer that item.
+            ItemStack banner = Raid.getLeaderBannerInstance();
+            banner.getOrCreateTag().putBoolean("towntopia:bad_omen_raid", true);
+            illager.setItemSlot(EquipmentSlot.HEAD, banner);
             illager.setDropChance(EquipmentSlot.HEAD, 2.0F);
         }
         if (raider instanceof net.minecraft.world.entity.monster.Zombie zombie) {
@@ -147,6 +149,12 @@ public final class RaidSpawner {
             if (raider.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) {
                 raider.setItemSlot(EquipmentSlot.HEAD, new ItemStack(net.minecraft.world.item.Items.IRON_HELMET));
                 raider.setDropChance(EquipmentSlot.HEAD, 0.0F);
+            }
+            if (kind == RaiderKind.BOGGED_RIDER) {
+                // The bogged's poison arrows: a skeleton shoots the tipped arrow in its off hand.
+                raider.setItemSlot(EquipmentSlot.OFFHAND, net.minecraft.world.item.alchemy.PotionUtils.setPotion(
+                        new ItemStack(net.minecraft.world.item.Items.TIPPED_ARROW), net.minecraft.world.item.alchemy.Potions.POISON));
+                raider.setDropChance(EquipmentSlot.OFFHAND, 0.0F);
             }
             if (kind.mounted()) {
                 var horse = horseFor(level, at);
@@ -175,7 +183,7 @@ public final class RaidSpawner {
         ItemStack weapon = raider.getMainHandItem();
         if (!weapon.isEmpty() && !weapon.isEnchanted()) {
             raider.setItemSlot(EquipmentSlot.MAINHAND, net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(
-                    level.random, weapon.copy(), 20, level.registryAccess(), java.util.Optional.empty()));
+                    level.random, weapon.copy(), 20, false));
         }
         if (raider.getItemBySlot(EquipmentSlot.CHEST).isEmpty()) {
             raider.setItemSlot(EquipmentSlot.CHEST, new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE));
@@ -190,9 +198,9 @@ public final class RaidSpawner {
         zombie.setDropChance(EquipmentSlot.HEAD, 0.0F);
         zombie.setDropChance(EquipmentSlot.CHEST, 0.0F);
         var health = zombie.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH);
-        if (health != null && !health.hasModifier(BRUTE_HEALTH)) {
-            health.addPermanentModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(BRUTE_HEALTH,
-                    BRUTE_EXTRA_HEALTH, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_VALUE));
+        if (health != null && !com.alex.test.compat.Modifiers.has(health, BRUTE_HEALTH)) {
+            health.addPermanentModifier(com.alex.test.compat.Modifiers.create(BRUTE_HEALTH,
+                    BRUTE_EXTRA_HEALTH, net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADDITION));
             zombie.setHealth(zombie.getMaxHealth());
         }
         zombie.setCustomName(net.minecraft.network.chat.Component.literal("Brute"));

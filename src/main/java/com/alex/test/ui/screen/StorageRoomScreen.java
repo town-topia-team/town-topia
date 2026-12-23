@@ -1,6 +1,7 @@
 package com.alex.test.ui.screen;
 
 import com.alex.test.Tr;
+import com.alex.test.compat.J21;
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.network.MayorBuildingPayloads;
 import com.alex.test.network.StorageRoomPayloads;
@@ -41,9 +42,10 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
-import net.neoforged.neoforge.client.RenderTypeHelper;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.client.RenderTypeHelper;
+import net.minecraftforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelDataManager;
+import com.alex.test.network.compat.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -403,7 +405,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     private static String framedNames(StorageRoomMenu.ContainerMarker marker) {
-        String first = marker.framed().getFirst().getDescription().getString();
+        String first = J21.first(marker.framed()).getDescription().getString();
         int more = marker.framed().size() - 1;
         return more > 0 ? Tr.s("screen.dynamicvillages.storage.and_more", "%1$s +%2$s more", first, more) : first;
     }
@@ -823,7 +825,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     /** One selected container whose item frame decides for it: no category or item pick applies. */
     private boolean framedSelection() {
         List<StorageRoomMenu.ContainerMarker> markers = selectedMarkers();
-        return markers.size() == 1 && !markers.getFirst().framed().isEmpty();
+        return markers.size() == 1 && !J21.first(markers).framed().isEmpty();
     }
 
     /** The category grid: for the door, or the Category tab of a normal selection. */
@@ -1170,7 +1172,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         int x = contentX(), width = contentWidth(), y = sideTop() + 6;
         List<StorageRoomMenu.ContainerMarker> markers = menu.containers();
         List<StorageRoomMenu.ContainerMarker> picked = selectedMarkers();
-        StorageRoomMenu.ContainerMarker marker = picked.size() == 1 ? picked.getFirst() : null;
+        StorageRoomMenu.ContainerMarker marker = picked.size() == 1 ? J21.first(picked) : null;
         Item icon;
         String name, detail, extra;
         if (roomMode()) {
@@ -1228,7 +1230,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 mayChange() && inside(mouseX, mouseY, toggleX, lockY, 44, 16));
 
         if (framedSelection()) {
-            renderFramedItems(graphics, picked.getFirst(), x, width);
+            renderFramedItems(graphics, J21.first(picked), x, width);
             return;
         }
 
@@ -1406,7 +1408,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             int color = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
             int end = face * 12 + 12;
             for (int v = face * 12; v < end; v += 3) {
-                buffer.addVertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).setColor(color);
+                buffer.vertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).color(color).endVertex();
             }
         }
         renderBlocks(graphics);
@@ -1416,8 +1418,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         if (shadowCount > 0) {
             VertexConsumer shadow = graphics.bufferSource().getBuffer(RenderType.gui());
             for (int i = 0; i < shadowCount * 4; i++) {
-                shadow.addVertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
-                        .setColor(0f, 0f, 0f, shadowAlphas[i]);
+                shadow.vertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
+                        .color(0f, 0f, 0f, shadowAlphas[i]).endVertex();
             }
             graphics.flush();
         }
@@ -1444,7 +1446,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
+        RoomSchematicView.mulPose(pose, viewRotation);
         // Chests are lit like entities. Aim that light the way the world's is, rather than the
         // GUI's fixed item light, so they shade like the blocks around them as the room turns.
         // Restored by renderSchematic once the batch is drawn.
@@ -1471,7 +1473,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             if (entity == null || minecraft.getBlockEntityRenderDispatcher().renderItem(entity, pose, source,
                     LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY)) {
                 minecraft.getBlockRenderer().renderSingleBlock(draw.state(), pose, source,
-                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, world.getModelData(draw.pos()), null);
+                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, worldModelData(world, draw.pos()), null);
             }
             pose.popPose();
         }
@@ -1480,21 +1482,21 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
     // The world's block render types without mipmaps, as inventory icons draw. Mip levels
     // switch with the viewing angle, which made patterned textures shimmer as the room turned.
-    private static final RenderType VIEW_SOLID = viewType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_CUTOUT = viewType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
+    private static final RenderType VIEW_SOLID = viewType("solid", RoomSchematicView.Shards.RENDERTYPE_SOLID_SHADER,
+            RoomSchematicView.Shards.NO_TRANSPARENCY);
+    private static final RenderType VIEW_CUTOUT = viewType("cutout", RoomSchematicView.Shards.RENDERTYPE_CUTOUT_SHADER,
+            RoomSchematicView.Shards.NO_TRANSPARENCY);
     private static final RenderType VIEW_TRANSLUCENT = viewType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.TRANSLUCENT_TRANSPARENCY);
+            RoomSchematicView.Shards.RENDERTYPE_TRANSLUCENT_SHADER, RoomSchematicView.Shards.TRANSLUCENT_TRANSPARENCY);
 
     private static RenderType viewType(String name, RenderStateShard.ShaderStateShard shader,
                                        RenderStateShard.TransparencyStateShard transparency) {
         return RenderType.create("dynamicvillages_storage_view_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
+                VertexFormat.Mode.QUADS, 262144, false, transparency != RoomSchematicView.Shards.NO_TRANSPARENCY,
                 RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
+                        .setLightmapState(RoomSchematicView.Shards.LIGHTMAP)
                         .setShaderState(shader)
-                        .setTextureState(RenderStateShard.BLOCK_SHEET)
+                        .setTextureState(RoomSchematicView.Shards.BLOCK_SHEET)
                         .setTransparencyState(transparency)
                         .createCompositeState(true));
     }
@@ -1520,8 +1522,14 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
      * the cutaway leaves out stay.
      */
     private static ModelData modelData(ClientLevel world, BakedModel model, BlockDraw draw) {
-        ModelData data = world.getModelData(draw.pos());
-        return model.getModelData(world, draw.pos(), draw.state(), data == null ? ModelData.EMPTY : data);
+        return model.getModelData(world, draw.pos(), draw.state(), worldModelData(world, draw.pos()));
+    }
+
+    /** The block entity's model data the world keeps for {@code pos} (1.20.1 has no {@code getModelData(pos)}). */
+    private static ModelData worldModelData(ClientLevel world, BlockPos pos) {
+        ModelDataManager manager = world.getModelDataManager();
+        ModelData data = manager == null ? null : manager.getAt(pos);
+        return data == null ? ModelData.EMPTY : data;
     }
 
     private void recordBlocks(ClientLevel world) {
@@ -1605,14 +1613,21 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         }
     }
 
-    /** Stores vertices as the tesselator emits them, and replays them through a view. */
+    /**
+     * Stores vertices as the tesselator emits them, and replays them through a view. Each
+     * element call writes into the vertex last opened, so their order does not matter;
+     * {@code endVertex} has nothing left to do.
+     */
     private static final class Recorder implements VertexConsumer {
         // Per vertex: x y z u v nx ny nz, and colour + overlay.
         private float[] floats = new float[256 * 8];
         private int[] ints = new int[256 * 2];
         private int size;
 
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            return addVertex((float) x, (float) y, (float) z);
+        }
+        private VertexConsumer addVertex(float x, float y, float z) {
             if ((size + 1) * 8 > floats.length) {
                 floats = java.util.Arrays.copyOf(floats, floats.length * 2);
                 ints = java.util.Arrays.copyOf(ints, ints.length * 2);
@@ -1626,28 +1641,34 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             size++;
             return this;
         }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
             ints[(size - 1) * 2] = a << 24 | r << 16 | g << 8 | b;
             return this;
         }
-        @Override public VertexConsumer setUv(float u, float v) {
+        @Override public VertexConsumer uv(float u, float v) {
             floats[(size - 1) * 8 + 3] = u;
             floats[(size - 1) * 8 + 4] = v;
             return this;
         }
-        @Override public VertexConsumer setUv1(int u, int v) {
+        @Override public VertexConsumer overlayCoords(int u, int v) {
             ints[(size - 1) * 2 + 1] = u | v << 16;
             return this;
         }
-        @Override public VertexConsumer setUv2(int u, int v) {
+        @Override public VertexConsumer uv2(int u, int v) {
             return this; // replayed full-bright
         }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
+        @Override public VertexConsumer normal(float x, float y, float z) {
             int f = (size - 1) * 8;
             floats[f + 5] = x;
             floats[f + 6] = y;
             floats[f + 7] = z;
             return this;
+        }
+        @Override public void endVertex() {
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) {
+        }
+        @Override public void unsetDefaultColor() {
         }
 
         /**
@@ -1687,13 +1708,15 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 pose.transformPosition(floats[f], floats[f + 1], floats[f + 2], position);
                 normal.transform(floats[f + 5], floats[f + 6], floats[f + 7], direction);
                 if (direction.lengthSquared() > 0) direction.normalize();
-                out.addVertex(position.x, position.y, position.z)
-                        .setColor((int) (((color >> 16) & 255) * tint[0]), (int) (((color >> 8) & 255) * tint[1]),
+                // The format's order (a block format has no overlay and skips it).
+                out.vertex(position.x, position.y, position.z)
+                        .color((int) (((color >> 16) & 255) * tint[0]), (int) (((color >> 8) & 255) * tint[1]),
                                 (int) ((color & 255) * tint[2]), color >>> 24)
-                        .setUv(floats[f + 3], floats[f + 4])
-                        .setOverlay(ints[i * 2 + 1])
-                        .setLight(LightTexture.FULL_BRIGHT)
-                        .setNormal(direction.x, direction.y, direction.z);
+                        .uv(floats[f + 3], floats[f + 4])
+                        .overlayCoords(ints[i * 2 + 1])
+                        .uv2(LightTexture.FULL_BRIGHT)
+                        .normal(direction.x, direction.y, direction.z)
+                        .endVertex();
             }
         }
     }
@@ -1720,29 +1743,43 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
      * picks up the world's light and turns dark in an unlit room.
      */
     private record ViewConsumer(VertexConsumer inner, float red, float green, float blue) implements VertexConsumer {
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            inner.addVertex(x, y, z);
+        @Override public VertexConsumer vertex(double x, double y, double z) {
+            inner.vertex(x, y, z);
             return this;
         }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            inner.setColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
+        @Override public VertexConsumer color(int r, int g, int b, int a) {
+            inner.color((int) (r * red), (int) (g * green), (int) (b * blue), a);
             return this;
         }
-        @Override public VertexConsumer setUv(float u, float v) {
-            inner.setUv(u, v);
+        @Override public VertexConsumer uv(float u, float v) {
+            inner.uv(u, v);
             return this;
         }
-        @Override public VertexConsumer setUv1(int u, int v) {
-            inner.setUv1(u, v);
+        @Override public VertexConsumer overlayCoords(int u, int v) {
+            inner.overlayCoords(u, v);
             return this;
         }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
+        @Override public VertexConsumer uv2(int u, int v) {
+            inner.uv2(LightTexture.FULL_BRIGHT);
             return this;
         }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            inner.setNormal(x, y, z);
+        @Override public VertexConsumer normal(float x, float y, float z) {
+            inner.normal(x, y, z);
             return this;
+        }
+        @Override public void endVertex() {
+            inner.endVertex();
+        }
+        // Models write whole vertices this way: kept whole, so a BufferBuilder's fast path still runs.
+        @Override public void vertex(float x, float y, float z, float r, float g, float b, float a, float u, float v,
+                                     int overlay, int light, float nx, float ny, float nz) {
+            inner.vertex(x, y, z, r * red, g * green, b * blue, a, u, v, overlay, LightTexture.FULL_BRIGHT, nx, ny, nz);
+        }
+        @Override public void defaultColor(int r, int g, int b, int a) {
+            inner.defaultColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
+        }
+        @Override public void unsetDefaultColor() {
+            inner.unsetDefaultColor();
         }
     }
 
@@ -1771,8 +1808,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // super.render already draws the background (and with it the schematic) once.
+        // super.render draws renderBg (and with it the schematic) once; 1.20.1 leaves the dimmed
+        // world behind it to the screen.
         hovered = dragButton == -1 ? pick(mouseX, mouseY) : null;
+        renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
         if (orderPage()) {
@@ -1953,10 +1992,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (orderPage()) {
             return stockPage.mouseScrolled(mouseX, mouseY, scrollY)
-                    || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+                    || super.mouseScrolled(mouseX, mouseY, scrollY);
         }
         if (pickerShown() && inside(mouseX, mouseY, contentX(), pickerTop(), contentWidth(),
                 pickerRows() * PICK_CELL)) {
@@ -1967,7 +2006,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             gridScroll = Mth.clamp(gridScroll + (scrollY < 0 ? GRID_SCROLL_STEP : -GRID_SCROLL_STEP), 0, gridScrollMax());
             return true;
         }
-        if (!insideView(mouseX, mouseY)) return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        if (!insideView(mouseX, mouseY)) return super.mouseScrolled(mouseX, mouseY, scrollY);
         double next = Mth.clamp(zoom * Math.pow(1.15, scrollY), MIN_ZOOM, MAX_ZOOM);
         // Zoom toward the cursor: the point under it stays put.
         double ratio = next / zoom;

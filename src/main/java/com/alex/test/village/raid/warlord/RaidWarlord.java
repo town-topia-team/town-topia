@@ -41,8 +41,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.core.animation.AnimatableManager;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
@@ -101,10 +101,10 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
     // -------------------------------------------------------------------------
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        super.defineSynchedData(builder);
-        builder.define(DATA_ENRAGED, false);
-        builder.define(DATA_ACTION, WarlordAction.NONE.ordinal());
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_ENRAGED, false);
+        this.entityData.define(DATA_ACTION, WarlordAction.NONE.ordinal());
     }
 
     /** Its health and swing as at this omen level (1 to 5), healed to full. */
@@ -169,7 +169,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         return lastFightTick;
     }
 
-    private void setBase(net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute, double value) {
+    private void setBase(net.minecraft.world.entity.ai.attributes.Attribute attribute, double value) {
         AttributeInstance instance = getAttribute(attribute);
         if (instance != null) instance.setBaseValue(value);
     }
@@ -309,10 +309,14 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         foe.hurtMarked = true;
     }
 
+    /**
+     * 1.21 reached ATTACK_REACH past its own box (getAttackBoundingBox); 1.20.1 measures melee reach centre to
+     * centre, so the same reach is its half width, the reach and the target's half width.
+     */
     @Override
-    protected AABB getAttackBoundingBox() {
-        double extra = ATTACK_REACH - VANILLA_ATTACK_REACH;
-        return super.getAttackBoundingBox().inflate(extra, 0.0, extra);
+    public double getMeleeAttackRangeSqr(LivingEntity target) {
+        double reach = getBbWidth() / 2.0 + ATTACK_REACH + target.getBbWidth() / 2.0;
+        return reach * reach;
     }
 
     /** A blocked swing knocks the shield down for a few seconds, as an axe does. */
@@ -332,7 +336,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
     }
 
     @Override
-    public void applyRaidBuffs(ServerLevel level, int wave, boolean unused) {}
+    public void applyRaidBuffs(int wave, boolean unused) {}
 
     @Override
     public boolean removeWhenFarAway(double distanceToClosestPlayer) {
@@ -356,7 +360,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
 
     /** Ends a held clip (the leap) on every client watching, if it is still playing; it eases back to standing. */
     void stopClip(String clip) {
-        stopTriggeredAnim(WarlordAnimator.NAME, clip);
+        stopTriggeredAnimation(WarlordAnimator.NAME, clip);
     }
 
     /** The roar clip and sound; villagers out in the open nearby run for shelter. */

@@ -85,8 +85,6 @@ final class ChunkPreloader {
         long deadline = began + TIMEOUT_NANOS;
         int next = 0;
         while (next < wanted.size() && System.nanoTime() < deadline) {
-            // A chunk worker that crashed: fail the way vanilla's wait does.
-            MinecraftServer.throwIfFatalException();
             ChunkPos pos = wanted.get(next);
             if (chunks.getChunkNow(pos.x, pos.z) != null) {
                 next++;

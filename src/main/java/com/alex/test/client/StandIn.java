@@ -25,8 +25,8 @@ import java.util.WeakHashMap;
  * children, sleeping, sitting, riding or carrying, bards (instruments), raw limbs, and
  * anything not drawn by {@link NpcGeoRenderer} (the Mayor, merchants, nomads).
  *
- * <p>Poses are copied right after GeckoLib posed (the bones are shared by every villager,
- * client/CLAUDE.md) and written back before this villager's bones are walked; nothing is
+ * <p>Poses are copied right after GeckoLib posed (the bones are shared by every villager)
+ * and written back before this villager's bones are walked; nothing is
  * read back from the bones later. {@code /villagerfps standin on|off|show}. Render thread only.
  */
 final class StandIn {

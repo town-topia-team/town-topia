@@ -43,7 +43,7 @@ public final class BardMusic {
 
     public static void playBeat(ServerLevel level, NpcEntity bard, int beat, int skillLevel,
                                 BardInstrument instrument, float volume) {
-        float gain = Math.clamp(volume, 0f, 1f);
+        float gain = com.alex.test.compat.J21.clamp(volume, 0f, 1f);
         if (gain == 0f) return;
         BlockPos here = bard.blockPosition();
         int note = beatNotes(beat, skillLevel, instrument, gain,
@@ -92,7 +92,7 @@ public final class BardMusic {
             NoteBlockInstrument instrument = state.getValue(NoteBlock.INSTRUMENT);
             if (instrument.isTunable()) lead = instrument.getSoundEvent().value();
         }
-        float gain = Math.clamp(volume, 0f, 1f);
+        float gain = com.alex.test.compat.J21.clamp(volume, 0f, 1f);
         if (gain == 0f) return;
         int note = arrangement(beat, skillLevel, lead, lead, false, gain,
                 (event, loudness, semitone) -> play(level, block, event, loudness, semitone));

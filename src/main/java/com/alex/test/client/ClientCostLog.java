@@ -8,15 +8,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.event.RenderLivingEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderLivingEvent;
+import net.minecraftforge.common.MinecraftForge;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 import java.lang.management.GarbageCollectorMXBean;
@@ -48,7 +46,7 @@ import java.util.Map;
  * one upload and draw call each). With a shader pack, Iris may group entity drawing its own
  * way, so those numbers can come out low there.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class ClientCostLog {
 
     /** Logging on. Read by the renderer, the model and the draw counter. */
@@ -135,7 +133,9 @@ public final class ClientCostLog {
     /** Starts (or restarts) logging, a block of lines every {@code everySeconds}. */
     static void start(int everySeconds) {
         seconds = Math.max(1, everySeconds);
-        if (!on) NeoForge.EVENT_BUS.register(PER_ENTITY);
+        if (!on) MinecraftForge.EVENT_BUS.register(PER_ENTITY);
+        // Entity ticks come through mixin.ClientEntityTickMixin (1.21: EntityTickEvent on the game bus).
+        com.alex.test.compat.EntityTicks.client = PER_ENTITY;
         reset(System.nanoTime());
         lastFrameStart = 0;
         on = true;
@@ -149,7 +149,8 @@ public final class ClientCostLog {
         ServerCostLog.stop();
         if (!on) return;
         on = false;
-        NeoForge.EVENT_BUS.unregister(PER_ENTITY);
+        MinecraftForge.EVENT_BUS.unregister(PER_ENTITY);
+        com.alex.test.compat.EntityTicks.client = null;
         DynamicVillages.LOGGER.info("[ClientCost] Logging off.");
     }
 
@@ -257,7 +258,8 @@ public final class ClientCostLog {
     // -------------------------------------------------------------------------
 
     @SubscribeEvent
-    public static void frameStart(RenderFrameEvent.Pre event) {
+    public static void frameStart(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
         frameNo++;
         if (!on) return;
         long now = System.nanoTime();
@@ -278,19 +280,22 @@ public final class ClientCostLog {
     }
 
     @SubscribeEvent
-    public static void frameEnd(RenderFrameEvent.Post event) {
+    public static void frameEnd(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!on || renderStart == 0L) return;
         renderSum += System.nanoTime() - renderStart;
         renderStart = 0L;
     }
 
     @SubscribeEvent
-    public static void clientTickStart(ClientTickEvent.Pre event) {
+    public static void clientTickStart(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
         if (on) tickStart = System.nanoTime();
     }
 
     @SubscribeEvent
-    public static void clientTickEnd(ClientTickEvent.Post event) {
+    public static void clientTickEnd(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!on || tickStart == 0L) return;
         tickSum += System.nanoTime() - tickStart;
         ticks++;
@@ -321,7 +326,7 @@ public final class ClientCostLog {
      * so they cost nothing otherwise. Vanilla mobs (zombies, the player) fire
      * {@code RenderLivingEvent}; villagers are GeckoLib-drawn and timed by the renderer.
      */
-    public static final class PerEntity {
+    public static final class PerEntity implements com.alex.test.compat.EntityTicks.Listener {
         @SubscribeEvent
         public void mobDrawStart(RenderLivingEvent.Pre<?, ?> event) {
             mobStart = System.nanoTime();
@@ -336,14 +341,14 @@ public final class ClientCostLog {
             mobStart = 0L;
         }
 
-        @SubscribeEvent
-        public void entityTickStart(EntityTickEvent.Pre event) {
-            if (event.getEntity().level().isClientSide()) entityTickStart = System.nanoTime();
+        @Override
+        public void start(Entity tickEntity) {
+            if (tickEntity.level().isClientSide()) entityTickStart = System.nanoTime();
         }
 
-        @SubscribeEvent
-        public void entityTickEnd(EntityTickEvent.Post event) {
-            Entity entity = event.getEntity();
+        @Override
+        public void end(Entity tickEntity) {
+            Entity entity = tickEntity;
             if (!entity.level().isClientSide() || entityTickStart == 0L) return;
             long spent = System.nanoTime() - entityTickStart;
             entityTickStart = 0L;
@@ -423,7 +428,7 @@ public final class ClientCostLog {
         long usedMb = (runtime.totalMemory() - runtime.freeMemory()) >> 20;
         IntegratedServer server = Minecraft.getInstance().getSingleplayerServer();
         String serverPart = server == null ? "server: not built in"
-                : String.format(Locale.ROOT, "built-in server tick %.1f ms", server.getAverageTickTimeNanos() / 1e6);
+                : String.format(Locale.ROOT, "built-in server tick %.1f ms", server.getAverageTickTime());
         lines.add(String.format(Locale.ROOT, "Memory: %d collections, %d ms; heap %d of %d MB. %s",
                 gc[0] - gcCountStart, gc[1] - gcTimeStart, usedMb, runtime.maxMemory() >> 20, serverPart));
 

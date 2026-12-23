@@ -40,7 +40,7 @@ public final class SmithBlows {
     private static final int SPARKS = 10;
     /** As far as Minecraft draws particles from (LevelRenderer: 32 blocks). */
     private static final double SPARK_RANGE_SQR = 32 * 32;
-    private static final ResourceLocation DOT = ResourceLocation.withDefaultNamespace("glow");
+    private static final ResourceLocation DOT = new ResourceLocation("glow");
 
     /** Per smith drawing out a bar: blows heard, and the clip start they were counted from. */
     private static final Map<NpcEntity, int[]> HEARD = new WeakHashMap<>();

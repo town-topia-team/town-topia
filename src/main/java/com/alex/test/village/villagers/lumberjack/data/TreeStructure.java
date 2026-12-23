@@ -184,7 +184,7 @@ public record TreeStructure(
 
     @Nullable
     public Block sapling(ServerLevel level) {
-        if (treeTypeId.equals(ResourceLocation.withDefaultNamespace("azalea"))) {
+        if (treeTypeId.equals(new ResourceLocation("azalea"))) {
             for (BlockPos leaf : leaves) {
                 if (level.getBlockState(leaf).is(Blocks.FLOWERING_AZALEA_LEAVES)) {
                     return Blocks.FLOWERING_AZALEA;
@@ -197,13 +197,13 @@ public record TreeStructure(
 
     /** Tree kinds that can grow a big 2x2 trunk: big spruce, big jungle and every dark oak. */
     public static boolean canGrowTwoByTwo(ResourceLocation treeType) {
-        return treeType.equals(ResourceLocation.withDefaultNamespace("spruce"))
-                || treeType.equals(ResourceLocation.withDefaultNamespace("jungle"))
+        return treeType.equals(new ResourceLocation("spruce"))
+                || treeType.equals(new ResourceLocation("jungle"))
                 || alwaysTwoByTwo(treeType);
     }
 
     /** Dark oak only ever grows as a 2x2 trunk. */
     public static boolean alwaysTwoByTwo(ResourceLocation treeType) {
-        return treeType.equals(ResourceLocation.withDefaultNamespace("dark_oak"));
+        return treeType.equals(new ResourceLocation("dark_oak"));
     }
 }

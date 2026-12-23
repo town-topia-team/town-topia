@@ -60,7 +60,7 @@ public final class RanchGateGuard {
         ranch.animalsInside(level); // who is in the pen right now
         long now = level.getGameTime();
         Direction inward = ranch.getInteriorDirection();
-        Vec3 gateCenter = gate.getBottomCenter();
+        Vec3 gateCenter = Vec3.atBottomCenterOf(gate);
         AABB gateBox = new AABB(gate);
         for (Animal animal : level.getEntitiesOfClass(Animal.class, new AABB(gate).inflate(AREA), Entity::isAlive)) {
             if (LedAnimals.isLed(animal) || animal.isLeashed() || RanchStrays.isSaddled(animal)) continue;

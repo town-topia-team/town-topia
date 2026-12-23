@@ -9,15 +9,13 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.DyedItemColor;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 /**
  * The blacksmith's tongs and the hot bar in them, in its left fist while it draws out a bar at the anvil
@@ -70,7 +68,7 @@ final class SmithTongs {
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(arm, 0f, 0f, HeldItemGeoLayer.PLAYER_HAND_Z);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, arm);
+            RenderUtils.translateToPivotPoint(poseStack, arm);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             poseStack.mulPose(grip.rotation());
@@ -115,7 +113,8 @@ final class SmithTongs {
         ItemStack bar = BARS[step];
         if (bar == null) {
             bar = new ItemStack(ModItems.SMITH_BAR.get());
-            bar.set(DataComponents.DYED_COLOR, new DyedItemColor(heatColor(0.5f + 0.5f * step / HEAT_STEPS), false));
+            // 1.20.1 keeps a dye colour in display.color (1.21: the dyed_color component).
+            bar.getOrCreateTagElement("display").putInt("color", heatColor(0.5f + 0.5f * step / HEAT_STEPS));
             BARS[step] = bar;
         }
         return bar;
@@ -131,7 +130,7 @@ final class SmithTongs {
     /** The item colour for the bar's tinted faces (registered in NpcClientEvents). */
     static int barColor(ItemStack stack, int tintIndex) {
         if (tintIndex != 0) return -1;
-        DyedItemColor dyed = stack.get(DataComponents.DYED_COLOR);
-        return 0xFF000000 | (dyed != null ? dyed.rgb() : HOT);
+        net.minecraft.nbt.CompoundTag display = stack.getTagElement("display");
+        return 0xFF000000 | (display != null && display.contains("color", 99) ? display.getInt("color") : HOT);
     }
 }

@@ -120,7 +120,7 @@ public final class StorageRoomAccess {
 
     private static void open(ServerPlayer player, StorageBuilding storage, @Nullable BlockPos selected) {
         ServerLevel level = (ServerLevel) player.level();
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                 (id, inventory, ignored) -> new StorageRoomMenu(id, inventory, storage, level, selected),
                 Component.literal("Manage Storage Room")),
                 buffer -> new StorageRoomMenu(0, player.getInventory(), storage, level, selected)

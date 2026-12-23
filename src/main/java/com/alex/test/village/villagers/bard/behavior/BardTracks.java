@@ -6,7 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 /**
  * Recordings played from a bard, sent to everyone who can see it. Unlike a plain
@@ -40,6 +40,6 @@ public final class BardTracks {
     /** Ends every recording this bard is playing. */
     public static void stop(NpcEntity bard) {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(bard, new BardTrackPayload(bard.getUUID(), bard.getId(),
-                ResourceLocation.withDefaultNamespace("empty"), BardTrackPayload.STOP, 0f, 0, 0));
+                new ResourceLocation("empty"), BardTrackPayload.STOP, 0f, 0, 0));
     }
 }

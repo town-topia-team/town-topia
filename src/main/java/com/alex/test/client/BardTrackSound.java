@@ -12,10 +12,10 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 
 import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
@@ -32,7 +32,7 @@ import java.util.UUID;
  * the bard's STOP, when the bard is gone, or after its length. The server sends every
  * part of the tavern song on the same tick, so they are all started in the same frame.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class BardTrackSound extends AbstractTickableSoundInstance {
     private static final Map<UUID, List<BardTrackSound>> PLAYING = new HashMap<>();
     private final UUID bardId;

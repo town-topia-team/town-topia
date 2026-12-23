@@ -71,7 +71,7 @@ public final class MarketPrices {
     }
 
     /** Tags may have changed what an item is; prices are looked up again. */
-    public static void onTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event) {
+    public static void onTagsUpdated(net.minecraftforge.event.TagsUpdatedEvent event) {
         CACHE.clear();
     }
 
@@ -85,7 +85,7 @@ public final class MarketPrices {
 
     /** The most any good or book pays for a full stack or a single book. */
     public static int maxPrice() {
-        return Math.clamp(table.maxPrice(), 1, HARD_MAX_PRICE);
+        return com.alex.test.compat.J21.clamp(table.maxPrice(), 1, HARD_MAX_PRICE);
     }
 
     /**
@@ -97,7 +97,7 @@ public final class MarketPrices {
         if (cached != null) return cached;
         Table current = table;
         Integer own = current.items().get(BuiltInRegistries.ITEM.getKey(item));
-        int price = own != null ? Math.clamp(own, 1, HARD_MAX_ITEM_PRICE) : clamp(resolve(current, item));
+        int price = own != null ? com.alex.test.compat.J21.clamp(own, 1, HARD_MAX_ITEM_PRICE) : clamp(resolve(current, item));
         CACHE.put(item, price);
         return price;
     }
@@ -134,7 +134,7 @@ public final class MarketPrices {
     }
 
     public static int clamp(int price) {
-        return Math.clamp(price, 1, maxPrice());
+        return com.alex.test.compat.J21.clamp(price, 1, maxPrice());
     }
 
     /** Builds a table from the parsed sections of one or more files, later files winning. */

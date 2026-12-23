@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /** Client-to-server messages used by Guard settings. */
@@ -12,7 +12,7 @@ public final class GuardSettingsPayloads {
     private GuardSettingsPayloads() {}
 
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "open_guard_settings"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -32,7 +32,7 @@ public final class GuardSettingsPayloads {
             boolean behaviorSetting,
             boolean enabled) implements CustomPacketPayload {
 
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Update> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_guard_settings"));
         public static final StreamCodec<FriendlyByteBuf, Update> CODEC = new StreamCodec<>() {
             @Override public Update decode(FriendlyByteBuf buffer) {
@@ -69,7 +69,7 @@ public final class GuardSettingsPayloads {
 
     public record UpdateGuardPostTime(int villagerId, int seconds) implements CustomPacketPayload {
         public static final Type<UpdateGuardPostTime> TYPE =
-                new Type<>(ResourceLocation.fromNamespaceAndPath(
+                new Type<>(new ResourceLocation(
                         DynamicVillages.MODID, "update_guard_post_time"));
         public static final StreamCodec<FriendlyByteBuf, UpdateGuardPostTime> CODEC =
                 new StreamCodec<>() {

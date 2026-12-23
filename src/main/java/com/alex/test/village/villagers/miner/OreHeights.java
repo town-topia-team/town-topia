@@ -106,7 +106,7 @@ public final class OreHeights {
 
     /** The world height clamped into the overworld's range. */
     public static int clampY(int y) {
-        return Math.clamp(y, MIN_Y, MAX_Y);
+        return com.alex.test.compat.J21.clamp(y, MIN_Y, MAX_Y);
     }
 
     /** Roughly how many blocks of each ore one layer of a chunk holds at {@code y}, by ordinal. */

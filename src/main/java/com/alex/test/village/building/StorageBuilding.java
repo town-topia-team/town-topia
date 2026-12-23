@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ArmorItem;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -321,7 +321,7 @@ public final class StorageBuilding extends Building {
      * Returns cached candidate chest positions for an exact item stack.
      *
      * <p>The index is by {@link Item} for speed, then each candidate is verified
-     * with {@link ItemStack#isSameItemSameComponents(ItemStack, ItemStack)} before
+     * with {@link ItemStack#isSameItemSameTags(ItemStack, ItemStack)} before
      * being returned. This keeps component-sensitive items safe without scanning
      * every chest every tick.
      */
@@ -1375,7 +1375,7 @@ public final class StorageBuilding extends Building {
                         || stack.is(ItemTags.FENCE_GATES) || stack.is(ItemTags.WOODEN_DOORS)
                         || stack.is(ItemTags.WOODEN_TRAPDOORS) || stack.is(ItemTags.SAPLINGS)
                         || stack.is(Items.STICK) || stack.is(Items.BAMBOO);
-                case STONE -> stack.is(Tags.Items.COBBLESTONES) || stack.is(Tags.Items.STONES);
+                case STONE -> stack.is(Tags.Items.COBBLESTONE) || stack.is(Tags.Items.STONE);
                 // What the miner digs and the smith smelts, with furnace coal. Lapis is an
                 // enchanting supply.
                 case ORES -> !stack.is(Items.LAPIS_LAZULI) && (stack.is(Tags.Items.ORES)
@@ -1411,18 +1411,23 @@ public final class StorageBuilding extends Building {
          * gunpowder, pearls, slime and the like, and animal goods such as leather, feathers, wool,
          * eggs and milk.
          */
+        /** The item's id ends this way (1.20.1 Forge has no tags for concrete or glazed terracotta). */
+        private static boolean pathEnds(ItemStack stack, String suffix) {
+            return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith(suffix);
+        }
+
         private static boolean isMobDrop(ItemStack stack) {
-            return stack.is(Tags.Items.BONES) || stack.is(Tags.Items.STRINGS) || stack.is(Tags.Items.GUNPOWDERS)
-                    || stack.is(Tags.Items.ENDER_PEARLS) || stack.is(Tags.Items.SLIME_BALLS)
-                    || stack.is(Tags.Items.RODS_BLAZE) || stack.is(Tags.Items.RODS_BREEZE)
-                    || stack.is(Tags.Items.FEATHERS) || stack.is(Tags.Items.LEATHERS) || stack.is(Tags.Items.EGGS)
+            return stack.is(Tags.Items.BONES) || stack.is(Tags.Items.STRING) || stack.is(Tags.Items.GUNPOWDER)
+                    || stack.is(Tags.Items.ENDER_PEARLS) || stack.is(Tags.Items.SLIMEBALLS)
+                    || stack.is(Tags.Items.RODS_BLAZE)
+                    || stack.is(Tags.Items.FEATHERS) || stack.is(Tags.Items.LEATHER) || stack.is(Tags.Items.EGGS)
                     || stack.is(ItemTags.WOOL)
                     || stack.is(Items.SPIDER_EYE) || stack.is(Items.ROTTEN_FLESH) || stack.is(Items.PHANTOM_MEMBRANE)
                     || stack.is(Items.GHAST_TEAR) || stack.is(Items.MAGMA_CREAM) || stack.is(Items.SHULKER_SHELL)
                     || stack.is(Items.PRISMARINE_SHARD) || stack.is(Items.PRISMARINE_CRYSTALS)
                     || stack.is(Items.RABBIT_HIDE) || stack.is(Items.RABBIT_FOOT) || stack.is(Items.INK_SAC)
-                    || stack.is(Items.GLOW_INK_SAC) || stack.is(Items.HONEYCOMB) || stack.is(Items.TURTLE_SCUTE)
-                    || stack.is(Items.ARMADILLO_SCUTE) || stack.is(Items.NAUTILUS_SHELL) || stack.is(Items.MILK_BUCKET);
+                    || stack.is(Items.GLOW_INK_SAC) || stack.is(Items.HONEYCOMB) || stack.is(Items.SCUTE)
+                    || stack.is(Items.NAUTILUS_SHELL) || stack.is(Items.MILK_BUCKET);
         }
 
         /**
@@ -1432,11 +1437,11 @@ public final class StorageBuilding extends Building {
         private static boolean isBuildingBlock(ItemStack stack) {
             return stack.is(ItemTags.STAIRS) || stack.is(ItemTags.SLABS) || stack.is(ItemTags.WALLS)
                     || stack.is(ItemTags.STONE_BRICKS) || stack.is(ItemTags.TERRACOTTA)
-                    || stack.is(Tags.Items.GLAZED_TERRACOTTAS) || stack.is(Tags.Items.CONCRETES)
-                    || stack.is(Tags.Items.CONCRETE_POWDERS) || stack.is(Tags.Items.GLASS_BLOCKS)
-                    || stack.is(Tags.Items.GLASS_PANES) || stack.is(Tags.Items.SANDSTONE_BLOCKS)
-                    || stack.is(Tags.Items.OBSIDIANS) || stack.is(Tags.Items.BRICKS) || stack.is(Items.BRICKS)
-                    || stack.is(ItemTags.DIRT) || stack.is(Tags.Items.GRAVELS) || stack.is(Tags.Items.SANDS)
+                    || pathEnds(stack, "_glazed_terracotta") || pathEnds(stack, "_concrete")
+                    || pathEnds(stack, "_concrete_powder") || stack.is(Tags.Items.GLASS)
+                    || stack.is(Tags.Items.GLASS_PANES) || stack.is(Tags.Items.SANDSTONE)
+                    || stack.is(Tags.Items.OBSIDIAN) || stack.is(Tags.Items.INGOTS_BRICK) || stack.is(Items.BRICKS)
+                    || stack.is(ItemTags.DIRT) || stack.is(Tags.Items.GRAVEL) || stack.is(Tags.Items.SAND)
                     || stack.is(Items.CLAY) || stack.is(Items.MUD) || stack.is(Items.PACKED_MUD)
                     || stack.is(Items.MUD_BRICKS);
         }
@@ -1449,7 +1454,7 @@ public final class StorageBuilding extends Building {
 
         private static boolean isArmor(ItemStack stack) {
             return stack.getItem() instanceof ArmorItem || stack.is(Tags.Items.ARMORS)
-                    || stack.is(Tags.Items.TOOLS_SHIELD) || stack.is(Items.SHIELD);
+                    || stack.is(Tags.Items.TOOLS_SHIELDS) || stack.is(Items.SHIELD);
         }
     }
 
@@ -1815,7 +1820,7 @@ public final class StorageBuilding extends Building {
         });
     }
 
-    public static void onTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event) {
+    public static void onTagsUpdated(net.minecraftforge.event.TagsUpdatedEvent event) {
         CATEGORY_BY_ITEM.clear();
     }
 
@@ -2191,8 +2196,8 @@ public final class StorageBuilding extends Building {
 
             // Only take items of the same concrete stack as what we started with.
             if (!existingResultType.isEmpty()
-                    && !ItemStack.isSameItemSameComponents(existingResultType, slot)) continue;
-            if (!result.isEmpty() && !ItemStack.isSameItemSameComponents(result, slot)) continue;
+                    && !ItemStack.isSameItemSameTags(existingResultType, slot)) continue;
+            if (!result.isEmpty() && !ItemStack.isSameItemSameTags(result, slot)) continue;
 
             ItemStack taken = chest.take(i, Math.min(slot.getCount(), needed));
             if (taken.isEmpty()) continue;
@@ -2235,7 +2240,7 @@ public final class StorageBuilding extends Building {
         for (int i = 0; i < chest.size() && needed > 0; i++) {
             ItemStack slot = chest.peek(i);
             if (!matchesWanted(level, slot, wanted)) continue;
-            if (!result.isEmpty() && !ItemStack.isSameItemSameComponents(slot, result)) continue;
+            if (!result.isEmpty() && !ItemStack.isSameItemSameTags(slot, result)) continue;
 
             ItemStack taken = chest.take(i, Math.min(slot.getCount(), needed));
             if (taken.isEmpty()) continue;
@@ -2274,8 +2279,9 @@ public final class StorageBuilding extends Building {
                        || stack.is(Tags.Items.CROPS);
             case RAW_MEAT -> stack.is(Items.BEEF) || stack.is(Items.PORKCHOP)
                           || stack.is(Items.CHICKEN) || stack.is(Items.MUTTON)
-                          || stack.is(Items.RABBIT) || stack.is(Tags.Items.FOODS_RAW_MEAT)
-                          || stack.is(Tags.Items.FOODS_RAW_FISH);
+                          || stack.is(Items.RABBIT)
+                          || stack.is(Items.COD) || stack.is(Items.SALMON)
+                          || stack.is(Items.TROPICAL_FISH) || stack.is(Items.PUFFERFISH);
             case FUEL  -> stack.is(Items.COAL) || stack.is(Items.CHARCOAL)
                        || stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS);
             case STONE -> stack.is(Items.COBBLESTONE) || stack.is(Items.COBBLED_DEEPSLATE);

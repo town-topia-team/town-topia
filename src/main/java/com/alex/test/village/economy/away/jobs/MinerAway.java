@@ -419,8 +419,9 @@ public final class MinerAway implements AwayJob {
             boolean ore = MinerActivity.isOre(source);
             // A player's pickaxe digs with its enchantments at their share, as live.
             ItemStack working = PlayerGear.effective(tool, random);
-            int experience = ore ? EnchantmentHelper.processBlockExperience(level, working,
-                    source.getBlock().getExpDrop(source, level, at, null, npc, working)) : 0;
+            int experience = ore ? source.getExpDrop(level, level.random, at,
+                net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.BLOCK_FORTUNE, working),
+                net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.SILK_TOUCH, working)) : 0;
             List<ItemStack> stacks = new ArrayList<>();
             for (ItemStack drop : MinerActivity.yieldOf(level, at, source, npc, working)) {
                 ItemStack yield = VillageItemOwnership.produce(drop, ctx.mgr);

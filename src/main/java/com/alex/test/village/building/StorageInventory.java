@@ -2,8 +2,8 @@ package com.alex.test.village.building;
 
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.IItemHandler;
+import net.minecraftforge.items.ItemHandlerHelper;
 
 /**
  * The contents of one storage chest or barrel, however its mod stores them.
@@ -79,12 +79,12 @@ public interface StorageInventory {
         public ItemStack insert(ItemStack stack, boolean simulate) {
             if (stack.isEmpty()) return ItemStack.EMPTY;
             int left = stack.getCount();
-            int limit = container.getMaxStackSize(stack);
+            int limit = Math.min(container.getMaxStackSize(), stack.getMaxStackSize());
             boolean changed = false;
             // Top up matching stacks first.
             for (int i = 0; i < container.getContainerSize() && left > 0; i++) {
                 ItemStack slot = container.getItem(i);
-                if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, stack)) continue;
+                if (slot.isEmpty() || !ItemStack.isSameItemSameTags(slot, stack)) continue;
                 int add = Math.min(left, limit - slot.getCount());
                 if (add <= 0) continue;
                 if (!simulate) slot.grow(add);
@@ -125,7 +125,7 @@ public interface StorageInventory {
                 if (got.isEmpty()) break;
                 if (result.isEmpty()) {
                     result = got.copy();
-                } else if (ItemStack.isSameItemSameComponents(result, got)) {
+                } else if (ItemStack.isSameItemSameTags(result, got)) {
                     result.grow(got.getCount());
                 } else {
                     // The slot changed under us: give the stranger straight back.

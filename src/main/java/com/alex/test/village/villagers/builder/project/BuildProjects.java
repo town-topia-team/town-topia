@@ -21,8 +21,8 @@ import java.util.UUID;
  */
 public final class BuildProjects extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_build_projects";
-    private static final SavedData.Factory<BuildProjects> FACTORY =
-            new SavedData.Factory<>(BuildProjects::new, BuildProjects::load, null);
+    private static final com.alex.test.compat.Saved.Factory<BuildProjects> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(BuildProjects::new, BuildProjects::load, null);
     /** Projects one village may have waiting. */
     public static final int MAX_PER_VILLAGE = 8;
 
@@ -123,7 +123,7 @@ public final class BuildProjects extends SavedData {
         @Nullable
         static Project load(CompoundTag tag) {
             if (!tag.hasUUID("id") || !tag.hasUUID("village")) return null;
-            BlockPos origin = NbtUtils.readBlockPos(tag, "origin").orElse(null);
+            BlockPos origin = com.alex.test.compat.Nbt.readBlockPos(tag, "origin").orElse(null);
             if (origin == null) return null;
             Project project = new Project(tag.getUUID("id"), tag.getUUID("village"), tag.getString("dimension"),
                     tag.getString("name"), tag.getString("file"), origin, tag.getInt("sx"), tag.getInt("sy"),
@@ -146,7 +146,7 @@ public final class BuildProjects extends SavedData {
     private final List<Project> projects = new ArrayList<>();
 
     public static BuildProjects get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     public List<Project> all() {
@@ -230,7 +230,8 @@ public final class BuildProjects extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (Project project : projects) list.add(project.save());
         tag.put("projects", list);

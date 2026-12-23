@@ -457,7 +457,7 @@ final class BentLimb {
         Extent extent = extent(upper, lower, fastMaths);
         if (extent == null)
             return false;
-        software.bernie.geckolib.util.RenderUtil.prepMatrixForBone(poseStack, lower);
+        software.bernie.geckolib.util.RenderUtils.prepMatrixForBone(poseStack, lower);
         poseStack.translate(extent.centreX() + side / PX, extent.bottom() + up / PX,
                 extent.centreZ() + forward / PX);
         return true;
@@ -628,7 +628,7 @@ final class BentLimb {
         Vector4f p = fast ? CAP_CORNER : new Vector4f();
         for (int i = 0; i < 4; i++) {
             pose.transform(p.set(cap.x()[i], cap.y(), cap.z()[i], 1f));
-            buffer.addVertex(p.x, p.y, p.z, colour, cap.u()[i], cap.v(),
+            buffer.vertex(p.x, p.y, p.z, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour), cap.u()[i], cap.v(),
                              packedOverlay, packedLight, normal.x, normal.y, normal.z);
         }
         return true;
@@ -956,7 +956,7 @@ final class BentLimb {
             pose.transform(world.set(position.x, position.y, position.z, 1f));
             normals.transform(worldNormal.set(normal));
             if (!cull && !closed) {
-                buffer.addVertex(world.x, world.y, world.z, colour, u, v,
+                buffer.vertex(world.x, world.y, world.z, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour), u, v,
                                  packedOverlay, packedLight, worldNormal.x, worldNormal.y, worldNormal.z);
                 return;
             }
@@ -979,7 +979,7 @@ final class BentLimb {
                 return;
             }
             for (int i = 0; i < 32; i += 8)
-                buffer.addVertex(s[i], s[i + 1], s[i + 2], colour, s[i + 3], s[i + 4],
+                buffer.vertex(s[i], s[i + 1], s[i + 2], GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour), s[i + 3], s[i + 4],
                                  packedOverlay, packedLight, s[i + 5], s[i + 6], s[i + 7]);
         }
 
@@ -1124,7 +1124,7 @@ final class BentLimb {
                 poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
                 poseStack.mulPose(grip.rotation());
                 poseStack.translate(-centre.x, -centre.y, -centre.z);
-                renderer.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, colour);
+                renderer.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
                 poseStack.popPose();
                 quads += 6;
             }

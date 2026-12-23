@@ -16,7 +16,6 @@ import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -27,14 +26,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.SmeltingRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -83,16 +81,15 @@ public final class RecipeBook {
 
     private static MaterialPlanner.Book build(RecipeManager manager, RegistryAccess access) {
         Map<String, List<MaterialPlanner.Recipe>> recipes = new HashMap<>();
-        for (RecipeHolder<CraftingRecipe> holder : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
-            CraftingRecipe recipe = holder.value();
+        for (CraftingRecipe recipe : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
             if (recipe.isSpecial() || !(recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe)) continue;
             add(recipes, Kind.CRAFT, recipe.getIngredients(), recipe.getResultItem(access));
         }
-        for (RecipeHolder<StonecutterRecipe> holder : manager.getAllRecipesFor(RecipeType.STONECUTTING)) {
-            add(recipes, Kind.CUT, holder.value().getIngredients(), holder.value().getResultItem(access));
+        for (StonecutterRecipe recipe : manager.getAllRecipesFor(RecipeType.STONECUTTING)) {
+            add(recipes, Kind.CUT, recipe.getIngredients(), recipe.getResultItem(access));
         }
-        for (RecipeHolder<SmeltingRecipe> holder : manager.getAllRecipesFor(RecipeType.SMELTING)) {
-            add(recipes, Kind.SMELT, holder.value().getIngredients(), holder.value().getResultItem(access));
+        for (SmeltingRecipe recipe : manager.getAllRecipesFor(RecipeType.SMELTING)) {
+            add(recipes, Kind.SMELT, recipe.getIngredients(), recipe.getResultItem(access));
         }
         Map<String, List<MaterialPlanner.Recipe>> frozen = new HashMap<>();
         recipes.forEach((item, list) -> frozen.put(item, List.copyOf(list)));
@@ -111,13 +108,13 @@ public final class RecipeBook {
 
     private static void add(Map<String, List<MaterialPlanner.Recipe>> recipes, Kind kind, List<Ingredient> ingredients,
                             ItemStack result) {
-        if (result.isEmpty() || !result.getComponentsPatch().isEmpty()) return;
+        if (result.isEmpty() || !com.alex.test.compat.ItemData.plain(result)) return;
         List<List<String>> slots = new ArrayList<>();
         for (Ingredient ingredient : ingredients) {
             if (ingredient.isEmpty()) continue;
             List<String> fits = new ArrayList<>();
             for (ItemStack option : ingredient.getItems()) {
-                if (option.isEmpty() || !option.getComponentsPatch().isEmpty() || option.isDamageableItem()
+                if (option.isEmpty() || !com.alex.test.compat.ItemData.plain(option) || option.isDamageableItem()
                         || option.getItem().hasCraftingRemainingItem()) continue;
                 String key = id(option.getItem());
                 if (!fits.contains(key)) fits.add(key);
@@ -136,7 +133,7 @@ public final class RecipeBook {
     }
 
     public static Item item(String id) {
-        return BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        return BuiltInRegistries.ITEM.get(new ResourceLocation(id));
     }
 
     // =========================================================================
@@ -176,11 +173,7 @@ public final class RecipeBook {
      * failed this since binding started naming them, so the Builder had nothing to make blocks from.
      */
     public static boolean plainGood(ItemStack stack) {
-        for (Map.Entry<net.minecraft.core.component.DataComponentType<?>, java.util.Optional<?>> part
-                : stack.getComponentsPatch().entrySet()) {
-            if (part.getKey() != DataComponents.CUSTOM_DATA && part.getKey() != DataComponents.ITEM_NAME) return false;
-        }
-        return true;
+        return com.alex.test.compat.ItemData.onlyCustomDataAndName(stack);
     }
 
     /**

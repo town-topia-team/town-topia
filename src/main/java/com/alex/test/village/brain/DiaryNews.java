@@ -5,10 +5,8 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.log.VillageLog;
 import com.mojang.logging.LogUtils;
-import com.mojang.serialization.JsonOps;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
@@ -132,7 +130,11 @@ public final class DiaryNews {
     }
 
     private static String json(Component name) {
-        return ComponentSerialization.CODEC.encodeStart(JsonOps.INSTANCE, name).result()
-                .map(Object::toString).orElse("\"" + name.getString().replace("\"", "'") + "\"");
+        // 1.20.1: no ComponentSerialization codec; the Serializer writes the same JSON.
+        try {
+            return Component.Serializer.toJson(name);
+        } catch (RuntimeException e) {
+            return "\"" + name.getString().replace("\"", "'") + "\"";
+        }
     }
 }

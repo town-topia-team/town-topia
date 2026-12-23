@@ -1,8 +1,8 @@
 package com.alex.test.animation;
 
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.object.PlayState;
+import software.bernie.geckolib.core.animation.RawAnimation;
 
 import javax.annotation.Nullable;
 import java.util.function.Supplier;
@@ -73,7 +73,7 @@ public final class OverlayBlend {
      * @param canBlendOut false where easing out makes no sense (asleep in bed, in water)
      * @param base        the clip the pose underneath would show this frame
      */
-    public <T extends software.bernie.geckolib.animatable.GeoAnimatable> PlayState handle(
+    public <T extends software.bernie.geckolib.core.animatable.GeoAnimatable> PlayState handle(
             AnimationController<T> controller, @Nullable RawAnimation clip, int inTicks, int tick,
             boolean canBlendOut, Supplier<RawAnimation> base) {
         if (clip != null) {

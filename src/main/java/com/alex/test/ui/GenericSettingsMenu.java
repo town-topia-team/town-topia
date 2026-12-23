@@ -18,7 +18,6 @@ import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import com.alex.test.village.visitors.MerchantCatalog;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Inventory;
@@ -118,7 +117,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
     }
 
     /** Client-side: reconstructed from the opening buffer, no live entity available. */
-    public GenericSettingsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public GenericSettingsMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.GENERIC_SETTINGS_MENU.get(), id);
         this.villagerId = buffer.readVarInt();
         this.villager = null;
@@ -131,7 +130,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         this.ledger = TradesmanLedger.Snapshot.read(buffer);
     }
 
-    public static void writeOpeningData(RegistryFriendlyByteBuf buffer, NpcEntity villager) {
+    public static void writeOpeningData(FriendlyByteBuf buffer, NpcEntity villager) {
         SettingsSchema schema = resolveSchema(villager.getProfession());
         buffer.writeVarInt(villager.getId());
         buffer.writeVarInt(villager.getProfession().ordinal());
@@ -191,7 +190,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
                 MarketPrices.tuning());
     }
 
-    private static void writeSaleData(RegistryFriendlyByteBuf buffer, SaleData data) {
+    private static void writeSaleData(FriendlyByteBuf buffer, SaleData data) {
         buffer.writeVarInt(data.villagers());
         MarketTuning tuning = data.tuning();
         buffer.writeDouble(tuning.dropPerStack());
@@ -214,7 +213,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         }
     }
 
-    private static SaleData readSaleData(RegistryFriendlyByteBuf buffer) {
+    private static SaleData readSaleData(FriendlyByteBuf buffer) {
         int villagers = buffer.readVarInt();
         MarketTuning tuning = new MarketTuning(buffer.readDouble(), buffer.readDouble(), buffer.readDouble(),
                 buffer.readDouble(), buffer.readDouble());

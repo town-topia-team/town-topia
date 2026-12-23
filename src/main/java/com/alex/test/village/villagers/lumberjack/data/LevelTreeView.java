@@ -35,17 +35,17 @@ public final class LevelTreeView implements TreeView {
 
     /** Blocks only builds have (planks, glass, cobblestone, torches...): {@code tree_build_marks}. */
     public static final TagKey<Block> BUILD_MARKS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_build_marks"));
+            new ResourceLocation(DynamicVillages.MODID, "tree_build_marks"));
     /** Blocks trees grow on (dirt kinds, mangrove roots): {@code tree_soil}. Modpacks add theirs. */
     public static final TagKey<Block> SOIL = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_soil"));
+            new ResourceLocation(DynamicVillages.MODID, "tree_soil"));
 
     /**
      * Blocks that grow on a tree without being part of it (bee nests): {@code tree_growths}. They never
      * count as ground, so a branch resting on one still belongs to its tree. Modpacks add theirs.
      */
     public static final TagKey<Block> GROWTHS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_growths"));
+            new ResourceLocation(DynamicVillages.MODID, "tree_growths"));
 
     /** One number per wood: logs that share a tree type's log set share the number. */
     private static final Map<Set<Block>, Integer> FAMILY_IDS = new ConcurrentHashMap<>();

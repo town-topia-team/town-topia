@@ -15,7 +15,7 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 import javax.annotation.Nullable;
 
@@ -38,13 +38,13 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     public static final String STOOL_LOCATOR = "bard_stool";
 
     private static final ResourceLocation BONGOS_MODEL =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/bard_bongos.geo.json");
+            new ResourceLocation(DynamicVillages.MODID, "geo/bard_bongos.geo.json");
     private static final ResourceLocation BONGOS_TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/bard_bongos.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_bongos.png");
     private static final ResourceLocation STOOL_MODEL =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/bard_stool.geo.json");
+            new ResourceLocation(DynamicVillages.MODID, "geo/bard_stool.geo.json");
     private static final ResourceLocation STOOL_TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/bard_stool.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_stool.png");
 
     /** One prop: its model bone (cached per bake) and where this villager's goes this frame. */
     private final class Prop {
@@ -108,7 +108,7 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         poseStack.pushPose();
         // Both props are authored with the middle of their bottom at the origin; carry
         // them out to the locator's pivot (baked: x already mirrored).
-        RenderUtil.translateToPivotPoint(poseStack, bone);
+        RenderUtils.translateToPivotPoint(poseStack, bone);
         if (DrawBatching.afterBody) {
             // Drawn once the body is done; see DrawBatching.
             prop.pose = DrawBatching.keep(poseStack);
@@ -144,7 +144,7 @@ public class BardBongosGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         GeoRenderer<T> renderer = getRenderer();
         for (GeoCube cube : model.getCubes()) {
             poseStack.pushPose();
-            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, GeoColour.r(0xFFFFFFFF), GeoColour.g(0xFFFFFFFF), GeoColour.b(0xFFFFFFFF), GeoColour.a(0xFFFFFFFF));
             poseStack.popPose();
         }
     }

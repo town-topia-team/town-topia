@@ -1,12 +1,12 @@
 package com.alex.test.animation;
 
 import java.util.Map;
-import software.bernie.geckolib.animatable.GeoAnimatable;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.model.GeoModel;
+import software.bernie.geckolib.core.animatable.GeoAnimatable;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.AnimationState;
+import software.bernie.geckolib.core.state.BoneSnapshot;
+import software.bernie.geckolib.core.animatable.model.CoreGeoBone;
+import software.bernie.geckolib.core.animatable.model.CoreGeoModel;
 
 /**
  * An AnimationController whose looping clip keeps its beat. GeckoLib 4.8 starts a loop again
@@ -37,7 +37,7 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
     }
 
     @Override
-    public void process(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
+    public void process(CoreGeoModel<T> model, AnimationState<T> state, Map<String, CoreGeoBone> bones,
                         Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         endingTransition = animationState == State.TRANSITIONING && !shouldResetTick;
         try {

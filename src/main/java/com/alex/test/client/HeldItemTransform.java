@@ -139,7 +139,7 @@ public final class HeldItemTransform implements Tunable {
      * puts the hand on the grip (4.2 px out from the sprite's centre, at scale 0.9)
      * rather than on the string, measured from the middle of the fist
      * ({@code HeldItemGeoLayer.AIMED_BOW_GRIP_UP}). Side -3 (toward the archer's left,
-     * the drawing hand's side) per the user, 10-03. Nudge with {@code /helditem bowaim}.
+     * the drawing hand's side) per the author, 10-03. Nudge with {@code /helditem bowaim}.
      */
     public static final Adjust BOW_AIM = new Adjust("bowaim", -3f, 0f, -3.8f, 0f, 90f, -45f, 0.9f);
 

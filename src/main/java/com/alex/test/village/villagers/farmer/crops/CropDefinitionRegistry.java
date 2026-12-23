@@ -83,14 +83,16 @@ public final class CropDefinitionRegistry {
      * overload above.
      */
     public static boolean isMature(BlockState state, CropDefinition definition) {
-        return switch (definition.maturity()) {
-            case CropMaturity.AgeProperty ignored -> isAgeMature(state);
-            case CropMaturity.StackHeight ignored -> false;
-            case CropMaturity.AttachedFruit ignored -> false;
-            case CropMaturity.BerriesProperty ignored ->
-                    state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.BERRIES)
-                            && state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.BERRIES);
-        };
+        // Java 17 (1.20.1) has no pattern switch: StackHeight and AttachedFruit need the world, so not mature here.
+        CropMaturity maturity = definition.maturity();
+        if (maturity instanceof CropMaturity.AgeProperty) {
+            return isAgeMature(state);
+        }
+        if (maturity instanceof CropMaturity.BerriesProperty) {
+            return state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.BERRIES)
+                    && state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.BERRIES);
+        }
+        return false;
     }
 
     private static boolean isAgeMature(BlockState state) {

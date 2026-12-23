@@ -1,7 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.network.BuildOrderPayloads;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -24,10 +24,10 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.model.data.ModelData;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -66,7 +66,7 @@ public final class ConstructionSiteOutline {
     /** Per site: where its posts stand, and when the ground and light there were read. */
     private static final Map<UUID, Posts> POSTS = new HashMap<>();
     /** The tape's own vertex memory, kept for the game: it never draws through the shared buffers. */
-    @Nullable private static ByteBufferBuilder bytes;
+    @Nullable private static BufferBuilder bytes;
     /** The fence post's quads, made again when the model changes (a resource reload). */
     @Nullable private static BakedModel postModel;
     private static List<BakedQuad> postQuads = List.of();
@@ -124,7 +124,8 @@ public final class ConstructionSiteOutline {
                     origin.getX() + site.sizeX() + 1, origin.getY() + SEARCH_UP + 2, origin.getZ() + site.sizeZ() + 1);
             if (!event.getFrustum().isVisible(box)) continue;
             if (out == null) {
-                if (bytes == null) bytes = new ByteBufferBuilder(1 << 16);
+                // 1.20.1's BufferBuilder allocates six times the size it is given: 64 KB, as before.
+                if (bytes == null) bytes = new BufferBuilder((1 << 16) / 6);
                 buffers = MultiBufferSource.immediate(bytes);
                 // Block textures on the entity shader: lit by the light map and the sun's angle, like a falling block.
                 out = buffers.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
@@ -149,7 +150,7 @@ public final class ConstructionSiteOutline {
             pose.translate(cx, cy, cz);
             PoseStack.Pose here = pose.last();
             for (BakedQuad quad : post) {
-                out.putBulkData(here, quad, 1F, 1F, 1F, 1F, posts.light()[i], OverlayTexture.NO_OVERLAY);
+                out.putBulkData(here, quad, 1F, 1F, 1F, 1F, posts.light()[i], OverlayTexture.NO_OVERLAY, false);
             }
             pose.popPose();
             // From the middle of this post to the middle of the next.
@@ -207,8 +208,8 @@ public final class ConstructionSiteOutline {
 
     private static void vertex(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z, float u, float v,
                                int light, float nx, float ny, float nz) {
-        out.addVertex(pose, x, y, z).setColor(255, 255, 255, 255).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light).setNormal(pose, nx, ny, nz);
+        out.vertex(pose.pose(), x, y, z).color(255, 255, 255, 255).uv(u, v).overlayCoords(OverlayTexture.NO_OVERLAY)
+                .uv2(light).normal(pose.normal(), nx, ny, nz).endVertex();
     }
 
     /** An unconnected oak fence: just its post, as the game's model draws it. */

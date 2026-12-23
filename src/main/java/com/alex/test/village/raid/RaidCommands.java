@@ -116,8 +116,8 @@ public final class RaidCommands {
         if (warlord == null) return 0;
         net.minecraft.world.phys.Vec3 ahead = player.getLookAngle().multiply(1, 0, 1).normalize().scale(3);
         warlord.moveTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180.0F, 0.0F);
-        net.neoforged.neoforge.event.EventHooks.finalizeMobSpawn(warlord, level, level.getCurrentDifficultyAt(warlord.blockPosition()),
-                net.minecraft.world.entity.MobSpawnType.COMMAND, null);
+        net.minecraftforge.event.ForgeEventFactory.onFinalizeSpawn(warlord, level, level.getCurrentDifficultyAt(warlord.blockPosition()),
+                net.minecraft.world.entity.MobSpawnType.COMMAND, null, null);
         warlord.setOmenLevel(omenLevel);
         warlord.setPersistenceRequired();
         level.addFreshEntity(warlord);

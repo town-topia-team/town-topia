@@ -63,7 +63,7 @@ public final class CaptainBalance {
     private CaptainBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     private static double lerp(double from, double to, int level) {

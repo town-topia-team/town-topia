@@ -39,7 +39,7 @@ final class GolemHome {
         CompoundTag saved = golem.getPersistentData().getCompound(TAG);
         if (saved.hasUUID("Village")) {
             villageId = saved.getUUID("Village");
-            lastInside = NbtUtils.readBlockPos(saved, "LastInside").orElse(null);
+            lastInside = com.alex.test.compat.Nbt.readBlockPos(saved, "LastInside").orElse(null);
             if (lastInside == null) villageId = null;
         }
     }

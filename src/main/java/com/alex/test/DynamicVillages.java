@@ -29,26 +29,25 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillageSleepEvents;
 import com.alex.test.ui.VillagerMenu;
 import net.minecraft.world.inventory.MenuType;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.registries.Registries;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.registries.RegistryObject;
+import net.minecraftforge.registries.DeferredRegister;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
-import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
+import net.minecraftforge.common.extensions.IForgeMenuType;
 
 @Mod(DynamicVillages.MODID)
 public class DynamicVillages {
@@ -70,40 +69,39 @@ public class DynamicVillages {
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MODID);
 
-    public static final DeferredHolder<EntityType<?>, EntityType<NpcEntity>> NPC =
+    public static final RegistryObject<EntityType<NpcEntity>> NPC =
             ENTITY_TYPES.register("npc",
                     () -> EntityType.Builder.<NpcEntity>of(NpcEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
                             .build("npc"));
 
-    public static final DeferredHolder<EntityType<?>, EntityType<MayorEntity>> MAYOR =
+    public static final RegistryObject<EntityType<MayorEntity>> MAYOR =
             ENTITY_TYPES.register("mayor",
                     () -> EntityType.Builder.<MayorEntity>of(MayorEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
                             .build("mayor"));
 
-    public static final DeferredHolder<EntityType<?>, EntityType<VisitorEntity>> VISITOR =
+    public static final RegistryObject<EntityType<VisitorEntity>> VISITOR =
             ENTITY_TYPES.register("visitor",
                     () -> EntityType.Builder.<VisitorEntity>of(VisitorEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
                             .build("visitor"));
 
-    public static final DeferredHolder<EntityType<?>, EntityType<NomadEntity>> NOMAD =
+    public static final RegistryObject<EntityType<NomadEntity>> NOMAD =
             ENTITY_TYPES.register("nomad",
                     () -> EntityType.Builder.<NomadEntity>of(NomadEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
                             .build("nomad"));
 
-    public static final DeferredHolder<EntityType<?>, EntityType<ChairSeatEntity>> CHAIR_SEAT =
+    public static final RegistryObject<EntityType<ChairSeatEntity>> CHAIR_SEAT =
             ENTITY_TYPES.register("chair_seat",
                     () -> EntityType.Builder.<ChairSeatEntity>of(ChairSeatEntity::new, MobCategory.MISC)
                             .sized(0.1F, 0.1F)
-                            .passengerAttachments(0.1F)
                             .noSummon()
                             .build("chair_seat"));
 
     /** The cleric's thrown healing orb; tracked every tick so its curve looks smooth. */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.HealingOrbEntity>> HEALING_ORB =
+    public static final RegistryObject<EntityType<com.alex.test.entity.HealingOrbEntity>> HEALING_ORB =
             ENTITY_TYPES.register("healing_orb",
                     () -> EntityType.Builder.<com.alex.test.entity.HealingOrbEntity>of(
                                     com.alex.test.entity.HealingOrbEntity::new, MobCategory.MISC)
@@ -114,7 +112,7 @@ public class DynamicVillages {
                             .build("healing_orb"));
 
     /** The mage's Arcane Bolt; tracked every tick so its curve looks smooth. */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.ArcaneBoltEntity>> ARCANE_BOLT =
+    public static final RegistryObject<EntityType<com.alex.test.entity.ArcaneBoltEntity>> ARCANE_BOLT =
             ENTITY_TYPES.register("arcane_bolt",
                     () -> EntityType.Builder.<com.alex.test.entity.ArcaneBoltEntity>of(
                                     com.alex.test.entity.ArcaneBoltEntity::new, MobCategory.MISC)
@@ -130,7 +128,7 @@ public class DynamicVillages {
      * reach its eyes (it is drawn 1.7 times a vanilla illager); that still needs
      * only 3 blocks of headroom. Tracked for 4 chunks: its boss bar shows that far.
      */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.warlord.RaidWarlord>> RAID_WARLORD =
+    public static final RegistryObject<EntityType<com.alex.test.village.raid.warlord.RaidWarlord>> RAID_WARLORD =
             ENTITY_TYPES.register("raid_warlord",
                     () -> EntityType.Builder.<com.alex.test.village.raid.warlord.RaidWarlord>of(
                                     com.alex.test.village.raid.warlord.RaidWarlord::new, MobCategory.MONSTER)
@@ -139,7 +137,7 @@ public class DynamicVillages {
                             .build("raid_warlord"));
 
     /** A stand-in showing the Mini Merchant model; spawned by /villager preview minimerchant. */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
+    public static final RegistryObject<EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
             ENTITY_TYPES.register("mini_merchant_preview",
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
@@ -147,7 +145,7 @@ public class DynamicVillages {
                             .build("mini_merchant_preview"));
 
     /** The same stand-in showing the Mid Merchant model; spawned by /villager preview midmerchant. */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MID_MERCHANT_PREVIEW =
+    public static final RegistryObject<EntityType<com.alex.test.entity.MiniMerchantPreview>> MID_MERCHANT_PREVIEW =
             ENTITY_TYPES.register("mid_merchant_preview",
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
@@ -159,65 +157,67 @@ public class DynamicVillages {
     public static final DeferredRegister<MenuType<?>> MENU_TYPES =
             DeferredRegister.create(Registries.MENU, MODID);
 
-    public static final DeferredHolder<MenuType<?>, MenuType<VillagerMenu>> VILLAGER_MENU =
+    public static final RegistryObject<MenuType<VillagerMenu>> VILLAGER_MENU =
             MENU_TYPES.register("villager_menu",
-                    () -> IMenuTypeExtension.create(VillagerMenu::new));
+                    () -> IForgeMenuType.create(VillagerMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<MayorStatsMenu>> MAYOR_STATS_MENU =
+    public static final RegistryObject<MenuType<MayorStatsMenu>> MAYOR_STATS_MENU =
             MENU_TYPES.register("mayor_stats_menu",
-                    () -> IMenuTypeExtension.create(MayorStatsMenu::new));
+                    () -> IForgeMenuType.create(MayorStatsMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<MerchantMenu>> MERCHANT_MENU =
+    public static final RegistryObject<MenuType<MerchantMenu>> MERCHANT_MENU =
             MENU_TYPES.register("merchant_menu",
-                    () -> IMenuTypeExtension.create(MerchantMenu::new));
+                    () -> IForgeMenuType.create(MerchantMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<LumberjackSettingsMenu>>
+    public static final RegistryObject<MenuType<LumberjackSettingsMenu>>
             LUMBERJACK_SETTINGS_MENU =
             MENU_TYPES.register("lumberjack_settings_menu",
-                    () -> IMenuTypeExtension.create(LumberjackSettingsMenu::new));
+                    () -> IForgeMenuType.create(LumberjackSettingsMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<GuardSettingsMenu>>
+    public static final RegistryObject<MenuType<GuardSettingsMenu>>
             GUARD_SETTINGS_MENU =
             MENU_TYPES.register("guard_settings_menu",
-                    () -> IMenuTypeExtension.create(GuardSettingsMenu::new));
+                    () -> IForgeMenuType.create(GuardSettingsMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<FarmerSettingsMenu>>
+    public static final RegistryObject<MenuType<FarmerSettingsMenu>>
             FARMER_SETTINGS_MENU =
             MENU_TYPES.register("farmer_settings_menu",
-                    () -> IMenuTypeExtension.create(FarmerSettingsMenu::new));
+                    () -> IForgeMenuType.create(FarmerSettingsMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<GenericSettingsMenu>>
+    public static final RegistryObject<MenuType<GenericSettingsMenu>>
             GENERIC_SETTINGS_MENU =
             MENU_TYPES.register("generic_settings_menu",
-                    () -> IMenuTypeExtension.create(GenericSettingsMenu::new));
+                    () -> IForgeMenuType.create(GenericSettingsMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<StorageRoomMenu>> STORAGE_ROOM_MENU =
+    public static final RegistryObject<MenuType<StorageRoomMenu>> STORAGE_ROOM_MENU =
             MENU_TYPES.register("storage_room_menu",
-                    () -> IMenuTypeExtension.create(StorageRoomMenu::new));
+                    () -> IForgeMenuType.create(StorageRoomMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.HouseRoomMenu>> HOUSE_ROOM_MENU =
+    public static final RegistryObject<MenuType<com.alex.test.ui.HouseRoomMenu>> HOUSE_ROOM_MENU =
             MENU_TYPES.register("house_room_menu",
-                    () -> IMenuTypeExtension.create(com.alex.test.ui.HouseRoomMenu::new));
+                    () -> IForgeMenuType.create(com.alex.test.ui.HouseRoomMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.MineRoomMenu>> MINE_ROOM_MENU =
+    public static final RegistryObject<MenuType<com.alex.test.ui.MineRoomMenu>> MINE_ROOM_MENU =
             MENU_TYPES.register("mine_room_menu",
-                    () -> IMenuTypeExtension.create(com.alex.test.ui.MineRoomMenu::new));
+                    () -> IForgeMenuType.create(com.alex.test.ui.MineRoomMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.ButcheryRoomMenu>> BUTCHERY_ROOM_MENU =
+    public static final RegistryObject<MenuType<com.alex.test.ui.ButcheryRoomMenu>> BUTCHERY_ROOM_MENU =
             MENU_TYPES.register("butchery_room_menu",
-                    () -> IMenuTypeExtension.create(com.alex.test.ui.ButcheryRoomMenu::new));
+                    () -> IForgeMenuType.create(com.alex.test.ui.ButcheryRoomMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.RanchRoomMenu>> RANCH_ROOM_MENU =
+    public static final RegistryObject<MenuType<com.alex.test.ui.RanchRoomMenu>> RANCH_ROOM_MENU =
             MENU_TYPES.register("ranch_room_menu",
-                    () -> IMenuTypeExtension.create(com.alex.test.ui.RanchRoomMenu::new));
+                    () -> IForgeMenuType.create(com.alex.test.ui.RanchRoomMenu::new));
 
-    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.BuilderDeskMenu>> BUILDER_DESK_MENU =
+    public static final RegistryObject<MenuType<com.alex.test.ui.BuilderDeskMenu>> BUILDER_DESK_MENU =
             MENU_TYPES.register("builder_desk_menu",
-                    () -> IMenuTypeExtension.create(com.alex.test.ui.BuilderDeskMenu::new));
+                    () -> IForgeMenuType.create(com.alex.test.ui.BuilderDeskMenu::new));
 
     // ============================================================================
 
-    public DynamicVillages(IEventBus modEventBus, ModContainer modContainer) {
+    public DynamicVillages() {
+        // Forge 1.20.1 hands the mod bus and container out through the loading context, not the constructor.
+        IEventBus modEventBus = net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus();
         modEventBus.register(NpcAttributes.class);
         LegacyModId.register(modEventBus);
 
@@ -226,88 +226,92 @@ public class DynamicVillages {
         ModBlocks.register(modEventBus);
         ModItems.register(modEventBus);
         ModSounds.register(modEventBus);
+        ModEffects.register(modEventBus);
         ModCreativeModeTabs.register(modEventBus);
 
-        // Custom payload types, codecs and server-side handlers.
-        modEventBus.addListener(ModPayloads::register);
+        // Custom payload types, codecs and server-side handlers. 1.20.1 has no payload event: the channel opens here.
+        ModPayloads.register(new com.alex.test.network.compat.RegisterPayloadHandlersEvent());
         // ./gradlew runData: settings-screen text into en_us.json for translators.
         modEventBus.addListener(com.alex.test.datagen.SettingsLangData::gather);
-        NeoForge.EVENT_BUS.addListener(DynamicVillages::onAddReloadListeners);
-        NeoForge.EVENT_BUS.addListener(com.alex.test.village.building.StorageBuilding::onTagsUpdated);
-        NeoForge.EVENT_BUS.addListener(com.alex.test.village.visitors.MerchantCatalog::onTagsUpdated);
-        NeoForge.EVENT_BUS.addListener(com.alex.test.village.economy.MarketPrices::onTagsUpdated);
-        NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
-        NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerAboutToStart);
-        NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStarted);
-        NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStopping);
-        NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStopped);
-        NeoForge.EVENT_BUS.register(ItemFrameTokenCleanupEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.tokens.TokenFrameGuard.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.tokens.VillageItemTooltipEvents.class);
-        NeoForge.EVENT_BUS.register(GuardPostEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.stuckwatch.StuckWatch.class);
-        NeoForge.EVENT_BUS.register(GuardThreatEvents.class);
-        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
+        MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onAddReloadListeners);
+        MinecraftForge.EVENT_BUS.addListener(com.alex.test.village.building.StorageBuilding::onTagsUpdated);
+        MinecraftForge.EVENT_BUS.addListener(com.alex.test.village.visitors.MerchantCatalog::onTagsUpdated);
+        MinecraftForge.EVENT_BUS.addListener(com.alex.test.village.economy.MarketPrices::onTagsUpdated);
+        MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onServerAboutToStart);
+        MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onServerStarted);
+        MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onServerStopping);
+        MinecraftForge.EVENT_BUS.addListener(DynamicVillages::onServerStopped);
+        MinecraftForge.EVENT_BUS.register(ItemFrameTokenCleanupEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.tokens.VillageItemTooltipEvents.class);
+        MinecraftForge.EVENT_BUS.register(GuardPostEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.stuckwatch.StuckWatch.class);
+        MinecraftForge.EVENT_BUS.register(GuardThreatEvents.class);
+        MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST,
                 com.alex.test.command.StressTestCommands::keepEndlessAlive);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.chat.TownFightBar.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.plan.BuilderPlans.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.BuildOrders.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.FreeBuild.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.ProjectBlueprints.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.copy.PlacedLand.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.GolemEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.GuardianAngel.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.ClericCastDemo.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.behavior.ButcherSharpenDemo.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.animation.FlyguysDemo.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.guard.GuardSkillEffects.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.archer.ArcherEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageSpells.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageCastDemo.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.raid.warlord.WarlordShowcase.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageLights.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.tradesman.SellBoxEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.block.PianoLock.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.claims.ClaimLock.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.claims.LandGuard.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.claims.HostileWatch.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.names.VillageNameSync.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.names.VillageWelcome.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.command.ConsoleChatRelay.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.command.SpawnedVillagers.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.chat.TownFightBar.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.plan.BuilderPlans.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.BuildOrders.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.FreeBuild.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.ProjectBlueprints.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.copy.PlacedLand.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.golem.GolemEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.GuardianAngel.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.ClericCastDemo.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.behavior.ButcherSharpenDemo.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.animation.FlyguysDemo.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.guard.GuardSkillEffects.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.archer.ArcherEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageSpells.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageCastDemo.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.raid.warlord.WarlordShowcase.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.mage.behavior.MageLights.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.tradesman.SellBoxEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.claims.ClaimLock.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.claims.LandGuard.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.claims.HostileWatch.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.names.VillageNameSync.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.names.VillageWelcome.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.command.ConsoleChatRelay.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.command.SpawnedVillagers.class);
         // Automated-testing kit: /vtest commands plus the behaviour timeline sampler.
-        NeoForge.EVENT_BUS.register(BehaviorWatcher.class);
+        MinecraftForge.EVENT_BUS.register(BehaviorWatcher.class);
         // Headless-only crop random ticks — vanilla skips them with no player online.
-        NeoForge.EVENT_BUS.register(HeadlessRandomTicker.class);
+        MinecraftForge.EVENT_BUS.register(HeadlessRandomTicker.class);
 
         // VillageManager.INSTANCE handles events for the /villager graph scan village.
-        NeoForge.EVENT_BUS.register(VillageManager.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(VillageManager.INSTANCE);
         // VillageManagerRegistry.Events handles town-hall-frame villages.
-        NeoForge.EVENT_BUS.register(VillageManagerRegistry.Events.class);
+        MinecraftForge.EVENT_BUS.register(VillageManagerRegistry.Events.class);
         // A Town Hall token on a generated village's bell takes that village over.
-        NeoForge.EVENT_BUS.register(com.alex.test.village.takeover.VanillaVillageTakeover.Events.class);
-        NeoForge.EVENT_BUS.register(VillageSleepEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.takeover.VanillaVillageTakeover.Events.class);
+        MinecraftForge.EVENT_BUS.register(VillageSleepEvents.class);
         // The village calendar: day numbers that survive /time set (VillageDays).
-        NeoForge.EVENT_BUS.register(com.alex.test.village.VillageDaysEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.VillageDaysEvents.class);
         // Visitors camping overnight: breaking their fire upsets them.
-        NeoForge.EVENT_BUS.register(com.alex.test.village.visitors.TravelerCampEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.building.CauldronEvents.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.lead.LeadEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.visitors.TravelerCampEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.building.CauldronEvents.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.lead.LeadEvents.class);
         // A butcher's kill: the skill's share on top of the vanilla drops, marked for pickup.
-        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.ButcherDrops.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.ButcherDrops.class);
         // Far villagers stay awake: switches and state reset with the server (FarAwake).
-        NeoForge.EVENT_BUS.register(com.alex.test.village.farawake.FarAwake.Events.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.village.farawake.FarAwake.Events.class);
 
         LegacyModId.copyOldConfig(ModConfig.Type.COMMON); // settings from before the TownTopia rename
-        modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+
+        // The client half (1.21 had a second @Mod class with dist = CLIENT; Forge 1.20.1 allows one per mod).
+        if (net.minecraftforge.fml.loading.FMLEnvironment.dist == net.minecraftforge.api.distmarker.Dist.CLIENT) {
+            DynamicVillagesClient.init(modEventBus);
+        }
     }
 
     public static boolean isServerStopping() {
         return serverStopping;
     }
 
-    private static void onAddReloadListeners(net.neoforged.neoforge.event.AddReloadListenerEvent event) {
+    private static void onAddReloadListeners(net.minecraftforge.event.AddReloadListenerEvent event) {
         event.addListener(new CropDefinitionReloadListener());
         event.addListener(new com.alex.test.village.economy.MarketPriceReloadListener());
     }
@@ -339,7 +343,6 @@ public class DynamicVillages {
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
         VillagerCommands.register(event.getDispatcher());
-        com.alex.test.command.PianoOwnerCommand.register(event.getDispatcher()); // development runs only
         TestCommands.register(event.getDispatcher());
         com.alex.test.village.villagers.teacher.SchoolCommands.register(event.getDispatcher());
         com.alex.test.command.VillageNameCommands.register(event.getDispatcher());

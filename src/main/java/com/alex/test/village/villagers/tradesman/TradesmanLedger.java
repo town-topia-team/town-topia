@@ -5,7 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 
@@ -38,7 +38,7 @@ public final class TradesmanLedger {
                         int percent) {
         public long day() { return dayTime / 24_000L + 1; }
 
-        void write(RegistryFriendlyByteBuf buffer) {
+        void write(FriendlyByteBuf buffer) {
             buffer.writeVarLong(dayTime);
             buffer.writeResourceLocation(item);
             buffer.writeVarInt(count);
@@ -47,7 +47,7 @@ public final class TradesmanLedger {
             buffer.writeVarInt(percent);
         }
 
-        static Entry read(RegistryFriendlyByteBuf buffer) {
+        static Entry read(FriendlyByteBuf buffer) {
             return new Entry(buffer.readVarLong(), buffer.readResourceLocation(),
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readVarInt());
         }
@@ -57,14 +57,14 @@ public final class TradesmanLedger {
     public record Snapshot(List<Entry> entries, int totalEmeralds, int totalItems) {
         public static final Snapshot EMPTY = new Snapshot(List.of(), 0, 0);
 
-        public void write(RegistryFriendlyByteBuf buffer) {
+        public void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(totalEmeralds);
             buffer.writeVarInt(totalItems);
             buffer.writeVarInt(entries.size());
             for (Entry entry : entries) entry.write(buffer);
         }
 
-        public static Snapshot read(RegistryFriendlyByteBuf buffer) {
+        public static Snapshot read(FriendlyByteBuf buffer) {
             int emeralds = buffer.readVarInt();
             int items = buffer.readVarInt();
             int size = buffer.readVarInt();

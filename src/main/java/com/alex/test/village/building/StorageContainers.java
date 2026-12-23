@@ -19,8 +19,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.minecraftforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -36,10 +35,10 @@ import java.util.UUID;
  */
 public final class StorageContainers {
     public static final TagKey<Block> STORAGE_CONTAINERS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "storage_containers"));
+            new ResourceLocation(DynamicVillages.MODID, "storage_containers"));
     /** Tagged containers that open and sound like a barrel rather than a chest. */
     public static final TagKey<Block> STORAGE_BARRELS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "storage_barrels"));
+            new ResourceLocation(DynamicVillages.MODID, "storage_barrels"));
 
     /**
      * Stands in for chests while an away step runs ({@code economy/away/AwayBook}): the
@@ -99,7 +98,9 @@ public final class StorageContainers {
         BlockEntity entity = level.getBlockEntity(pos);
         if (entity == null) return null;
         if (entity instanceof Container container) return new StorageInventory.OfContainer(container);
-        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, entity, null);
+        // 1.20.1: the block entity's own capability (1.21 asks the level's block capability registry).
+        IItemHandler handler = entity.getCapability(net.minecraftforge.common.capabilities.ForgeCapabilities.ITEM_HANDLER)
+                .resolve().orElse(null);
         if (handler == null) return null;
         return new StorageInventory.OfHandler(handler, sharedKey(level, pos, entity));
     }

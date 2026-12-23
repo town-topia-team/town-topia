@@ -20,7 +20,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
-import net.neoforged.neoforge.common.FarmlandWaterManager;
+import net.minecraftforge.common.FarmlandWaterManager;
 
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;

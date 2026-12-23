@@ -24,12 +24,12 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Spider;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
-import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 
 import javax.annotation.Nullable;
 
@@ -104,7 +104,7 @@ public final class GuardThreatEvents {
 
     @SubscribeEvent
     public static void onLivingChangeTarget(LivingChangeTargetEvent event) {
-        LivingEntity newTarget = event.getNewAboutToBeSetTarget();
+        LivingEntity newTarget = event.getNewTarget();
         if (!(newTarget instanceof NpcEntity npc)) return;
         if (!(event.getEntity() instanceof Monster monster)) return;
 
@@ -112,11 +112,11 @@ public final class GuardThreatEvents {
         // Clear the pending target instead of cancelling the event, because
         // cancellation would preserve the old target.
         if (monster instanceof Creeper && !creepersHostileFor(npc)) {
-            event.setNewAboutToBeSetTarget(null);
+            event.setNewTarget(null);
             return;
         }
         if (monster.isInWaterOrBubble()) {
-            event.setNewAboutToBeSetTarget(null);
+            event.setNewTarget(null);
             return;
         }
 
@@ -127,7 +127,7 @@ public final class GuardThreatEvents {
         // A resting village (nobody inside its border) does not think: its people cannot run,
         // hide or fight, so a player standing just outside got them killed where they stood.
         if (manager != null && manager.isDormantOrReconciling() && !manager.raids().inProgress()) {
-            event.setNewAboutToBeSetTarget(null);
+            event.setNewTarget(null);
             return;
         }
         if (manager != null && GuardThreatRules.isHostileMonster(manager, monster)) {
@@ -143,7 +143,7 @@ public final class GuardThreatEvents {
      * nobody is in is the away calculator's to decide, not a zombie's.
      */
     @SubscribeEvent
-    public static void onRestingVillagerHurt(net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent event) {
+    public static void onRestingVillagerHurt(net.minecraftforge.event.entity.living.LivingAttackEvent event) {
         if (!(event.getEntity() instanceof NpcEntity npc) || npc instanceof MayorEntity) return;
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         if (event.getSource().getEntity() instanceof net.minecraft.world.entity.player.Player) return;
@@ -153,9 +153,9 @@ public final class GuardThreatEvents {
         event.setCanceled(true);
     }
 
-    @SubscribeEvent
-    public static void onNpcDamaged(LivingDamageEvent.Post event) {
-        if (event.getNewDamage() <= 0.0F) return;
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onNpcDamaged(LivingDamageEvent event) {
+        if (event.getAmount() <= 0.0F) return;
         if (!(event.getEntity() instanceof NpcEntity npc)) return;
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         VillageManager manager = resolveManager(npc, level);
@@ -209,7 +209,7 @@ public final class GuardThreatEvents {
      * until the danger has passed (see {@link GuardAlertSystem#soundAlarm}).
      */
     @SubscribeEvent
-    public static void onBellRung(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+    public static void onBellRung(net.minecraftforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
         if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
         if (!(event.getLevel() instanceof ServerLevel level) || level.getServer() == null) return;
         if (!(level.getBlockState(event.getPos()).getBlock() instanceof net.minecraft.world.level.block.BellBlock)) return;
@@ -295,9 +295,9 @@ public final class GuardThreatEvents {
         return revealed;
     }
 
-    @SubscribeEvent
-    public static void onPlayerDamaged(LivingDamageEvent.Post event) {
-        if (event.getNewDamage() <= 0.0F) return;
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onPlayerDamaged(LivingDamageEvent event) {
+        if (event.getAmount() <= 0.0F) return;
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         if (!(player.level() instanceof ServerLevel level) || level.getServer() == null) return;
 
@@ -342,7 +342,7 @@ public final class GuardThreatEvents {
 
     /** The hostile mob behind a hit -- a {@link Monster}, or any other {@link Enemy} such as a slime. */
     @Nullable
-    private static Mob sourceMonster(LivingDamageEvent.Post event) {
+    private static Mob sourceMonster(LivingDamageEvent event) {
         return monsterBehind(event.getSource());
     }
 

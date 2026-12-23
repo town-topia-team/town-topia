@@ -9,14 +9,14 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class LumberjackSkinSequence extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_lumberjack_skins";
-    private static final SavedData.Factory<LumberjackSkinSequence> FACTORY =
-            new SavedData.Factory<>(LumberjackSkinSequence::new, LumberjackSkinSequence::load, null);
+    private static final com.alex.test.compat.Saved.Factory<LumberjackSkinSequence> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(LumberjackSkinSequence::new, LumberjackSkinSequence::load, null);
 
     private int lastSkin = -1;
     private int streak;
 
     private static LumberjackSkinSequence get(ServerLevel level) {
-        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getServer().overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** Returns 0 for male 1, 1 for female 1, and 2 for female 2. */
@@ -41,7 +41,8 @@ public final class LumberjackSkinSequence extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.putInt("LastSkin", lastSkin);
         tag.putInt("Streak", streak);
         return tag;
@@ -51,7 +52,7 @@ public final class LumberjackSkinSequence extends SavedData {
         LumberjackSkinSequence sequence = new LumberjackSkinSequence();
         int skin = tag.getInt("LastSkin");
         sequence.lastSkin = skin >= 0 && skin < 3 ? skin : -1;
-        sequence.streak = sequence.lastSkin < 0 ? 0 : Math.clamp(tag.getInt("Streak"), 0, 2);
+        sequence.streak = sequence.lastSkin < 0 ? 0 : com.alex.test.compat.J21.clamp(tag.getInt("Streak"), 0, 2);
         return sequence;
     }
 }

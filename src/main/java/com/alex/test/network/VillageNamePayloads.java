@@ -8,16 +8,15 @@ import com.alex.test.village.names.VillageNameSync;
 import com.alex.test.village.names.VillageNames;
 import com.alex.test.village.names.VillageWelcome;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.ByteBufCodecs;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 /**
  * Village names on the wire: the Mayor's rename panel ({@link Rename}, answered with {@link RenameReply}),
@@ -26,7 +25,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class VillageNamePayloads {
 
-    private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
+    private static final StreamCodec<FriendlyByteBuf, Component> TEXT = ByteBufCodecs.COMPONENT;
 
     private VillageNamePayloads() {}
 
@@ -64,7 +63,7 @@ public final class VillageNamePayloads {
 
     /** "Name the village this" ({@code reset}: back to its first name, the name is ignored). */
     public record Rename(int mayorId, String name, boolean reset) implements CustomPacketPayload {
-        public static final Type<Rename> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Rename> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_rename"));
         public static final StreamCodec<FriendlyByteBuf, Rename> CODEC = new StreamCodec<>() {
             @Override
@@ -89,16 +88,16 @@ public final class VillageNamePayloads {
 
     /** The answer: done, and the line the panel shows (the new name, or why not). */
     public record RenameReply(int mayorId, boolean done, Component message) implements CustomPacketPayload {
-        public static final Type<RenameReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RenameReply> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_rename_reply"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, RenameReply> CODEC = new StreamCodec<>() {
+        public static final StreamCodec<FriendlyByteBuf, RenameReply> CODEC = new StreamCodec<>() {
             @Override
-            public RenameReply decode(RegistryFriendlyByteBuf buffer) {
+            public RenameReply decode(FriendlyByteBuf buffer) {
                 return new RenameReply(buffer.readVarInt(), buffer.readBoolean(), TEXT.decode(buffer));
             }
 
             @Override
-            public void encode(RegistryFriendlyByteBuf buffer, RenameReply payload) {
+            public void encode(FriendlyByteBuf buffer, RenameReply payload) {
                 buffer.writeVarInt(payload.mayorId());
                 buffer.writeBoolean(payload.done());
                 TEXT.encode(buffer, payload.message());

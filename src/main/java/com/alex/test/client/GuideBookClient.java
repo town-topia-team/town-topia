@@ -4,16 +4,16 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.ModItems;
 import com.alex.test.ui.screen.GuideBookScreen;
 import net.minecraft.client.Minecraft;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 
 /**
  * Opens the guide when the local player right clicks the guide book. The pages,
  * the wiki links and their look live in {@link GuideBookScreen}.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class GuideBookClient {
     private GuideBookClient() {}
 

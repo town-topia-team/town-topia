@@ -12,14 +12,13 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.DyedItemColor;
 import software.bernie.geckolib.cache.GeckoLibCache;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -67,7 +66,7 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         Piece(EquipmentSlot slot, String name) {
             this.slot = slot;
             this.name = name;
-            this.model = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/armor/guard_" + name + ".geo.json");
+            this.model = new ResourceLocation(DynamicVillages.MODID, "geo/armor/guard_" + name + ".geo.json");
         }
     }
 
@@ -189,7 +188,8 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             String material = materialOf(armor);
             boolean leather = material.equals("leather");
             int colour = leather
-                    ? 0xFF000000 | DyedItemColor.getOrDefault(stack, DyedItemColor.LEATHER_COLOR)
+                    ? 0xFF000000 | (stack.getItem() instanceof net.minecraft.world.item.DyeableLeatherItem dyed
+                            ? dyed.getColor(stack) : 0xA06540) // 1.20.1 keeps the dye on the item, default leather brown
                     : 0xFFFFFFFF;
             ResourceLocation plate = texture(material, part.piece(), false);
             ResourceLocation studs = leather ? texture(material, part.piece(), true) : null;
@@ -266,7 +266,7 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             GeoBone lower = BentLimb.lowerOf(bone);
             poseStack.pushPose();
             if (part.on() != BentLimb.WornOn.UPPER && lower != null)
-                RenderUtil.prepMatrixForBone(poseStack, lower);
+                RenderUtils.prepMatrixForBone(poseStack, lower);
             drawPlain(renderer, poseStack, cubes, buffer, packedLight, overlay, colour);
             poseStack.popPose();
             return;
@@ -328,7 +328,9 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     private static String materialOf(ArmorItem armor) {
         String known = MATERIAL_OF.get(armor);
         if (known != null) return known;
-        String name = armor.getMaterial().unwrapKey().map(k -> k.location().getPath()).orElse("iron");
+        // 1.20.1 armor materials are no registry entries: their name is the texture prefix ("minecraft:iron" or "iron").
+        String name = armor.getMaterial().getName();
+        name = name.substring(name.indexOf(':') + 1);
         String material = MATERIALS.contains(name) ? name : "iron";
         MATERIAL_OF.put(armor, material);
         return material;
@@ -340,7 +342,7 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         int slot = piece.ordinal() * 2 + (overlay ? 1 : 0);
         ResourceLocation texture = textures[slot];
         if (texture == null) {
-            texture = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/armor/guard/"
+            texture = new ResourceLocation(DynamicVillages.MODID, "textures/entity/armor/guard/"
                     + material + "_" + piece.name + (overlay ? "_overlay" : "") + ".png");
             textures[slot] = texture;
         }

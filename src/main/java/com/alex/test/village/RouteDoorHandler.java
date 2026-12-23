@@ -306,7 +306,8 @@ public final class RouteDoorHandler {
         if (state.getBlock() instanceof FenceGateBlock gate) {
             if (state.getValue(BlockStateProperties.OPEN) != open) {
                 sl.setBlock(anchor, state.setValue(BlockStateProperties.OPEN, open), 10);
-                sl.playSound(null, anchor, open ? gate.openSound : gate.closeSound,
+                sl.playSound(null, anchor, open ? ((com.alex.test.mixin.FenceGateSoundAccessor) gate).towntopia$openSound()
+                        : ((com.alex.test.mixin.FenceGateSoundAccessor) gate).towntopia$closeSound(),
                         SoundSource.BLOCKS, 1.0F, sl.getRandom().nextFloat() * 0.1F + 0.9F);
                 sl.gameEvent(npc, open ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, anchor);
             }

@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
@@ -22,7 +22,7 @@ public record BandSongPayload(UUID bandId, long songId, int action, int offsetTi
     /** Part order: violin, guitar, bass, bongos. */
     public static final int PARTS = 4;
     public static final Type<BandSongPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "band_song"));
+            new ResourceLocation(DynamicVillages.MODID, "band_song"));
     public static final StreamCodec<FriendlyByteBuf, BandSongPayload> CODEC = new StreamCodec<>() {
         @Override
         public BandSongPayload decode(FriendlyByteBuf buf) {

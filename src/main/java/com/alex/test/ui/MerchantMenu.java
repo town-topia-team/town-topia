@@ -7,7 +7,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.tokens.VillageTokenBinding;
 import com.alex.test.village.visitors.MerchantCatalog;
 import com.alex.test.village.visitors.MerchantOffer;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -46,19 +46,19 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         change = com.alex.test.village.visitors.MerchantPricing.playerChange(level, village, inventory.player.getUUID());
     }
 
-    public MerchantMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public MerchantMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.MERCHANT_MENU.get(), id);
         merchant = null;
         merchantId = buffer.readVarInt();
         owner = new VillageTokenBinding(buffer.readUUID(), buffer.readUtf());
-        offers = List.copyOf(buffer.readList(buf -> MerchantOffer.read((RegistryFriendlyByteBuf) buf)));
+        offers = List.copyOf(buffer.readList(buf -> MerchantOffer.read((FriendlyByteBuf) buf)));
         counts = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
         prices = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
         purse = buffer.readInt();
         change = buffer.readInt();
     }
 
-    public static void writeOpeningData(RegistryFriendlyByteBuf buffer, VisitorEntity merchant,
+    public static void writeOpeningData(FriendlyByteBuf buffer, VisitorEntity merchant,
                                         VillageManager village, Player player) {
         var level = (net.minecraft.server.level.ServerLevel) merchant.level();
         var storage = MerchantCatalog.containers(level, village);
@@ -66,7 +66,7 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         VillageTokenBinding owner = VillageTokenBinding.of(village);
         buffer.writeUUID(owner.townHallId());
         buffer.writeUtf(owner.dimension());
-        buffer.writeCollection(merchant.getOffers(), (buf, offer) -> offer.write((RegistryFriendlyByteBuf) buf));
+        buffer.writeCollection(merchant.getOffers(), (buf, offer) -> offer.write((FriendlyByteBuf) buf));
         buffer.writeCollection(MerchantCatalog.counts(merchant.getOffers(), storage, village),
                 (buf, count) -> buf.writeVarInt(count));
         buffer.writeCollection(com.alex.test.village.visitors.MerchantPricing.liveCentsList(level, village, merchant),

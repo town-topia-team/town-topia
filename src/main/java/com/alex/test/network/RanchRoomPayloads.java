@@ -3,10 +3,10 @@ package com.alex.test.network;
 import com.alex.test.DynamicVillages;
 import com.alex.test.ui.RanchRoomMenu;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import java.util.UUID;
 
@@ -15,7 +15,7 @@ public final class RanchRoomPayloads {
     private RanchRoomPayloads() {}
 
     public record Sync(UUID frameId, RanchRoomMenu.Snapshot snapshot) implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "ranch_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {

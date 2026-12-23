@@ -96,7 +96,7 @@ public final class SlicedMapBuild {
             currentTick = tick;
             spentThisTick = 0L;
         }
-        double otherWork = Math.max(0.0, server.getCurrentSmoothedTickTime() - ownSmoothedMillis);
+        double otherWork = Math.max(0.0, server.getAverageTickTime() - ownSmoothedMillis);
         long allowance = (long) ((TARGET_TICK_MILLIS - otherWork) * 1_000_000.0);
         allowance = Math.max(MIN_SLICE_NANOS, Math.min(MAX_SLICE_NANOS, allowance));
         // A second build in the same tick gets what the first left, but never nothing.

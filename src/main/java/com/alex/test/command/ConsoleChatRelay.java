@@ -5,16 +5,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.TickEvent;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Configuration;
-import org.apache.logging.log4j.core.config.Property;
 
 import java.util.Locale;
 import java.util.Map;
@@ -112,7 +111,7 @@ public final class ConsoleChatRelay {
 
     private static final class RelayAppender extends AbstractAppender {
         RelayAppender() {
-            super(APPENDER_NAME, null, null, true, Property.EMPTY_ARRAY);
+            super(APPENDER_NAME, null, null, true); // the form every log4j 2 has (1.20.1 builds against an older one)
         }
 
         @Override
@@ -142,7 +141,8 @@ public final class ConsoleChatRelay {
     // -------------------------------------------------------------------------
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (SUBSCRIBERS.isEmpty()) return;
         MinecraftServer server = event.getServer();
 

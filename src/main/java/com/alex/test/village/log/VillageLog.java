@@ -9,9 +9,8 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.network.chat.contents.LiteralContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import org.slf4j.Logger;
@@ -159,9 +158,8 @@ public final class VillageLog {
 
     private static Optional<Tag> encode(Component component) {
         try {
-            DataResult<Tag> result = ComponentSerialization.CODEC.encodeStart(NbtOps.INSTANCE, component);
-            result.error().ifPresent(error -> LOGGER.warn("[VillageLog] Could not save a line: {}", error.message()));
-            return result.result();
+            // 1.20.1 has no component codec: a line is kept as its JSON text.
+            return Optional.of(net.minecraft.nbt.StringTag.valueOf(Component.Serializer.toJson(component)));
         } catch (RuntimeException failed) {
             LOGGER.warn("[VillageLog] Could not save a line: {}", failed.toString());
             return Optional.empty();
@@ -172,7 +170,7 @@ public final class VillageLog {
     private static Component decode(@Nullable Tag tag) {
         if (tag == null) return null;
         try {
-            return ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, tag).result().orElse(null);
+            return tag instanceof net.minecraft.nbt.StringTag text ? Component.Serializer.fromJson(text.getAsString()) : null;
         } catch (RuntimeException failed) {
             return null;
         }
@@ -192,7 +190,7 @@ public final class VillageLog {
                 plainArgs[i] = args[i] instanceof Component part ? plain(part) : Component.literal(String.valueOf(args[i]));
             }
             out = Component.translatableWithFallback(translatable.getKey(), translatable.getFallback(), plainArgs);
-        } else if (component.getContents() instanceof PlainTextContents text) {
+        } else if (component.getContents() instanceof LiteralContents text) {
             out = Component.literal(text.text());
         } else {
             StringBuilder text = new StringBuilder();

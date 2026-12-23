@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /** The two small client-to-server messages used by Lumberjack settings. */
@@ -12,7 +12,7 @@ public final class LumberjackSettingsPayloads {
     private LumberjackSettingsPayloads() {}
 
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "open_lumberjack_settings"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -32,8 +32,8 @@ public final class LumberjackSettingsPayloads {
             int mode) implements CustomPacketPayload {
 
         private static final ResourceLocation NO_TREE =
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "none");
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                new ResourceLocation(DynamicVillages.MODID, "none");
+        public static final Type<Update> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_lumberjack_settings"));
         public static final StreamCodec<FriendlyByteBuf, Update> CODEC = new StreamCodec<>() {
             @Override public Update decode(FriendlyByteBuf buffer) {

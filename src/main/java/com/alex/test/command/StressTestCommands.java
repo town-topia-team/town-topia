@@ -18,7 +18,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -32,13 +31,12 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -371,8 +369,8 @@ public final class StressTestCommands {
      * ({@code LivingEntity.canBeSeenAsEnemy}), so neither side went for the other (10-19).
      * Registered at the lowest priority, so nothing raises the damage again after it.
      */
-    public static void keepEndlessAlive(LivingDamageEvent.Pre event) {
-        if (event.getEntity().getTags().contains(ENDLESS_TAG)) event.setNewDamage(0.0F);
+    public static void keepEndlessAlive(LivingDamageEvent event) {
+        if (event.getEntity().getTags().contains(ENDLESS_TAG)) event.setAmount(0.0F);
     }
 
     private static final EquipmentSlot[] ARMOR = {
@@ -395,7 +393,7 @@ public final class StressTestCommands {
         zombie.setYBodyRot(yaw);
         // A zombie's helmet wears out in the sun (about 16 s for iron); this one never does.
         ItemStack helmet = new ItemStack(Items.IRON_HELMET);
-        helmet.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
+        com.alex.test.compat.ItemData.setUnbreakable(helmet);
         zombie.setItemSlot(EquipmentSlot.HEAD, helmet);
         zombie.setDropChance(EquipmentSlot.HEAD, 0.0F);
         zombie.setPersistenceRequired();

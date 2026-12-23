@@ -335,7 +335,7 @@ final class VillagerPreview {
         float yOffset = (drawn - npc.getBbHeight()) / 2F;
         // Vanilla passes a whole tick: the frame's part of a tick goes in the villager's own clock instead
         // (true: still moving while /tick freeze holds the world).
-        npc.setPreviewClock(ticks + minecraft.getTimer().getGameTimeDeltaPartialTick(true) - 1F);
+        npc.setPreviewClock(ticks + minecraft.getFrameTime() - 1F);
         PoseStack.Pose before = graphics.pose().last();
         GraphicsStatus graphicsMode = minecraft.options.graphicsMode().get();
         VillagerTheme.drawAs(set);
@@ -389,7 +389,7 @@ final class VillagerPreview {
         // background (drawn at depth 0) and vanish. Still far under the hover text's 400.
         graphics.pose().pushPose();
         graphics.pose().translate(0F, 0F, lift * scale);
-        InventoryScreen.renderEntityInInventory(graphics, (x1 + x2) / 2F, (y1 + y2) / 2F, scale / entityScale,
+        drawEntity(graphics, (x1 + x2) / 2F, (y1 + y2) / 2F, scale / entityScale,
                 new Vector3f(0F, lift * Mth.cos(tip), -lift * Mth.sin(tip)), pose, tipped, npc);
         graphics.pose().popPose();
         npc.yBodyRot = bodyRot;
@@ -404,5 +404,31 @@ final class VillagerPreview {
         broken = true;
         made.clear();
         LOGGER.warn("[Theme tab] A preview villager could not be made or drawn; previews are off in this window", e);
+    }
+
+    /**
+     * 1.21's {@code InventoryScreen.renderEntityInInventory} (float position and scale, an offset after scaling);
+     * 1.20.1's takes whole pixels and no offset, which would move the villager by up to a pixel and lose the tip.
+     */
+    private static void drawEntity(GuiGraphics graphics, float x, float y, float scale, Vector3f offset,
+                                   Quaternionf pose, @Nullable Quaternionf camera, net.minecraft.world.entity.LivingEntity entity) {
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y, 50.0);
+        graphics.pose().scale(scale, scale, -scale);
+        graphics.pose().translate(offset.x, offset.y, offset.z);
+        graphics.pose().mulPose(pose);
+        com.mojang.blaze3d.platform.Lighting.setupForEntityInInventory();
+        net.minecraft.client.renderer.entity.EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        if (camera != null) {
+            camera.conjugate();
+            dispatcher.overrideCameraOrientation(camera);
+        }
+        dispatcher.setRenderShadow(false);
+        com.mojang.blaze3d.systems.RenderSystem.runAsFancy(() -> dispatcher.render(entity, 0.0, 0.0, 0.0, 0.0F, 1.0F,
+                graphics.pose(), graphics.bufferSource(), 15728880));
+        graphics.flush();
+        dispatcher.setRenderShadow(true);
+        graphics.pose().popPose();
+        com.mojang.blaze3d.platform.Lighting.setupFor3DItems();
     }
 }

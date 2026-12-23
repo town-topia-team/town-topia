@@ -27,7 +27,7 @@ final class WorkReasonText {
     /** The hover line that names the one item a reason is about (round E): "Needed: Carrot". */
     static Component needed(net.minecraft.world.item.Item item) {
         return Component.literal(Tr.s("screen.dynamicvillages.why.needed", "Needed: %s", item.getDescription().getString()))
-                .withColor(COL_WAITING);
+                .withStyle(s -> s.withColor(COL_WAITING));
     }
 
     static int colour(WorkReason reason) {

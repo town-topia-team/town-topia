@@ -1581,10 +1581,8 @@ public final class RaidManager {
     /** The Bad Omen is used up; the player shows the Raid Omen for the rest of the countdown instead. */
     private static void useOmen(ServerPlayer player, int level, int ticks) {
         player.removeEffect(MobEffects.BAD_OMEN);
-        player.removeEffect(MobEffects.RAID_OMEN);
-        // No raid omen position: Minecraft's own raid must not start from this effect.
-        player.clearRaidOmenPosition();
-        player.addEffect(new MobEffectInstance(MobEffects.RAID_OMEN, ticks, level - 1));
+        player.removeEffect(com.alex.test.ModEffects.RAID_OMEN.get());
+        player.addEffect(new MobEffectInstance(com.alex.test.ModEffects.RAID_OMEN.get(), ticks, level - 1));
     }
 
     /** The waves for the current omen level, from the village as it is now. */
@@ -1627,7 +1625,7 @@ public final class RaidManager {
             boolean allLost = true;
             for (ServerPlayer player : omenPlayersHere(level)) {
                 anyHere = true;
-                if (player.isAlive() && player.hasEffect(MobEffects.RAID_OMEN)) allLost = false;
+                if (player.isAlive() && player.hasEffect(com.alex.test.ModEffects.RAID_OMEN.get())) allLost = false;
             }
             if (anyHere && allLost) {
                 cancel(level, day, Tr.c("chat.dynamicvillages.raid.omen_faded", "The omen faded: no raid this time."));
@@ -1647,7 +1645,7 @@ public final class RaidManager {
                 return;
             }
         }
-        for (ServerPlayer player : omenPlayersHere(level)) player.removeEffect(MobEffects.RAID_OMEN);
+        for (ServerPlayer player : omenPlayersHere(level)) player.removeEffect(com.alex.test.ModEffects.RAID_OMEN.get());
         camp = sides.get(0);
         horn(level, now);
     }
@@ -1655,7 +1653,7 @@ public final class RaidManager {
     /** The raid could not come: the Bad Omen goes back to the players who are here. */
     private void callOffOmenNoWay(ServerLevel level, long day) {
         for (ServerPlayer player : omenPlayersHere(level)) {
-            player.removeEffect(MobEffects.RAID_OMEN);
+            player.removeEffect(com.alex.test.ModEffects.RAID_OMEN.get());
             player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, OMEN_GIVE_BACK_TICKS, omenLevel - 1));
         }
         cancel(level, day, Tr.c("chat.dynamicvillages.raid.omen_no_way", "The raiders found no way in. Your Bad Omen is back."));
@@ -1998,9 +1996,7 @@ public final class RaidManager {
         if (RaidOmenMath.enchantedBook(omenLevel)) {
             // An enchanting table's choice of enchantments, at level 20 for III and 5 more for each level after.
             ItemStack book = net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(level.random,
-                    new ItemStack(Items.BOOK), 20 + 5 * (omenLevel - 3), level.registryAccess(),
-                    level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
-                            .getTag(net.minecraft.tags.EnchantmentTags.IN_ENCHANTING_TABLE));
+                    new ItemStack(Items.BOOK), 20 + 5 * (omenLevel - 3), false); // false: no treasure, as the table
             stacks.add(book);
             names.add(Tr.c("chat.dynamicvillages.raid.spoils.book", "a book"));
         }
@@ -2023,7 +2019,7 @@ public final class RaidManager {
     private static void addStacks(List<ItemStack> stacks, net.minecraft.world.item.Item item, int total) {
         int left = total;
         while (left > 0) {
-            int size = Math.min(left, item.getDefaultMaxStackSize());
+            int size = Math.min(left, item.getMaxStackSize());
             stacks.add(new ItemStack(item, size));
             left -= size;
         }

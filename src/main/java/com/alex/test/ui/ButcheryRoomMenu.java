@@ -13,13 +13,12 @@ import com.alex.test.village.claims.RoomRights;
 import com.alex.test.village.villagers.butcher.ButcheryChecks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -88,7 +87,7 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         this.rights = RoomRights.of(viewer, village, ClaimLock.Act.MANAGE);
     }
 
-    public ButcheryRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public ButcheryRoomMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.BUTCHERY_ROOM_MENU.get(), id);
         this.village = null;
         this.butchery = null;
@@ -101,7 +100,7 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         this.rights = RoomRights.read(buffer);
     }
 
-    public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
+    public void writeOpeningData(FriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(doorPos);
         writeSnapshot(buffer, snapshot);

@@ -164,7 +164,7 @@ final class CareTalk {
                 ItemStack stack = mine.getSlot(i);
                 if (stack.isEmpty() || !mine.mayUse(stack)
                         || VillageItemOwnership.villagerFood(stack, from) == null) continue;
-                if (pass == 0 && !ItemStack.isSameItemSameComponents(stack, gift)) continue;
+                if (pass == 0 && !ItemStack.isSameItemSameTags(stack, gift)) continue;
                 int give = Math.min(left, stack.getCount());
                 ItemStack moved = stack.copyWithCount(give);
                 if (!theirs.addItem(moved)) continue;

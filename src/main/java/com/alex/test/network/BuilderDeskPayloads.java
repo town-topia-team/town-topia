@@ -16,8 +16,8 @@ import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,8 +25,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
 import net.minecraft.world.SimpleMenuProvider;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -52,7 +52,7 @@ public final class BuilderDeskPayloads {
 
     /** Open the desk of this Builder, from its villager screen. */
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "open_builder_desk"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -67,7 +67,7 @@ public final class BuilderDeskPayloads {
 
     /** The Settings tab's Free Building switch; taken only from a player in Creative ({@code FreeBuild}). */
     public record FreeBuilding(int villagerId, boolean on) implements CustomPacketPayload {
-        public static final Type<FreeBuilding> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<FreeBuilding> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "builder_free_building"));
         public static final StreamCodec<FriendlyByteBuf, FreeBuilding> CODEC = new StreamCodec<>() {
             @Override public FreeBuilding decode(FriendlyByteBuf buffer) {
@@ -88,7 +88,7 @@ public final class BuilderDeskPayloads {
      */
     public record CopyScan(int villagerId, int requestId, @Nullable UUID buildingId, @Nullable BlockPos pick,
                            int[] grow) implements CustomPacketPayload {
-        public static final Type<CopyScan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyScan> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "builder_copy_scan"));
         public static final StreamCodec<FriendlyByteBuf, CopyScan> CODEC = new StreamCodec<>() {
             @Override public CopyScan decode(FriendlyByteBuf buffer) {
@@ -125,7 +125,7 @@ public final class BuilderDeskPayloads {
                              int blocks, String cut, boolean noFloor, String label, int[] grow, int chunks,
                              int totalBytes)
             implements CustomPacketPayload {
-        public static final Type<CopyResult> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyResult> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "builder_copy_result"));
         public static final StreamCodec<FriendlyByteBuf, CopyResult> CODEC = new StreamCodec<>() {
             @Override public CopyResult decode(FriendlyByteBuf buffer) {
@@ -166,7 +166,7 @@ public final class BuilderDeskPayloads {
 
     /** One piece of a copy's file (gzipped structure NBT), in order. */
     public record CopyChunk(int requestId, int index, byte[] data) implements CustomPacketPayload {
-        public static final Type<CopyChunk> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyChunk> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "builder_copy_chunk"));
         public static final StreamCodec<FriendlyByteBuf, CopyChunk> CODEC = new StreamCodec<>() {
             @Override public CopyChunk decode(FriendlyByteBuf buffer) {
@@ -190,7 +190,7 @@ public final class BuilderDeskPayloads {
     public record MapFloors(int containerId, int minY, int[] counts) implements CustomPacketPayload {
         /** Heights sent at most (a world is 384 tall). */
         static final int MAX_HEIGHTS = 4096;
-        public static final Type<MapFloors> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<MapFloors> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "builder_map_floors"));
         public static final StreamCodec<FriendlyByteBuf, MapFloors> CODEC = new StreamCodec<>() {
             @Override public MapFloors decode(FriendlyByteBuf buffer) {
@@ -239,7 +239,7 @@ public final class BuilderDeskPayloads {
     public static void openDesk(ServerPlayer player, NpcEntity villager) {
         BuilderDeskMenu.Snapshot snapshot = BuilderDeskMenu.snapshot(villager);
         villager.markUiOpened(player);
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                         (id, inventory, ignored) -> new BuilderDeskMenu(id, inventory, villager, snapshot),
                         Component.literal("Builder's desk · " + villager.getDisplayName().getString())),
                 buffer -> snapshot.write(buffer));

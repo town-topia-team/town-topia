@@ -69,7 +69,7 @@ public final class RancherBalance {
     private RancherBalance() {}
 
     static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /** Ticks spent at the animal for one job. */
@@ -136,7 +136,7 @@ public final class RancherBalance {
      * ({@code IntelligenceLearning}).
      */
     public static float experienceForLevel(int level) {
-        int steps = Math.clamp(level, 1, MAX_LEVEL) - 1;
+        int steps = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1;
         return 7f * steps + 0.06f * steps * steps;
     }
 }

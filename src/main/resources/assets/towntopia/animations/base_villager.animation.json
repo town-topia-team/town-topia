@@ -56306,28 +56306,28 @@
 				"nose_1": {
 					"scale": {
 						"0.0": [
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)",
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)",
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)"
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)",
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)",
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)"
 						],
 						"1.0": [
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)",
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)",
-							"(query.villager_has_nose_variants == 0) || (query.villager_random_1 < 70)"
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)",
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)",
+							"(query.villager_has_nose_variants < 0.5) || (query.villager_random_1 < 70)"
 						]
 					}
 				},
 				"nose_3": {
 					"scale": {
 						"0.0": [
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)",
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)",
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)"
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))",
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))",
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))"
 						],
 						"1.0": [
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)",
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)",
-							"(query.villager_has_nose_variants == 1) && (query.villager_random_1 >= 70)"
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))",
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))",
+							"(query.villager_has_nose_variants > 0.5) && (1 - (query.villager_random_1 < 70))"
 						]
 					}
 				}

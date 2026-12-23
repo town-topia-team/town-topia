@@ -2,7 +2,6 @@ package com.alex.test.mixin;
 
 import com.alex.test.village.villagers.butcher.lead.LedAnimals;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -21,6 +20,6 @@ public abstract class MobLeashSaveMixin {
     @Inject(method = "addAdditionalSaveData(Lnet/minecraft/nbt/CompoundTag;)V", at = @At("TAIL"))
     private void dynamicvillages$dropVillagerLeash(CompoundTag tag, CallbackInfo ci) {
         Mob self = (Mob) (Object) this;
-        if (!self.level().isClientSide && LedAnimals.isLed(self)) tag.remove(Leashable.LEASH_TAG);
+        if (!self.level().isClientSide && LedAnimals.isLed(self)) tag.remove("Leash"); // 1.20.1's key (1.21: "leash")
     }
 }

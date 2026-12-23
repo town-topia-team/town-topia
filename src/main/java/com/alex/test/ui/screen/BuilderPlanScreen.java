@@ -151,7 +151,7 @@ final class BuilderPlanScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    public void renderBackground(GuiGraphics graphics) {
         // No blur: the ghost behind the box stays in sight.
     }
 

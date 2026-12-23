@@ -32,7 +32,7 @@ public final class RaidTrophyItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, @javax.annotation.Nullable net.minecraft.world.level.Level context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("Hang it in an item frame inside").withStyle(ChatFormatting.GRAY));

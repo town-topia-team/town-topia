@@ -6,13 +6,12 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.CustomData;
+import com.alex.test.compat.CustomData;
 
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -101,17 +100,17 @@ public final class FeastTable {
     }
 
     public static boolean isSlice(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data != null && data.copyTag().getBoolean(SLICE_TAG);
     }
 
     private static ItemStack slice(VillageManager village) {
         ItemStack slice = new ItemStack(Items.CAKE);
-        slice.set(DataComponents.FOOD, new FoodProperties.Builder()
-                .nutrition(SLICE_NUTRITION).saturationModifier(0.1f).build());
+        com.alex.test.compat.ItemData.setFood(slice, new FoodProperties.Builder()
+                .nutrition(SLICE_NUTRITION).saturationMod(0.1f).build());
         CompoundTag tag = new CompoundTag();
         tag.putBoolean(SLICE_TAG, true);
-        slice.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        com.alex.test.compat.CustomData.set(slice, (tag));
         return VillageItemOwnership.produce(slice, village);
     }
 

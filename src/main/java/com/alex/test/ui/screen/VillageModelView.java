@@ -4,10 +4,9 @@ import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintPlacement;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.alex.test.client.CrowdBatching;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -430,17 +429,17 @@ final class VillageModelView {
         float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
         float x0 = copyMin.getX() - cx, y0 = copyMin.getY() - cy, z0 = copyMin.getZ() - cz;
         float x1 = copyMax.getX() + 1 - cx, y1 = copyMax.getY() + 1 - cy, z1 = copyMax.getZ() + 1 - cz;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(256)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(256)) {
+            BufferBuilder faces = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             switch (copySide) {
                 case 0 -> quad(faces, x0, z0, x0, z1, y0, y1, COPY_SIDE);
                 case 1 -> quad(faces, x1, z0, x1, z1, y0, y1, COPY_SIDE);
                 case 2, 3 -> {
                     float y = copySide == 2 ? y0 : y1;
-                    faces.addVertex(x0, y, z0).setColor(COPY_SIDE);
-                    faces.addVertex(x0, y, z1).setColor(COPY_SIDE);
-                    faces.addVertex(x1, y, z1).setColor(COPY_SIDE);
-                    faces.addVertex(x1, y, z0).setColor(COPY_SIDE);
+                    faces.vertex(x0, y, z0).color(COPY_SIDE).endVertex();
+                    faces.vertex(x0, y, z1).color(COPY_SIDE).endVertex();
+                    faces.vertex(x1, y, z1).color(COPY_SIDE).endVertex();
+                    faces.vertex(x1, y, z0).color(COPY_SIDE).endVertex();
                 }
                 case 4 -> quad(faces, x0, z0, x1, z0, y0, y1, COPY_SIDE);
                 case 5 -> quad(faces, x0, z1, x1, z1, y0, y1, COPY_SIDE);
@@ -448,9 +447,8 @@ final class VillageModelView {
             }
             copyFaces = upload(copyFaces, faces, VertexBuffer.Usage.DYNAMIC);
         }
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
-                    DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(1024)) {
+            BufferBuilder lines = bytes.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             outline(lines, x0, y0, z0, x1, y1, z1, COPY_LINE);
             copyLines = upload(copyLines, lines, VertexBuffer.Usage.DYNAMIC);
         }
@@ -540,8 +538,8 @@ final class VillageModelView {
         }
         boolean inside = true, path = false;
         String clash = null;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(4096)) {
+            BufferBuilder faces = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
             for (int z = 0; z < sz; z++) {
                 int runStart = -1, runLo = 0, runHi = 0;
@@ -583,9 +581,8 @@ final class VillageModelView {
             placeFaces = upload(placeFaces, faces, VertexBuffer.Usage.DYNAMIC);
         }
         boolean valid = inside && clash == null;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
-                    DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(1024)) {
+            BufferBuilder lines = bytes.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             float x0 = (float) (ox - terrain.centerX()), y0 = (float) (oy - terrain.centerY()),
                     z0 = (float) (oz - terrain.centerZ());
             outline(lines, x0, y0, z0, x0 + sx, y0 + shape.sizeY(), z0 + sz, valid ? GHOST_LINE : BAD_LINE);
@@ -607,8 +604,8 @@ final class VillageModelView {
         shellsBuilt = true;
         if (buildings.isEmpty()) return;
         float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(buildings.size() * 24 * 16 + 64)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(buildings.size() * 24 * 16 + 64)) {
+            BufferBuilder faces = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (BuilderDeskMenu.BuildingRow row : buildings) {
                 box(faces, row.shellMin().getX() - cx, row.shellMin().getY() - cy, row.shellMin().getZ() - cz,
                         row.shellMax().getX() + 1 - cx, row.shellMax().getY() + 1 - cy, row.shellMax().getZ() + 1 - cz,
@@ -616,9 +613,8 @@ final class VillageModelView {
             }
             shellFaces = upload(null, faces, VertexBuffer.Usage.STATIC);
         }
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(buildings.size() * 24 * 16 + 64)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
-                    DefaultVertexFormat.POSITION_COLOR);
+        try (OwnedBuilder bytes = new OwnedBuilder(buildings.size() * 24 * 16 + 64)) {
+            BufferBuilder lines = bytes.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             for (BuilderDeskMenu.BuildingRow row : buildings) {
                 outline(lines, row.shellMin().getX() - cx, row.shellMin().getY() - cy, row.shellMin().getZ() - cz,
                         row.shellMax().getX() + 1 - cx, row.shellMax().getY() + 1 - cy,
@@ -632,17 +628,44 @@ final class VillageModelView {
     // GPU helpers (shared with the terrain and the ghost)
     // =========================================================================
 
+    /**
+     * A builder over native memory of its own, given back on close, as 1.21's
+     * {@code ByteBufferBuilder} was: 1.20.1's BufferBuilder never frees its memory (vanilla
+     * keeps its few for the whole game), so it is freed here ({@link CrowdBatching#freeNative}).
+     * Render thread.
+     */
+    static final class OwnedBuilder implements AutoCloseable {
+        @Nullable private BufferBuilder builder;
+
+        OwnedBuilder(int bytes) {
+            // A 1.20.1 BufferBuilder allocates six times the size it is given.
+            builder = new BufferBuilder(Math.max(1, (bytes + 5) / 6));
+        }
+
+        BufferBuilder begin(VertexFormat.Mode mode, VertexFormat format) {
+            BufferBuilder b = java.util.Objects.requireNonNull(builder, "closed");
+            b.begin(mode, format);
+            return b;
+        }
+
+        @Override
+        public void close() {
+            if (builder != null) CrowdBatching.freeNative(builder);
+            builder = null;
+        }
+    }
+
     /** Uploads what {@code builder} holds into {@code reuse} (or a new buffer); null when it was empty. */
     @Nullable
     static VertexBuffer upload(@Nullable VertexBuffer reuse, BufferBuilder builder, VertexBuffer.Usage usage) {
-        MeshData mesh = builder.build();
+        BufferBuilder.RenderedBuffer mesh = builder.endOrDiscardIfEmpty();
         if (mesh == null) {
             if (reuse != null) reuse.close();
             return null;
         }
         VertexBuffer buffer = reuse != null && !reuse.isInvalid() ? reuse : new VertexBuffer(usage);
         buffer.bind();
-        buffer.upload(mesh);
+        buffer.upload(mesh);               // releases the mesh
         VertexBuffer.unbind();
         return buffer;
     }
@@ -658,10 +681,10 @@ final class VillageModelView {
 
     /** A box without its bottom (the camera never looks from below). Culling is off when drawn. */
     static void box(VertexConsumer out, float x0, float y0, float z0, float x1, float y1, float z1, int color) {
-        out.addVertex(x0, y1, z0).setColor(color);
-        out.addVertex(x0, y1, z1).setColor(color);
-        out.addVertex(x1, y1, z1).setColor(color);
-        out.addVertex(x1, y1, z0).setColor(color);
+        out.vertex(x0, y1, z0).color(color).endVertex();
+        out.vertex(x0, y1, z1).color(color).endVertex();
+        out.vertex(x1, y1, z1).color(color).endVertex();
+        out.vertex(x1, y1, z0).color(color).endVertex();
         int side = VillageTerrainMesh.shade(color, 0.8);
         quad(out, x0, z0, x1, z0, y0, y1, side);
         quad(out, x0, z1, x1, z1, y0, y1, side);
@@ -672,10 +695,10 @@ final class VillageModelView {
 
     private static void quad(VertexConsumer out, float ax, float az, float bx, float bz, float y0, float y1,
                              int color) {
-        out.addVertex(ax, y0, az).setColor(color);
-        out.addVertex(ax, y1, az).setColor(color);
-        out.addVertex(bx, y1, bz).setColor(color);
-        out.addVertex(bx, y0, bz).setColor(color);
+        out.vertex(ax, y0, az).color(color).endVertex();
+        out.vertex(ax, y1, az).color(color).endVertex();
+        out.vertex(bx, y1, bz).color(color).endVertex();
+        out.vertex(bx, y0, bz).color(color).endVertex();
     }
 
     /** The twelve edges of a box, as line pairs. */
@@ -691,8 +714,8 @@ final class VillageModelView {
 
     private static void line(VertexConsumer out, float ax, float ay, float az, float bx, float by, float bz,
                              int color) {
-        out.addVertex(ax, ay, az).setColor(color);
-        out.addVertex(bx, by, bz).setColor(color);
+        out.vertex(ax, ay, az).color(color).endVertex();
+        out.vertex(bx, by, bz).color(color).endVertex();
     }
 
     // =========================================================================
@@ -936,7 +959,7 @@ final class VillageModelView {
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
+        RoomSchematicView.mulPose(pose, viewRotation);
         modelView.set(RenderSystem.getModelViewMatrix()).mul(pose.last().pose());
         Matrix4f projection = RenderSystem.getProjectionMatrix();
 

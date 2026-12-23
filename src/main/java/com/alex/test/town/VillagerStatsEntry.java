@@ -1,6 +1,6 @@
 package com.alex.test.town;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.UUID;
 
@@ -23,7 +23,7 @@ public record VillagerStatsEntry(
         String diet
 ) {
 
-    public void write(RegistryFriendlyByteBuf buffer) {
+    public void write(FriendlyByteBuf buffer) {
         buffer.writeUUID(id);
         buffer.writeUtf(name, 128);
         buffer.writeUtf(profession, 128);
@@ -40,7 +40,7 @@ public record VillagerStatsEntry(
         buffer.writeUtf(diet, 256);
     }
 
-    public static VillagerStatsEntry read(RegistryFriendlyByteBuf buffer) {
+    public static VillagerStatsEntry read(FriendlyByteBuf buffer) {
         return new VillagerStatsEntry(
                 buffer.readUUID(),
                 buffer.readUtf(128),

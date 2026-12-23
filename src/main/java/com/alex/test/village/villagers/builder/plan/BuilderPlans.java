@@ -4,7 +4,6 @@ import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.BuilderPlanPayloads;
 import com.alex.test.village.villagers.core.Profession;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
@@ -14,12 +13,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
+import com.alex.test.compat.CustomData;
 import net.minecraft.world.level.Level;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -114,7 +113,7 @@ public final class BuilderPlans {
         tag.putUUID(TAG_ID, plan.id);
         tag.putString(TAG_NAME, name);
         if (copy) tag.putBoolean(TAG_COPY, true);
-        CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
+        com.alex.test.compat.CustomData.set(stack, tag);
         inventory.setItem(slot, stack);
         inventory.selected = slot;
         player.connection.send(new ClientboundSetCarriedItemPacket(slot));
@@ -146,7 +145,7 @@ public final class BuilderPlans {
 
     @Nullable
     private static UUID planId(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
         return tag.hasUUID(TAG_ID) ? tag.getUUID(TAG_ID) : null;
@@ -155,7 +154,7 @@ public final class BuilderPlans {
     /** The blueprint's name on a plan stack, for its tooltip; null when it has none. */
     @Nullable
     public static String blueprintName(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
         return tag.contains(TAG_NAME) ? tag.getString(TAG_NAME) : null;
@@ -163,7 +162,7 @@ public final class BuilderPlans {
 
     /** A plan for copying a building (its tooltip says so). */
     public static boolean isCopyPlan(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data != null && data.copyTag().getBoolean(TAG_COPY);
     }
 
@@ -204,7 +203,7 @@ public final class BuilderPlans {
             if (entry.getValue().id.equals(id)) owner = entry.getKey();
         }
         if (owner == null) return;
-        MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(owner);
         if (player != null) {
             end(player, "Builder's plan put away.");

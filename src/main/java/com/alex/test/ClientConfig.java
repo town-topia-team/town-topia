@@ -1,7 +1,7 @@
 package com.alex.test;
 
 import com.alex.test.client.VillagerTheme;
-import net.neoforged.neoforge.common.ModConfigSpec;
+import net.minecraftforge.common.ForgeConfigSpec;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -34,9 +34,9 @@ public final class ClientConfig {
         }
     }
 
-    private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
+    private static final ForgeConfigSpec.Builder BUILDER = new ForgeConfigSpec.Builder();
 
-    private static final ModConfigSpec.EnumValue<LimbStyle> LIMB_STYLE =
+    private static final ForgeConfigSpec.EnumValue<LimbStyle> LIMB_STYLE =
             BUILDER
                     .comment(
                             "How villagers' arms and legs look.",
@@ -45,7 +45,7 @@ public final class ClientConfig {
                             "Only changes what you see.")
                     .defineEnum("limbStyle", LimbStyle.SMOOTH);
 
-    private static final ModConfigSpec.EnumValue<VillagerTheme> VILLAGER_THEME =
+    private static final ForgeConfigSpec.EnumValue<VillagerTheme> VILLAGER_THEME =
             BUILDER
                     .comment(
                             "Which set of villager skins you see.",
@@ -61,14 +61,14 @@ public final class ClientConfig {
     /** Key of {@link #MODERN_DEFAULT_APPLIED}, left off the config screen ({@link #shownOnScreen}). */
     private static final String MODERN_DEFAULT_KEY = "modernDefaultApplied";
 
-    private static final ModConfigSpec.BooleanValue MODERN_DEFAULT_APPLIED =
+    private static final ForgeConfigSpec.BooleanValue MODERN_DEFAULT_APPLIED =
             BUILDER
                     .comment(
                             "Set by the game, leave it as it is. True once a skin set saved while CLASSIC was the",
                             "default has been moved to MODERN (once per file).")
                     .define(MODERN_DEFAULT_KEY, false);
 
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> SKIN_CHANGES =
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> SKIN_CHANGES =
             BUILDER
                     .comment(
                             "Your own changes to the skin sets. Each set keeps its own: they are used while that set is in use.",
@@ -78,37 +78,37 @@ public final class ClientConfig {
                             "A skin is its file name without \"dynamic_villagers_\" (guard_2, farmer_female_1, architect, nitwit).",
                             "A line with an unknown set or skin is skipped. A set with no picture for a skin shows its Classic look.",
                             "Only changes what you see.")
-                    .defineListAllowEmpty("skinChanges", List.of(), () -> "", line -> line instanceof String);
+                    .defineListAllowEmpty("skinChanges", List.of(), line -> line instanceof String);
 
-    private static final ModConfigSpec.BooleanValue SHOW_WORK_STATUS =
+    private static final ForgeConfigSpec.BooleanValue SHOW_WORK_STATUS =
             BUILDER
                     .comment(
                             "Testing aid: show every nearby villager's name and what it is doing.",
                             "Set with /villagerstatus on|off. Only works for ops or with cheats on.")
                     .define("showWorkStatus", false);
 
-    private static final ModConfigSpec.BooleanValue SHOW_TIPS =
+    private static final ForgeConfigSpec.BooleanValue SHOW_TIPS =
             BUILDER
                     .comment(
                             "Show one tip about TownTopia in chat a few seconds after you join a world.",
                             "Only you see it.")
                     .define("showTips", true);
 
-    private static final ModConfigSpec.BooleanValue SHOW_VILLAGE_WELCOME =
+    private static final ForgeConfigSpec.BooleanValue SHOW_VILLAGE_WELCOME =
             BUILDER
                     .comment(
                             "Show a village's name when you walk into it, and \"Leaving ...\" when you walk out.",
                             "Only you see it.")
                     .define("showVillageWelcome", true);
 
-    private static final ModConfigSpec.BooleanValue SHOW_VILLAGE_BORDER =
+    private static final ForgeConfigSpec.BooleanValue SHOW_VILLAGE_BORDER =
             BUILDER
                     .comment(
                             "Show the see-through blue wall at a village's edge when you walk near it.",
                             "Only you see it. Also set in the Mayor window: Settings > Performance > This computer.")
                     .define("showVillageBorder", true);
 
-    static final ModConfigSpec SPEC = BUILDER.build();
+    static final ForgeConfigSpec SPEC = BUILDER.build();
 
     /** Whether this player sees village welcome and leaving lines; on until the config has loaded. */
     public static boolean showVillageWelcome() {

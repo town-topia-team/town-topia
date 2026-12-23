@@ -24,7 +24,7 @@ import java.util.UUID;
  * <pre>
  *   /vtest away preview [here|villageId] [days]   what a catch-up from now would do; changes nothing
  *   /villager awaycalc [old|new]                  says the new one runs; "old" says it was removed (round 12).
- *                                                 The whole switch goes once the user has played with it.
+ *                                                 The whole switch goes once the author has played with it.
  * </pre>
  * The preview's chat is a few lines; the {@code [AwayRun]} / {@code [AwayDay]}
  * log lines are the same a real catch-up writes.

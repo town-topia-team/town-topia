@@ -51,7 +51,7 @@ public final class BuilderPlanItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, @javax.annotation.Nullable net.minecraft.world.level.Level context, List<Component> lines, TooltipFlag flag) {
         if (BuilderPlans.isCopyPlan(stack)) {
             lines.add(Component.literal("Right click a building to copy it.").withStyle(ChatFormatting.GRAY));
             lines.add(Component.literal("Gone once the copy is saved.").withStyle(ChatFormatting.GRAY));

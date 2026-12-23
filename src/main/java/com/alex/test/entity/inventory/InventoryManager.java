@@ -93,7 +93,7 @@ public final class InventoryManager {
             ItemStack slot = slots[i];
             if (slot.isEmpty()) {
                 capacity += item.getMaxStackSize();
-            } else if (slot.isStackable() && ItemStack.isSameItemSameComponents(slot, item)) {
+            } else if (slot.isStackable() && ItemStack.isSameItemSameTags(slot, item)) {
                 capacity += Math.max(0, slot.getMaxStackSize() - slot.getCount());
             }
         }
@@ -110,7 +110,7 @@ public final class InventoryManager {
         for (int i = 0; i < SIZE && remaining > 0; i++) {
             if (!slots[i].isEmpty()
                     && slots[i].isStackable()
-                    && ItemStack.isSameItemSameComponents(slots[i], item)) {
+                    && ItemStack.isSameItemSameTags(slots[i], item)) {
                 int placed = Math.min(remaining, Math.max(0,
                         slots[i].getMaxStackSize() - slots[i].getCount()));
                 slots[i].grow(placed);
@@ -157,7 +157,7 @@ public final class InventoryManager {
         List<Tag> out = new ArrayList<>();
         for (ItemStack s : slots) {
             out.add(s.isEmpty() ? new net.minecraft.nbt.CompoundTag()
-                               : (Tag) s.save(registries));
+                               : (Tag) s.save(new net.minecraft.nbt.CompoundTag()));
         }
         return out;
     }
@@ -172,6 +172,6 @@ public final class InventoryManager {
     private static ItemStack decodeStack(Tag tag, HolderLookup.Provider registries) {
         return tag instanceof net.minecraft.nbt.CompoundTag compound && compound.isEmpty()
                 ? ItemStack.EMPTY
-                : ItemStack.parse(registries, tag).orElse(ItemStack.EMPTY);
+                : tag instanceof net.minecraft.nbt.CompoundTag compound ? ItemStack.of(compound) : ItemStack.EMPTY;
     }
 }

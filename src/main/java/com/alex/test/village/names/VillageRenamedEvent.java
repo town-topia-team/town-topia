@@ -2,7 +2,7 @@ package com.alex.test.village.names;
 
 import com.alex.test.village.VillageManager;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.Event;
+import net.minecraftforge.eventbus.api.Event;
 
 import javax.annotation.Nullable;
 

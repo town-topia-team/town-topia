@@ -42,14 +42,17 @@ public record CropDefinition(
      * definition directly from the crop block, not the planting item).
      */
     public Optional<Item> representativePlantingItem() {
-        return switch (plantingItem) {
-            case ItemMatcher.Single single -> Optional.of(single.item());
-            case ItemMatcher.AnyOf anyOf -> anyOf.matchers().stream()
+        // Java 17 (1.20.1) has no pattern switch: the same three cases as instanceof checks.
+        if (plantingItem instanceof ItemMatcher.Single single) {
+            return Optional.of(single.item());
+        }
+        if (plantingItem instanceof ItemMatcher.AnyOf anyOf) {
+            return anyOf.matchers().stream()
                     .filter(matcher -> matcher instanceof ItemMatcher.Single)
                     .map(matcher -> ((ItemMatcher.Single) matcher).item())
                     .findFirst();
-            case ItemMatcher.Tagged ignored -> Optional.empty();
-        };
+        }
+        return Optional.empty(); // ItemMatcher.Tagged
     }
 
     /**
@@ -58,13 +61,16 @@ public record CropDefinition(
      * definitions deliberately have no representative.
      */
     public Optional<Block> representativeCropBlock() {
-        return switch (cropBlock) {
-            case BlockMatcher.Single single -> Optional.of(single.block());
-            case BlockMatcher.AnyOf anyOf -> anyOf.matchers().stream()
+        // Java 17 (1.20.1) has no pattern switch: the same three cases as instanceof checks.
+        if (cropBlock instanceof BlockMatcher.Single single) {
+            return Optional.of(single.block());
+        }
+        if (cropBlock instanceof BlockMatcher.AnyOf anyOf) {
+            return anyOf.matchers().stream()
                     .filter(matcher -> matcher instanceof BlockMatcher.Single)
                     .map(matcher -> ((BlockMatcher.Single) matcher).block())
                     .findFirst();
-            case BlockMatcher.Tagged ignored -> Optional.empty();
-        };
+        }
+        return Optional.empty(); // BlockMatcher.Tagged
     }
 }

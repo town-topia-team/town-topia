@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "P": {
+      "item": "minecraft:warped_planks"
+    },
+    "L": [
+      {
+        "item": "minecraft:stripped_warped_stem"
+      },
+      {
+        "item": "minecraft:stripped_warped_hyphae"
+      }
+    ]
+  },
+  "pattern": [
+    "PPP",
+    "L L"
+  ],
+  "result": {
+    "item": "towntopia:warped_zalith_piano_bench"
+  }
+}

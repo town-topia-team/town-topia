@@ -3,19 +3,19 @@ package com.alex.test.village.names;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.ByteBufCodecs;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.TickEvent;
+import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,7 +55,8 @@ public final class VillageNameSync {
     }
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return; // Forge fires start and end; NeoForge's Post is the end
         MinecraftServer server = event.getServer();
         if (!changed && server.getTickCount() % CHECK_TICKS != 0) return;
         changed = false;
@@ -94,12 +95,12 @@ public final class VillageNameSync {
 
     /** The whole list; the game replaces what it had. */
     public record Names(List<Entry> entries) implements CustomPacketPayload {
-        public static final Type<Names> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Names> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_names"));
-        private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
-        public static final StreamCodec<RegistryFriendlyByteBuf, Names> CODEC = new StreamCodec<>() {
+        private static final StreamCodec<FriendlyByteBuf, Component> TEXT = ByteBufCodecs.COMPONENT;
+        public static final StreamCodec<FriendlyByteBuf, Names> CODEC = new StreamCodec<>() {
             @Override
-            public Names decode(RegistryFriendlyByteBuf buffer) {
+            public Names decode(FriendlyByteBuf buffer) {
                 int count = Math.min(buffer.readVarInt(), MAX_SENT);
                 List<Entry> entries = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) {
@@ -110,7 +111,7 @@ public final class VillageNameSync {
             }
 
             @Override
-            public void encode(RegistryFriendlyByteBuf buffer, Names payload) {
+            public void encode(FriendlyByteBuf buffer, Names payload) {
                 buffer.writeVarInt(payload.entries().size());
                 for (Entry entry : payload.entries()) {
                     buffer.writeUUID(entry.villageId());

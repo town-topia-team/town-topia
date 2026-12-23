@@ -5,18 +5,18 @@ import com.alex.test.animation.FastPose;
 import com.alex.test.entity.NpcEntity;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.util.Mth;
-import software.bernie.geckolib.animatable.GeoAnimatable;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationProcessor;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.EasingType;
-import software.bernie.geckolib.animation.keyframe.AnimationPoint;
-import software.bernie.geckolib.animation.keyframe.BoneAnimationQueue;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.BakedGeoModel;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.model.GeoModel;
+import software.bernie.geckolib.core.animatable.GeoAnimatable;
+import software.bernie.geckolib.core.animation.AnimatableManager;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.AnimationProcessor;
+import software.bernie.geckolib.core.animation.AnimationState;
+import software.bernie.geckolib.core.animation.EasingType;
+import software.bernie.geckolib.core.keyframe.AnimationPoint;
+import software.bernie.geckolib.core.keyframe.BoneAnimationQueue;
+import software.bernie.geckolib.core.state.BoneSnapshot;
+import software.bernie.geckolib.core.animatable.model.CoreBakedGeoModel;
+import software.bernie.geckolib.core.animatable.model.CoreGeoBone;
+import software.bernie.geckolib.core.animatable.model.CoreGeoModel;
 
 import java.util.Map;
 
@@ -39,39 +39,39 @@ import java.util.Map;
 final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationProcessor<T> {
 
     /** The registered bones by name, as GeckoLib keeps them (its map is private). */
-    private final Map<String, GeoBone> boneMap = new Object2ObjectOpenHashMap<>();
-    private GeoBone[] boneList = new GeoBone[0];
+    private final Map<String, CoreGeoBone> boneMap = new Object2ObjectOpenHashMap<>();
+    private CoreGeoBone[] boneList = new CoreGeoBone[0];
     private boolean boneListStale = true;
 
-    FastAnimationProcessor(GeoModel<T> model) {
+    FastAnimationProcessor(CoreGeoModel<T> model) {
         super(model);
     }
 
     @Override
-    public void setActiveModel(BakedGeoModel model) {
+    public void setActiveModel(CoreBakedGeoModel model) {
         this.boneMap.clear();
         this.boneListStale = true;
         super.setActiveModel(model);
     }
 
     @Override
-    public void registerGeoBone(GeoBone bone) {
+    public void registerGeoBone(CoreGeoBone bone) {
         // GeckoLib's own registers the children through this same method.
         super.registerGeoBone(bone);
         this.boneMap.put(bone.getName(), bone);
         this.boneListStale = true;
     }
 
-    private GeoBone[] bones() {
+    private CoreGeoBone[] bones() {
         if (this.boneListStale) {
-            this.boneList = this.boneMap.values().toArray(new GeoBone[0]);
+            this.boneList = this.boneMap.values().toArray(new CoreGeoBone[0]);
             this.boneListStale = false;
         }
         return this.boneList;
     }
 
     @Override
-    public void tickAnimation(T animatable, GeoModel<T> model, AnimatableManager<T> animatableManager, double animTime,
+    public void tickAnimation(T animatable, CoreGeoModel<T> model, AnimatableManager<T> animatableManager, double animTime,
                               AnimationState<T> state, boolean crashWhenCantFindBone) {
         // Safe and GeckoLib posing both run GeckoLib's own step; FastController filters the bones in safe.
         if (FastPose.mode() != FastPose.Mode.FULL || animatableManager.isFirstTick() || !(animatable instanceof NpcEntity npc)
@@ -95,9 +95,9 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
     /** GeckoLib 4.8.4's {@code tickAnimation}, line for line except where marked. */
     @SuppressWarnings("unchecked")
-    private void fastTick(NpcEntity npc, T animatable, GeoModel<T> model, AnimatableManager<T> animatableManager,
+    private void fastTick(NpcEntity npc, T animatable, CoreGeoModel<T> model, AnimatableManager<T> animatableManager,
                           double animTime, AnimationState<T> state, boolean crashWhenCantFindBone) {
-        GeoBone[] bones = bones();
+        CoreGeoBone[] bones = bones();
         Map<String, BoneSnapshot> boneSnapshots = animatableManager.getBoneSnapshotCollection();
         // Changed: GeckoLib's updateBoneSnapshots, plus each bone's saved state in bone order.
         BoneSnapshot[] saved = savedSnapshots(npc, bones, boneSnapshots);
@@ -124,7 +124,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
                 continue;                                   // a stopped track: nothing to apply
 
             for (BoneAnimationQueue boneAnimation : queues.values()) {
-                GeoBone bone = boneAnimation.bone();
+                CoreGeoBone bone = boneAnimation.bone();
                 BoneSnapshot snapshot = boneSnapshots.get(bone.getName());
                 BoneSnapshot initialSnapshot = bone.getInitialSnapshot();
 
@@ -179,7 +179,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
         long rest = ClientCostLog.partStart();
         for (int i = 0; i < bones.length; i++) {
-            GeoBone bone = bones[i];
+            CoreGeoBone bone = bones[i];
             BoneSnapshot saveSnapshot = saved[i];
             BoneSnapshot initialSnapshot = bone.getInitialSnapshot();
 
@@ -210,7 +210,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
         }
 
         // GeckoLib's resetBoneTransformationMarkers.
-        for (GeoBone bone : bones)
+        for (CoreGeoBone bone : bones)
             bone.resetStateChanges();
         ClientCostLog.partEnd(ClientCostLog.Part.ANIM_REST, rest);
         // GeckoLib's finishFirstTick is not reachable from here; the first frame goes GeckoLib's way.
@@ -218,7 +218,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
     // GeckoLib's ease back to rest, one channel at a time (unchanged; split out of tickAnimation).
 
-    private void easeRotation(GeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
+    private void easeRotation(CoreGeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
                               double animTime, double resetTickLength) {
         if (saveSnapshot.isRotAnimInProgress())
             saveSnapshot.stopRotAnim(animTime);
@@ -257,7 +257,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
             saveSnapshot.updateRotation(bone.getRotX(), bone.getRotY(), bone.getRotZ());
     }
 
-    private void easePosition(GeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
+    private void easePosition(CoreGeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
                               double animTime, double resetTickLength) {
         if (saveSnapshot.isPosAnimInProgress())
             saveSnapshot.stopPosAnim(animTime);
@@ -272,7 +272,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
             saveSnapshot.updateOffset(bone.getPosX(), bone.getPosY(), bone.getPosZ());
     }
 
-    private void easeScale(GeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
+    private void easeScale(CoreGeoBone bone, BoneSnapshot saveSnapshot, BoneSnapshot initialSnapshot,
                            double animTime, double resetTickLength) {
         if (saveSnapshot.isScaleAnimInProgress())
             saveSnapshot.stopScaleAnim(animTime);
@@ -299,25 +299,25 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
     // same rest values, so nothing changes. (Only the "moved this frame" marks would, and those
     // are all cleared at the end of the step anyway.)
 
-    private static boolean rotationAtRest(GeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
+    private static boolean rotationAtRest(CoreGeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
         return bone.getRotX() == rest.getRotX() && bone.getRotY() == rest.getRotY() && bone.getRotZ() == rest.getRotZ()
                 && saved.getRotX() == rest.getRotX() && saved.getRotY() == rest.getRotY() && saved.getRotZ() == rest.getRotZ();
     }
 
-    private static boolean positionAtRest(GeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
+    private static boolean positionAtRest(CoreGeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
         return bone.getPosX() == rest.getOffsetX() && bone.getPosY() == rest.getOffsetY() && bone.getPosZ() == rest.getOffsetZ()
                 && saved.getOffsetX() == rest.getOffsetX() && saved.getOffsetY() == rest.getOffsetY()
                 && saved.getOffsetZ() == rest.getOffsetZ();
     }
 
-    private static boolean scaleAtRest(GeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
+    private static boolean scaleAtRest(CoreGeoBone bone, BoneSnapshot saved, BoneSnapshot rest) {
         return bone.getScaleX() == rest.getScaleX() && bone.getScaleY() == rest.getScaleY() && bone.getScaleZ() == rest.getScaleZ()
                 && saved.getScaleX() == rest.getScaleX() && saved.getScaleY() == rest.getScaleY()
                 && saved.getScaleZ() == rest.getScaleZ();
     }
 
     /** {@code /villagerfps anim check}: what GeckoLib's ease would have set a rotation left at rest to. */
-    private static void checkRotation(GeoBone bone, BoneSnapshot saved, BoneSnapshot rest,
+    private static void checkRotation(CoreGeoBone bone, BoneSnapshot saved, BoneSnapshot rest,
                                       double animTime, double resetTickLength) {
         double percentageReset = resetTickLength == 0 ? 1
                 : Math.min((animTime - saved.getLastResetRotationTick()) / resetTickLength, 1);
@@ -332,7 +332,7 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
      * state the first time), plus the saved states in bone order, kept on the villager until the
      * bones or the villager's saved states change.
      */
-    private static BoneSnapshot[] savedSnapshots(NpcEntity npc, GeoBone[] bones, Map<String, BoneSnapshot> snapshots) {
+    private static BoneSnapshot[] savedSnapshots(NpcEntity npc, CoreGeoBone[] bones, Map<String, BoneSnapshot> snapshots) {
         if (npc.fastPoseCache instanceof SavedStates kept && kept.bones == bones && kept.map == snapshots
                 && snapshots.size() == kept.size
                 && (bones.length == 0 || snapshots.get(bones[0].getName()) == kept.states[0]))
@@ -352,5 +352,5 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
     }
 
     /** One villager's saved bone states in the order of {@link #bones}. */
-    private record SavedStates(GeoBone[] bones, Map<String, BoneSnapshot> map, int size, BoneSnapshot[] states) {}
+    private record SavedStates(CoreGeoBone[] bones, Map<String, BoneSnapshot> map, int size, BoneSnapshot[] states) {}
 }

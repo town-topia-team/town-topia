@@ -8,7 +8,7 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 
 import java.util.Set;
 
@@ -29,7 +29,7 @@ public final class GetShieldActivity extends GetToolActivity {
         public String activityName() { return "get_shield"; }
 
         @Override
-        public TagKey<Item> toolTag() { return Tags.Items.TOOLS_SHIELD; }
+        public TagKey<Item> toolTag() { return Tags.Items.TOOLS_SHIELDS; }
 
         /** None until the guard can use one, so storage restocks skip it too. */
         @Override

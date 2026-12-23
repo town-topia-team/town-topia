@@ -9,8 +9,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 
 /** Presentation only; item use and trading always read the binding data. */
 public final class VillageItemTooltipEvents {

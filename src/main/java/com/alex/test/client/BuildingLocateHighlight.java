@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -14,8 +13,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 
 /**
@@ -71,15 +70,15 @@ public final class BuildingLocateHighlight {
         RenderSystem.disableCull();
         RenderSystem.lineWidth(2.0f);
 
-        BufferBuilder buf = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES,
-                DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder buf = Tesselator.getInstance().getBuilder();
+        buf.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
         box(buf, m, min.getX() - 0.02f, min.getY() - 0.02f, min.getZ() - 0.02f,
                 max.getX() + 1.02f, max.getY() + 1.02f, max.getZ() + 1.02f, 90, 255, 120, alpha);
         box(buf, m, door.getX(), door.getY(), door.getZ(),
                 door.getX() + 1f, door.getY() + 2f, door.getZ() + 1f, 255, 230, 120, alpha);
         float cx = door.getX() + 0.5f, cz = door.getZ() + 0.5f;
         line(buf, m, cx, door.getY() + 2f, cz, cx, door.getY() + 2f + BEAM_HEIGHT, cz, 255, 230, 120, alpha);
-        MeshData mesh = buf.build();
+        BufferBuilder.RenderedBuffer mesh = buf.endOrDiscardIfEmpty();
         if (mesh != null) BufferUploader.drawWithShader(mesh);
 
         RenderSystem.lineWidth(1.0f);
@@ -107,7 +106,7 @@ public final class BuildingLocateHighlight {
 
     private static void line(BufferBuilder buf, Matrix4f m, float x1, float y1, float z1,
                              float x2, float y2, float z2, int r, int g, int b, int a) {
-        buf.addVertex(m, x1, y1, z1).setColor(r, g, b, a);
-        buf.addVertex(m, x2, y2, z2).setColor(r, g, b, a);
+        buf.vertex(m, x1, y1, z1).color(r, g, b, a).endVertex();
+        buf.vertex(m, x2, y2, z2).color(r, g, b, a).endVertex();
     }
 }

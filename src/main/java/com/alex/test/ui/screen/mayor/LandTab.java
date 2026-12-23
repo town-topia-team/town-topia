@@ -26,7 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -503,7 +503,7 @@ final class LandTab extends MayorPart {
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         PlayerInfo info = playerId == null || connection == null ? null : connection.getPlayerInfo(playerId);
         if (info != null) {
-            PlayerFaceRenderer.draw(graphics, info.getSkin(), x, y, size);
+            PlayerFaceRenderer.draw(graphics, info.getSkinLocation(), x, y, size);
         } else if (size >= 16) {
             graphics.renderFakeItem(new ItemStack(Items.PLAYER_HEAD), x, y);
         } else {

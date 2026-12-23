@@ -12,11 +12,11 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -38,7 +38,7 @@ import java.util.WeakHashMap;
  * legs, written to the log as well; the villager under the crosshair shows its
  * state on the action bar. Client side, not saved, off by default.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class WalkDebug {
 
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -79,7 +79,8 @@ public final class WalkDebug {
     private WalkDebug() {}
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!enabled) return;
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;

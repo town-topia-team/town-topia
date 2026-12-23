@@ -216,7 +216,7 @@ public final class BookFitting {
     /** Whether {@code book} is one of the set-aside copies; each copy covers one book in storage. */
     private static boolean takeReserved(List<ItemStack> reserved, ItemStack book) {
         for (int i = 0; i < reserved.size(); i++) {
-            if (ItemStack.isSameItemSameComponents(reserved.get(i), book)) {
+            if (ItemStack.isSameItemSameTags(reserved.get(i), book)) {
                 reserved.remove(i);
                 return true;
             }
@@ -561,7 +561,7 @@ public final class BookFitting {
             InventoryManager inv = worker.getInventory();
             for (int i = 0; i < InventoryManager.SIZE; i++) {
                 ItemStack book = inv.getSlot(i);
-                if (!ItemStack.isSameItemSameComponents(book, job.book)) continue;
+                if (!ItemStack.isSameItemSameTags(book, job.book)) continue;
                 ItemStack handBefore = worker.getMainHandItem();
                 boolean handWasTool = job.tool.equipment() == null && !handBefore.isEmpty()
                         && !NpcEntity.isDisplayOnly(handBefore) && handBefore.is(tool.getItem());
@@ -870,7 +870,7 @@ public final class BookFitting {
         private static boolean carries(Context ctx, ItemStack book) {
             InventoryManager inv = ctx.npc().getInventory();
             for (int i = 0; i < InventoryManager.SIZE; i++) {
-                if (ItemStack.isSameItemSameComponents(inv.getSlot(i), book)) return true;
+                if (ItemStack.isSameItemSameTags(inv.getSlot(i), book)) return true;
             }
             return false;
         }

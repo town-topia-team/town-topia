@@ -26,7 +26,7 @@ import java.util.Set;
 public final class LeadSupply {
 
     public static final TagKey<Item> VILLAGER_LEADS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "villager_leads"));
+            new ResourceLocation(DynamicVillages.MODID, "villager_leads"));
 
     /** Leads kept back from a deposit. */
     public static final int KEEP = 1;

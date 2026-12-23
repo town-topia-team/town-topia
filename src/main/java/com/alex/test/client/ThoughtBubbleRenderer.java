@@ -88,9 +88,9 @@ public final class ThoughtBubbleRenderer {
     private static final double MAX_RENDER_DIST_SQ = 40.0 * 40.0;
 
     private static final ResourceLocation BUBBLE_THOUGHT =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_thought.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/thought/bubble_thought.png");
     private static final ResourceLocation BUBBLE_SPEECH =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_speech.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/thought/bubble_speech.png");
 
     private ThoughtBubbleRenderer() {}
 
@@ -188,9 +188,10 @@ public final class ThoughtBubbleRenderer {
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose,
                                float x, float y, float z, float u, float v, int alpha) {
-        buffer.addVertex(pose, x, y, z)
-              .setColor(255, 255, 255, alpha)
-              .setUv(u, v)
-              .setLight(LightTexture.FULL_BRIGHT);
+        buffer.vertex(pose.pose(), x, y, z)
+              .color(255, 255, 255, alpha)
+              .uv(u, v)
+              .uv2(LightTexture.FULL_BRIGHT)
+              .endVertex();
     }
 }

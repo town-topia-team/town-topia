@@ -90,7 +90,7 @@ public final class TreeTypeRegistry {
             if (family == null) continue;
 
             ResourceLocation familyId =
-                    ResourceLocation.fromNamespaceAndPath(blockId.getNamespace(), family);
+                    new ResourceLocation(blockId.getNamespace(), family);
             Builder builder = builders.computeIfAbsent(familyId, ignored -> new Builder());
             if (block.defaultBlockState().is(BlockTags.LOGS)) builder.logs.add(block);
             if (block.defaultBlockState().is(BlockTags.LEAVES)) builder.leaves.add(block);
@@ -109,9 +109,9 @@ public final class TreeTypeRegistry {
             }
         }
 
-        TreeType oak = types.get(ResourceLocation.withDefaultNamespace("oak"));
+        TreeType oak = types.get(new ResourceLocation("oak"));
         if (oak != null) {
-            ResourceLocation id = ResourceLocation.withDefaultNamespace("azalea");
+            ResourceLocation id = new ResourceLocation("azalea");
             types.put(id, new TreeType(
                     id, oak.logs(),
                     Set.of(Blocks.AZALEA_LEAVES, Blocks.FLOWERING_AZALEA_LEAVES),

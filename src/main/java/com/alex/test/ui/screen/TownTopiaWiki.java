@@ -80,6 +80,6 @@ final class TownTopiaWiki {
     /** Click sound, then the vanilla "open this link?" screen, which comes back to {@code from}. */
     static void open(Screen from, String url) {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-        ConfirmLinkScreen.confirmLinkNow(from, url);
+        ConfirmLinkScreen.confirmLinkNow(url, from, true);
     }
 }

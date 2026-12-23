@@ -15,58 +15,52 @@ import com.alex.test.client.StorageChestButton;
 import com.alex.test.client.StorageTokenHint;
 import com.alex.test.client.ChairSeatRenderer;
 import com.alex.test.client.ArcherBowPull;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModContainer;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.common.Mod;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
-import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.gui.ConfigurationScreen;
-import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
-import net.neoforged.neoforge.common.NeoForge;
-// This class will not load on dedicated servers. Accessing client side code from here is safe.
-@Mod(value = DynamicVillages.MODID, dist = Dist.CLIENT)
-// You can use EventBusSubscriber to automatically register all static methods in the class annotated with @SubscribeEvent
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.common.MinecraftForge;
+/**
+ * The client half of the mod. 1.21 made this a second {@code @Mod} class with {@code dist = CLIENT}; Forge 1.20.1
+ * allows one {@code @Mod} class, so {@link DynamicVillages} calls {@link #init} on the physical client only.
+ */
 public class DynamicVillagesClient {
-    public DynamicVillagesClient(ModContainer container) {
-        // Allows NeoForge to create a config screen for this mod's configs.
-        // The config screen is accessed by going to the Mods screen > clicking on your mod > clicking on config.
-        // Do not forget to add translations for your config options to the en_us.json file.
-        // Settings the game keeps for itself (ClientConfig.shownOnScreen) are left out of it.
-        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ConfigurationScreen(mod, parent,
-                (context, key, element) -> ClientConfig.shownOnScreen(key) ? element : null));
+    static void init(IEventBus modBus) {
+        // The local player for client-bound payload handlers (the channel code never loads client classes itself).
+        com.alex.test.network.compat.Net.clientPlayer = () -> net.minecraft.client.Minecraft.getInstance().player;
+        // 1.21's built-in config screen (ConfigurationScreen) has no Forge 1.20.1 counterpart: the settings stay in
+        // config/towntopia-client.toml, and the in-game settings screens are the mod's own.
         // The player's own display choices (ClientConfig), kept on this computer.
         LegacyModId.copyOldConfig(ModConfig.Type.CLIENT); // settings from before the TownTopia rename
-        container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
 
-        // Register the border renderer on the NeoForge GAME bus (not mod bus).
-        // Only runs on the physical client because this entire class is @Mod(dist = CLIENT).
-        NeoForge.EVENT_BUS.register(VillageBorderRenderer.class);
-        NeoForge.EVENT_BUS.register(VillageAlertOutline.class);
-        NeoForge.EVENT_BUS.register(BuildingLocateHighlight.class);
-        NeoForge.EVENT_BUS.register(StorageChestButton.class);
-        NeoForge.EVENT_BUS.register(StorageTokenHint.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.SellBoxNote.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.PlayerGoodsTooltip.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.ui.screen.BuilderPlanClient.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.ui.screen.BuildOrderClient.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.ConstructionSiteOutline.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.ClaimLandClient.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.JoinTips.class);
-        NeoForge.EVENT_BUS.register(com.alex.test.client.ClientVillageNames.class);
+        modBus.addListener(DynamicVillagesClient::onClientSetup);
+        modBus.addListener(DynamicVillagesClient::onRegisterRenderers);
+        modBus.addListener(DynamicVillagesClient::onRegisterKeys);
+
+        // Game-bus listeners.
+        MinecraftForge.EVENT_BUS.register(VillageBorderRenderer.class);
+        MinecraftForge.EVENT_BUS.register(VillageAlertOutline.class);
+        MinecraftForge.EVENT_BUS.register(BuildingLocateHighlight.class);
+        MinecraftForge.EVENT_BUS.register(StorageChestButton.class);
+        MinecraftForge.EVENT_BUS.register(StorageTokenHint.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.SellBoxNote.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.PlayerGoodsTooltip.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.ui.screen.BuilderPlanClient.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.ui.screen.BuildOrderClient.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.ConstructionSiteOutline.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.ClaimLandClient.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.JoinTips.class);
+        MinecraftForge.EVENT_BUS.register(com.alex.test.client.ClientVillageNames.class);
     }
 
-    @SubscribeEvent
     static void onClientSetup(FMLClientSetupEvent event) {
-        // Item properties live in a plain map; register off the parallel setup threads.
+        // Item properties and menu screens live in plain maps; register off the parallel setup threads.
         event.enqueueWork(ArcherBowPull::register);
+        event.enqueueWork(DynamicVillagesClient::registerMenuScreens);
     }
 
-    @SubscribeEvent
     static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(DynamicVillages.CHAIR_SEAT.get(), ChairSeatRenderer::new);
         event.registerEntityRenderer(DynamicVillages.HEALING_ORB.get(),
@@ -76,16 +70,16 @@ public class DynamicVillagesClient {
                 net.minecraft.client.renderer.entity.NoopRenderer::new);
     }
 
-    @SubscribeEvent
-    static void onRegisterKeys(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) {
+    static void onRegisterKeys(net.minecraftforge.client.event.RegisterKeyMappingsEvent event) {
         // Builder's plan: Turn, Mirror, Up, Down (Options, Controls, TownTopia).
         com.alex.test.ui.screen.BuilderPlanClient.registerKeys(event);
         // Stuck catcher ghost: step back, step forward, hide the panel.
         com.alex.test.client.StuckGhostView.registerKeys(event);
     }
 
-    @SubscribeEvent
-    static void onRegisterMenuScreens(RegisterMenuScreensEvent event) {
+    /** 1.20.1 has no RegisterMenuScreensEvent: screens go straight into MenuScreens during client setup. */
+    private static void registerMenuScreens() {
+        MenuScreensRegistrar event = new MenuScreensRegistrar();
         event.register(DynamicVillages.VILLAGER_MENU.get(), VillagerScreen::new);
         event.register(DynamicVillages.MAYOR_STATS_MENU.get(), MayorStatsScreen::new);
         event.register(DynamicVillages.MERCHANT_MENU.get(), MerchantScreen::new);
@@ -107,5 +101,15 @@ public class DynamicVillagesClient {
         event.register(DynamicVillages.BUTCHERY_ROOM_MENU.get(), com.alex.test.ui.screen.ButcheryRoomScreen::new);
         event.register(DynamicVillages.RANCH_ROOM_MENU.get(), com.alex.test.ui.screen.RanchRoomScreen::new);
         event.register(DynamicVillages.BUILDER_DESK_MENU.get(), com.alex.test.ui.screen.BuilderDeskScreen::new);
+    }
+
+    /** The two-argument {@code register} the 1.21 event had, onto 1.20.1's {@code MenuScreens.register}. */
+    private static final class MenuScreensRegistrar {
+        <M extends net.minecraft.world.inventory.AbstractContainerMenu,
+                U extends net.minecraft.client.gui.screens.Screen & net.minecraft.client.gui.screens.inventory.MenuAccess<M>>
+        void register(net.minecraft.world.inventory.MenuType<? extends M> type,
+                net.minecraft.client.gui.screens.MenuScreens.ScreenConstructor<M, U> factory) {
+            net.minecraft.client.gui.screens.MenuScreens.register(type, factory);
+        }
     }
 }

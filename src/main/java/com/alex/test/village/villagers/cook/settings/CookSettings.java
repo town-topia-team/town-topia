@@ -24,7 +24,7 @@ public final class CookSettings {
 
     public CookPlanner.Mode mode() {
         CookPlanner.Mode[] modes = CookPlanner.Mode.values();
-        return modes[Math.clamp(values.getInt(CookSettingsSchema.PRODUCTION_MODE),
+        return modes[com.alex.test.compat.J21.clamp(values.getInt(CookSettingsSchema.PRODUCTION_MODE),
                 0, modes.length - 1)];
     }
 

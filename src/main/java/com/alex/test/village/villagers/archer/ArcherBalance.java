@@ -54,11 +54,11 @@ public final class ArcherBalance {
 
     /** Same curve as the guard's: 20·(L−1) + 0.2·(L−1)². */
     public static float experienceForLevel(int level) {
-        return GuardBalance.experienceForLevel(Math.clamp(level, 1, MAX_LEVEL));
+        return GuardBalance.experienceForLevel(com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL));
     }
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     public static int drawTicks(int level) {

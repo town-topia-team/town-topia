@@ -821,7 +821,7 @@ public final class TravelerCamp {
     private static boolean isOpenAbove(ServerLevel level, BlockPos ground) {
         BlockPos feet = ground.above();
         BlockState at = level.getBlockState(feet);
-        boolean clear = at.isAir() || at.is(Blocks.SHORT_GRASS) || at.is(Blocks.FERN)
+        boolean clear = at.isAir() || at.is(Blocks.GRASS) || at.is(Blocks.FERN)
                 || at.is(Blocks.SNOW) && at.getValue(SnowLayerBlock.LAYERS) <= 1;
         return clear && level.getFluidState(feet).isEmpty() && level.getBlockState(feet.above()).isAir();
     }
@@ -1084,7 +1084,7 @@ public final class TravelerCamp {
     }
 
     public void load(CompoundTag tag) {
-        fire = NbtUtils.readBlockPos(tag, "fire").orElse(null);
+        fire = com.alex.test.compat.Nbt.readBlockPos(tag, "fire").orElse(null);
         nightDay = tag.contains("nightDay") ? tag.getLong("nightDay") : Long.MIN_VALUE;
         noSpotTonight = tag.getBoolean("noSpot");
         campers.clear();
@@ -1097,7 +1097,7 @@ public final class TravelerCamp {
         bookingDay = tag.contains("bookingDay") ? tag.getLong("bookingDay") : nightDay;
         for (Tag entry : tag.getList("guestBeds", Tag.TAG_COMPOUND)) {
             CompoundTag bed = (CompoundTag) entry;
-            BlockPos pos = NbtUtils.readBlockPos(bed, "bed").orElse(null);
+            BlockPos pos = com.alex.test.compat.Nbt.readBlockPos(bed, "bed").orElse(null);
             if (pos == null || !bed.hasUUID("visitor")) continue;
             bookings.put(pos, new Booking(bed.getUUID("visitor"), bed.getBoolean("merchant")));
             if (bed.getBoolean("slept")) sleptInBed.add(bed.getUUID("visitor"));

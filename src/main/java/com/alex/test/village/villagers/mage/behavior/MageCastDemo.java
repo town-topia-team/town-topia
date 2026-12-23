@@ -26,9 +26,9 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -147,7 +147,7 @@ public final class MageCastDemo {
         List<Step> steps = stepsFor(spell);
         if (steps == null) return Component.literal("Unknown spell '" + spell + "'. Try: " + String.join(", ", SPELLS));
         stop(level);
-        skill = Math.clamp(skill, 1, MageBalance.MAX_LEVEL);
+        skill = com.alex.test.compat.J21.clamp(skill, 1, MageBalance.MAX_LEVEL);
 
         Vec3 forward = Vec3.directionFromRotation(0, caller.getYRot());
         Vec3 right = new Vec3(-forward.z, 0, forward.x);
@@ -286,7 +286,8 @@ public final class MageCastDemo {
     // =========================================================================
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (DEMOS.isEmpty()) return;
         for (Iterator<Demo> it = DEMOS.iterator(); it.hasNext(); ) {
             Demo demo = it.next();
@@ -504,7 +505,7 @@ public final class MageCastDemo {
 
     /** A line on the caller's action bar, if it is a player still in the game. */
     private static void tell(Demo demo, Component line) {
-        if (demo.level.getServer().getPlayerList().getPlayer(demo.callerId) instanceof ServerPlayer player) {
+        if (((Object) demo.level.getServer().getPlayerList().getPlayer(demo.callerId)) instanceof ServerPlayer player) {
             player.displayClientMessage(line, true);
         }
     }

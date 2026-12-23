@@ -6,14 +6,14 @@ import com.alex.test.village.villagers.builder.project.BlueprintUploads;
 import com.alex.test.village.villagers.builder.project.BuildOrders;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +32,7 @@ public final class BuildOrderPayloads {
     private static final int MAX_ROWS = 256;
 
     private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+        return new ResourceLocation(DynamicVillages.MODID, path);
     }
 
     public record UploadBegin(int uploadId, int size) implements CustomPacketPayload {

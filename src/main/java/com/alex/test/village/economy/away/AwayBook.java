@@ -261,7 +261,7 @@ final class AwayBook implements StorageContainers.ContainerOverride {
         int got = 0;
         for (int i = 0; i < inventory.size() && got < amount; i++) {
             ItemStack stack = inventory.peek(i);
-            if (stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, like)) continue;
+            if (stack.isEmpty() || !ItemStack.isSameItemSameTags(stack, like)) continue;
             got += inventory.take(i, Math.min(amount - got, stack.getCount())).getCount();
         }
         return got;
@@ -328,7 +328,7 @@ final class AwayBook implements StorageContainers.ContainerOverride {
             // Top up matching stacks first, as the real containers do.
             for (int i = 0; i < slots.length && left > 0; i++) {
                 ItemStack slot = slots[i];
-                if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, stack)) continue;
+                if (slot.isEmpty() || !ItemStack.isSameItemSameTags(slot, stack)) continue;
                 int add = Math.min(left, limit(i, stack) - slot.getCount());
                 if (add <= 0) continue;
                 if (!simulate) slot.grow(add);
@@ -348,7 +348,7 @@ final class AwayBook implements StorageContainers.ContainerOverride {
 
         /** How many of {@code stack} slot {@code i} holds, by the real container's rules. */
         private int limit(int i, ItemStack stack) {
-            if (real instanceof OfContainer container) return container.container().getMaxStackSize(stack);
+            if (real instanceof OfContainer container) return Math.min(container.container().getMaxStackSize(), stack.getMaxStackSize());
             if (real instanceof OfHandler handler) {
                 // A stack upgrade (Sophisticated) multiplies what a slot holds.
                 int slotLimit = handler.handler().getSlotLimit(i);
@@ -399,7 +399,7 @@ final class AwayBook implements StorageContainers.ContainerOverride {
         @Nullable
         private static ItemStack find(List<ItemStack> tally, ItemStack like) {
             for (ItemStack stack : tally) {
-                if (ItemStack.isSameItemSameComponents(stack, like)) return stack;
+                if (ItemStack.isSameItemSameTags(stack, like)) return stack;
             }
             return null;
         }

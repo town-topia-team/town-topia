@@ -241,7 +241,7 @@ public final class ArcheryRangeBuilding extends EnclosureBuilding {
         double vx = bx - ax;
         double vz = bz - az;
         double lenSq = vx * vx + vz * vz;
-        double t = lenSq <= 0.0D ? 0.0D : Math.clamp(((px - ax) * vx + (pz - az) * vz) / lenSq, 0.0D, 1.0D);
+        double t = lenSq <= 0.0D ? 0.0D : com.alex.test.compat.J21.clamp(((px - ax) * vx + (pz - az) * vz) / lenSq, 0.0D, 1.0D);
         double cx = ax + vx * t - px;
         double cz = az + vz * t - pz;
         return Math.sqrt(cx * cx + cz * cz);
@@ -250,7 +250,7 @@ public final class ArcheryRangeBuilding extends EnclosureBuilding {
     /** Nothing solid between {@code eye} and the face of {@code target} it looks at. */
     public static boolean hasClearShot(ServerLevel level, Vec3 eye, BlockPos target) {
         HitResult hit = level.clip(new ClipContext(eye, aimPoint(target, eye),
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, null));
         return hit.getType() == HitResult.Type.BLOCK && ((BlockHitResult) hit).getBlockPos().equals(target);
     }
 

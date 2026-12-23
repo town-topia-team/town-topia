@@ -2,16 +2,17 @@ package com.alex.test.client;
 
 import com.alex.test.ClientConfig;
 import com.alex.test.DynamicVillages;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.config.ModConfigEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
-import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.config.ModConfigEvent;
+import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
+import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraft.world.level.block.Blocks;
 
-@EventBusSubscriber(value = Dist.CLIENT)
+// Every listener here is a mod-bus event; Forge 1.20.1 does not route them by type, so the bus is named.
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public class NpcClientEvents {
 
     @SubscribeEvent

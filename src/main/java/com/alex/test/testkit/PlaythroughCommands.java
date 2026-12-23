@@ -651,7 +651,7 @@ public final class PlaythroughCommands {
         int total = 0;
         for (int slot = 0; slot < be.getContainerSize(); slot++) {
             ItemStack stack = be.getItem(slot);
-            if (!stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, wanted)) {
+            if (!stack.isEmpty() && ItemStack.isSameItemSameTags(stack, wanted)) {
                 total += stack.getCount();
             }
         }

@@ -8,7 +8,7 @@ import com.alex.test.village.villagers.farmer.crops.HarvestTool;
 import com.alex.test.village.villagers.farmer.settings.FarmerPlantingResources;
 import com.alex.test.village.villagers.farmer.settings.FarmerSettings;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -59,7 +59,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         behavior = behaviorSnapshot(settings);
     }
 
-    public FarmerSettingsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public FarmerSettingsMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.FARMER_SETTINGS_MENU.get(), id);
         villagerId = buffer.readVarInt();
         villager = null;
@@ -70,7 +70,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         behavior = readSettings(buffer);
     }
 
-    public static void writeOpeningData(RegistryFriendlyByteBuf buffer, NpcEntity villager) {
+    public static void writeOpeningData(FriendlyByteBuf buffer, NpcEntity villager) {
         FarmerSettings settings = FarmerSettings.of(villager);
         buffer.writeVarInt(villager.getId());
         buffer.writeBoolean(settings.works());
@@ -161,7 +161,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         return rows;
     }
 
-    private static void writePlantInfo(RegistryFriendlyByteBuf buffer, List<PlantInfo> rows) {
+    private static void writePlantInfo(FriendlyByteBuf buffer, List<PlantInfo> rows) {
         buffer.writeVarInt(rows.size());
         for (PlantInfo row : rows) {
             buffer.writeVarInt(row.tool());
@@ -170,7 +170,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         }
     }
 
-    private static List<PlantInfo> readPlantInfo(RegistryFriendlyByteBuf buffer) {
+    private static List<PlantInfo> readPlantInfo(FriendlyByteBuf buffer) {
         int count = buffer.readVarInt();
         List<PlantInfo> rows = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -179,7 +179,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         return rows;
     }
 
-    private static void writeSettings(RegistryFriendlyByteBuf buffer, List<Setting> rows) {
+    private static void writeSettings(FriendlyByteBuf buffer, List<Setting> rows) {
         buffer.writeVarInt(rows.size());
         for (Setting row : rows) {
             buffer.writeResourceLocation(row.id());
@@ -188,7 +188,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         }
     }
 
-    private static List<Setting> readSettings(RegistryFriendlyByteBuf buffer) {
+    private static List<Setting> readSettings(FriendlyByteBuf buffer) {
         int count = buffer.readVarInt();
         List<Setting> rows = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {

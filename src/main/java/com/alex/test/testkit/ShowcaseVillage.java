@@ -504,7 +504,7 @@ public final class ShowcaseVillage {
      * Tells the village about crops that were placed already grown.
      *
      * <p>Not optional, and the same trap the mod's own bonemeal path documents:
-     * the KnowledgeBase learns ripe crops from {@code CropGrowEvent.Post} and
+     * the KnowledgeBase learns ripe crops from {@code BlockEvent.CropGrowEvent.Post} and
      * from nothing else, and a {@code setBlock} of an age-7 wheat fires no such
      * event. A field sown this way is therefore invisible to
      * {@code FarmerActivity.hasWork}, which — since every tile is already both
@@ -765,7 +765,7 @@ public final class ShowcaseVillage {
         for (Line line : larder) {
             int remaining = line.count();
             while (remaining > 0) {
-                int batch = Math.min(remaining, line.item().getDefaultMaxStackSize());
+                int batch = Math.min(remaining, line.item().getMaxStackSize());
                 ItemStack issued = new ItemStack(line.item(), batch);
                 com.alex.test.village.tokens.VillageTokenBinding.bind(issued, mgr);
                 int placed = ScenarioBuilder.stockStorage(level, mgr, issued);

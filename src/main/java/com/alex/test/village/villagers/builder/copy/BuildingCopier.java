@@ -1,7 +1,7 @@
 package com.alex.test.village.villagers.builder.copy;
 
 import com.alex.test.DynamicVillages;
-import com.alex.test.block.PianoLock;
+import com.alex.test.block.ZalithPianoBlock;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.MineBuilding;
@@ -210,8 +210,8 @@ public final class BuildingCopier {
                 for (int x = x0; x <= x1; x++) {
                     BlockState state = scanner.state(x, y, z);
                     if (state == null) continue;
-                    // ZalithYT's Piano is never copied: only its owners may have one (PianoLock).
-                    if (PianoLock.isLocked(state)) state = Blocks.AIR.defaultBlockState();
+                    // The piano and its bench are never copied: several blocks placed as one, which the Builder cannot place.
+                    if (ZalithPianoBlock.isPianoOrBench(state)) state = Blocks.AIR.defaultBlockState();
                     boolean inShapeBox = x >= shape.minX && x <= shape.maxX && y >= shape.minY && y <= shape.maxY
                             && z >= shape.minZ && z <= shape.maxZ;
                     boolean take;
@@ -240,7 +240,7 @@ public final class BuildingCopier {
                     if (state.hasBlockEntity()) {
                         BlockEntity entity = level.getBlockEntity(pos.set(x, y, z));
                         if (entity != null) {
-                            CompoundTag nbt = entity.saveWithId(level.registryAccess());
+                            CompoundTag nbt = entity.saveWithId();
                             nbt.remove("x");
                             nbt.remove("y");
                             nbt.remove("z");
@@ -407,7 +407,7 @@ public final class BuildingCopier {
                 for (int x = x0; x <= x1; x++) {
                     BlockState state = level.getBlockState(pos.set(x, y, z));
                     if (state.getBlock() instanceof LiquidBlock) continue;
-                    if (PianoLock.isLocked(state)) state = Blocks.AIR.defaultBlockState();
+                    if (ZalithPianoBlock.isPianoOrBench(state)) state = Blocks.AIR.defaultBlockState();
                     count++;
                     Integer index = palette.get(state);
                     if (index == null) {
@@ -421,7 +421,7 @@ public final class BuildingCopier {
                     if (state.hasBlockEntity()) {
                         BlockEntity entity = level.getBlockEntity(pos);
                         if (entity != null) {
-                            CompoundTag nbt = entity.saveWithId(level.registryAccess());
+                            CompoundTag nbt = entity.saveWithId();
                             nbt.remove("x");
                             nbt.remove("y");
                             nbt.remove("z");

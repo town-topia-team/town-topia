@@ -21,12 +21,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -245,10 +244,11 @@ public final class WarlordShowcase {
     }
 
     @SubscribeEvent
-    public static void onLevelTick(LevelTickEvent.Post event) {
-        if (LEFTOVERS.isEmpty() || event.getLevel().isClientSide()) return;
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (LEFTOVERS.isEmpty() || event.level.isClientSide()) return;
         LEFTOVERS.removeIf(entity -> {
-            if (entity.level() != event.getLevel()) return false;
+            if (entity.level() != event.level) return false;
             if (!entity.isRemoved()) entity.discard();
             return true;
         });
@@ -320,7 +320,8 @@ public final class WarlordShowcase {
     // =========================================================================
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (SHOWS.isEmpty()) return;
         for (Iterator<Show> it = SHOWS.iterator(); it.hasNext(); ) {
             Show show = it.next();
@@ -683,7 +684,7 @@ public final class WarlordShowcase {
     }
 
     private static void caption(Show show, String text) {
-        if (show.level.getServer().getPlayerList().getPlayer(show.viewerId) instanceof ServerPlayer viewer) {
+        if (((Object) show.level.getServer().getPlayerList().getPlayer(show.viewerId)) instanceof ServerPlayer viewer) {
             viewer.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.GOLD), true);
         }
     }

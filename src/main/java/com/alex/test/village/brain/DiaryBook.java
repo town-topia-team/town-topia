@@ -176,7 +176,7 @@ public final class DiaryBook {
         // (4:00-6:00) or past 24,000 (a night guard's next morning) and still sorts in order.
         long page = pageOf(npc, dayTime);
         long ticks = Math.floorMod(dayTime, 24_000L) + 24_000L * (EveningSchedule.dayIndex(dayTime) - page)
-                - Math.clamp(ago, 0L, 24_000L);
+                - com.alex.test.compat.J21.clamp(ago, 0L, 24_000L);
         StringBuilder line = new StringBuilder();
         line.append(page).append('\t').append(ticks).append('\t').append(kind);
         for (String arg : args) line.append('\t').append(clean(arg));

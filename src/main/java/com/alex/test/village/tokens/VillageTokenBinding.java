@@ -2,14 +2,13 @@ package com.alex.test.village.tokens;
 
 import com.alex.test.LegacyModId;
 import com.alex.test.village.VillageManager;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
+import com.alex.test.compat.CustomData;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import javax.annotation.Nullable;
@@ -80,7 +79,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
         }
         CompoundTag data = data(stack);
         data.put(KEY, owner.save());
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
+        com.alex.test.compat.CustomData.set(stack, (data));
         applyName(stack);
         return true;
     }
@@ -99,7 +98,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     public static void setTownHallGeneration(ItemStack stack, int generation) {
         CompoundTag data = data(stack);
         data.putInt(GENERATION_KEY, generation);
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
+        com.alex.test.compat.CustomData.set(stack, (data));
     }
 
     /** Set on the server once a newer Town Hall token exists, so the tooltip can say so. */
@@ -110,7 +109,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     public static void markReplaced(ItemStack stack) {
         CompoundTag data = data(stack);
         data.putBoolean(REPLACED_KEY, true);
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
+        com.alex.test.compat.CustomData.set(stack, (data));
     }
 
     private static void applyName(ItemStack stack) {
@@ -121,7 +120,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
             name = net.minecraft.network.chat.Component.literal(VillageFood.POOR_PREFIX)
                     .append(stack.getItem().getName(stack.getItem().getDefaultInstance()));
         }
-        stack.set(DataComponents.ITEM_NAME, name.copy().withStyle(ChatFormatting.GREEN));
+        com.alex.test.compat.ItemData.setItemName(stack, name.copy().withStyle(ChatFormatting.GREEN));
     }
 
     /** Re-applies the green village name, for a stack whose maker was just sorted out. */
@@ -185,12 +184,12 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
      * {@link #data}, which copies and migrates.
      */
     private static CompoundTag view(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data == null ? NO_DATA : data.getUnsafe();
     }
 
     private static CompoundTag data(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data == null ? new CompoundTag() : migrated(data.copyTag());
     }
 

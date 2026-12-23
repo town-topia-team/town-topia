@@ -143,10 +143,12 @@ public final class ArcherBowUtils {
      */
     public static net.minecraft.world.entity.projectile.AbstractArrow fullDrawArrow(
             NpcEntity archer, ItemStack arrowStack, ItemStack bow, float speed) {
-        net.minecraft.world.entity.projectile.AbstractArrow arrow =
-                net.minecraft.world.entity.projectile.ProjectileUtil.getMobArrow(
-                        archer, arrowStack, DAMAGE_SPEED, bow.isEmpty() ? null
-                                : com.alex.test.village.tokens.PlayerGear.effective(bow, archer.getRandom()));
+        // 1.20.1's getMobArrow reads the enchantments off the archer's hand; these come off the bow at its share.
+        net.minecraft.world.item.ArrowItem item = arrowStack.getItem() instanceof net.minecraft.world.item.ArrowItem a
+                ? a : (net.minecraft.world.item.ArrowItem) Items.ARROW;
+        net.minecraft.world.entity.projectile.AbstractArrow arrow = item.createArrow(archer.level(), arrowStack, archer);
+        ItemStack working = bow.isEmpty() ? ItemStack.EMPTY : com.alex.test.village.tokens.PlayerGear.effective(bow, archer.getRandom());
+        arrowEffects(arrow, working, DAMAGE_SPEED);
         arrow.setBaseDamage(arrow.getBaseDamage() * DAMAGE_SPEED / speed);
         return arrow;
     }
@@ -157,8 +159,22 @@ public final class ArcherBowUtils {
      */
     public static boolean isInfiniteShot(net.minecraft.server.level.ServerLevel level, ItemStack bow, ItemStack arrow) {
         return !bow.isEmpty() && arrow.is(Items.ARROW)
-                && net.minecraft.world.item.enchantment.EnchantmentHelper.processAmmoUse(level,
-                        com.alex.test.village.tokens.PlayerGear.effective(bow, level.random), arrow, 1) == 0;
+                && net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(
+                        net.minecraft.world.item.enchantment.Enchantments.INFINITY_ARROWS,
+                        com.alex.test.village.tokens.PlayerGear.effective(bow, level.random)) > 0;
+    }
+
+    /** 1.20.1's AbstractArrow.setEnchantmentEffectsFromEntity, from one bow instead of the shooter's hands. */
+    private static void arrowEffects(net.minecraft.world.entity.projectile.AbstractArrow arrow, ItemStack bow, float velocity) {
+        int power = net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(
+                net.minecraft.world.item.enchantment.Enchantments.POWER_ARROWS, bow);
+        int punch = net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(
+                net.minecraft.world.item.enchantment.Enchantments.PUNCH_ARROWS, bow);
+        arrow.setBaseDamage(velocity * 2.0F + arrow.level().random.triangle(arrow.level().getDifficulty().getId() * 0.11, 0.57425));
+        if (power > 0) arrow.setBaseDamage(arrow.getBaseDamage() + power * 0.5 + 0.5);
+        if (punch > 0) arrow.setKnockback(punch);
+        if (net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(
+                net.minecraft.world.item.enchantment.Enchantments.FLAMING_ARROWS, bow) > 0) arrow.setSecondsOnFire(100);
     }
 
     /** Arrows this archer fills its quiver to: its "Arrows to carry" setting. */

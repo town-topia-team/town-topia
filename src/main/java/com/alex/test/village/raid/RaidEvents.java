@@ -11,12 +11,11 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
-import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -91,16 +90,15 @@ public final class RaidEvents {
      * village it raided, like the emeralds the raid itself drops.
      */
     @SubscribeEvent
-    public static void onRaiderDrops(net.neoforged.neoforge.event.entity.living.LivingDropsEvent event) {
+    public static void onRaiderDrops(net.minecraftforge.event.entity.living.LivingDropsEvent event) {
         Entity dead = event.getEntity();
         if (!(dead.level() instanceof ServerLevel level) || level.getServer() == null) return;
         RaidSpawner.Tagged tag = RaidSpawner.tagOf(dead);
         if (tag == null) return;
         // Our banner leaders are patrol leaders, so Minecraft counts them as captains and its
         // loot gives each an ominous bottle; its own raid leaders drop none, and ours neither.
-        if (RaidSpawner.isOwnRaider(dead)) {
-            event.getDrops().removeIf(drop -> drop.getItem().is(net.minecraft.world.item.Items.OMINOUS_BOTTLE));
-        }
+        // (1.21 dropped ominous bottles from these; 1.20.1 has none, and RaidSpawner keeps the leaders
+        // from handing out Bad Omen on death instead.)
         VillageManager village = VillageManagerRegistry.get(level.getServer()).get(tag.villageId());
         if (village == null) return;
         for (net.minecraft.world.entity.item.ItemEntity drop : event.getDrops()) {
@@ -115,7 +113,7 @@ public final class RaidEvents {
      * kidnapper is near). Its villager screen does not open meanwhile.
      */
     @SubscribeEvent
-    public static void onEntityInteract(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract event) {
+    public static void onEntityInteract(net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract event) {
         if (!(event.getTarget() instanceof NpcEntity npc)
                 || !(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
                 || !(player.level() instanceof ServerLevel level) || level.getServer() == null) return;
@@ -131,8 +129,8 @@ public final class RaidEvents {
     }
 
     /** A guard, captain or archer hurt by a raider fought in that raid. */
-    @SubscribeEvent
-    public static void onDefenderHurt(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post event) {
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onDefenderHurt(net.minecraftforge.event.entity.living.LivingDamageEvent event) {
         if (!(event.getEntity() instanceof NpcEntity npc) || !npc.getProfession().isDefender()) return;
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         Entity attacker = event.getSource().getEntity();
@@ -149,14 +147,8 @@ public final class RaidEvents {
      * an applied effect and still splashes; regeneration, the usual one, is
      * stopped.)
      */
-    @SubscribeEvent
-    public static void onEffectApplicable(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicable event) {
-        if (event.getEntity() instanceof NpcEntity
-                && event.getEffectSource() instanceof net.minecraft.world.entity.monster.Witch
-                && event.getEffectInstance().getEffect().value().isBeneficial()) {
-            event.setResult(net.neoforged.neoforge.event.entity.living.MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
-        }
-    }
+    // On 1.20.1 this rule is mixin.WitchPotionMixin: Forge's effect event does not say who applied it.
+
 
     /** Ticks between looks at a player's effects (5 seconds). */
     private static final int OMEN_CHECK_TICKS = 100;
@@ -169,11 +161,14 @@ public final class RaidEvents {
      * own raid never starts, and the omen goes to ours.
      */
     @SubscribeEvent
-    public static void onPlayerTick(PlayerTickEvent.Post event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || player.tickCount % OMEN_CHECK_TICKS != 0
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!(event.player instanceof ServerPlayer player) || player.tickCount % OMEN_CHECK_TICKS != 0
                 || player.isSpectator()) return;
         MobEffectInstance badOmen = player.getEffect(MobEffects.BAD_OMEN);
-        MobEffectInstance raidOmen = player.getRaidOmenPosition() != null ? player.getEffect(MobEffects.RAID_OMEN) : null;
+        // 1.20.1 has no vanilla Raid Omen to take over: Minecraft's own raid is kept out of our villages
+        // (mixin.RaidsOmenMixin), so the Bad Omen itself is always what arrives here.
+        MobEffectInstance raidOmen = null;
         if (badOmen == null && raidOmen == null) return;
         ServerLevel level = player.serverLevel();
         if (level.getServer() == null) return;
@@ -184,13 +179,17 @@ public final class RaidEvents {
         if (converted && village.raids().isChallengeActive()) return;
         MobEffectInstance omen = converted ? raidOmen : badOmen;
         int omenLevel = RaidOmenMath.clampLevel(omen.getAmplifier() + 1);
-        if (converted) player.clearRaidOmenPosition();
         boolean used = village.raids().onBadOmen(level, player, omenLevel);
         // Refused after Minecraft had already turned it into a Raid Omen: the Bad Omen comes back.
         if (!used && converted) {
-            player.removeEffect(MobEffects.RAID_OMEN);
+            player.removeEffect(com.alex.test.ModEffects.RAID_OMEN.get());
             player.addEffect(new MobEffectInstance(MobEffects.BAD_OMEN, 6000, omenLevel - 1));
         }
+    }
+
+    /** Whether a Bad Omen here goes to one of our villages (asked by mixin.RaidsOmenMixin). */
+    public static boolean isInOurVillage(ServerPlayer player) {
+        return player.level() instanceof ServerLevel level && level.getServer() != null && omenVillage(level, player) != null;
     }
 
     /** The village a Bad Omen counts for: the first one whose border holds the player. */
@@ -209,8 +208,8 @@ public final class RaidEvents {
 
     /** No sleeping in a village under attack, or on the evening its attack is due (it would skip the raid). */
     @SubscribeEvent
-    public static void onCanSleep(net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent event) {
-        if (event.getProblem() != null || !(event.getLevel() instanceof ServerLevel level)) return;
+    public static void onCanSleep(net.minecraftforge.event.entity.player.PlayerSleepInBedEvent event) {
+        if (event.getResultStatus() != null || !(event.getEntity().level() instanceof ServerLevel level)) return;
         // Any village whose raid this bed is near enough to keep going (its border plus
         // RaidMessages.NEAR_MARGIN), not only the one it stands in: a house just outside
         // the border slept through the horde.
@@ -223,7 +222,7 @@ public final class RaidEvents {
                             .contains(pos.getX() + 0.5, border.minY + 1, pos.getZ() + 0.5)
                     : village.contains(pos);
             if (near && village.raids().blocksSleep(level)) {
-                event.setProblem(net.minecraft.world.entity.player.Player.BedSleepingProblem.NOT_SAFE);
+                event.setResult(net.minecraft.world.entity.player.Player.BedSleepingProblem.NOT_SAFE);
                 return;
             }
         }
@@ -235,15 +234,16 @@ public final class RaidEvents {
      * be cleaned up, and the raid would count the old one as vanished.
      */
     @SubscribeEvent
-    public static void onConversion(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Pre event) {
+    public static void onConversion(net.minecraftforge.event.entity.living.LivingConversionEvent.Pre event) {
         if (event.getEntity() instanceof PathfinderMob raider && RaidSpawner.tagOf(raider) != null) {
             event.setCanceled(true);
         }
     }
 
     @SubscribeEvent
-    public static void onLevelTick(LevelTickEvent.Post event) {
-        if (PENDING_DISCARDS.isEmpty() || !(event.getLevel() instanceof ServerLevel level)) return;
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (PENDING_DISCARDS.isEmpty() || !(event.level instanceof ServerLevel level)) return;
         if (com.alex.test.village.stuckwatch.StuckWatch.worldHeld(level)) return;
         PENDING_DISCARDS.removeIf(entity -> {
             if (entity.level() != level) return false;

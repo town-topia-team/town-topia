@@ -68,7 +68,7 @@ final class RunningHop {
         // after last tick's ground friction, so divide that back out.
         Vec3 motion = npc.getDeltaMovement();
         double carried = Math.sqrt(motion.x * motion.x + motion.z * motion.z);
-        BlockPos under = npc.getBlockPosBelowThatAffectsMyMovement();
+        BlockPos under = npc.blockBelowForMovement();
         float friction = level.getBlockState(under).getFriction(level, under, npc) * 0.91F;
         double speed = friction > 0 ? carried / friction : 0;
         if (speed < MIN_SPEED) return false;

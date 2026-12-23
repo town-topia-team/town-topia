@@ -104,10 +104,10 @@ public final class CropDefinitionParser {
     private static ItemMatcher parseItemMatcherElement(JsonElement element, String field) {
         String raw = element.getAsString();
         if (raw.startsWith("#")) {
-            TagKey<Item> tag = TagKey.create(Registries.ITEM, ResourceLocation.parse(raw.substring(1)));
+            TagKey<Item> tag = TagKey.create(Registries.ITEM, new ResourceLocation(raw.substring(1)));
             return new ItemMatcher.Tagged(tag);
         }
-        Item item = BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(raw))
+        Item item = BuiltInRegistries.ITEM.getOptional(new ResourceLocation(raw))
                 .orElseThrow(() -> new JsonParseException("Unknown item in " + field + ": " + raw));
         return new ItemMatcher.Single(item);
     }
@@ -125,10 +125,10 @@ public final class CropDefinitionParser {
     private static BlockMatcher parseBlockMatcherElement(JsonElement element, String field) {
         String raw = element.getAsString();
         if (raw.startsWith("#")) {
-            TagKey<Block> tag = TagKey.create(Registries.BLOCK, ResourceLocation.parse(raw.substring(1)));
+            TagKey<Block> tag = TagKey.create(Registries.BLOCK, new ResourceLocation(raw.substring(1)));
             return new BlockMatcher.Tagged(tag);
         }
-        Block block = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(raw))
+        Block block = BuiltInRegistries.BLOCK.getOptional(new ResourceLocation(raw))
                 .orElseThrow(() -> new JsonParseException("Unknown block in " + field + ": " + raw));
         return new BlockMatcher.Single(block);
     }

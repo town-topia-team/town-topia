@@ -22,9 +22,9 @@ import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -88,7 +88,7 @@ public final class GuardianAngel {
         // Only what was hurting it: a potion given it by a player stays.
         List<MobEffectInstance> harmful = new ArrayList<>();
         for (MobEffectInstance effect : dying.getActiveEffects()) {
-            if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) harmful.add(effect);
+            if (effect.getEffect().getCategory() == MobEffectCategory.HARMFUL) harmful.add(effect);
         }
         for (MobEffectInstance effect : harmful) dying.removeEffect(effect.getEffect());
         dying.addEffect(new MobEffectInstance(MobEffects.REGENERATION, ClericBalance.GUARDIAN_REGEN_TICKS, 1));

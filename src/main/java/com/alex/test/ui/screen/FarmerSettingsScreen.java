@@ -14,7 +14,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.List;
 
@@ -249,14 +249,14 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (mouseX >= leftPos + CONTENT_X && mouseX < leftPos + WIDTH - 8
                 && mouseY >= topPos + LIST_TOP && mouseY < topPos + LIST_BOTTOM) {
             setCurrentScroll(Math.max(0, Math.min(maxScroll(),
                     currentScroll() + (scrollY < 0 ? 1 : -1))));
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     @Override

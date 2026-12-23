@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -150,7 +150,7 @@ public final class StuckWatchCommands {
 
     private static int step(CommandSourceStack source, int ticks) {
         if (!StuckWatch.step(source.getServer(), ticks)) {
-            source.sendFailure(Component.literal("The world is not frozen."));
+            source.sendFailure(Component.literal("Minecraft 1.20.1 cannot freeze the world (that came in 1.20.3)."));
             return 0;
         }
         source.sendSuccess(() -> Component.literal("Running " + ticks + (ticks == 1 ? " tick." : " ticks."))
@@ -160,10 +160,9 @@ public final class StuckWatchCommands {
 
     private static int play(CommandSourceStack source, float tps) {
         StuckWatch.play(source.getServer(), tps);
-        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
-                "Playing at %.1f ticks a second. /villager stuckwatch resume for full speed.", tps))
-                .withStyle(ChatFormatting.GRAY), false);
-        return 1;
+        // 1.20.1 has no tick rate control: say so instead of pretending to slow down.
+        source.sendFailure(Component.literal("Minecraft 1.20.1 cannot change the tick rate (that came in 1.20.3)."));
+        return 0;
     }
 
     private static int rewind(CommandSourceStack source, double seconds) {

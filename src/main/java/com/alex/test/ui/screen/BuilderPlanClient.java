@@ -17,14 +17,14 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.settings.KeyConflictContext;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.settings.KeyConflictContext;
+import com.alex.test.network.compat.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
@@ -273,7 +273,8 @@ public final class BuilderPlanClient {
     }
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         Minecraft minecraft = Minecraft.getInstance();
         boolean holding = holding(minecraft) && minecraft.screen == null && (active != null || copyTool != null);
         // Pressed keys queue up; with no plan in hand they do nothing, and are dropped.
@@ -304,8 +305,8 @@ public final class BuilderPlanClient {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (!holding(minecraft)) return;
-        if (ghost != null) ghost.render(minecraft, event.getCamera().getPosition());
-        if (copyTool != null) copyTool.render(minecraft, event.getCamera().getPosition());
+        if (ghost != null) ghost.render(minecraft, event.getCamera().getPosition(), event.getPoseStack());
+        if (copyTool != null) copyTool.render(minecraft, event.getCamera().getPosition(), event.getPoseStack());
     }
 
     /** Right and left clicks with the plan in the main hand are the plan's, not the world's. */
@@ -383,12 +384,12 @@ public final class BuilderPlanClient {
     public static void onScroll(InputEvent.MouseScrollingEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (ghost == null || copyTool != null || minecraft.screen != null || !holding(minecraft)
-                || !minecraft.player.isShiftKeyDown() || event.getScrollDeltaY() == 0) return;
+                || !minecraft.player.isShiftKeyDown() || event.getScrollDelta() == 0) return;
         event.setCanceled(true);
         if (ghost.layer() >= 0) {
-            ghost.stepLayer(event.getScrollDeltaY() > 0 ? 1 : -1);
+            ghost.stepLayer(event.getScrollDelta() > 0 ? 1 : -1);
         } else {
-            ghost.turn(event.getScrollDeltaY() < 0);
+            ghost.turn(event.getScrollDelta() < 0);
         }
     }
 
@@ -405,7 +406,7 @@ public final class BuilderPlanClient {
     // =========================================================================
 
     @SubscribeEvent
-    public static void onRenderGui(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
+    public static void onRenderGui(net.minecraftforge.client.event.RenderGuiEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.options.hideGui || minecraft.screen != null || !holding(minecraft)) return;
         if (active == null && copyTool == null) return;

@@ -6,7 +6,7 @@ import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.town.MayorStatsSnapshot;
 import com.alex.test.town.TradeOfferEntry;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -91,7 +91,7 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         this.land = land;
     }
 
-    public MayorStatsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public MayorStatsMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.MAYOR_STATS_MENU.get(), id);
         this.mayor = null;
         this.mayorId = buffer.readVarInt();
@@ -105,7 +105,7 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
         this.land = buffer.readBoolean() ? com.alex.test.village.claims.LandView.read(buffer) : null;
     }
 
-    public void writeClientData(RegistryFriendlyByteBuf buffer) {
+    public void writeClientData(FriendlyByteBuf buffer) {
         buffer.writeVarInt(mayorId);
         snapshot.write(buffer);
         buffer.writeBoolean(paused != null);

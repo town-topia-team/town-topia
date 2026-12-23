@@ -2,11 +2,10 @@ package com.alex.test.village.tokens;
 
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
+import com.alex.test.compat.CustomData;
 
 import javax.annotation.Nullable;
 
@@ -73,7 +72,7 @@ public final class VillageFood {
     /** Who made this stack, or null when it is no marked village dish. */
     @Nullable
     public static Maker maker(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
         if (!tag.contains(KEY)) return null;
@@ -99,7 +98,7 @@ public final class VillageFood {
         ItemStack chef = stack.copyWithCount(1);
         CookActivity.applyProducedFoodProperties(chef);
         // raw food data: compares the cook's food values, not whether a villager eats it.
-        if (java.util.Objects.equals(chef.get(DataComponents.FOOD), stack.get(DataComponents.FOOD))) {
+        if (com.alex.test.compat.ItemData.sameFood(com.alex.test.compat.ItemData.food(chef), com.alex.test.compat.ItemData.food(stack))) {
             mark(stack, Maker.CHEF);
         } else {
             restoreVanillaFood(stack);
@@ -109,7 +108,7 @@ public final class VillageFood {
     }
 
     private static void mark(ItemStack stack, Maker maker) {
-        CustomData.update(DataComponents.CUSTOM_DATA, stack,
+        com.alex.test.compat.CustomData.update(stack,
                 tag -> tag.putString(KEY, maker == Maker.VILLAGER ? "villager" : "chef"));
     }
 
@@ -120,10 +119,10 @@ public final class VillageFood {
      */
     private static void restoreVanillaFood(ItemStack stack) {
         // raw food data: puts back vanilla's own food values.
-        stack.set(DataComponents.FOOD, stack.getItem().components().get(DataComponents.FOOD));
-        Integer vanillaMax = stack.getItem().components().get(DataComponents.MAX_STACK_SIZE);
-        if (vanillaMax != null && stack.getCount() <= vanillaMax) {
-            stack.set(DataComponents.MAX_STACK_SIZE, vanillaMax);
+        com.alex.test.compat.ItemData.setFood(stack, null);
+        int vanillaMax = stack.getItem().getMaxStackSize();
+        if (stack.getCount() <= vanillaMax) {
+            com.alex.test.compat.ItemData.setMaxStackSize(stack, null);
         }
     }
 }

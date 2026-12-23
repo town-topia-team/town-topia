@@ -126,7 +126,7 @@ public final class HungerSystem {
 
     /** Extra hunger per working tick: the job's intensity, eased by skill. */
     public static float workExertionPerTick(Profession profession, int skillLevel) {
-        float progress = (Math.clamp(skillLevel, 1, 100) - 1) / 99f;
+        float progress = (com.alex.test.compat.J21.clamp(skillLevel, 1, 100) - 1) / 99f;
         return WORK_EXERTION_PER_TICK * workIntensity(profession)
                 * (1f - MAX_SKILL_EXERTION_SAVING * progress);
     }
@@ -222,6 +222,6 @@ public final class HungerSystem {
     public static final float NUTRITION_TO_HUNGER = 8f;
 
     public static float hungerRestoredByFood(FoodProperties food) {
-        return food.nutrition() * NUTRITION_TO_HUNGER;
+        return food.getNutrition() * NUTRITION_TO_HUNGER;
     }
 }

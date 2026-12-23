@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
@@ -12,7 +12,7 @@ import java.util.UUID;
 public record LocateVillagerPayload(int mayorId, UUID villagerId) implements CustomPacketPayload {
 
     public static final Type<LocateVillagerPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "locate_villager"));
+            new ResourceLocation(DynamicVillages.MODID, "locate_villager"));
 
     public static final StreamCodec<FriendlyByteBuf, LocateVillagerPayload> CODEC =
             new StreamCodec<>() {

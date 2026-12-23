@@ -143,7 +143,7 @@ public final class EatActivity extends Activity {
         for (VillageChairs.Chair c : VillageChairs.findNear(
                 ctx.level(), graph, ctx.npc().blockPosition(), CHAIR_RADIUS)) {
             if (!VillageChairs.isFreeFor(ctx.level(), c.pos(), ctx.npc().getUUID())) continue;
-            double d = ctx.npc().distanceToSqr(c.approach().getBottomCenter());
+            double d = ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atBottomCenterOf(c.approach()));
             if (d < bestDist) { bestDist = d; best = c; }
         }
         return best;
@@ -398,7 +398,7 @@ public final class EatActivity extends Activity {
             ctx.brain().diary().log(String.format(
                     "%s eat  %s (+%d nutrition, %s%s, joy %+.1f) -> hunger=%.1f wellbeing=%.1f",
                     VillagerDiary.ts(ctx.level()), activeMeal.getItem().getDescriptionId(),
-                    props.nutrition(), tier.label,
+                    props.getNutrition(), tier.label,
                     FoodCatalog.isHomeMade(activeMeal) ? "" : ", bought", joy,
                     ctx.brain().needs().hunger, ctx.brain().needs().wellbeing));
             // A good meal that actually filled the villager up is worth
@@ -516,7 +516,7 @@ public final class EatActivity extends Activity {
         // spoiled food can take a meal down to MEAL_JOY_MIN.
         if (spoiled) mealHadSpoiled = true;
         float floor = mealHadSpoiled ? FoodCatalog.MEAL_JOY_MIN : FoodCatalog.POOR_MEAL_MIN;
-        float allowed = Math.clamp(mealJoy + joy, Math.min(floor, mealJoy), FoodCatalog.MEAL_JOY_MAX)
+        float allowed = com.alex.test.compat.J21.clamp(mealJoy + joy, Math.min(floor, mealJoy), FoodCatalog.MEAL_JOY_MAX)
                 - mealJoy;
         mealJoy += allowed;
         return ctx.brain().needs().onFoodJoy(allowed, EveningSchedule.dayIndex(ctx.level().getDayTime()));

@@ -32,10 +32,10 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.ItemAbilities;
-import net.neoforged.neoforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.common.ToolActions;
+import net.minecraftforge.event.level.BlockEvent;
 
 /**
  * Remembers the farmland, crops and field water that sit too deep for the regular farm scan.
@@ -76,7 +76,6 @@ public final class FarmDepthMemory {
     private static final int TICKS_PER_CHUNK = 2;
     /** The most tiles one claim takes over, so a claim can't run away across a huge structure. */
     private static final int MAX_CLAIM_TILES = 4096;
-    private static final Predicate<Holder<Structure>> ANY_STRUCTURE = structure -> true;
     private static final long[] NONE = new long[0];
 
     /** Sorted positions per chunk (ChunkPos.asLong). Water may lie in a neighbouring chunk; see {@link #positions}. */
@@ -312,7 +311,21 @@ public final class FarmDepthMemory {
 
     /** Inside one of a generated structure's pieces (its rooms), not just its outer box. Any mod's structures count. */
     private static boolean inStructure(ServerLevel level, BlockPos pos) {
-        return level.structureManager().getStructureWithPieceAt(pos, ANY_STRUCTURE).isValid();
+        // 1.20.1 has no "any structure" lookup: ask for each registered structure's starts near this section.
+        for (Structure structure : level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE)) {
+            for (net.minecraft.world.level.levelgen.structure.StructureStart start
+                    : level.structureManager().startsForStructure(net.minecraft.core.SectionPos.of(pos), structure)) {
+                if (!start.getBoundingBox().isInside(pos)) {
+                    continue;
+                }
+                for (net.minecraft.world.level.levelgen.structure.StructurePiece piece : start.getPieces()) {
+                    if (piece.getBoundingBox().isInside(pos)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -358,14 +371,15 @@ public final class FarmDepthMemory {
         private static final String TAG_VINES = "planted_vines";
         /** The longest vine column walked up when looking for a planted segment. */
         private static final int MAX_VINE_LENGTH = 64;
-        private static final SavedData.Factory<Claims> FACTORY = new SavedData.Factory<>(Claims::new, Claims::load);
+        private static final com.alex.test.compat.Saved.Factory<Claims> FACTORY =
+                new com.alex.test.compat.Saved.Factory<>(Claims::new, Claims::load, null);
 
         private final LongOpenHashSet claimed = new LongOpenHashSet();
         /** Vine segments a player placed. A vine grows down from its tip, so everything below a planted segment counts too. */
         private final LongOpenHashSet plantedVines = new LongOpenHashSet();
 
         static Claims get(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+            return com.alex.test.compat.Saved.computeIfAbsent(level.getDataStorage(), FACTORY, NAME);
         }
 
         private static Claims load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -380,7 +394,7 @@ public final class FarmDepthMemory {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        public CompoundTag save(CompoundTag tag) {
             tag.putLongArray(TAG_CLAIMED, this.claimed.toLongArray());
             tag.putLongArray(TAG_VINES, this.plantedVines.toLongArray());
             return tag;
@@ -442,14 +456,14 @@ public final class FarmDepthMemory {
     }
 
     /** A player tilling or planting in a structure's farm claims it for the village; a planted glow berry is remembered. */
-    @EventBusSubscriber(modid = "towntopia")
+    @Mod.EventBusSubscriber(modid = "towntopia")
     public static final class Events {
         private Events() {
         }
 
         @SubscribeEvent
         public static void onTill(BlockEvent.BlockToolModificationEvent event) {
-            if (event.isSimulated() || event.getPlayer() == null || event.getItemAbility() != ItemAbilities.HOE_TILL) {
+            if (event.isSimulated() || event.getPlayer() == null || event.getToolAction() != ToolActions.HOE_TILL) {
                 return;
             }
             if (event.getLevel() instanceof ServerLevel level) {

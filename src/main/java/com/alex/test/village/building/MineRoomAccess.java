@@ -50,7 +50,7 @@ public final class MineRoomAccess {
     public static void open(ServerPlayer player, VillageManager village, MineBuilding mine,
                             @Nullable MayorEntity mayor) {
         ServerLevel level = player.serverLevel();
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                 (id, inventory, ignored) -> new MineRoomMenu(id, inventory, village, mine, level, mayor),
                 Component.literal(MineRoomMenu.titleFor(mine))),
                 buffer -> new MineRoomMenu(0, player.getInventory(), village, mine, level, mayor)

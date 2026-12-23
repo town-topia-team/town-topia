@@ -6,9 +6,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.TickEvent;
 
 import java.util.List;
 import java.util.Random;
@@ -69,7 +69,7 @@ public final class JoinTips {
      * the tip setting: a village that silently never forms is worse than a line of chat.
      */
     private static boolean frameModLoaded() {
-        return net.neoforged.fml.ModList.get().isLoaded("fastitemframes");
+        return net.minecraftforge.fml.ModList.get().isLoaded("fastitemframes");
     }
 
     @SubscribeEvent
@@ -78,7 +78,8 @@ public final class JoinTips {
     }
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (countdown < 0 || --countdown >= 0) return;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null) return;

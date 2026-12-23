@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.lumberjack.AxeUtils;
 import com.alex.test.village.villagers.lumberjack.data.TreeTypeRegistry;
 import com.alex.test.village.villagers.lumberjack.settings.LumberjackSettings;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -48,7 +48,7 @@ public final class LumberjackSettingsMenu extends AbstractContainerMenu implemen
     }
 
     public LumberjackSettingsMenu(
-            int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+            int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.LUMBERJACK_SETTINGS_MENU.get(), id);
         this.villagerId = buffer.readVarInt();
         this.villager = null;
@@ -65,7 +65,7 @@ public final class LumberjackSettingsMenu extends AbstractContainerMenu implemen
     }
 
     public static void writeOpeningData(
-            RegistryFriendlyByteBuf buffer, NpcEntity villager) {
+            FriendlyByteBuf buffer, NpcEntity villager) {
         LumberjackSettings settings = LumberjackSettings.of(villager);
         List<TreeSetting> trees = snapshot(settings);
         buffer.writeVarInt(villager.getId());

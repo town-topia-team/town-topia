@@ -6,8 +6,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * Supplements block random ticks for village farms while the server is
@@ -32,9 +32,10 @@ public final class HeadlessRandomTicker {
     private HeadlessRandomTicker() {}
 
     @SubscribeEvent
-    public static void onLevelTick(LevelTickEvent.Post event) {
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!TestKit.headless()) return;
-        if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
+        if (!(event.level instanceof ServerLevel sl) || sl.getServer() == null) return;
         if (sl.getServer().getPlayerList().getPlayerCount() > 0) return;
 
         int speed = sl.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);

@@ -14,7 +14,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -175,7 +175,7 @@ final class BardMusicPage {
     }
 
     private void scrollTracksTo(int row) {
-        trackScroll = Math.clamp(row, 0, maxTrackScroll());
+        trackScroll = com.alex.test.compat.J21.clamp(row, 0, maxTrackScroll());
     }
 
     /** The shown list's line index for a visible row slot, or -1 for an empty or hidden slot. */
@@ -209,7 +209,7 @@ final class BardMusicPage {
     private int played() {
         int at = indexOf(BardSettingsSchema.INSTRUMENT, null);
         return at < 0 ? BardInstrument.BARDS_CHOICE
-                : Math.clamp(lines().get(at).intValue(), 0, BardInstrument.BONGOS_CHOICE);
+                : com.alex.test.compat.J21.clamp(lines().get(at).intValue(), 0, BardInstrument.BONGOS_CHOICE);
     }
 
     private static String tracksSetting(int choice) {

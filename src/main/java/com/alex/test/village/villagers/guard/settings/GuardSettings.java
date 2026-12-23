@@ -30,7 +30,7 @@ public final class GuardSettings {
         SwordTier(String displayName, Item swordItem) {
             this.displayName = displayName;
             this.swordItem = swordItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = new ResourceLocation(
                     DynamicVillages.MODID, "sword_" + name().toLowerCase(Locale.ROOT));
         }
 

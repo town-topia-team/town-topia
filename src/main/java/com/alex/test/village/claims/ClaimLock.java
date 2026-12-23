@@ -24,7 +24,7 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.decoration.BlockAttachedEntity;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.ChestBoat;
@@ -69,19 +69,17 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.ICancellableEvent;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.common.util.FakePlayer;
-import net.neoforged.neoforge.common.util.TriState;
-import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
-import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.Cancelable;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.TickEvent;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -106,7 +104,7 @@ import java.util.UUID;
  * Who may do what: the village's own grid ({@link ClaimRights}, round 9, asked through {@link VillageClaim#allows}).
  * Machines (other mods' fake players) and operators with {@code /villager claim bypass} pass.
  *
- * <p>As {@code PianoLock}: refused on both sides, so a game never shows cracks, a ghost block or a door that
+ * <p>Refused on both sides, so a game never shows cracks, a ghost block or a door that
  * flicks open, and only the server says why (a refused click still reaches it). Each game knows the squares
  * where its own player is refused something, with what they are refused there ({@link ClaimLandPayload}); the server
  * re-sends them when claims change, and checks every 5 s anyway.
@@ -369,11 +367,11 @@ public final class ClaimLock {
         BlockPos pos = event.getPos();
         BlockState state = level.getBlockState(pos);
         String useOwner = lockedOwner(player, level, pos, isDoor(state) ? Act.DOOR : Act.USE);
-        if (useOwner != null) event.setUseBlock(TriState.FALSE);
+        if (useOwner != null) event.setUseBlock(net.minecraftforge.eventbus.api.Event.Result.DENY);
         Direction face = event.getHitVec().getDirection();
         String buildOwner = lockedOwner(player, level, pos, Act.BUILD);
         if (buildOwner == null) buildOwner = lockedOwner(player, level, pos.relative(face), Act.BUILD);
-        if (buildOwner != null) event.setUseItem(TriState.FALSE);
+        if (buildOwner != null) event.setUseItem(net.minecraftforge.eventbus.api.Event.Result.DENY);
         // Sneaking with an item skips the block (vanilla); a door opened with a block in hand says nothing.
         boolean reachesBlock = (!player.isSecondaryUseActive() || event.getItemStack().isEmpty())
                 && hasUse(state, level, pos);
@@ -422,13 +420,13 @@ public final class ClaimLock {
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         Item item = event.getItemStack().getItem();
         boolean empty;
-        if (item instanceof BucketItem bucket) empty = bucket.content == Fluids.EMPTY;
+        if (item instanceof BucketItem bucket) empty = bucket.getFluid() == Fluids.EMPTY;
         else if (item instanceof PlaceOnWaterBlockItem) empty = true;
         else return;
         Player player = event.getEntity();
         Level level = event.getLevel();
         Vec3 eye = player.getEyePosition();
-        Vec3 end = eye.add(player.getViewVector(1.0F).scale(player.blockInteractionRange()));
+        Vec3 end = eye.add(player.getViewVector(1.0F).scale(player.getBlockReach()));
         BlockHitResult hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE,
                 empty ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE, player));
         if (hit.getType() != HitResult.Type.BLOCK) return;
@@ -464,7 +462,7 @@ public final class ClaimLock {
     /** What touching this entity counts as; null for anything the lock leaves alone. */
     @Nullable
     private static Act touchAct(Entity entity) {
-        if (entity instanceof BlockAttachedEntity || entity instanceof ArmorStand) return Act.BUILD;
+        if (entity instanceof HangingEntity || entity instanceof ArmorStand) return Act.BUILD;
         if (entity instanceof ContainerEntity) return Act.USE;
         return null;
     }
@@ -483,8 +481,8 @@ public final class ClaimLock {
     private static void refuseTouch(PlayerInteractEvent event, Entity target) {
         // Round 8: a pen animal is not led away, sheared, milked, fed or ridden without the right.
         if (target instanceof Animal && refusedCreature(event.getEntity(), target)
-                && event instanceof ICancellableEvent cancellable) {
-            cancellable.setCanceled(true);
+                && event.isCancelable()) {
+            event.setCanceled(true);
             if (event instanceof PlayerInteractEvent.EntityInteract interact) interact.setCancellationResult(InteractionResult.FAIL);
             if (event instanceof PlayerInteractEvent.EntityInteractSpecific specific) specific.setCancellationResult(InteractionResult.FAIL);
             return;
@@ -495,8 +493,8 @@ public final class ClaimLock {
         if (target instanceof ChestBoat && !event.getEntity().isSecondaryUseActive()
                 && target.getPassengers().size() < 2) return;
         String owner = lockedOwner(event.getEntity(), event.getLevel(), target.blockPosition(), act);
-        if (owner == null || !(event instanceof ICancellableEvent cancellable)) return;
-        cancellable.setCanceled(true);
+        if (owner == null || !(event.isCancelable())) return;
+        event.setCanceled(true);
         if (event instanceof PlayerInteractEvent.EntityInteract interact) interact.setCancellationResult(InteractionResult.FAIL);
         if (event instanceof PlayerInteractEvent.EntityInteractSpecific specific) specific.setCancellationResult(InteractionResult.FAIL);
         // Round 7b: a Visitor's click on a token still opens its window to look (the frame does not turn). Only
@@ -514,23 +512,18 @@ public final class ClaimLock {
      * Hitting one (taking a token out of its frame, breaking a painting, an armour stand or a chest cart), by hand
      * or by a player's arrow: it takes no harm. Explosions are round 10.
      */
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onHurtCheck(EntityInvulnerabilityCheckEvent event) {
-        Entity target = event.getEntity();
-        if (event.isInvulnerable()) return;
-        Player player = playerBehind(event.getSource().getEntity());
-        if (player == null) return;
+    public static boolean invulnerableTo(Entity target, net.minecraft.world.damagesource.DamageSource source) {
+        // Asked by mixin.EntityClaimInvulnerableMixin when vanilla says the entity can be hurt (1.21: the event).
+        Player player = playerBehind(source.getEntity());
+        if (player == null) return false;
         // Round 8: arrows, potions, a tamed wolf, lit TNT: whatever the player sends, the creature takes no harm.
-        if (refusedCreature(player, target)) {
-            event.setInvulnerable(true);
-            return;
-        }
+        if (refusedCreature(player, target)) return true;
         Act act = touchAct(target);
-        if (act == null) return;
+        if (act == null) return false;
         String owner = lockedOwner(player, target.level(), target.blockPosition(), act);
-        if (owner == null) return;
-        event.setInvulnerable(true);
+        if (owner == null) return false;
         tell(player, owner);
+        return true;
     }
 
     // ---------------------------------------------------------------------
@@ -637,7 +630,8 @@ public final class ClaimLock {
     }
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         MinecraftServer server = event.getServer();
         boolean recheck = server.getTickCount() % RECHECK_TICKS == 0;
         if (!dirty && !recheck) return;

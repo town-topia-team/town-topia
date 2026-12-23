@@ -24,7 +24,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
+import com.alex.test.compat.ItemEnchantments;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.AttachedStemBlock;
@@ -448,13 +448,13 @@ public final class AwayFarm {
      * repeats. Kept per state and tool.
      */
     public Map<Item, Double> drops(BlockState state, BlockPos pos, ItemStack tool, NpcEntity npc) {
-        LootKey key = new LootKey(state, tool.getItem(), tool.getEnchantments());
+        LootKey key = new LootKey(state, tool.getItem(), com.alex.test.compat.ItemEnchantments.of(tool));
         Map<Item, Double> known = dropCache.get(key);
         if (known != null) return known;
         Map<Item, Double> average = new LinkedHashMap<>();
-        ResourceKey<LootTable> tableKey = state.getBlock().getLootTable();
+        net.minecraft.resources.ResourceLocation tableKey = state.getBlock().getLootTable();
         if (tableKey != BuiltInLootTables.EMPTY) {
-            LootTable table = level.getServer().reloadableRegistries().getLootTable(tableKey);
+            LootTable table = level.getServer().getLootData().getLootTable(tableKey);
             for (int sample = 0; sample < LOOT_SAMPLES; sample++) {
                 LootParams params = new LootParams.Builder(level)
                         .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
@@ -926,7 +926,7 @@ public final class AwayFarm {
         }
 
         static float of(BlockState crop, BlockGetter level, BlockPos pos) {
-            return getGrowthSpeed(crop, level, pos);
+            return getGrowthSpeed(crop.getBlock(), level, pos);
         }
     }
 }

@@ -130,7 +130,7 @@ public enum ThoughtIcon {
 
     public ResourceLocation texture() {
         if (texture == null) {
-            texture = ResourceLocation.fromNamespaceAndPath(
+            texture = new ResourceLocation(
                     DynamicVillages.MODID, "textures/thought/" + id + ".png");
         }
         return texture;

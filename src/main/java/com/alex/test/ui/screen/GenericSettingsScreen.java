@@ -24,7 +24,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -279,7 +279,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
      */
     private int saleRows() {
         long room = (long) roomForPage() - saleItemsHeight(0);
-        return (int) Math.clamp(room / SALE_ROW_STEP, MIN_SALE_ROWS, MAX_SALE_ROWS);
+        return (int) com.alex.test.compat.J21.clamp(room / SALE_ROW_STEP, MIN_SALE_ROWS, MAX_SALE_ROWS);
     }
 
     /** The Sale items page for {@code rows} card rows: header, grid, keep bar, 6 px under it. */
@@ -299,7 +299,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     /** Sales log rows: as many as fit, up to 11. */
     private int logRows() {
         long room = (long) roomForPage() - salesLogHeight(0);
-        return (int) Math.clamp(room / LOG_ROW_STEP, MIN_LOG_ROWS, MAX_LOG_ROWS);
+        return (int) com.alex.test.compat.J21.clamp(room / LOG_ROW_STEP, MIN_LOG_ROWS, MAX_LOG_ROWS);
     }
 
     /** The Sales log page for {@code rows} rows, with 6 px under the last one. */
@@ -1043,7 +1043,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         graphics.drawString(font, "+", plusX + 6, y + 6, TEXT, false);
 
         String value = line.row().kind() == SettingsSchema.RowKind.CHOICE
-                ? SettingsText.option(menu.schema(), line.row(), line.row().tierNames().get(Math.clamp(line.intValue(),
+                ? SettingsText.option(menu.schema(), line.row(), line.row().tierNames().get(com.alex.test.compat.J21.clamp(line.intValue(),
                         0, line.row().tierNames().size() - 1)))
                 : line.row().ticksAsSeconds() ? seconds(line.intValue())
                 : Integer.toString(line.intValue());
@@ -1344,8 +1344,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     }
 
     @Override
-    public boolean mouseScrolled(
-            double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (isTradesman()) {
             if (showingSalesLog && mouseX >= leftPos + SALE_CARD_X
                     && mouseX < leftPos + SALE_SCROLLBAR_X + 4
@@ -1372,11 +1371,11 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                     return true;
                 }
             }
-            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            return super.mouseScrolled(mouseX, mouseY, scrollY);
         }
         if (onBardMusic()) {
             if (bardMusic.mouseScrolled(leftPos, topPos, mouseX, mouseY, scrollY)) return true;
-            return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+            return super.mouseScrolled(mouseX, mouseY, scrollY);
         }
         if (mouseX >= leftPos + CONTENT_X
                 && mouseX < leftPos + WIDTH - 8
@@ -1384,7 +1383,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             setCurrentScroll(Math.max(0, Math.min(maxScroll(), currentScroll() + (scrollY < 0 ? 1 : -1))));
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     @Override

@@ -11,7 +11,6 @@ import com.alex.test.village.villagers.core.ProfessionSkill;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -23,7 +22,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import com.alex.test.network.BuilderDeskPayloads;
 import java.util.UUID;
 
 /**
@@ -214,7 +212,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     }
 
     /** Client side: rebuilt from the opening buffer. */
-    public BuilderDeskMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public BuilderDeskMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.BUILDER_DESK_MENU.get(), id);
         this.villager = null;
         this.snapshot = Snapshot.read(buffer);

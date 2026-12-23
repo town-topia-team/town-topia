@@ -4,7 +4,6 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.entity.NpcEntity;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -26,7 +25,7 @@ public final class VillageItemOwnership {
      * bottle, which 1.21 gives 1 hunger only so a player can drink it.
      */
     public static final TagKey<Item> NOT_VILLAGER_FOOD = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "not_villager_food"));
+            new ResourceLocation(DynamicVillages.MODID, "not_villager_food"));
 
     /** Food to a villager: it has food data and is not on the not-villager-food list. */
     public static boolean isVillagerFood(ItemStack stack) {
@@ -92,7 +91,7 @@ public final class VillageItemOwnership {
     }
 
     private static boolean isEdible(ItemStack stack) {
-        return stack.has(DataComponents.FOOD);
+        return (com.alex.test.compat.ItemData.food(stack) != null);
     }
 
     /**

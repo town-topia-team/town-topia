@@ -99,7 +99,7 @@ public final class DruidSounds {
     }
 
     public static void setLoopPercent(int percent) {
-        loopPercent = Math.clamp(percent, 0, 100);
+        loopPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int tunePercent() {
@@ -107,7 +107,7 @@ public final class DruidSounds {
     }
 
     public static void setTunePercent(int percent) {
-        tunePercent = Math.clamp(percent, 0, 100);
+        tunePercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int finishPercent() {
@@ -115,7 +115,7 @@ public final class DruidSounds {
     }
 
     public static void setFinishPercent(int percent) {
-        finishPercent = Math.clamp(percent, 0, 100);
+        finishPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int leadTicks() {
@@ -123,7 +123,7 @@ public final class DruidSounds {
     }
 
     public static void setLeadTicks(int ticks) {
-        leadTicks = Math.clamp(ticks, 0, MAX_LEAD_TICKS);
+        leadTicks = com.alex.test.compat.J21.clamp(ticks, 0, MAX_LEAD_TICKS);
     }
 
     public static int rustlePercent() {
@@ -131,7 +131,7 @@ public final class DruidSounds {
     }
 
     public static void setRustlePercent(int percent) {
-        rustlePercent = Math.clamp(percent, 0, 100);
+        rustlePercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int cropFinishPercent() {
@@ -139,7 +139,7 @@ public final class DruidSounds {
     }
 
     public static void setCropFinishPercent(int percent) {
-        cropFinishPercent = Math.clamp(percent, 0, 100);
+        cropFinishPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int cropLeadTicks() {
@@ -147,7 +147,7 @@ public final class DruidSounds {
     }
 
     public static void setCropLeadTicks(int ticks) {
-        cropLeadTicks = Math.clamp(ticks, 0, MAX_LEAD_TICKS);
+        cropLeadTicks = com.alex.test.compat.J21.clamp(ticks, 0, MAX_LEAD_TICKS);
     }
 
     public static int mineFinishPercent() {
@@ -155,7 +155,7 @@ public final class DruidSounds {
     }
 
     public static void setMineFinishPercent(int percent) {
-        mineFinishPercent = Math.clamp(percent, 0, 100);
+        mineFinishPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int mineLeadTicks() {
@@ -163,7 +163,7 @@ public final class DruidSounds {
     }
 
     public static void setMineLeadTicks(int ticks) {
-        mineLeadTicks = Math.clamp(ticks, 0, MAX_LEAD_TICKS);
+        mineLeadTicks = com.alex.test.compat.J21.clamp(ticks, 0, MAX_LEAD_TICKS);
     }
 
     public static int cropLoopPercent() {
@@ -171,7 +171,7 @@ public final class DruidSounds {
     }
 
     public static void setCropLoopPercent(int percent) {
-        cropLoopPercent = Math.clamp(percent, 0, 100);
+        cropLoopPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     public static int mineLoopPercent() {
@@ -179,7 +179,7 @@ public final class DruidSounds {
     }
 
     public static void setMineLoopPercent(int percent) {
-        mineLoopPercent = Math.clamp(percent, 0, 100);
+        mineLoopPercent = com.alex.test.compat.J21.clamp(percent, 0, 100);
     }
 
     /** The tree is about to stand: the finish sound, from the sapling, for everyone near. */

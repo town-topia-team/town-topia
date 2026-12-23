@@ -12,9 +12,9 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.registries.DeferredRegister;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.RegistryObject;
+import net.minecraftforge.registries.DeferredRegister;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,37 +35,37 @@ public final class ModBlocks {
     /** Chairs that never burn, like their planks. */
     private static final Set<String> FIREPROOF_CHAIR_WOODS = Set.of("crimson", "warped");
 
-    public static final DeferredHolder<Block, WoodenChairBlock> WOODEN_CHAIR =
+    public static final RegistryObject<WoodenChairBlock> WOODEN_CHAIR =
             BLOCKS.register("wooden_chair", () -> new WoodenChairBlock(chairProperties("oak")));
 
-    public static final DeferredHolder<Block, TallWoodenChairBlock> TALL_WOODEN_CHAIR =
+    public static final RegistryObject<TallWoodenChairBlock> TALL_WOODEN_CHAIR =
             BLOCKS.register("tall_wooden_chair", () -> new TallWoodenChairBlock(chairProperties("oak")));
 
-    public static final Map<String, DeferredHolder<Block, WoodenChairBlock>> WOODEN_CHAIR_VARIANTS =
+    public static final Map<String, RegistryObject<WoodenChairBlock>> WOODEN_CHAIR_VARIANTS =
             registerWoodenChairVariants();
-    public static final Map<String, DeferredHolder<Block, TallWoodenChairBlock>> SMALL_CHAIR_VARIANTS =
+    public static final Map<String, RegistryObject<TallWoodenChairBlock>> SMALL_CHAIR_VARIANTS =
             registerSmallChairVariants();
 
     /** The campfire travelers light when they camp overnight; never an item. */
-    public static final DeferredHolder<Block, TravelerCampfireBlock> TRAVELER_CAMPFIRE =
+    public static final RegistryObject<TravelerCampfireBlock> TRAVELER_CAMPFIRE =
             BLOCKS.register("traveler_campfire", () -> new TravelerCampfireBlock(
-                    BlockBehaviour.Properties.ofFullCopy(Blocks.CAMPFIRE)
+                    BlockBehaviour.Properties.copy(Blocks.CAMPFIRE)
                             .noLootTable()
                             .explosionResistance(1200.0F)
                             .pushReaction(PushReaction.BLOCK)));
 
-    /** ZalithYT's piano (oak): decoration, 2x2, each part draws its own quarter. */
-    public static final DeferredHolder<Block, ZalithPianoBlock> ZALITH_PIANO =
+    /** The piano (oak; first made for ZalithYT, hence the id): decoration, 2x2, each part draws its own quarter. */
+    public static final RegistryObject<ZalithPianoBlock> ZALITH_PIANO =
             BLOCKS.register("zalith_piano", () -> new ZalithPianoBlock(pianoProperties(2.5F)));
 
     /** The piano's bench (oak): 2 wide, seat in the middle; never a villager seat (not a WoodenChairBlock). */
-    public static final DeferredHolder<Block, ZalithPianoBenchBlock> ZALITH_PIANO_BENCH =
+    public static final RegistryObject<ZalithPianoBenchBlock> ZALITH_PIANO_BENCH =
             BLOCKS.register("zalith_piano_bench", () -> new ZalithPianoBenchBlock(pianoProperties(2.0F)));
 
     /** The chairs' other 10 woods (round 5, 10-24): {@code <wood>_zalith_piano} and {@code <wood>_zalith_piano_bench}. */
-    public static final Map<String, DeferredHolder<Block, ZalithPianoBlock>> ZALITH_PIANO_VARIANTS =
+    public static final Map<String, RegistryObject<ZalithPianoBlock>> ZALITH_PIANO_VARIANTS =
             registerPianoVariants("zalith_piano", () -> new ZalithPianoBlock(pianoProperties(2.5F)));
-    public static final Map<String, DeferredHolder<Block, ZalithPianoBenchBlock>> ZALITH_PIANO_BENCH_VARIANTS =
+    public static final Map<String, RegistryObject<ZalithPianoBenchBlock>> ZALITH_PIANO_BENCH_VARIANTS =
             registerPianoVariants("zalith_piano_bench", () -> new ZalithPianoBenchBlock(pianoProperties(2.0F)));
 
     /** Lava-lit also makes the chair burn in fire, see {@link WoodenChairBlock#getFlammability}. */
@@ -78,29 +78,31 @@ public final class ModBlocks {
         return FIREPROOF_CHAIR_WOODS.contains(wood) ? properties : properties.ignitedByLava();
     }
 
-    /** Every wood the same; no wood burns (the lock keeps the piano whole, PianoLock). */
+    /**
+     * Every wood the same; no wood burns. Blasts, the Wither and the dragon break it like a chair since 12-05 (it was
+     * blast proof while only its owners had it; anyone can craft it now, so that would be a free bunker wall).
+     */
     private static BlockBehaviour.Properties pianoProperties(float strength) {
         return BlockBehaviour.Properties.of()
                 .mapColor(MapColor.WOOD)
                 .strength(strength)
-                .explosionResistance(3600000.0F)   // like bedrock: the lock (PianoLock) also keeps blasts off
                 .sound(SoundType.WOOD)
                 .noOcclusion()
                 .forceSolidOn()                    // the bench is too low to count as solid: water and lava would wash it away
                 .pushReaction(PushReaction.BLOCK);
     }
 
-    private static <B extends Block> Map<String, DeferredHolder<Block, B>> registerPianoVariants(
+    private static <B extends Block> Map<String, RegistryObject<B>> registerPianoVariants(
             String suffix, Supplier<B> block) {
-        Map<String, DeferredHolder<Block, B>> variants = new LinkedHashMap<>();
+        Map<String, RegistryObject<B>> variants = new LinkedHashMap<>();
         for (String wood : CHAIR_WOODS) {
             variants.put(wood, BLOCKS.register(wood + "_" + suffix, block));
         }
         return Map.copyOf(variants);
     }
 
-    private static Map<String, DeferredHolder<Block, WoodenChairBlock>> registerWoodenChairVariants() {
-        Map<String, DeferredHolder<Block, WoodenChairBlock>> variants = new LinkedHashMap<>();
+    private static Map<String, RegistryObject<WoodenChairBlock>> registerWoodenChairVariants() {
+        Map<String, RegistryObject<WoodenChairBlock>> variants = new LinkedHashMap<>();
         for (String wood : CHAIR_WOODS) {
             variants.put(wood, BLOCKS.register(wood + "_wooden_chair",
                     () -> new WoodenChairBlock(chairProperties(wood))));
@@ -108,8 +110,8 @@ public final class ModBlocks {
         return Map.copyOf(variants);
     }
 
-    private static Map<String, DeferredHolder<Block, TallWoodenChairBlock>> registerSmallChairVariants() {
-        Map<String, DeferredHolder<Block, TallWoodenChairBlock>> variants = new LinkedHashMap<>();
+    private static Map<String, RegistryObject<TallWoodenChairBlock>> registerSmallChairVariants() {
+        Map<String, RegistryObject<TallWoodenChairBlock>> variants = new LinkedHashMap<>();
         for (String wood : CHAIR_WOODS) {
             variants.put(wood, BLOCKS.register(wood + "_small_wooden_chair",
                     () -> new TallWoodenChairBlock(chairProperties(wood))));

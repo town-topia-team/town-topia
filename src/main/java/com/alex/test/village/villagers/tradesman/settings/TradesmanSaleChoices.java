@@ -22,8 +22,8 @@ import java.util.UUID;
  */
 public final class TradesmanSaleChoices extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_tradesman_sale_choices";
-    private static final SavedData.Factory<TradesmanSaleChoices> FACTORY =
-            new SavedData.Factory<>(TradesmanSaleChoices::new, TradesmanSaleChoices::load, null);
+    private static final com.alex.test.compat.Saved.Factory<TradesmanSaleChoices> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(TradesmanSaleChoices::new, TradesmanSaleChoices::load, null);
 
     static final String SALE_ITEMS = "sale_items";
     static final String SALE_KEEP = "sale_keep";
@@ -31,7 +31,7 @@ public final class TradesmanSaleChoices extends SavedData {
     private final Map<UUID, CompoundTag> byVillage = new HashMap<>();
 
     public static TradesmanSaleChoices get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** The village's SELL/KEEP choices; read only, never null. */
@@ -88,7 +88,8 @@ public final class TradesmanSaleChoices extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag villages = new ListTag();
         for (Map.Entry<UUID, CompoundTag> entry : byVillage.entrySet()) {
             CompoundTag saved = entry.getValue().copy();

@@ -1,7 +1,7 @@
 package com.alex.test.town;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.List;
 import java.util.UUID;
@@ -90,7 +90,7 @@ public record BuildingInstanceEntry(
         return count;
     }
 
-    public void write(RegistryFriendlyByteBuf buffer) {
+    public void write(FriendlyByteBuf buffer) {
         buffer.writeUUID(id);
         buffer.writeUtf(type, 128);
         buffer.writeUtf(iconItemId, 128);
@@ -116,7 +116,7 @@ public record BuildingInstanceEntry(
         buffer.writeCollection(info, (buf, row) -> buf.writeUtf(row, 256));
     }
 
-    public static BuildingInstanceEntry read(RegistryFriendlyByteBuf buffer) {
+    public static BuildingInstanceEntry read(FriendlyByteBuf buffer) {
         UUID id = buffer.readUUID();
         String type = buffer.readUtf(128);
         String icon = buffer.readUtf(128);

@@ -10,10 +10,10 @@ import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.List;
 
 /** A single streamed, stationary stage performance; never loops. */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class BardPianoSound extends AbstractTickableSoundInstance {
     private static final Map<UUID, BardPianoSound> PLAYING = new HashMap<>();
     private final UUID bardId;
@@ -37,7 +37,7 @@ public final class BardPianoSound extends AbstractTickableSoundInstance {
         this.x = payload.stage().getX() + 0.5;
         this.y = payload.stage().getY() + 1.0;
         this.z = payload.stage().getZ() + 0.5;
-        this.volume = Math.clamp(payload.volume(), 0f, 1f) * 2f;
+        this.volume = com.alex.test.compat.J21.clamp(payload.volume(), 0f, 1f) * 2f;
         this.looping = false;
     }
 
@@ -45,7 +45,7 @@ public final class BardPianoSound extends AbstractTickableSoundInstance {
         Minecraft minecraft = Minecraft.getInstance();
         BardPianoSound previous = PLAYING.get(payload.bardId());
         if (payload.action() == BardPianoPayload.VOLUME) {
-            if (previous != null) previous.volume = Math.clamp(payload.volume(), 0f, 1f) * 2f;
+            if (previous != null) previous.volume = com.alex.test.compat.J21.clamp(payload.volume(), 0f, 1f) * 2f;
             return;
         }
         if (previous != null) previous.finish();

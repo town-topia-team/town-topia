@@ -408,7 +408,7 @@ public final class EnchanterActivity extends WorkActivity {
                 return Status.RUNNING;
             }
             if (cane >= 3) return walkTo(ctx, library, table, Step.PAPER);
-            int caneWanted = Math.ceilDiv(paperWanted, 3) * 3 - cane;
+            int caneWanted = com.alex.test.compat.J21.ceilDiv(paperWanted, 3) * 3 - cane;
             sub = FetchFromStorageActivity.forItem(new ItemStack(Items.SUGAR_CANE),
                     Math.min(storageFree(ctx, Items.SUGAR_CANE), Math.max(3 - cane, caneWanted)),
                     "fetch_sugar_cane");

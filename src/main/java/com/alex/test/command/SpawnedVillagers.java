@@ -11,9 +11,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -35,8 +35,8 @@ public final class SpawnedVillagers extends SavedData {
     private static final String GEN_KEY = "dv_spawn_gen";
 
     private static final String DATA_NAME = "dynamicvillages_spawned_villagers";
-    private static final SavedData.Factory<SpawnedVillagers> FACTORY =
-            new SavedData.Factory<>(SpawnedVillagers::new, SpawnedVillagers::load, null);
+    private static final com.alex.test.compat.Saved.Factory<SpawnedVillagers> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(SpawnedVillagers::new, SpawnedVillagers::load, null);
 
     /** How many clears so far. */
     private int generation;
@@ -44,7 +44,7 @@ public final class SpawnedVillagers extends SavedData {
     private final Set<UUID> spawned = new HashSet<>();
 
     private static SpawnedVillagers get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** Marks a villager the command just made. */
@@ -114,7 +114,8 @@ public final class SpawnedVillagers extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.putInt("Generation", generation);
         ListTag ids = new ListTag();
         spawned.forEach(id -> ids.add(StringTag.valueOf(id.toString())));

@@ -25,10 +25,10 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.common.Tags;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
-import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.common.Tags;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
+import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -46,7 +46,7 @@ public final class GuardSkillEffects {
 
     // Saved on the guard: keeps the old prefix so a renamed id never stacks a second bonus.
     private static final ResourceLocation HEALTH_MODIFIER_ID =
-            ResourceLocation.fromNamespaceAndPath(LegacyModId.SAVE_PREFIX, "guard_skill_health");
+            new ResourceLocation(LegacyModId.SAVE_PREFIX, "guard_skill_health");
     private static final String TAG_SECOND_WIND_DAY = "GuardSecondWindDay";
     private static final String TAG_SECOND_WIND_COUNT = "GuardSecondWindCount";
     private static final Set<net.minecraft.world.item.Item> SHIELDS = Set.of(Items.SHIELD);
@@ -79,12 +79,11 @@ public final class GuardSkillEffects {
         AttributeInstance health = npc.getAttribute(Attributes.MAX_HEALTH);
         if (health == null) return;
         double amount = level > 0 ? rank.bonusHealth(level) : 0.0;
-        AttributeModifier current = health.getModifier(HEALTH_MODIFIER_ID);
-        if (current != null && Math.abs(current.amount() - amount) < 1.0e-4) return;
-        if (current != null) health.removeModifier(HEALTH_MODIFIER_ID);
+        AttributeModifier current = com.alex.test.compat.Modifiers.get(health, HEALTH_MODIFIER_ID);
+        if (current != null && Math.abs(current.getAmount() - amount) < 1.0e-4) return;
+        if (current != null) com.alex.test.compat.Modifiers.remove(health, HEALTH_MODIFIER_ID);
         if (amount > 0.0) {
-            health.addPermanentModifier(new AttributeModifier(
-                    HEALTH_MODIFIER_ID, amount, AttributeModifier.Operation.ADD_VALUE));
+            health.addPermanentModifier(com.alex.test.compat.Modifiers.create(HEALTH_MODIFIER_ID, amount, AttributeModifier.Operation.ADDITION));
         }
     }
 
@@ -101,7 +100,7 @@ public final class GuardSkillEffects {
 
     /** The best usable shield in the pack, or -1. */
     public static int findShieldSlot(InventoryManager inventory) {
-        return ToolSelectionHelper.findBestUsableToolSlot(inventory, Tags.Items.TOOLS_SHIELD,
+        return ToolSelectionHelper.findBestUsableToolSlot(inventory, Tags.Items.TOOLS_SHIELDS,
                 SHIELDS, ToolSelectionHelper::isUsableByDefault);
     }
 
@@ -119,7 +118,7 @@ public final class GuardSkillEffects {
      * A captain's raised shield also covers a defender right behind it, in part.
      */
     @SubscribeEvent
-    public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+    public static void onIncomingDamage(LivingAttackEvent event) {
         if (!(event.getEntity() instanceof NpcEntity npc)) return;
         if (!(npc.level() instanceof ServerLevel level)) return;
         DamageSource source = event.getSource();
@@ -165,8 +164,26 @@ public final class GuardSkillEffects {
         shieldWall(level, npc, from, event, now);
     }
 
+    /**
+     * Forge 1.20.1's attack event (1.21: LivingIncomingDamageEvent) can only cancel a hit. What part of it gets
+     * through is kept here and applied by {@link #onHurt}, the hurt event of the same hit.
+     */
+    private record PassOn(DamageSource source, float share) {}
+
+    private static final java.util.Map<LivingEntity, PassOn> PASS_ON = new java.util.WeakHashMap<>();
+
+    private static void passOnShare(LivingEntity target, DamageSource source, float share) {
+        PASS_ON.put(target, new PassOn(source, share));
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGHEST)
+    public static void onHurt(net.minecraftforge.event.entity.living.LivingHurtEvent event) {
+        PassOn pass = PASS_ON.remove(event.getEntity());
+        if (pass != null && pass.source() == event.getSource()) event.setAmount(event.getAmount() * pass.share());
+    }
+
     private static void blockWithOwnShield(ServerLevel level, NpcEntity npc, CombatRank rank, int skill,
-                                           ShieldStance stance, int slot, LivingIncomingDamageEvent event,
+                                           ShieldStance stance, int slot, LivingAttackEvent event,
                                            DamageSource source, long now) {
         // Up and facing the blow: the whole hit is stopped, and the whole hit is
         // what the guard meter pays -- all but a share of any part the meter
@@ -205,7 +222,7 @@ public final class GuardSkillEffects {
             // could not hold gets through. It used to stop the rest entirely, so
             // a meter with one point left still held off a ravager.
             event.setCanceled(false);
-            event.setAmount(overflow * GuardBalance.METER_OVERFLOW_SHARE);
+            passOnShare(npc, source, (overflow * GuardBalance.METER_OVERFLOW_SHARE) / Math.max(1.0e-6f, event.getAmount()));
         }
     }
 
@@ -227,7 +244,7 @@ public final class GuardSkillEffects {
      * the captain's meter.
      */
     private static void shieldWall(ServerLevel level, NpcEntity ally, Vec3 from,
-                                   LivingIncomingDamageEvent event, long now) {
+                                   LivingAttackEvent event, long now) {
         Vec3 toSource = new Vec3(from.x - ally.getX(), 0.0, from.z - ally.getZ());
         if (toSource.lengthSqr() < 1.0e-6) return;
         Vec3 dir = toSource.normalize();
@@ -241,7 +258,7 @@ public final class GuardSkillEffects {
             if (!isInFront(captain, from)) continue;
             int skill = activeLevel(captain);
             float blocked = event.getAmount() * CaptainBalance.SHIELD_WALL_SHARE;
-            event.setAmount(event.getAmount() - blocked);
+            passOnShare(ally, event.getSource(), 1f - CaptainBalance.SHIELD_WALL_SHARE);
             level.playSound(null, ally.getX(), ally.getY(), ally.getZ(), SoundEvents.SHIELD_BLOCK,
                     ally.getSoundSource(), 0.5F, 1.1F);
             // Covering others drains the same meter, and can break the captain open too.

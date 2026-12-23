@@ -19,12 +19,12 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.pathfinder.PathType;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.common.ItemAbilities;
-import net.neoforged.neoforge.common.ItemAbility;
+import net.minecraftforge.common.ToolActions;
+import net.minecraftforge.common.ToolAction;
 
 import javax.annotation.Nullable;
 
@@ -52,7 +52,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
      * keep the vanilla campfire shape.
      */
     @Override
-    protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
                                            CollisionContext context) {
         if (context instanceof EntityCollisionContext entityContext
                 && entityContext.getEntity() instanceof NpcEntity) {
@@ -71,8 +71,8 @@ public class TravelerCampfireBlock extends CampfireBlock {
      */
     @Nullable
     @Override
-    public PathType getBlockPathType(BlockState state, BlockGetter level, BlockPos pos, @Nullable Mob mob) {
-        return PathType.DAMAGE_FIRE;
+    public BlockPathTypes getBlockPathType(BlockState state, BlockGetter level, BlockPos pos, @Nullable Mob mob) {
+        return BlockPathTypes.DAMAGE_FIRE;
     }
 
     /** No block entity: nothing to cook, nothing to drop. */
@@ -101,7 +101,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
 
     // Water does not put it out, and flowing water stops at it.
     @Override
-    public boolean canPlaceLiquid(@Nullable Player player, BlockGetter level, BlockPos pos,
+    public boolean canPlaceLiquid(BlockGetter level, BlockPos pos,
                                   BlockState state, Fluid fluid) {
         return false;
     }
@@ -114,9 +114,9 @@ public class TravelerCampfireBlock extends CampfireBlock {
     /** Dousing it with a shovel counts as breaking it: warned once, then it upsets the campers. */
     @Nullable
     @Override
-    public BlockState getToolModifiedState(BlockState state, UseOnContext context, ItemAbility itemAbility,
+    public BlockState getToolModifiedState(BlockState state, UseOnContext context, ToolAction itemAbility,
                                            boolean simulate) {
-        if (itemAbility != ItemAbilities.SHOVEL_DOUSE) {
+        if (itemAbility != ToolActions.SHOVEL_FLATTEN) {
             return super.getToolModifiedState(state, context, itemAbility, simulate);
         }
         if (!simulate && context.getLevel() instanceof ServerLevel level && context.getPlayer() != null
@@ -128,13 +128,13 @@ public class TravelerCampfireBlock extends CampfireBlock {
 
     /** Anything else that puts it out (a splash of water) has it light again. */
     @Override
-    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+    public void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
         if (!level.isClientSide && !state.getValue(LIT)) level.scheduleTick(pos, this, 20);
     }
 
     @Override
-    protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+    public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         if (!state.getValue(LIT)) {
             level.setBlock(pos, state.setValue(LIT, true).setValue(WATERLOGGED, false), 3);
         }

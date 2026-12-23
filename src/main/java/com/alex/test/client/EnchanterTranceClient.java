@@ -13,11 +13,11 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.TickEvent;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -32,7 +32,7 @@ import java.util.Map;
  * clips. Also runs the one ominous loop (the nearest entranced enchanter's)
  * and ducks the calm enchanting loop under it.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class EnchanterTranceClient {
     /** mixamo_enchant_seize / _release lengths, in ticks. */
     private static final int SEIZE_TICKS = 33;
@@ -62,7 +62,8 @@ public final class EnchanterTranceClient {
     }
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;

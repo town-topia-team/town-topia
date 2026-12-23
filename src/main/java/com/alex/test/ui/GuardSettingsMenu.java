@@ -5,7 +5,7 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.guard.settings.GuardMobPolicy;
 import com.alex.test.village.villagers.guard.settings.GuardSettings;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -24,15 +24,15 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
     public record BehaviorSetting(ResourceLocation id, String name, boolean enabled) {}
 
     public static final ResourceLocation PROTECT_PLAYER_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "protect_player");
+            new ResourceLocation(DynamicVillages.MODID, "protect_player");
     public static final ResourceLocation FOLLOW_PLAYER_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "follow_player");
+            new ResourceLocation(DynamicVillages.MODID, "follow_player");
     public static final ResourceLocation ATTACK_HOSTILE_MOBS_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "attack_hostile_mobs");
+            new ResourceLocation(DynamicVillages.MODID, "attack_hostile_mobs");
     public static final ResourceLocation PATROL_AT_NIGHT_ONLY_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "patrol_at_night_only");
+            new ResourceLocation(DynamicVillages.MODID, "patrol_at_night_only");
     public static final ResourceLocation USE_GUARD_POSTS_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "use_guard_posts");
+            new ResourceLocation(DynamicVillages.MODID, "use_guard_posts");
 
     private final int villagerId;
     @Nullable private final NpcEntity villager;
@@ -52,7 +52,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         this.guardPostTimeSeconds = settings.guardPostStaySeconds();
     }
 
-    public GuardSettingsMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public GuardSettingsMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.GUARD_SETTINGS_MENU.get(), id);
         this.villagerId = buffer.readVarInt();
         this.villager = null;
@@ -83,7 +83,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         this.guardPostTimeSeconds = buffer.readVarInt();
     }
 
-    public static void writeOpeningData(RegistryFriendlyByteBuf buffer, NpcEntity villager) {
+    public static void writeOpeningData(FriendlyByteBuf buffer, NpcEntity villager) {
         GuardSettings settings = GuardSettings.of(villager);
         List<SwordSetting> swords = swordSnapshot(settings);
         List<MobSetting> mobs = mobSnapshot(settings);

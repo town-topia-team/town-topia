@@ -15,7 +15,7 @@ import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 /**
  * Draws a guard's or captain's shield while it is raised.
@@ -93,7 +93,7 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         // elbow spin was taken out (tools/ElbowUntwist.java) key it to keep the shield in place.
         poseStack.translate(-shieldBone.getPosX() / 16f, shieldBone.getPosY() / 16f, shieldBone.getPosZ() / 16f);
         // The bone's own turn, as set in Blockbench (GeckoLib's order: Z, Y, X).
-        RenderUtil.rotateMatrixAroundBone(poseStack, shieldBone);
+        RenderUtils.rotateMatrixAroundBone(poseStack, shieldBone);
         poseStack.translate(tune.offsetX() / 16f, tune.offsetY() / 16f, tune.offsetZ() / 16f);
         poseStack.mulPose(Axis.XP.rotationDegrees(tune.rotX()));
         poseStack.mulPose(Axis.YP.rotationDegrees(tune.rotY()));

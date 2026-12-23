@@ -86,7 +86,7 @@ public enum VillagerTheme {
         this.geoFolder = "geo/" + name().toLowerCase(Locale.ROOT) + "/";
     }
 
-    private static final ResourceLocation NO_GEO = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "none");
+    private static final ResourceLocation NO_GEO = new ResourceLocation(DynamicVillages.MODID, "none");
 
     /**
      * This set's own rig for a skin ({@code geo/london/guard_2.json}: base_villager with that skin's 3D pieces), or
@@ -98,7 +98,7 @@ public enum VillagerTheme {
         if (this == CLASSIC) return null;
         ResourceLocation geo = geos.get(skin);
         if (geo == null) {
-            ResourceLocation file = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, geoFolder + skin + ".json");
+            ResourceLocation file = new ResourceLocation(DynamicVillages.MODID, geoFolder + skin + ".json");
             geo = exists(file) ? file : NO_GEO;
             geos.put(skin, geo);
         }
@@ -283,7 +283,7 @@ public enum VillagerTheme {
     /** {@code textures/entity/x.png} in this set's folder; a file outside today's folder is the same in every set. */
     ResourceLocation inThisSet(ResourceLocation classic) {
         if (this == CLASSIC || !classic.getPath().startsWith(CLASSIC_FOLDER)) return classic;
-        return ResourceLocation.fromNamespaceAndPath(classic.getNamespace(),
+        return new ResourceLocation(classic.getNamespace(),
                 folder + classic.getPath().substring(CLASSIC_FOLDER.length()));
     }
 
@@ -364,7 +364,7 @@ public enum VillagerTheme {
 
         /** {@code textures/entity/<name>.png} of this mod. */
         public static Skin of(String name) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(new ResourceLocation(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), false);
         }
 
@@ -373,7 +373,7 @@ public enum VillagerTheme {
          * and the caller draws its stand-in. Not counted on the Theme tab.
          */
         public static Skin own(String name) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(new ResourceLocation(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), true);
         }
 

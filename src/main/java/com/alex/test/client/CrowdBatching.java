@@ -4,8 +4,7 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.mixin.BufferSourceAccessor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -14,13 +13,16 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import org.lwjgl.system.MemoryUtil;
 
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -55,7 +57,7 @@ import java.util.Map;
  * trips a frame in the same test). {@code /villagerfps crowd on|off}, {@code crowd all on|off}.
  * Render thread only.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class CrowdBatching {
 
     /** {@code /villagerfps crowd on|off}. */
@@ -89,17 +91,34 @@ public final class CrowdBatching {
     private static int biggestBatch;
     private static int countedFrames;
 
+    /** {@code BufferBuilder.buffer}, to free an idle slot's memory (1.20.1's builder has no close); null once unusable. */
+    private static Field bufferField;
+    private static boolean bufferFieldLooked;
+
     private CrowdBatching() {}
+
+    /**
+     * {@code RenderType.sortOnUpload}, which 1.20.1 keeps private: added to every render type
+     * by {@code mixin/RenderTypeDrawMixin}.
+     */
+    public interface SortedType {
+        boolean dv$sortOnUpload();
+    }
+
+    private static boolean sorted(RenderType type) {
+        return ((SortedType) type).dv$sortOnUpload();
+    }
 
     private static final class Slot {
         final RenderType type;
-        final ByteBufferBuilder bytes;
-        BufferBuilder builder;
+        /** Its own buffer, open ({@code building()}) while it holds this frame's vertices. */
+        final BufferBuilder builder;
         int usedFrame;
 
         Slot(RenderType type) {
             this.type = type;
-            this.bytes = new ByteBufferBuilder(Math.max(type.bufferSize(), START_BYTES));
+            // 1.20.1's BufferBuilder takes a sixth of the bytes it allocates (render types count that way too).
+            this.builder = new BufferBuilder(Math.max(type.bufferSize(), START_BYTES / 6));
         }
     }
 
@@ -116,8 +135,8 @@ public final class CrowdBatching {
                 slot = new Slot(type);
                 SLOTS.put(type, slot);
             }
-            if (slot.builder == null) {
-                slot.builder = new BufferBuilder(slot.bytes, type.mode(), type.format());
+            if (!slot.builder.building()) {
+                slot.builder.begin(type.mode(), type.format());
                 started.add(slot);
             }
             slot.usedFrame = frame;
@@ -179,7 +198,7 @@ public final class CrowdBatching {
             KEPT.put(type, known);
         }
         // Sorted types (text, see-through skins) only with allMobs: sent last, sorted (send()).
-        return known && (allMobs || !type.sortOnUpload());
+        return known && (allMobs || !sorted(type));
     }
 
     private static boolean irisLoaded() {
@@ -214,10 +233,10 @@ public final class CrowdBatching {
         // Solid and cut-out batches first, then the see-through ones that need sorting, so
         // a name tag's half-clear backing never hides a mob drawn after it.
         for (Slot slot : started) {
-            if (!slot.type.sortOnUpload()) send(slot);
+            if (!sorted(slot.type)) send(slot);
         }
         for (Slot slot : started) {
-            if (slot.type.sortOnUpload()) send(slot);
+            if (sorted(slot.type)) send(slot);
         }
         started.clear();
         sendNanos += System.nanoTime() - start;
@@ -225,15 +244,20 @@ public final class CrowdBatching {
 
     private static void send(Slot slot) {
         BufferBuilder builder = slot.builder;
-        slot.builder = null;
-        MeshData mesh = builder.build();
+        // Back to front, as Minecraft's own buffer sorts one when it sends it.
+        if (sorted(slot.type)) builder.setQuadSorting(RenderSystem.getVertexSorting());
+        BufferBuilder.RenderedBuffer mesh = builder.endOrDiscardIfEmpty();
         if (mesh == null) return;
         int bytes = mesh.vertexBuffer().remaining();
         sentBytes += bytes;
         biggestBatch = Math.max(biggestBatch, bytes);
-        // Back to front, as Minecraft's own buffer sorts one when it sends it.
-        if (slot.type.sortOnUpload()) mesh.sortQuads(slot.bytes, RenderSystem.getVertexSorting());
-        slot.type.draw(mesh);              // closes the mesh, which frees the buffer for next frame
+        // RenderType.end without its build (done above, to count the bytes); the draw is
+        // counted here since RenderTypeDrawMixin only sees end().
+        ClientCostLog.drawStart();
+        slot.type.setupRenderState();
+        BufferUploader.drawWithShader(mesh);   // uploads and releases the mesh: the buffer is free for next frame
+        slot.type.clearRenderState();
+        ClientCostLog.drawEnd();
         sentBatches++;
     }
 
@@ -244,13 +268,12 @@ public final class CrowdBatching {
      * Buffers of textures nobody used for a while are freed.
      */
     @SubscribeEvent
-    public static void onFrameEnd(RenderFrameEvent.Post event) {
+    public static void onFrameEnd(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         inWorldEntity = false;
         if (!started.isEmpty()) {
             for (Slot slot : started) {
-                MeshData mesh = slot.builder.build();
-                if (mesh != null) mesh.close();
-                slot.builder = null;
+                slot.builder.end().release();
             }
             started.clear();
             droppedFrames++;
@@ -263,11 +286,51 @@ public final class CrowdBatching {
         if (frame % IDLE_FRAMES == 0) {
             for (Iterator<Slot> it = SLOTS.values().iterator(); it.hasNext(); ) {
                 Slot slot = it.next();
-                if (frame - slot.usedFrame > IDLE_FRAMES) {
-                    slot.bytes.close();
-                    it.remove();
-                }
+                if (frame - slot.usedFrame > IDLE_FRAMES && freeNative(slot.builder)) it.remove();
             }
+        }
+    }
+
+    /**
+     * Gives a builder's native memory back, as closing 1.21's {@code ByteBufferBuilder} did:
+     * 1.20.1's BufferBuilder has no close (vanilla keeps its few for the whole game). Its
+     * {@code ByteBuffer} field (found by type, names differ at run time) is freed with the
+     * allocator that made it ({@code MemoryTracker}); the builder is unusable after. False
+     * (memory kept) if that field cannot be reached. Also used by the map views in ui/screen.
+     * Render thread.
+     */
+    public static boolean freeNative(BufferBuilder builder) {
+        if (!bufferFieldLooked) {
+            bufferFieldLooked = true;
+            try {
+                Field only = null;
+                int found = 0;
+                for (Field f : BufferBuilder.class.getDeclaredFields()) {
+                    if (f.getType() != ByteBuffer.class || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    found++;
+                    if (only == null || f.getName().equals("buffer")) only = f;
+                }
+                // Another mod adding a second buffer field: only the vanilla name is trusted then.
+                if (only != null && (found == 1 || only.getName().equals("buffer"))) {
+                    only.setAccessible(true);
+                    bufferField = only;
+                }
+            } catch (RuntimeException e) {
+                bufferField = null;
+            }
+            if (bufferField == null)
+                DynamicVillages.LOGGER.warn("[CrowdBatching] cannot reach BufferBuilder's memory; buffers it would free stay allocated");
+        }
+        if (bufferField == null) return false;
+        try {
+            ByteBuffer bytes = (ByteBuffer) bufferField.get(builder);
+            if (bytes == null) return true;
+            bufferField.set(builder, null);
+            MemoryUtil.getAllocator(false).free(MemoryUtil.memAddress0(bytes));
+            return true;
+        } catch (IllegalAccessException | RuntimeException e) {
+            bufferField = null;
+            return false;
         }
     }
 

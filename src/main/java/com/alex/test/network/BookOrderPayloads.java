@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -15,7 +15,7 @@ public final class BookOrderPayloads {
 
     /** A new order for {@code level} of enchantment {@code kind}. */
     public record Add(UUID frameId, String kind, int level, boolean once, int count) implements CustomPacketPayload {
-        public static final Type<Add> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Add> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "book_order_add"));
         public static final StreamCodec<FriendlyByteBuf, Add> CODEC = new StreamCodec<>() {
             @Override public Add decode(FriendlyByteBuf buf) {
@@ -34,7 +34,7 @@ public final class BookOrderPayloads {
 
     /** An order's count, or Once and Always. */
     public record Edit(UUID frameId, UUID order, int count, boolean once) implements CustomPacketPayload {
-        public static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Edit> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "book_order_edit"));
         public static final StreamCodec<FriendlyByteBuf, Edit> CODEC = new StreamCodec<>() {
             @Override public Edit decode(FriendlyByteBuf buf) {
@@ -52,7 +52,7 @@ public final class BookOrderPayloads {
 
     /** Removes an order. */
     public record Remove(UUID frameId, UUID order) implements CustomPacketPayload {
-        public static final Type<Remove> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Remove> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "book_order_remove"));
         public static final StreamCodec<FriendlyByteBuf, Remove> CODEC = new StreamCodec<>() {
             @Override public Remove decode(FriendlyByteBuf buf) {
@@ -79,7 +79,7 @@ public final class BookOrderPayloads {
     /** The Enchanter page's live state. */
     public record Status(UUID frameId, List<RowView> rows, List<DoneView> history, List<ChoiceView> choices,
                          String header) implements CustomPacketPayload {
-        public static final Type<Status> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Status> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "book_order_status"));
         public static final StreamCodec<FriendlyByteBuf, Status> CODEC = new StreamCodec<>() {
             @Override public Status decode(FriendlyByteBuf buf) {

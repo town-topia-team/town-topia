@@ -14,7 +14,6 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -25,10 +24,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import com.alex.test.network.compat.PacketDistributor;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -179,11 +178,11 @@ public final class StuckWatch {
      * entities do, so brains and walkers do not run on with frozen bodies.
      */
     public static boolean worldHeld(Level level) {
-        return !level.tickRateManager().runsNormally();
+        return false; // 1.20.1 has no tick freeze (it came in 1.20.3): the world never holds
     }
 
     public static boolean worldHeld(MinecraftServer server) {
-        return !server.tickRateManager().runsNormally();
+        return false;
     }
 
     /** Whether this villager is one to record: near a player, and the one picked if one is. */
@@ -288,13 +287,7 @@ public final class StuckWatch {
                     "Fly to it")).append(" ").append(reportButton(c)));
             return;
         }
-        ServerTickRateManager ticks = server.tickRateManager();
-        if (!ticks.isFrozen()) {
-            ticks.setFrozen(true);
-            weFroze = true;
-        } else if (ticks.isSteppingForward()) {
-            ticks.stopStepping();
-        }
+        // 1.20.1 has no tick freeze: the catch is shown and saved, and the world runs on.
         viewing = true;
         glow(npc);
         tell(server, catchMessage(c));
@@ -337,13 +330,8 @@ public final class StuckWatch {
 
     /** Unfreezes (if this froze it), back to full speed, hands brains back, takes the ghost down. */
     public static void resume(MinecraftServer server) {
-        ServerTickRateManager ticks = server.tickRateManager();
-        if (weFroze && ticks.isFrozen()) ticks.setFrozen(false);
         weFroze = false;
-        if (savedRate > 0.0F) {
-            ticks.setTickRate(savedRate);
-            savedRate = -1.0F;
-        }
+        savedRate = -1.0F;
         for (Map.Entry<VillagerModel, Boolean> held : BRAIN_HELD.entrySet()) {
             held.getKey().setBrainSuspended(held.getValue());
         }
@@ -360,15 +348,12 @@ public final class StuckWatch {
 
     /** Lets the frozen world run {@code ticks} ticks; false when it is not frozen. */
     public static boolean step(MinecraftServer server, int ticks) {
-        return server.tickRateManager().stepGameIfPaused(ticks);
+        return false; // never frozen on 1.20.1
     }
 
     /** Unfreezes at {@code tps} ticks a second (slow motion) until resume. */
     public static void play(MinecraftServer server, float tps) {
-        ServerTickRateManager ticks = server.tickRateManager();
-        if (savedRate < 0.0F) savedRate = ticks.tickrate();
-        ticks.setTickRate(tps);
-        if (ticks.isFrozen()) ticks.setFrozen(false);
+        // 1.20.1 cannot change the tick rate (no /tick before 1.20.3); the world already runs at full speed.
         weFroze = false;
     }
 
@@ -396,13 +381,7 @@ public final class StuckWatch {
             return Component.literal("It was not walking in the recorded time; nothing to put it back to.")
                     .withStyle(ChatFormatting.RED);
         }
-        ServerTickRateManager ticks = server.tickRateManager();
-        if (!ticks.isFrozen()) {
-            ticks.setFrozen(true);
-            weFroze = true;
-        } else if (ticks.isSteppingForward()) {
-            ticks.stopStepping();
-        }
+        // 1.20.1 has no tick freeze: the catch is shown and saved, and the world runs on.
         viewing = true;
         BRAIN_HELD.putIfAbsent(model, model.isBrainSuspended());
         model.setBrainSuspended(true);

@@ -34,7 +34,7 @@ public final class WoodCutting {
         for (String suffix : LOG_SUFFIXES) {
             if (!path.endsWith(suffix)) continue;
             String wood = path.substring(0, path.length() - suffix.length());
-            Item planks = BuiltInRegistries.ITEM.getOptional(ResourceLocation.fromNamespaceAndPath(
+            Item planks = BuiltInRegistries.ITEM.getOptional(new ResourceLocation(
                     id.getNamespace(), wood + "_planks")).orElse(Items.AIR);
             if (planks != Items.AIR && planks.builtInRegistryHolder().is(ItemTags.PLANKS)) return planks;
         }

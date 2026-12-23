@@ -25,8 +25,8 @@ import java.util.function.IntUnaryOperator;
 public final class VillagerNameBook extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_names";
-    private static final SavedData.Factory<VillagerNameBook> FACTORY =
-            new SavedData.Factory<>(VillagerNameBook::new, VillagerNameBook::load, null);
+    private static final com.alex.test.compat.Saved.Factory<VillagerNameBook> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(VillagerNameBook::new, VillagerNameBook::load, null);
 
     /** {@link VillagerNames#key} of a name to the npcId holding it. */
     private final Map<String, UUID> owners = new HashMap<>();
@@ -34,7 +34,7 @@ public final class VillagerNameBook extends SavedData {
     private final Map<String, Integer> firstNames = new HashMap<>();
 
     public static VillagerNameBook get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     public boolean isTaken(String name) {
@@ -85,7 +85,8 @@ public final class VillagerNameBook extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         // The names as given (with capitals) are not kept here, only the key; the
         // villager keeps its own spelling, and only the key is ever compared.
         ListTag list = new ListTag();

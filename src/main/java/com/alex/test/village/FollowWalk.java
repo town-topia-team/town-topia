@@ -563,7 +563,7 @@ public final class FollowWalk extends MoveToCommand {
                 && rise > StepRules.STEP_UP && rise <= JOIN_JUMP_MOST
                 && dist <= 0.5 + npc.getBbWidth() * 0.5 + JOIN_JUMP_SLACK) {
             WalkBody.cancelStairAssist(npc);
-            npc.jumpFromGround();
+            ((com.alex.test.mixin.LivingEntityJumpInvoker) npc).towntopia$jumpFromGround();
             hopCooldown = HOP_COOLDOWN_TICKS;
         } else if (nearStairs(level, npc)) {
             WalkBody.stairAssist(npc, STAIR_ASSIST_TICKS);
@@ -772,7 +772,7 @@ public final class FollowWalk extends MoveToCommand {
         }
         if (hopsAtMark >= MAX_HOPS) return false;
         WalkBody.cancelStairAssist(npc);
-        npc.jumpFromGround();
+        ((com.alex.test.mixin.LivingEntityJumpInvoker) npc).towntopia$jumpFromGround();
         if (npc.getDeltaMovement().y <= JUMP_REFUSED_RISE) {
             lastHopResult = "jump refused";
             hopCooldown = HOP_COOLDOWN_TICKS;

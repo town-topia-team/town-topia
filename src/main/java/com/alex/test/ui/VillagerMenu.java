@@ -12,7 +12,7 @@ import com.alex.test.village.stats.WellbeingSystem;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.core.ProfessionSkill;
 import com.alex.test.village.villagers.registry.VillagerJobManager;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
@@ -120,7 +120,7 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
      * (Minecraft's plain {@code openMenu}, as a spectator's right-click did before 10-22): an
      * empty window that {@code VillagerScreen} closes on its first tick, instead of a crash.
      */
-    public VillagerMenu(int id, Inventory playerInventory, @Nullable RegistryFriendlyByteBuf buffer) {
+    public VillagerMenu(int id, Inventory playerInventory, @Nullable FriendlyByteBuf buffer) {
         super(DynamicVillages.VILLAGER_MENU.get(), id);
         this.missingOpeningData = buffer == null;
         if (missingOpeningData) {
@@ -165,7 +165,7 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
     }
 
     public static void writeOpeningData(
-            RegistryFriendlyByteBuf buffer, NpcEntity villager, Player player) {
+            FriendlyByteBuf buffer, NpcEntity villager, Player player) {
         villager.ensureProfessionSkillsInitialized();
         buffer.writeVarInt(villager.getId());
         buffer.writeVarInt(villager.getProfession().ordinal());

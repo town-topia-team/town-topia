@@ -95,6 +95,15 @@ public final class TestCommands {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("vtest")
                 .requires(source -> source.hasPermission(2));
 
+        // 1.20.1 has no /tick sprint (1.20.3): the harness runs game time unpaced through this instead.
+        root.then(Commands.literal("sprint")
+                .then(Commands.argument("ticks", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1))
+                        .executes(ctx -> {
+                            int ticks = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "ticks");
+                            TestSprint.start(ticks);
+                            return ok(ctx, "sprinting " + ticks + " ticks");
+                        })));
+
         // The player-emulation half of the surface lives in its own class; this
         // file was already long enough that a misplaced bracket was a recurring
         // bug (see the note under "Command subtrees").
@@ -767,7 +776,7 @@ public final class TestCommands {
         NpcEntity travellerNpc = (NpcEntity) traveller;
         boolean memberBefore = travellerNpc.isVillageMember();
         boolean linkBefore = travellerNpc.getVillageLink() != null;
-        ServerPlayer recruiter = net.neoforged.neoforge.common.util.FakePlayerFactory
+        ServerPlayer recruiter = net.minecraftforge.common.util.FakePlayerFactory
                 .get(level, TEST_RECRUITER);
         recruiter.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
                 new net.minecraft.world.item.ItemStack(com.alex.test.ModItems.FARMER_TOKEN.get()));
@@ -820,7 +829,7 @@ public final class TestCommands {
 
         int given = 0;
         while (given < count) {
-            int batch = Math.min(count - given, item.getDefaultMaxStackSize());
+            int batch = Math.min(count - given, item.getMaxStackSize());
             net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(item, batch);
             if (village != null) com.alex.test.village.tokens.VillageTokenBinding.bind(stack, village);
             if (!npc.getInventory().addItem(stack)) {
@@ -839,10 +848,10 @@ public final class TestCommands {
         var holder = ctx.getSource().getServer().getRecipeManager().byKey(key);
         if (holder.isEmpty()) return ok(ctx, "recipe=" + id + " found=false");
 
-        net.minecraft.world.item.ItemStack result = holder.get().value()
+        net.minecraft.world.item.ItemStack result = holder.get()
                 .getResultItem(ctx.getSource().getServer().registryAccess());
         return ok(ctx, String.format("recipe=%s found=true type=%s result=%s x%d",
-                id, holder.get().value().getType(),
+                id, holder.get().getType(),
                 net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(result.getItem()),
                 result.getCount()));
     }
@@ -910,7 +919,7 @@ public final class TestCommands {
                 .findVillageAt(level, pos);
         if (mgr == null) return err(ctx, "no village contains " + pos.toShortString());
 
-        ServerPlayer buyer = net.neoforged.neoforge.common.util.FakePlayerFactory
+        ServerPlayer buyer = net.minecraftforge.common.util.FakePlayerFactory
                 .get(level, TEST_BUYER);
         buyer.getInventory().clearContent();
         if (emeralds > 0) {
@@ -948,7 +957,7 @@ public final class TestCommands {
         net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(
                 net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
 
-        ServerPlayer player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(level, TEST_CREATIVE);
+        ServerPlayer player = net.minecraftforge.common.util.FakePlayerFactory.get(level, TEST_CREATIVE);
         player.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
         try {
@@ -1164,7 +1173,7 @@ public final class TestCommands {
      * point for both a player and a dispenser and the only one that fires
      * {@code BonemealEvent}. That matters: vanilla's bonemeal path calls
      * {@code CropBlock.growCrops} directly and fires no
-     * {@code CropGrowEvent.Post}, so a crop forced to maturity this way is
+     * {@code BlockEvent.CropGrowEvent.Post}, so a crop forced to maturity this way is
      * invisible to the village unless the mod listens for the bonemeal itself.
      * A {@code /setblock} of an age-7 crop would not exercise any of that.
      */
@@ -1346,12 +1355,12 @@ public final class TestCommands {
         if (!(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.BellBlock)) {
             return err(ctx, "no bell at " + pos.toShortString());
         }
-        net.neoforged.neoforge.common.util.FakePlayer ringer =
-                net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level);
+        net.minecraftforge.common.util.FakePlayer ringer =
+                net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(level);
         ringer.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 1.5);
         net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
                 net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.SOUTH, pos, false);
-        net.neoforged.neoforge.common.CommonHooks.onRightClickBlock(
+        net.minecraftforge.common.ForgeHooks.onRightClickBlock(
                 ringer, net.minecraft.world.InteractionHand.MAIN_HAND, pos, hit);
         return ok(ctx, "rang bell at " + pos.toShortString());
     }
@@ -1372,7 +1381,7 @@ public final class TestCommands {
         int placed = 0;
         int remaining = count;
         while (remaining > 0) {
-            int batch = Math.min(remaining, item.getDefaultMaxStackSize());
+            int batch = Math.min(remaining, item.getMaxStackSize());
             net.minecraft.world.item.ItemStack issued = new net.minecraft.world.item.ItemStack(item, batch);
             com.alex.test.village.tokens.VillageTokenBinding.bind(issued, mgr);
             int stored = ScenarioBuilder.stockStorage(level, mgr, issued);

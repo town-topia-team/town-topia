@@ -14,7 +14,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.common.NeoForge;
+import net.minecraftforge.common.MinecraftForge;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -168,7 +168,8 @@ public final class VillageNames {
      */
     public static String generatedName(VillageManager village) {
         String generated = village.rules().generatedName();
-        if (!generated.isEmpty() || !(village.getLevel() instanceof ServerLevel level)) return generated;
+        ServerLevel level = village.getLevel();
+        if (!generated.isEmpty() || level == null) return generated;
         java.util.Set<String> taken = new java.util.HashSet<>();
         for (VillageManagerRegistry.NameOf other : VillageManagerRegistry.get(level.getServer()).villageNames()) {
             if (!other.name().isEmpty()) taken.add(key(other.name()));
@@ -303,13 +304,13 @@ public final class VillageNames {
             }
         } else if (old.isEmpty()) {
             // Nothing of ours to reset, but another mod's own parts (a style) may still go back with the event.
-            NeoForge.EVENT_BUS.post(new VillageRenamedEvent(village, old, "", by));
+            MinecraftForge.EVENT_BUS.post(new VillageRenamedEvent(village, old, "", by));
             VillageNameSync.markChanged();
             return null;
         }
         village.rules().setName(name);
         village.markPersistentDataDirty();
-        NeoForge.EVENT_BUS.post(new VillageRenamedEvent(village, old, name, by));
+        MinecraftForge.EVENT_BUS.post(new VillageRenamedEvent(village, old, name, by));
         VillageNameSync.markChanged();
 
         String who = by == null ? "The server" : by.getGameProfile().getName();
@@ -320,7 +321,8 @@ public final class VillageNames {
                         who, defaultName(village, Form.TITLE))
                 : Tr.c("chat.dynamicvillages.name.renamed_line", "%s renamed the village to %s.",
                         who, get(village, Form.TITLE));
-        if (village.getLevel() instanceof ServerLevel level) {
+        ServerLevel level = village.getLevel();
+        if (level != null) {
             BlockPos at = village.getBellPos() != null ? village.getBellPos() : BlockPos.ZERO;
             VillageLog.record(village, level, VillageLog.Kind.TOWN_HALL, line, null, at);
             tellVillage(village, level, line);

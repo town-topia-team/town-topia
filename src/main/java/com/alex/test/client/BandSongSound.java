@@ -8,16 +8,15 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.FloatSampleSource;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
@@ -33,7 +32,7 @@ import java.util.concurrent.CompletableFuture;
  * and a part's gain follows whether a bard is playing it, which the server sends as it
  * changes. One per band; a new play-through replaces the last.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class BandSongSound extends AbstractTickableSoundInstance {
     private static final Map<UUID, BandSongSound> PLAYING = new HashMap<>();
     /** The recordings, in {@link BandSongPayload} part order. */
@@ -114,12 +113,12 @@ public final class BandSongSound extends AbstractTickableSoundInstance {
         @SuppressWarnings("unchecked")
         CompletableFuture<AudioStream>[] opening = new CompletableFuture[PART_FILES.length];
         for (int i = 0; i < PART_FILES.length; i++) {
-            opening[i] = soundBuffers.getStream(ResourceLocation.fromNamespaceAndPath(
+            opening[i] = soundBuffers.getStream(new ResourceLocation(
                     DynamicVillages.MODID, "sounds/bard/" + PART_FILES[i] + ".ogg"), false);
         }
         return CompletableFuture.allOf(opening).thenApply(done -> {
-            FloatSampleSource[] parts = new FloatSampleSource[opening.length];
-            for (int i = 0; i < opening.length; i++) parts[i] = (FloatSampleSource) opening[i].join();
+            AudioStream[] parts = new AudioStream[opening.length];
+            for (int i = 0; i < opening.length; i++) parts[i] = opening[i].join();
             BandMixStream stream = new BandMixStream(parts, gains);
             float rate = stream.getFormat().getSampleRate();
             try {

@@ -7,17 +7,15 @@ import com.alex.test.ui.MayorStatsMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import javax.annotation.Nullable;
 
@@ -33,7 +31,7 @@ import javax.annotation.Nullable;
 public final class RaidPayloads {
 
     /** The page's lines: Minecraft's text codec with the game's registries, so a line may also carry an item. */
-    private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
+    private static final StreamCodec<FriendlyByteBuf, Component> TEXT = com.alex.test.network.compat.ByteBufCodecs.COMPONENT;
 
     private RaidPayloads() {}
 
@@ -83,7 +81,7 @@ public final class RaidPayloads {
 
     /** "What are this village's raids doing?" */
     public record RequestInfo(int mayorId) implements CustomPacketPayload {
-        public static final Type<RequestInfo> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RequestInfo> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "raid_request_info"));
         public static final StreamCodec<FriendlyByteBuf, RequestInfo> CODEC = new StreamCodec<>() {
             @Override public RequestInfo decode(FriendlyByteBuf buffer) {
@@ -98,7 +96,7 @@ public final class RaidPayloads {
 
     /** "Raids should come this often" ({@link RaidFrequency} ordinal). */
     public record SetFrequency(int mayorId, int frequency) implements CustomPacketPayload {
-        public static final Type<SetFrequency> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetFrequency> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "raid_set_frequency"));
         public static final StreamCodec<FriendlyByteBuf, SetFrequency> CODEC = new StreamCodec<>() {
             @Override public SetFrequency decode(FriendlyByteBuf buffer) {
@@ -120,10 +118,10 @@ public final class RaidPayloads {
      */
     public record Info(int mayorId, int frequency, Component status, int fame, Component totals, int bestOmen,
                        java.util.List<Component> history) implements CustomPacketPayload {
-        public static final Type<Info> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Info> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "raid_info"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
-            @Override public Info decode(RegistryFriendlyByteBuf buffer) {
+        public static final StreamCodec<FriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
+            @Override public Info decode(FriendlyByteBuf buffer) {
                 int mayorId = buffer.readVarInt();
                 int frequency = buffer.readVarInt();
                 Component status = TEXT.decode(buffer);
@@ -135,7 +133,7 @@ public final class RaidPayloads {
                 for (int i = 0; i < lines; i++) history.add(TEXT.decode(buffer));
                 return new Info(mayorId, frequency, status, fame, totals, bestOmen, history);
             }
-            @Override public void encode(RegistryFriendlyByteBuf buffer, Info payload) {
+            @Override public void encode(FriendlyByteBuf buffer, Info payload) {
                 buffer.writeVarInt(payload.mayorId());
                 buffer.writeVarInt(payload.frequency());
                 TEXT.encode(buffer, payload.status());

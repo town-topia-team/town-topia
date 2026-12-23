@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 /**
  * The cauldrons a farmer has washed in, per dimension: their water is muddy
@@ -30,13 +30,13 @@ public final class MuddyCauldrons extends SavedData {
     public static final int SWEEP_TICKS = 200;
 
     private static final String DATA_NAME = "dynamicvillages_muddy_cauldrons";
-    private static final SavedData.Factory<MuddyCauldrons> FACTORY =
-            new SavedData.Factory<>(MuddyCauldrons::new, MuddyCauldrons::load, null);
+    private static final com.alex.test.compat.Saved.Factory<MuddyCauldrons> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(MuddyCauldrons::new, MuddyCauldrons::load, null);
 
     private final LongOpenHashSet marked = new LongOpenHashSet();
 
     private static MuddyCauldrons get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** Mark the cauldron's water muddy and tell the players who can see it. */
@@ -99,7 +99,8 @@ public final class MuddyCauldrons extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.putLongArray("Marked", marked.toLongArray());
         return tag;
     }

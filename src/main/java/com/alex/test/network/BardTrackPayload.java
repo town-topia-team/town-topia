@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.UUID;
@@ -20,7 +20,7 @@ public record BardTrackPayload(UUID bardId, int entityId, ResourceLocation sound
     /** START plays {@code sound}; STOP ends every recording this bard is playing. */
     public static final int START = 0, STOP = 1;
     public static final Type<BardTrackPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_track"));
+            new ResourceLocation(DynamicVillages.MODID, "bard_track"));
     public static final StreamCodec<FriendlyByteBuf, BardTrackPayload> CODEC = new StreamCodec<>() {
         @Override
         public BardTrackPayload decode(FriendlyByteBuf buf) {

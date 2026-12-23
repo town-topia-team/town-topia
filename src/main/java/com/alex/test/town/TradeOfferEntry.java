@@ -1,6 +1,6 @@
 package com.alex.test.town;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 /**
  * One line of the Mayor's shop as the client sees it.
@@ -27,7 +27,7 @@ public record TradeOfferEntry(
          */
         String hint
 ) {
-    public void write(RegistryFriendlyByteBuf buffer) {
+    public void write(FriendlyByteBuf buffer) {
         buffer.writeUtf(itemId);
         buffer.writeUtf(displayName);
         buffer.writeVarInt(price);
@@ -35,7 +35,7 @@ public record TradeOfferEntry(
         buffer.writeUtf(hint);
     }
 
-    public static TradeOfferEntry read(RegistryFriendlyByteBuf buffer) {
+    public static TradeOfferEntry read(FriendlyByteBuf buffer) {
         String itemId = buffer.readUtf();
         String displayName = buffer.readUtf();
         int price = buffer.readVarInt();

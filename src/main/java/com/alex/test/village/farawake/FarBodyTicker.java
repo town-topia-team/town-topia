@@ -57,7 +57,7 @@ final class FarBodyTicker {
         if (npc.lastBodyTickTime() == now || sl.isPositionEntityTicking(npc.blockPosition())) {
             return Result.MINECRAFT;
         }
-        if (sl.tickRateManager().isEntityFrozen(npc)) return Result.FROZEN;
+        // 1.20.1 has no tick freeze (1.20.3), so a body is never FROZEN here.
         if (FarAwake.sleepSkip && npc.isSleeping()) return Result.ASLEEP;
         UUID id = npc.getNpcId();
         Long until = COOLDOWN_UNTIL.get(id);

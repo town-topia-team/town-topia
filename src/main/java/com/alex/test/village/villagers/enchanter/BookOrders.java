@@ -8,7 +8,6 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -18,8 +17,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.CustomData;
-import net.minecraft.world.item.component.ItemLore;
+import com.alex.test.compat.CustomData;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import javax.annotation.Nullable;
@@ -55,8 +53,8 @@ import java.util.UUID;
  */
 public final class BookOrders extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_book_orders";
-    private static final SavedData.Factory<BookOrders> FACTORY =
-            new SavedData.Factory<>(BookOrders::new, BookOrders::load, null);
+    private static final com.alex.test.compat.Saved.Factory<BookOrders> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(BookOrders::new, BookOrders::load, null);
 
     public static final int MAX_ROWS = 8;
     public static final int MAX_ONCE = 16;
@@ -117,7 +115,7 @@ public final class BookOrders extends SavedData {
     private final Map<UUID, Deque<Done>> history = new HashMap<>();
 
     public static BookOrders get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     // =========================================================================
@@ -149,7 +147,7 @@ public final class BookOrders extends SavedData {
         if (orders.size() >= MAX_ROWS) return false;
         Order order = new Order(UUID.randomUUID(), kindId, level);
         order.once = once;
-        order.count = Math.clamp(count, 1, once ? MAX_ONCE : MAX_ALWAYS);
+        order.count = com.alex.test.compat.J21.clamp(count, 1, once ? MAX_ONCE : MAX_ALWAYS);
         order.placed = now;
         if (by != null) {
             order.orderedBy = by.getUUID();
@@ -170,7 +168,7 @@ public final class BookOrders extends SavedData {
             order.collected = 0;
             order.announced = false;
         }
-        order.count = Math.clamp(count, once ? Math.max(1, order.made) : 1,
+        order.count = com.alex.test.compat.J21.clamp(count, once ? Math.max(1, order.made) : 1,
                 once ? MAX_ONCE : MAX_ALWAYS);
         setDirty();
     }
@@ -247,24 +245,24 @@ public final class BookOrders extends SavedData {
 
     /** Marks a book as made for {@code order}, with a line saying who for. */
     private static void mark(ItemStack book, Order order) {
-        CustomData.update(DataComponents.CUSTOM_DATA, book, tag -> tag.putUUID(TAG_ORDER, order.id));
+        com.alex.test.compat.CustomData.update(book, tag -> tag.putUUID(TAG_ORDER, order.id));
         if (!order.orderedByName.isEmpty()) {
-            book.set(DataComponents.LORE, new ItemLore(List.of(
+            com.alex.test.compat.ItemData.setLore(book, List.of(
                     Component.literal("Made for " + order.orderedByName).withStyle(
-                            net.minecraft.ChatFormatting.GRAY))));
+                            net.minecraft.ChatFormatting.GRAY)));
         }
     }
 
     /** Whether a book was made for a player's order: villagers leave it alone. */
     public static boolean isOrdered(ItemStack stack) {
         if (!stack.is(Items.ENCHANTED_BOOK)) return false;
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data != null && data.getUnsafe().hasUUID(TAG_ORDER);
     }
 
     @Nullable
     private static UUID orderOf(ItemStack stack) {
-        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        CustomData data = com.alex.test.compat.CustomData.get(stack);
         return data != null && data.getUnsafe().hasUUID(TAG_ORDER) ? data.getUnsafe().getUUID(TAG_ORDER) : null;
     }
 
@@ -364,7 +362,8 @@ public final class BookOrders extends SavedData {
     // =========================================================================
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag villages = new ListTag();
         Set<UUID> ids = new LinkedHashSet<>(byVillage.keySet());
         ids.addAll(history.keySet());

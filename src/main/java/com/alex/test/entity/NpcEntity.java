@@ -48,7 +48,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.core.component.DataComponents;
 import java.util.function.IntUnaryOperator;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
@@ -64,8 +63,7 @@ import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.pathfinder.PathFinder;
-import net.minecraft.world.level.pathfinder.PathType;
-import net.minecraft.world.level.pathfinder.PathfindingContext;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.core.particles.ParticleTypes;
@@ -74,7 +72,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -88,11 +85,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.core.animation.AnimatableManager;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.object.PlayState;
+import software.bernie.geckolib.core.animation.RawAnimation;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
@@ -163,7 +160,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final RawAnimation ANIM_SAD_IDLE =
             RawAnimation.begin().thenLoop("mixamo_sad_idle");
     /**
-     * Alex's own Rokoko capture of chopping wood (0911), mirrored, one-armed and
+     * The author's own Rokoko capture of chopping wood (0911), mirrored, one-armed and
      * smoothed. Three things were done to it and each is measured in
      * tools/mocap/batch_takes.py:
      *
@@ -933,7 +930,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         controllers.add(new FastController<NpcEntity>(this, "profession_preview_controller", BLEND, state -> {
             if (!isProfessionAnimationPreview()) return PlayState.STOP;
             var clips = ProfessionAnimationPreview.clips(getProfession());
-            var clip = clips.stream().filter(c -> c.state() == getAnimation()).findFirst().orElse(clips.getFirst());
+            var clip = clips.stream().filter(c -> c.state() == getAnimation()).findFirst().orElse(com.alex.test.compat.J21.first(clips));
             int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
             if (sequence != renderedProfessionPreviewSequence) {
                 state.getController().forceAnimationReset();
@@ -1194,8 +1191,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** The band song's drum part is exactly 48.0 s (TavernBand.SONG_TICKS). */
     private static final int BONGOS_PREVIEW_MUSIC_TICKS = 960;
     /** The violin preview's play-throughs, in order: the first piece once, the rest twice each. */
-    private static final List<net.neoforged.neoforge.registries.DeferredHolder<net.minecraft.sounds.SoundEvent,
-            net.minecraft.sounds.SoundEvent>> VIOLIN_PREVIEW_ORDER = List.of(
+    private static final List<net.minecraftforge.registries.RegistryObject<net.minecraft.sounds.SoundEvent>> VIOLIN_PREVIEW_ORDER = List.of(
             com.alex.test.ModSounds.BARD_SHOWOFF_VIOLIN,
             com.alex.test.ModSounds.BARD_SHOWOFF_VIOLIN_2, com.alex.test.ModSounds.BARD_SHOWOFF_VIOLIN_2,
             com.alex.test.ModSounds.BARD_SHOWOFF_VIOLIN_1, com.alex.test.ModSounds.BARD_SHOWOFF_VIOLIN_1,
@@ -1271,7 +1267,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * it blend in from the pose on screen instead. A clip that simply ends is
      * {@link OverlayBlend}'s, as before.
      */
-    private void reloadWalkWhenLegsHandedBack(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private void reloadWalkWhenLegsHandedBack(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         RawAnimation clip = workClip(state);
         boolean holdsLegs = clip != null && clipKeysLegs(clip);
         if (workClipHeldLegs && !holdsLegs && clip != null) state.getController().forceAnimationReset();
@@ -1290,7 +1286,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (known != null) return known;
         var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
         var anims = cache == null ? null
-                : cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, file));
+                : cache.get(new net.minecraft.resources.ResourceLocation(DynamicVillages.MODID, file));
         var anim = anims == null ? null : anims.getAnimation(name);
         // Not loaded yet: ask again next frame rather than remember a wrong answer.
         if (anim == null) return false;
@@ -1326,7 +1322,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** Whether any overlay is ending or easing out, so the walk controller sits this frame out. */
-    private boolean overlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean overlaysOwnBase(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         int t = tickCount;
         return workBlend.ownsBase(t, workClip(state) != null)
                 || castBlend.ownsBase(t, getAnimation() == VillagerAnimationState.CAST)
@@ -1334,7 +1330,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** The overlays registered after the sleep controller, which a chair sit has to sit out for. */
-    private boolean seatedOverlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean seatedOverlaysOwnBase(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         int t = tickCount;
         return eatBlend.ownsBase(t, eatClip() != null)
                 || readBlend.ownsBase(t, readClip() != null)
@@ -1348,13 +1344,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** What an overlay eases out into: the chair sit when seated, otherwise the standing and walking loop. */
-    private RawAnimation baseClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation baseClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         return isChairSeated() && !isSleeping() ? ANIM_CHAIR_SIT : baseLoopClip(state);
     }
 
     /** chop_controller's clip: the work clip for the state, or the guard's stance standing still. */
     @Nullable
-    private RawAnimation workClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation workClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         RawAnimation trance = tranceClip();
         if (trance != null) return trance;
         RawAnimation clip = workAnimation(getAnimation());
@@ -1453,7 +1449,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** The loop the walk controller shows right now, chosen the way it chooses. */
-    private RawAnimation baseLoopClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation baseLoopClip(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         if (isWalkingForAnimation(state) || isHurryHop() || (getAnimation() == VillagerAnimationState.WALK
                 && this.entityData.get(ANIM_PREVIEW))) {
             RawAnimation hurry = hurryClip();
@@ -1579,8 +1575,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         this.moveControl = new LadderAwareMoveControl();
         this.cancellableJumpControl = new CancellableJumpControl(this);
         this.jumpControl = cancellableJumpControl;
-        setPathfindingMalus(PathType.WATER, 8.0F);
-        setPathfindingMalus(PathType.WATER_BORDER, 4.0F);
+        setPathfindingMalus(BlockPathTypes.WATER, 8.0F);
+        setPathfindingMalus(BlockPathTypes.WATER_BORDER, 4.0F);
     }
 
     /** Round 6: a walk builds up to full pace over this many ticks... */
@@ -1877,8 +1873,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final int CLIENT_LERP_STEPS = 4;
 
     @Override
-    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
-        super.lerpTo(x, y, z, yRot, xRot, Math.max(steps, CLIENT_LERP_STEPS));
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps, boolean teleport) {
+        super.lerpTo(x, y, z, yRot, xRot, Math.max(steps, CLIENT_LERP_STEPS), teleport);
     }
 
     // -------------------------------------------------------------------------
@@ -1931,7 +1927,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     @Override
     public int getMaxFallDistance() {
-        return getComfortableFallDistance(0.0F);
+        return 3; // 1.21's getComfortableFallDistance(0): floor(0 + 3); 1.20.1 has no such method
     }
 
     /**
@@ -1950,14 +1946,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private static final class TrapdoorPlateAwareEvaluator extends WalkNodeEvaluator {
         @Override
-        public PathType getPathType(PathfindingContext context, int x, int y, int z) {
-            if (isOpenTrapdoor(context.getBlockState(new BlockPos(x, y, z)))) {
-                return PathType.BLOCKED;
+        public BlockPathTypes getBlockPathType(net.minecraft.world.level.BlockGetter level, int x, int y, int z) {
+            if (isOpenTrapdoor(level.getBlockState(new BlockPos(x, y, z)))) {
+                return BlockPathTypes.BLOCKED;
             }
-            PathType type = super.getPathType(context, x, y, z);
-            if (type == PathType.DANGER_TRAPDOOR
-                    && isOpenTrapdoor(context.getBlockState(new BlockPos(x, y - 1, z)))) {
-                return PathType.BLOCKED;
+            BlockPathTypes type = super.getBlockPathType(level, x, y, z);
+            // 1.20.1 reads open air over a trapdoor as WALKABLE (1.21 named it DANGER_TRAPDOOR).
+            if (type == BlockPathTypes.WALKABLE
+                    && isOpenTrapdoor(level.getBlockState(new BlockPos(x, y - 1, z)))) {
+                return BlockPathTypes.BLOCKED;
             }
             return type;
         }
@@ -2329,7 +2326,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public boolean tryNameTag(Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
-        Component tagName = held.get(DataComponents.CUSTOM_NAME);
+        Component tagName = com.alex.test.compat.ItemData.customName(held);
         if (!held.is(Items.NAME_TAG) || tagName == null || !(level() instanceof ServerLevel sl)) return false;
         // Village claims round 7c: renaming a resident takes Friend or better in its village (Visitors only look).
         VillageManager claimed = player instanceof ServerPlayer ? resolveVillageManager(sl) : null;
@@ -2605,37 +2602,37 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     // -------------------------------------------------------------------------
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        super.defineSynchedData(builder);
-        builder.define(ANIM_STATE, VillagerAnimationState.IDLE.getId());
-        builder.define(WORK_ANIMATION_SPEED, 1f);
-        builder.define(WORK_ANIMATION_SEQUENCE, 0);
-        builder.define(EAT_ANIMATION_SEQUENCE, 0);
-        builder.define(ANIM_PREVIEW, false);
-        builder.define(SAD, false);
-        builder.define(PROFESSION_ANIMATION_PREVIEW, false);
-        builder.define(SHIELD_RAISED, false);
-        builder.define(SHIELD_PRACTICE, false);
-        builder.define(SHIELD_HIGH, false);
-        builder.define(COMBAT_READY, false);
-        builder.define(PROFESSION_DATA, Profession.NONE.ordinal());
-        builder.define(LUMBERJACK_SKIN, -1);
-        builder.define(FARMER_SKIN, -1);
-        builder.define(BARD_SKIN, -1);
-        builder.define(MINER_SKIN, -1);
-        builder.define(DIRT_STAGE, (byte) 0);
-        builder.define(MOCAP_CLIP, 0);
-        builder.define(BUBBLE, 0);
-        builder.define(BUBBLE_ITEM, ItemStack.EMPTY);
-        builder.define(COOK_PROP, ItemStack.EMPTY);
-        builder.define(HOLDING_ORB, false);
-        builder.define(ENCHANTING, false);
-        builder.define(ENCHANTING_ROOM_MIN, BlockPos.ZERO);
-        builder.define(ENCHANTING_ROOM_MAX, BlockPos.ZERO);
-        builder.define(DRUID_CAST, (byte) 0);
-        builder.define(HURRY_GAIT, (byte) 0);
-        builder.define(RAW_LIMBS, false);
-        builder.define(WORK_STATUS, "");
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(ANIM_STATE, VillagerAnimationState.IDLE.getId());
+        this.entityData.define(WORK_ANIMATION_SPEED, 1f);
+        this.entityData.define(WORK_ANIMATION_SEQUENCE, 0);
+        this.entityData.define(EAT_ANIMATION_SEQUENCE, 0);
+        this.entityData.define(ANIM_PREVIEW, false);
+        this.entityData.define(SAD, false);
+        this.entityData.define(PROFESSION_ANIMATION_PREVIEW, false);
+        this.entityData.define(SHIELD_RAISED, false);
+        this.entityData.define(SHIELD_PRACTICE, false);
+        this.entityData.define(SHIELD_HIGH, false);
+        this.entityData.define(COMBAT_READY, false);
+        this.entityData.define(PROFESSION_DATA, Profession.NONE.ordinal());
+        this.entityData.define(LUMBERJACK_SKIN, -1);
+        this.entityData.define(FARMER_SKIN, -1);
+        this.entityData.define(BARD_SKIN, -1);
+        this.entityData.define(MINER_SKIN, -1);
+        this.entityData.define(DIRT_STAGE, (byte) 0);
+        this.entityData.define(MOCAP_CLIP, 0);
+        this.entityData.define(BUBBLE, 0);
+        this.entityData.define(BUBBLE_ITEM, ItemStack.EMPTY);
+        this.entityData.define(COOK_PROP, ItemStack.EMPTY);
+        this.entityData.define(HOLDING_ORB, false);
+        this.entityData.define(ENCHANTING, false);
+        this.entityData.define(ENCHANTING_ROOM_MIN, BlockPos.ZERO);
+        this.entityData.define(ENCHANTING_ROOM_MAX, BlockPos.ZERO);
+        this.entityData.define(DRUID_CAST, (byte) 0);
+        this.entityData.define(HURRY_GAIT, (byte) 0);
+        this.entityData.define(RAW_LIMBS, false);
+        this.entityData.define(WORK_STATUS, "");
     }
 
     /** Whether this villager is drawn with rigid, unbent limbs (a debug view; see RAW_LIMBS). */
@@ -3166,7 +3163,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         int ticks = Math.max(1, swingTicks);
         float animationTicks = VillagerAnimationState.cycleTicks(VillagerAnimationState.ATTACK)
                 + VillagerAnimationState.WORK_BLEND_TICKS;
-        this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(animationTicks / ticks, 0.25f, 4f));
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(animationTicks / ticks, 0.25f, 4f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE,
                 this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
         setAnimation(VillagerAnimationState.ATTACK);
@@ -3184,7 +3181,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (level().isClientSide) return;
         int ticks = Math.max(1, swingTicks);
         float animationTicks = VillagerAnimationState.ATTACK_DOWN_TICKS + VillagerAnimationState.WORK_BLEND_TICKS;
-        this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(animationTicks / ticks, 0.25f, 4f));
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(animationTicks / ticks, 0.25f, 4f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE,
                 this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
         setAnimation(VillagerAnimationState.FORGE);
@@ -3283,7 +3280,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Start a complete paced work bout as a distinct client animation event. */
     public void startWorkAnimation(VillagerAnimationState state, float speed) {
         if (level().isClientSide) return;
-        this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(speed, 0.25f, 3f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE,
                 this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
         setAnimation(state);
@@ -3374,7 +3371,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (level().isClientSide) return;
         int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1;
         while (LumberChopSwing.forSequence(sequence) != swing) sequence++;
-        this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
+        this.entityData.set(WORK_ANIMATION_SPEED, com.alex.test.compat.J21.clamp(speed, 0.25f, 3f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE, sequence);
         setAnimation(VillagerAnimationState.LUMBER_CHOP);
     }
@@ -3585,7 +3582,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         entityData.set(ANIM_PREVIEW, false);
         entityData.set(PROFESSION_ANIMATION_PREVIEW, true);
         entityData.set(WORK_ANIMATION_SPEED, Float.isFinite(speed)
-                ? Math.clamp(speed, ProfessionAnimationPreview.MIN_SPEED, ProfessionAnimationPreview.MAX_SPEED) : 1f);
+                ? com.alex.test.compat.J21.clamp(speed, ProfessionAnimationPreview.MIN_SPEED, ProfessionAnimationPreview.MAX_SPEED) : 1f);
         professionPreviewIndex = 0;
         if (professionPreviewOnly != null) {
             var clips = ProfessionAnimationPreview.clips(getProfession());
@@ -3952,7 +3949,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * plus the position change this tick, and holds the walk for
      * {@value #WALK_GRACE_TICKS} ticks after the last movement.
      */
-    private boolean isWalkingForAnimation(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean isWalkingForAnimation(software.bernie.geckolib.core.animation.AnimationState<NpcEntity> state) {
         double dx = getX() - xo;
         double dz = getZ() - zo;
         if (state.isMoving() || walkAnimation.speed() > WALK_SWING_THRESHOLD
@@ -3979,7 +3976,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private boolean hasClip(String name) {
         var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
         if (cache == null) return false;
-        var anims = cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+        var anims = cache.get(new net.minecraft.resources.ResourceLocation(DynamicVillages.MODID,
                 "animations/base_villager.animation.json"));
         return anims != null && anims.getAnimation(name) != null;
     }
@@ -4441,8 +4438,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void holdDisplayItem(ItemStack stack, long untilGameTime) {
         if (stack.isEmpty()) return;
         ItemStack display = stack.copyWithCount(1);
-        net.minecraft.world.item.component.CustomData.update(
-                net.minecraft.core.component.DataComponents.CUSTOM_DATA, display,
+        com.alex.test.compat.CustomData.update(display,
                 tag -> tag.putBoolean(DISPLAY_ONLY_KEY, true));
         setDropChance(EquipmentSlot.MAINHAND, 0f);
         setItemSlot(EquipmentSlot.MAINHAND, display);
@@ -4467,7 +4463,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public static boolean isDisplayOnly(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        var data = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        var data = com.alex.test.compat.CustomData.get(stack);
         // Read in place: this runs every tick, and copyTag() copied the whole tag for one flag.
         return data != null && data.getUnsafe().getBoolean(DISPLAY_ONLY_KEY);
     }
@@ -4535,13 +4531,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * dimension: one pushed (or wandering) through a Nether portal had no map,
      * no brain and no way back, and stayed in the Mayor's list as "Unknown".
      */
+    /**
+     * 1.20.1 has no requestOutlineEffect(): Forge's outline hook asks each entity whether it needs the outline
+     * pass, which the alert outline (VillageAlertOutlineLayer) draws into. Only the client asks.
+     */
     @Override
-    public boolean canUsePortal(boolean allowPassengers) {
-        return false;
+    public boolean hasCustomOutlineRendering(Player player) {
+        return level().isClientSide && com.alex.test.client.VillageAlertOutline.isActive(this);
+    }
+
+    /** {@link com.alex.test.entity.RunningHop}'s ground check; protected in 1.20.1's Entity. */
+    public BlockPos blockBelowForMovement() {
+        return getBlockPosBelowThatAffectsMyMovement();
     }
 
     @Override
-    public boolean canChangeDimensions(net.minecraft.world.level.Level from, net.minecraft.world.level.Level to) {
+    public boolean canChangeDimensions() {
         return false;
     }
 
@@ -4591,11 +4596,28 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (!plain.isEmpty()) doHurtEquipment(source, amount, plain.toArray(EquipmentSlot[]::new));
     }
 
+    /** 1.21's LivingEntity.doHurtEquipment, which 1.20.1 mobs lack: armor wears as a player's does. */
+    private void doHurtEquipment(DamageSource source, float amount, EquipmentSlot... slots) {
+        if (amount <= 0.0F) return;
+        int points = (int) Math.max(1.0F, amount / 4.0F);
+        for (EquipmentSlot slot : slots) {
+            ItemStack stack = getItemBySlot(slot);
+            if (stack.getItem() instanceof net.minecraft.world.item.ArmorItem && canBeHurtBy(stack, source)) {
+                stack.hurtAndBreak(points, this, entity -> entity.broadcastBreakEvent(slot));
+            }
+        }
+    }
+
+    /** 1.21's ItemStack.canBeHurtBy: fire leaves fire-resistant gear (netherite) alone, as 1.20.1's own armor wear does. */
+    private static boolean canBeHurtBy(ItemStack stack, DamageSource source) {
+        return !source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE) || !stack.getItem().isFireResistant();
+    }
+
     /** Vanilla's armor wear for one hit, through PlayerGear.wear, breaking it the vanilla way. */
     private void wearPlayerArmor(ServerLevel server, DamageSource source, float amount,
                                  EquipmentSlot slot, ItemStack worn) {
         if (amount <= 0f || !(worn.getItem() instanceof net.minecraft.world.item.ArmorItem)
-                || !worn.canBeHurtBy(source) || !worn.isDamageableItem()) return;
+                || !canBeHurtBy(worn, source) || !worn.isDamageableItem()) return;
         int points = (int) Math.max(1f, amount / 4f);
         int damage = com.alex.test.village.tokens.PlayerGear.wear(server, worn, points);
         if (damage <= 0) return;
@@ -4604,56 +4626,44 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             worn.setDamageValue(next);
             return;
         }
-        net.minecraft.world.item.Item item = worn.getItem();
+        // Vanilla 1.20.1's break: the sound and particles, then the piece is gone.
+        broadcastBreakEvent(slot);
         worn.shrink(1);
-        onEquippedItemBroken(item, slot);
     }
 
     /**
      * Vanilla protection enchantments, with a player's armor counting only
      * its share (Protection IV on a player's iron chestplate works as II).
-     * NeoForge takes the damage from the hit's damage container, not from this
-     * method's result, so the lower total goes in as a modifier on the
-     * container's enchantment reduction before vanilla records it.
+     * 1.20.1 applies protection last, as one factor (1 - min(total, 20) / 25), and
+     * uses this method's result, so the full factor is swapped for the kept one.
      */
     @Override
     protected float getDamageAfterMagicAbsorb(DamageSource source, float damage) {
-        if (level() instanceof ServerLevel server && !damageContainers.isEmpty()
-                && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_EFFECTS)
-                && !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_ENCHANTMENTS)) {
-            float lost = playerArmorProtectionLost(server, source);
-            if (lost > 0f) {
-                float total = net.minecraft.world.item.enchantment.EnchantmentHelper
-                        .getDamageProtection(server, this, source);
-                // Vanilla caps protection at 20; the reduction scales with the capped value.
-                float full = Math.clamp(total, 0f, 20f);
-                float kept = Math.clamp(total - lost, 0f, 20f);
-                if (full > 0f && kept < full) {
-                    float scale = kept / full;
-                    damageContainers.peek().addModifier(
-                            net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ENCHANTMENTS,
-                            (container, reduction) -> reduction * scale);
-                }
-            }
-        }
-        return super.getDamageAfterMagicAbsorb(source, damage);
+        float result = super.getDamageAfterMagicAbsorb(source, damage);
+        if (!(level() instanceof ServerLevel) || result <= 0f
+                || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_EFFECTS)
+                || source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_ENCHANTMENTS)) return result;
+        float lost = playerArmorProtectionLost(source);
+        if (lost <= 0f) return result;
+        int total = EnchantmentHelper.getDamageProtection(getArmorSlots(), source);
+        // Vanilla caps protection at 20; the reduction scales with the capped value.
+        float full = com.alex.test.compat.J21.clamp((float) total, 0f, 20f);
+        float kept = com.alex.test.compat.J21.clamp(total - lost, 0f, 20f);
+        if (full <= 0f || kept >= full) return result;
+        return result * (1f - kept / 25f) / (1f - full / 25f);
     }
 
     /** Protection the player's armor pieces would give beyond their share. */
-    private float playerArmorProtectionLost(ServerLevel server, DamageSource source) {
+    private float playerArmorProtectionLost(DamageSource source) {
         float lost = 0f;
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            ItemStack worn = getItemBySlot(slot);
+        for (ItemStack worn : getArmorSlots()) {
             var penalty = com.alex.test.village.tokens.PlayerGear.penalty(worn);
             if (penalty == com.alex.test.village.tokens.PlayerGear.Penalty.NONE || !worn.isEnchanted()) continue;
-            var protection = new org.apache.commons.lang3.mutable.MutableFloat(0f);
-            for (var entry : worn.getEnchantments().entrySet()) {
-                // As vanilla: an enchantment only protects from the slot it belongs in.
-                if (!entry.getKey().value().matchingSlot(slot)) continue;
-                entry.getKey().value().modifyDamageProtection(server, entry.getIntValue(), worn, this,
-                        source, protection);
+            float protection = 0f;
+            for (var entry : EnchantmentHelper.getEnchantments(worn).entrySet()) {
+                protection += entry.getKey().getDamageProtection(entry.getValue(), source);
             }
-            lost += protection.floatValue() * (float) (1.0 - penalty.enchantShare);
+            lost += protection * (float) (1.0 - penalty.enchantShare);
         }
         return lost;
     }
@@ -4661,7 +4671,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Let a guard's equipped Mending items use XP orbs it physically reaches. */
     private void repairEquipmentFromExperience(ServerLevel level) {
         if (tickCount % 2 != 0 || EnchantmentHelper.getRandomItemWith(
-                EnchantmentEffectComponents.REPAIR_WITH_XP, this, ItemStack::isDamaged).isEmpty()) return;
+                net.minecraft.world.item.enchantment.Enchantments.MENDING, this, ItemStack::isDamaged) == null) return;
 
         for (ExperienceOrb orb : level.getEntitiesOfClass(
                 ExperienceOrb.class, getBoundingBox().inflate(0.25))) {
@@ -4671,11 +4681,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             int original = remaining;
             while (remaining > 0) {
                 var candidate = EnchantmentHelper.getRandomItemWith(
-                        EnchantmentEffectComponents.REPAIR_WITH_XP, this, ItemStack::isDamaged);
-                if (candidate.isEmpty()) break;
-                ItemStack stack = candidate.get().itemStack();
-                int possible = EnchantmentHelper.modifyDurabilityToRepairFromXp(level, stack,
-                        (int)(remaining * stack.getXpRepairRatio()));
+                        net.minecraft.world.item.enchantment.Enchantments.MENDING, this, ItemStack::isDamaged);
+                if (candidate == null) break;
+                ItemStack stack = candidate.getValue();
+                // 1.20.1: Forge's repair ratio (2 per XP) is the whole of Mending's rate; 1.21 split it
+                // into a ratio of 1 and Mending's own x2.
+                int possible = (int)(remaining * stack.getXpRepairRatio());
                 if (possible <= 0) break;
                 int used = Math.min(possible, stack.getDamageValue());
                 // A player's item mends only its share of what the orb pays for.
@@ -4708,13 +4719,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     protected float getEquipmentDropChance(EquipmentSlot slot) {
         EquipmentSlot.Type type = slot.getType();
-        if (type == EquipmentSlot.Type.HAND || type == EquipmentSlot.Type.HUMANOID_ARMOR) return 0f;
+        if (type == EquipmentSlot.Type.HAND || type == EquipmentSlot.Type.ARMOR) return 0f;
         return super.getEquipmentDropChance(slot);
     }
 
     @Override
-    protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
-        super.dropAllDeathLoot(level, source);
+    protected void dropAllDeathLoot(DamageSource source) {
+        super.dropAllDeathLoot(source);
         for (int i = 0; i < inventory.getSlots().length; i++) {
             ItemStack stack = inventory.getSlot(i);
             if (stack.isEmpty()) continue;
@@ -4725,7 +4736,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         for (EquipmentSlot slot : WORN_ARMOR_SLOTS) {
             ItemStack worn = getItemBySlot(slot);
             if (worn.isEmpty() || isDisplayOnly(worn)
-                    || EnchantmentHelper.has(worn, EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) continue;
+                    || EnchantmentHelper.hasVanishingCurse(worn)) continue;
             ItemStack piece = worn.copy();
             setItemSlot(slot, ItemStack.EMPTY);
             dropForPickup(piece);
@@ -4776,7 +4787,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 } else {
                     markUiOpened(serverPlayer);
                 }
-                serverPlayer.openMenu(this, buffer -> {
+                net.minecraftforge.network.NetworkHooks.openScreen(serverPlayer, this, buffer -> {
                     VillagerMenu.writeOpeningData(buffer, this, serverPlayer);
                 });
             }

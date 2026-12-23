@@ -10,17 +10,16 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.monster.EnderMan;
-import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.FireBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityMobGriefingEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityMobGriefingEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -117,7 +116,9 @@ public final class LandGuard {
 
     /** Things players build with that an explosion would break: frames (and the tokens in them), stands, carts. */
     private static boolean isBuildPart(Entity entity) {
-        return entity instanceof HangingEntity || entity instanceof ArmorStand || entity instanceof VehicleEntity;
+        return entity instanceof HangingEntity || entity instanceof ArmorStand
+                || entity instanceof net.minecraft.world.entity.vehicle.Boat
+                || entity instanceof net.minecraft.world.entity.vehicle.AbstractMinecart;
     }
 
     // ---------------------------------------------------------------------
@@ -158,17 +159,26 @@ public final class LandGuard {
     // Endermen
     // ---------------------------------------------------------------------
 
+    /** 1.21's canGrief(): the result if a listener set one, else the mobGriefing rule. */
+    private static boolean canGrief(EntityMobGriefingEvent event) {
+        net.minecraftforge.eventbus.api.Event.Result result = event.getResult();
+        if (result != net.minecraftforge.eventbus.api.Event.Result.DEFAULT) {
+            return result == net.minecraftforge.eventbus.api.Event.Result.ALLOW;
+        }
+        return event.getEntity().level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING);
+    }
+
     /** Asked by an enderman every tick it might take or put down a block; only endermen are stopped. */
     @SubscribeEvent
     public static void onGrief(EntityMobGriefingEvent event) {
-        if (!(event.getEntity() instanceof EnderMan enderman) || !event.canGrief()
+        if (!(event.getEntity() instanceof EnderMan enderman) || !canGrief(event)
                 || !(enderman.level() instanceof ServerLevel level)) return;
         List<int[]> squares = guardedSquares(level, Kind.ENDERMEN);
         if (squares.isEmpty()) return;
         int x = enderman.getBlockX();
         int z = enderman.getBlockZ();
         if (touches(squares, x - ENDERMAN_REACH, z - ENDERMAN_REACH, x + ENDERMAN_REACH, z + ENDERMAN_REACH)) {
-            event.setCanGrief(false);
+            event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
         }
     }
 }

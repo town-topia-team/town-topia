@@ -23,8 +23,8 @@ import java.util.UUID;
  */
 public final class GivenBlocks extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_given_blocks";
-    private static final SavedData.Factory<GivenBlocks> FACTORY =
-            new SavedData.Factory<>(GivenBlocks::new, GivenBlocks::load, null);
+    private static final com.alex.test.compat.Saved.Factory<GivenBlocks> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(GivenBlocks::new, GivenBlocks::load, null);
 
     /** One giver's blocks of one item for one village. */
     public static final class Pile {
@@ -43,7 +43,7 @@ public final class GivenBlocks extends SavedData {
     private final List<Pile> piles = new ArrayList<>();
 
     public static GivenBlocks get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** Everyone's given {@code item} for this village. */
@@ -132,7 +132,8 @@ public final class GivenBlocks extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (Pile pile : piles) {
             CompoundTag entry = new CompoundTag();

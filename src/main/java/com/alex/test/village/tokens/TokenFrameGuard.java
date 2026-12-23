@@ -1,13 +1,11 @@
 package com.alex.test.village.tokens;
 
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 
 /**
  * A token in an item frame is only ever taken out by a player.
@@ -22,20 +20,19 @@ import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
  * tamed animal) are left to {@link com.alex.test.village.claims.ClaimLock}:
  * on an owned village's land only players who may build there can take a token
  * down, so Visitors and Hostile players cannot.
+ *
+ * <p>Forge 1.20.1 has no invulnerability event: {@code mixin.EntityClaimInvulnerableMixin} asks this after ClaimLock.
  */
 public final class TokenFrameGuard {
 
     private TokenFrameGuard() {}
 
-    /** After ClaimLock (HIGHEST), which settles hits that have a player behind them. */
-    @SubscribeEvent(priority = EventPriority.HIGH)
-    public static void onHurtCheck(EntityInvulnerabilityCheckEvent event) {
-        if (event.isInvulnerable()) return;
-        if (!(event.getEntity() instanceof ItemFrame frame)) return;
+    public static boolean invulnerableTo(Entity target, DamageSource source) {
+        
+        if (!(target instanceof ItemFrame frame)) return false;
         ItemStack item = frame.getItem();
-        if (item.isEmpty() || !ItemFrameTokenRegistry.isToken(item)) return;
-        if (hasPlayerBehind(event.getSource().getEntity())) return;
-        event.setInvulnerable(true);
+        if (item.isEmpty() || !ItemFrameTokenRegistry.isToken(item)) return false;
+        return !hasPlayerBehind(source.getEntity());
     }
 
     /** The hitter is a player, or a tamed animal a player owns. */

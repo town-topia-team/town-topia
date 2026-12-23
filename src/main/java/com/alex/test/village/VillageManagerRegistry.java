@@ -30,19 +30,18 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.BlockGrowFeatureEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.entity.player.BonemealEvent;
-import net.neoforged.neoforge.event.level.block.CropGrowEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.SaplingGrowTreeEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.entity.player.BonemealEvent;
+import net.minecraftforge.event.TickEvent;
+import com.alex.test.network.compat.PacketDistributor;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -64,7 +63,7 @@ import java.util.*;
  *   <li><b>Nav</b>: {@code BlockEvent.BreakEvent},
  *       {@code BlockEvent.EntityPlaceEvent} and
  *       {@code BlockEvent.BlockToolModificationEvent} only.</li>
- *   <li><b>Knowledge</b>: {@code BlockGrowFeatureEvent},
+ *   <li><b>Knowledge</b>: {@code SaplingGrowTreeEvent},
  *       {@code BlockEvent.CropGrowEvent.Post}, and
  *       {@code EntityJoinLevelEvent}.</li>
  * </ul>
@@ -109,14 +108,14 @@ public final class VillageManagerRegistry extends SavedData {
     // Factory
     // =========================================================================
 
-    private static final SavedData.Factory<VillageManagerRegistry> FACTORY =
-            new SavedData.Factory<>(
+    private static final com.alex.test.compat.Saved.Factory<VillageManagerRegistry> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(
                     VillageManagerRegistry::createEmpty,
                     VillageManagerRegistry::load,
                     null);
 
     public static VillageManagerRegistry get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     // =========================================================================
@@ -1579,7 +1578,8 @@ public final class VillageManagerRegistry extends SavedData {
     // =========================================================================
 
     @Override
-    public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         List<SavedVillage> entries = new ArrayList<>();
         Set<UUID> writtenVillageIds = new HashSet<>();
         for (VillageManager mgr : villages.values()) {
@@ -1751,7 +1751,7 @@ public final class VillageManagerRegistry extends SavedData {
      * Block break/place events and collision-changing growth events dirty the nav graph.
      *
      * <h3>Knowledge events</h3>
-     * {@code BlockGrowFeatureEvent}, {@code CropGrowEvent.Post}, and
+     * {@code SaplingGrowTreeEvent}, {@code BlockEvent.CropGrowEvent.Post}, and
      * {@code EntityJoinLevelEvent} update the KnowledgeBase.
      */
     public static final class Events {
@@ -1768,8 +1768,9 @@ public final class VillageManagerRegistry extends SavedData {
         }
 
         @SubscribeEvent
-        public static void onLevelTick(LevelTickEvent.Post event) {
-            if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
+        public static void onLevelTick(TickEvent.LevelTickEvent event) {
+            if (event.phase != TickEvent.Phase.END) return;
+            if (!(event.level instanceof ServerLevel sl) || sl.getServer() == null) return;
             // Frozen world (/tick freeze, the stuck catcher): villages wait too.
             if (com.alex.test.village.stuckwatch.StuckWatch.worldHeld(sl)) return;
             VillageManagerRegistry.get(sl.getServer()).tickAll(sl);
@@ -1807,7 +1808,7 @@ public final class VillageManagerRegistry extends SavedData {
         public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
             VillageManagerRegistry.get(sl.getServer()).routePlace(sl, event.getPos(),
-                    event.getBlockSnapshot().getState(), event.getPlacedBlock());
+                    event.getBlockSnapshot().getReplacedBlock(), event.getPlacedBlock());
         }
 
         /**
@@ -1830,14 +1831,14 @@ public final class VillageManagerRegistry extends SavedData {
          * manager because the event fires before the tree blocks are placed.
          */
         @SubscribeEvent
-        public static void onTreeGrow(BlockGrowFeatureEvent event) {
+        public static void onTreeGrow(SaplingGrowTreeEvent event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
             VillageManagerRegistry.get(sl.getServer()).routeTreeGrow(sl, event.getPos());
         }
 
         /**
          * Bonemeal forces a crop to maturity without firing
-         * {@code CropGrowEvent.Post} -- vanilla's {@code performBonemeal} calls
+         * {@code BlockEvent.CropGrowEvent.Post} -- vanilla's {@code performBonemeal} calls
          * {@code growCrops} directly -- so without this a player who bonemeals
          * a field creates crops no farmer in the village can ever see.
          */
@@ -1849,7 +1850,7 @@ public final class VillageManagerRegistry extends SavedData {
 
         /** Crop finishes growing one stage; update KB if now fully mature. */
         @SubscribeEvent
-        public static void onCropGrow(CropGrowEvent.Post event) {
+        public static void onCropGrow(BlockEvent.CropGrowEvent.Post event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
             VillageManagerRegistry.get(sl.getServer())
                     .routeCropGrow(sl, event.getPos(), event.getState());

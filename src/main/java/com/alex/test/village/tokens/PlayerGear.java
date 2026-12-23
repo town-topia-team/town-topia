@@ -2,7 +2,6 @@ package com.alex.test.village.tokens;
 
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -14,7 +13,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
+import com.alex.test.compat.ItemEnchantments;
 
 import java.util.Set;
 import java.util.function.Supplier;
@@ -95,14 +94,14 @@ public final class PlayerGear {
     public static double scaledLevel(ItemStack stack, Holder<Enchantment> enchantment, int level) {
         Penalty penalty = penalty(stack);
         if (penalty == Penalty.NONE || level <= 0) return level;
-        if (enchantment.is(Enchantments.SILK_TOUCH)) return 0;
+        if (enchantment.is(com.alex.test.compat.EnchantmentKeys.SILK_TOUCH)) return 0;
         return level * penalty.enchantShare;
     }
 
     public static double scaledLevel(ItemStack stack, ResourceKey<Enchantment> key, int level) {
         Penalty penalty = penalty(stack);
         if (penalty == Penalty.NONE || level <= 0) return level;
-        if (key == Enchantments.SILK_TOUCH) return 0;
+        if (key == com.alex.test.compat.EnchantmentKeys.SILK_TOUCH) return 0;
         return level * penalty.enchantShare;
     }
 
@@ -127,12 +126,12 @@ public final class PlayerGear {
         Penalty penalty = penalty(stack);
         if (penalty == Penalty.NONE || !stack.isEnchanted()) return stack;
         ItemEnchantments.Mutable weakened = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-        for (Object2IntMap.Entry<Holder<Enchantment>> entry : stack.getEnchantments().entrySet()) {
+        for (Object2IntMap.Entry<Holder<Enchantment>> entry : com.alex.test.compat.ItemEnchantments.of(stack).entrySet()) {
             int level = roll(scaledLevel(stack, entry.getKey(), entry.getIntValue()), random);
             if (level > 0) weakened.set(entry.getKey(), level);
         }
         ItemStack copy = stack.copy();
-        copy.set(DataComponents.ENCHANTMENTS, weakened.toImmutable());
+        com.alex.test.compat.ItemEnchantments.set(copy, weakened.toImmutable());
         return copy;
     }
 
@@ -142,7 +141,7 @@ public final class PlayerGear {
      * a half on gold, bows and shields).
      */
     public static int wear(ServerLevel level, ItemStack stack, int amount) {
-        int damage = EnchantmentHelper.processDurabilityChange(level, effective(stack, level.random), amount);
+        int damage = com.alex.test.compat.ItemEnchantments.afterUnbreaking(effective(stack, level.random), amount, level.random);
         Penalty penalty = penalty(stack);
         return penalty == Penalty.NONE ? damage : roll(damage * penalty.wearFactor, level.random);
     }

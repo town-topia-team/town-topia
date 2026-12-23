@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /** Farmer-specific settings open and update messages. */
@@ -12,7 +12,7 @@ public final class FarmerSettingsPayloads {
     private FarmerSettingsPayloads() {}
 
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "open_farmer_settings"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -29,7 +29,7 @@ public final class FarmerSettingsPayloads {
 
     public record Update(int villagerId, ResourceLocation settingId, int mode)
             implements CustomPacketPayload {
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Update> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "update_farmer_settings"));
         public static final StreamCodec<FriendlyByteBuf, Update> CODEC = new StreamCodec<>() {
             @Override public Update decode(FriendlyByteBuf buffer) {

@@ -44,7 +44,7 @@ public final class HouseRoomAccess {
         if (found == null || found.house() instanceof TownHallBuilding && !townHallOpens(level, found.village(), frame)) {
             return false;
         }
-        player.openMenu(new SimpleMenuProvider(
+        net.minecraftforge.network.NetworkHooks.openScreen(player, new SimpleMenuProvider(
                 (id, inventory, ignored) -> new HouseRoomMenu(id, inventory, found.village(), found.house(), level),
                 Component.literal(HouseRoomMenu.titleFor(found.house()))),
                 buffer -> new HouseRoomMenu(0, player.getInventory(), found.village(), found.house(), level)

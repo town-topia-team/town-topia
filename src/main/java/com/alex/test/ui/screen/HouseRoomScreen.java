@@ -32,7 +32,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BedBlockEntity;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -1119,12 +1119,12 @@ public final class HouseRoomScreen extends AbstractContainerScreen<HouseRoomMenu
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (listShown() && inside(mouseX, mouseY, contentX(), listTop(), contentWidth(), listRows() * ROW_H)) {
             listScroll = Math.max(0, listScroll + (scrollY > 0 ? -1 : 1));
             return true;
         }
         if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 }

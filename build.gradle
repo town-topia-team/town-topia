@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.115'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.115'
     id 'idea'
 }
 
@@ -24,20 +24,23 @@ repositories {
         url 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
         content {
             includeGroup("software.bernie.geckolib")
+            // GeckoLib's 1.20.1 build ships its Molang library (mclib) inside its jar.
+            includeGroup("com.eliotlash.mclib")
         }
     }
 }
 
 base {
-    archivesName = mod_id
+    // The 1.20.1 build carries its loader and game version in the file name, beside the 1.21.1 jar.
+    archivesName = "${mod_id}-forge-${minecraft_version}"
 }
 
-// Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+// Mojang ships Java 17 to end users in 1.20.1, so the mod targets Java 17.
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
-neoForge {
-    // Specify the version of NeoForge to use.
-    version = project.neo_version
+legacyForge {
+    // Minecraft Forge for 1.20.1 (developed against Mojang names, shipped in SRG names by reobfJar).
+    version = "${project.minecraft_version}-${project.forge_version}"
 
     parchment {
         mappingsVersion = project.parchment_mappings_version
@@ -52,31 +55,15 @@ neoForge {
     runs {
         client {
             client()
-            // -PclientAutoConnect=127.0.0.1:25571 joins that server at start (tools/mctest/human_checks.py).
-            def clientAutoConnect = providers.gradleProperty('clientAutoConnect')
-            if (clientAutoConnect.isPresent()) {
-                programArguments.addAll '--quickPlayMultiplayer', clientAutoConnect.get()
-            }
 
             // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-        }
-
-        // A normal (not headless) server for guided checks by a person, driven by
-        // tools/mctest/human_checks.py. Its own folder, so the test harness and your
-        // own worlds are never touched.
-        checkServer {
-            server()
-            programArgument '--nogui'
-            gameDirectory = project.file('run-checks')
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-            logLevel = org.slf4j.event.Level.INFO
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
         }
 
         server {
             server()
             programArgument '--nogui'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
         }
 
         // Client used to photograph the animations, driven by tools/mocap/render_ingame.py.
@@ -100,7 +87,7 @@ neoForge {
                 def address = renderAutoConnect.get()
                 programArguments.addAll '--quickPlayMultiplayer', address.contains(':') ? address : '127.0.0.1:25565'
             }
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
         }
 
         // CurseForge screenshot pair, driven by tools/shots/take_shots.py. Own folders so
@@ -111,14 +98,14 @@ neoForge {
             client()
             gameDirectory = project.file('run-shots')
             programArguments.addAll '--quickPlayMultiplayer', '127.0.0.1:25566'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
         }
 
         shotsServer {
             server()
             programArgument '--nogui'
             gameDirectory = project.file('run-shots-server')
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
             logLevel = org.slf4j.event.Level.INFO
         }
 
@@ -135,18 +122,10 @@ neoForge {
             programArgument '--nogui'
             gameDirectory = project.file('run-test')
             systemProperty 'towntopia.testkit.headless', 'true'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'forge.enabledGameTestNamespaces', project.mod_id
             // DEBUG (inherited from configureEach) buries mod output under
             // thousands of vanilla lines and makes log scanning useless.
             logLevel = org.slf4j.event.Level.INFO
-        }
-
-        // This run config launches GameTestServer and runs all registered gametests, then exits.
-        // By default, the server will crash when no gametests are provided.
-        // The gametest system is also enabled by default for other run configs under the /test command.
-        gameTestServer {
-            type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         data {
@@ -185,26 +164,37 @@ neoForge {
     }
 }
 
+// Forge 1.20.1 reads mixin configs from the jar manifest (MixinConfigs), and production runs on SRG names,
+// so the mixin annotation processor writes a refmap for every Minecraft target.
+mixin {
+    add sourceSets.main, "${mod_id}.refmap.json"
+    config "${mod_id}.mixins.json"
+    config "${mod_id}.geckolib.mixins.json"
+}
+
 // runData writes straight into src/main/resources (datagen/SettingsLangData), so src/generated/resources
 // only ever gets runData's .cache. A standard data provider would write there: add it back as a srcDir then.
 
-// Folder notes for agents (CLAUDE.md) and the .webp reference pictures stay out of the game:
+// Notes (.md) and .webp reference pictures beside the sources stay out of the game:
 // Minecraft only takes lower-case file names, so each one logged "Invalid path in pack".
 tasks.named('processResources', ProcessResources).configure {
-    exclude '**/CLAUDE.md', '**/*.webp'
+    exclude '**/*.md', '**/*.webp'
 }
 
 // The license rides inside the jar, so every copy (modpacks included) carries it.
 tasks.named('jar', Jar).configure {
     from('LICENSE')
+    // Forge 1.20.1 finds a mod's mixin configs only through this manifest entry (NeoForge read mods.toml).
+    manifest.attributes('MixinConfigs': "${mod_id}.mixins.json,${mod_id}.geckolib.mixins.json")
 }
 
 // Villagers judge food with VillageItemOwnership.isVillagerFood / villagerFood, never with raw food data:
-// 1.21.1 gives the ominous bottle food data, and villagers drank it
+// 1.21.1 gives the ominous bottle food data, and villagers drank it. 1.20.1 has no ominous bottle, but the one
+// funnel stays so both versions decide food the same way
 // (docs/plans/2026-10-22-villagers-eat-ominous-bottles.md). A new raw check fails the build. One that is
 // meant (vanilla's own food values) gets a "raw food data: <why>" comment on the line above.
 def foodCheckDir = file('src/main/java')
-def foodCheckRule = ~/(has|get)\((net\.minecraft\.core\.component\.)?DataComponents\.FOOD\)|getFoodProperties\(/
+def foodCheckRule = ~/\bisEdible\(\)|getFoodProperties\(|ItemData\.food\(/
 def foodCheckHome = 'com/alex/test/village/tokens/VillageItemOwnership.java'
 def checkVillagerFood = tasks.register('checkVillagerFood') {
     inputs.dir(foodCheckDir)
@@ -223,7 +213,7 @@ def checkVillagerFood = tasks.register('checkVillagerFood') {
         }
         if (found) {
             throw new GradleException('Raw food check: villagers must use VillageItemOwnership.isVillagerFood'
-                    + ' or villagerFood (the ominous bottle has food data). Meant on purpose? Put a'
+                    + ' or villagerFood (on 1.21 the ominous bottle has food data). Meant on purpose? Put a'
                     + ' "raw food data: <why>" comment on the line above.\n' + found.join('\n'))
         }
     }
@@ -261,11 +251,15 @@ dependencies {
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html
 
-    implementation "software.bernie.geckolib:geckolib-neoforge-1.21.1:4.8.4"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    // GeckoLib's Forge jar is in SRG names; modImplementation remaps it to the Mojang names we compile against.
+    modImplementation "software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolibVersion}"
+    // Keyframe values are mclib types on 1.20.1; GeckoLib's jar carries mclib to the game, so compile only.
+    compileOnly "com.eliotlash.mclib:mclib:20"
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-    // GeckoFingerprintTest builds sample classes with ASM (the main code gets ASM 9.8 from NeoForge).
+    // GeckoFingerprintTest builds sample classes with ASM (the main code gets ASM from Forge).
     testImplementation "org.ow2.asm:asm:9.8"
 }
 
@@ -279,7 +273,7 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
     var replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
-            neo_version            : neo_version,
+            forge_version          : forge_version,
             loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
@@ -297,7 +291,7 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 // this works with both building through Gradle and the IDE.
 sourceSets.main.resources.srcDir generateModMetadata
 // To avoid having to run "generateModMetadata" manually, make it run on every project reload
-neoForge.ideSyncTask generateModMetadata
+legacyForge.ideSyncTask generateModMetadata
 
 // Example configuration to allow publishing using the maven-publish plugin
 publishing {
@@ -315,6 +309,8 @@ publishing {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+    // Show every error in one pass, not javac's first 100.
+    options.compilerArgs += ['-Xmaxerrs', '100000']
 }
 
 // IDEA no longer automatically downloads sources/javadoc jars for dependencies, so we need to explicitly enable the behavior.

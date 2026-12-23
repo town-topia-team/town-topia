@@ -24,12 +24,12 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
-import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -182,14 +182,14 @@ public final class ArcherEvents {
      * hostile mobs, whatever else it reaches.
      */
     @SubscribeEvent
-    public static void onIncomingDamage(LivingIncomingDamageEvent event) {
+    public static void onIncomingDamage(LivingAttackEvent event) {
         if (event.getEntity() instanceof Enemy) return;
         if (archerOf(event.getSource()) != null) event.setCanceled(true);
     }
 
-    @SubscribeEvent
-    public static void onDamaged(LivingDamageEvent.Post event) {
-        if (event.getNewDamage() <= 0f) return;
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
+    public static void onDamaged(LivingDamageEvent event) {
+        if (event.getAmount() <= 0f) return;
         NpcEntity archer = archerOf(event.getSource());
         if (archer == null || !(event.getEntity() instanceof Enemy)) return;
         PENDING_COMBAT.computeIfAbsent(archer.getNpcId(), id -> new int[2])[0]++;

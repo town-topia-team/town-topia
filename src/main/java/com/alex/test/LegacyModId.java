@@ -5,13 +5,12 @@ import net.minecraft.core.Registry;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.storage.LevelResource;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.IEventBus;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.loading.FMLPaths;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
-import net.neoforged.neoforge.registries.RegisterEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -20,7 +19,6 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,10 +51,11 @@ public final class LegacyModId {
     private LegacyModId() {}
 
     static void register(IEventBus modEventBus) {
-        // LOWEST: our DeferredRegisters fill each registry first, so every entry gets an alias.
-        modEventBus.addListener(EventPriority.LOWEST, LegacyModId::aliasOldNames);
+        // Forge 1.20.1 has no registry aliases: a saved old id comes back through its missing-mappings event,
+        // which runs on the game bus while a world's registry data loads.
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, LegacyModId::remapOldNames);
         // HIGHEST: before anything opens the saved data during level load.
-        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, LegacyModId::copyOldSavedData);
+        MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGHEST, LegacyModId::copyOldSavedData);
     }
 
     /** Entries renamed after release, new path -> old path; the old path under any namespace still loads. */
@@ -64,24 +63,23 @@ public final class LegacyModId {
             "builder_token", "architect_token"); // the Architect job became the Builder, 2026-10-17
 
     /** villagermod:npc and dynamicvillages:npc -> towntopia:npc, and so on for items, menus and tabs. */
-    private static void aliasOldNames(RegisterEvent event) {
-        Registry<?> registry = event.getRegistry();
-        for (ResourceLocation id : List.copyOf(registry.keySet())) {
-            if (!id.getNamespace().equals(DynamicVillages.MODID)) continue;
-            // A set: NeoForge throws when the same alias is added twice.
-            Set<ResourceLocation> oldIds = new LinkedHashSet<>();
-            for (String namespace : OLD_NAMESPACES) {
-                oldIds.add(ResourceLocation.fromNamespaceAndPath(namespace, id.getPath()));
-            }
-            String oldPath = RENAMED_FROM.get(id.getPath());
-            if (oldPath != null) {
-                oldIds.add(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, oldPath));
-                for (String namespace : OLD_NAMESPACES) {
-                    oldIds.add(ResourceLocation.fromNamespaceAndPath(namespace, oldPath));
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void remapOldNames(net.minecraftforge.registries.MissingMappingsEvent event) {
+        net.minecraftforge.registries.IForgeRegistry registry = event.getRegistry();
+        for (String namespace : List.of(PREVIOUS, OLD, DynamicVillages.MODID)) {
+            for (Object missing : event.getMappings((net.minecraft.resources.ResourceKey) event.getKey(), namespace)) {
+                net.minecraftforge.registries.MissingMappingsEvent.Mapping mapping =
+                        (net.minecraftforge.registries.MissingMappingsEvent.Mapping) missing;
+                String path = mapping.getKey().getPath();
+                // Renamed after release: the old path under any namespace (ours included) finds the new entry.
+                for (Map.Entry<String, String> renamed : RENAMED_FROM.entrySet()) {
+                    if (renamed.getValue().equals(path)) path = renamed.getKey();
                 }
+                ResourceLocation now = new ResourceLocation(DynamicVillages.MODID, path);
+                if (now.equals(mapping.getKey())) continue;
+                Object target = registry.getValue(now);
+                if (target != null) mapping.remap(target);
             }
-            oldIds.remove(id);
-            for (ResourceLocation oldId : oldIds) registry.addAlias(oldId, id);
         }
     }
 
@@ -138,7 +136,7 @@ public final class LegacyModId {
     public static ResourceLocation parse(String raw) {
         ResourceLocation id = ResourceLocation.tryParse(raw);
         if (id == null || !OLD_NAMESPACES.contains(id.getNamespace())) return id;
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, id.getPath());
+        return new ResourceLocation(DynamicVillages.MODID, id.getPath());
     }
 
     /** Moves a value saved under an old key to its new key, in place. */

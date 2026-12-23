@@ -24,7 +24,7 @@ import org.joml.Vector3f;
  */
 public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
 
-    public static final ResourceLocation CORE = ResourceLocation.fromNamespaceAndPath(
+    public static final ResourceLocation CORE = new ResourceLocation(
             DynamicVillages.MODID, "textures/entity/healing_orb.png");
 
     /**
@@ -79,12 +79,13 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, Matrix4f m,
                                float x, float y, float u, float v, int alpha) {
-        buffer.addVertex(m, x, y, 0f)
-                .setColor(255, 255, 255, alpha)
-                .setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(LightTexture.FULL_BRIGHT)
-                .setNormal(pose, 0f, 1f, 0f);
+        buffer.vertex(m, x, y, 0f)
+                .color(255, 255, 255, alpha)
+                .uv(u, v)
+                .overlayCoords(OverlayTexture.NO_OVERLAY)
+                .uv2(LightTexture.FULL_BRIGHT)
+                .normal(pose.normal(), 0f, 1f, 0f)
+                .endVertex();
     }
 
     @Override

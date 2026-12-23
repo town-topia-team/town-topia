@@ -55,7 +55,7 @@ public final class LumberjackBalance {
     private LumberjackBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /**
@@ -72,7 +72,7 @@ public final class LumberjackBalance {
 
     /** The 1,500-XP curve used until 10-03, kept only to convert saved experience. */
     private static float legacyExperienceForLevel(int level) {
-        int steps = Math.clamp(level, 1, MAX_LEVEL) - 1;
+        int steps = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1;
         int maxSteps = MAX_LEVEL - 1;
         double curve = 2.0 * steps + 0.04 * steps * steps;
         double maximum = 2.0 * maxSteps + 0.04 * maxSteps * maxSteps;
@@ -90,7 +90,7 @@ public final class LumberjackBalance {
         if (level >= MAX_LEVEL) return experienceForLevel(MAX_LEVEL);
         float from = legacyExperienceForLevel(level);
         float to = legacyExperienceForLevel(level + 1);
-        double share = to > from ? Math.clamp((xp - from) / (double) (to - from), 0.0, 1.0) : 0.0;
+        double share = to > from ? com.alex.test.compat.J21.clamp((xp - from) / (double) (to - from), 0.0, 1.0) : 0.0;
         float newFrom = experienceForLevel(level);
         float newTo = experienceForLevel(level + 1);
         // Never quite the next level's own figure, so rounding cannot level it up.
@@ -107,7 +107,7 @@ public final class LumberjackBalance {
      * pack can end up over it.
      */
     public static int carryLogs(int level) {
-        int tier = Math.ceilDiv(Math.clamp(level, 1, MAX_LEVEL), LEVELS_PER_CARRY_TIER);
+        int tier = com.alex.test.compat.J21.ceilDiv(com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL), LEVELS_PER_CARRY_TIER);
         return CARRY_LOGS_PER_TIER * tier;
     }
 
@@ -117,7 +117,7 @@ public final class LumberjackBalance {
      * does not change it; the swing clip plays at the same speed.
      */
     public static int chopTicks(int logs, boolean twoByTwo, double toolSpeed) {
-        int treeTicks = Math.clamp(Math.max(1, logs) * TICKS_PER_LOG,
+        int treeTicks = com.alex.test.compat.J21.clamp(Math.max(1, logs) * TICKS_PER_LOG,
                 MIN_TREE_TICKS, MAX_TREE_TICKS);
         return EXTRA_CHOP_TICKS + Math.max(1, (int) Math.round(
                 treeTicks * (twoByTwo ? TWO_BY_TWO_TIME : 1.0) / Math.max(1.0, toolSpeed)));

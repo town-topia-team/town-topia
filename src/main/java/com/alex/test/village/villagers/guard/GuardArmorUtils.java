@@ -27,10 +27,10 @@ public final class GuardArmorUtils {
 
     public static TagKey<Item> tagForSlot(EquipmentSlot slot) {
         return switch (slot) {
-            case HEAD -> ItemTags.HEAD_ARMOR;
-            case CHEST -> ItemTags.CHEST_ARMOR;
-            case LEGS -> ItemTags.LEG_ARMOR;
-            case FEET -> ItemTags.FOOT_ARMOR;
+            case HEAD -> net.minecraftforge.common.Tags.Items.ARMORS_HELMETS; // 1.20.1: Forge's armour tags
+            case CHEST -> net.minecraftforge.common.Tags.Items.ARMORS_CHESTPLATES;
+            case LEGS -> net.minecraftforge.common.Tags.Items.ARMORS_LEGGINGS;
+            case FEET -> net.minecraftforge.common.Tags.Items.ARMORS_BOOTS;
             default -> throw new IllegalArgumentException("Not an armor slot: " + slot);
         };
     }

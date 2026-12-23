@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
-import net.neoforged.fml.loading.FMLEnvironment;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -64,7 +64,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     public static final int SKIN_COUNT = SKIN_NAMES.length;
 
     private static final ResourceLocation RIG =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/base_villager.json");
+            new ResourceLocation(DynamicVillages.MODID, "geo/base_villager.json");
 
     private static final VillagerTheme[] SETS = VillagerTheme.values();
     private static final int CLASSIC = VillagerTheme.CLASSIC.ordinal();
@@ -94,14 +94,14 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     }
 
     private static ResourceLocation skin(String name) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/" + name + ".png");
+        return new ResourceLocation(DynamicVillages.MODID, "textures/entity/" + name + ".png");
     }
 
     /** Today's ids for Classic (unchanged), {@code dirt_stage/<set>/...} for the others. */
     private static ResourceLocation generated(int set, int skin, int stage) {
         // VillagerTheme.setOf reads the set back from this folder (which pack's 3D pieces the farmer wears).
         String folder = set == CLASSIC ? "dirt_stage/" : SETS[set].stageFolder();
-        return ResourceLocation.fromNamespaceAndPath(
+        return new ResourceLocation(
                 DynamicVillages.MODID, folder + "farmer_" + SKIN_NAMES[skin] + "_" + stage);
     }
 
@@ -179,7 +179,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
                     LOGGER.info("Dirt stages: {} has no dirty twin yet; it stays clean", CLEAN[set][skin]);
                 } else {
                     // A skin with its own rig (London, Rustic: 3D aprons and skirts) climbs its mud on that rig.
-                    DirtStagePlanner.TexelHeights own = readRig(resourceManager, ResourceLocation.fromNamespaceAndPath(
+                    DirtStagePlanner.TexelHeights own = readRig(resourceManager, new ResourceLocation(
                             DynamicVillages.MODID, "geo/" + SETS[set].name().toLowerCase(Locale.ROOT) + "/"
                                     + changeName(skin) + ".json"));
                     buildStages(resourceManager, textures, set, skin, own != null ? own : heights, dumpDir);

@@ -9,7 +9,6 @@ import com.alex.test.village.villagers.cook.CookProfession;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.farmer.FarmerProfession;
 import com.alex.test.village.villagers.guard.GuardProfession;
-import com.alex.test.village.villagers.farmer.FarmerProfession;
 import com.alex.test.village.villagers.lumberjack.LumberjackProfession;
 import com.alex.test.village.villagers.miner.MinerProfession;
 import com.alex.test.village.villagers.builder.BuilderProfession;

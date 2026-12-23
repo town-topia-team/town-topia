@@ -101,7 +101,7 @@ final class NpcPreviewCommands {
         }
         ResourceLocation itemId = ResourceLocationArgument.getId(ctx, "item");
         ItemStack tool = ItemStack.EMPTY;
-        if (!itemId.equals(ResourceLocation.withDefaultNamespace("none"))) {
+        if (!itemId.equals(new ResourceLocation("none"))) {
             if (!BuiltInRegistries.ITEM.containsKey(itemId)) {
                 source.sendFailure(Component.literal("Unknown item '" + itemId + "'."));
                 return 0;
@@ -300,7 +300,7 @@ final class NpcPreviewCommands {
                             NpcEntity.MOCAP_CLIPS, 1, NpcEntity.MOCAP_CLIPS.length))));
             return 0;
         }
-        if (!(source.getLevel() instanceof ServerLevel level)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -401,7 +401,7 @@ final class NpcPreviewCommands {
     static int mocapLineup(CommandContext<CommandSourceStack> ctx, int spacing) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel level)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -452,7 +452,7 @@ final class NpcPreviewCommands {
     static int clericCast(CommandContext<CommandSourceStack> ctx, int level, boolean dummy) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -470,7 +470,7 @@ final class NpcPreviewCommands {
     static int clericCastRaw(CommandContext<CommandSourceStack> ctx, int level, boolean dummy) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -482,7 +482,7 @@ final class NpcPreviewCommands {
 
     static int clericCastStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -499,7 +499,7 @@ final class NpcPreviewCommands {
     static int mageCast(CommandContext<CommandSourceStack> ctx, String spell, int level) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -511,7 +511,7 @@ final class NpcPreviewCommands {
 
     static int mageCastStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -528,7 +528,7 @@ final class NpcPreviewCommands {
     static int butcherSharpen(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -540,7 +540,7 @@ final class NpcPreviewCommands {
 
     static int butcherSharpenStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -556,7 +556,7 @@ final class NpcPreviewCommands {
     static int flyguys(CommandContext<CommandSourceStack> ctx, String which) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -567,7 +567,7 @@ final class NpcPreviewCommands {
 
     static int flyguysStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel serverLevel)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel serverLevel)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -580,7 +580,7 @@ final class NpcPreviewCommands {
     static int mocapStop(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel level)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -657,7 +657,7 @@ final class NpcPreviewCommands {
 
         // The rig everything renders on, and the clip names the controllers ask for.
         StringBuilder missing = new StringBuilder();
-        var villagerAnims = cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
+        var villagerAnims = cache.get(new net.minecraft.resources.ResourceLocation(
                 DynamicVillages.MODID, "animations/base_villager.animation.json"));
         for (String name : new String[] {"walk", "chop", "act_chop", "act_till", "act_attack",
                                          "mixamo_walk", "mixamo_till", "mixamo_chop",
@@ -852,7 +852,7 @@ final class NpcPreviewCommands {
     /** Print what the villager being looked at remembers. */
     static int thoughtsMemory(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel level)) {
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Server-side only."));
             return 0;
         }
@@ -874,7 +874,7 @@ final class NpcPreviewCommands {
     static int thoughtsTalk(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel level)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -917,7 +917,7 @@ final class NpcPreviewCommands {
     static int thoughtsLineup(CommandContext<CommandSourceStack> ctx, int spacing) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel level)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }
@@ -961,7 +961,7 @@ final class NpcPreviewCommands {
     static int thoughtsClear(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
-        if (caller == null || !(source.getLevel() instanceof ServerLevel level)) {
+        if (caller == null || !(((Object) source.getLevel()) instanceof ServerLevel level)) {
             source.sendFailure(Component.literal("Must be run by a player."));
             return 0;
         }

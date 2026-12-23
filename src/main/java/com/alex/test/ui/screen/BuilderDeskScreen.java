@@ -272,11 +272,11 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         build.filesDropped(paths, spotKnown, mouseX, mouseY);
     }
 
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (tab == Tab.BUILD && build.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (tab == Tab.THEMES && themes.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (tab == Tab.PROJECTS && projects.mouseScrolled(mouseX, mouseY, scrollY)) return true;
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {

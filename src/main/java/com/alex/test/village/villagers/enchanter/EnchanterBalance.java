@@ -74,7 +74,7 @@ public final class EnchanterBalance {
     private EnchanterBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /** Cumulative XP: level one starts at zero, level 100 needs {@link #EXPERIENCE_FOR_MAX_LEVEL}. */
@@ -123,7 +123,7 @@ public final class EnchanterBalance {
 
     /** Bookshelves a library needs for {@code bookLevel} books. */
     public static int shelvesFor(int bookLevel) {
-        return SHELVES_FOR_BOOK_LEVEL[Math.clamp(bookLevel, 1, SHELVES_FOR_BOOK_LEVEL.length) - 1];
+        return SHELVES_FOR_BOOK_LEVEL[com.alex.test.compat.J21.clamp(bookLevel, 1, SHELVES_FOR_BOOK_LEVEL.length) - 1];
     }
 
     /** The strongest book this enchanter can write in this library. */
@@ -133,7 +133,7 @@ public final class EnchanterBalance {
 
     /** Lapis one book of {@code bookLevel} uses: 1, 2, then 3 from level III, like a vanilla table. */
     public static int lapisFor(int bookLevel) {
-        return Math.clamp(bookLevel, 1, 3);
+        return com.alex.test.compat.J21.clamp(bookLevel, 1, 3);
     }
 
     /** Ticks reading at a shelf before a book. */
@@ -152,7 +152,7 @@ public final class EnchanterBalance {
     public static double lapisSaveChance(int level) {
         if (level < ADEPT_LEVEL) return 0.0;
         return LAPIS_SAVE_START + (LAPIS_SAVE_END - LAPIS_SAVE_START)
-                * (Math.clamp(level, ADEPT_LEVEL, MAX_LEVEL) - ADEPT_LEVEL)
+                * (com.alex.test.compat.J21.clamp(level, ADEPT_LEVEL, MAX_LEVEL) - ADEPT_LEVEL)
                 / (double) (MAX_LEVEL - ADEPT_LEVEL);
     }
 }

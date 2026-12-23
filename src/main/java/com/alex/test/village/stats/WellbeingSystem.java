@@ -18,7 +18,7 @@ public final class WellbeingSystem {
      * mocap_root.json), so it plays at {@link #SAD_WALK_CLIP_SPEED} and the
      * villager moves at 0.44 x 1.48 = 0.65. The clip's leg swing was then
      * widened by 0.75 / 0.65 (base_villager and dynamic_villagers, legs only)
-     * so the stride covers 75%: the upper body keeps the 1.48x pace the user
+     * so the stride covers 75%: the upper body keeps the 1.48x pace the author
      * liked and the feet match the ground. (0.55 with the clip at 1.25x was
      * tried 10-03 and was far too slow.)
      */
@@ -106,7 +106,7 @@ public final class WellbeingSystem {
     }
 
     private static float takeSleepGain(VillagerStats stats, float wanted) {
-        float given = Math.clamp(wanted, 0f, stats.sleepGainLeft);
+        float given = com.alex.test.compat.J21.clamp(wanted, 0f, stats.sleepGainLeft);
         stats.sleepGainLeft -= given;
         return given;
     }
@@ -220,10 +220,10 @@ public final class WellbeingSystem {
     }
 
     public void load(VillagerStats stats, CompoundTag tag) {
-        stats.eveningBonus = Math.clamp(tag.getFloat(TAG_EVENING_BONUS), 0f, EVENING_BONUS_MAX);
+        stats.eveningBonus = com.alex.test.compat.J21.clamp(tag.getFloat(TAG_EVENING_BONUS), 0f, EVENING_BONUS_MAX);
         stats.eveningBardCounted = tag.getBoolean(TAG_EVENING_BARD);
         stats.sleepGainTotal = Math.max(0f, tag.getFloat(TAG_SLEEP_GAIN_TOTAL));
-        stats.sleepGainLeft = Math.clamp(tag.getFloat(TAG_SLEEP_GAIN_LEFT), 0f, stats.sleepGainTotal);
+        stats.sleepGainLeft = com.alex.test.compat.J21.clamp(tag.getFloat(TAG_SLEEP_GAIN_LEFT), 0f, stats.sleepGainTotal);
         stats.sleepRolledTonight = tag.getBoolean(TAG_SLEEP_ROLLED);
         if (tag.contains(TAG_FOOD_JOY_DAY)) {
             stats.foodJoyDay = tag.getLong(TAG_FOOD_JOY_DAY);

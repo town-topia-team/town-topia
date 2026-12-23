@@ -14,7 +14,7 @@ import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
  */
 public final class WarlordEyesLayer extends AutoGlowingGeoLayer<RaidWarlord> {
 
-    private static final ResourceLocation ENRAGED = ResourceLocation.fromNamespaceAndPath(
+    private static final ResourceLocation ENRAGED = new ResourceLocation(
             DynamicVillages.MODID, "textures/entity/raid_warlord_enraged.png");
 
     public WarlordEyesLayer(GeoRenderer<RaidWarlord> renderer) {

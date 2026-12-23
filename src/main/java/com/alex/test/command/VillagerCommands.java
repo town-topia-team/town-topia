@@ -425,7 +425,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
         if (caller == null) { source.sendFailure(Component.literal("Must be run by a player.")); return 0; }
-        if (!(source.getLevel() instanceof ServerLevel sl)) { source.sendFailure(Component.literal("Server-side only.")); return 0; }
+        if (!(((Object) source.getLevel()) instanceof ServerLevel sl)) { source.sendFailure(Component.literal("Server-side only.")); return 0; }
 
         VillageManagerRegistry registry = VillageManagerRegistry.get(sl.getServer());
         BlockPos feet = caller.blockPosition();
@@ -979,7 +979,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
         if (caller == null) return 0;
-        if (!(source.getLevel() instanceof ServerLevel sl)) { source.sendFailure(Component.literal("Server-side only.")); return 0; }
+        if (!(((Object) source.getLevel()) instanceof ServerLevel sl)) { source.sendFailure(Component.literal("Server-side only.")); return 0; }
 
         NavGraph graph = VillageManager.INSTANCE.graph();
         if (graph == null) { source.sendFailure(Component.literal("No graph.")); return 0; }
@@ -1022,7 +1022,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
         if (caller == null) return 0;
-        if (!(source.getLevel() instanceof ServerLevel sl)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel sl)) return 0;
 
         int cells = IntegerArgumentType.getInteger(ctx, "size");
         int mazeW = 2 * cells + 1, mazeD = 2 * cells + 1;
@@ -1079,7 +1079,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         Entity caller = source.getEntity();
         if (caller == null) { source.sendFailure(Component.literal("Must be run by a player.")); return 0; }
-        if (!(source.getLevel() instanceof ServerLevel sl)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel sl)) return 0;
 
         BlockPos center = caller.blockPosition();
         VillageManager realVillage = VillageManagerRegistry.get(source.getServer())
@@ -1125,7 +1125,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         NavGraph graph = VillageManager.INSTANCE.graph();
         if (graph == null || graph.isEmpty()) { source.sendFailure(Component.literal("No graph.")); return 0; }
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
         if (!(source.getEntity() instanceof ServerPlayer player)) { source.sendFailure(Component.literal("Must be a player.")); return 0; }
 
         double[] ox = {0.1, 0.9, 0.1, 0.9}, oz = {0.1, 0.1, 0.9, 0.9};
@@ -1146,7 +1146,7 @@ public class VillagerCommands {
         CommandSourceStack source = ctx.getSource();
         NavGraph graph = VillageManager.INSTANCE.graph();
         if (graph == null || graph.isEmpty()) { source.sendFailure(Component.literal("No graph.")); return 0; }
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
         DebugWoolStore wool = DebugWoolStore.get(level);
 
         restoreDebugWool(level, wool.nodes);
@@ -1165,7 +1165,7 @@ public class VillagerCommands {
 
     private static int debugClear(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
         DebugWoolStore wool = DebugWoolStore.get(level);
         int restored = restoreDebugWool(level, wool.nodes)
                      + restoreDebugWool(level, wool.buildings);
@@ -1225,7 +1225,7 @@ public class VillagerCommands {
      */
     private static int graphCheck(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
         Entity caller = source.getEntity();
         if (caller == null) { source.sendFailure(Component.literal("Must be run by a player.")); return 0; }
         VillageManager village = VillageManagerRegistry.get(level.getServer())
@@ -1449,7 +1449,7 @@ public class VillagerCommands {
             int beds = house.getFunctionalBlocks().size();
             // Count occupied beds if we have a server level
             int occupied = 0;
-            if (source.getLevel() instanceof ServerLevel sl) {
+            if (((Object) source.getLevel()) instanceof ServerLevel sl) {
                 for (int i = 0; i < beds; i++)
                     if (house.isBedOccupied(sl, i)) occupied++;
             }
@@ -1476,7 +1476,7 @@ public class VillagerCommands {
      */
     private static int buildingWool(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
 
         var buildings = allBuildings(source);
         if (buildings.isEmpty()) {
@@ -1547,7 +1547,7 @@ public class VillagerCommands {
      */
     private static int buildingClear(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        if (!(source.getLevel() instanceof ServerLevel level)) return 0;
+        if (!(((Object) source.getLevel()) instanceof ServerLevel level)) return 0;
         DebugWoolStore wool = DebugWoolStore.get(level);
         int restored = restoreDebugWool(level, wool.buildings);
         wool.setDirty();

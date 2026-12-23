@@ -21,9 +21,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.TickEvent;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
@@ -586,7 +586,8 @@ public final class MageSpells {
     // =========================================================================
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (STARS.isEmpty() && BUBBLES.isEmpty() && PRACTICE_BOLTS.isEmpty() && WISPS.isEmpty()) return;
         if (com.alex.test.village.stuckwatch.StuckWatch.worldHeld(event.getServer())) return;
         for (Iterator<PracticeBolt> it = PRACTICE_BOLTS.iterator(); it.hasNext(); ) {

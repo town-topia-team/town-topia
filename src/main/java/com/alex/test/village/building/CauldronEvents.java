@@ -2,9 +2,9 @@ package com.alex.test.village.building;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * Keeps players' muddy-cauldron tints in step with the server: the full set on
@@ -16,8 +16,9 @@ public final class CauldronEvents {
     private CauldronEvents() {}
 
     @SubscribeEvent
-    public static void onLevelTick(LevelTickEvent.Post event) {
-        if (!(event.getLevel() instanceof ServerLevel level)) return;
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        if (!(event.level instanceof ServerLevel level)) return;
         // Frozen, the game time stands still and this would sweep every tick.
         if (com.alex.test.village.stuckwatch.StuckWatch.worldHeld(level)) return;
         if (level.getGameTime() % MuddyCauldrons.SWEEP_TICKS != 0) return;

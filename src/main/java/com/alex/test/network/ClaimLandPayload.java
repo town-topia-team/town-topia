@@ -3,8 +3,8 @@ package com.alex.test.network;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
@@ -21,7 +21,7 @@ public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked
     private static final int MAX_SQUARES = 256;
 
     public static final Type<ClaimLandPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "claim_land"));
+            new Type<>(new ResourceLocation(DynamicVillages.MODID, "claim_land"));
 
     public static final StreamCodec<FriendlyByteBuf, ClaimLandPayload> STREAM_CODEC = new StreamCodec<>() {
         @Override

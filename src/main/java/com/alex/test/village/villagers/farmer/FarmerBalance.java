@@ -73,7 +73,7 @@ public final class FarmerBalance {
     private FarmerBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     public static double extraFoodChance(int level) {
@@ -96,7 +96,7 @@ public final class FarmerBalance {
      * Farmland harvests show fewer, slower pulls in that time ({@link #harvestStrokes}).
      */
     public static int animationStrokes(int level) {
-        int skill = Math.clamp(level, 1, MAX_LEVEL);
+        int skill = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL);
         if (skill < FIVE_STROKE_LEVEL) return 6;
         if (skill < FOUR_STROKE_LEVEL) return 5;
         if (skill < THREE_STROKE_LEVEL) return 4;
@@ -173,14 +173,14 @@ public final class FarmerBalance {
      * wall are applied separately by VillagerSkills.
      */
     public static float experienceForLevel(int level) {
-        double progress = (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        double progress = (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
         return (float) (EXPERIENCE_FOR_MAX_LEVEL
                 * (XP_LINEAR_SHARE * progress + (1.0 - XP_LINEAR_SHARE) * progress * progress));
     }
 
     /** The 3,800-XP curve used until 10-03, kept only to convert saved experience. */
     private static float legacyExperienceForLevel(int level) {
-        int steps = Math.clamp(level, 1, MAX_LEVEL) - 1;
+        int steps = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1;
         double progress = steps / (double) (MAX_LEVEL - 1);
         double remaining = LEGACY_EXPERIENCE_FOR_MAX_LEVEL - 7.5 * (MAX_LEVEL - 1);
         return (float) (7.5 * steps + remaining * progress * progress);
@@ -197,7 +197,7 @@ public final class FarmerBalance {
         if (level >= MAX_LEVEL) return experienceForLevel(MAX_LEVEL);
         float from = legacyExperienceForLevel(level);
         float to = legacyExperienceForLevel(level + 1);
-        double share = to > from ? Math.clamp((xp - from) / (double) (to - from), 0.0, 1.0) : 0.0;
+        double share = to > from ? com.alex.test.compat.J21.clamp((xp - from) / (double) (to - from), 0.0, 1.0) : 0.0;
         float newFrom = experienceForLevel(level);
         float newTo = experienceForLevel(level + 1);
         // Never quite the next level's own figure, so rounding cannot level it up.

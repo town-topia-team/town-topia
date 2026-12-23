@@ -81,7 +81,8 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
                 partialTick,
                 LightTexture.FULL_BRIGHT,
                 OverlayTexture.NO_OVERLAY,
-                0xFFFFFFFF);
-        minecraft.levelRenderer.requestOutlineEffect();
+                1f, 1f, 1f, 1f);
+        // 1.20.1 has no requestOutlineEffect(): the outline pass runs because NpcEntity's
+        // hasCustomOutlineRendering answers true while VillageAlertOutline.isActive.
     }
 }

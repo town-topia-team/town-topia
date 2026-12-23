@@ -33,7 +33,7 @@ import net.minecraft.world.entity.npc.VillagerType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.event.EventHooks;
+import net.minecraftforge.event.ForgeEventFactory;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -153,8 +153,8 @@ final class VanillaVillagerSwap {
         if (villager == null) return false;
         villager.moveTo(npc.getX(), npc.getY(), npc.getZ(), npc.getYRot(), npc.getXRot());
         villager.setYHeadRot(npc.getYHeadRot());
-        EventHooks.finalizeMobSpawn(villager, level, level.getCurrentDifficultyAt(villager.blockPosition()),
-                MobSpawnType.STRUCTURE, null);
+        ForgeEventFactory.onFinalizeSpawn(villager, level, level.getCurrentDifficultyAt(villager.blockPosition()),
+                MobSpawnType.STRUCTURE, null, null);
         ResourceLocation jobId = ResourceLocation.tryParse(npc.getPersistentData().getString(VANILLA_JOB_KEY));
         VillagerProfession job = jobId != null && BuiltInRegistries.VILLAGER_PROFESSION.containsKey(jobId)
                 ? BuiltInRegistries.VILLAGER_PROFESSION.get(jobId) : VillagerProfession.NONE;

@@ -22,7 +22,7 @@ final class AwayPack {
             int left = stack.getCount();
             for (int i = 0; i < slots.length && left > 0; i++) {
                 ItemStack slot = slots[i];
-                if (slot.isEmpty() || !slot.isStackable() || !ItemStack.isSameItemSameComponents(slot, stack)) continue;
+                if (slot.isEmpty() || !slot.isStackable() || !ItemStack.isSameItemSameTags(slot, stack)) continue;
                 int placed = Math.min(left, Math.max(0, slot.getMaxStackSize() - slot.getCount()));
                 slot.grow(placed);
                 left -= placed;

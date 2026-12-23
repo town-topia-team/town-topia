@@ -34,10 +34,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
@@ -395,7 +395,7 @@ public final class BuildOrders {
             say(player, "These are the village's " + name + ": put them in storage and the Builder fetches them");
             return false;
         }
-        if (!held.getComponentsPatch().isEmpty() || held.isDamageableItem()) {
+        if (!com.alex.test.compat.ItemData.plain(held) || held.isDamageableItem()) {
             say(player, "The Builder takes only plain blocks, nothing named or marked");
             return false;
         }
@@ -698,7 +698,7 @@ public final class BuildOrders {
 
     /** A stack the Builder takes from a player: this item, nothing named or marked, not the village's own. */
     public static boolean plain(ItemStack stack, Item item) {
-        return stack.is(item) && stack.getComponentsPatch().isEmpty() && !stack.isDamageableItem()
+        return stack.is(item) && com.alex.test.compat.ItemData.plain(stack) && !stack.isDamageableItem()
                 && !com.alex.test.village.tokens.VillageTokenBinding.isBound(stack);
     }
 

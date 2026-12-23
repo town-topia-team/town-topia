@@ -23,7 +23,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -68,7 +68,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
 
     // Rock behind the panels: vanilla deepslate, one texture pixel two GUI pixels wide, darkened so
     // each panel keeps its old flat colour on average (deepslate averages 80 grey).
-    private static final ResourceLocation ROCK = ResourceLocation.withDefaultNamespace("textures/block/deepslate.png");
+    private static final ResourceLocation ROCK = new ResourceLocation("textures/block/deepslate.png");
     private static final int ROCK_TILE = 32;
     private static final int ROCK_SHADE = 0xCC141414;      // about StorageUi.PANEL
     private static final int ROCK_SHADE_DARK = 0xD5080808; // about StorageUi.PANEL_DARK
@@ -843,12 +843,12 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (panelScrolls() && StorageUi.inside(mouseX, mouseY, sideLeft(), sideTop(), SIDE_W, sideBottom() - sideTop())) {
             panelScroll = Mth.clamp(panelScroll + (scrollY < 0 ? SCROLL_STEP : -SCROLL_STEP), 0, panelScrollMax());
             return true;
         }
         if (view.zoomAt(mouseX, mouseY, scrollY)) return true;
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 }

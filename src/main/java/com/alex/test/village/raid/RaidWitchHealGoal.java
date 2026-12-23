@@ -10,7 +10,6 @@ import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.raid.Raider;
 import net.minecraft.world.item.alchemy.Potion;
-import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.block.LevelEvent;
 
@@ -92,7 +91,7 @@ final class RaidWitchHealGoal extends Goal {
         level.playSound(null, witch.getX(), witch.getY(), witch.getZ(), SoundEvents.WITCH_THROW,
                 witch.getSoundSource(), 1.0F, 0.8F + level.random.nextFloat() * 0.4F);
         boolean nearlyDead = patient.getHealth() <= NEARLY_DEAD;
-        Holder<Potion> potion = nearlyDead ? Potions.HEALING : Potions.REGENERATION;
+        Potion potion = nearlyDead ? Potions.HEALING : Potions.REGENERATION;
         if (nearlyDead) {
             patient.heal(4.0F);
         } else {
@@ -100,6 +99,6 @@ final class RaidWitchHealGoal extends Goal {
         }
         // The splash and its sound, on the raider only.
         level.levelEvent(nearlyDead ? LevelEvent.PARTICLES_INSTANT_POTION_SPLASH : LevelEvent.PARTICLES_SPELL_POTION_SPLASH,
-                patient.blockPosition(), new PotionContents(potion).getColor());
+                patient.blockPosition(), net.minecraft.world.item.alchemy.PotionUtils.getColor(potion));
     }
 }

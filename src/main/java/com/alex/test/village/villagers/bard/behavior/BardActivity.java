@@ -28,8 +28,8 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.registries.DeferredHolder;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.registries.RegistryObject;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -128,7 +128,7 @@ public final class BardActivity extends WorkActivity {
          */
         GET_UP_AND_GO(BardRecording.GET_UP_AND_GO_GUITAR, 334, 1),
         /**
-         * showoff_bongos_1..4.ogg, the user's bongo showpieces, 10.29 s each, played once on the stool to the
+         * showoff_bongos_1..4.ogg, the author's bongo showpieces, 10.29 s each, played once on the stool to the
          * end of the sound. The slap clips are the band's (no new ones were wanted, B3 10-24): they keep their
          * own beat, not these recordings' hits.
          */
@@ -147,14 +147,14 @@ public final class BardActivity extends WorkActivity {
         GUITAR_TUNE(BardInstrument.GUITAR);
 
         /** The recording, or null for the note block tune. */
-        @Nullable final DeferredHolder<SoundEvent, SoundEvent> sound;
+        @Nullable final RegistryObject<SoundEvent> sound;
         final int playTicks, plays, holdTicks;
         final BardInstrument instrument;
         final boolean bass;
         final String track;
         final int lots;
 
-        Piece(@Nullable DeferredHolder<SoundEvent, SoundEvent> sound, int playTicks, int plays, int holdTicks,
+        Piece(@Nullable RegistryObject<SoundEvent> sound, int playTicks, int plays, int holdTicks,
               BardInstrument instrument, String track, int lots) {
             this.sound = sound;
             this.playTicks = playTicks;

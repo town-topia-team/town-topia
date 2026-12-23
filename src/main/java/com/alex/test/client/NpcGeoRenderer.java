@@ -16,7 +16,7 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -75,7 +75,8 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
 
     @Override
     public void renderCubesOfBone(PoseStack poseStack, GeoBone bone, VertexConsumer buffer,
-                                  int packedLight, int packedOverlay, int colour) {
+                                  int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         long cost = bone.isHidden() ? 0L : ClientCostLog.partStart();
         boolean limb = BentLimb.isLimbBone(bone.getName());
         drawCubes(poseStack, bone, buffer, packedLight, packedOverlay, colour, limb);
@@ -102,7 +103,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         // Debug view: every bone as its own rigid boxes, posed exactly as the clip says.
         if (this.animatable != null && this.animatable.hasRawLimbs()) {
             if (!bone.isHidden()) countFaces(bone, limb);
-            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
+            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             return;
         }
         if (bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour))
@@ -136,7 +137,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             int faces = 0;
             for (GeoCube cube : bone.getCubes())
                 faces += CubeWriter.faces(cube);
-            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
+            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             return faces;
         }
         List<GeoCube> cubes = bone.getCubes();
@@ -156,11 +157,12 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
      */
     @Override
     public void renderCube(PoseStack poseStack, GeoCube cube, VertexConsumer buffer,
-                           int packedLight, int packedOverlay, int colour) {
+                           int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (CubeWriter.fast)
             CubeWriter.cube(poseStack.last(), cube, buffer, packedLight, packedOverlay, colour);
         else
-            super.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, colour);
+            super.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
     }
 
     /** Saved frames of the bone walk ({@link #renderRecursively}), one per depth. Render thread only. */
@@ -185,10 +187,11 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     @Override
     public void renderRecursively(PoseStack poseStack, NpcEntity animatable, GeoBone bone, RenderType renderType,
                                   MultiBufferSource bufferSource, VertexConsumer buffer, boolean isReRender,
-                                  float partialTick, int packedLight, int packedOverlay, int colour) {
+                                  float partialTick, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (!CubeWriter.fast) {
             super.renderRecursively(poseStack, animatable, bone, renderType, bufferSource, buffer, isReRender,
-                    partialTick, packedLight, packedOverlay, colour);
+                    partialTick, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             return;
         }
         if (nothingToDraw(bone, isReRender)) {
@@ -197,7 +200,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         }
         if (bone.isTrackingMatrices() || bone.getScaleX() != bone.getScaleY() || bone.getScaleY() != bone.getScaleZ()) {
             super.renderRecursively(poseStack, animatable, bone, renderType, bufferSource, buffer, isReRender,
-                    partialTick, packedLight, packedOverlay, colour);
+                    partialTick, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             return;
         }
 
@@ -214,22 +217,21 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         Matrix4f keptPose = walkPose[depth].set(top.pose());
         Matrix3f keptNormal = walkNormal[depth].set(top.normal());
         try {
-            // GeckoLib's steps (RenderUtil.prepMatrixForBone order), the turns on one kept quaternion.
-            RenderUtil.translateMatrixToBone(poseStack, bone);
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            // GeckoLib's steps (RenderUtils.prepMatrixForBone order), the turns on one kept quaternion.
+            RenderUtils.translateMatrixToBone(poseStack, bone);
+            RenderUtils.translateToPivotPoint(poseStack, bone);
             if (bone.getRotZ() != 0) poseStack.mulPose(boneTurn.rotationZ(bone.getRotZ()));
             if (bone.getRotY() != 0) poseStack.mulPose(boneTurn.rotationY(bone.getRotY()));
             if (bone.getRotX() != 0) poseStack.mulPose(boneTurn.rotationX(bone.getRotX()));
-            RenderUtil.scaleMatrixForBone(poseStack, bone);
-            RenderUtil.translateAwayFromPivotPoint(poseStack, bone);
+            RenderUtils.scaleMatrixForBone(poseStack, bone);
+            RenderUtils.translateAwayFromPivotPoint(poseStack, bone);
 
-            buffer = checkAndRefreshBuffer(isReRender, buffer, bufferSource, renderType);
-            renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
+            renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             if (!isReRender)
                 applyRenderLayersForBone(poseStack, animatable, bone, renderType, bufferSource, buffer,
                         partialTick, packedLight, packedOverlay);
             renderChildBones(poseStack, animatable, bone, renderType, bufferSource, buffer, isReRender,
-                    partialTick, packedLight, packedOverlay, colour);
+                    partialTick, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
         } finally {
             top.pose().set(keptPose);
             top.normal().set(keptNormal);
@@ -326,9 +328,9 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     /** With {@code /villagerstatus on}, "Bram · work" instead of the name alone. */
     @Override
     protected void renderNameTag(NpcEntity entity, Component displayName, PoseStack poseStack,
-                                 MultiBufferSource bufferSource, int packedLight, float partialTick) {
+                                 MultiBufferSource bufferSource, int packedLight) {
         Component text = VillagerLabels.statusShown() ? VillagerLabels.withStatus(entity, displayName) : displayName;
-        super.renderNameTag(entity, text, poseStack, bufferSource, packedLight, partialTick);
+        super.renderNameTag(entity, text, poseStack, bufferSource, packedLight);
     }
 
     /**
@@ -403,13 +405,14 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     public void actuallyRender(PoseStack poseStack, NpcEntity animatable, BakedGeoModel model,
                                @Nullable RenderType renderType, MultiBufferSource bufferSource,
                                @Nullable VertexConsumer buffer, boolean isReRender, float partialTick,
-                               int packedLight, int packedOverlay, int colour) {
+                               int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (isReRender) {
             // A whole-model redraw by a layer (the alert outline): counted as that layer's time.
             ClientCostLog.quiet(true);
             try {
                 super.actuallyRender(poseStack, animatable, model, renderType, bufferSource, buffer, true,
-                        partialTick, packedLight, packedOverlay, colour);
+                        partialTick, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             } finally {
                 ClientCostLog.quiet(false);
             }
@@ -420,7 +423,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         SkinFaces.begin(this, animatable, renderType, poseStack, colour);
         try {
             super.actuallyRender(poseStack, animatable, model, renderType, bufferSource, buffer, false,
-                    partialTick, packedLight, packedOverlay, colour);
+                    partialTick, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
         } finally {
             SkinFaces.end();
         }
@@ -517,7 +520,8 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     @Override
     public void renderFinal(PoseStack poseStack, NpcEntity animatable, BakedGeoModel model,
                             MultiBufferSource bufferSource, @Nullable VertexConsumer buffer,
-                            float partialTick, int packedLight, int packedOverlay, int colour) {
+                            float partialTick, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (StandIn.drawingCopy()) return;           // the show copy: no second name or lead
         long cost = ClientCostLog.partStart();
         boolean name = decideName(animatable);
@@ -526,7 +530,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             nameDecided = name;
             try {
                 super.renderFinal(poseStack, animatable, model, bufferSource, buffer, partialTick,
-                        packedLight, packedOverlay, colour);
+                        packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
             } finally {
                 nameDecidedFor = null;
             }

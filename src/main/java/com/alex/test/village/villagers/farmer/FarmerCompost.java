@@ -7,7 +7,6 @@ import com.alex.test.village.building.StorageInventory;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.farmer.crops.CropDefinitionRegistry;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
@@ -15,7 +14,6 @@ import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -66,10 +64,10 @@ public final class FarmerCompost {
     /** Whether a farmer may ever put {@code item} in a composter. */
     public static boolean mayCompost(Item item) {
         ItemStack stack = new ItemStack(item);
-        if (ComposterBlock.getValue(stack) <= 0f) return false;
+        if (ComposterBlock.COMPOSTABLES.getFloat(stack.getItem()) <= 0f) return false;
         if (NEVER.contains(item) || CookActivity.INGREDIENTS.contains(item)) return false;
         // raw food data: Minecraft food is never composted, whether or not villagers eat it.
-        return item == Items.POISONOUS_POTATO || !stack.has(DataComponents.FOOD);
+        return item == Items.POISONOUS_POTATO || !(com.alex.test.compat.ItemData.food(stack) != null);
     }
 
     /** Lower goes first: spare seeds, then saplings, then everything else. */
@@ -125,8 +123,8 @@ public final class FarmerCompost {
      * asking whether it has lore at all skipped every stack the same way.
      */
     private static boolean isCustomised(ItemStack stack) {
-        return stack.has(DataComponents.CUSTOM_NAME) || stack.isEnchanted()
-                || !stack.getOrDefault(DataComponents.LORE, ItemLore.EMPTY).lines().isEmpty();
+        return stack.hasCustomHoverName() || stack.isEnchanted()
+                || !com.alex.test.compat.ItemData.lore(stack).isEmpty();
     }
 
     /**
@@ -136,7 +134,7 @@ public final class FarmerCompost {
      * empty one: 1 + 6 / 0.3 = 21.
      */
     public static int itemsToFill(int fill, Item item) {
-        float chance = ComposterBlock.getValue(new ItemStack(item));
+        float chance = ComposterBlock.COMPOSTABLES.getFloat(item);
         if (chance <= 0f) return 0;
         int layers = Math.max(0, ComposterBlock.MAX_LEVEL - fill);
         if (layers == 0) return 1;

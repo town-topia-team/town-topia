@@ -38,6 +38,6 @@ public record MarketTuning(double dropPerStack, double risePerEmerald, double ma
     }
 
     private static double within(double value, double min, double max, double fallback) {
-        return Double.isFinite(value) ? Math.clamp(value, min, max) : fallback;
+        return Double.isFinite(value) ? com.alex.test.compat.J21.clamp(value, min, max) : fallback;
     }
 }

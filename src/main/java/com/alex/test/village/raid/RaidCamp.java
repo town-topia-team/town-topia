@@ -261,7 +261,7 @@ public final class RaidCamp {
         if (place(level, post, Blocks.DARK_OAK_FENCE.defaultBlockState(), placed)
                 && place(level, post.above(), Blocks.WHITE_BANNER.defaultBlockState(), placed)
                 && level.getBlockEntity(post.above()) instanceof BannerBlockEntity banner) {
-            banner.fromItem(Raid.getLeaderBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)),
+            banner.fromItem(Raid.getLeaderBannerInstance(),
                     DyeColor.WHITE);
             banner.setChanged();
             level.sendBlockUpdated(post.above(), banner.getBlockState(), banner.getBlockState(), 3);

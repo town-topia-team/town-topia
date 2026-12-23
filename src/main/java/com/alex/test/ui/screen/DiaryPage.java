@@ -18,7 +18,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -192,7 +192,7 @@ final class DiaryPage {
             room -= story.get(maxScroll - 1).height();
             maxScroll--;
         }
-        scroll = Math.clamp(scroll, 0, maxScroll);
+        scroll = com.alex.test.compat.J21.clamp(scroll, 0, maxScroll);
         // Never start the page on a gap.
         while (scroll > 0 && scroll < story.size() && story.get(scroll).text() == null) scroll++;
         if (story.isEmpty()) {
@@ -529,8 +529,8 @@ final class DiaryPage {
                 if (s > 0) out.add(Row.gap(ENTRY_GAP));
                 List<Component> hover = new ArrayList<>();
                 if (said.foods.isEmpty()) {
-                    hover.add(Component.literal(said.at + "  ").withColor(VillagerScreen.COL_MUTED)
-                            .append(Component.literal(said.words()).withColor(VillagerScreen.COL_TEXT)));
+                    hover.add(Component.literal(said.at + "  ").withStyle(st -> st.withColor(VillagerScreen.COL_MUTED))
+                            .append(Component.literal(said.words()).withStyle(st -> st.withColor(VillagerScreen.COL_TEXT))));
                 } else {
                     hover.addAll(said.foods);
                 }
@@ -539,7 +539,7 @@ final class DiaryPage {
                     List<String> times = said.again.size() > 8 ? said.again.subList(0, 8) : said.again;
                     String list = String.join(", ", times) + (said.again.size() > 8 ? ", ..." : "");
                     hover.add(Component.literal(Tr.s("screen.dynamicvillages.diary.again_at", "Again at %s", list))
-                            .withColor(VillagerScreen.COL_MUTED));
+                            .withStyle(st -> st.withColor(VillagerScreen.COL_MUTED)));
                 }
                 hover.addAll(said.more);
                 List<FormattedCharSequence> lines = font.split(Component.literal(said.words()), width - DOT_ROOM);
@@ -749,8 +749,8 @@ final class DiaryPage {
                         continue;
                     }
                     String flag = part.length > 3 ? part[3] : "-";
-                    Component who = Component.literal(at + "  ").withColor(VillagerScreen.COL_MUTED)
-                            .append(Component.literal(arg).withColor(VillagerScreen.COL_TEXT));
+                    Component who = Component.literal(at + "  ").withStyle(s -> s.withColor(VillagerScreen.COL_MUTED))
+                            .append(Component.literal(arg).withStyle(s -> s.withColor(VillagerScreen.COL_TEXT)));
                     if (flag.equals("FRIEND")) {
                         friend = arg;
                         folded.put(key, say(partHere, at, voice.talked(arg, flag)));
@@ -867,7 +867,7 @@ final class DiaryPage {
                 if (line.daysAgo() != daysAgo) continue;
                 String said = WorkReasonText.diary(line.reason(), job, (int) (day * 31 + villagerId * 7L + line.part()));
                 if (line.count() > 1) said += " " + Tr.s("screen.dynamicvillages.diary.times", "(x%s)", line.count());
-                say(Math.clamp(line.part(), 0, 3), partName(line.part()), said);
+                say(com.alex.test.compat.J21.clamp(line.part(), 0, 3), partName(line.part()), said);
             }
         }
         if (haul.isEmpty() && daysAgo <= 1) {
@@ -946,8 +946,8 @@ final class DiaryPage {
     /** Round 11: one food eaten; it joins the open meal, or starts a new one. */
     private void ate(int part, String at, long ticks, Item food) {
         String name = DiaryVoice.foodName(food);
-        Component line = Component.literal(at + "  ").withColor(VillagerScreen.COL_MUTED)
-                .append(Component.literal(food.getDescription().getString()).withColor(VillagerScreen.COL_TEXT));
+        Component line = Component.literal(at + "  ").withStyle(s -> s.withColor(VillagerScreen.COL_MUTED))
+                .append(Component.literal(food.getDescription().getString()).withStyle(s -> s.withColor(VillagerScreen.COL_TEXT)));
         if (openMeal != null && ticks - mealLast <= MEAL_WINDOW) {
             mealFoods.merge(food, 1, Integer::sum);
             List<String> names = new ArrayList<>();
@@ -1011,9 +1011,9 @@ final class DiaryPage {
     /** A name saved as component JSON (job words in the reader's language); the raw text if it does not read. */
     private static String nameOf(String json) {
         try {
-            return net.minecraft.network.chat.ComponentSerialization.CODEC
-                    .parse(com.mojang.serialization.JsonOps.INSTANCE, com.google.gson.JsonParser.parseString(json))
-                    .result().map(Component::getString).orElse(json);
+            // 1.20.1: the Serializer reads the JSON DiaryNews wrote.
+            Component name = Component.Serializer.fromJson(json);
+            return name == null ? json : name.getString();
         } catch (RuntimeException unreadable) {
             return json;
         }

@@ -43,8 +43,8 @@ final class TakenVillages extends SavedData {
      * good, so the villages it tried would never have been tried again.
      */
     private static final String DATA_NAME = "dynamicvillages_generated_villages";
-    private static final SavedData.Factory<TakenVillages> FACTORY =
-            new SavedData.Factory<>(TakenVillages::new, TakenVillages::load, null);
+    private static final com.alex.test.compat.Saved.Factory<TakenVillages> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(TakenVillages::new, TakenVillages::load, null);
 
     /** The ground of one taken village and the village that now owns it. */
     /**
@@ -79,7 +79,7 @@ final class TakenVillages extends SavedData {
     private final List<Area> areas = new ArrayList<>();
 
     static TakenVillages get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getDataStorage(), FACTORY, DATA_NAME);
     }
 
     boolean isFresh(ChunkPos start) {
@@ -197,7 +197,8 @@ final class TakenVillages extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.putLongArray("Fresh", fresh.toLongArray());
         tag.putLongArray("Old", old.toLongArray());
         tag.putLongArray("Handled", handled.toLongArray());

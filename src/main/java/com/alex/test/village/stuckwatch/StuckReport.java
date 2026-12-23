@@ -284,7 +284,7 @@ final class StuckReport {
 
     /** Writes the report on the IO pool; returns where it will be. */
     static Path write(MinecraftServer server, StuckWatch.StuckCatch c, String text) {
-        Path dir = server.getServerDirectory().resolve(FOLDER);
+        Path dir = server.getServerDirectory().toPath().resolve(FOLDER);
         String safeName = c.name.replaceAll("[^A-Za-z0-9_-]+", "_");
         Path file = dir.resolve(FILE_TIME.format(Instant.ofEpochMilli(c.wallMillis)) + "_" + c.id + "_" + safeName
                 + "_" + c.at.kind().id + ".txt");

@@ -24,8 +24,8 @@ public final class WellbeingBalance {
     }
 
     public static float migrate(float happiness, float motivation) {
-        float happy = Math.clamp(happiness, 0f, 100f);
-        float energy = Math.clamp(motivation, 0f, 100f);
+        float happy = com.alex.test.compat.J21.clamp(happiness, 0f, 100f);
+        float energy = com.alex.test.compat.J21.clamp(motivation, 0f, 100f);
         return 0.75f * Math.min(happy, energy) + 0.25f * Math.max(happy, energy);
     }
 }

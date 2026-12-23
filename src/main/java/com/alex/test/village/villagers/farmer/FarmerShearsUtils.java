@@ -18,7 +18,7 @@ import java.util.Set;
 public final class FarmerShearsUtils {
 
     public static final TagKey<Item> FARMER_SHEARS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "farmer_shears"));
+            new ResourceLocation(DynamicVillages.MODID, "farmer_shears"));
     public static final Set<Item> ALLOWED_SHEARS = Set.of(Items.SHEARS);
 
     private FarmerShearsUtils() {}

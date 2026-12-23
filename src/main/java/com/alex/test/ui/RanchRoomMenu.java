@@ -27,7 +27,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,7 +40,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -160,7 +159,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         return status;
     }
 
-    public RanchRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public RanchRoomMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.RANCH_ROOM_MENU.get(), id);
         this.village = null;
         this.ranch = null;
@@ -172,7 +171,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         this.mayorId = buffer.readVarInt();
     }
 
-    public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
+    public void writeOpeningData(FriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(gatePos);
         writeSnapshot(buffer, snapshot);
@@ -417,7 +416,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
             int carried = buf.readVarInt();
             int perPair = buf.readVarInt();
             List<RanchStatus.Stock> stock = buf.readList(b -> new RanchStatus.Stock(
-                    BuiltInRegistries.ITEM.get(ResourceLocation.parse(b.readUtf())), b.readVarInt()));
+                    BuiltInRegistries.ITEM.get(new ResourceLocation(b.readUtf())), b.readVarInt()));
             return new RanchStatus.KindLine(kind, reason, readyAt, carried, perPair, stock);
         });
         return new RanchStatus.Report(kinds, new RanchStatus.Products(buffer.readBoolean(), buffer.readBoolean()));

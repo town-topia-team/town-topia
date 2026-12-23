@@ -19,13 +19,13 @@ public final class BardSkinSequence extends SavedData {
     public static final int SKIN_COUNT = 4;
 
     private static final String DATA_NAME = "dynamicvillages_bard_skins";
-    private static final SavedData.Factory<BardSkinSequence> FACTORY =
-            new SavedData.Factory<>(BardSkinSequence::new, BardSkinSequence::load, null);
+    private static final com.alex.test.compat.Saved.Factory<BardSkinSequence> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(BardSkinSequence::new, BardSkinSequence::load, null);
 
     private int lastSkin = -1;
 
     private static BardSkinSequence get(ServerLevel level) {
-        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getServer().overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /**
@@ -43,7 +43,8 @@ public final class BardSkinSequence extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.putInt("LastSkin", lastSkin);
         return tag;
     }

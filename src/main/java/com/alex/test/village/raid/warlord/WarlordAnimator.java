@@ -1,15 +1,15 @@
 package com.alex.test.village.raid.warlord;
 
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
+import software.bernie.geckolib.core.animation.Animation;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.AnimationState;
+import software.bernie.geckolib.core.object.PlayState;
+import software.bernie.geckolib.core.animation.RawAnimation;
+import software.bernie.geckolib.core.keyframe.BoneAnimation;
+import software.bernie.geckolib.core.keyframe.Keyframe;
+import software.bernie.geckolib.core.state.BoneSnapshot;
 import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathValue;
+import com.eliotlash.mclib.math.IValue;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -172,7 +172,7 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
     @Nullable
     private static float[] offsetFrom(@Nullable BoneSnapshot snapshot, float[] ready) {
         if (snapshot == null) return null;
-        GeoBone bone = snapshot.getBone();
+        GeoBone bone = ((GeoBone) snapshot.getBone());
         BoneSnapshot initial = bone.getInitialSnapshot();
         float[] now = {snapshot.getRotX() - initial.getRotX(), snapshot.getRotY() - initial.getRotY(),
                 snapshot.getRotZ() - initial.getRotZ()};
@@ -185,7 +185,7 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
     }
 
     /** A rotation channel's first value, in the radians GeckoLib bakes it to. */
-    private static float first(List<Keyframe<MathValue>> frames) {
+    private static float first(List<Keyframe<IValue>> frames) {
         return (float) frames.get(0).startValue().get();
     }
 }

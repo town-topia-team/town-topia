@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.warlord.RaidWarlord;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import software.bernie.geckolib.animation.AnimationState;
+import software.bernie.geckolib.core.animation.AnimationState;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.constant.DataTickets;
 import software.bernie.geckolib.model.DefaultedEntityGeoModel;
@@ -23,12 +23,12 @@ public final class RaidWarlordModel extends DefaultedEntityGeoModel<RaidWarlord>
     private static final float MAX_PITCH_DOWN = 40.0F;
 
     public RaidWarlordModel() {
-        super(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "raid_warlord"));
+        super(new ResourceLocation(DynamicVillages.MODID, "raid_warlord"));
     }
 
     @Override
     public void setCustomAnimations(RaidWarlord animatable, long instanceId, AnimationState<RaidWarlord> state) {
-        GeoBone head = getAnimationProcessor().getBone("head");
+        GeoBone head = ((GeoBone) getAnimationProcessor().getBone("head"));
         if (head == null) return;
         EntityModelData data = state.getData(DataTickets.ENTITY_MODEL_DATA);
         // Pitch is positive looking down, as GeckoLib's own head turning applies it.

@@ -2,7 +2,7 @@ package com.alex.test.village.villagers.bard;
 
 import com.alex.test.ModSounds;
 import net.minecraft.sounds.SoundEvent;
-import net.neoforged.neoforge.registries.DeferredHolder;
+import net.minecraftforge.registries.RegistryObject;
 
 import javax.annotation.Nullable;
 
@@ -36,13 +36,13 @@ public enum BardRecording {
     SHOW_OFF_3_BONGOS(ModSounds.BARD_SHOWOFF_BONGOS_3, 206, 1, BardInstrument.BONGOS, "show_off_3"),
     SHOW_OFF_4_BONGOS(ModSounds.BARD_SHOWOFF_BONGOS_4, 206, 1, BardInstrument.BONGOS, "show_off_4");
 
-    public final DeferredHolder<SoundEvent, SoundEvent> sound;
+    public final RegistryObject<SoundEvent> sound;
     public final int playTicks;
     public final int plays;
     public final BardInstrument instrument;
     public final String track;
 
-    BardRecording(DeferredHolder<SoundEvent, SoundEvent> sound, int playTicks, int plays,
+    BardRecording(RegistryObject<SoundEvent> sound, int playTicks, int plays,
                   BardInstrument instrument, String track) {
         this.sound = sound;
         this.playTicks = playTicks;

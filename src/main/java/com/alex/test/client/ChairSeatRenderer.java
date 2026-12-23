@@ -20,6 +20,6 @@ public class ChairSeatRenderer extends EntityRenderer<ChairSeatEntity> {
 
     @Override
     public ResourceLocation getTextureLocation(ChairSeatEntity seat) {
-        return ResourceLocation.withDefaultNamespace("textures/block/oak_planks.png");
+        return new ResourceLocation("textures/block/oak_planks.png");
     }
 }

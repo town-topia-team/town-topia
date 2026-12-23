@@ -64,17 +64,17 @@ public final class GeckoFingerprint {
 
     /** The GeckoLib classes and methods the fast posing copies came from or lean on. */
     public static final List<Watch> WATCHED = List.of(
-            new Watch("software.bernie.geckolib.animation.AnimationController", Set.of(
+            new Watch("software.bernie.geckolib.core.animation.AnimationController", Set.of(
                     "process", "processCurrentAnimation", "getCurrentKeyFrameLocation", "createInitialQueues",
                     "saveSnapshotsForAnimation", "getAnimationPointAtTick")),
-            new Watch("software.bernie.geckolib.animation.AnimationProcessor", Set.of(
+            new Watch("software.bernie.geckolib.core.animation.AnimationProcessor", Set.of(
                     "tickAnimation", "updateBoneSnapshots", "resetBoneTransformationMarkers",
                     "isSuspectedCompletedRotation")),
             new Watch("software.bernie.geckolib.model.GeoModel", Set.of("handleAnimations", "getBakedModel")),
-            new Watch("software.bernie.geckolib.animation.keyframe.BoneAnimationQueue", null),
-            new Watch("software.bernie.geckolib.animation.keyframe.AnimationPoint", null),
-            new Watch("software.bernie.geckolib.animation.keyframe.KeyframeLocation", null),
-            new Watch("software.bernie.geckolib.animation.state.BoneSnapshot", null),
+            new Watch("software.bernie.geckolib.core.keyframe.BoneAnimationQueue", null),
+            new Watch("software.bernie.geckolib.core.keyframe.AnimationPoint", null),
+            new Watch("software.bernie.geckolib.core.keyframe.KeyframeLocation", null),
+            new Watch("software.bernie.geckolib.core.state.BoneSnapshot", null),
             new Watch("software.bernie.geckolib.cache.object.GeoBone", null));
 
     /** The stored codes: the GeckoLib version they were read from and one code per member. */

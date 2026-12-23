@@ -21,8 +21,8 @@ import java.util.UUID;
 public final class TownAlertPrefs extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_town_alerts";
-    private static final SavedData.Factory<TownAlertPrefs> FACTORY =
-            new SavedData.Factory<>(TownAlertPrefs::new, TownAlertPrefs::load, null);
+    private static final com.alex.test.compat.Saved.Factory<TownAlertPrefs> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(TownAlertPrefs::new, TownAlertPrefs::load, null);
 
     /** Only players who changed it; everyone else has the default. */
     private final Map<UUID, TownAlertLevel> levels = new HashMap<>();
@@ -34,7 +34,7 @@ public final class TownAlertPrefs extends SavedData {
     private final Set<UUID> everyInjury = new HashSet<>();
 
     private static TownAlertPrefs get(ServerPlayer player) {
-        return player.server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(player.server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     public static TownAlertLevel of(ServerPlayer player) {
@@ -60,7 +60,8 @@ public final class TownAlertPrefs extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         CompoundTag players = new CompoundTag();
         levels.forEach((id, level) -> players.putString(id.toString(), level.name()));
         tag.put("Players", players);

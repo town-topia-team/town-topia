@@ -11,9 +11,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.BedBlock;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
 
 /**
  * Players and the travellers' night: breaking a camp's fire or a guest's bed
@@ -59,7 +59,7 @@ public final class TravelerCampEvents {
 
     /** Keeps the tradesman tip count through death, so it stays shown only twice. */
     @SubscribeEvent
-    public static void onClone(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
+    public static void onClone(net.minecraftforge.event.entity.player.PlayerEvent.Clone event) {
         String key = VisitorSpawnManager.TRADESMAN_TIP_KEY;
         var old = event.getOriginal().getPersistentData();
         if (old.contains(key)) event.getEntity().getPersistentData().putInt(key, old.getInt(key));

@@ -4,11 +4,11 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.ui.ButcheryRoomMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -22,7 +22,7 @@ public final class ButcheryRoomPayloads {
 
     /** The player fixed the room: culls here again before the morning (round 3). */
     public record TryAgain(UUID frameId) implements CustomPacketPayload {
-        public static final Type<TryAgain> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<TryAgain> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "butchery_try_again"));
         public static final StreamCodec<FriendlyByteBuf, TryAgain> CODEC = new StreamCodec<>() {
             @Override public TryAgain decode(FriendlyByteBuf buf) {
@@ -37,7 +37,7 @@ public final class ButcheryRoomPayloads {
 
     /** The player picked where the butcher stands; {@code tile} null = automatic again (round 8). */
     public record ChooseSpot(UUID frameId, @Nullable BlockPos tile) implements CustomPacketPayload {
-        public static final Type<ChooseSpot> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<ChooseSpot> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "butchery_choose_spot"));
         public static final StreamCodec<FriendlyByteBuf, ChooseSpot> CODEC = new StreamCodec<>() {
             @Override public ChooseSpot decode(FriendlyByteBuf buf) {
@@ -53,7 +53,7 @@ public final class ButcheryRoomPayloads {
     }
 
     public record Sync(UUID frameId, ButcheryRoomMenu.Snapshot snapshot) implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "butchery_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {

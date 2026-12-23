@@ -68,9 +68,15 @@ public class ChairSeatEntity extends Entity {
         return BlockPos.containing(getX(), getY(), getZ());
     }
 
+    /** 1.21's passengerAttachments(0.1F): a rider's feet 0.1 above the seat. */
     @Override
+    public double getPassengersRidingOffset() {
+        return 0.1;
+    }
+
+    /** Where a rider sits (1.21's override of the same name; 1.20.1 asks positionRider). */
     public Vec3 getPassengerRidingPosition(Entity passenger) {
-        Vec3 normalPosition = super.getPassengerRidingPosition(passenger);
+        Vec3 normalPosition = new Vec3(getX(), getY() + getPassengersRidingOffset() + passenger.getMyRidingOffset(), getZ());
         if (!(passenger instanceof NpcEntity npc)) {
             return normalPosition;
         }
@@ -102,7 +108,10 @@ public class ChairSeatEntity extends Entity {
      */
     @Override
     protected void positionRider(Entity passenger, MoveFunction callback) {
-        super.positionRider(passenger, callback);
+        // 1.21's Entity.positionRider, which placed riders at getPassengerRidingPosition (1.20.1's does not ask it).
+        if (!hasPassenger(passenger)) return;
+        Vec3 at = getPassengerRidingPosition(passenger);
+        callback.accept(passenger, at.x, at.y, at.z);
         if (!(passenger instanceof NpcEntity npc)) return;
         BlockState state = level().getBlockState(chairPos());
         if (!(state.getBlock() instanceof WoodenChairBlock)) return;
@@ -145,7 +154,7 @@ public class ChairSeatEntity extends Entity {
     }
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+    protected void defineSynchedData() {
     }
 
     @Override

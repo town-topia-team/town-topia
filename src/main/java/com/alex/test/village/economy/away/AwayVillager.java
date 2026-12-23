@@ -215,7 +215,7 @@ final class AwayVillager {
             int gone = was.getCount() - count(after, was);
             for (int i = 0; i < InventoryManager.SIZE && gone > 0; i++) {
                 ItemStack slot = pack.getSlot(i);
-                if (slot.isEmpty() || !ItemStack.isSameItemSameComponents(slot, was)) continue;
+                if (slot.isEmpty() || !ItemStack.isSameItemSameTags(slot, was)) continue;
                 int take = Math.min(gone, slot.getCount());
                 pack.reduceSlot(i, take);
                 gone -= take;
@@ -241,7 +241,7 @@ final class AwayVillager {
             if (stack.isEmpty()) continue;
             ItemStack same = null;
             for (ItemStack seen : tally) {
-                if (ItemStack.isSameItemSameComponents(seen, stack)) { same = seen; break; }
+                if (ItemStack.isSameItemSameTags(seen, stack)) { same = seen; break; }
             }
             if (same != null) same.grow(stack.getCount());
             else tally.add(stack.copy());
@@ -251,7 +251,7 @@ final class AwayVillager {
 
     private static int count(List<ItemStack> tally, ItemStack like) {
         for (ItemStack stack : tally) {
-            if (ItemStack.isSameItemSameComponents(stack, like)) return stack.getCount();
+            if (ItemStack.isSameItemSameTags(stack, like)) return stack.getCount();
         }
         return 0;
     }

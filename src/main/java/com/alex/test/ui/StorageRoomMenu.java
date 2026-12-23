@@ -15,7 +15,6 @@ import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Inventory;
@@ -169,7 +168,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
                 com.alex.test.village.claims.ClaimLock.Act.MANAGE);
     }
 
-    public StorageRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public StorageRoomMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.STORAGE_ROOM_MENU.get(), id);
         this.storage = null;
         this.mayor = null;
@@ -207,7 +206,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         this.rights = com.alex.test.village.claims.RoomRights.read(buffer);
     }
 
-    public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
+    public void writeOpeningData(FriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(doorPos);
         buffer.writeCollection(floor, (buf, pos) -> buf.writeBlockPos(pos));

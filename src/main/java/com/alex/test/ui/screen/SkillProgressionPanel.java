@@ -125,7 +125,7 @@ final class SkillProgressionPanel {
             panelHeight = Math.min(EMPTY_HEIGHT, room);
         } else {
             int fit = (room - heightFor(0)) / ROW_PITCH;
-            panelHeight = heightFor(Math.clamp(fit, 1, Math.max(1, Math.min(MAX_ROWS, allRows))));
+            panelHeight = heightFor(com.alex.test.compat.J21.clamp(fit, 1, Math.max(1, Math.min(MAX_ROWS, allRows))));
         }
         x = (screenWidth - width) / 2;
         y = (screenHeight - panelHeight) / 2;
@@ -296,7 +296,7 @@ final class SkillProgressionPanel {
         int visible = visibleRows();
         listRows = rows.size();
         maxListScroll = Math.max(0, rows.size() - visible);
-        listScroll = Math.clamp(listScroll, 0, maxListScroll);
+        listScroll = com.alex.test.compat.J21.clamp(listScroll, 0, maxListScroll);
 
         graphics.drawString(font, Tr.s("screen.dynamicvillages.skills.bonuses", "Skill bonuses"),
                 listLeft(), y + HEADING_Y, MUTED, false);
@@ -366,7 +366,7 @@ final class SkillProgressionPanel {
     private List<Row> rows(int level, int preview) {
         List<Row> gained = new ArrayList<>();
         List<Row> owned = new ArrayList<>();
-        for (SkillProgression.Milestone milestone : progression.milestones().reversed()) {
+        for (SkillProgression.Milestone milestone : com.alex.test.compat.J21.reversed(progression.milestones())) {
             if (milestone.level() > preview) continue;
             boolean has = level >= milestone.level();
             for (SkillProgression.Unlock unlock : milestone.unlocks()) {
@@ -376,7 +376,7 @@ final class SkillProgressionPanel {
             }
         }
 
-        List<Row> rows = new ArrayList<>(gained.reversed());
+        List<Row> rows = new ArrayList<>(com.alex.test.compat.J21.reversed(gained));
         List<SkillProgression.Stat> now = progression.stats().apply(level);
         List<SkillProgression.Stat> then = progression.stats().apply(preview);
         for (int i = 0; i < then.size(); i++) {
@@ -429,11 +429,11 @@ final class SkillProgressionPanel {
     void mouseScrolled(double mouseX, double mouseY, double scrollY, int level) {
         if (progression == null || scrollY == 0) return;
         if (mouseY >= y + HEADING_Y) {
-            listScroll = Math.clamp(listScroll + (scrollY < 0 ? 1 : -1), 0, maxListScroll);
+            listScroll = com.alex.test.compat.J21.clamp(listScroll + (scrollY < 0 ? 1 : -1), 0, maxListScroll);
             return;
         }
         int from = previewLevel(level, (int) mouseX, (int) mouseY);
-        pinned = Math.clamp(from + (scrollY > 0 ? 1 : -1), 1, 100);
+        pinned = com.alex.test.compat.J21.clamp(from + (scrollY > 0 ? 1 : -1), 1, 100);
         scrollMouseX = (int) mouseX;
         scrollMouseY = (int) mouseY;
     }
@@ -502,7 +502,7 @@ final class SkillProgressionPanel {
         for (SkillProgression.Milestone milestone : progression.milestones()) {
             if (Math.abs(levelX(milestone.level()) - mouseX) <= 2) return milestone.level();
         }
-        return Math.clamp(1 + Math.round((mouseX - left) * 99F / (right - left)), 1, 100);
+        return com.alex.test.compat.J21.clamp(1 + Math.round((mouseX - left) * 99F / (right - left)), 1, 100);
     }
 
     /** Index into the shown list of the row under the mouse, or -1 (gaps between rows count as none). */
@@ -527,7 +527,7 @@ final class SkillProgressionPanel {
         int total = Math.max(1, visibleRows() + maxListScroll);
         int thumb = Math.min(height, Math.max(18, height * visibleRows() / total));
         double t = (mouseY - y - LIST_Y - thumb / 2.0) / Math.max(1, height - thumb);
-        listScroll = Math.clamp(Math.round(t * maxListScroll), 0, maxListScroll);
+        listScroll = com.alex.test.compat.J21.clamp(Math.round(t * maxListScroll), 0, maxListScroll);
     }
 
     // =========================================================================
@@ -589,12 +589,12 @@ final class SkillProgressionPanel {
     }
 
     private int levelX(int level) {
-        return trackLeft() + Math.round((Math.clamp(level, 1, 100) - 1)
+        return trackLeft() + Math.round((com.alex.test.compat.J21.clamp(level, 1, 100) - 1)
                 * (trackRight() - trackLeft()) / 99F);
     }
 
     private int nodeX(SkillProgression.Milestone milestone) {
-        return Math.clamp(levelX(milestone.level()) - NODE_SIZE / 2,
+        return com.alex.test.compat.J21.clamp(levelX(milestone.level()) - NODE_SIZE / 2,
                 x + BODY_MARGIN + 3, x + width - BODY_MARGIN - 3 - NODE_SIZE);
     }
 

@@ -7,8 +7,8 @@ import com.alex.test.village.VillagerModel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * Samples every villager's state on a fixed tick interval into a JSONL file.
@@ -73,7 +73,8 @@ public final class BehaviorWatcher {
     // =========================================================================
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!active) return;
         if (++tickCounter % intervalTicks != 0) return;
         sample(event.getServer());

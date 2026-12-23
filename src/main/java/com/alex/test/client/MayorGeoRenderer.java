@@ -20,11 +20,12 @@ public final class MayorGeoRenderer extends GeoEntityRenderer<MayorEntity> {
 
     @Override
     public void renderCubesOfBone(PoseStack poseStack, GeoBone bone, VertexConsumer buffer,
-                                  int packedLight, int packedOverlay, int colour) {
+                                  int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour))
             return;
 
-        super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
+        super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
     }
 
     /** Like the villagers (VillagerLabels): the name shows to a player looking at the Mayor from up to 16 blocks. */

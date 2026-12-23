@@ -100,12 +100,12 @@ public final class MinerBalance {
     private MinerBalance() {}
 
     private static double progress(int level) {
-        return (Math.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
+        return (com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL) - 1) / (double) (MAX_LEVEL - 1);
     }
 
     /** Straight line through the anchor values, one per anchor level. */
     private static double anchored(int level, double[] values) {
-        int skill = Math.clamp(level, 1, MAX_LEVEL);
+        int skill = com.alex.test.compat.J21.clamp(level, 1, MAX_LEVEL);
         for (int i = 1; i < ANCHOR_LEVELS.length; i++) {
             if (skill <= ANCHOR_LEVELS[i]) {
                 double span = (skill - ANCHOR_LEVELS[i - 1])
@@ -159,7 +159,7 @@ public final class MinerBalance {
      * bonus rises in a straight line to I's 2.
      */
     public static float efficiencyBonus(double efficiencyLevel) {
-        double level = Math.clamp(efficiencyLevel, 0.0, 5.0);
+        double level = com.alex.test.compat.J21.clamp(efficiencyLevel, 0.0, 5.0);
         return (float) (level < 1.0 ? level * 2.0 : level * level + 1.0);
     }
 
@@ -187,7 +187,7 @@ public final class MinerBalance {
         float top = toolSpeed(Items.NETHERITE_PICKAXE) + efficiencyBonus(5);
         double fraction = (miningSpeed(pickaxe, efficiencyLevel) - WOODEN_TOOL_SPEED)
                 / (top - WOODEN_TOOL_SPEED);
-        return (float) (1.0 + (MAX_PLAYBACK - 1.0) * Math.clamp(fraction, 0.0, 1.0));
+        return (float) (1.0 + (MAX_PLAYBACK - 1.0) * com.alex.test.compat.J21.clamp(fraction, 0.0, 1.0));
     }
 
     /** Ticks the swings themselves take: every swing at the pickaxe's playback speed. */
@@ -276,7 +276,7 @@ public final class MinerBalance {
     /** Chance ore sense looks around a broken block: 25% at level 75 rising to 50% at 100. */
     public static double oreSenseChance(int level) {
         if (level < ORE_SENSE_LEVEL) return 0.0;
-        double span = (Math.clamp(level, ORE_SENSE_LEVEL, MAX_LEVEL) - ORE_SENSE_LEVEL)
+        double span = (com.alex.test.compat.J21.clamp(level, ORE_SENSE_LEVEL, MAX_LEVEL) - ORE_SENSE_LEVEL)
                 / (double) (MAX_LEVEL - ORE_SENSE_LEVEL);
         return MIN_ORE_SENSE_CHANCE + (MAX_ORE_SENSE_CHANCE - MIN_ORE_SENSE_CHANCE) * span;
     }

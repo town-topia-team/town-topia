@@ -3,11 +3,10 @@ package com.alex.test.client;
 import com.alex.test.Tr;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.phys.EntityHitResult;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
 
 /**
  * Crosshair hint for a registered token that opens a management screen: the storage room,
@@ -35,7 +34,7 @@ public final class StorageTokenHint {
                 || !(minecraft.hitResult instanceof EntityHitResult hit)
                 || !(hit.getEntity() instanceof ItemFrame frame)
                 || minecraft.player.distanceToSqr(frame) >= 64.0
-                || !Boolean.TRUE.equals(frame.getItem().get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE))) {
+                || !Boolean.TRUE.equals(com.alex.test.compat.ItemData.glint(frame.getItem()))) {
             return;
         }
         String managed = managed(ItemFrameTokenRegistry.tokenType(frame.getItem()));

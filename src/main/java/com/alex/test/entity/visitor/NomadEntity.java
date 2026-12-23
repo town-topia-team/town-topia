@@ -93,7 +93,7 @@ public final class NomadEntity extends AbstractTravelerEntity {
         if (player instanceof ServerPlayer serverPlayer) {
             ensurePublicStats();
             markUiOpened(serverPlayer);
-            serverPlayer.openMenu(this,
+            net.minecraftforge.network.NetworkHooks.openScreen(serverPlayer, this,
                     buffer -> VillagerMenu.writeOpeningData(buffer, this, serverPlayer));
             return InteractionResult.SUCCESS;
         }

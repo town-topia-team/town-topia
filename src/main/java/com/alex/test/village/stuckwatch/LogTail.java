@@ -6,7 +6,6 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Configuration;
-import org.apache.logging.log4j.core.config.Property;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -74,7 +73,7 @@ final class LogTail {
 
     private static final class TailAppender extends AbstractAppender {
         TailAppender() {
-            super(APPENDER_NAME, null, null, true, Property.EMPTY_ARRAY);
+            super(APPENDER_NAME, null, null, true); // the form every log4j 2 has (1.20.1 builds against an older one)
         }
 
         @Override

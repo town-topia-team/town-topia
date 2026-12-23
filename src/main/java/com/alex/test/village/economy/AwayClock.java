@@ -34,7 +34,7 @@ public final class AwayClock {
      */
     public static long countedTicks(long awayTicks, long emptyServerTicks) {
         long worldTicks = Math.max(0L, awayTicks) - Math.max(0L, emptyServerTicks);
-        return Math.clamp(worldTicks, 0L, MAX_AWAY_TICKS);
+        return com.alex.test.compat.J21.clamp(worldTicks, 0L, MAX_AWAY_TICKS);
     }
 
     /**

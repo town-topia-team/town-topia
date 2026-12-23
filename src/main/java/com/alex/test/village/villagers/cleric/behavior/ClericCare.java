@@ -186,7 +186,7 @@ public final class ClericCare {
 
     private static boolean hasHarmfulEffect(LivingEntity who) {
         for (MobEffectInstance effect : who.getActiveEffects()) {
-            if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) return true;
+            if (effect.getEffect().getCategory() == MobEffectCategory.HARMFUL) return true;
         }
         return false;
     }

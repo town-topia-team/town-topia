@@ -28,7 +28,7 @@ public final class GetBowActivity extends GetToolActivity {
         public String activityName() { return "get_bow"; }
 
         @Override
-        public TagKey<Item> toolTag() { return ItemTags.BOW_ENCHANTABLE; }
+        public TagKey<Item> toolTag() { return net.minecraftforge.common.Tags.Items.TOOLS_BOWS; }
 
         @Override
         public Set<Item> allowedTools(Context ctx) { return Set.of(Items.BOW); }

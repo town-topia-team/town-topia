@@ -13,8 +13,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -100,7 +100,7 @@ public final class ClericCastDemo {
             }
             target = dummy.getUUID();
         }
-        DEMOS.add(new Demo(level, cleric, dummy, target, Math.clamp(skill, 1, ClericBalance.MAX_LEVEL)));
+        DEMOS.add(new Demo(level, cleric, dummy, target, com.alex.test.compat.J21.clamp(skill, 1, ClericBalance.MAX_LEVEL)));
         return Component.literal("A demo cleric" + (rawLimbs ? " (raw limbs: rigid boxes, no bending)" : "")
                 + " is throwing healing orbs at "
                 + (useDummy ? "a dummy patient" : "you") + ", one throw every "
@@ -136,7 +136,8 @@ public final class ClericCastDemo {
     }
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (DEMOS.isEmpty()) return;
         for (Iterator<Demo> it = DEMOS.iterator(); it.hasNext(); ) {
             Demo demo = it.next();

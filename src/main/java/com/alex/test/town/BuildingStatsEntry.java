@@ -1,6 +1,6 @@
 package com.alex.test.town;
 
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.List;
 
@@ -28,7 +28,7 @@ public record BuildingStatsEntry(
         this(name, count, count, 0, 0, iconItemId, List.of());
     }
 
-    public void write(RegistryFriendlyByteBuf buffer) {
+    public void write(FriendlyByteBuf buffer) {
         buffer.writeUtf(name, 128);
         buffer.writeVarInt(count);
         buffer.writeVarInt(operationalCount);
@@ -38,7 +38,7 @@ public record BuildingStatsEntry(
         buffer.writeCollection(acceptedFeatures, (buf, feature) -> buf.writeUtf(feature, 256));
     }
 
-    public static BuildingStatsEntry read(RegistryFriendlyByteBuf buffer) {
+    public static BuildingStatsEntry read(FriendlyByteBuf buffer) {
         return new BuildingStatsEntry(
                 buffer.readUtf(128),
                 buffer.readVarInt(),

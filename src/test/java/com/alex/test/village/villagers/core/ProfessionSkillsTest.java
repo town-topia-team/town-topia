@@ -55,7 +55,7 @@ class ProfessionSkillsTest {
                     random, ELIGIBLE, Profession.FARMER);
             assertTrue(skills.size() <= 3);
             assertEquals(skills.size(), skills.stream().map(ProfessionSkill::profession).distinct().count());
-            if (!skills.isEmpty()) assertEquals(Profession.FARMER, skills.getFirst().profession());
+            if (!skills.isEmpty()) assertEquals(Profession.FARMER, skills.get(0).profession());
         }
     }
 

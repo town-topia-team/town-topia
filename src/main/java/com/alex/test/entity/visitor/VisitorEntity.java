@@ -172,7 +172,7 @@ public final class VisitorEntity extends AbstractTravelerEntity {
                 // Merchants from saves predating the catalog get one stable catalog on first use.
                 if (!offersReady) prepareOffers((ServerLevel) level(), village);
                 markUiOpened(serverPlayer);
-                serverPlayer.openMenu(new SimpleMenuProvider(
+                net.minecraftforge.network.NetworkHooks.openScreen(serverPlayer, new SimpleMenuProvider(
                         (id, inventory, ignored) -> new MerchantMenu(id, inventory, this, village),
                         Component.literal("Traveling Merchant")),
                         buffer -> MerchantMenu.writeOpeningData(buffer, this, village, serverPlayer));

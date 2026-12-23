@@ -48,7 +48,7 @@ public final class FarmerSettings {
         HoeTier(String displayName, Item hoeItem) {
             this.displayName = displayName;
             this.hoeItem = hoeItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = new ResourceLocation(
                     DynamicVillages.MODID, "farmer_hoe_" + name().toLowerCase(Locale.ROOT));
         }
 
@@ -83,7 +83,7 @@ public final class FarmerSettings {
         AxeTier(String displayName, Item axeItem) {
             this.displayName = displayName;
             this.axeItem = axeItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = new ResourceLocation(
                     DynamicVillages.MODID, "farmer_axe_" + name().toLowerCase(Locale.ROOT));
         }
 
@@ -383,6 +383,6 @@ public final class FarmerSettings {
     }
 
     private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+        return new ResourceLocation(DynamicVillages.MODID, path);
     }
 }

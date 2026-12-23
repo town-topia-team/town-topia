@@ -481,7 +481,7 @@ public final class ChopTreeActivity extends Activity {
 
     private static void addToPile(List<ItemStack> pile, ItemStack stack) {
         for (ItemStack held : pile) {
-            if (!ItemStack.isSameItemSameComponents(held, stack)) continue;
+            if (!ItemStack.isSameItemSameTags(held, stack)) continue;
             int move = Math.min(stack.getCount(), held.getMaxStackSize() - held.getCount());
             held.grow(move);
             stack.shrink(move);

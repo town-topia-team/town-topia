@@ -2,9 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
@@ -14,7 +13,7 @@ public final class MerchantTradePayloads {
 
     /** Client names only a catalog row and stack size; price is never trusted. */
     public record Sell(int merchantId, int offerIndex, boolean half) implements CustomPacketPayload {
-        public static final Type<Sell> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sell> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "merchant_sell"));
         public static final StreamCodec<FriendlyByteBuf, Sell> CODEC = new StreamCodec<>() {
             @Override public Sell decode(FriendlyByteBuf buf) {
@@ -36,10 +35,10 @@ public final class MerchantTradePayloads {
     public record Result(int merchantId, boolean success, String message,
                          List<Integer> counts, List<Integer> prices, int purse, int credit)
             implements CustomPacketPayload {
-        public static final Type<Result> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Result> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "merchant_result"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, Result> CODEC = new StreamCodec<>() {
-            @Override public Result decode(RegistryFriendlyByteBuf buf) {
+        public static final StreamCodec<FriendlyByteBuf, Result> CODEC = new StreamCodec<>() {
+            @Override public Result decode(FriendlyByteBuf buf) {
                 int id = buf.readVarInt();
                 boolean success = buf.readBoolean();
                 String message = buf.readUtf(160);
@@ -49,7 +48,7 @@ public final class MerchantTradePayloads {
                 int credit = buf.readInt();
                 return new Result(id, success, message, List.copyOf(counts), List.copyOf(prices), purse, credit);
             }
-            @Override public void encode(RegistryFriendlyByteBuf buf, Result value) {
+            @Override public void encode(FriendlyByteBuf buf, Result value) {
                 buf.writeVarInt(value.merchantId());
                 buf.writeBoolean(value.success());
                 buf.writeUtf(value.message(), 160);

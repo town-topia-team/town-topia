@@ -124,7 +124,7 @@ public final class MerchantTransactions {
 
         List<Slot> changed = new ArrayList<>(playerSlots);
         changed.removeIf(slot -> slot.before.getCount() == slot.after.getCount()
-                && ItemStack.isSameItemSameComponents(slot.before, slot.after));
+                && ItemStack.isSameItemSameTags(slot.before, slot.after));
         try {
             for (Slot slot : changed) {
                 slot.container.setItem(slot.index, slot.after);
@@ -180,7 +180,7 @@ public final class MerchantTransactions {
     private static boolean put(List<Slot> slots, ItemStack wanted, int amount) {
         int left = amount;
         for (Slot slot : slots) {
-            if (!ItemStack.isSameItemSameComponents(slot.after, wanted)) continue;
+            if (!ItemStack.isSameItemSameTags(slot.after, wanted)) continue;
             int space = Math.min(slot.after.getMaxStackSize(), slot.container.getMaxStackSize())
                     - slot.after.getCount();
             if (space <= 0) continue;

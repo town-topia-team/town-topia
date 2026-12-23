@@ -37,7 +37,7 @@ final class RaidLegs {
     private static final double WIDE = Math.PI / 2;
     /** Only for the length of one ask: never saved. */
     private static final ResourceLocation REACH_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "raid_leg_reach");
+            new ResourceLocation(DynamicVillages.MODID, "raid_leg_reach");
 
     private RaidLegs() {}
 
@@ -52,15 +52,15 @@ final class RaidLegs {
         PathNavigation nav = raider.getNavigation();
         AttributeInstance follow = raider.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow == null) return ask.apply(nav);
-        if (follow.hasModifier(REACH_ID)) follow.removeModifier(REACH_ID);
+        if (com.alex.test.compat.Modifiers.has(follow, REACH_ID)) com.alex.test.compat.Modifiers.remove(follow, REACH_ID);
         double range = follow.getValue();
         if (range >= REACH) return ask.apply(nav);
-        follow.addTransientModifier(new AttributeModifier(REACH_ID, REACH - range, AttributeModifier.Operation.ADD_VALUE));
+        follow.addTransientModifier(com.alex.test.compat.Modifiers.create(REACH_ID, REACH - range, AttributeModifier.Operation.ADDITION));
         nav.setMaxVisitedNodesMultiplier((float) (REACH / Math.max(1.0, range)));
         try {
             return ask.apply(nav);
         } finally {
-            follow.removeModifier(REACH_ID);
+            com.alex.test.compat.Modifiers.remove(follow, REACH_ID);
             nav.resetMaxVisitedNodesMultiplier();
         }
     }

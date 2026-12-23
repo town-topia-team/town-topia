@@ -166,7 +166,7 @@ final class SaveFileBodyScan {
         RegionFileVersion compression = RegionFileVersion.fromId(version);
         if (compression == null) throw new IOException("unknown compression " + version);
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(compression.wrap(raw)))) {
-            return NbtIo.read(in, NbtAccounter.unlimitedHeap());
+            return NbtIo.read(in, NbtAccounter.UNLIMITED);
         }
     }
 

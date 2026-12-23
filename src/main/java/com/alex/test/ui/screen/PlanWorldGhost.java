@@ -4,13 +4,12 @@ import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.BlockPos;
@@ -59,10 +58,10 @@ final class PlanWorldGhost {
     private static final RenderType GHOST = RenderType.create("dynamicvillages_plan_ghost",
             DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS, 256, false, true,
             RenderType.CompositeState.builder()
-                    .setLightmapState(RenderStateShard.LIGHTMAP)
-                    .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
-                    .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                    .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
+                    .setLightmapState(RoomSchematicView.Shards.LIGHTMAP)
+                    .setShaderState(RoomSchematicView.Shards.RENDERTYPE_TRANSLUCENT_SHADER)
+                    .setTextureState(RoomSchematicView.Shards.BLOCK_SHEET_MIPPED)
+                    .setTransparencyState(RoomSchematicView.Shards.TRANSLUCENT_TRANSPARENCY)
                     .createCompositeState(false));
 
     private final BuilderPlanClient.Carried carried;
@@ -341,15 +340,19 @@ final class PlanWorldGhost {
     // Drawing
     // =========================================================================
 
-    /** Draws the ghost; {@code cameraPos} is where the camera stands. Render thread. */
-    void render(Minecraft minecraft, Vec3 cameraPos) {
+    /**
+     * Draws the ghost; {@code cameraPos} is where the camera stands, {@code cameraPose} the stage
+     * event's pose (1.20.1 keeps the camera's turn there, not in RenderSystem's model-view).
+     * Render thread.
+     */
+    void render(Minecraft minecraft, Vec3 cameraPos, PoseStack cameraPose) {
         BlueprintGhost.Shape shape = ghost.shape();
         if (shape == null || origin == null || minecraft.level == null) return;
         if (!blocksBaked) bake(minecraft, minecraft.level, shape);
         if (redDirty) buildRed();
         if (frameDirty) buildFrame(shape);
 
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(
+        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(cameraPose.last().pose()).translate(
                 (float) (origin.getX() - cameraPos.x), (float) (origin.getY() - cameraPos.y),
                 (float) (origin.getZ() - cameraPos.z));
         Matrix4f projection = RenderSystem.getProjectionMatrix();
@@ -422,8 +425,8 @@ final class PlanWorldGhost {
         float[] plain = {1.0F, 1.0F, 1.0F};
         Matrix4f identity = new Matrix4f();
         Matrix3f normal = new Matrix3f();
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1 << 20)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
+        try (VillageModelView.OwnedBuilder bytes = new VillageModelView.OwnedBuilder(1 << 20)) {
+            BufferBuilder out = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
             for (BlueprintGhost.Recording recording : recordings) {
                 recording.vertices().replay(out, identity, normal, plain);
             }
@@ -433,8 +436,8 @@ final class PlanWorldGhost {
 
     private void buildRed() {
         redDirty = false;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (VillageModelView.OwnedBuilder bytes = new VillageModelView.OwnedBuilder(4096)) {
+            BufferBuilder out = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (int[] c : redColumns) {
                 VillageModelView.box(out, c[0] - 0.01F, c[1] - 0.01F, c[2] - 0.01F, c[0] + 1.01F, c[3] + 1.01F,
                         c[2] + 1.01F, RED_COLUMN);
@@ -449,8 +452,8 @@ final class PlanWorldGhost {
 
     private void buildFrame(BlueprintGhost.Shape shape) {
         frameDirty = false;
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        try (VillageModelView.OwnedBuilder bytes = new VillageModelView.OwnedBuilder(1024)) {
+            BufferBuilder out = bytes.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             VillageModelView.outline(out, 0, 0, 0, shape.sizeX(), shape.sizeY(), shape.sizeZ(),
                     valid() ? GOOD_LINE : BAD_LINE);
             frame = VillageModelView.upload(frame, out, VertexBuffer.Usage.DYNAMIC);

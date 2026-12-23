@@ -940,7 +940,7 @@ public final class TeacherActivity extends WorkActivity {
         }
         if (plans.isEmpty()) return false;
         int roll = ctx.npc().getRandom().nextInt(total);
-        TripPlan pick = plans.getLast();
+        TripPlan pick = com.alex.test.compat.J21.last(plans);
         for (int i = 0; i < plans.size(); i++) {
             roll -= weights.get(i);
             if (roll < 0) {

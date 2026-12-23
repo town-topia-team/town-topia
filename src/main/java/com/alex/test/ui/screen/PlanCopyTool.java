@@ -8,8 +8,8 @@ import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
 import com.alex.test.village.villagers.builder.copy.BuildingCopier;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.ChatFormatting;
@@ -22,7 +22,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
@@ -310,8 +310,9 @@ final class PlanCopyTool {
     // Drawing
     // =========================================================================
 
-    void render(Minecraft minecraft, Vec3 cameraPos) {
-        if (corner != null) drawCornerBox(minecraft, cameraPos);
+    /** {@code cameraPose}: the stage event's pose (1.20.1 keeps the camera's turn there, not in RenderSystem's model-view). */
+    void render(Minecraft minecraft, Vec3 cameraPos, PoseStack cameraPose) {
+        if (corner != null) drawCornerBox(minecraft, cameraPos, cameraPose);
         BuilderDeskPayloads.CopyResult shown = header;
         if (shown == null) return;
         BlueprintGhost.Shape shape = ghost.shape();
@@ -320,7 +321,7 @@ final class PlanCopyTool {
             boxes = BlueprintGhost.buildBoxes(shape);
         }
         if (frameDirty || frameSide != lookSide) buildFrame(shown);
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(
+        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(cameraPose.last().pose()).translate(
                 (float) (shown.origin().getX() - cameraPos.x), (float) (shown.origin().getY() - cameraPos.y),
                 (float) (shown.origin().getZ() - cameraPos.z));
         Matrix4f projection = RenderSystem.getProjectionMatrix();
@@ -341,7 +342,7 @@ final class PlanCopyTool {
     }
 
     /** The box from the first corner to the block looked at, through walls. */
-    private void drawCornerBox(Minecraft minecraft, Vec3 cameraPos) {
+    private void drawCornerBox(Minecraft minecraft, Vec3 cameraPos, PoseStack cameraPose) {
         BlockHitResult hit = look(minecraft);
         BlockPos other = hit != null ? hit.getBlockPos() : corner;
         BlockPos lo = new BlockPos(Math.min(corner.getX(), other.getX()), Math.min(corner.getY(), other.getY()),
@@ -350,19 +351,26 @@ final class PlanCopyTool {
                 Math.max(corner.getZ(), other.getZ()));
         int max = com.alex.test.village.villagers.builder.copy.BuildingCopier.MAX_BOX_AXIS;
         boolean fits = hi.getX() - lo.getX() < max && hi.getY() - lo.getY() < max && hi.getZ() - lo.getZ() < max;
-        com.mojang.blaze3d.vertex.BufferBuilder out = com.mojang.blaze3d.vertex.Tesselator.getInstance().begin(
-                com.mojang.blaze3d.vertex.VertexFormat.Mode.DEBUG_LINES,
+        com.mojang.blaze3d.vertex.BufferBuilder out = com.mojang.blaze3d.vertex.Tesselator.getInstance().getBuilder();
+        out.begin(com.mojang.blaze3d.vertex.VertexFormat.Mode.DEBUG_LINES,
                 com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
         float ox = (float) (lo.getX() - cameraPos.x), oy = (float) (lo.getY() - cameraPos.y), oz = (float) (lo.getZ() - cameraPos.z);
         VillageModelView.outline(out, ox, oy, oz, ox + hi.getX() - lo.getX() + 1, oy + hi.getY() - lo.getY() + 1,
                 oz + hi.getZ() - lo.getZ() + 1, fits ? LINE : 0xFFE05A4E);
-        com.mojang.blaze3d.vertex.MeshData mesh = out.build();
+        BufferBuilder.RenderedBuffer mesh = out.endOrDiscardIfEmpty();
         if (mesh == null) return;
         RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableDepthTest();
+        // The camera's turn goes on the model-view for this draw, as 1.21 had it there already.
+        PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        modelView.mulPoseMatrix(cameraPose.last().pose());
+        RenderSystem.applyModelViewMatrix();
         com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(mesh);
+        modelView.popPose();
+        RenderSystem.applyModelViewMatrix();
         RenderSystem.enableDepthTest();
         RenderSystem.disableBlend();
     }
@@ -371,8 +379,8 @@ final class PlanCopyTool {
         frameDirty = false;
         frameSide = lookSide;
         float x1 = shown.sizeX(), y1 = shown.sizeY(), z1 = shown.sizeZ();
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (VillageModelView.OwnedBuilder bytes = new VillageModelView.OwnedBuilder(1024)) {
+            BufferBuilder out = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             switch (lookSide) {
                 case 0 -> face(out, 0, 0, 0, 0, y1, z1);
                 case 1 -> face(out, x1, 0, 0, x1, y1, z1);
@@ -383,9 +391,8 @@ final class PlanCopyTool {
                 default -> { }
             }
             VertexBuffer faces = VillageModelView.upload(null, out, VertexBuffer.Usage.DYNAMIC);
-            try (ByteBufferBuilder lineBytes = new ByteBufferBuilder(1024)) {
-                BufferBuilder lines = new BufferBuilder(lineBytes, VertexFormat.Mode.DEBUG_LINES,
-                        DefaultVertexFormat.POSITION_COLOR);
+            try (VillageModelView.OwnedBuilder lineBytes = new VillageModelView.OwnedBuilder(1024)) {
+                BufferBuilder lines = lineBytes.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
                 VillageModelView.outline(lines, 0, 0, 0, x1, y1, z1, LINE);
                 if (frame != null) frame.close();
                 frame = VillageModelView.upload(null, lines, VertexBuffer.Usage.DYNAMIC);
@@ -401,20 +408,20 @@ final class PlanCopyTool {
     /** A flat quad between two corners that share one coordinate. */
     private static void face(BufferBuilder out, float x0, float y0, float z0, float x1, float y1, float z1) {
         if (x0 == x1) {
-            out.addVertex(x0, y0, z0).setColor(SIDE);
-            out.addVertex(x0, y1, z0).setColor(SIDE);
-            out.addVertex(x0, y1, z1).setColor(SIDE);
-            out.addVertex(x0, y0, z1).setColor(SIDE);
+            out.vertex(x0, y0, z0).color(SIDE).endVertex();
+            out.vertex(x0, y1, z0).color(SIDE).endVertex();
+            out.vertex(x0, y1, z1).color(SIDE).endVertex();
+            out.vertex(x0, y0, z1).color(SIDE).endVertex();
         } else if (y0 == y1) {
-            out.addVertex(x0, y0, z0).setColor(SIDE);
-            out.addVertex(x1, y0, z0).setColor(SIDE);
-            out.addVertex(x1, y0, z1).setColor(SIDE);
-            out.addVertex(x0, y0, z1).setColor(SIDE);
+            out.vertex(x0, y0, z0).color(SIDE).endVertex();
+            out.vertex(x1, y0, z0).color(SIDE).endVertex();
+            out.vertex(x1, y0, z1).color(SIDE).endVertex();
+            out.vertex(x0, y0, z1).color(SIDE).endVertex();
         } else {
-            out.addVertex(x0, y0, z0).setColor(SIDE);
-            out.addVertex(x1, y0, z0).setColor(SIDE);
-            out.addVertex(x1, y1, z0).setColor(SIDE);
-            out.addVertex(x0, y1, z0).setColor(SIDE);
+            out.vertex(x0, y0, z0).color(SIDE).endVertex();
+            out.vertex(x1, y0, z0).color(SIDE).endVertex();
+            out.vertex(x1, y1, z0).color(SIDE).endVertex();
+            out.vertex(x0, y1, z0).color(SIDE).endVertex();
         }
     }
 

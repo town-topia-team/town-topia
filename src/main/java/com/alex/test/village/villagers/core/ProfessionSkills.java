@@ -60,7 +60,7 @@ public final class ProfessionSkills {
         for (int i = pool.size() - 1; i > 0; i--) {
             java.util.Collections.swap(pool, i, random.nextInt(i + 1));
         }
-        if (preferredFirst != null && pool.remove(preferredFirst)) pool.addFirst(preferredFirst);
+        if (preferredFirst != null && pool.remove(preferredFirst)) pool.add(0, preferredFirst);
 
         int count = 0;
         if (!pool.isEmpty() && random.nextDouble() < FIRST_SKILL_CHANCE) {
@@ -115,7 +115,7 @@ public final class ProfessionSkills {
                 .toList());
         if (cannotAppend(skills, profession)) return List.copyOf(skills);
         skills.add(new ProfessionSkill(profession,
-                Math.clamp(startingLevel, MIN_LEVEL, MAX_LEVEL)));
+                com.alex.test.compat.J21.clamp(startingLevel, MIN_LEVEL, MAX_LEVEL)));
         return List.copyOf(skills);
     }
 

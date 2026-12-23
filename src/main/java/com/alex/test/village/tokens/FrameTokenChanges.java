@@ -26,7 +26,7 @@ public final class FrameTokenChanges {
         // A frame read from disk starts empty, so loading a chunk never gets here.
         ItemStack current = frame.getItem();
         if (current.isEmpty() || !ItemFrameTokenRegistry.isToken(current)) return;
-        if (ItemStack.isSameItemSameComponents(current, next)) return;
+        if (ItemStack.isSameItemSameTags(current, next)) return;
         // The same check a right-click on the frame queues, run next tick once
         // the frame holds its new item.
         if (ItemFrameTokenRegistry.isGuardPostToken(current)) {

@@ -10,10 +10,10 @@ import com.alex.test.village.building.RanchBuilding;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.animal.Animal;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 
 /**
  * A pen's animal killed by a Butcher: a "culled" line in that pen's recent happenings (Ranch window
@@ -21,7 +21,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
  * animal was seen in within the last 5 minutes ({@link RanchBuilding#isMember}), which still holds
  * on its walk to the Butchery.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID)
 public final class RanchButcherKills {
 
     /** How far from the dead animal its village's bell may be. */

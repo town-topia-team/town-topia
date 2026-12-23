@@ -78,7 +78,7 @@ public final class GuardSwordUtils {
     public static float attackDamage(ItemStack sword) {
         if (sword.isEmpty()) return 2.0F;
         return baseDamage(sword.getItem()) + sharpnessBonus(
-                ToolSelectionHelper.effectiveEnchantmentLevel(sword, Enchantments.SHARPNESS));
+                ToolSelectionHelper.effectiveEnchantmentLevel(sword, com.alex.test.compat.EnchantmentKeys.SHARPNESS));
     }
 
     private static float baseDamage(Item item) {

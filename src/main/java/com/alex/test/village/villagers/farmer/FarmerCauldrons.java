@@ -41,7 +41,7 @@ import java.util.UUID;
  * Farmers and the village's cauldrons: which cauldron a dirty farmer washes in
  * tonight, which cauldrons need water, where the buckets and the water are.
  *
- * <p>The rules, as the user set them:
+ * <p>The rules, as the author set them:
  * <ul>
  *   <li>Only cauldrons inside a house or a storage room count
  *       ({@link CauldronIndex}). The farmer's own house comes first; otherwise
@@ -95,7 +95,7 @@ public final class FarmerCauldrons {
     private static final Map<UUID, String> HOME_SKIPPED = new HashMap<>();
 
     /**
-     * Picks tonight's cauldron, in the order the user set: a cauldron with
+     * Picks tonight's cauldron, in the order the author set: a cauldron with
      * water in the farmer's own house; the evening refill of an empty own-house
      * cauldron nobody refilled today; a cauldron with water in the own house
      * that someone is using, to wait for (unless its line is two or more and a
@@ -488,7 +488,7 @@ public final class FarmerCauldrons {
         int slot = slotOf(inv, Items.WATER_BUCKET);
         if (slot < 0) return false;
         ItemStack water = inv.getSlot(slot);
-        ItemStack empty = water.transmuteCopy(Items.BUCKET, 1);
+        ItemStack empty = com.alex.test.compat.ItemData.transmuteCopy(water, Items.BUCKET, 1);
         water.shrink(1);
         if (water.isEmpty()) inv.setSlot(slot, empty);
         else if (!inv.addItem(empty)) npc.spawnAtLocation(empty);
@@ -501,7 +501,7 @@ public final class FarmerCauldrons {
         int slot = slotOf(inv, Items.BUCKET);
         if (slot < 0) return false;
         ItemStack empty = inv.getSlot(slot);
-        ItemStack water = empty.transmuteCopy(Items.WATER_BUCKET, 1);
+        ItemStack water = com.alex.test.compat.ItemData.transmuteCopy(empty, Items.WATER_BUCKET, 1);
         empty.shrink(1);
         if (empty.isEmpty()) inv.setSlot(slot, water);
         else if (!inv.addItem(water)) npc.spawnAtLocation(water);

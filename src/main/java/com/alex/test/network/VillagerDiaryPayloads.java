@@ -7,16 +7,16 @@ import com.alex.test.ui.VillagerMenu;
 import com.alex.test.village.brain.DiaryBook;
 import com.alex.test.village.brain.EveningSchedule;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,7 +60,7 @@ public final class VillagerDiaryPayloads {
 
     /** "Send me this day of this villager's diary book" (entity id; day -1 = today). */
     public record Request(int villagerId, long day) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Request> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "villager_diary_request"));
         public static final StreamCodec<FriendlyByteBuf, Request> CODEC = new StreamCodec<>() {
             @Override public Request decode(FriendlyByteBuf buffer) {
@@ -77,7 +77,7 @@ public final class VillagerDiaryPayloads {
     /** One day: its entries ("time TAB KIND TAB args"), oldest first, plus today and the book's first day. */
     public record Page(int villagerId, long day, long today, long firstDay, List<String> entries)
             implements CustomPacketPayload {
-        public static final Type<Page> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Page> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "villager_diary_page"));
         public static final StreamCodec<FriendlyByteBuf, Page> CODEC = new StreamCodec<>() {
             @Override public Page decode(FriendlyByteBuf buffer) {

@@ -2,7 +2,6 @@ package com.alex.test.ui.screen;
 
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexBuffer;
@@ -21,7 +20,7 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.minecraftforge.client.model.data.ModelData;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
@@ -299,8 +298,8 @@ final class BlueprintGhost {
     @Nullable
     static VertexBuffer buildBoxes(Shape shape) {
         int sx = shape.sizeX(), sz = shape.sizeZ();
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        try (VillageModelView.OwnedBuilder bytes = new VillageModelView.OwnedBuilder(4096)) {
+            BufferBuilder out = bytes.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (int z = 0; z < sz; z++) {
                 int x = 0;
                 while (x < sx) {

@@ -10,21 +10,21 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.EasingType;
-import software.bernie.geckolib.animation.keyframe.AnimationPoint;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
+import software.bernie.geckolib.core.animation.Animation;
+import software.bernie.geckolib.core.animation.EasingType;
+import software.bernie.geckolib.core.keyframe.AnimationPoint;
+import software.bernie.geckolib.core.keyframe.BoneAnimation;
+import software.bernie.geckolib.core.keyframe.Keyframe;
 import software.bernie.geckolib.cache.GeckoLibCache;
 import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathValue;
-import software.bernie.geckolib.loading.math.value.Constant;
+import com.eliotlash.mclib.math.IValue;
+import com.eliotlash.mclib.math.Constant;
 import software.bernie.geckolib.loading.object.BakedAnimations;
 
 import java.util.List;
@@ -55,10 +55,10 @@ import java.util.function.Function;
  *
  * <p>{@code /aimwalk} tunes it live; see {@link #registerCommands}.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class AimWalkLegs {
 
-    private static final ResourceLocation ANIMATIONS = ResourceLocation.fromNamespaceAndPath(
+    private static final ResourceLocation ANIMATIONS = new ResourceLocation(
             DynamicVillages.MODID, "animations/base_villager.animation.json");
     private static final String WALK_CLIP = "mixamo_walk";
     private static final String[] LEG_BONES = {"left_leg", "left_shin", "right_leg", "right_shin"};
@@ -198,11 +198,11 @@ public final class AimWalkLegs {
      * controller reads it: constants were turned to radians (X and Y negated)
      * when the file was baked, anything else is turned here.
      */
-    private static double valueAt(List<Keyframe<MathValue>> frames, double tick, boolean rotation, boolean negate) {
-        Keyframe<MathValue> frame = frames.getLast();
+    private static double valueAt(List<Keyframe<IValue>> frames, double tick, boolean rotation, boolean negate) {
+        Keyframe<IValue> frame = frames.get(frames.size() - 1);
         double into = frame.length();
         double end = 0;
-        for (Keyframe<MathValue> f : frames) {
+        for (Keyframe<IValue> f : frames) {
             end += f.length();
             if (end > tick) {
                 frame = f;

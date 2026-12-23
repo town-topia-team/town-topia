@@ -21,7 +21,7 @@ public final class MiniMerchantRenderer extends GeoEntityRenderer<MiniMerchantPr
 
     public MiniMerchantRenderer(EntityRendererProvider.Context context, String model) {
         super(context, new DefaultedEntityGeoModel<>(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, model), true));
+                new ResourceLocation(DynamicVillages.MODID, model), true));
         this.shadowRadius = 0.5F;
     }
 }

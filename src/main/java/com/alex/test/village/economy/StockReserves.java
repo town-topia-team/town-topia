@@ -65,8 +65,8 @@ import java.util.UUID;
  */
 public final class StockReserves extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_stock_reserves";
-    private static final SavedData.Factory<StockReserves> FACTORY =
-            new SavedData.Factory<>(StockReserves::new, StockReserves::load, null);
+    private static final com.alex.test.compat.Saved.Factory<StockReserves> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(StockReserves::new, StockReserves::load, null);
 
     /** Most an always row keeps, and most a once order asks for. */
     public static final int MAX_ALWAYS = 512;
@@ -167,7 +167,7 @@ public final class StockReserves extends SavedData {
     private long cacheTick = Long.MIN_VALUE;
 
     public static StockReserves get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     // =========================================================================
@@ -185,7 +185,7 @@ public final class StockReserves extends SavedData {
     public static List<Item> forgeItems() {
         List<Item> items = new ArrayList<>();
         for (String path : BlacksmithSettingsSchema.PRODUCT_IDS) {
-            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.withDefaultNamespace(path));
+            Item item = BuiltInRegistries.ITEM.get(new ResourceLocation(path));
             if (item != Items.AIR) items.add(item);
         }
         return items;
@@ -294,7 +294,7 @@ public final class StockReserves extends SavedData {
         Row row = new Row(UUID.randomUUID(), item);
         row.once = once;
         row.forPlayer = forPlayer;
-        row.count = Math.clamp(count, 1, once ? MAX_ONCE : MAX_ALWAYS);
+        row.count = com.alex.test.compat.J21.clamp(count, 1, once ? MAX_ONCE : MAX_ALWAYS);
         row.placed = now;
         if (by != null) {
             row.orderedBy = by.getUUID();
@@ -326,7 +326,7 @@ public final class StockReserves extends SavedData {
             row.forPlayer = forPlayer;
             row.collected = row.delivered;
         }
-        row.count = Math.clamp(count, once ? Math.max(1, row.made) : 1, once ? MAX_ONCE : MAX_ALWAYS);
+        row.count = com.alex.test.compat.J21.clamp(count, once ? Math.max(1, row.made) : 1, once ? MAX_ONCE : MAX_ALWAYS);
         invalidate();
         setDirty();
     }
@@ -725,7 +725,8 @@ public final class StockReserves extends SavedData {
     // =========================================================================
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag villages = new ListTag();
         Set<UUID> ids = new LinkedHashSet<>(byVillage.keySet());
         ids.addAll(history.keySet());

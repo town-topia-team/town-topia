@@ -2,8 +2,8 @@ package com.alex.test.village;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.server.level.ServerLevel;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.level.SleepFinishedTimeEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.level.SleepFinishedTimeEvent;
 
 /** Applies a player night skip before villagers wake and the day clock moves. */
 public final class VillageSleepEvents {

@@ -43,16 +43,15 @@ import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.BlockGrowFeatureEvent;
-import net.neoforged.neoforge.event.entity.player.BonemealEvent;
-import net.neoforged.neoforge.event.level.block.CropGrowEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.SaplingGrowTreeEvent;
+import net.minecraftforge.event.entity.player.BonemealEvent;
+import net.minecraftforge.event.TickEvent;
+import com.alex.test.network.compat.PacketDistributor;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -71,7 +70,7 @@ import java.util.*;
  *   <dd>Populated once at NavGraph build time via {@link KnowledgeScanner}, then
  *       kept current purely through world events:
  *       <ul>
- *         <li>{@code BlockGrowFeatureEvent}     sapling growing into a tree.</li>
+ *         <li>{@code SaplingGrowTreeEvent}     sapling growing into a tree.</li>
  *         <li>{@code BlockEvent.CropGrowEvent.Post}     crop reaches max age.</li>
  *         <li>{@code BlockEvent.BreakEvent}     player / villager removes a resource.</li>
  *         <li>{@code EntityJoinLevelEvent}     item frame placed (room marker).</li>
@@ -241,7 +240,7 @@ public final class VillageManager {
     // =========================================================================
 
     /**
-     * Sapling positions collected from {@code BlockGrowFeatureEvent} (which fires
+     * Sapling positions collected from {@code SaplingGrowTreeEvent} (which fires
      * <em>before</em> the tree is placed).  Processed on the next server tick,
      * by which time the tree blocks are in the world.
      */
@@ -261,7 +260,7 @@ public final class VillageManager {
     /**
      * Crop positions that were just bonemealed.  Vanilla's bonemeal path calls
      * {@code CropBlock.growCrops} directly and fires <em>no</em>
-     * {@code CropGrowEvent.Post}, so a crop a player forces to maturity never
+     * {@code BlockEvent.CropGrowEvent.Post}, so a crop a player forces to maturity never
      * reaches the KnowledgeBase and no farmer can see it -- the crop knowledge
      * is seeded once at startup and maintained by that event alone.  Checked on
      * the next tick, because BonemealEvent fires before the growth is applied.
@@ -1401,7 +1400,7 @@ public final class VillageManager {
 
     /**
      * Called at the start of each tick.  Checks every sapling position that was
-     * flagged by a {@code BlockGrowFeatureEvent} in the previous tick     by now the
+     * flagged by a {@code SaplingGrowTreeEvent} in the previous tick     by now the
      * tree blocks are guaranteed to be in the world.
      */
     private void processPendingBonemeal(ServerLevel sl) {
@@ -2215,9 +2214,9 @@ public final class VillageManager {
         BlockPos pos = event.getPos();
         farmerManager.onBlockPlaced(sl, pos);
         if (NavGraph.blockChangeAffectsNavigation(sl, pos,
-                event.getBlockSnapshot().getState(), event.getPlacedBlock())) {
+                event.getBlockSnapshot().getReplacedBlock(), event.getPlacedBlock())) {
             markDirtyAt(pos.getX(), pos.getY(), pos.getZ(),
-                    involvesWater(event.getBlockSnapshot().getState(), event.getPlacedBlock()));
+                    involvesWater(event.getBlockSnapshot().getReplacedBlock(), event.getPlacedBlock()));
         }
         buildings.markBuildingsDirtyAt(pos);
     }
@@ -2277,7 +2276,7 @@ public final class VillageManager {
      * the next tick via {@link #pendingGrowChecks}.
      */
     @SubscribeEvent
-    public void onTreeGrow(BlockGrowFeatureEvent event) {
+    public void onTreeGrow(SaplingGrowTreeEvent event) {
         if (!(event.getLevel() instanceof ServerLevel)) return;
         if (!isDimensionMatch((ServerLevel) event.getLevel())) return;
         if (!isInGraphBounds(event.getPos().getX(), event.getPos().getZ())) return;
@@ -2304,7 +2303,7 @@ public final class VillageManager {
      * knowledge base and plan a harvest task.
      */
     @SubscribeEvent
-    public void onCropGrow(CropGrowEvent.Post event) {
+    public void onCropGrow(BlockEvent.CropGrowEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel)) return;
         if (!isDimensionMatch((ServerLevel) event.getLevel())) return;
         routeCropGrow(event.getPos(), event.getState());
@@ -2354,9 +2353,10 @@ public final class VillageManager {
     }
 
     @SubscribeEvent
-    public void onLevelTick(LevelTickEvent.Post event) {
+    public void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (navGraph == null || dimension == null) return;
-        if (!(event.getLevel() instanceof ServerLevel sl)) return;
+        if (!(event.level instanceof ServerLevel sl)) return;
         if (!sl.dimension().equals(dimension)) return;
         if (DynamicVillages.isServerStopping()
                 || (sl.getServer().getPlayerList().getPlayerCount() == 0

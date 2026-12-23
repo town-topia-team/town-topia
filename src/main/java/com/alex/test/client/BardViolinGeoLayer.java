@@ -15,7 +15,7 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -42,9 +42,9 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     public static final String BOW_LOCATOR = "bard_bow";
 
     private static final ResourceLocation MODEL =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/bard_violin.geo.json");
+            new ResourceLocation(DynamicVillages.MODID, "geo/bard_violin.geo.json");
     private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/bard_violin.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/bard_violin.png");
 
     /** The violin and bow bones of the last baked model, rebuilt when a resource reload bakes a new one. */
     private static BakedGeoModel bakedFor;
@@ -86,7 +86,7 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         poseStack.pushPose();
         // GeckoLib has turned the frame about the locator's pivot; both parts are authored
         // about their own origin, so carry them out to the pivot (baked: x already mirrored).
-        RenderUtil.translateToPivotPoint(poseStack, bone);
+        RenderUtils.translateToPivotPoint(poseStack, bone);
         if (DrawBatching.afterBody) {
             // Drawn once the body is done, violin and bow in one go; see DrawBatching.
             if (partsFor != entity) {
@@ -124,7 +124,7 @@ public class BardViolinGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         GeoRenderer<T> renderer = getRenderer();
         for (GeoCube cube : part.getCubes()) {
             poseStack.pushPose();
-            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
+            renderer.renderCube(poseStack, cube, out, packedLight, OverlayTexture.NO_OVERLAY, GeoColour.r(0xFFFFFFFF), GeoColour.g(0xFFFFFFFF), GeoColour.b(0xFFFFFFFF), GeoColour.a(0xFFFFFFFF));
             poseStack.popPose();
         }
     }

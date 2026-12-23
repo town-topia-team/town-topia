@@ -14,7 +14,7 @@ import software.bernie.geckolib.cache.object.GeoCube;
 import software.bernie.geckolib.cache.object.GeoQuad;
 import software.bernie.geckolib.cache.object.GeoVertex;
 import software.bernie.geckolib.renderer.GeoRenderer;
-import software.bernie.geckolib.util.RenderUtil;
+import software.bernie.geckolib.util.RenderUtils;
 
 /**
  * GeckoLib's cube drawing ({@code GeoRenderer.renderCube}) without new objects (30 FPS plan,
@@ -44,7 +44,7 @@ final class CubeWriter {
      */
     private static void linkCheck() {
         try {
-            RenderUtil.class.getMethod("fixInvertedFlatCube", GeoCube.class, Vector3f.class);
+            RenderUtils.class.getMethod("fixInvertedFlatCube", GeoCube.class, Vector3f.class);
             GeoCube.class.getMethod("quads");
             GeoCube.class.getMethod("pivot");
             GeoCube.class.getMethod("rotation");
@@ -137,7 +137,7 @@ final class CubeWriter {
                 continue;
             }
             Vector3f normal = normals.transform(NORMAL.set(quad.normal()));
-            RenderUtil.fixInvertedFlatCube(cube, normal);
+            RenderUtils.fixInvertedFlatCube(cube, normal);
             GeoVertex[] corners = quad.vertices();
             boolean drawn = true;
             for (int i = 0; i < corners.length; i++) {
@@ -154,7 +154,7 @@ final class CubeWriter {
                     drawn = false;
                     break;
                 }
-                buffer.addVertex(at.x(), at.y(), at.z(), colour, vertex.texU(), vertex.texV(),
+                buffer.vertex(at.x(), at.y(), at.z(), GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour), vertex.texU(), vertex.texV(),
                         packedOverlay, packedLight, normal.x(), normal.y(), normal.z());
             }
             if (drawn) written++;
@@ -242,7 +242,7 @@ final class CubeWriter {
         if (fast)
             return cube(poseStack.last(), cube, buffer, packedLight, packedOverlay, colour, draw);
         poseStack.pushPose();
-        renderer.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, colour);
+        renderer.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
         poseStack.popPose();
         return faces(cube);
     }

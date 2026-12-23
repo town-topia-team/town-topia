@@ -11,7 +11,6 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 
@@ -42,11 +41,11 @@ public final class PickaxeUtils {
         if (stack.isEmpty()) return 0;
         Holder<Enchantment> holder = level.registryAccess()
                 .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(key);
-        return PlayerGear.scaledLevel(stack, holder, EnchantmentHelper.getItemEnchantmentLevel(holder, stack));
+        return PlayerGear.scaledLevel(stack, holder, EnchantmentHelper.getItemEnchantmentLevel(holder.value(), stack));
     }
 
     public static double efficiencyLevel(ServerLevel level, ItemStack stack) {
-        return enchantmentLevel(level, stack, Enchantments.EFFICIENCY);
+        return enchantmentLevel(level, stack, com.alex.test.compat.EnchantmentKeys.EFFICIENCY);
     }
 
     /**
@@ -56,7 +55,7 @@ public final class PickaxeUtils {
      * share it.
      */
     public static long quality(ItemStack stack) {
-        double efficiency = ToolSelectionHelper.effectiveEnchantmentLevel(stack, Enchantments.EFFICIENCY);
+        double efficiency = ToolSelectionHelper.effectiveEnchantmentLevel(stack, com.alex.test.compat.EnchantmentKeys.EFFICIENCY);
         return (1_000L - MinerBalance.mineTicks(stack.getItem(), efficiency)) * 1_000_000_000L
                 + Math.round(MinerBalance.miningSpeed(stack.getItem(), efficiency) * 100) * 1_000L
                 + ToolSelectionHelper.enchantPoints(stack);
@@ -104,9 +103,10 @@ public final class PickaxeUtils {
      */
     public static int repairFromExperience(ServerLevel level, ItemStack stack, int experience) {
         if (experience <= 0 || stack.isEmpty() || !stack.isDamaged()) return 0;
-        if (!EnchantmentHelper.has(stack, EnchantmentEffectComponents.REPAIR_WITH_XP)) return 0;
-        int repair = PlayerGear.repair(stack,
-                EnchantmentHelper.modifyDurabilityToRepairFromXp(level, stack, experience), level.random);
+        if (EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.MENDING, stack) <= 0)
+            return 0;
+        // 1.20.1: Forge's repair ratio (2 per XP) is Mending's whole rate (1.21: ratio 1, Mending x2).
+        int repair = PlayerGear.repair(stack, (int) (experience * stack.getXpRepairRatio()), level.random);
         int applied = Math.min(repair, stack.getDamageValue());
         if (applied > 0) stack.setDamageValue(stack.getDamageValue() - applied);
         return applied;

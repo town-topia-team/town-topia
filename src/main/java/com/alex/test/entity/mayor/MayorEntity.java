@@ -9,7 +9,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -115,7 +115,7 @@ public final class MayorEntity extends NpcEntity {
                     && mayorAi != null) {
                 mayorAi.onPlayerInteract(serverPlayer);
             }
-            player.openMenu(this);
+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) openFor(serverPlayer);
             return InteractionResult.SUCCESS;
         }
         return InteractionResult.CONSUME;
@@ -177,9 +177,14 @@ public final class MayorEntity extends NpcEntity {
         return framePos != null ? framePos : paused.getBellPos();
     }
 
-    @Override
-    public void writeClientSideData(AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
-        if (menu instanceof MayorStatsMenu mayorMenu) mayorMenu.writeClientData(buffer);
+    /**
+     * Opens this Mayor's window. 1.21 wrote the client's data from the menu it had just made
+     * (writeClientSideData); Forge 1.20.1 asks for the data first, so it is written from a copy made the same way.
+     */
+    public void openFor(net.minecraft.server.level.ServerPlayer player) {
+        net.minecraftforge.network.NetworkHooks.openScreen(player, this, buffer -> {
+            if (createMenu(0, player.getInventory(), player) instanceof MayorStatsMenu menu) menu.writeClientData(buffer);
+        });
     }
 
     /** The village this Mayor speaks for, or null while it is unlinked. */

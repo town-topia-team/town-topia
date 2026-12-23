@@ -292,7 +292,7 @@ public final class EnchanterSale extends Activity {
     private int bookSlot(Context ctx) {
         InventoryManager inv = ctx.npc().getInventory();
         for (int i = 0; i < InventoryManager.SIZE; i++) {
-            if (ItemStack.isSameItemSameComponents(inv.getSlot(i), book)) return i;
+            if (ItemStack.isSameItemSameTags(inv.getSlot(i), book)) return i;
         }
         return -1;
     }

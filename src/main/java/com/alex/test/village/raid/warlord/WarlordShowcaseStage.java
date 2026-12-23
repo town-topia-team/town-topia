@@ -29,8 +29,8 @@ import java.util.List;
 final class WarlordShowcaseStage extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_warlord_showcase_stage";
-    private static final SavedData.Factory<WarlordShowcaseStage> FACTORY =
-            new SavedData.Factory<>(WarlordShowcaseStage::new, WarlordShowcaseStage::load, null);
+    private static final com.alex.test.compat.Saved.Factory<WarlordShowcaseStage> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(WarlordShowcaseStage::new, WarlordShowcaseStage::load, null);
     /** Stage blocks go in and come out with no neighbour updates and no drops. */
     static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
@@ -40,7 +40,7 @@ final class WarlordShowcaseStage extends SavedData {
     private final List<Placed> blocks = new ArrayList<>();
 
     static WarlordShowcaseStage get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     void remember(List<Placed> placed) {
@@ -69,7 +69,8 @@ final class WarlordShowcaseStage extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (Placed block : blocks) {
             CompoundTag entry = new CompoundTag();
@@ -90,7 +91,7 @@ final class WarlordShowcaseStage extends SavedData {
             CompoundTag entry = (CompoundTag) raw;
             ResourceLocation dimension = ResourceLocation.tryParse(entry.getString("dimension"));
             if (dimension == null) continue;
-            NbtUtils.readBlockPos(entry, "pos").ifPresent(pos -> stage.blocks.add(new Placed(
+            com.alex.test.compat.Nbt.readBlockPos(entry, "pos").ifPresent(pos -> stage.blocks.add(new Placed(
                     ResourceKey.create(Registries.DIMENSION, dimension), pos,
                     NbtUtils.readBlockState(blockLookup, entry.getCompound("before")),
                     NbtUtils.readBlockState(blockLookup, entry.getCompound("placed")))));

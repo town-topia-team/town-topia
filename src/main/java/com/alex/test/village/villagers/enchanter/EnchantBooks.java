@@ -2,7 +2,6 @@ package com.alex.test.village.villagers.enchanter;
 
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -14,8 +13,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
-import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
+import com.alex.test.compat.EnchantmentKeys;
+import com.alex.test.compat.ItemEnchantments;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -41,16 +40,16 @@ public final class EnchantBooks {
      */
     public record Kind(String id, ResourceKey<Enchantment> key, String label, int unlockLevel, int maxLevel) {}
 
-    public static final Kind UNBREAKING = new Kind("minecraft:unbreaking", Enchantments.UNBREAKING, "Unbreaking", 1, 3);
-    public static final Kind EFFICIENCY = new Kind("minecraft:efficiency", Enchantments.EFFICIENCY, "Efficiency", 1, 5);
-    public static final Kind SHARPNESS = new Kind("minecraft:sharpness", Enchantments.SHARPNESS, "Sharpness", 1, 5);
-    public static final Kind PROTECTION = new Kind("minecraft:protection", Enchantments.PROTECTION, "Protection", 1, 4);
-    public static final Kind POWER = new Kind("minecraft:power", Enchantments.POWER, "Power", 1, 5);
-    public static final Kind FORTUNE = new Kind("minecraft:fortune", Enchantments.FORTUNE, "Fortune",
+    public static final Kind UNBREAKING = new Kind("minecraft:unbreaking", EnchantmentKeys.UNBREAKING, "Unbreaking", 1, 3);
+    public static final Kind EFFICIENCY = new Kind("minecraft:efficiency", EnchantmentKeys.EFFICIENCY, "Efficiency", 1, 5);
+    public static final Kind SHARPNESS = new Kind("minecraft:sharpness", EnchantmentKeys.SHARPNESS, "Sharpness", 1, 5);
+    public static final Kind PROTECTION = new Kind("minecraft:protection", EnchantmentKeys.PROTECTION, "Protection", 1, 4);
+    public static final Kind POWER = new Kind("minecraft:power", EnchantmentKeys.POWER, "Power", 1, 5);
+    public static final Kind FORTUNE = new Kind("minecraft:fortune", EnchantmentKeys.FORTUNE, "Fortune",
             EnchanterBalance.SCHOLAR_LEVEL, 3);
-    public static final Kind INFINITY = new Kind("minecraft:infinity", Enchantments.INFINITY, "Infinity",
+    public static final Kind INFINITY = new Kind("minecraft:infinity", EnchantmentKeys.INFINITY, "Infinity",
             EnchanterBalance.SCHOLAR_LEVEL, 1);
-    public static final Kind MENDING = new Kind("minecraft:mending", Enchantments.MENDING, "Mending",
+    public static final Kind MENDING = new Kind("minecraft:mending", EnchantmentKeys.MENDING, "Mending",
             EnchanterBalance.ARCANIST_LEVEL, 1);
 
     /** Every enchantment the enchanter knows, in the order the settings list them. */
@@ -84,12 +83,12 @@ public final class EnchantBooks {
 
     /** A book holding {@code kind} at {@code bookLevel}, readable by anvils and trades. */
     public static ItemStack makeBook(ServerLevel level, Kind kind, int bookLevel) {
-        return EnchantedBookItem.createForEnchantment(new EnchantmentInstance(holder(level, kind),
-                Math.clamp(bookLevel, 1, kind.maxLevel())));
+        return EnchantedBookItem.createForEnchantment(new EnchantmentInstance(holder(level, kind).value(),
+                com.alex.test.compat.J21.clamp(bookLevel, 1, kind.maxLevel())));
     }
 
     public static ItemEnchantments stored(ItemStack book) {
-        return book.getOrDefault(DataComponents.STORED_ENCHANTMENTS, ItemEnchantments.EMPTY);
+        return book.is(Items.ENCHANTED_BOOK) ? ItemEnchantments.of(book) : ItemEnchantments.EMPTY;
     }
 
     /** The level of {@code kind} a book stores, 0 for none. */
@@ -182,7 +181,7 @@ public final class EnchantBooks {
     public static boolean applyBook(ItemStack tool, ItemStack book) {
         ItemEnchantments result = combined(tool, book);
         if (result.isEmpty()) return false;
-        EnchantmentHelper.updateEnchantments(tool, mutable -> {
+        ItemEnchantments.update(tool, mutable -> {
             for (var entry : result.entrySet()) {
                 mutable.set(entry.getKey(), entry.getIntValue());
             }
@@ -194,14 +193,15 @@ public final class EnchantBooks {
     private static ItemEnchantments combined(ItemStack tool, ItemStack book) {
         ItemEnchantments stored = stored(book);
         if (tool.isEmpty() || stored.isEmpty() || !book.is(Items.ENCHANTED_BOOK)) return ItemEnchantments.EMPTY;
-        ItemEnchantments current = tool.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        ItemEnchantments current = ItemEnchantments.of(tool);
         ItemEnchantments.Mutable raised = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
         for (var entry : stored.entrySet()) {
             Holder<Enchantment> enchantment = entry.getKey();
             int bookLevel = entry.getIntValue();
-            if (!tool.supportsEnchantment(enchantment)) continue;
+            // 1.20.1's anvil test (1.21: supportsEnchantment).
+            if (!enchantment.value().canEnchant(tool)) continue;
             int have = current.getLevel(enchantment);
-            if (have == 0 && !EnchantmentHelper.isEnchantmentCompatible(current.keySet(), enchantment)) continue;
+            if (have == 0 && !ItemEnchantments.compatible(current.keySet(), enchantment)) continue;
             int next = have == bookLevel ? bookLevel + 1 : Math.max(have, bookLevel);
             next = Math.min(next, enchantment.value().getMaxLevel());
             if (next > have) raised.set(enchantment, next);

@@ -56,8 +56,8 @@ public final class GuardPostRegistry extends SavedData {
     private static final int RESERVATION_TICKS = 20 * 45;
     private static final int RECONCILE_INTERVAL_TICKS = 20 * 10;
 
-    private static final SavedData.Factory<GuardPostRegistry> FACTORY =
-            new SavedData.Factory<>(GuardPostRegistry::new, GuardPostRegistry::load, null);
+    private static final com.alex.test.compat.Saved.Factory<GuardPostRegistry> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(GuardPostRegistry::new, GuardPostRegistry::load, null);
 
     private final Map<PostKey, GuardPost> posts = new LinkedHashMap<>();
     private final Map<UUID, Reservation> reservationsByGuard = new HashMap<>();
@@ -92,7 +92,7 @@ public final class GuardPostRegistry extends SavedData {
     private List<GuardPost> validMemo = List.of();
 
     public static GuardPostRegistry get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     public static GuardPostRegistry get(ServerLevel level) {
@@ -662,7 +662,8 @@ public final class GuardPostRegistry extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (GuardPost post : posts.values()) {
             CompoundTag entry = new CompoundTag();

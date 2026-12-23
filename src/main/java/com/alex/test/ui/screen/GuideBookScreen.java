@@ -301,7 +301,7 @@ public final class GuideBookScreen extends Screen {
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (maxScroll <= 0) return false;
         scroll = Math.max(0, Math.min(maxScroll, scroll - (int) Math.round(scrollY * WHEEL_STEP)));
         return true;

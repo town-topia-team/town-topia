@@ -10,7 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -214,7 +214,7 @@ final class BuilderDeskSettingsTab {
     private static String valueText(GenericSettingsMenu.RowLine line) {
         if (line.row().kind() == SettingsSchema.RowKind.CHOICE) {
             List<String> options = line.row().tierNames();
-            return options.get(Math.clamp(line.intValue(), 0, options.size() - 1));
+            return options.get(com.alex.test.compat.J21.clamp(line.intValue(), 0, options.size() - 1));
         }
         if (line.row().ticksAsSeconds()) {
             // Ticks as seconds with at most one decimal: 60 is "3s", 50 is "2.5s".

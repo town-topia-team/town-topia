@@ -11,12 +11,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.EntityTickEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
@@ -40,7 +39,7 @@ import java.util.Map;
  * the client thread; they only set the wish, which the server thread acts on next tick.
  * Everything else runs on the server thread.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID)
+@Mod.EventBusSubscriber(modid = DynamicVillages.MODID)
 public final class ServerCostLog {
 
     private static volatile boolean wanted;
@@ -161,7 +160,8 @@ public final class ServerCostLog {
     }
 
     @SubscribeEvent
-    public static void tickStart(ServerTickEvent.Pre event) {
+    public static void tickStart(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
         if (wanted != measuring) {
             if (wanted) begin();
             else end();
@@ -170,7 +170,8 @@ public final class ServerCostLog {
     }
 
     @SubscribeEvent
-    public static void tickEnd(ServerTickEvent.Post event) {
+    public static void tickEnd(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         if (!measuring || tickStart == 0L) return;
         long now = System.nanoTime();
         long spent = now - tickStart;
@@ -185,7 +186,8 @@ public final class ServerCostLog {
     }
 
     private static void begin() {
-        NeoForge.EVENT_BUS.register(PER_ENTITY);
+        // Entity ticks come through mixin.ServerEntityTickMixin (1.21: EntityTickEvent on the game bus).
+        com.alex.test.compat.EntityTicks.server = PER_ENTITY;
         measuring = true;
         GuardAlertSystem.takePlanCost();
         reset(System.nanoTime());
@@ -194,21 +196,21 @@ public final class ServerCostLog {
     }
 
     private static void end() {
-        NeoForge.EVENT_BUS.unregister(PER_ENTITY);
+        com.alex.test.compat.EntityTicks.server = null;
         measuring = false;
         DynamicVillages.LOGGER.info("[ServerCost] Logging off.");
     }
 
     /** Entity ticks, timed only while logging (they fire once per entity per tick). */
-    public static final class PerEntity {
-        @SubscribeEvent(priority = EventPriority.HIGHEST)
-        public void entityTickStart(EntityTickEvent.Pre event) {
-            if (!event.getEntity().level().isClientSide()) entityStart = System.nanoTime();
+    public static final class PerEntity implements com.alex.test.compat.EntityTicks.Listener {
+        @Override
+        public void start(Entity tickEntity) {
+            if (!tickEntity.level().isClientSide()) entityStart = System.nanoTime();
         }
 
-        @SubscribeEvent(priority = EventPriority.LOWEST)
-        public void entityTickEnd(EntityTickEvent.Post event) {
-            Entity entity = event.getEntity();
+        @Override
+        public void end(Entity tickEntity) {
+            Entity entity = tickEntity;
             if (entityStart == 0L || entity.level().isClientSide()) return;
             long spent = System.nanoTime() - entityStart;
             entityStart = 0L;

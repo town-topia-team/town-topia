@@ -82,11 +82,13 @@ public final class BlueprintReader {
         if (bytes.length < 3) {
             throw new BlueprintException("This file is empty.");
         }
-        NbtAccounter accounter = NbtAccounter.create(BlueprintLimits.MAX_NBT_BYTES);
+        NbtAccounter accounter = new NbtAccounter(BlueprintLimits.MAX_NBT_BYTES);
         boolean gzip = (bytes[0] & 0xFF) == 0x1F && (bytes[1] & 0xFF) == 0x8B;
         try {
             if (gzip) {
-                return NbtIo.readCompressed(new ByteArrayInputStream(bytes), accounter);
+                // 1.20.1's readCompressed has no size limit: the same gzip read, with the accounter.
+            return NbtIo.read(new java.io.DataInputStream(new java.io.BufferedInputStream(
+                    new java.util.zip.GZIPInputStream(new ByteArrayInputStream(bytes)))), accounter);
             }
             return NbtIo.read(new DataInputStream(new ByteArrayInputStream(bytes)), accounter);
         } catch (IOException e) {

@@ -6,11 +6,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * Runs the {@link VillageDays} calendar: loads it with the overworld, shows it
@@ -44,8 +44,9 @@ public final class VillageDaysEvents {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onLevelTick(LevelTickEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
+        if (!(event.level instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
         Data data = Data.get(level);
         if (VillageDays.current() != data.days) VillageDays.install(data.days);
         long skipped = data.days.observe(level.getDayTime(), level.getGameTime());
@@ -60,13 +61,13 @@ public final class VillageDaysEvents {
     /** The calendar's save, kept with the overworld. */
     static final class Data extends SavedData {
         private static final String DATA_NAME = "dynamicvillages_village_days";
-        private static final SavedData.Factory<Data> FACTORY =
-                new SavedData.Factory<>(Data::new, Data::load, null);
+        private static final com.alex.test.compat.Saved.Factory<Data> FACTORY =
+                new com.alex.test.compat.Saved.Factory<>(Data::new, Data::load, null);
 
         final VillageDays days = new VillageDays();
 
         static Data get(ServerLevel overworld) {
-            return overworld.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+            return com.alex.test.compat.Saved.computeIfAbsent(overworld.getDataStorage(), FACTORY, DATA_NAME);
         }
 
         private static Data load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -80,7 +81,8 @@ public final class VillageDaysEvents {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
             tag.putLong("Offset", days.offset());
             tag.putLong("DayStart", days.dayStartGameTime());
             tag.putLong("StillSince", days.stillSinceGameTime());

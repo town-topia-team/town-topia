@@ -3,34 +3,34 @@ package com.alex.test.animation;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import net.minecraft.core.Direction.Axis;
+import software.bernie.geckolib.core.object.Axis;
 import org.slf4j.Logger;
-import software.bernie.geckolib.animatable.GeoAnimatable;
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationProcessor;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.EasingType;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.keyframe.AnimationPoint;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimationQueue;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.animation.keyframe.KeyframeStack;
-import software.bernie.geckolib.animation.keyframe.event.CustomInstructionKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.ParticleKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.SoundKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.data.CustomInstructionKeyframeData;
-import software.bernie.geckolib.animation.keyframe.event.data.KeyFrameData;
-import software.bernie.geckolib.animation.keyframe.event.data.ParticleKeyframeData;
-import software.bernie.geckolib.animation.keyframe.event.data.SoundKeyframeData;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathParser;
-import software.bernie.geckolib.loading.math.MathValue;
-import software.bernie.geckolib.loading.math.MolangQueries;
-import software.bernie.geckolib.loading.math.value.Constant;
-import software.bernie.geckolib.model.GeoModel;
+import software.bernie.geckolib.core.animatable.GeoAnimatable;
+import software.bernie.geckolib.core.animation.Animation;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.AnimationProcessor;
+import software.bernie.geckolib.core.animation.AnimationState;
+import software.bernie.geckolib.core.animation.EasingType;
+import software.bernie.geckolib.core.object.PlayState;
+import software.bernie.geckolib.core.keyframe.AnimationPoint;
+import software.bernie.geckolib.core.keyframe.BoneAnimation;
+import software.bernie.geckolib.core.keyframe.BoneAnimationQueue;
+import software.bernie.geckolib.core.keyframe.Keyframe;
+import software.bernie.geckolib.core.keyframe.KeyframeStack;
+import software.bernie.geckolib.core.keyframe.event.CustomInstructionKeyframeEvent;
+import software.bernie.geckolib.core.keyframe.event.ParticleKeyframeEvent;
+import software.bernie.geckolib.core.keyframe.event.SoundKeyframeEvent;
+import software.bernie.geckolib.core.keyframe.event.data.CustomInstructionKeyframeData;
+import software.bernie.geckolib.core.keyframe.event.data.KeyFrameData;
+import software.bernie.geckolib.core.keyframe.event.data.ParticleKeyframeData;
+import software.bernie.geckolib.core.keyframe.event.data.SoundKeyframeData;
+import software.bernie.geckolib.core.state.BoneSnapshot;
+import software.bernie.geckolib.core.animatable.model.CoreGeoBone;
+import software.bernie.geckolib.core.molang.MolangParser;
+import com.eliotlash.mclib.math.IValue;
+import software.bernie.geckolib.core.molang.MolangQueries;
+import com.eliotlash.mclib.math.Constant;
+import software.bernie.geckolib.core.animatable.model.CoreGeoModel;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -80,7 +80,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     /** Per channel: the latest end time of any key before {@link #searchIndex}. */
     private double[] searchPassed = new double[0];
     /** The last search's answer: the key and how far into it (GeckoLib's KeyframeLocation). */
-    private Keyframe<MathValue> foundFrame;
+    private Keyframe<IValue> foundFrame;
     private double foundStart;
 
     /**
@@ -118,7 +118,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     @Override
-    public void process(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
+    public void process(CoreGeoModel<T> model, AnimationState<T> state, Map<String, CoreGeoBone> bones,
                         Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         FastPose.Mode mode = FastPose.mode();
         if (mode == FastPose.Mode.GECKO) {
@@ -138,8 +138,8 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     // The bones handed to GeckoLib's own process in safe posing: only those any clip keys.
-    private Map<String, GeoBone> safeBones;
-    private Map<String, GeoBone> safeBonesFrom;
+    private Map<String, CoreGeoBone> safeBones;
+    private Map<String, CoreGeoBone> safeBonesFrom;
     private Set<String> safeBonesKeyed;
 
     /**
@@ -150,7 +150,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
      * queues are emptied, so the posing step does not poll them every frame. Same pose by
      * construction; only public GeckoLib parts.
      */
-    private void safeProcess(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
+    private void safeProcess(CoreGeoModel<T> model, AnimationState<T> state, Map<String, CoreGeoBone> bones,
                              Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         try {
             super.process(model, state, keyedOnly(bones), snapshots, seekTime, crashWhenCantFindBone);
@@ -163,12 +163,12 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         }
     }
 
-    private Map<String, GeoBone> keyedOnly(Map<String, GeoBone> bones) {
+    private Map<String, CoreGeoBone> keyedOnly(Map<String, CoreGeoBone> bones) {
         Set<String> keyed = FastPose.keyedBones();
         if (keyed.isEmpty()) return bones;                    // no clips loaded yet: GeckoLib's full set
         if (bones != this.safeBonesFrom || keyed != this.safeBonesKeyed) {
-            Map<String, GeoBone> picked = new Object2ObjectOpenHashMap<>();
-            for (Map.Entry<String, GeoBone> entry : bones.entrySet())
+            Map<String, CoreGeoBone> picked = new Object2ObjectOpenHashMap<>();
+            for (Map.Entry<String, CoreGeoBone> entry : bones.entrySet())
                 if (keyed.contains(entry.getKey())) picked.put(entry.getKey(), entry.getValue());
             this.safeBones = picked;
             this.safeBonesFrom = bones;
@@ -178,7 +178,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     /** GeckoLib 4.8.4's {@code AnimationController.process}, line for line except where marked. */
-    private void fastProcess(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
+    private void fastProcess(CoreGeoModel<T> model, AnimationState<T> state, Map<String, CoreGeoBone> bones,
                              Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         double adjustedTick = adjustTick(seekTime);
         this.lastModel = model;
@@ -243,7 +243,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
                 for (BoneAnimation boneAnimation : this.currentAnimation.animation().boneAnimations()) {
                     BoneSnapshot boneSnapshot = this.boneSnapshots.get(boneAnimation.boneName());
-                    GeoBone bone = bones.get(boneAnimation.boneName());
+                    CoreGeoBone bone = bones.get(boneAnimation.boneName());
 
                     if (boneSnapshot == null)
                         continue;
@@ -256,9 +256,9 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
                     }
 
                     BoneAnimationQueue boneAnimationQueue = queueFor(bone);
-                    KeyframeStack<Keyframe<MathValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
-                    KeyframeStack<Keyframe<MathValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
-                    KeyframeStack<Keyframe<MathValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
+                    KeyframeStack<Keyframe<IValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
+                    KeyframeStack<Keyframe<IValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
+                    KeyframeStack<Keyframe<IValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
 
                     if (!rotationKeyFrames.xKeyframes().isEmpty()) {
                         boneAnimationQueue.addNextRotation(null, adjustedTick, this.transitionLength, boneSnapshot, bone.getInitialSnapshot(),
@@ -286,7 +286,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     /** GeckoLib 4.8.4's {@code processCurrentAnimation}; keyframes found by {@link #search}. */
-    private void processCurrentAnimation(double adjustedTick, double seekTime, Map<String, GeoBone> bones,
+    private void processCurrentAnimation(double adjustedTick, double seekTime, Map<String, CoreGeoBone> bones,
                                          boolean crashWhenCantFindBone) {
         if (adjustedTick >= this.currentAnimation.animation().length()) {
             if (this.currentAnimation.loopType().shouldPlayAgain(this.animatable, this, this.currentAnimation.animation())) {
@@ -324,7 +324,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
         for (int b = 0; b < boneAnimations.length; b++) {
             BoneAnimation boneAnimation = boneAnimations[b];
-            GeoBone bone = bones.get(boneAnimation.boneName());
+            CoreGeoBone bone = bones.get(boneAnimation.boneName());
 
             if (bone == null) {
                 if (crashWhenCantFindBone)
@@ -334,9 +334,9 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             }
 
             BoneAnimationQueue boneAnimationQueue = queueFor(bone);
-            KeyframeStack<Keyframe<MathValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
-            KeyframeStack<Keyframe<MathValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
-            KeyframeStack<Keyframe<MathValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
+            KeyframeStack<Keyframe<IValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
+            KeyframeStack<Keyframe<IValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
+            KeyframeStack<Keyframe<IValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
             int slot = b * 9;
 
             if (!rotationKeyFrames.xKeyframes().isEmpty()) {
@@ -410,7 +410,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
      * The queue for {@code bone} this frame: the one already handed out if the clip keys the
      * bone twice (GeckoLib queues both points too), else this bone's kept queue, emptied.
      */
-    private BoneAnimationQueue queueFor(GeoBone bone) {
+    private BoneAnimationQueue queueFor(CoreGeoBone bone) {
         String name = bone.getName();
         BoneAnimationQueue queue = this.boneAnimationQueues.get(name);
         if (queue != null)
@@ -435,27 +435,30 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         return queue;
     }
 
-    /** GeckoLib's {@code MathParser.setVariable(ANIM_TIME, () -> value)}, without a new lambda each time. */
+    /**
+     * GeckoLib's {@code MolangParser.INSTANCE.setMemoizedValue(ANIM_TIME, () -> value)}, without a new lambda
+     * each time. Memoizing only caches the same number for the frame, and the reader returns the same field.
+     */
     private void setAnimTime(double seconds) {
         this.animTimeNow = seconds;
-        MathParser.setVariable(MolangQueries.ANIM_TIME, this.animTimeReader);
+        MolangParser.INSTANCE.setValue(MolangQueries.ANIM_TIME, this.animTimeReader);
     }
 
     /** GeckoLib's {@code getAnimationPointAtTick(frames, 0, ...)} for a blend's target: a plain walk. */
-    private AnimationPoint pointAtStart(List<Keyframe<MathValue>> frames, boolean isRotation, Axis axis) {
+    private AnimationPoint pointAtStart(List<Keyframe<IValue>> frames, boolean isRotation, Axis axis) {
         scan(frames, 0);
         return point(isRotation, axis);
     }
 
     /** GeckoLib's {@code getAnimationPointAtTick}, its key found by {@link #search}. */
-    private AnimationPoint pointAt(List<Keyframe<MathValue>> frames, double tick, boolean isRotation, Axis axis, int slot) {
+    private AnimationPoint pointAt(List<Keyframe<IValue>> frames, double tick, boolean isRotation, Axis axis, int slot) {
         search(frames, tick, slot);
         return point(isRotation, axis);
     }
 
     /** The point for {@link #foundFrame} / {@link #foundStart}, as GeckoLib builds it. */
     private AnimationPoint point(boolean isRotation, Axis axis) {
-        Keyframe<MathValue> currentFrame = this.foundFrame;
+        Keyframe<IValue> currentFrame = this.foundFrame;
         double startValue = currentFrame.startValue().get();
         double endValue = currentFrame.endValue().get();
 
@@ -479,11 +482,11 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     /** GeckoLib's {@code getCurrentKeyFrameLocation}: walk from the first key. */
-    private void scan(List<Keyframe<MathValue>> frames, double ageInTicks) {
+    private void scan(List<Keyframe<IValue>> frames, double ageInTicks) {
         double totalFrameTime = 0;
 
         for (int i = 0, n = frames.size(); i < n; i++) {
-            Keyframe<MathValue> frame = frames.get(i);
+            Keyframe<IValue> frame = frames.get(i);
             totalFrameTime += frame.length();
 
             if (totalFrameTime > ageInTicks) {
@@ -493,7 +496,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             }
         }
 
-        this.foundFrame = frames.getLast();
+        this.foundFrame = frames.get(frames.size() - 1);
         this.foundStart = ageInTicks;
     }
 
@@ -519,7 +522,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
      * "ended" is the latest end among them, not the last one's. The sums go on from the kept
      * one in the same order, so they are the same doubles.
      */
-    private void search(List<Keyframe<MathValue>> frames, double ageInTicks, int slot) {
+    private void search(List<Keyframe<IValue>> frames, double ageInTicks, int slot) {
         int start = this.searchIndex[slot];
         double total = this.searchBefore[slot];
         double passed = this.searchPassed[slot];
@@ -531,7 +534,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
         boolean found = false;
         for (int i = start, n = frames.size(); i < n; i++) {
-            Keyframe<MathValue> frame = frames.get(i);
+            Keyframe<IValue> frame = frames.get(i);
             double before = total;
             total += frame.length();
 
@@ -551,12 +554,12 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             this.searchIndex[slot] = frames.size();
             this.searchBefore[slot] = total;
             this.searchPassed[slot] = passed;
-            this.foundFrame = frames.getLast();
+            this.foundFrame = frames.get(frames.size() - 1);
             this.foundStart = ageInTicks;
         }
 
         if (FastPose.checking()) {
-            Keyframe<MathValue> fastFrame = this.foundFrame;
+            Keyframe<IValue> fastFrame = this.foundFrame;
             double fastStart = this.foundStart;
             scan(frames, ageInTicks);
             FastPose.lookups++;

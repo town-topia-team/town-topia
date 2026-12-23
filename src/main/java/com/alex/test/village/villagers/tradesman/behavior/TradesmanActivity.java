@@ -423,7 +423,7 @@ public final class TradesmanActivity extends WorkActivity {
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack slot = inv.getSlot(i);
             if (slot.isEmpty()) empty++;
-            else if (ItemStack.isSameItemSameComponents(slot, sample))
+            else if (ItemStack.isSameItemSameTags(slot, sample))
                 topUp += Math.max(0, slot.getMaxStackSize() - slot.getCount());
         }
         return topUp + Math.max(0, empty - PAY_SLOTS) * max;
@@ -1417,7 +1417,7 @@ public final class TradesmanActivity extends WorkActivity {
 
         int emeralds = boxEarned + surplusEarned;
         for (int left = emeralds; left > 0; ) {
-            int chunk = Math.min(left, Items.EMERALD.getDefaultMaxStackSize());
+            int chunk = Math.min(left, Items.EMERALD.getMaxStackSize());
             ItemStack payment = VillageItemOwnership.produce(new ItemStack(Items.EMERALD, chunk), ctx.mgr());
             if (!ctx.npc().getInventory().addItem(payment)) ItemLossLog.drop(ctx, payment, "sale payment, pack full");
             left -= chunk;

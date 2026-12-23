@@ -22,14 +22,14 @@ public final class PerformanceSettings extends SavedData {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DATA_NAME = "dynamicvillages_performance";
-    private static final SavedData.Factory<PerformanceSettings> FACTORY =
-            new SavedData.Factory<>(PerformanceSettings::new, PerformanceSettings::load, null);
+    private static final com.alex.test.compat.Saved.Factory<PerformanceSettings> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(PerformanceSettings::new, PerformanceSettings::load, null);
 
     /** Option key -> on. */
     private CompoundTag options = new CompoundTag();
 
     public static PerformanceSettings get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /** The saved choice, else the default. Not the live value: see {@link PerformanceOption#live}. */
@@ -89,7 +89,8 @@ public final class PerformanceSettings extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.put("options", options.copy());
         return tag;
     }

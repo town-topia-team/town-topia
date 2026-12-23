@@ -1,9 +1,9 @@
 package com.alex.test.client;
 
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * What the villager renderer did last frame, for {@code /villagerfps}: how many
@@ -16,7 +16,7 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
  * The mayor and travellers are drawn by renderers of their own and are not
  * counted, except that a bent limb of the mayor adds to the body quads.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class VillagerFrameStats {
 
     /** Distance bands in blocks. */
@@ -122,7 +122,8 @@ public final class VillagerFrameStats {
     }
 
     @SubscribeEvent
-    public static void frameStart(RenderFrameEvent.Pre event) {
+    public static void frameStart(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
         frame++;
         lastDrawn = drawn;
         lastNear = near;

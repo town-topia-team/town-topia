@@ -10,10 +10,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 
 /**
  * Extras with a texture of their own (guard armor, the captain's cape, the bard's
@@ -46,7 +46,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
  * checks the villagers' posing ({@link FastPose}); {@code /villagerfps hide on|off} draws no villager at all,
  * to read the frame's cost without them. Client side, not saved.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class DrawBatching {
 
     /** Draw extras after the body ({@code true}) or where their bone is met, as before. */
@@ -64,7 +64,10 @@ public final class DrawBatching {
 
     /** Where a part is to be drawn: a copy of the frame {@code poseStack} holds now. */
     static PoseStack.Pose keep(PoseStack poseStack) {
-        return poseStack.last().copy();
+        // 1.20.1's Pose has no copy() and a package-private constructor: a fresh stack's top pose holds the copy.
+        PoseStack copy = new PoseStack();
+        moveTo(copy, poseStack.last());
+        return copy.last();
     }
 
     /**

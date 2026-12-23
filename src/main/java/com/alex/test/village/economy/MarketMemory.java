@@ -47,8 +47,8 @@ import java.util.UUID;
  */
 public final class MarketMemory extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_market";
-    private static final SavedData.Factory<MarketMemory> FACTORY =
-            new SavedData.Factory<>(MarketMemory::new, MarketMemory::load, null);
+    private static final com.alex.test.compat.Saved.Factory<MarketMemory> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(MarketMemory::new, MarketMemory::load, null);
 
     /** Lot counts below this are forgotten. */
     private static final double FORGET_BELOW = 0.02;
@@ -76,7 +76,7 @@ public final class MarketMemory extends SavedData {
     private final Map<UUID, VillageMarket> villages = new HashMap<>();
 
     public static MarketMemory get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(server.overworld().getDataStorage(), FACTORY, DATA_NAME);
     }
 
     // -------------------------------------------------------------------------
@@ -135,7 +135,7 @@ public final class MarketMemory extends SavedData {
     /** The share of its base price a good fetches, from raw numbers: also what the client previews with. */
     public static double factor(double ownLots, double otherPaidCents, MarketTuning tuning) {
         double share = ownShare(ownLots, tuning) * (1.0 + rise(otherPaidCents, tuning));
-        return Math.clamp(share, tuning.lowestShare(), 1.0 + tuning.maxRise());
+        return com.alex.test.compat.J21.clamp(share, tuning.lowestShare(), 1.0 + tuning.maxRise());
     }
 
     /**
@@ -155,7 +155,7 @@ public final class MarketMemory extends SavedData {
     public static int centsAt(int basePrice, double factor) {
         // The nudge keeps an exact half (3.5) from falling to 3 on floating point noise.
         int emeralds = (int) Math.floor(basePrice * factor + 0.5 + 1.0e-9);
-        return Math.clamp(emeralds * 100, MIN_CENTS, MarketPrices.ceiling(basePrice) * 100);
+        return com.alex.test.compat.J21.clamp(emeralds * 100, MIN_CENTS, MarketPrices.ceiling(basePrice) * 100);
     }
 
     /** No price, for a stack or a book, ever goes below one whole emerald. */
@@ -201,7 +201,7 @@ public final class MarketMemory extends SavedData {
      * it never counts as fallen and only the merchant's purse limits it.
      */
     public static boolean underFloor(int cents, int basePrice, int floorPercent) {
-        int floorCents = (int) Math.ceil(basePrice * (double) Math.clamp(floorPercent, 0, 100));
+        int floorCents = (int) Math.ceil(basePrice * (double) com.alex.test.compat.J21.clamp(floorPercent, 0, 100));
         return cents < floorCents || (basePrice > 1 && cents <= MIN_CENTS);
     }
 
@@ -406,10 +406,10 @@ public final class MarketMemory extends SavedData {
             market.day = entry.contains("Day") ? entry.getLong("Day") : Long.MIN_VALUE;
             market.ranDry = entry.getBoolean("RanDry");
             // Older saves rounded up first and could be below zero: that is forgiven.
-            market.creditCents = Math.clamp(entry.getInt("Credit"), 0, 99);
+            market.creditCents = com.alex.test.compat.J21.clamp(entry.getInt("Credit"), 0, 99);
             CompoundTag change = entry.getCompound("Change");
             for (String key : change.getAllKeys()) {
-                int cents = Math.clamp(change.getInt(key), 0, 99);
+                int cents = com.alex.test.compat.J21.clamp(change.getInt(key), 0, 99);
                 UUID player = parseUuid(key);
                 if (player != null && cents > 0) market.playerChange.put(player, cents);
             }
@@ -435,7 +435,8 @@ public final class MarketMemory extends SavedData {
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (Map.Entry<UUID, VillageMarket> entry : villages.entrySet()) {
             VillageMarket market = entry.getValue();

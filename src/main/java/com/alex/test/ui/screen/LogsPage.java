@@ -10,7 +10,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,10 +60,10 @@ final class LogsPage {
             if (ClientVillagerLogs.version() != shownVersion) stickToEnd = true;
             shownVersion = ClientVillagerLogs.version();
             builtWidth = textWidth;
-            nowLines = font.split(Component.literal(ClientVillagerLogs.now()).withColor(VillagerScreen.COL_ACCENT), textWidth);
+            nowLines = font.split(Component.literal(ClientVillagerLogs.now()).withStyle(s -> s.withColor(VillagerScreen.COL_ACCENT)), textWidth);
             List<FormattedCharSequence> out = new ArrayList<>();
             for (String line : ClientVillagerLogs.lines()) {
-                out.addAll(font.split(Component.literal(line).withColor(colour(line)), textWidth));
+                out.addAll(font.split(Component.literal(line).withStyle(s -> s.withColor(colour(line))), textWidth));
             }
             lines = out;
         }
@@ -95,7 +95,7 @@ final class LogsPage {
         int max = Math.max(0, lines.size() - visible);
         lastMax = max;
         if (stickToEnd) scroll = max;
-        scroll = Math.clamp(scroll, 0, max);
+        scroll = com.alex.test.compat.J21.clamp(scroll, 0, max);
         graphics.enableScissor(x + 1, top, x + width - 1, bottom);
         drawSmall(graphics, lines, scroll, Math.min(lines.size(), scroll + visible), x + PAD, top, small);
         graphics.disableScissor();
@@ -149,7 +149,7 @@ final class LogsPage {
     }
 
     void mouseScrolled(double scrollY) {
-        scroll = Math.clamp(scroll - (int) Math.signum(scrollY) * 3, 0, lastMax);
+        scroll = com.alex.test.compat.J21.clamp(scroll - (int) Math.signum(scrollY) * 3, 0, lastMax);
         // Scrolled back to the bottom: follow new lines again.
         stickToEnd = scroll >= lastMax;
     }

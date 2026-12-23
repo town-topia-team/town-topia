@@ -7,7 +7,7 @@ import net.minecraft.world.entity.PathfinderMob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Leashes held by our villagers skip vanilla's leash physics: the straight
@@ -22,13 +22,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(PathfinderMob.class)
 public abstract class PathfinderMobLeashMixin {
 
-    @Inject(method = "handleLeashAtDistance(Lnet/minecraft/world/entity/Entity;F)Z",
-            at = @At("HEAD"), cancellable = true)
-    private void dynamicvillages$villagerLeash(Entity holder, float distance, CallbackInfoReturnable<Boolean> cir) {
-        if (!(holder instanceof NpcEntity)) return;
+    /**
+     * 1.20.1 has the distance rules inline in {@code tickLeash}, after Mob's own (dead holder: lead dropped);
+     * 1.21 split them into {@code handleLeashAtDistance}. So the hook skips the rest right after Mob's part.
+     */
+    @Inject(method = "tickLeash", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Mob;tickLeash()V",
+            shift = At.Shift.AFTER), cancellable = true)
+    private void dynamicvillages$villagerLeash(CallbackInfo ci) {
         PathfinderMob self = (PathfinderMob) (Object) this;
+        Entity holder = self.getLeashHolder();
+        if (!(holder instanceof NpcEntity)) return;
         if (self.level().isClientSide) return;
         if (!LedAnimals.isLed(self)) self.dropLeash(true, false);
-        cir.setReturnValue(false);
+        ci.cancel();
     }
 }

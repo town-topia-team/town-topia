@@ -117,7 +117,7 @@ public final class FarmerInventory {
     public static PlantingSeed findPlantingSeed(
             InventoryManager inventory, @Nullable Level level, @Nullable BlockPos cropPos) {
         List<PlantingSeed> seeds = findPlantingSeeds(inventory, level, cropPos);
-        return seeds.isEmpty() ? null : seeds.getFirst();
+        return seeds.isEmpty() ? null : seeds.get(0);
     }
 
     /**

@@ -33,7 +33,8 @@ public abstract class FireBlockClaimMixin {
     }
 
     /** A burning neighbour on guarded land is neither burnt away nor set alight. */
-    @Inject(method = "checkBurnOut", at = @At("HEAD"), cancellable = true, require = 0)
+    // Forge 1.20.1 replaces vanilla's checkBurnOut with its own tryCatchFire (a Forge name: not remapped).
+    @Inject(method = "tryCatchFire", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void towntopia$guardedBurn(Level level, BlockPos pos, int chance, RandomSource random, int age,
                                        Direction face, CallbackInfo ci) {
         if (LandGuard.guards(level, pos, LandGuard.Kind.FIRE)) ci.cancel();

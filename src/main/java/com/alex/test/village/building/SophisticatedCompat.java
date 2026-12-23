@@ -8,8 +8,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.CustomPacketPayload;
+import com.alex.test.network.compat.PacketDistributor;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;

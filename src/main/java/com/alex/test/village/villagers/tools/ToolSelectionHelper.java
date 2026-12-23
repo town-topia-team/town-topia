@@ -7,7 +7,6 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.EnchantmentTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
@@ -56,8 +55,8 @@ public final class ToolSelectionHelper {
      */
     public static int enchantPoints(ItemStack stack) {
         int enchants = 0;
-        for (Object2IntMap.Entry<Holder<Enchantment>> entry : stack.getEnchantments().entrySet()) {
-            enchants += entry.getKey().is(EnchantmentTags.CURSE) ? -2 * entry.getIntValue() : entry.getIntValue();
+        for (Object2IntMap.Entry<Holder<Enchantment>> entry : com.alex.test.compat.ItemEnchantments.of(stack).entrySet()) {
+            enchants += entry.getKey().value().isCurse() ? -2 * entry.getIntValue() : entry.getIntValue();
         }
         if (PlayerGear.isPenalised(stack)) {
             enchants = (int) Math.round(enchants * PlayerGear.penalty(stack).enchantShare) - 1;
@@ -91,7 +90,7 @@ public final class ToolSelectionHelper {
      */
     public static int enchantmentLevel(ItemStack stack, ResourceKey<Enchantment> key) {
         if (stack.isEmpty()) return 0;
-        for (Object2IntMap.Entry<Holder<Enchantment>> entry : stack.getEnchantments().entrySet()) {
+        for (Object2IntMap.Entry<Holder<Enchantment>> entry : com.alex.test.compat.ItemEnchantments.of(stack).entrySet()) {
             if (entry.getKey().is(key)) return entry.getIntValue();
         }
         return 0;

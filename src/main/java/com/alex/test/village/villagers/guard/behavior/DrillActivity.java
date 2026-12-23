@@ -499,7 +499,7 @@ public final class DrillActivity extends Activity {
 
     /**
      * The power-up's yell, from this defender. Vanilla has no human shout;
-     * the user's pick is the ravager's roar, pitched up (1.3) and quieter
+     * the author's pick is the ravager's roar, pitched up (1.3) and quieter
      * (0.6) so it reads as a war cry rather than a beast. Each defender's
      * voice sits a little higher or lower, with a touch more each time, so a
      * room never sounds the same.

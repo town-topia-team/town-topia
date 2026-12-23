@@ -19,9 +19,10 @@ public final class NomadGeoRenderer extends GeoEntityRenderer<NomadEntity> {
 
     @Override
     public void renderCubesOfBone(PoseStack poseStack, GeoBone bone, VertexConsumer buffer,
-                                  int packedLight, int packedOverlay, int colour) {
+                                  int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
+        int colour = GeoColour.pack(red, green, blue, alpha);
         if (!bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour)) {
-            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
+            super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, GeoColour.r(colour), GeoColour.g(colour), GeoColour.b(colour), GeoColour.a(colour));
         }
     }
 

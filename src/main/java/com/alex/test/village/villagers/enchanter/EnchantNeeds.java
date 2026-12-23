@@ -189,7 +189,7 @@ public final class EnchantNeeds {
                 addArmor(tools, npc);
             }
             case ARCHER -> {
-                addWorking(tools, npc, ctx, ItemTags.BOW_ENCHANTABLE, "bow", BOW);
+                addWorking(tools, npc, ctx, net.minecraftforge.common.Tags.Items.TOOLS_BOWS, "bow", BOW);
                 addArmor(tools, npc);
             }
             default -> { }
@@ -279,7 +279,7 @@ public final class EnchantNeeds {
                 for (Want want : tool.wants()) {
                     Kind kind = want.kind();
                     if (!usedKinds.contains(kind)) usedKinds.add(kind);
-                    if (!stack.supportsEnchantment(EnchantBooks.holder(level, kind))) continue;
+                    if (!EnchantBooks.holder(level, kind).value().canEnchant(stack)) continue;
                     int have = EnchantBooks.toolLevel(stack, kind);
                     if (have >= kind.maxLevel()) continue;
                     if (have == 0 && !compatible(level, stack, kind)) continue;
@@ -329,8 +329,8 @@ public final class EnchantNeeds {
     }
 
     private static boolean compatible(ServerLevel level, ItemStack tool, Kind kind) {
-        return net.minecraft.world.item.enchantment.EnchantmentHelper.isEnchantmentCompatible(
-                tool.getEnchantments().keySet(), EnchantBooks.holder(level, kind));
+        return com.alex.test.compat.ItemEnchantments.compatible(
+                com.alex.test.compat.ItemEnchantments.of(tool).keySet(), EnchantBooks.holder(level, kind));
     }
 
     /** Takes an unclaimed book out of {@code books} that would answer {@code wish}; false if none. */

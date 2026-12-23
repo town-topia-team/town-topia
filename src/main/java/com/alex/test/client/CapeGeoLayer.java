@@ -39,7 +39,7 @@ import javax.annotation.Nullable;
 public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> implements NpcGeoRenderer.PerBone {
 
     private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/captain_cape.png");
+            new ResourceLocation(DynamicVillages.MODID, "textures/entity/captain_cape.png");
 
     /** Top of the villager's body (model pixels): where the cape hangs from. */
     private static final float SHOULDER_Y = 24f / 16f;

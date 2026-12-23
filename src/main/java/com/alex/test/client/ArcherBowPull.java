@@ -18,16 +18,16 @@ import net.minecraft.world.item.Items;
  */
 public final class ArcherBowPull {
 
-    private static final ResourceLocation PULL = ResourceLocation.withDefaultNamespace("pull");
-    private static final ResourceLocation PULLING = ResourceLocation.withDefaultNamespace("pulling");
+    private static final ResourceLocation PULL = new ResourceLocation("pull");
+    private static final ResourceLocation PULLING = new ResourceLocation("pulling");
 
     private ArcherBowPull() {}
 
     /** Call once on the main thread after item properties exist (client setup). */
     public static void register() {
         ItemStack probe = new ItemStack(Items.BOW);
-        ItemPropertyFunction pull = ItemProperties.getProperty(probe, PULL);
-        ItemPropertyFunction pulling = ItemProperties.getProperty(probe, PULLING);
+        ItemPropertyFunction pull = ItemProperties.getProperty(probe.getItem(), PULL);
+        ItemPropertyFunction pulling = ItemProperties.getProperty(probe.getItem(), PULLING);
         ItemProperties.register(Items.BOW, PULL, (stack, level, entity, seed) -> {
             float drawn = drawnBy(entity, stack);
             if (drawn >= 0f) return drawn;

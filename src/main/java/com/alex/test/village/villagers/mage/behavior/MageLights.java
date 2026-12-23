@@ -13,8 +13,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.TickEvent;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -37,8 +37,8 @@ import java.util.List;
 public final class MageLights extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_mage_lights";
-    private static final SavedData.Factory<MageLights> FACTORY =
-            new SavedData.Factory<>(MageLights::new, MageLights::load, null);
+    private static final com.alex.test.compat.Saved.Factory<MageLights> FACTORY =
+            new com.alex.test.compat.Saved.Factory<>(MageLights::new, MageLights::load, null);
 
     /** A wisp's brightness: lights a circle of about 6 blocks enough to stop spawns. */
     public static final int LIGHT_LEVEL = 12;
@@ -56,7 +56,7 @@ public final class MageLights extends SavedData {
     private MageLights() {}
 
     public static MageLights get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getDataStorage(), FACTORY, DATA_NAME);
     }
 
     /**
@@ -108,12 +108,13 @@ public final class MageLights extends SavedData {
     }
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % TICK_EVERY != 0) return;
         for (ServerLevel level : server.getAllLevels()) {
             // Only worlds that already hold wisps: never creates the data file.
-            MageLights data = level.getDataStorage().get(FACTORY, DATA_NAME);
+            MageLights data = com.alex.test.compat.Saved.get(level.getDataStorage(), FACTORY, DATA_NAME);
             if (data == null || data.lights.isEmpty()) continue;
             if (level.isDay()) {
                 data.fadeAll(level);
@@ -130,7 +131,8 @@ public final class MageLights extends SavedData {
     // =========================================================================
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         ListTag list = new ListTag();
         for (BlockPos pos : lights) {
             CompoundTag entry = new CompoundTag();

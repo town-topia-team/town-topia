@@ -1105,7 +1105,7 @@ public final class FarmerActivity extends WorkActivity {
         }
         UseOnContext use = useContext(ctx, soil, hoe);
         BlockState modified = ctx.level().getBlockState(soil).getToolModifiedState(
-                use, net.neoforged.neoforge.common.ItemAbilities.HOE_TILL, false);
+                use, net.minecraftforge.common.ToolActions.HOE_TILL, false);
         if (modified == null || !FarmerManager.isActuallyHydrated(ctx.level(), soil)) return false;
         ctx.level().playSound(null, soil, SoundEvents.HOE_TILL, SoundSource.BLOCKS, 1f, 1f);
         ctx.level().setBlock(soil, modified, 11);
@@ -1150,7 +1150,7 @@ public final class FarmerActivity extends WorkActivity {
      */
     private static boolean foodSeedWouldPlace(ServerLevel level, BlockPos cropPos, ItemStack stack) {
         // raw food data: vanilla's eat fallback, whatever villagers make of the item.
-        if (!stack.has(net.minecraft.core.component.DataComponents.FOOD)
+        if (!(com.alex.test.compat.ItemData.food(stack) != null)
                 || !(stack.getItem() instanceof net.minecraft.world.item.BlockItem blockItem)) return true;
         Block block = blockItem.getBlock();
         return block.isEnabled(level.enabledFeatures())

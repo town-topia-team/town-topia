@@ -203,7 +203,7 @@ public final class FarmerPerennials {
                 List<BlockPos> pods = new ArrayList<>();
                 for (FarmerPlanning.Point log : logs) pods.addAll(podsByLog.get(log));
                 pods.sort(FarmSiteSurvey.POSITION_ORDER);
-                Patch patch = new Patch(patchId(village, pods.getFirst(), COCOA_SALT), Kind.COCOA, cocoa);
+                Patch patch = new Patch(patchId(village, pods.get(0), COCOA_SALT), Kind.COCOA, cocoa);
                 patch.plants.addAll(pods);
                 patches.put(patch.id, patch);
                 survey(level, village, patch, now);
@@ -213,7 +213,7 @@ public final class FarmerPerennials {
         CropDefinition glow = definitionFor(Kind.GLOW_BERRY);
         if (glow != null && !vinesSeen.isEmpty()) {
             for (List<BlockPos> vines : clusters(vinesSeen)) {
-                Patch patch = new Patch(patchId(village, vines.getFirst(), GLOW_SALT), Kind.GLOW_BERRY, glow);
+                Patch patch = new Patch(patchId(village, vines.get(0), GLOW_SALT), Kind.GLOW_BERRY, glow);
                 patch.plants.addAll(vines);
                 patches.put(patch.id, patch);
                 survey(level, village, patch, now);
@@ -233,7 +233,7 @@ public final class FarmerPerennials {
             List<BlockPos> loose = new ArrayList<>();
             for (BlockPos bush : bushesSeen) if (!covered.contains(bush)) loose.add(bush);
             for (List<BlockPos> bushes : clusters(loose)) {
-                Patch patch = new Patch(patchId(village, bushes.getFirst(), BERRY_SALT), Kind.BERRY, berries);
+                Patch patch = new Patch(patchId(village, bushes.get(0), BERRY_SALT), Kind.BERRY, berries);
                 if (patches.containsKey(patch.id)) continue;
                 patch.plants.addAll(bushes);
                 patch.recomputeBounds();

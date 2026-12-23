@@ -2,8 +2,8 @@ package com.alex.test.network;
 
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -18,7 +18,7 @@ public record MuddyCauldronPayload(int mode, long[] positions) implements Custom
     public static final int REMOVE = 2;
 
     public static final Type<MuddyCauldronPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "muddy_cauldrons"));
+            new ResourceLocation(DynamicVillages.MODID, "muddy_cauldrons"));
 
     public static final StreamCodec<FriendlyByteBuf, MuddyCauldronPayload> CODEC =
             new StreamCodec<>() {

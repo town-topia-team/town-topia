@@ -7,7 +7,6 @@ import com.alex.test.village.building.StorageInventory;
 import com.alex.test.village.tokens.VillageTokenItem;
 import com.alex.test.village.visitors.MerchantPricing;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -43,15 +42,16 @@ public final class RaidLoot {
     /** Whether a raider of this raid may carry {@code stack} off. */
     public static boolean stealable(ItemStack stack, boolean foodOnly) {
         if (foodOnly && !VillageItemOwnership.isVillagerFood(stack)) return false;
-        if (stack.isEmpty() || stack.isEnchanted() || stack.has(DataComponents.CUSTOM_NAME)) return false;
+        if (stack.isEmpty() || stack.isEnchanted() || stack.hasCustomHoverName()) return false;
         if (stack.getItem() instanceof VillageTokenItem || stack.getItem() instanceof GuideBookItem
                 || stack.getItem() instanceof RaidTrophyItem
                 || stack.getItem() instanceof com.alex.test.village.raid.warlord.WarlordHelmItem) return false;
         // Never a box or bag with things inside: its whole contents would be lost with it.
-        net.minecraft.world.item.component.ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
-        if (contents != null && contents.nonEmptyStream().findAny().isPresent()) return false;
-        net.minecraft.world.item.component.BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
-        if (bundle != null && !bundle.isEmpty()) return false;
+        // 1.20.1: a shulker box keeps its items in BlockEntityTag.Items, a bundle in Items.
+        net.minecraft.nbt.CompoundTag box = net.minecraft.world.item.BlockItem.getBlockEntityData(stack);
+        if (box != null && !box.getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND).isEmpty()) return false;
+        if (stack.getItem() instanceof net.minecraft.world.item.BundleItem && stack.getTag() != null
+                && !stack.getTag().getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND).isEmpty()) return false;
         return MerchantPricing.fullStackPrice(stack.getItem()) > 0;
     }
 
@@ -113,7 +113,7 @@ public final class RaidLoot {
         if (!data.contains(TAG, Tag.TAG_COMPOUND)) return stacks;
         ListTag items = data.getCompound(TAG).getList(TAG_ITEMS, Tag.TAG_COMPOUND);
         for (int i = 0; i < items.size(); i++) {
-            ItemStack stack = ItemStack.parseOptional(level.registryAccess(), items.getCompound(i));
+            ItemStack stack = ItemStack.of(items.getCompound(i));
             if (!stack.isEmpty()) stacks.add(stack);
         }
         return stacks;
@@ -184,7 +184,7 @@ public final class RaidLoot {
 
     private static void save(ServerLevel level, Mob looter, BlockPos source, List<ItemStack> stacks) {
         ListTag items = new ListTag();
-        for (ItemStack stack : stacks) items.add(stack.save(level.registryAccess()));
+        for (ItemStack stack : stacks) items.add(stack.save(new CompoundTag()));
         CompoundTag tag = new CompoundTag();
         tag.putLong(TAG_SOURCE, source.asLong());
         tag.put(TAG_ITEMS, items);

@@ -7,14 +7,14 @@ import com.alex.test.performance.PerformanceOption;
 import com.alex.test.performance.PerformanceSettings;
 import com.mojang.logging.LogUtils;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -67,8 +67,8 @@ public final class PerformancePayloads {
             values.add(new Value(option.key(), live, option.stopped(),
                     cost == null ? NONE : cost.averageNanos(), cost == null ? NONE : cost.worstNanos()));
         }
-        long tickNanos = mayChange ? server.getAverageTickTimeNanos() : NONE;
-        long tickTargetNanos = mayChange ? server.tickRateManager().nanosecondsPerTick() : NONE;
+        long tickNanos = mayChange ? (long) (server.getAverageTickTime() * 1_000_000.0) : NONE;
+        long tickTargetNanos = mayChange ? 50_000_000L : NONE; // 1.20.1 always runs 20 ticks a second
         PacketDistributor.sendToPlayer(player, new Info(mayorId, mayChange, tickNanos, tickTargetNanos, values));
     }
 
@@ -92,7 +92,7 @@ public final class PerformancePayloads {
 
     /** "What does the server run?" */
     public record RequestInfo(int mayorId) implements CustomPacketPayload {
-        public static final Type<RequestInfo> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RequestInfo> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "performance_request"));
         public static final StreamCodec<FriendlyByteBuf, RequestInfo> CODEC = new StreamCodec<>() {
             @Override public RequestInfo decode(FriendlyByteBuf buffer) {
@@ -107,7 +107,7 @@ public final class PerformancePayloads {
 
     /** "Turn this option on or off" ({@link PerformanceOption#key}). */
     public record SetOption(int mayorId, String key, boolean on) implements CustomPacketPayload {
-        public static final Type<SetOption> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetOption> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "performance_set"));
         public static final StreamCodec<FriendlyByteBuf, SetOption> CODEC = new StreamCodec<>() {
             @Override public SetOption decode(FriendlyByteBuf buffer) {
@@ -135,7 +135,7 @@ public final class PerformancePayloads {
      */
     public record Info(int mayorId, boolean mayChange, long tickNanos, long tickTargetNanos, List<Value> values)
             implements CustomPacketPayload {
-        public static final Type<Info> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Info> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "performance_info"));
         public static final StreamCodec<FriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
             @Override public Info decode(FriendlyByteBuf buffer) {

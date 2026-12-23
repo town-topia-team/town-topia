@@ -184,7 +184,7 @@ public final class CookMoves {
             }
         }
         // Last resort: only the take, at whatever speed fills the batch (slower or faster, up to 3x).
-        float speed = Math.clamp(pieceTicks(take, 1f) / (float) total, 0.25f, MAX_FINAL_SPEED);
+        float speed = com.alex.test.compat.J21.clamp(pieceTicks(take, 1f) / (float) total, 0.25f, MAX_FINAL_SPEED);
         return List.of(new Piece(take, Math.max(0, total - pieceTicks(take, speed)), speed));
     }
 

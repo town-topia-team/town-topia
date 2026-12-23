@@ -270,13 +270,13 @@ final class AwayMeals {
         if (source.chest() == null) {
             InventoryManager pack = eater.npc.getInventory();
             ItemStack slot = pack.getSlot(source.packSlot());
-            if (!ItemStack.isSameItemSameComponents(slot, source.like())) return;
+            if (!ItemStack.isSameItemSameTags(slot, source.like())) return;
             meal = slot.copyWithCount(1);
             pack.reduceSlot(source.packSlot(), 1);
             tally.fromPacks++;
         } else {
             ItemStack slot = source.chest().peek(source.chestSlot());
-            if (!ItemStack.isSameItemSameComponents(slot, source.like())) return;
+            if (!ItemStack.isSameItemSameTags(slot, source.like())) return;
             meal = source.chest().take(source.chestSlot(), 1);
             if (meal.isEmpty()) return;
             tally.fromStorage++;
@@ -320,7 +320,7 @@ final class AwayMeals {
         }
         if (spoiled) plate.hadSpoiled = true;
         float floor = plate.hadSpoiled ? FoodCatalog.MEAL_JOY_MIN : FoodCatalog.POOR_MEAL_MIN;
-        float allowed = Math.clamp(plate.joy + joy, Math.min(floor, plate.joy), FoodCatalog.MEAL_JOY_MAX) - plate.joy;
+        float allowed = com.alex.test.compat.J21.clamp(plate.joy + joy, Math.min(floor, plate.joy), FoodCatalog.MEAL_JOY_MAX) - plate.joy;
         plate.joy += allowed;
         eater.needs.onFoodJoy(allowed, day);
     }

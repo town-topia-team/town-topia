@@ -23,7 +23,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BlockItem;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -332,7 +332,7 @@ public final class MerchantCatalog {
     }
 
     /** A tag reload can change what counts as wool, seed or ore. */
-    public static void onTagsUpdated(net.neoforged.neoforge.event.TagsUpdatedEvent event) {
+    public static void onTagsUpdated(net.minecraftforge.event.TagsUpdatedEvent event) {
         goods = null;
     }
 

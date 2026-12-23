@@ -52,7 +52,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.status.ChunkType;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -61,14 +60,14 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.ChunkEvent;
-import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -309,7 +308,7 @@ public final class VanillaVillageTakeover {
         if (level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null) return false;
         try {
             Optional<CompoundTag> saved = level.getChunkSource().chunkMap.read(chunk).join();
-            return saved.isEmpty() || ChunkSerializer.getChunkTypeFromTag(saved.get()) != ChunkType.LEVELCHUNK;
+            return saved.isEmpty() || ChunkSerializer.getChunkTypeFromTag(saved.get()) != net.minecraft.world.level.chunk.ChunkStatus.ChunkType.LEVELCHUNK;
         } catch (RuntimeException failure) {
             // Unknown: treat it as loaded before, so the village stays vanilla.
             DynamicVillages.LOGGER.warn("[Takeover] Could not read chunk {} to see whether it was loaded before; "
@@ -964,8 +963,9 @@ public final class VanillaVillageTakeover {
                 for (BlockEntity blockEntity : List.copyOf(chunk.getBlockEntities().values())) {
                     if (!(blockEntity instanceof RandomizableContainerBlockEntity container)) continue;
                     if (!box.isInside(blockEntity.getBlockPos())) continue;
-                    ResourceKey<LootTable> table = container.getLootTable();
-                    if (table == null || !table.location().getPath().startsWith("chests/village/")) continue;
+                    // 1.20.1 keeps the table in a protected field; the saved form names it as "LootTable".
+                    String table = container.saveWithoutMetadata().getString("LootTable");
+                    if (table.isEmpty() || !new net.minecraft.resources.ResourceLocation(table).getPath().startsWith("chests/village/")) continue;
                     if (level.random.nextFloat() >= VillageCharacter.VANILLA_CHEST_FIND_CHANCE) continue;
                     ItemStack find = VillageCharacter.findableToken(level.random);
                     if (!VillageTokenBinding.bind(find, village)) continue;
@@ -1062,8 +1062,9 @@ public final class VanillaVillageTakeover {
 
         /** Arrivals first, so a village marked brand new this tick can be found by the search. */
         @SubscribeEvent
-        public static void onLevelTick(LevelTickEvent.Post event) {
-            if (!(event.getLevel() instanceof ServerLevel level)) return;
+        public static void onLevelTick(TickEvent.LevelTickEvent event) {
+            if (event.phase != TickEvent.Phase.END) return;
+            if (!(event.level instanceof ServerLevel level)) return;
             if (com.alex.test.village.stuckwatch.StuckWatch.worldHeld(level)) return;
             processArrivals(level);
             tickReleases(level);

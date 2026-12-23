@@ -47,7 +47,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -1229,8 +1229,9 @@ public final class MinerActivity extends WorkActivity {
         boolean ore = isOre(source);
         // A player's pickaxe digs with its enchantments at their share (PlayerGear).
         ItemStack working = com.alex.test.village.tokens.PlayerGear.effective(tool, level.random);
-        int experience = ore ? EnchantmentHelper.processBlockExperience(level, working,
-                source.getBlock().getExpDrop(source, level, pos, null, ctx.npc(), working)) : 0;
+        int experience = ore ? source.getExpDrop(level, level.random, pos,
+                net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.BLOCK_FORTUNE, working),
+                net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.SILK_TOUCH, working)) : 0;
         List<ItemStack> drops = yieldOf(ctx, pos, state, source, working);
 
         for (ItemStack drop : drops) {
@@ -2961,8 +2962,8 @@ public final class MinerActivity extends WorkActivity {
     private static ItemStack withoutSilkTouch(ItemStack tool) {
         if (tool.isEmpty() || !tool.isEnchanted()) return tool;
         ItemStack copy = tool.copy();
-        EnchantmentHelper.updateEnchantments(copy, enchantments ->
-                enchantments.removeIf(enchantment -> enchantment.is(Enchantments.SILK_TOUCH)));
+        com.alex.test.compat.ItemEnchantments.update(copy, enchantments ->
+                enchantments.removeIf(enchantment -> enchantment.is(com.alex.test.compat.EnchantmentKeys.SILK_TOUCH)));
         return copy;
     }
 

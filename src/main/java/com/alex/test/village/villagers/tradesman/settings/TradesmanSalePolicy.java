@@ -20,7 +20,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.Container;
-import net.neoforged.neoforge.common.Tags;
+import net.minecraftforge.common.Tags;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -159,9 +159,9 @@ public final class TradesmanSalePolicy {
     /** Food: 16 to 64 per villager. Anything else: 0 to 2048 in storage. */
     public static int clampKeep(Item item, int amount) {
         return VillageItemOwnership.isVillagerFood(new ItemStack(item))
-                ? Math.clamp(amount, TradesmanSettingsSchema.MIN_FOOD_PER_VILLAGER,
+                ? com.alex.test.compat.J21.clamp(amount, TradesmanSettingsSchema.MIN_FOOD_PER_VILLAGER,
                         TradesmanSettingsSchema.MAX_FOOD_PER_VILLAGER)
-                : Math.clamp(amount, 0, TradesmanSettingsSchema.MAX_ITEM_KEEP);
+                : com.alex.test.compat.J21.clamp(amount, 0, TradesmanSettingsSchema.MAX_ITEM_KEEP);
     }
 
     @Nullable

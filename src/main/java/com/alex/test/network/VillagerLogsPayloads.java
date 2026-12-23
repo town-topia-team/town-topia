@@ -10,16 +10,16 @@ import com.alex.test.village.brain.ThoughtState;
 import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.neoforged.neoforge.network.PacketDistributor;
-import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import com.alex.test.network.compat.PacketDistributor;
+import com.alex.test.network.compat.PayloadRegistrar;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -101,7 +101,7 @@ public final class VillagerLogsPayloads {
 
     /** "Send me this villager's logs" (its entity id; that villager's screen must be open). */
     public record Request(int villagerId) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Request> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "villager_logs_request"));
         public static final StreamCodec<FriendlyByteBuf, Request> CODEC = new StreamCodec<>() {
             @Override public Request decode(FriendlyByteBuf buffer) {
@@ -116,7 +116,7 @@ public final class VillagerLogsPayloads {
 
     /** The "Now" line and the diary's last lines, oldest first. */
     public record Logs(int villagerId, String now, List<String> lines) implements CustomPacketPayload {
-        public static final Type<Logs> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Logs> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "villager_logs"));
         public static final StreamCodec<FriendlyByteBuf, Logs> CODEC = new StreamCodec<>() {
             @Override public Logs decode(FriendlyByteBuf buffer) {

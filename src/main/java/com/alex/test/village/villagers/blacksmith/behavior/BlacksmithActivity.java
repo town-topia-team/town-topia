@@ -1442,8 +1442,8 @@ public final class BlacksmithActivity extends WorkActivity {
                 && ctx.level().random.nextFloat() < BlacksmithBalance.temperedChance(level);
         if (tempered) {
             Holder<Enchantment> unbreaking = ctx.level().registryAccess()
-                    .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.UNBREAKING);
-            made.enchant(unbreaking, 1);
+                    .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(com.alex.test.compat.EnchantmentKeys.UNBREAKING);
+            made.enchant(unbreaking.value(), 1);
         }
         ctx.npc().getInventory().addItem(made);
         if (recipe == BUCKET) BucketNeeds.forget(ctx.mgr());
@@ -1862,8 +1862,8 @@ public final class BlacksmithActivity extends WorkActivity {
             if (product.isDamageableItem()
                     && ctx.level().random.nextFloat() < BlacksmithBalance.temperedChance(level)) {
                 Holder<Enchantment> unbreaking = ctx.level().registryAccess()
-                        .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.UNBREAKING);
-                product.enchant(unbreaking, 1);
+                        .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(com.alex.test.compat.EnchantmentKeys.UNBREAKING);
+                product.enchant(unbreaking.value(), 1);
             }
             made.merge(recipe.result(), recipe.count(), Integer::sum);
             boolean once = job.order() != null && job.order().once() && job.order().row() != null;

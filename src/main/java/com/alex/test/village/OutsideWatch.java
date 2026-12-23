@@ -10,7 +10,7 @@ import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
-import net.neoforged.neoforge.common.world.chunk.ForcedChunkManager;
+import net.minecraftforge.common.world.ForgeChunkManager;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -91,7 +91,7 @@ final class OutsideWatch {
         }
         // The dimension runs entities with anyone in it or any chunk force-loaded (ServerLevel.tick).
         boolean runsEntities = !sl.players().isEmpty() || simulated
-                || !serverEmpty && ForcedChunkManager.hasForcedChunks(sl);
+                || !serverEmpty && ForgeChunkManager.hasForcedChunks(sl);
         if (!runsEntities) return false;
         for (long chunk : spots.pens()) {
             if (sl.isNaturalSpawningAllowed(new ChunkPos(chunk))) return true;

@@ -22,7 +22,7 @@ final class RaidEmeralds {
         List<ItemStack> stacks = new ArrayList<>();
         int left = count;
         while (left > 0) {
-            int size = Math.min(left, Items.EMERALD.getDefaultMaxStackSize());
+            int size = Math.min(left, Items.EMERALD.getMaxStackSize());
             stacks.add(stamp(new ItemStack(Items.EMERALD, size), village));
             left -= size;
         }

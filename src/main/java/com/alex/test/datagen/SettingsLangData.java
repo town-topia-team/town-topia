@@ -9,7 +9,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.DataProvider;
-import net.neoforged.neoforge.data.event.GatherDataEvent;
+import net.minecraftforge.data.event.GatherDataEvent;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

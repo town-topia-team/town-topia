@@ -1,12 +1,12 @@
 package com.alex.test.mixin;
 
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-import java.util.SequencedMap;
+import java.util.Map;
 
 /**
  * Lets {@code client.CrowdBatching} see which render types Minecraft's main buffer
@@ -18,5 +18,5 @@ import java.util.SequencedMap;
 public interface BufferSourceAccessor {
 
     @Accessor("fixedBuffers")
-    SequencedMap<RenderType, ByteBufferBuilder> dv$fixedBuffers();
+    Map<RenderType, BufferBuilder> dv$fixedBuffers();
 }

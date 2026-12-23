@@ -66,7 +66,7 @@ public final class RanchAnimals {
 
     /** Wool item of {@code color}; also for a lamb born while nobody was near (economy/away). */
     public static Item woolFor(DyeColor color) {
-        Item wool = BuiltInRegistries.ITEM.getOptional(ResourceLocation.withDefaultNamespace(
+        Item wool = BuiltInRegistries.ITEM.getOptional(new ResourceLocation(
                 color.getName() + "_wool")).orElse(Items.WHITE_WOOL);
         return wool == Items.AIR ? Items.WHITE_WOOL : wool;
     }

@@ -1,6 +1,6 @@
 package com.alex.test.village.villagers.builder.project;
 
-import com.alex.test.block.PianoLock;
+import com.alex.test.block.ZalithPianoBlock;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
@@ -119,8 +119,8 @@ public final class BuildSite {
         // The right block, only changed by use (a door opened, a furnace gone out, a fence joined to a
         // new neighbour): built. Clearing it would only put it back, and every pass would do it again.
         if (WalkFeel.buildLive && builtAsWanted(world, wanted)) return Need.NOTHING;
-        // ZalithYT's Piano: never built (an older copy or a file may hold one) and never cleared away.
-        if (PianoLock.isLocked(wanted) || PianoLock.isLocked(world)) return Need.NOTHING;
+        // The piano and its bench: never built (an older copy or a file may hold one) and never cleared away.
+        if (ZalithPianoBlock.isPianoOrBench(wanted) || ZalithPianoBlock.isPianoOrBench(world)) return Need.NOTHING;
         // No item brings back grass, podzol, mycelium, a path or farmland (Silk Touch aside), so any
         // dirt already there will do. Digging it out would leave a hole: copied floors are full of these.
         if (isDirtCover(wanted) && isDirtLike(world)) return Need.NOTHING;

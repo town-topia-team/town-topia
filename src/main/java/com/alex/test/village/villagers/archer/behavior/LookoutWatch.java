@@ -50,7 +50,7 @@ final class LookoutWatch {
     private static final double LOOK_DISTANCE = 16.0D;
     private static final double ARRIVED_SQ = 1.5D * 1.5D;
     private static final ResourceLocation SURE_FOOTED =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "lookout_sure_footed");
+            new ResourceLocation(DynamicVillages.MODID, "lookout_sure_footed");
     /** Knockback resistance while on the platform: most of a blow is shrugged off. */
     private static final double SURE_FOOTED_AMOUNT = 0.8D;
 
@@ -302,12 +302,12 @@ final class LookoutWatch {
     private static void setSureFooted(NpcEntity npc, boolean on) {
         AttributeInstance knockback = npc.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
         if (knockback == null) return;
-        boolean has = knockback.hasModifier(SURE_FOOTED);
+        boolean has = com.alex.test.compat.Modifiers.has(knockback, SURE_FOOTED);
         if (on && !has) {
-            knockback.addTransientModifier(new AttributeModifier(SURE_FOOTED, SURE_FOOTED_AMOUNT,
-                    AttributeModifier.Operation.ADD_VALUE));
+            knockback.addTransientModifier(com.alex.test.compat.Modifiers.create(SURE_FOOTED, SURE_FOOTED_AMOUNT,
+                    AttributeModifier.Operation.ADDITION));
         } else if (!on && has) {
-            knockback.removeModifier(SURE_FOOTED);
+            com.alex.test.compat.Modifiers.remove(knockback, SURE_FOOTED);
         }
     }
 

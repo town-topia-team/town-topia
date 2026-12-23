@@ -3,7 +3,7 @@ package com.alex.test.village.economy.away.jobs;
 /** Walk times the away jobs share (butcher, lumberjack). */
 final class AwayWalk {
 
-    /** Blocks a tick at a normal walk (WALK_SPEED 0.55; village/CLAUDE.md). */
+    /** Blocks a tick at a normal walk (WALK_SPEED 0.55). */
     static final double WALK_BLOCKS_PER_TICK = 0.163;
     /** Routes bend round fences and houses: the straight line times this (my call). */
     static final double ROUTE_FACTOR = 1.25;

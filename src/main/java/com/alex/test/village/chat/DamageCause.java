@@ -72,7 +72,7 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
      * Fire, lava and lightning set a villager alight, and the burning that
      * follows hurts as "on fire": one incident, which used to be two messages.
      */
-    private static final Set<String> BURNING = Stream.of(DamageTypes.IN_FIRE, DamageTypes.CAMPFIRE,
+    private static final Set<String> BURNING = Stream.of(DamageTypes.IN_FIRE,
                     DamageTypes.LAVA, DamageTypes.LIGHTNING_BOLT, DamageTypes.ON_FIRE)
             .map(type -> type.location().toString())
             .collect(Collectors.toUnmodifiableSet());
@@ -101,12 +101,10 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
             entry(DamageTypes.CACTUS, new Hazard(
                     v -> Tr.c("chat.dynamicvillages.damage.cactus", "%s walked into a cactus", v),
                     s -> s.is(Blocks.CACTUS), true, null)),
+            // 1.20.1 has no campfire damage type: a campfire hurts as fire, so its block counts here too.
             entry(DamageTypes.IN_FIRE, new Hazard(
                     v -> Tr.c("chat.dynamicvillages.damage.in_fire", "%s is standing in fire", v),
-                    s -> s.is(BlockTags.FIRE), true, null)),
-            entry(DamageTypes.CAMPFIRE, new Hazard(
-                    v -> Tr.c("chat.dynamicvillages.damage.campfire", "%s walked into a campfire", v),
-                    s -> s.is(BlockTags.CAMPFIRES), true, null)),
+                    s -> s.is(BlockTags.FIRE) || s.is(BlockTags.CAMPFIRES), true, null)),
             entry(DamageTypes.LAVA, new Hazard(
                     v -> Tr.c("chat.dynamicvillages.damage.lava", "%s is in lava", v),
                     s -> s.getFluidState().is(FluidTags.LAVA), true, null)),
@@ -250,17 +248,13 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
                     (v, c) -> Tr.c("chat.dynamicvillages.damage.trident_by",
                             "%1$s was hit by a trident thrown by %2$s", v, c));
         }
-        if (source.is(DamageTypes.SPIT)) {
+        // 1.20.1: llama spit is a mob projectile (1.21 gave it its own type).
+        if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.LlamaSpit) {
             return either(who,
                     v -> Tr.c("chat.dynamicvillages.damage.spit", "%s was spat on", v),
                     (v, c) -> Tr.c("chat.dynamicvillages.damage.spit_by", "%1$s was spat on by %2$s", v, c));
         }
-        if (source.is(DamageTypes.WIND_CHARGE)) {
-            return either(who,
-                    v -> Tr.c("chat.dynamicvillages.damage.wind_charge", "%s was hit by a wind charge", v),
-                    (v, c) -> Tr.c("chat.dynamicvillages.damage.wind_charge_by",
-                            "%1$s was hit by a wind charge from %2$s", v, c));
-        }
+        // (1.21's wind charge does not exist in 1.20.1.)
         // Fireworks count as an explosion, so they are named above.
         if (source.is(DamageTypes.FIREBALL) || source.is(DamageTypes.UNATTRIBUTED_FIREBALL)) {
             return either(who,

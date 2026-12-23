@@ -24,7 +24,7 @@ public final class WarlordHelmItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, @javax.annotation.Nullable net.minecraft.world.level.Level context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.literal("Taken from the Illager Warlord.").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("Hang it in an item frame").withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("to show you beat it.").withStyle(ChatFormatting.GRAY));

@@ -3,7 +3,6 @@ package com.alex.test.village.tokens;
 import com.alex.test.ModItems;
 import com.alex.test.village.building.MerchantStallBuilding;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.Item;
@@ -153,7 +152,7 @@ public final class ItemFrameTokenRegistry {
     }
 
     public static boolean hasGlintOverride(ItemStack stack) {
-        return stack != null && stack.has(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+        return stack != null && com.alex.test.compat.ItemData.hasGlint(stack);
     }
 
     public static ItemStack withoutRegistrationGlint(ItemStack stack) {
@@ -162,7 +161,7 @@ public final class ItemFrameTokenRegistry {
             return stack;
         }
         ItemStack copy = stack.copy();
-        copy.remove(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+        com.alex.test.compat.ItemData.setGlint(copy, null);
         return copy;
     }
 
@@ -170,16 +169,16 @@ public final class ItemFrameTokenRegistry {
         ItemStack stack = frame.getItem();
         if (!isToken(stack)) return;
         boolean hasOverride = hasGlintOverride(stack);
-        if (registered && Boolean.TRUE.equals(stack.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE))) {
+        if (registered && Boolean.TRUE.equals(com.alex.test.compat.ItemData.glint(stack))) {
             return;
         }
         if (!registered && !hasOverride) return;
 
         ItemStack copy = stack.copy();
         if (registered) {
-            copy.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+            com.alex.test.compat.ItemData.setGlint(copy, true);
         } else {
-            copy.remove(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+            com.alex.test.compat.ItemData.setGlint(copy, null);
         }
         frame.setItem(copy);
     }

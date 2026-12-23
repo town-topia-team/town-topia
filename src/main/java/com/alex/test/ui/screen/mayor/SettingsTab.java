@@ -5,7 +5,7 @@ import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.network.RaidPayloads;
 import com.alex.test.village.DefenderTeamRules;
 import net.minecraft.client.gui.GuiGraphics;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
 

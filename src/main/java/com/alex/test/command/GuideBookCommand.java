@@ -23,8 +23,7 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
  * command copy always matches. No permission needed, like the recipe.
  */
 public final class GuideBookCommand {
-    private static final ResourceKey<LootTable> GUIDE_BOOK = ResourceKey.create(Registries.LOOT_TABLE,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "guide_book"));
+    private static final ResourceLocation GUIDE_BOOK = new ResourceLocation(DynamicVillages.MODID, "guide_book");
 
     private GuideBookCommand() {}
 
@@ -43,7 +42,7 @@ public final class GuideBookCommand {
                 .withParameter(LootContextParams.ORIGIN, player.position())
                 .create(LootContextParamSets.ADVANCEMENT_REWARD);
         int given = 0;
-        for (ItemStack stack : player.server.reloadableRegistries().getLootTable(GUIDE_BOOK)
+        for (ItemStack stack : player.server.getLootData().getLootTable(GUIDE_BOOK)
                 .getRandomItems(params)) {
             if (!player.addItem(stack)) player.drop(stack, false);
             given++;

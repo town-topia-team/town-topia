@@ -8,19 +8,19 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
-import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import com.alex.test.network.compat.ByteBufCodecs;
+import com.alex.test.network.compat.StreamCodec;
+import com.alex.test.network.compat.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.TickEvent;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -49,7 +49,8 @@ public final class VillageWelcome {
     private VillageWelcome() {}
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return; // Forge fires start and end; NeoForge's Post is the end
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % CHECK_TICKS != 0) return;
         boolean welcome = Config.villageWelcome();
@@ -208,17 +209,17 @@ public final class VillageWelcome {
 
     /** The line to show above the hotbar (entering or leaving): never in chat. */
     public record Shown(Component line) implements CustomPacketPayload {
-        public static final Type<Shown> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Shown> TYPE = new Type<>(new ResourceLocation(
                 DynamicVillages.MODID, "village_welcome"));
-        private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
-        public static final StreamCodec<RegistryFriendlyByteBuf, Shown> CODEC = new StreamCodec<>() {
+        private static final StreamCodec<FriendlyByteBuf, Component> TEXT = ByteBufCodecs.COMPONENT;
+        public static final StreamCodec<FriendlyByteBuf, Shown> CODEC = new StreamCodec<>() {
             @Override
-            public Shown decode(RegistryFriendlyByteBuf buffer) {
+            public Shown decode(FriendlyByteBuf buffer) {
                 return new Shown(TEXT.decode(buffer));
             }
 
             @Override
-            public void encode(RegistryFriendlyByteBuf buffer, Shown payload) {
+            public void encode(FriendlyByteBuf buffer, Shown payload) {
                 TEXT.encode(buffer, payload.line());
             }
         };

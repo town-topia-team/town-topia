@@ -144,26 +144,29 @@ public final class FoodCatalog {
     public static Tier tier(ItemStack stack, @Nullable FoodProperties food) {
         Entry entry = ENTRIES.get(stack.getItem());
         if (entry != null) return entry.tier();
-        return guessTier(food);
+        return guessTier(stack, food);
     }
 
     /**
      * Unknown foods: mostly-harmful effects are spoiled, a bowl or a big
      * serving is hearty, a middling one plain, the rest raw.
      */
-    private static Tier guessTier(@Nullable FoodProperties food) {
+    private static Tier guessTier(ItemStack stack, @Nullable FoodProperties food) {
         if (food == null) return Tier.RAW;
         if (harmfulChance(food) >= 0.5f) return Tier.SPOILED;
-        if (food.usingConvertsTo().isPresent() || food.nutrition() >= 7) return Tier.HEARTY;
-        if (food.nutrition() >= 4) return Tier.PLAIN;
+        // A bowl: 1.20.1 marks it on the item (BowlFoodItem), 1.21 in the food data (usingConvertsTo).
+        boolean bowl = stack.getItem() instanceof net.minecraft.world.item.BowlFoodItem
+                || stack.getItem() instanceof net.minecraft.world.item.SuspiciousStewItem;
+        if (bowl || food.getNutrition() >= 7) return Tier.HEARTY;
+        if (food.getNutrition() >= 4) return Tier.PLAIN;
         return Tier.RAW;
     }
 
     private static float harmfulChance(FoodProperties food) {
         float chance = 0f;
-        for (FoodProperties.PossibleEffect effect : food.effects()) {
-            if (effect.effect().getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
-                chance = Math.max(chance, effect.probability());
+        for (com.mojang.datafixers.util.Pair<net.minecraft.world.effect.MobEffectInstance, Float> effect : food.getEffects()) {
+            if (effect.getFirst().getEffect().getCategory() == MobEffectCategory.HARMFUL) {
+                chance = Math.max(chance, effect.getSecond());
             }
         }
         return chance;
@@ -184,7 +187,7 @@ public final class FoodCatalog {
 
     public static float baseTaste(ItemStack stack, @Nullable FoodProperties food) {
         Entry entry = ENTRIES.get(stack.getItem());
-        return entry != null ? entry.taste() : guessTier(food).defaultTaste;
+        return entry != null ? entry.taste() : guessTier(stack, food).defaultTaste;
     }
 
     /** Made by the village (bound to it), rather than bought or brought by a player. */

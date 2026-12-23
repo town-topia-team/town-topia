@@ -128,7 +128,7 @@ public final class MageTowerBuilding extends Building {
      * rising evenly to {@value #MAX_STUDY_PAY} at {@value #MAX_USEFUL_BOOKSHELVES}.
      */
     public static float studyPay(int shelves) {
-        int useful = Math.clamp(shelves, REQUIRED_BOOKSHELVES, MAX_USEFUL_BOOKSHELVES);
+        int useful = com.alex.test.compat.J21.clamp(shelves, REQUIRED_BOOKSHELVES, MAX_USEFUL_BOOKSHELVES);
         return 1f + (MAX_STUDY_PAY - 1f) * (useful - REQUIRED_BOOKSHELVES)
                 / (float) (MAX_USEFUL_BOOKSHELVES - REQUIRED_BOOKSHELVES);
     }

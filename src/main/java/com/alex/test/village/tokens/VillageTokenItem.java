@@ -30,7 +30,7 @@ public final class VillageTokenItem extends Item {
     }
 
     @Override
-    public boolean canBeHurtBy(ItemStack stack, DamageSource source) {
+    public boolean canBeHurtBy(DamageSource source) {
         return false;
     }
 

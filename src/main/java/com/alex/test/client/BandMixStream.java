@@ -2,10 +2,13 @@ package com.alex.test.client;
 
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.floats.FloatConsumer;
-import net.minecraft.client.sounds.FloatSampleSource;
+import net.minecraft.client.sounds.AudioStream;
+import org.lwjgl.BufferUtils;
 
 import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
  * The band's four recordings decoded side by side and added together sample by sample,
@@ -15,10 +18,14 @@ import java.io.IOException;
  *
  * <p>All four files are the same length, rate and channel count (48.0 s, 44,100 Hz,
  * mono), so sample n of each is the same moment of the song.
+ *
+ * <p>1.20.1 has no float sample source (1.21's {@code FloatSampleSource}): its Ogg streams hand out 16-bit PCM
+ * in native byte order, so each part is read as bytes and turned back into samples, and the mix is packed the
+ * way 1.20.1's {@code OggAudioStream} packs its own.
  */
-final class BandMixStream implements FloatSampleSource {
+final class BandMixStream implements AudioStream {
     private static final int CHUNK = 2048;
-    private final FloatSampleSource[] parts;
+    private final AudioStream[] parts;
     private final FloatArrayList[] queued;
     private final int[] readAt;
     private final boolean[] ended;
@@ -27,7 +34,7 @@ final class BandMixStream implements FloatSampleSource {
     private volatile float[] target;
     private final float rampStep;
 
-    BandMixStream(FloatSampleSource[] parts, float[] gains) {
+    BandMixStream(AudioStream[] parts, float[] gains) {
         this.parts = parts;
         this.queued = new FloatArrayList[parts.length];
         this.readAt = new int[parts.length];
@@ -57,9 +64,33 @@ final class BandMixStream implements FloatSampleSource {
             }
             FloatConsumer into = q::add;
             while (!ended[i] && q.size() - readAt[i] < wanted) {
-                if (!parts[i].readChunk(into)) ended[i] = true;
+                if (!readPart(parts[i], into)) ended[i] = true;
             }
         }
+    }
+
+    /** One chunk of a part as samples; false at its end. */
+    private static boolean readPart(AudioStream part, FloatConsumer into) throws IOException {
+        ByteBuffer bytes = part.read(CHUNK * 2);
+        if (bytes == null || bytes.remaining() < 2) return false;
+        bytes.order(ByteOrder.nativeOrder());
+        while (bytes.remaining() >= 2) into.accept((bytes.getShort() + 0.5f) / 32767.5f);
+        return true;
+    }
+
+    /** At least {@code size} bytes of the mix, or what is left, as 1.20.1's OggAudioStream writes them. */
+    @Override
+    public ByteBuffer read(int size) throws IOException {
+        FloatArrayList mixed = new FloatArrayList(size / 2 + CHUNK);
+        while (mixed.size() * 2 < size && readChunk(mixed::add)) {
+            // keep mixing
+        }
+        ByteBuffer out = BufferUtils.createByteBuffer(mixed.size() * 2);
+        for (int i = 0; i < mixed.size(); i++) {
+            out.putShort((short) Math.max(-32768, Math.min(32767, (int) (mixed.getFloat(i) * 32767.5f - 0.5f))));
+        }
+        out.flip();
+        return out;
     }
 
     /** How many samples can be mixed now: a full chunk while any part still plays, else what is left. */
@@ -74,8 +105,7 @@ final class BandMixStream implements FloatSampleSource {
         return anyLive ? wanted : Math.min(most, wanted);
     }
 
-    @Override
-    public boolean readChunk(FloatConsumer output) throws IOException {
+    private boolean readChunk(FloatConsumer output) throws IOException {
         fill(CHUNK);
         int n = available(CHUNK);
         if (n <= 0) return false;
@@ -117,7 +147,7 @@ final class BandMixStream implements FloatSampleSource {
     @Override
     public void close() throws IOException {
         IOException first = null;
-        for (FloatSampleSource part : parts) {
+        for (AudioStream part : parts) {
             try {
                 part.close();
             } catch (IOException e) {

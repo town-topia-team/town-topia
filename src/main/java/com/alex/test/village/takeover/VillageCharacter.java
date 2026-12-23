@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * what its starter chest holds, and what a player may find in its own vanilla
  * chests. Every roll here is made once per village and kept.
  *
- * <p>Fixed by the user: a farmer and a lumberjack always, a guard by chance;
+ * <p>Fixed by the author: a farmer and a lumberjack always, a guard by chance;
  * never a miner and never a Mine token; a Ranch (with no rancher) or a Guard
  * Post only rarely.
  */

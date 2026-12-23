@@ -199,7 +199,7 @@ public final class TestKit {
      * truncates long responses; the command returns only the path and size.
      */
     public static Path outputFile(MinecraftServer server, String name) {
-        Path dir = server.getServerDirectory().resolve(OUTPUT_DIR);
+        Path dir = server.getServerDirectory().toPath().resolve(OUTPUT_DIR);
         try {
             Files.createDirectories(dir);
         } catch (Exception e) {

@@ -77,7 +77,7 @@ public final class RanchRoundUp {
     @Nullable
     public static RanchStrays.Stray candidateFor(Activity.Context ctx, ProfessionSettings settings) {
         if (!settings.getBool(RancherSettingsSchema.ROUNDUP_ENABLED)) return null;
-        if (!(ctx.level() instanceof ServerLevel level)) return null;
+        if (!(((Object) ctx.level()) instanceof ServerLevel level)) return null;
         NavGraph graph = ctx.mgr().getGraph();
         if (graph == null) return null;
         List<RanchBuilding> ranches = ranches(ctx);

@@ -60,7 +60,7 @@ public final class StorageSupplyRestocker {
             ItemStack stack = inv.getSlot(i);
             if (stack.isEmpty() || inv.mayUse(stack)) continue;
             // raw food data: food a villager may not eat (a player's, the ominous bottle) goes back.
-            if (stack.get(net.minecraft.core.component.DataComponents.FOOD) == null
+            if (com.alex.test.compat.ItemData.food(stack) == null
                     && !com.alex.test.village.tokens.VillageFood.isDish(stack.getItem())) continue;
             ItemStack out = stack.copy();
             String name = out.getCount() + "x " + out.getItem().getDescriptionId();

@@ -27,7 +27,7 @@ public final class GetReagentsActivity extends GetToolActivity {
 
     /** Amethyst shards and lapis lazuli ({@code data/dynamicvillages/tags/item/mage_reagents.json}). */
     public static final TagKey<Item> MAGE_REAGENTS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "mage_reagents"));
+            new ResourceLocation(DynamicVillages.MODID, "mage_reagents"));
 
     public static final ProfessionToolRequirement REAGENT_REQUIREMENT = new ProfessionToolRequirement() {
         @Override

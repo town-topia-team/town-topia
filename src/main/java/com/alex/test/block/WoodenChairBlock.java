@@ -3,7 +3,6 @@ package com.alex.test.block;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.ChairSeatEntity;
 import com.alex.test.entity.NpcEntity;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -27,7 +26,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Wooden chair that mounts one player on an invisible, temporary seat. */
 public class WoodenChairBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<WoodenChairBlock> CODEC = simpleCodec(WoodenChairBlock::new);
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
 
     private static final VoxelShape SEAT = Block.box(2, 7, 2, 14, 9, 14);
@@ -61,10 +59,6 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
-    @Override
-    public MapCodec<? extends WoodenChairBlock> codec() {
-        return CODEC;
-    }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
@@ -77,7 +71,7 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+    public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return switch (state.getValue(FACING)) {
             case SOUTH -> SOUTH_SHAPE;
             case EAST -> EAST_SHAPE;
@@ -95,7 +89,7 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
      * sitting down nor getting up touches this.
      */
     @Override
-    protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
+    public VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos,
                                            CollisionContext context) {
         VoxelShape shape = getShape(state, level, pos, context);
         if (context instanceof EntityCollisionContext entityContext
@@ -112,7 +106,7 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
      * stairs opt out the same way.
      */
     @Override
-    protected boolean isPathfindable(BlockState state, PathComputationType type) {
+    public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos, PathComputationType type) {
         return false;
     }
 
@@ -123,12 +117,12 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
      */
     @Override
     public int getFlammability(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return state.ignitedByLava(level, pos, direction) ? PLANK_BURN : 0;
+        return state.ignitedByLava() ? PLANK_BURN : 0;
     }
 
     @Override
     public int getFireSpreadSpeed(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
-        return state.ignitedByLava(level, pos, direction) ? PLANK_FIRE_SPREAD : 0;
+        return state.ignitedByLava() ? PLANK_FIRE_SPREAD : 0;
     }
 
     /** Height of the invisible seat within the chair block. */
@@ -137,8 +131,10 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
-                                                Player player, BlockHitResult hitResult) {
+    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player,
+                                 net.minecraft.world.InteractionHand hand, BlockHitResult hitResult) {
+        // 1.21's useWithoutItem came once, for the main hand; 1.20.1 asks use for each hand.
+        if (hand != net.minecraft.world.InteractionHand.MAIN_HAND) return InteractionResult.PASS;
         if (player.isShiftKeyDown() || player.isPassenger()) return InteractionResult.PASS;
         if (!(level instanceof ServerLevel serverLevel)) return InteractionResult.SUCCESS;
 
@@ -161,7 +157,7 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos,
+    public void onRemove(BlockState state, Level level, BlockPos pos,
                             BlockState newState, boolean movedByPiston) {
         if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
             for (ChairSeatEntity seat : serverLevel.getEntitiesOfClass(

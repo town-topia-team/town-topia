@@ -1,44 +1,25 @@
-# TownTopia
 
-Turn quiet villages into living towns. Villagers have names, jobs, skills, moods, homes and daily
-routines. They farm, mine, cook, trade, play music and fight off raids, while you work with the Mayor
-to help the town grow.
+Installation information
+=======
 
-A mod for **Minecraft 1.21.1** on **NeoForge**, with **GeckoLib 4.8.4**.
+This template repository can be directly cloned to get you started with a new
+mod. Simply create a new repository cloned from this one, by following the
+instructions provided by [GitHub](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template).
 
-- Download: [CurseForge](https://www.curseforge.com/minecraft/mc-mods/towntopia)
-- Website and wiki: [town-topia.com](https://town-topia.com)
+Once you have your clone, simply open the repository in the IDE of your choice. The usual recommendation for an IDE is either IntelliJ IDEA or Eclipse.
 
-> **All Rights Reserved. This is not open source.**
->
-> This repository contains TownTopia's full code and all of its art: textures, models, animations,
-> sounds, music and building blueprints. Being able to see or download them here does **not** make them
-> free to use. You may not copy, re-upload, port or reuse any of it, code or art, in another project or
-> as your own download, except for what [LICENSE](LICENSE) allows. Want to do something it does not
-> cover? Ask us first.
+If at any point you are missing libraries in your IDE, or you've run into problems you can
+run `gradlew --refresh-dependencies` to refresh the local cache. `gradlew clean` to reset everything 
+{this does not affect your code} and then start the process again.
 
-## What is in this repository
+Mapping Names:
+============
+By default, the MDK is configured to use the official mapping names from Mojang for methods and fields 
+in the Minecraft codebase. These names are covered by a specific license. All modders should be aware of this
+license. For the latest license text, refer to the mapping file itself, or the reference copy here:
+https://github.com/NeoForged/NeoForm/blob/main/Mojang.md
 
-- `src/main/java`: the mod's code.
-- `src/main/resources`: the textures, models, animations, sounds, music, building blueprints, language
-  files and game data (recipes, loot tables, tags, advancements, farm crops).
-- `src/test/java`: the automated tests.
-- `jar/`: the compiled mod, ready to put in your `mods` folder.
-- `CHANGELOG.md`: what changed in each update.
-
-## Building
-
-```
-gradlew build
-```
-
-This builds the full mod into `build/libs`. You may build and change it for your own use, but you may
-not share or upload what you build. To play, use the jar in `jar/` or a download from CurseForge.
-
-## License
-
-TownTopia is All Rights Reserved, with permissions: you may play it, put it in modpacks, make videos
-and write addons. Read [LICENSE](LICENSE) for the details. Bug reports, ideas and translations are
-welcome as GitHub issues, and pull requests are welcome too (see LICENSE point 5).
-
-Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+Additional Resources: 
+==========
+Community Documentation: https://docs.neoforged.net/  
+NeoForged Discord: https://discord.neoforged.net/

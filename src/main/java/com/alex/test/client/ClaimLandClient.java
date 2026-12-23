@@ -1,8 +1,8 @@
 package com.alex.test.client;
 
 import com.alex.test.village.claims.ClaimLock;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 
 import java.util.List;
 

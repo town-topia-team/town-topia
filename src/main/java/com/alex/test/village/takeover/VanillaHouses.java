@@ -403,7 +403,7 @@ final class VanillaHouses {
         if (most == null) return Blocks.OAK_DOOR;
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(most);
         if (!id.getPath().endsWith("_planks")) return Blocks.OAK_DOOR;
-        Block door = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(
+        Block door = BuiltInRegistries.BLOCK.get(new ResourceLocation(
                 id.getNamespace(), id.getPath().replace("_planks", "_door")));
         return door instanceof DoorBlock ? door : Blocks.OAK_DOOR;
     }

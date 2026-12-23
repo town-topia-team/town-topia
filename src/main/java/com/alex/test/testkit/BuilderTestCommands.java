@@ -118,8 +118,8 @@ final class BuilderTestCommands {
         if (builder == null || !(builder.level() instanceof ServerLevel level)) return err(ctx, "no villager " + villagerId);
         Item item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(Items.AIR);
         if (item == Items.AIR) return err(ctx, "unknown item " + itemId);
-        net.neoforged.neoforge.common.util.FakePlayer giver =
-                net.neoforged.neoforge.common.util.FakePlayerFactory.get(level, GIVER);
+        net.minecraftforge.common.util.FakePlayer giver =
+                net.minecraftforge.common.util.FakePlayerFactory.get(level, GIVER);
         giver.moveTo(builder.getX(), builder.getY(), builder.getZ());
         giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item, count));
         boolean took = BuildOrders.giveFromHand(builder, giver, InteractionHand.MAIN_HAND);

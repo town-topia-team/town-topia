@@ -42,7 +42,7 @@ public final class KnowledgeBase {
         /**
          * The base-log block position of a standing, harvestable tree.
          * Populated by {@link TreeScanner} at init; updated when a sapling
-         * grows ({@code BlockGrowFeatureEvent}) or a log is broken
+         * grows ({@code SaplingGrowTreeEvent}) or a log is broken
          * ({@code BlockEvent.BreakEvent}).
          */
         TREE,

@@ -138,7 +138,7 @@ public final class SellBox {
         boolean changed = false;
         for (int slot = 0; slot < box.getContainerSize() && !stack.isEmpty(); slot++) {
             ItemStack existing = box.getItem(slot);
-            if (existing.isEmpty() || !ItemStack.isSameItemSameComponents(existing, stack)) continue;
+            if (existing.isEmpty() || !ItemStack.isSameItemSameTags(existing, stack)) continue;
             int room = Math.min(existing.getMaxStackSize(), box.getMaxStackSize()) - existing.getCount();
             if (room <= 0) continue;
             int moved = Math.min(room, stack.getCount());

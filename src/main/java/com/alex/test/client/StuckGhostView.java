@@ -6,7 +6,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -23,14 +22,14 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.settings.KeyConflictContext;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.settings.KeyConflictContext;
 import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 
@@ -48,7 +47,7 @@ import java.util.List;
  * tick (with Shift, a second), {@code \} hides the panel. Client side only;
  * the server sends it ({@link StuckWatchPayloads}) and takes it down on resume.
  */
-@EventBusSubscriber(value = Dist.CLIENT)
+@Mod.EventBusSubscriber(value = Dist.CLIENT)
 public final class StuckGhostView {
 
     private static final String CATEGORY = "key.categories.dynamicvillages";
@@ -114,7 +113,7 @@ public final class StuckGhostView {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !(level.getEntity(payload.entityId()) instanceof LivingEntity living)) return;
         living.moveTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot());
-        living.lerpTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot(), 0);
+        living.lerpTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot(), 0, true);
         living.yBodyRot = payload.bodyRot();
         living.yBodyRotO = payload.bodyRot();
         living.yHeadRot = payload.headRot();
@@ -124,7 +123,8 @@ public final class StuckGhostView {
     }
 
     @SubscribeEvent
-    public static void onClientTick(ClientTickEvent.Post event) {
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         StuckWatchPayloads.Show shown = show;
         boolean back = false, forward = false;
         while (BACK.consumeClick()) back = true;
@@ -168,7 +168,8 @@ public final class StuckGhostView {
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();
         RenderSystem.lineWidth(2.0F);
-        BufferBuilder buf = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        BufferBuilder buf = Tesselator.getInstance().getBuilder();
+        buf.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
 
         // The trail: bright up to the cursor, faint after it.
         for (int i = 1; i < frames.size(); i++) {
@@ -241,7 +242,7 @@ public final class StuckGhostView {
         line(buf, m, caught.x() - 0.4, caught.y() + 0.02, caught.z() + 0.4, caught.x() + 0.4, caught.y() + 0.02,
                 caught.z() - 0.4, 255, 50, 50, 255);
 
-        MeshData mesh = buf.build();
+        BufferBuilder.RenderedBuffer mesh = buf.endOrDiscardIfEmpty();
         if (mesh != null) BufferUploader.drawWithShader(mesh);
         RenderSystem.lineWidth(1.0F);
         RenderSystem.enableCull();
@@ -284,8 +285,8 @@ public final class StuckGhostView {
 
     private static void line(BufferBuilder buf, Matrix4f m, double x1, double y1, double z1,
                              double x2, double y2, double z2, int r, int g, int b, int a) {
-        buf.addVertex(m, (float) x1, (float) y1, (float) z1).setColor(r, g, b, a);
-        buf.addVertex(m, (float) x2, (float) y2, (float) z2).setColor(r, g, b, a);
+        buf.vertex(m, (float) x1, (float) y1, (float) z1).color(r, g, b, a).endVertex();
+        buf.vertex(m, (float) x2, (float) y2, (float) z2).color(r, g, b, a).endVertex();
     }
 
     // -------------------------------------------------------------------------

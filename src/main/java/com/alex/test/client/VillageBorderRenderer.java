@@ -9,8 +9,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 
@@ -32,15 +32,15 @@ import java.util.List;
  * <p>Each player can hide it ({@code ClientConfig.showVillageBorder}, Mayor window > Settings >
  * Performance > This computer). Skipped in the Iris shadow pass.</p>
  *
- * <p>Registered on {@code NeoForge.EVENT_BUS} (game bus) from
- * {@link com.alex.test.DynamicVillagesClient#DynamicVillagesClient(net.neoforged.fml.ModContainer)}
+ * <p>Registered on {@code MinecraftForge.EVENT_BUS} (game bus) from
+ * {@link com.alex.test.DynamicVillagesClient#DynamicVillagesClient(net.minecraftforge.fml.ModContainer)}
  * so it only runs on the physical client.</p>
  */
 public final class VillageBorderRenderer {
 
     // ── Texture ───────────────────────────────────────────────────────────────
     private static final ResourceLocation FORCEFIELD =
-            ResourceLocation.withDefaultNamespace("textures/misc/forcefield.png");
+            new ResourceLocation("textures/misc/forcefield.png");
 
     // ── Alpha / fade ──────────────────────────────────────────────────────────
     /** At this distance from a wall face the border is at full opacity. */
@@ -185,16 +185,13 @@ public final class VillageBorderRenderer {
                                   float u0, float u1, float v0, float v1,
                                   int alpha) {
         Tesselator tess = Tesselator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        buf.addVertex(m, x0, y0, z0).setUv(u0, v1).setColor(COL_R, COL_G, COL_B, alpha);
-        buf.addVertex(m, x1, y1, z1).setUv(u1, v1).setColor(COL_R, COL_G, COL_B, alpha);
-        buf.addVertex(m, x2, y2, z2).setUv(u1, v0).setColor(COL_R, COL_G, COL_B, alpha);
-        buf.addVertex(m, x3, y3, z3).setUv(u0, v0).setColor(COL_R, COL_G, COL_B, alpha);
-        MeshData mesh = buf.build();
-        if (mesh != null) {
-            BufferUploader.drawWithShader(mesh);
-            mesh.close();
-        }
+        BufferBuilder buf = tess.getBuilder();
+        buf.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        buf.vertex(m, x0, y0, z0).uv(u0, v1).color(COL_R, COL_G, COL_B, alpha).endVertex();
+        buf.vertex(m, x1, y1, z1).uv(u1, v1).color(COL_R, COL_G, COL_B, alpha).endVertex();
+        buf.vertex(m, x2, y2, z2).uv(u1, v0).color(COL_R, COL_G, COL_B, alpha).endVertex();
+        buf.vertex(m, x3, y3, z3).uv(u0, v0).color(COL_R, COL_G, COL_B, alpha).endVertex();
+        BufferUploader.drawWithShader(buf.end());   // uploads and releases the mesh
     }
 
     /**

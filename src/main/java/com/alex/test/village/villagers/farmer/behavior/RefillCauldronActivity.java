@@ -25,7 +25,7 @@ import net.minecraft.world.level.gameevent.GameEvent;
 import javax.annotation.Nullable;
 
 /**
- * One farmer fills one cauldron with one bucket, in the order the user set:
+ * One farmer fills one cauldron with one bucket, in the order the author set:
  * <ol>
  *   <li>A bucket: a water bucket carried, a water bucket in storage, an empty
  *       bucket carried, an empty bucket in storage, in that order.</li>

@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 /** Paged icon grid with one quantity selector and one sell action. */
 public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> {
@@ -343,13 +343,13 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     @Override
-    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (inside(mouseX, mouseY, leftPos + GRID_X, topPos + GRID_Y, GRID_W, GRID_H)) {
             if (scrollY > 0) changePage(-1);
             if (scrollY < 0) changePage(1);
             return true;
         }
-        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+        return super.mouseScrolled(mouseX, mouseY, scrollY);
     }
 
     private String trim(String value, int width) {

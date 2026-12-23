@@ -20,7 +20,6 @@ import com.alex.test.village.villagers.miner.behavior.MinerActivity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
@@ -32,7 +31,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.network.compat.PacketDistributor;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -121,7 +120,7 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         this.rights = RoomRights.of(viewer, village, ClaimLock.Act.MANAGE);
     }
 
-    public MineRoomMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
+    public MineRoomMenu(int id, Inventory inventory, FriendlyByteBuf buffer) {
         super(DynamicVillages.MINE_ROOM_MENU.get(), id);
         this.village = null;
         this.mine = null;
@@ -134,7 +133,7 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         this.rights = RoomRights.read(buffer);
     }
 
-    public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
+    public void writeOpeningData(FriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(framePos);
         writeSnapshot(buffer, snapshot);

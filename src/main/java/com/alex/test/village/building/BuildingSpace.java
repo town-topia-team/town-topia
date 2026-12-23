@@ -41,7 +41,7 @@ public final class BuildingSpace {
 
     /** Blocks that count as floor space although nobody can stand in them. */
     public static final TagKey<Block> FURNITURE = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "furniture"));
+            new ResourceLocation(DynamicVillages.MODID, "furniture"));
 
     private static final double EPSILON = 1e-4;
 

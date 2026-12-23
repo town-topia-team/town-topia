@@ -100,7 +100,7 @@ public final class LumberjackAway implements AwayJob {
     private static final String TAG_STICK_SHARE = "AwayLumberjackStickShare";
     private static final String TAG_APPLE_SHARE = "AwayLumberjackAppleShare";
 
-    private static final ResourceLocation AZALEA = ResourceLocation.withDefaultNamespace("azalea");
+    private static final ResourceLocation AZALEA = new ResourceLocation("azalea");
 
     private LumberjackAway() {}
 
@@ -327,7 +327,7 @@ public final class LumberjackAway implements AwayJob {
             ItemStack axe = pack.getSlot(slot);
             int chop = LumberjackBalance.chopTicks(structure.logs().size(), structure.twoByTwo(), ToolSpeed.of(axe));
             int perTick = Math.max(1, Config.lumberjackTreeBlocksRemovedPerTick());
-            long cleanup = Math.ceilDiv(take.logs().size() + take.leaves().size(), perTick);
+            long cleanup = com.alex.test.compat.J21.ceilDiv(take.logs().size() + take.leaves().size(), perTick);
             // Chopping has begun: the tree is finished even past the work hours, as live.
             t += walk + chop + cleanup;
             for (int log = 0; log < take.logsGot(); log++) {

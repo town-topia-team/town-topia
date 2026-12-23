@@ -34,14 +34,14 @@ final class DebugWoolStore extends SavedData {
     final Map<BlockPos, BlockState> buildings = new HashMap<>();
 
     static DebugWoolStore get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(DebugWoolStore::new,
+        return com.alex.test.compat.Saved.computeIfAbsent(level.getDataStorage(), new com.alex.test.compat.Saved.Factory<>(DebugWoolStore::new,
                         (tag, registries) -> load(tag, registries), null),
                 DATA_NAME);
     }
 
     @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
+        net.minecraft.core.HolderLookup.Provider registries = com.alex.test.compat.Saved.registries();
         tag.put(TAG_NODES, write(nodes));
         tag.put(TAG_BUILDINGS, write(buildings));
         return tag;

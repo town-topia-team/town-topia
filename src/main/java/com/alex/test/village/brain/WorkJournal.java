@@ -6,7 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -94,7 +94,7 @@ public final class WorkJournal {
         return out;
     }
 
-    public static void write(RegistryFriendlyByteBuf buffer, List<Line> lines) {
+    public static void write(FriendlyByteBuf buffer, List<Line> lines) {
         int count = Math.min(MAX_LINES, lines.size());
         buffer.writeVarInt(count);
         for (int i = lines.size() - count; i < lines.size(); i++) {
@@ -177,7 +177,7 @@ public final class WorkJournal {
         return out;
     }
 
-    public static void writeGood(RegistryFriendlyByteBuf buffer, List<Good> good) {
+    public static void writeGood(FriendlyByteBuf buffer, List<Good> good) {
         buffer.writeVarInt(Math.min(2, good.size()));
         for (int i = 0; i < Math.min(2, good.size()); i++) {
             Good line = good.get(i);
@@ -188,7 +188,7 @@ public final class WorkJournal {
         }
     }
 
-    public static List<Good> readGood(RegistryFriendlyByteBuf buffer) {
+    public static List<Good> readGood(FriendlyByteBuf buffer) {
         int count = Math.min(2, Math.max(0, buffer.readVarInt()));
         List<Good> out = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -201,7 +201,7 @@ public final class WorkJournal {
         return List.copyOf(out);
     }
 
-    public static List<Line> read(RegistryFriendlyByteBuf buffer) {
+    public static List<Line> read(FriendlyByteBuf buffer) {
         int count = Math.min(MAX_LINES, Math.max(0, buffer.readVarInt()));
         List<Line> out = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {

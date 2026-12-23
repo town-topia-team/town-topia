@@ -7,9 +7,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.event.TickEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -77,7 +77,8 @@ public final class HostileWatch {
     }
 
     @SubscribeEvent
-    public static void onServerTick(ServerTickEvent.Post event) {
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         MinecraftServer server = event.getServer();
         if (server.getTickCount() % CHECK_TICKS != 0) return;
         VillageManagerRegistry registry = VillageManagerRegistry.get(server);
@@ -112,7 +113,7 @@ public final class HostileWatch {
     @Nullable
     private static Around look(MinecraftServer server, VillageManager village) {
         VillageClaim claim = village.claim();
-        if (!claim.hasOwner() || !(village.getLevel() instanceof ServerLevel level)) return null;
+        if (!claim.hasOwner() || !(((Object) village.getLevel()) instanceof ServerLevel level)) return null;
         int[] land = village.landChunks();
         if (land == null) return null;
         List<ServerPlayer> near = null;

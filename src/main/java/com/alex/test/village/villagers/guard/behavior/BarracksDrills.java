@@ -551,7 +551,7 @@ public final class BarracksDrills {
     static double windowProgress(Activity.Context ctx) {
         Window window = window(ctx);
         long time = EveningSchedule.timeOfDay(ctx.level().getDayTime());
-        return Math.clamp((time - window.start()) / (double) Math.max(1, window.end() - window.start()), 0.0, 1.0);
+        return com.alex.test.compat.J21.clamp((time - window.start()) / (double) Math.max(1, window.end() - window.start()), 0.0, 1.0);
     }
 
     /** Fed enough to drill. Unhappiness never stops a drill; a sad guard drills slower. */
