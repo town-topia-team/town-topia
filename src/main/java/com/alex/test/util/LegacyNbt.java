@@ -1,5 +1,6 @@
 package com.alex.test.util;
 
+import com.google.gson.JsonElement;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.Dynamic;
@@ -12,6 +13,7 @@ import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.util.LenientJsonParser;
 import net.minecraft.util.ProblemReporter;
 import java.util.stream.Stream;
 import net.minecraft.nbt.NbtOps;
@@ -28,6 +30,7 @@ import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 
 /**
@@ -167,29 +170,144 @@ public final class LegacyNbt {
         }
     };
 
+    /**
+     * Key of the Minecraft data version a stack was saved with, written next to {@code id}, {@code count} and
+     * {@code components} by {@link #saveItem} (Minecraft's own reader skips a key it does not know). It tells
+     * {@link #parseItem} for certain which shape the stack has. 0.1.6 and earlier on 1.21.1 and the 0.1.3 version for
+     * 26.3 wrote none.
+     */
+    static final String SAVED_WITH = "towntopia:data_version";
+
     /** 1.21.1 {@code stack.save(registries)} (a non-empty stack; the same {id, count, components} shape). */
     public static Tag saveItem(ItemStack stack, HolderLookup.Provider registries) {
-        return ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), stack).getOrThrow();
+        Tag saved = ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), stack).getOrThrow();
+        if (saved instanceof CompoundTag tag) tag.putInt(SAVED_WITH, SharedConstants.getCurrentVersion().dataVersion().version());
+        return saved;
     }
 
     /**
-     * 1.21.1 {@code ItemStack.parse(registries, tag)}. A stack saved by 0.1.3 or earlier (Minecraft 1.21.1) whose
-     * components changed shape since (enchantments, food, tooltips...) fails 26.3's codec, so it is upgraded with
-     * Minecraft's own data fixer from 1.21.1's version and read again, as vanilla does for the stacks it stores.
+     * 1.21.1 {@code ItemStack.parse(registries, tag)}. A stack that carries the version it was saved with is exact:
+     * read as it is, or upgraded first with Minecraft's own data fixer from that version. A stack without one was
+     * saved by 0.1.6 or earlier on Minecraft 1.21.1 (or by the 0.1.3 version for 26.3, in today's shape): if its
+     * components changed shape since (enchantments, tooltips...) it fails 26.3's codec, so it is upgraded with the
+     * data fixer from 1.21.1's version and read again, as vanilla does for the stacks it stores. Its texts (name,
+     * lore) do not fail, so they are upgraded first: see {@link #withOldTextUpgraded}.
      */
     public static Optional<ItemStack> parseItem(HolderLookup.Provider registries, Tag tag) {
         RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
-        DataResult<ItemStack> direct = ItemStack.CODEC.parse(ops, tag);
+        int now = SharedConstants.getCurrentVersion().dataVersion().version();
+        int savedWith = tag instanceof CompoundTag stack ? stack.getIntOr(SAVED_WITH, 0) : 0;
+        if (savedWith > 0) {
+            Tag current = tag;
+            if (savedWith < now) {
+                try {
+                    current = DataFixers.getDataFixer().update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, tag), savedWith, now).getValue();
+                } catch (RuntimeException e) {
+                    LOGGER.warn("TownTopia: could not upgrade an item saved with version {}: {}", savedWith, tag, e);
+                }
+            }
+            return ItemStack.CODEC.parse(ops, current).resultOrPartial(e -> LOGGER.warn("TownTopia: dropped an item {}: {}", tag, e));
+        }
+        DataResult<ItemStack> direct = ItemStack.CODEC.parse(ops, withOldTextUpgraded(tag));
         if (direct.isSuccess()) {
             return direct.result();
         }
         try {
             Tag fixed = DataFixers.getDataFixer().update(References.ITEM_STACK, new Dynamic<>(NbtOps.INSTANCE, tag),
-                    DATA_VERSION_1_21_1, SharedConstants.getCurrentVersion().dataVersion().version()).getValue();
+                    DATA_VERSION_1_21_1, now).getValue();
             return ItemStack.CODEC.parse(ops, fixed).resultOrPartial(e -> LOGGER.warn("TownTopia: dropped an old item {}: {}", tag, e));
         } catch (RuntimeException e) {
             LOGGER.warn("TownTopia: could not read an old item {}", tag, e);
             return Optional.empty();
+        }
+    }
+
+    private static final String[] NAME_KEYS = {"minecraft:custom_name", "minecraft:item_name"};
+    /** Components that hold stacks: a shulker box's slots ({@code {slot, item}}), a bundle, a loaded crossbow. */
+    private static final String[] NESTED_KEYS = {"minecraft:container", "minecraft:bundle_contents", "minecraft:charged_projectiles"};
+
+    /**
+     * Names, lore lines and written pages that 1.21.1 wrote as JSON text
+     * ({@code '{"color":"green","translate":"..."}'}, {@code '"Bob"'}). 26.3 keeps text as NBT and takes such a
+     * string for the text itself, so the stack read without an error and showed the JSON as its name: seen on 12-24
+     * on every village item a villager carried over from a 1.21.1 world (what he wore was fine, Minecraft upgrades
+     * that itself). Each such text is upgraded with Minecraft's own fixer and nothing else of the stack is touched,
+     * so a stack in 26.3's shape comes to no harm; one the 0.1.3 version for 26.3 saved with such a name is mended
+     * too. Only for a stack without {@link #SAVED_WITH}: a text a player really typed with quote marks round it
+     * would lose them. The stack is copied only if it holds such a text.
+     */
+    private static Tag withOldTextUpgraded(Tag tag) {
+        if (!(tag instanceof CompoundTag stack) || !oldTexts(stack, false)) return tag;
+        CompoundTag copy = stack.copy();
+        oldTexts(copy, true);
+        return copy;
+    }
+
+    /** Whether the stack (or one inside it) holds a text 1.21.1 wrote as JSON; with {@code upgrade} each is replaced. */
+    private static boolean oldTexts(CompoundTag stack, boolean upgrade) {
+        if (!(stack.get("components") instanceof CompoundTag components)) return false;
+        boolean found = false;
+        for (String key : NAME_KEYS) {
+            found |= oldText(components, key, upgrade);
+        }
+        if (components.get("minecraft:lore") instanceof ListTag lore) {
+            for (int i = 0; i < lore.size(); i++) {
+                if (!isJsonText(lore.get(i))) continue;
+                found = true;
+                if (upgrade) lore.set(i, upgradedText(lore.get(i)));
+            }
+        }
+        if (components.get("minecraft:written_book_content") instanceof CompoundTag book && book.get("pages") instanceof ListTag pages) {
+            for (Tag page : pages) {
+                if (!(page instanceof CompoundTag sides)) continue;
+                found |= oldText(sides, "raw", upgrade);
+                found |= oldText(sides, "filtered", upgrade);
+            }
+        }
+        for (String key : NESTED_KEYS) {
+            if (!(components.get(key) instanceof ListTag held)) continue;
+            for (Tag entry : held) {
+                if (!(entry instanceof CompoundTag tag)) continue;
+                found |= oldTexts(tag.get("item") instanceof CompoundTag item ? item : tag, upgrade);
+            }
+        }
+        return found;
+    }
+
+    private static boolean oldText(CompoundTag in, String key, boolean upgrade) {
+        Tag text = in.get(key);
+        if (!isJsonText(text)) return false;
+        if (upgrade) in.put(key, upgradedText(text));
+        return true;
+    }
+
+    /**
+     * A string that is a whole JSON object or a whole quoted JSON string: the two ways 1.21.1 wrote a text of a
+     * stack (never a list). Asked of the parser Minecraft's fixer uses, so the fixer is only handed what it can read.
+     */
+    private static boolean isJsonText(Tag tag) {
+        if (!(tag instanceof StringTag text)) return false;
+        String s = text.value();
+        int last = s.length() - 1;
+        if (last < 1) return false;
+        boolean quoted = s.charAt(0) == '"' && s.charAt(last) == '"';
+        boolean object = s.startsWith("{\"") && s.charAt(last) == '}';
+        if (!quoted && !object) return false;
+        try {
+            JsonElement json = LenientJsonParser.parse(s);
+            return quoted ? json.isJsonPrimitive() : json.isJsonObject();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static Tag upgradedText(Tag old) {
+        try {
+            return DataFixers.getDataFixer().update(References.TEXT_COMPONENT, new Dynamic<>(NbtOps.INSTANCE, old),
+                    DATA_VERSION_1_21_1, SharedConstants.getCurrentVersion().dataVersion().version()).getValue();
+        } catch (RuntimeException e) {
+            LOGGER.warn("TownTopia: could not upgrade an old item text {}", old, e);
+            return old;
         }
     }
 

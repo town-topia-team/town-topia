@@ -82,7 +82,8 @@ public final class WaystoneData extends SavedData {
     private static WaystoneData fromOldFile(MinecraftServer server) {
         // Where 1.21.1 kept the overworld's saved data. 26.3 moves only Minecraft's own files out of that folder,
         // so TownTopia Integrations' file is still there in a world that came from 1.21.1.
-        // PORT-CHECK: a world that ran TownTopia Integrations on 1.21.1 still has data/towntopia_integrations.dat in its top folder on 26.3
+        // Seen on 12-24 with a 1.21.1 world opened in 26.3: every file Minecraft does not know was still in that
+        // folder afterwards (that world had no TownTopia Integrations file of its own).
         Path file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(OLD_DATA_NAME + ".dat");
         if (!Files.isRegularFile(file)) return null;
         try {
