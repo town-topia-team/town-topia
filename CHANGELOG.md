@@ -158,15 +158,14 @@ Newest update first. Each section can be pasted as the CurseForge changelog for 
 - Villagers no longer keep a white outline after being stuck.
 - Sleeve edges no longer smear across the elbow when some villagers bend their arms.
 
-### Different in this Minecraft 26.3 version
+### Different in this Minecraft 1.21.11 version
 
-- Needs Java 25, NeoForge 26.3.0.118 or newer and GeckoLib 5.5.7 or newer.
+- Needs Java 21, NeoForge 21.11.48 or newer and GeckoLib 5.4.6 or newer.
 - Worlds from the 1.21.1 version open here with their villages, villagers and storage. Make a copy of the world first:
-  once opened in 26.3 it cannot go back.
+  once opened in 1.21.11 it cannot go back.
 - The Warlord's and the Night Peddler's eyes glow a little brighter, and enchanting sounds use Minecraft's new ones.
-- With very many villagers in view the frame rate is a little lower than on 1.21.1.
-- The Diorama claims map add-on has no 26.3 release yet, so that link is untested.
-- Server owners: Minecraft 26 turns the server's whitelist on by default.
+- With about 100 villagers in view the frame rate is roughly a third lower than on 1.21.1. Small villages run fine.
+- The Diorama claims map add-on has no 1.21.11 release yet, so that link is untested.
 - Everyone on a server needs the same TownTopia version as the server.
 
 ## 0.1.5

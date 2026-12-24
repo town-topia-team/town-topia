@@ -4,7 +4,7 @@ Turn quiet villages into living towns. Villagers have names, jobs, skills, moods
 routines. They farm, mine, cook, trade, play music and fight off raids, while you work with the Mayor
 to help the town grow.
 
-A mod for **Minecraft 26.3** on **NeoForge 26.3.0.118**, with **GeckoLib 5.5.7**.
+A mod for **Minecraft 1.21.11** on **NeoForge 21.11.48**, with **GeckoLib 5.4.6**.
 
 - Download: [CurseForge](https://www.curseforge.com/minecraft/mc-mods/towntopia)
 - Website and wiki: [town-topia.com](https://town-topia.com)

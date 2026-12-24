@@ -396,7 +396,3 @@ idea {
     }
 }
 
-// Porting aid: show every compile error, not javac's default first 100.
-tasks.withType(JavaCompile).configureEach {
-    options.compilerArgs += ['-Xmaxerrs', '100000', '-Xmaxwarns', '0', '-XDshould-stop.ifError=FLOW']
-}
