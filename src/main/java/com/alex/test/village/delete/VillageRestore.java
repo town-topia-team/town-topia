@@ -262,7 +262,10 @@ final class VillageRestore {
         Entity there = level.getEntity(LegacyNbt.getUUID(entry.tag(), "UUID"));
         if (entry.frame() && there instanceof ItemFrame frame) {
             if (!frame.getItem().isEmpty()) return false; // Somebody put something else in it.
-            frame.setItem(LegacyNbt.parseItemOptional(level.registryAccess(), entry.tag().getCompoundOrEmpty("Item")), true);
+            // Minecraft wrote this item, and upgraded() brought an old frame up to date: read as this version's,
+            // or from 1.21.1's version in the rare case that upgrade failed and the frame is still as it was saved.
+            int savedWith = entry.tag().contains("fall_distance") ? LegacyNbt.dataVersion() : LegacyNbt.DATA_VERSION_1_21_1;
+            frame.setItem(LegacyNbt.parseItemOptional(level.registryAccess(), entry.tag().getCompoundOrEmpty("Item"), savedWith), true);
             return true;
         }
         if (there != null) return false;

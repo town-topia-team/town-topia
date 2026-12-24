@@ -65,6 +65,8 @@ public final class DiscardBinBlockEntity extends RandomizableContainerBlockEntit
     protected void saveAdditional(ValueOutput output) {
         super.saveAdditional(output);
         if (!trySaveLootTable(output)) ContainerHelper.saveAllItems(output, items);
+        // So the next load knows for certain these stacks are in this version's shape (see loadItems).
+        output.putInt(LegacyNbt.SAVED_WITH, LegacyNbt.dataVersion());
     }
 
     @Override
@@ -77,14 +79,16 @@ public final class DiscardBinBlockEntity extends RandomizableContainerBlockEntit
     /**
      * 1.21.1 {@code ContainerHelper.loadAllItems}, one saved stack at a time. Minecraft upgrades old saves only inside
      * its own block entities, so a bin filled on 1.21.1 still holds its stacks in that version's shape; 26.3's own
-     * loader would drop the ones whose shape changed since (enchanted things, food...).
+     * loader would drop the ones whose shape changed since (enchanted things, food...). Only a bin with no version of
+     * its own is read as that old save: one this version saved says so, and what a player put in it is read as it is.
      */
     // PORT-CHECK: a bin filled on 1.21.1 keeps every stack, enchanted ones too, when its chunk first loads on 26.3
     private void loadItems(ValueInput input) {
         List<CompoundTag> saved = input.read(ContainerHelper.TAG_ITEMS, CompoundTag.CODEC.listOf()).orElse(List.of());
+        int savedWith = input.getIntOr(LegacyNbt.SAVED_WITH, 0);
         for (CompoundTag one : saved) {
             int slot = one.getByteOr("Slot", (byte) 0) & 255;
-            if (slot < items.size()) items.set(slot, LegacyNbt.parseItem(input.lookup(), one).orElse(ItemStack.EMPTY));
+            if (slot < items.size()) items.set(slot, LegacyNbt.parseItem(input.lookup(), one, savedWith).orElse(ItemStack.EMPTY));
         }
     }
 

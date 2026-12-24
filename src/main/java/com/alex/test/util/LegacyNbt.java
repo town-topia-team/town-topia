@@ -8,6 +8,7 @@ import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.MapLike;
 import com.mojang.serialization.RecordBuilder;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -172,31 +173,49 @@ public final class LegacyNbt {
 
     /**
      * Key of the Minecraft data version a stack was saved with, written next to {@code id}, {@code count} and
-     * {@code components} by {@link #saveItem} (Minecraft's own reader skips a key it does not know). It tells
-     * {@link #parseItem} for certain which shape the stack has. 0.1.6 and earlier on 1.21.1 and the 0.1.3 version for
-     * 26.3 wrote none.
+     * {@code components} by {@link #saveItem} (Minecraft's own reader skips a key it does not know), and by a block
+     * entity of ours next to the stacks Minecraft writes for it. It tells {@link #parseItem} for certain which shape
+     * a stack has. 0.1.6 and earlier on 1.21.1 and the 0.1.3 version for 26.3 wrote none.
      */
-    static final String SAVED_WITH = "towntopia:data_version";
+    public static final String SAVED_WITH = "towntopia:data_version";
+
+    /** The data version of the Minecraft that is running. */
+    public static int dataVersion() {
+        return SharedConstants.getCurrentVersion().dataVersion().version();
+    }
 
     /** 1.21.1 {@code stack.save(registries)} (a non-empty stack; the same {id, count, components} shape). */
     public static Tag saveItem(ItemStack stack, HolderLookup.Provider registries) {
         Tag saved = ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), stack).getOrThrow();
-        if (saved instanceof CompoundTag tag) tag.putInt(SAVED_WITH, SharedConstants.getCurrentVersion().dataVersion().version());
+        if (saved instanceof CompoundTag tag) tag.putInt(SAVED_WITH, dataVersion());
         return saved;
     }
 
     /**
-     * 1.21.1 {@code ItemStack.parse(registries, tag)}. A stack that carries the version it was saved with is exact:
-     * read as it is, or upgraded first with Minecraft's own data fixer from that version. A stack without one was
-     * saved by 0.1.6 or earlier on Minecraft 1.21.1 (or by the 0.1.3 version for 26.3, in today's shape): if its
-     * components changed shape since (enchantments, tooltips...) it fails 26.3's codec, so it is upgraded with the
-     * data fixer from 1.21.1's version and read again, as vanilla does for the stacks it stores. Its texts (name,
-     * lore) do not fail, so they are upgraded first: see {@link #withOldTextUpgraded}.
+     * 1.21.1 {@code ItemStack.parse(registries, tag)}, for a stack from one of the mod's own stores (a villager's
+     * inventory, raid loot, parcels, shops): only {@link #saveItem} writes those. A stack that carries the version it
+     * was saved with is exact: read as it is, or upgraded first with Minecraft's own data fixer from that version. A
+     * stack without one was saved by 0.1.6 or earlier on Minecraft 1.21.1 (or by the 0.1.3 version for 26.3, in
+     * today's shape): if its components changed shape since (enchantments, tooltips...) it fails 26.3's codec, so it
+     * is upgraded with the data fixer from 1.21.1's version and read again, as vanilla does for the stacks it stores.
+     * Its texts (name, lore) do not fail, so they are upgraded first: see {@link #withOldTextUpgraded}.
      */
     public static Optional<ItemStack> parseItem(HolderLookup.Provider registries, Tag tag) {
+        return parseItem(registries, tag, 0);
+    }
+
+    /**
+     * {@link #parseItem(HolderLookup.Provider, Tag)} for a stack Minecraft itself wrote (a block entity's slots, an
+     * item frame's item), which has no version of its own. {@code holderVersion} is the data version of what holds
+     * it when that is known for certain, 0 when the holder was last saved by 0.1.6 or earlier. Such a stack must
+     * never be taken for an old one on a guess: what a player typed into a name or a book would be read as
+     * formatted text.
+     */
+    public static Optional<ItemStack> parseItem(HolderLookup.Provider registries, Tag tag, int holderVersion) {
         RegistryOps<Tag> ops = registries.createSerializationContext(NbtOps.INSTANCE);
-        int now = SharedConstants.getCurrentVersion().dataVersion().version();
-        int savedWith = tag instanceof CompoundTag stack ? stack.getIntOr(SAVED_WITH, 0) : 0;
+        int now = dataVersion();
+        int own = tag instanceof CompoundTag stack ? stack.getIntOr(SAVED_WITH, 0) : 0;
+        int savedWith = own > 0 ? own : holderVersion;
         if (savedWith > 0) {
             Tag current = tag;
             if (savedWith < now) {
@@ -233,8 +252,10 @@ public final class LegacyNbt {
      * on every village item a villager carried over from a 1.21.1 world (what he wore was fine, Minecraft upgrades
      * that itself). Each such text is upgraded with Minecraft's own fixer and nothing else of the stack is touched,
      * so a stack in 26.3's shape comes to no harm; one the 0.1.3 version for 26.3 saved with such a name is mended
-     * too. Only for a stack without {@link #SAVED_WITH}: a text a player really typed with quote marks round it
-     * would lose them. The stack is copied only if it holds such a text.
+     * too. Only for a stack with no version to go by, which only 1.21.1 left in these stores: there a text a player
+     * typed was itself saved as a quoted JSON string and comes back as the plain text it was. A click action is
+     * dropped from an upgraded text all the same (only a command could have put one there), so nothing a player
+     * typed can ever turn into a text that runs a command. The stack is copied only if it holds such a text.
      */
     private static Tag withOldTextUpgraded(Tag tag) {
         if (!(tag instanceof CompoundTag stack) || !oldTexts(stack, false)) return tag;
@@ -303,17 +324,34 @@ public final class LegacyNbt {
 
     private static Tag upgradedText(Tag old) {
         try {
-            return DataFixers.getDataFixer().update(References.TEXT_COMPONENT, new Dynamic<>(NbtOps.INSTANCE, old),
-                    DATA_VERSION_1_21_1, SharedConstants.getCurrentVersion().dataVersion().version()).getValue();
+            Tag text = DataFixers.getDataFixer().update(References.TEXT_COMPONENT, new Dynamic<>(NbtOps.INSTANCE, old),
+                    DATA_VERSION_1_21_1, dataVersion()).getValue();
+            dropClickActions(text);
+            return text;
         } catch (RuntimeException e) {
             LOGGER.warn("TownTopia: could not upgrade an old item text {}", old, e);
             return old;
         }
     }
 
+    /** Takes {@code click_event} out of a text and out of every text inside it (its parts, what it shows on hover). */
+    private static void dropClickActions(Tag text) {
+        if (text instanceof CompoundTag part) {
+            part.remove("click_event");
+            for (String key : List.copyOf(part.keySet())) dropClickActions(part.get(key));
+        } else if (text instanceof ListTag parts) {
+            for (Tag part : parts) dropClickActions(part);
+        }
+    }
+
     /** 1.21.1 {@code ItemStack.parseOptional}: empty for an empty tag or one that does not read. */
     public static ItemStack parseItemOptional(HolderLookup.Provider registries, CompoundTag tag) {
         return tag.isEmpty() ? ItemStack.EMPTY : parseItem(registries, tag).orElse(ItemStack.EMPTY);
+    }
+
+    /** {@link #parseItemOptional(HolderLookup.Provider, CompoundTag)} for a stack Minecraft wrote: see {@link #parseItem(HolderLookup.Provider, Tag, int)}. */
+    public static ItemStack parseItemOptional(HolderLookup.Provider registries, CompoundTag tag, int holderVersion) {
+        return tag.isEmpty() ? ItemStack.EMPTY : parseItem(registries, tag, holderVersion).orElse(ItemStack.EMPTY);
     }
 
     /**
