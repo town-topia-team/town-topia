@@ -8,34 +8,37 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractBannerBlock;
+import net.minecraft.world.level.block.AbstractSkullBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.util.RenderUtil;
+import com.geckolib.cache.model.GeoBone;
+import com.geckolib.util.RenderUtil;
 
 import javax.annotation.Nullable;
+import net.minecraft.util.LightCoordsUtil;
 
 /**
  * The block the Builder handles in his own clips (tools/builder): in his hands, through the air, in its cell until the
@@ -47,7 +50,7 @@ import javax.annotation.Nullable;
  */
 final class BuilderProps {
     /** The plan in his hands; in the block atlas, being in a {@code block} folder. */
-    private static final ResourceLocation PLAN = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+    private static final Identifier PLAN = Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
             "block/builder_plan");
     /** From this many clip ticks on, a block that lies in its cell counts as put there. */
     private static final float LANDS_FROM = 16f;
@@ -70,10 +73,10 @@ final class BuilderProps {
      * @param letGo     the bone pick_item_r
      */
     static void render(PoseStack poseStack, NpcEntity builder, GeoBone thing, @Nullable GeoBone letGo,
-                       MultiBufferSource buffers, float partialTick, int light, int overlay) {
+                       SubmitNodeCollector buffers, float partialTick, int light, int overlay) {
         landed(poseStack, builder, thing, buffers, partialTick, light, overlay);
         // Never moved from its rest: no clip of ours plays (a resource pack with an older animation file).
-        if (thing.getScaleY() == 1f && thing.getPosX() == 0f && thing.getPosY() == 0f && thing.getPosZ() == 0f) return;
+        if (GeoCompat.scaleY(thing) == 1f && GeoCompat.posX(thing) == 0f && GeoCompat.posY(thing) == 0f && GeoCompat.posZ(thing) == 0f) return;
         VillagerAnimationState animation = builder.getAnimation();
         float grown = 1f, over = 0f;
         BuilderMove move = BuilderMove.of(animation);
@@ -95,7 +98,7 @@ final class BuilderProps {
             if (thrown != null) {
                 if (thrown.out() > 0.95f) builder.noteBuildLanding(load, cell);
             } else if (cell != null) {
-                over = letGo == null ? 0f : Mth.clamp(letGo.getPosY() / 16f, 0f, 1f);
+                over = letGo == null ? 0f : Mth.clamp(GeoCompat.posY(letGo) / 16f, 0f, 1f);
                 if (clip > LANDS_FROM && over > 0.95f) builder.noteBuildLanding(load, cell);
             }
         } else if (animation == VillagerAnimationState.BUILDER_PLAN) {
@@ -113,7 +116,7 @@ final class BuilderProps {
         // Geo bones turn about their pivot, which is 0, 0, 0 for this one: its origin is the thing's middle.
         at.getTranslation(MIDDLE);
         at.getNormalizedRotation(TURN);
-        float wide = thing.getScaleX() * grown, high = thing.getScaleY() * grown, deep = thing.getScaleZ() * grown;
+        float wide = GeoCompat.scaleX(thing) * grown, high = GeoCompat.scaleY(thing) * grown, deep = GeoCompat.scaleZ(thing) * grown;
         if (move == null && animation != VillagerAnimationState.BUILDER_PLAN) {
             float settled = builder.builderCarrySettled(partialTick);
             if (settled < 1f && inArms(thing)) {
@@ -126,7 +129,7 @@ final class BuilderProps {
         if (animation == VillagerAnimationState.BUILDER_PLAN) {
             if (wide > 0.02f || high > 0.02f) {
                 poseStack.translate(MIDDLE.x, MIDDLE.y, MIDDLE.z);
-                poseStack.mulPose(TURN);
+                poseStack.rotate(TURN);
                 sheet(poseStack, buffers, wide, high, deep, light, overlay);
             }
             poseStack.popPose();
@@ -182,7 +185,7 @@ final class BuilderProps {
 
     /** His tool, thrown at a block too far to reach: in both hands, end over end to the block, and back to his fist. */
     private static void tool(PoseStack poseStack, NpcEntity builder, GeoBone thing, BuilderThrow.Now thrown,
-                             MultiBufferSource buffers, float partialTick, int light, int overlay) {
+                             SubmitNodeCollector buffers, float partialTick, int light, int overlay) {
         if (BuilderThrow.caught(builder)) return;           // in his fist again: HeldItemGeoLayer
         poseStack.pushPose();
         toRoot(poseStack, thing);
@@ -194,7 +197,7 @@ final class BuilderProps {
         float size = 0.95f;
         if (thrown.inHands()) {
             BuilderThrow.holds(builder, MIDDLE);
-            size *= Math.min(1f, thing.getScaleY() * 1.6f);     // it comes up in his hands as the block does
+            size *= Math.min(1f, GeoCompat.scaleY(thing) * 1.6f);     // it comes up in his hands as the block does
         } else {
             BuilderThrow.at(builder, thrown, new Vec3(0.5, 0.5, 0.5), partialTick, MIDDLE);
             float out = thrown.out(), back = thrown.home();
@@ -209,20 +212,19 @@ final class BuilderProps {
         }
         if (size > 0.03f) {
             poseStack.translate(MIDDLE.x, MIDDLE.y, MIDDLE.z);
-            poseStack.mulPose(TURN);
-            poseStack.mulPose(new Quaternionf().rotationY(Mth.HALF_PI));       // its flat side across the way it flies
+            poseStack.rotate(TURN);
+            poseStack.rotate(new Quaternionf().rotationY(Mth.HALF_PI));       // its flat side across the way it flies
             poseStack.scale(size, size, size);
-            Minecraft.getInstance().getItemRenderer().renderStatic(builder.getMainHandItem(), ItemDisplayContext.FIXED,
-                    light, overlay, poseStack, buffers, builder.level(), builder.getId());
+            CookProps.submitItem(poseStack, builder.getMainHandItem(), ItemDisplayContext.FIXED, builder, buffers, light, overlay);
         }
         poseStack.popPose();
     }
 
     /** Where the load sits against his chest as his torso is now, into {@link #ARMS} and {@link #CHEST}. */
     private static boolean inArms(GeoBone thing) {
-        if (thing.getParent() == null) return false;
-        for (GeoBone bone : thing.getParent().getChildBones()) {
-            if (!"hips".equals(bone.getName())) continue;
+        if (thing.parent() == null) return false;
+        for (GeoBone bone : thing.parent().children()) {
+            if (!"hips".equals(bone.name())) continue;
             CHAIN.setIdentity();
             enter(CHAIN, bone);
             Matrix4f torso = CHAIN.last().pose();
@@ -234,7 +236,7 @@ final class BuilderProps {
     }
 
     /** The block he has just put in its cell, until the game shows the real one: whatever he goes on to do. */
-    private static void landed(PoseStack poseStack, NpcEntity builder, GeoBone thing, MultiBufferSource buffers,
+    private static void landed(PoseStack poseStack, NpcEntity builder, GeoBone thing, SubmitNodeCollector buffers,
                                float partialTick, int light, int overlay) {
         BlockPos cell = builder.landedBuildCell();
         BlockState load = builder.landedBuildLoad();
@@ -254,14 +256,14 @@ final class BuilderProps {
 
     /** The light a block in this cell gets: once the real one is there, the cell itself is dark and the light is around it. */
     private static int lightAt(Level level, BlockPos cell) {
-        if (!level.getBlockState(cell).isSolidRender(level, cell)) return LevelRenderer.getLightColor(level, cell);
+        if (!level.getBlockState(cell).isSolidRender()) return LightCoordsUtil.getLightCoords(level, cell);
         int block = 0, sky = 0;
         for (Direction side : Direction.values()) {
-            int there = LevelRenderer.getLightColor(level, cell.relative(side));
-            block = Math.max(block, LightTexture.block(there));
-            sky = Math.max(sky, LightTexture.sky(there));
+            int there = LightCoordsUtil.getLightCoords(level, cell.relative(side));
+            block = Math.max(block, LightCoordsUtil.block(there));
+            sky = Math.max(sky, LightCoordsUtil.sky(there));
         }
-        return LightTexture.pack(block, sky);
+        return LightCoordsUtil.pack(block, sky);
     }
 
     /** A door or a tall plant goes in with both its halves. */
@@ -272,10 +274,10 @@ final class BuilderProps {
 
     /** Draws the block with its {@code heart} at {@link #MIDDLE}, turned by {@link #TURN}. */
     private static void put(PoseStack poseStack, NpcEntity builder, BlockState load, Vec3 heart, float size, boolean both,
-                            MultiBufferSource buffers, int light, int overlay) {
+                            SubmitNodeCollector buffers, int light, int overlay) {
         poseStack.pushPose();
         poseStack.translate(MIDDLE.x, MIDDLE.y, MIDDLE.z);
-        poseStack.mulPose(TURN);
+        poseStack.rotate(TURN);
         // Nothing on him swells past its real size, and what lies in its cell stays a hair inside it.
         size *= 0.998f;
         poseStack.scale(size, size, size);
@@ -289,37 +291,46 @@ final class BuilderProps {
         poseStack.popPose();
     }
 
-    private static void draw(PoseStack poseStack, NpcEntity builder, BlockState state, MultiBufferSource buffers,
+    private static void draw(PoseStack poseStack, NpcEntity builder, BlockState state, SubmitNodeCollector buffers,
                              int light, int overlay) {
-        if (state.getRenderShape() == RenderShape.INVISIBLE) {      // signs, banners: their item instead
+        // PORT-CHECK: 26.3 gives signs, banners and heads a model of their own (1.21.1 had none: RenderShape.INVISIBLE), so
+        // they are named here to stay drawn as their item, as before. Check one of each in the Builder's hands.
+        if (state.getRenderShape() == RenderShape.INVISIBLE || hadNoModel(state.getBlock())) {      // signs, banners: their item instead
             ItemStack item = new ItemStack(state.getBlock().asItem());
             if (item.isEmpty()) return;
             poseStack.pushPose();
             poseStack.translate(0.5f, 0.5f, 0.5f);
-            Minecraft.getInstance().getItemRenderer().renderStatic(item, ItemDisplayContext.FIXED, light, overlay,
-                    poseStack, buffers, builder.level(), builder.getId());
+            CookProps.submitItem(poseStack, item, ItemDisplayContext.FIXED, builder, buffers, light, overlay);
             poseStack.popPose();
             return;
         }
-        if (state.getRenderShape() == RenderShape.ENTITYBLOCK_ANIMATED
-                && state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
-            // Chests and beds are drawn as their item, which always faces south (a bed with its head in this cell, but the
-            // foot is the half that is placed): turned and moved to how the real one will stand.
-            poseStack.pushPose();
-            poseStack.rotateAround(new Quaternionf().rotateY((float) Math.toRadians(
-                    -state.getValue(BlockStateProperties.HORIZONTAL_FACING).toYRot())), 0.5f, 0.5f, 0.5f);
-            if (state.hasProperty(BlockStateProperties.BED_PART)
-                    && state.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT) poseStack.translate(0f, 0f, 1f);
+        if (state.hasProperty(BlockStateProperties.BED_PART) && state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
+            // 1.21.1 drew a bed as its item: the whole bed, whichever half is placed. 26.3 has a model for each half, turned
+            // as it will stand: this half here and the other one in its own cell, the head ahead of the foot.
+            // PORT-CHECK: check in game that a bed in the Builder's hands is whole and lies as the real one then does.
+            boolean foot = state.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT;
+            Direction ahead = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
             single(poseStack, state, buffers, light, overlay);
+            poseStack.pushPose();
+            poseStack.translate(foot ? ahead.getStepX() : -ahead.getStepX(), 0f, foot ? ahead.getStepZ() : -ahead.getStepZ());
+            single(poseStack, state.setValue(BlockStateProperties.BED_PART, foot ? BedPart.HEAD : BedPart.FOOT), buffers, light, overlay);
             poseStack.popPose();
             return;
         }
+        // 1.21.1 drew a chest as its item, a single one whichever half of a double chest it is; 26.3 draws the block itself,
+        // already turned as it will stand.
+        if (state.hasProperty(BlockStateProperties.CHEST_TYPE))
+            state = state.setValue(BlockStateProperties.CHEST_TYPE, ChestType.SINGLE);
         single(poseStack, state, buffers, light, overlay);
     }
 
-    private static void single(PoseStack poseStack, BlockState state, MultiBufferSource buffers, int light, int overlay) {
-        Minecraft.getInstance().getBlockRenderer().renderSingleBlock(state, poseStack, buffers, light, overlay,
-                ModelData.EMPTY, null);
+    /** The blocks 1.21.1 had no model for, only a renderer of their own. */
+    private static boolean hadNoModel(Block block) {
+        return block instanceof SignBlock || block instanceof AbstractBannerBlock || block instanceof AbstractSkullBlock;
+    }
+
+    private static void single(PoseStack poseStack, BlockState state, SubmitNodeCollector buffers, int light, int overlay) {
+        CookProps.drawBlock(poseStack, state, buffers, light, overlay);
     }
 
     /** From the world's axes to his: his front is -z, his right x (GeoEntityRenderer turns him by 180 - yaw). */
@@ -328,21 +339,24 @@ final class BuilderProps {
     }
 
     /** The plan: a thin box with the drawing on both sides, its middle at the origin. */
-    private static void sheet(PoseStack poseStack, MultiBufferSource buffers, float wide, float high, float deep,
+    private static void sheet(PoseStack poseStack, SubmitNodeCollector buffers, float wide, float high, float deep,
                               int light, int overlay) {
-        TextureAtlasSprite drawing = Minecraft.getInstance().getTextureAtlas(TextureAtlas.LOCATION_BLOCKS).apply(PLAN);
-        VertexConsumer out = buffers.getBuffer(Sheets.cutoutBlockSheet());
+        if (!(Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS) instanceof TextureAtlas atlas)) return;
+        TextureAtlasSprite drawing = atlas.getSprite(PLAN);
         float x = wide / 2f, y = high / 2f, z = deep / 2f;
-        PoseStack.Pose p = poseStack.last();
         float u0 = drawing.getU0(), u1 = drawing.getU1(), v0 = drawing.getV0(), v1 = drawing.getV1();
-        face(out, p, light, overlay, 0, 0, 1, -x, y, z, -x, -y, z, x, -y, z, x, y, z, u0, v0, u1, v1);
-        face(out, p, light, overlay, 0, 0, -1, x, y, -z, x, -y, -z, -x, -y, -z, -x, y, -z, u0, v0, u1, v1);
         // The edges take the paper's own edge pixels.
         float e = (u1 - u0) / 16f, f = (v1 - v0) / 16f;
-        face(out, p, light, overlay, 1, 0, 0, x, y, z, x, -y, z, x, -y, -z, x, y, -z, u0, v0, u0 + e, v1);
-        face(out, p, light, overlay, -1, 0, 0, -x, y, -z, -x, -y, -z, -x, -y, z, -x, y, z, u0, v0, u0 + e, v1);
-        face(out, p, light, overlay, 0, 1, 0, -x, y, -z, -x, y, z, x, y, z, x, y, -z, u0, v0, u1, v0 + f);
-        face(out, p, light, overlay, 0, -1, 0, -x, -y, z, -x, -y, -z, x, -y, -z, x, -y, z, u0, v0, u1, v0 + f);
+        // 1.21.1's Sheets.cutoutBlockSheet(); 26.3 writes the faces later in the frame, where poseStack stands now (p).
+        // PORT-CHECK: entityCutoutCull on the block sheet; check in game that the plan shows its drawing on both sides.
+        buffers.submitCustomGeometry(poseStack, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS), (p, out) -> {
+            face(out, p, light, overlay, 0, 0, 1, -x, y, z, -x, -y, z, x, -y, z, x, y, z, u0, v0, u1, v1);
+            face(out, p, light, overlay, 0, 0, -1, x, y, -z, x, -y, -z, -x, -y, -z, -x, y, -z, u0, v0, u1, v1);
+            face(out, p, light, overlay, 1, 0, 0, x, y, z, x, -y, z, x, -y, -z, x, y, -z, u0, v0, u0 + e, v1);
+            face(out, p, light, overlay, -1, 0, 0, -x, y, -z, -x, -y, -z, -x, -y, z, -x, y, z, u0, v0, u0 + e, v1);
+            face(out, p, light, overlay, 0, 1, 0, -x, y, -z, -x, y, z, x, y, z, x, y, -z, u0, v0, u1, v0 + f);
+            face(out, p, light, overlay, 0, -1, 0, -x, -y, z, -x, -y, -z, x, -y, -z, x, -y, z, u0, v0, u1, v0 + f);
+        });
     }
 
     /** One four-cornered face: top left, bottom left, bottom right, top right, seen from outside. */
@@ -363,18 +377,18 @@ final class BuilderProps {
 
     /** From {@code bone}'s frame back to his root frame (as CookProps does). */
     private static void toRoot(PoseStack poseStack, GeoBone bone) {
-        for (GeoBone b = bone; b != null; b = b.getParent()) {
-            RenderUtil.translateToPivotPoint(poseStack, b);
-            poseStack.scale(1f / b.getScaleX(), 1f / b.getScaleY(), 1f / b.getScaleZ());
-            poseStack.mulPose(new Quaternionf().rotateZ(b.getRotZ()).rotateY(b.getRotY()).rotateX(b.getRotX()).invert());
-            RenderUtil.translateAwayFromPivotPoint(poseStack, b);
-            poseStack.translate(b.getPosX() / 16f, -b.getPosY() / 16f, -b.getPosZ() / 16f);
+        for (GeoBone b = bone; b != null; b = b.parent()) {
+            b.translateToPivotPoint(poseStack);
+            poseStack.scale(1f / GeoCompat.scaleX(b), 1f / GeoCompat.scaleY(b), 1f / GeoCompat.scaleZ(b));
+            poseStack.rotate(new Quaternionf().rotateZ(GeoCompat.rotZ(b)).rotateY(GeoCompat.rotY(b)).rotateX(GeoCompat.rotX(b)).invert());
+            b.translateAwayFromPivotPoint(poseStack);
+            poseStack.translate(GeoCompat.posX(b) / 16f, -GeoCompat.posY(b) / 16f, -GeoCompat.posZ(b) / 16f);
         }
     }
 
     /** From his root frame into {@code bone}'s, parents first, as GeckoLib walks the rig. */
     private static void enter(PoseStack poseStack, GeoBone bone) {
-        if (bone.getParent() != null) enter(poseStack, bone.getParent());
+        if (bone.parent() != null) enter(poseStack, bone.parent());
         RenderUtil.prepMatrixForBone(poseStack, bone);
     }
 }

@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -241,18 +243,18 @@ public record DefenderTeamRules(TeamSize teamSize, RestingCallOut resting, List<
     /** Reads saved rules; anything missing (an older save) keeps its default. */
     public static DefenderTeamRules load(@Nullable CompoundTag tag) {
         if (tag == null) return DEFAULT;
-        TeamSize size = enumOr(TeamSize.class, tag.getString("teamSize"), TeamSize.NORMAL);
-        RestingCallOut resting = enumOr(RestingCallOut.class, tag.getString("resting"), RestingCallOut.WHEN_SHORT);
+        TeamSize size = enumOr(TeamSize.class, tag.getStringOr("teamSize", ""), TeamSize.NORMAL);
+        RestingCallOut resting = enumOr(RestingCallOut.class, tag.getStringOr("resting", ""), RestingCallOut.WHEN_SHORT);
         List<RoleRule> roles = new ArrayList<>();
         for (Role role : Role.values()) {
             String key = role.name().toLowerCase(java.util.Locale.ROOT);
-            if (!tag.contains(key, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            if (!LegacyNbt.contains(tag, key, net.minecraft.nbt.Tag.TAG_COMPOUND)) {
                 roles.add(RoleRule.DEFAULT);
                 continue;
             }
-            CompoundTag roleTag = tag.getCompound(key);
-            roles.add(new RoleRule(enumOr(Answer.class, roleTag.getString("answer"), Answer.CLOSEST),
-                    roleTag.getInt("most")));
+            CompoundTag roleTag = tag.getCompoundOrEmpty(key);
+            roles.add(new RoleRule(enumOr(Answer.class, roleTag.getStringOr("answer", ""), Answer.CLOSEST),
+                    roleTag.getIntOr("most", 0)));
         }
         return new DefenderTeamRules(size, resting, roles);
     }

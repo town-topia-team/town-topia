@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import com.alex.test.village.NavGraph;
@@ -16,7 +22,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -56,8 +62,8 @@ public final class GuardPostRegistry extends SavedData {
     private static final int RESERVATION_TICKS = 20 * 45;
     private static final int RECONCILE_INTERVAL_TICKS = 20 * 10;
 
-    private static final SavedData.Factory<GuardPostRegistry> FACTORY =
-            new SavedData.Factory<>(GuardPostRegistry::new, GuardPostRegistry::load, null);
+    private static final SavedDataType<GuardPostRegistry> FACTORY =
+            LegacySavedData.type(DATA_NAME, GuardPostRegistry::new, GuardPostRegistry::load, GuardPostRegistry::save);
 
     private final Map<PostKey, GuardPost> posts = new LinkedHashMap<>();
     private final Map<UUID, Reservation> reservationsByGuard = new HashMap<>();
@@ -92,7 +98,7 @@ public final class GuardPostRegistry extends SavedData {
     private List<GuardPost> validMemo = List.of();
 
     public static GuardPostRegistry get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     public static GuardPostRegistry get(ServerLevel level) {
@@ -678,14 +684,13 @@ public final class GuardPostRegistry extends SavedData {
         else counts.put(key, count - 1);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (GuardPost post : posts.values()) {
             CompoundTag entry = new CompoundTag();
             BlockPos pos = post.pos();
-            entry.putString(TAG_DIMENSION, post.key().dimension().location().toString());
-            entry.putUUID(TAG_FRAME_ID, post.key().frameId());
+            entry.putString(TAG_DIMENSION, post.key().dimension().identifier().toString());
+            LegacyNbt.putUUID(entry, TAG_FRAME_ID, post.key().frameId());
             entry.putInt(TAG_X, pos.getX());
             entry.putInt(TAG_Y, pos.getY());
             entry.putInt(TAG_Z, pos.getZ());
@@ -700,15 +705,15 @@ public final class GuardPostRegistry extends SavedData {
             CompoundTag tag,
             net.minecraft.core.HolderLookup.Provider registries) {
         GuardPostRegistry registry = new GuardPostRegistry();
-        ListTag list = tag.getList(TAG_POSTS, Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, TAG_POSTS, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            ResourceLocation dimensionId = ResourceLocation.tryParse(entry.getString(TAG_DIMENSION));
-            if (dimensionId == null || !entry.hasUUID(TAG_FRAME_ID)) continue;
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            Identifier dimensionId = Identifier.tryParse(entry.getStringOr(TAG_DIMENSION, ""));
+            if (dimensionId == null || !LegacyNbt.hasUUID(entry, TAG_FRAME_ID)) continue;
             ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, dimensionId);
-            BlockPos pos = new BlockPos(entry.getInt(TAG_X), entry.getInt(TAG_Y), entry.getInt(TAG_Z));
-            PostKey key = new PostKey(dimension, entry.getUUID(TAG_FRAME_ID));
-            registry.posts.put(key, new GuardPost(key, pos, entry.getLong(TAG_LAST_VISITED)));
+            BlockPos pos = new BlockPos(entry.getIntOr(TAG_X, 0), entry.getIntOr(TAG_Y, 0), entry.getIntOr(TAG_Z, 0));
+            PostKey key = new PostKey(dimension, LegacyNbt.getUUID(entry, TAG_FRAME_ID));
+            registry.posts.put(key, new GuardPost(key, pos, entry.getLongOr(TAG_LAST_VISITED, 0L)));
         }
         return registry;
     }

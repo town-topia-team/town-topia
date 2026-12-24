@@ -108,7 +108,7 @@ public final class HealingOrbEntity extends Projectile {
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) {
+        if (level().isClientSide()) {
             // Carry on along the last velocity the server sent until its next
             // position arrives, so the flight draws smoothly between updates.
             Vec3 from = position();
@@ -150,7 +150,7 @@ public final class HealingOrbEntity extends Projectile {
         Level level = level();
         for (int i = 0; i < TRAIL_PUFFS; i++) {
             Vec3 at = from.lerp(to, (i + random.nextDouble()) / TRAIL_PUFFS);
-            level.addParticle(new DustParticleOptions(TRAIL_GREEN, 0.9f),
+            level.addParticle(com.alex.test.util.Legacy.dust(TRAIL_GREEN, 0.9f),
                     at.x + (random.nextDouble() - 0.5) * 0.12,
                     at.y + (random.nextDouble() - 0.5) * 0.12,
                     at.z + (random.nextDouble() - 0.5) * 0.12, 0, 0, 0);

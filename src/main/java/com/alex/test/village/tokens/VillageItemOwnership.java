@@ -6,7 +6,7 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.LivingEntity;
@@ -26,7 +26,7 @@ public final class VillageItemOwnership {
      * bottle, which 1.21 gives 1 hunger only so a player can drink it.
      */
     public static final TagKey<Item> NOT_VILLAGER_FOOD = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "not_villager_food"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "not_villager_food"));
 
     /** Food to a villager: it has food data and is not on the not-villager-food list. */
     public static boolean isVillagerFood(ItemStack stack) {
@@ -39,7 +39,9 @@ public final class VillageItemOwnership {
      */
     @Nullable
     public static FoodProperties villagerFood(ItemStack stack, @Nullable LivingEntity eater) {
-        return stack.is(NOT_VILLAGER_FOOD) ? null : stack.getFoodProperties(eater);
+        // raw food data: the one place that reads it (NeoForge 26.3 has no per-eater getFoodProperties; 1.21.1's
+        // default answered this component for every eater)
+        return stack.is(NOT_VILLAGER_FOOD) ? null : stack.get(net.minecraft.core.component.DataComponents.FOOD);
     }
 
     public static boolean mayUse(ItemStack stack, VillageManager village) {

@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
@@ -16,7 +18,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;
@@ -35,8 +37,8 @@ import java.util.Map;
 public final class RanchStatus {
 
     /** The kinds the Rancher breeds, in the order they are listed. */
-    public static final List<EntityType<?>> KINDS = List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG,
-            EntityType.CHICKEN);
+    public static final List<EntityType<?>> KINDS = List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG,
+            EntityTypes.CHICKEN);
 
     /**
      * The first thing that stops a kind being bred, or how far it got. Rancher side first, then the
@@ -206,7 +208,7 @@ public final class RanchStatus {
             if (!settings.getBool(RancherSettingsSchema.WORK_ENABLED)
                     || !settings.getBool(RancherSettingsSchema.PRODUCT_COLLECTION_ENABLED)) continue;
             anyCollector = true;
-            if (!RancherActivity.isAllowedSpecies(settings, EntityType.SHEEP)) continue;
+            if (!RancherActivity.isAllowedSpecies(settings, EntityTypes.SHEEP)) continue;
             sheepCollector = true;
             if (RancherActivity.hasShears(ctx.npc())) shearer = true;
         }
@@ -249,8 +251,8 @@ public final class RanchStatus {
     }
 
     private static MutableComponent noFood(EntityType<?> kind) {
-        if (kind == EntityType.PIG) return Tr.c("screen.dynamicvillages.ranch.why.no_food_pig", "Not enough carrots, potatoes or beetroot in storage");
-        if (kind == EntityType.CHICKEN) return Tr.c("screen.dynamicvillages.ranch.why.no_food_chicken", "Not enough seeds in storage");
+        if (kind == EntityTypes.PIG) return Tr.c("screen.dynamicvillages.ranch.why.no_food_pig", "Not enough carrots, potatoes or beetroot in storage");
+        if (kind == EntityTypes.CHICKEN) return Tr.c("screen.dynamicvillages.ranch.why.no_food_chicken", "Not enough seeds in storage");
         return Tr.c("screen.dynamicvillages.ranch.why.no_food_wheat", "Not enough wheat in storage");
     }
 

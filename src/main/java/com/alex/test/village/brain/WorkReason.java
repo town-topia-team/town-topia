@@ -4,6 +4,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * Why a villager is not working, or what holds it up: the one list every job
@@ -21,7 +22,7 @@ public enum WorkReason {
     NO_FOOD(Tone.STUCK, Items.BREAD),
     FOOD_UNREACHABLE(Tone.STUCK, Items.CHEST),
     HUNGRY(Tone.DOING, Items.BREAD),
-    NO_BED(Tone.WAITING, Items.RED_BED),
+    NO_BED(Tone.WAITING, Items.BED.pick(DyeColor.RED)),
     UNHAPPY(Tone.WAITING, null),
     TIRED(Tone.DOING, null),
     OFF_DUTY(Tone.DOING, null),

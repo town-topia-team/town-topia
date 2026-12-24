@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.network.GenericSettingsPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
@@ -8,7 +12,7 @@ import com.alex.test.village.villagers.builder.settings.BuilderSettingsSchema;
 import com.alex.test.village.villagers.settings.SettingsSchema;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -139,12 +143,12 @@ final class BuilderDeskSettingsTab {
     // Drawing
     // =========================================================================
 
-    void render(GuiGraphics graphics, Font font, int left, int top, int right, int bottom, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, Font font, int left, int top, int right, int bottom, int mouseX, int mouseY) {
         layout(font, left, top, right, bottom);
         graphics.fill(left, top, right, bottom, PANEL_DARK);
         List<List<GenericSettingsMenu.RowLine>> sections = sections();
         if (sections.isEmpty()) {
-            graphics.drawCenteredString(font, "This Builder has no settings.", (left + right) / 2,
+            LegacyGui.centeredText(graphics, font, "This Builder has no settings.", (left + right) / 2,
                     (top + bottom) / 2 - 4, MUTED);
             return;
         }
@@ -152,7 +156,7 @@ final class BuilderDeskSettingsTab {
         int columnW = (right - left - PAD * (count + 1)) / count;
         for (int s = 0; s < count; s++) {
             int x = left + PAD + s * (columnW + PAD);
-            graphics.drawString(font, BuilderSettingsSchema.SCHEMA.sections().get(s).title(), x, top + PAD, TEXT, false);
+            LegacyGui.text(graphics, font, BuilderSettingsSchema.SCHEMA.sections().get(s).title(), x, top + PAD, TEXT, false);
             if (s > 0) graphics.fill(x - PAD / 2 - 1, top + PAD, x - PAD / 2, bottom - PAD, PANEL_BORDER);
         }
         for (Cell cell : cells) {
@@ -164,7 +168,7 @@ final class BuilderDeskSettingsTab {
                 continue;
             }
             if (cell.line() < 0) {
-                graphics.drawString(font, StorageUi.trim(font, cell.caption(), cell.width()), cell.x(), cell.y(),
+                LegacyGui.text(graphics, font, StorageUi.trim(font, cell.caption(), cell.width()), cell.x(), cell.y(),
                         MUTED, false);
                 continue;
             }
@@ -179,36 +183,36 @@ final class BuilderDeskSettingsTab {
         }
     }
 
-    private void toggle(GuiGraphics graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
+    private void toggle(GuiGraphicsExtractor graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
         // The whole-row switches say ON/OFF; list entries have only the switch (narrow cells).
         drawSwitch(graphics, font, cell, line.label(), line.boolValue(), line.entryId() == null);
     }
 
-    private static void drawSwitch(GuiGraphics graphics, Font font, Cell cell, String label, boolean on, boolean words) {
+    private static void drawSwitch(GuiGraphicsExtractor graphics, Font font, Cell cell, String label, boolean on, boolean words) {
         int switchX = cell.x() + cell.width() - SWITCH_W - 6;
         int labelRoom = switchX - cell.x() - 12 - (words ? 26 : 0);
-        graphics.drawString(font, StorageUi.trim(font, label, labelRoom), cell.x() + 6, cell.y() + 6, TEXT,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, label, labelRoom), cell.x() + 6, cell.y() + 6, TEXT,
                 false);
         if (words) {
-            graphics.drawString(font, on ? "ON" : "OFF", switchX - 24, cell.y() + 6, on ? ON : OFF_TEXT, false);
+            LegacyGui.text(graphics, font, on ? "ON" : "OFF", switchX - 24, cell.y() + 6, on ? ON : OFF_TEXT, false);
         }
         graphics.fill(switchX, cell.y() + 4, switchX + SWITCH_W, cell.y() + 16, on ? ON : OFF);
         int knobX = on ? switchX + SWITCH_W - 12 : switchX + 2;
         graphics.fill(knobX, cell.y() + 5, knobX + 10, cell.y() + 15, KNOB);
     }
 
-    private void stepper(GuiGraphics graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
+    private void stepper(GuiGraphicsExtractor graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
         int[] layout = stepperLayout(font, line, cell);
         int minusX = layout[0], valueX = layout[1], valueW = layout[2], plusX = layout[3];
-        graphics.drawString(font, StorageUi.trim(font, line.label(), minusX - cell.x() - 10), cell.x() + 6,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, line.label(), minusX - cell.x() - 10), cell.x() + 6,
                 cell.y() + 6, TEXT, false);
         int y = cell.y();
         graphics.fill(minusX, y + 3, minusX + STEP_W, y + 17, PANEL_BORDER);
         graphics.fill(plusX, y + 3, plusX + STEP_W, y + 17, PANEL_BORDER);
-        graphics.drawString(font, "-", minusX + 7, y + 6, TEXT, false);
-        graphics.drawString(font, "+", plusX + 6, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, "-", minusX + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, "+", plusX + 6, y + 6, TEXT, false);
         String value = valueText(line);
-        graphics.drawString(font, value, valueX + (valueW - font.width(value)) / 2, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, value, valueX + (valueW - font.width(value)) / 2, y + 6, TEXT, false);
     }
 
     private static String valueText(GenericSettingsMenu.RowLine line) {
@@ -265,8 +269,8 @@ final class BuilderDeskSettingsTab {
             // Flipped here at once; the server's Projects message brings the truth back.
             LocalPlayer player = Minecraft.getInstance().player;
             boolean on = menu.freeBy().isEmpty();
-            menu.setFreeBy(on && player != null ? player.getGameProfile().getName() : "");
-            PacketDistributor.sendToServer(new BuilderDeskPayloads.FreeBuilding(menu.villagerId(), on));
+            menu.setFreeBy(on && player != null ? player.getGameProfile().name() : "");
+            ClientPacketDistributor.sendToServer(new BuilderDeskPayloads.FreeBuilding(menu.villagerId(), on));
             return true;
         }
         List<GenericSettingsMenu.RowLine> lines = sections().get(cell.section());
@@ -285,7 +289,7 @@ final class BuilderDeskSettingsTab {
                     line.intValue());
         }
         lines.set(cell.line(), changed);
-        PacketDistributor.sendToServer(new GenericSettingsPayloads.Update(menu.villagerId(),
+        ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.Update(menu.villagerId(),
                 changed.row().settingId(), changed.encodeValue()));
         return true;
     }

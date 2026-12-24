@@ -1,5 +1,7 @@
 package com.alex.test.village.raid.warlord;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModSounds;
 import com.alex.test.entity.NpcEntity;
@@ -165,12 +167,12 @@ public final class WarlordShowcase {
         Direction ahead = viewer.getDirection();
         Direction right = ahead.getClockWise();
         Vec3 centre = Vec3.atBottomCenterOf(viewer.blockPosition());
-        Vec3 origin = centre.add(Vec3.atLowerCornerOf(ahead.getNormal()).scale(STAGE_AHEAD));
+        Vec3 origin = centre.add(Vec3.atLowerCornerOf(ahead.getUnitVec3i()).scale(STAGE_AHEAD));
 
-        RaidWarlord warlord = DynamicVillages.RAID_WARLORD.get().create(level);
+        RaidWarlord warlord = Legacy.create(DynamicVillages.RAID_WARLORD.get(), level);
         if (warlord == null) return Component.literal("Could not create the Warlord.");
         Vec3 start = stageAt(level, origin, ahead, 0, START_RIGHT);
-        warlord.moveTo(start.x, start.y, start.z, yawToward(start, centre), 0.0F);
+        warlord.snapTo(start.x, start.y, start.z, yawToward(start, centre), 0.0F);
         warlord.setYHeadRot(warlord.getYRot());
         warlord.setNoAi(true);
         warlord.setOmenLevel(3);
@@ -240,7 +242,7 @@ public final class WarlordShowcase {
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
         if (!event.loadedFromDisk() || event.getLevel().isClientSide()) return;
         Entity entity = event.getEntity();
-        if (!entity.getTags().contains(TAG) || ownedByAShow(entity)) return;
+        if (!entity.entityTags().contains(TAG) || ownedByAShow(entity)) return;
         LEFTOVERS.add(entity);
     }
 
@@ -274,9 +276,9 @@ public final class WarlordShowcase {
 
     @Nullable
     private static NpcEntity dummy(ServerLevel level, Vec3 at, String name, Profession profession, Vec3 facing) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(at.x, at.y, at.z, yawToward(at, facing), 0.0F);
+        npc.snapTo(at.x, at.y, at.z, yawToward(at, facing), 0.0F);
         npc.setYHeadRot(npc.getYRot());
         npc.setCustomName(Component.literal(name));
         npc.setNoAi(true);
@@ -443,7 +445,7 @@ public final class WarlordShowcase {
             }
             case KILL -> {
                 w.skipDropExperience();
-                w.kill();
+                if (w.level() instanceof net.minecraft.server.level.ServerLevel server) w.kill(server);
             }
             case 925 -> caption(show, "That was the Illager Warlord");
             default -> {}
@@ -490,7 +492,7 @@ public final class WarlordShowcase {
             Arc arc = show.leap;
             float f = Math.min(1.0F, (t - arc.start()) / (float) arc.length());
             Vec3 p = arc.from().lerp(arc.to(), f).add(0, arc.height() * 4 * f * (1 - f), 0);
-            w.moveTo(p.x, p.y, p.z, w.getYRot(), 0.0F);
+            w.snapTo(p.x, p.y, p.z, w.getYRot(), 0.0F);
             if (f >= 1.0F) {
                 show.leap = null;
                 w.playClip("land");
@@ -600,7 +602,7 @@ public final class WarlordShowcase {
             float f = Math.max(0.0F, Math.min(1.0F, (t - arc.start()) / (float) arc.length()));
             Vec3 p = arc.from().lerp(arc.to(), f).add(0, arc.height() * 4 * f * (1 - f), 0);
             LivingEntity dummy = entry.getKey();
-            dummy.moveTo(p.x, p.y, p.z, dummy.getYRot(), 0.0F);
+            dummy.snapTo(p.x, p.y, p.z, dummy.getYRot(), 0.0F);
             if (f >= 1.0F) it.remove();
         }
         for (Iterator<Map.Entry<LivingEntity, Walk>> it = show.dummyWalks.entrySet().iterator(); it.hasNext(); ) {
@@ -620,7 +622,7 @@ public final class WarlordShowcase {
             }
             Vec3 step = flat.scale(Math.min(walk.speed(), left) / left);
             Vec3 p = ground(show.level, dummy.position().add(step));
-            dummy.moveTo(p.x, p.y, p.z, yaw, 0.0F);
+            dummy.snapTo(p.x, p.y, p.z, yaw, 0.0F);
             dummy.setYHeadRot(yaw);
             setVelocity(dummy, step);
         }
@@ -650,7 +652,7 @@ public final class WarlordShowcase {
 
     /** A dummy steps in out of shot, facing {@code facing}. */
     private static void stepIn(LivingEntity dummy, Vec3 at, Vec3 facing) {
-        dummy.moveTo(at.x, at.y, at.z, yawToward(at, facing), 0.0F);
+        dummy.snapTo(at.x, at.y, at.z, yawToward(at, facing), 0.0F);
         dummy.setYHeadRot(dummy.getYRot());
     }
 
@@ -667,7 +669,7 @@ public final class WarlordShowcase {
     /** A dummy strikes the Warlord: its hurt flash and grunt, and a bite out of its health bar. */
     private static void strike(Show show, NpcEntity dummy, float damage) {
         face(dummy, show.warlord.position());
-        dummy.swing(net.minecraft.world.InteractionHand.MAIN_HAND, true);
+        Legacy.swing(dummy, net.minecraft.world.InteractionHand.MAIN_HAND, true);
         show.warlord.hurt(show.level.damageSources().mobAttack(dummy), damage);
     }
 
@@ -679,12 +681,12 @@ public final class WarlordShowcase {
     /** The velocity clients see (walk clips key off it); a mob with no AI is not moved by it. */
     private static void setVelocity(Entity entity, Vec3 velocity) {
         entity.setDeltaMovement(velocity.x, 0.0, velocity.z);
-        entity.hasImpulse = true;
+        entity.needsSync = true;
     }
 
     private static void caption(Show show, String text) {
         if (show.level.getServer().getPlayerList().getPlayer(show.viewerId) instanceof ServerPlayer viewer) {
-            viewer.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.GOLD), true);
+            viewer.sendSystemMessage(Component.literal(text).withStyle(ChatFormatting.GOLD), true);
         }
     }
 
@@ -701,8 +703,8 @@ public final class WarlordShowcase {
 
     /** A point on the stage at ground height: {@code aheadBy} away from the viewer, {@code rightBy} to their right. */
     private static Vec3 stageAt(ServerLevel level, Vec3 origin, Direction ahead, double aheadBy, double rightBy) {
-        return ground(level, origin.add(Vec3.atLowerCornerOf(ahead.getNormal()).scale(aheadBy))
-                .add(Vec3.atLowerCornerOf(ahead.getClockWise().getNormal()).scale(rightBy)));
+        return ground(level, origin.add(Vec3.atLowerCornerOf(ahead.getUnitVec3i()).scale(aheadBy))
+                .add(Vec3.atLowerCornerOf(ahead.getClockWise().getUnitVec3i()).scale(rightBy)));
     }
 
     private static Vec3 ground(ServerLevel level, Vec3 at) {

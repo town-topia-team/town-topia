@@ -2,9 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": {
-      "item": "minecraft:cherry_planks"
-    }
+    "P": "minecraft:cherry_planks"
   },
   "pattern": [
     "P P",

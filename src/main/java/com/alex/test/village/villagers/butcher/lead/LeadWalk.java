@@ -399,7 +399,7 @@ public final class LeadWalk {
             lastBest = Double.MAX_VALUE;
             lastNudged = false;
             if (dist <= PLACE_MAX && fitsAt(animal, spot)) {
-                animal.moveTo(spot.x, spot.y, spot.z, animal.getYRot(), animal.getXRot());
+                animal.snapTo(spot.x, spot.y, spot.z, animal.getYRot(), animal.getXRot());
                 animal.setDeltaMovement(Vec3.ZERO);
                 animal.resetFallDistance();
                 animal.getNavigation().stop();
@@ -442,7 +442,7 @@ public final class LeadWalk {
         while (!trail.isEmpty() && trail.pollFirst() != spot) reachedCount++;
         reachedCount++;
         if (land != spot) log(animal, "brought up onto the top of a stair step, not the step the villager stood on");
-        animal.moveTo(land.x, land.y, land.z, animal.getYRot(), animal.getXRot());
+        animal.snapTo(land.x, land.y, land.z, animal.getYRot(), animal.getXRot());
         animal.setDeltaMovement(Vec3.ZERO);
         animal.resetFallDistance();
         animal.getNavigation().stop();
@@ -462,7 +462,7 @@ public final class LeadWalk {
      */
     public boolean placeAt(Animal animal, Vec3 spot) {
         if (!fitsAt(animal, spot)) return false;
-        animal.moveTo(spot.x, spot.y, spot.z, animal.getYRot(), animal.getXRot());
+        animal.snapTo(spot.x, spot.y, spot.z, animal.getYRot(), animal.getXRot());
         animal.setDeltaMovement(Vec3.ZERO);
         animal.resetFallDistance();
         animal.getNavigation().stop();
@@ -512,7 +512,7 @@ public final class LeadWalk {
         AABB box = animal.getBoundingBox().move(crumb.subtract(animal.position()));
         if (!animal.level().noCollision(animal, box)) return false;
         if (!clearBetween(animal, crumb)) return false;
-        animal.moveTo(crumb.x, crumb.y, crumb.z, animal.getYRot(), animal.getXRot());
+        animal.snapTo(crumb.x, crumb.y, crumb.z, animal.getYRot(), animal.getXRot());
         return true;
     }
 

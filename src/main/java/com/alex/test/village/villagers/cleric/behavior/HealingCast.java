@@ -179,7 +179,7 @@ final class HealingCast {
                 npc.showBubble(ThoughtIcon.EMOTE_GRATITUDE, false, 50);
             }
         } else if (patient instanceof ServerPlayer player && landing.healed() > 0f) {
-            player.displayClientMessage(Component.literal(ClericCare.nameOf(cleric) + " healed you"), true);
+            player.sendSystemMessage(Component.literal(ClericCare.nameOf(cleric) + " healed you"), true);
         }
     }
 }

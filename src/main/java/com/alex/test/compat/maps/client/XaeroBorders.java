@@ -15,13 +15,13 @@ final class XaeroBorders {
 
     static MapPayloads.Village at(ResourceKey<Level> dim, int cx, int cz) {
         if (!ClientConfig.mapVillageBorders()) return null;
-        return ClientMaps.at(dim.location().toString(), cx, cz);
+        return ClientMaps.at(dim.identifier().toString(), cx, cz);
     }
 
     /** A region is 32 x 32 chunks. */
     static boolean regionHas(ResourceKey<Level> dim, int rx, int rz) {
         if (!ClientConfig.mapVillageBorders()) return false;
-        String d = dim.location().toString();
+        String d = dim.identifier().toString();
         int minX = rx << 5, minZ = rz << 5, maxX = minX + 31, maxZ = minZ + 31;
         for (MapPayloads.Village v : ClientMaps.current()) {
             if (v.dimension().equals(d) && v.maxCX() >= minX && v.minCX() <= maxX && v.maxCZ() >= minZ && v.minCZ() <= maxZ) return true;
@@ -31,7 +31,7 @@ final class XaeroBorders {
 
     static int regionHash(ResourceKey<Level> dim, int rx, int rz) {
         if (!ClientConfig.mapVillageBorders()) return 0;
-        String d = dim.location().toString();
+        String d = dim.identifier().toString();
         int minX = rx << 5, minZ = rz << 5, maxX = minX + 31, maxZ = minZ + 31;
         int h = 1;
         for (MapPayloads.Village v : ClientMaps.current()) {

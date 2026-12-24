@@ -1,5 +1,15 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.minecraft.world.entity.EntityTypes;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorBuildingPayloads;
@@ -15,8 +25,10 @@ import com.alex.test.village.villagers.rancher.RanchOutside;
 import com.alex.test.village.villagers.rancher.RanchRoundUp;
 import com.alex.test.village.villagers.rancher.RanchStatus;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -68,7 +80,7 @@ import java.util.function.Supplier;
  * last few happenings (round 7). Opened from the Mayor's Buildings page it has Back to Mayor (round 8).
  * Look only.
  */
-public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu> {
+public final class RanchRoomScreen extends SizedContainerScreen<RanchRoomMenu> {
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 204, CARD_H = 40, KIND_H = 25;
     /** Over this many floor tiles the pen is drawn plain, without the world's blocks: recording them is slow. */
     private static final int MAX_REAL_TILES = 1500;
@@ -110,10 +122,10 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     /** The four kinds the Rancher keeps, in the order the card lists them, with their figure's colours. */
     private record Kind(EntityType<?> type, Item egg, int body, int head) {}
     private static final List<Kind> KINDS = List.of(
-            new Kind(EntityType.COW, Items.COW_SPAWN_EGG, 0xFF4B3621, 0xFF5E4630),
-            new Kind(EntityType.SHEEP, Items.SHEEP_SPAWN_EGG, 0xFFEDEDED, 0xFFD9C7B0),
-            new Kind(EntityType.PIG, Items.PIG_SPAWN_EGG, 0xFFF0A5A2, 0xFFF0A5A2),
-            new Kind(EntityType.CHICKEN, Items.CHICKEN_SPAWN_EGG, 0xFFF5D547, 0xFFF5D547));
+            new Kind(EntityTypes.COW, Items.COW_SPAWN_EGG, 0xFF4B3621, 0xFF5E4630),
+            new Kind(EntityTypes.SHEEP, Items.SHEEP_SPAWN_EGG, 0xFFEDEDED, 0xFFD9C7B0),
+            new Kind(EntityTypes.PIG, Items.PIG_SPAWN_EGG, 0xFFF0A5A2, 0xFFF0A5A2),
+            new Kind(EntityTypes.CHICKEN, Items.CHICKEN_SPAWN_EGG, 0xFFF5D547, 0xFFF5D547));
 
     /** A figure's size in blocks, adult: body length and width, leg height, back height, head size. */
     private record Figure(double length, double width, double legs, double top, double head) {}
@@ -294,17 +306,17 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     private static boolean hasProduct(Beast beast) {
         if (beast.baby()) return false;
         EntityType<?> type = typeOf(beast);
-        return type == EntityType.CHICKEN || type == EntityType.COW || type == EntityType.MOOSHROOM;
+        return type == EntityTypes.CHICKEN || type == EntityTypes.COW || type == EntityTypes.MOOSHROOM;
     }
 
     @Nullable private static EntityType<?> typeOf(Beast beast) {
-        return EntityType.byString(beast.type()).orElse(null);
+        return BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(beast.type())).orElse(null);
     }
 
     /** Something to collect from it now: a grown sheep's wool, a due egg or hide. */
     private static boolean readyToCollect(Beast beast, long now) {
         if (beast.baby()) return false;
-        if (typeOf(beast) == EntityType.SHEEP) return beast.wool() >= 0;
+        if (typeOf(beast) == EntityTypes.SHEEP) return beast.wool() >= 0;
         return hasProduct(beast) && beast.productAt() <= now;
     }
 
@@ -420,8 +432,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         Direction facing = Direction.from2DDataValue(beast.facing());
         boolean alongX = facing.getAxis() == Direction.Axis.X;
         double halfX = (alongX ? length : width) / 2, halfZ = (alongX ? width : length) / 2;
-        int body = type == EntityType.MOOSHROOM ? MOOSHROOM
-                : type == EntityType.SHEEP ? woolColor(beast.wool()) : kind.body();
+        int body = type == EntityTypes.MOOSHROOM ? MOOSHROOM
+                : type == EntityTypes.SHEEP ? woolColor(beast.wool()) : kind.body();
         if (mark != 0) {
             double edge = 0.12;
             view.addBox(x - halfX - edge, y + 0.01, z - halfZ - edge, x + halfX + edge, y + 0.05, z + halfZ + edge,
@@ -439,16 +451,16 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
 
     /** The card's kind for this animal; a mooshroom is drawn as a cow. Null when the Rancher has no such kind. */
     @Nullable private static Kind kindOf(@Nullable EntityType<?> type) {
-        EntityType<?> as = type == EntityType.MOOSHROOM ? EntityType.COW : type;
+        EntityType<?> as = type == EntityTypes.MOOSHROOM ? EntityTypes.COW : type;
         for (Kind kind : KINDS) if (kind.type() == as) return kind;
         return null;
     }
 
     @Nullable private static Figure figureOf(@Nullable EntityType<?> type) {
-        if (type == EntityType.COW || type == EntityType.MOOSHROOM) return COW_FIGURE;
-        if (type == EntityType.SHEEP) return SHEEP_FIGURE;
-        if (type == EntityType.PIG) return PIG_FIGURE;
-        if (type == EntityType.CHICKEN) return CHICKEN_FIGURE;
+        if (type == EntityTypes.COW || type == EntityTypes.MOOSHROOM) return COW_FIGURE;
+        if (type == EntityTypes.SHEEP) return SHEEP_FIGURE;
+        if (type == EntityTypes.PIG) return PIG_FIGURE;
+        if (type == EntityTypes.CHICKEN) return CHICKEN_FIGURE;
         return null;
     }
 
@@ -483,8 +495,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     private Map<String, Integer> others() {
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (Beast beast : pen().animals()) {
-            EntityType<?> type = EntityType.byString(beast.type()).orElse(null);
-            if (type != null && type != EntityType.MOOSHROOM && kindOf(type) != null) continue;
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(beast.type())).orElse(null);
+            if (type != null && type != EntityTypes.MOOSHROOM && kindOf(type) != null) continue;
             String name = type != null ? type.getDescription().getString() : beast.type();
             counts.merge(name, 1, Integer::sum);
         }
@@ -492,9 +504,9 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     private static String kindName(EntityType<?> type) {
-        if (type == EntityType.COW) return Tr.s("screen.dynamicvillages.ranch.kind.cows", "Cows");
-        if (type == EntityType.SHEEP) return Tr.s("screen.dynamicvillages.ranch.kind.sheep", "Sheep");
-        if (type == EntityType.PIG) return Tr.s("screen.dynamicvillages.ranch.kind.pigs", "Pigs");
+        if (type == EntityTypes.COW) return Tr.s("screen.dynamicvillages.ranch.kind.cows", "Cows");
+        if (type == EntityTypes.SHEEP) return Tr.s("screen.dynamicvillages.ranch.kind.sheep", "Sheep");
+        if (type == EntityTypes.PIG) return Tr.s("screen.dynamicvillages.ranch.kind.pigs", "Pigs");
         return Tr.s("screen.dynamicvillages.ranch.kind.chickens", "Chickens");
     }
 
@@ -540,12 +552,23 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     // Rendering
     // =========================================================================
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+        // 26.3 asks for the background before extractRenderState, so what the drawing below reads or fills is
+        // made ready here: a new snapshot's view, the mouse for the side panel's hover, and an empty tip list
+        // (cleared any later, this frame's hover texts would be gone before they are shown).
+        if (menu.version() != seenVersion || gameTime() >= nextMarkChange) {
+            seenVersion = menu.version();
+            buildPen();
+        }
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
+        tips.clear();
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
-        graphics.renderFakeItem(new ItemStack(ModItems.RANCH.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
+        graphics.fakeItem(new ItemStack(ModItems.RANCH.get()), x + PAD, y + 6);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
         headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(),
                 inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20));
         if (fromMayor()) {
@@ -562,7 +585,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     /** The colour key under the view, with the camera controls when there is room. */
-    private void renderKey(GuiGraphics graphics) {
+    private void renderKey(GuiGraphicsExtractor graphics) {
         int x = viewLeft(), y = viewBottom() + 5;
         x = keyEntry(graphics, x, y, READY, Tr.s("screen.dynamicvillages.ranch.key.ready", "Ready to collect"));
         x = keyEntry(graphics, x, y, IN_LOVE, Tr.s("screen.dynamicvillages.ranch.key.in_love", "In love"));
@@ -572,29 +595,29 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         x = keyEntry(graphics, x, y, TOKEN, Tr.s("screen.dynamicvillages.ranch.key.token", "Token"));
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate • Right-drag: pan • Scroll: zoom");
         if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
         }
     }
 
-    private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
+    private int keyEntry(GuiGraphicsExtractor graphics, int x, int y, int color, String label) {
         if (x + 11 + font.width(label) > viewRight()) return x;
         graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, x + 11, y, StorageUi.MUTED, false);
         return x + 11 + font.width(label) + 10;
     }
 
     /** Header controls: bordered, icon and label centred. */
-    private void headerButton(GuiGraphics graphics, int x, int width, @Nullable Item icon, String label, boolean hover) {
+    private void headerButton(GuiGraphicsExtractor graphics, int x, int width, @Nullable Item icon, String label, boolean hover) {
         int y = headerY();
         graphics.fill(x, y, x + width, y + 20, hover ? StorageUi.BUTTON_HOVER_BORDER : StorageUi.PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + 19, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
         int iconWidth = icon == null ? 0 : 20;
         int content = x + (width - iconWidth - font.width(label)) / 2;
-        if (icon != null) graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + iconWidth, y + 6, StorageUi.TEXT, false);
+        if (icon != null) graphics.fakeItem(new ItemStack(icon), content, y + 2);
+        LegacyGui.text(graphics, font, label, content + iconWidth, y + 6, StorageUi.TEXT, false);
     }
 
-    private void renderSidePanel(GuiGraphics graphics) {
+    private void renderSidePanel(GuiGraphicsExtractor graphics) {
         Snapshot pen = pen();
         int x = contentX(), width = contentWidth(), y = sideTop() + 6;
         int tiles = pen.floor().size();
@@ -604,11 +627,11 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
                 tiles, pen.capacity());
         StorageUi.row(graphics, x, y, width, CARD_H, false, false);
         graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, pen.valid() ? StorageUi.ACCENT : NOT_READY);
-        graphics.renderFakeItem(new ItemStack(Items.WHEAT), x + 8, y + 12);
-        graphics.drawString(font, trim(title.getString(), width - 36), x + 30, y + 6, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(detail, width - 36), x + 30, y + 17,
+        graphics.fakeItem(new ItemStack(Items.WHEAT), x + 8, y + 12);
+        LegacyGui.text(graphics, font, trim(title.getString(), width - 36), x + 30, y + 6, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, trim(detail, width - 36), x + 30, y + 17,
                 pen.valid() ? StorageUi.MUTED : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(extra, width - 36), x + 30, y + 28, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(extra, width - 36), x + 30, y + 28, StorageUi.MUTED, false);
 
         y += CARD_H + 8;
         if (!pen.valid()) {
@@ -661,18 +684,18 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             boolean hover = inside(lastMouseX, lastMouseY, x, y, width, rowH);
             StorageUi.row(graphics, x, y, width, rowH, false, hover);
             tips.add(new Tip(x, y, width, rowH, () -> kindTooltip(kind)));
-            graphics.renderFakeItem(new ItemStack(kind.egg()), x + 4, y + 4);
+            graphics.fakeItem(new ItemStack(kind.egg()), x + 4, y + 4);
             String count = Tr.s("screen.dynamicvillages.ranch.count", "%s / %s", heads, pen.capacity());
             int countX = x + width - 5 - font.width(count);
-            graphics.drawString(font, count, countX, y + 8, full ? StorageUi.GOLD : StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, count, countX, y + 8, full ? StorageUi.GOLD : StorageUi.TEXT, false);
             // The colour its figures have in the view.
             graphics.fill(countX - 12, y + 9, countX - 5, y + 16, kind.body());
-            graphics.drawString(font, trim(kindName(kind.type()), countX - x - 40), x + 24, y + 3, StorageUi.TEXT, false);
-            graphics.drawString(font, trim(herdText(herd[0], herd[1]), countX - x - 40), x + 24, y + 13,
+            LegacyGui.text(graphics, font, trim(kindName(kind.type()), countX - x - 40), x + 24, y + 3, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, trim(herdText(herd[0], herd[1]), countX - x - 40), x + 24, y + 13,
                     StorageUi.MUTED, false);
             int toneColor = line == null ? StorageUi.MUTED : toneColor(RanchStatus.tone(line.reason()));
             for (int i = 0; i < why.size(); i++) {
-                graphics.drawString(font, why.get(i), x + 24, y + 23 + i * 10, toneColor, false);
+                LegacyGui.text(graphics, font, why.get(i), x + 24, y + 23 + i * 10, toneColor, false);
             }
             y += rowH + 2;
         }
@@ -729,7 +752,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
      * One card per Rancher near a player (a note when there is none), then the pen's last few
      * happenings; room is kept for those, so many cards never push them off.
      */
-    private void renderRanchers(GuiGraphics graphics, int x, int y, int width) {
+    private void renderRanchers(GuiGraphicsExtractor graphics, int x, int y, int width) {
         List<RanchKeepers.Keeper> keepers = pen().keepers();
         if (keepers.isEmpty()) {
             y = drawNote(graphics, Tr.s("screen.dynamicvillages.ranch.keeper.none", "No Rancher works here yet. Give a Rancher Token to a villager without a job."),
@@ -753,10 +776,10 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
                 return;
             }
             StorageUi.row(graphics, x, y, width, height, false, false);
-            graphics.renderFakeItem(new ItemStack(ModItems.RANCHER_TOKEN.get()), x + 4, y + 4);
+            graphics.fakeItem(new ItemStack(ModItems.RANCHER_TOKEN.get()), x + 4, y + 4);
             String doing = RanchKeepers.text(keeper).getString();
-            graphics.drawString(font, trim(keeper.name(), width - 28), x + 24, y + 4, StorageUi.TEXT, false);
-            graphics.drawString(font, trim(doing, width - 28), x + 24, y + 14,
+            LegacyGui.text(graphics, font, trim(keeper.name(), width - 28), x + 24, y + 4, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, trim(doing, width - 28), x + 24, y + 14,
                     RanchKeepers.working(keeper.doing()) ? StorageUi.ACCENT : StorageUi.MUTED, false);
             tips.add(new Tip(x, y, width, 24, () -> List.of(Component.literal(keeper.name()),
                     Component.literal(doing).withStyle(ChatFormatting.GRAY))));
@@ -786,10 +809,10 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
      * The pen's last few happenings, newest first: one row each, how long ago on the right, gold for a
      * walk given up; hover for the whole line. Returns the y below it.
      */
-    private int renderLately(GuiGraphics graphics, int x, int y, int width) {
+    private int renderLately(GuiGraphicsExtractor graphics, int x, int y, int width) {
         List<RanchHappenings.Happening> recent = pen().recent();
         if (recent.isEmpty() || y + font.lineHeight > sideBottom() - 4) return y;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.ranch.happen.header", "Lately at this pen"), x, y, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.ranch.happen.header", "Lately at this pen"), x, y, StorageUi.TEXT, false);
         y += font.lineHeight + 4;
         long now = gameTime();
         for (RanchHappenings.Happening line : recent) {
@@ -799,8 +822,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             int agoX = x + width - font.width(ago);
             boolean trouble = RanchHappenings.isTrouble(line);
             graphics.fill(x, y + 2, x + 4, y + 6, trouble ? CHECK_TIP : CHECK_NONE);
-            graphics.drawString(font, trim(text, agoX - x - 12), x + 8, y, trouble ? StorageUi.GOLD : StorageUi.TEXT, false);
-            graphics.drawString(font, ago, agoX, y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, trim(text, agoX - x - 12), x + 8, y, trouble ? StorageUi.GOLD : StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, ago, agoX, y, StorageUi.MUTED, false);
             tips.add(new Tip(x, y - 1, width, LATELY_H, () -> List.of(Component.literal(text),
                     Component.literal(ago).withStyle(ChatFormatting.GRAY))));
             y += LATELY_H;
@@ -867,7 +890,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         return new Flow(xs, ys, chips.isEmpty() ? 0 : cy + CHIP_H);
     }
 
-    private void drawChips(GuiGraphics graphics, List<Chip> chips, Flow flow, int x, int y) {
+    private void drawChips(GuiGraphicsExtractor graphics, List<Chip> chips, Flow flow, int x, int y) {
         for (int i = 0; i < chips.size(); i++) {
             Chip chip = chips.get(i);
             int cx = x + flow.xs()[i], cy = y + flow.ys()[i], w = chipWidth(chip);
@@ -878,7 +901,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     /** Shears, lead and empty buckets in its pack, each an icon and a word. */
-    private void renderPack(GuiGraphics graphics, RanchKeepers.Keeper keeper, int x, int y) {
+    private void renderPack(GuiGraphicsExtractor graphics, RanchKeepers.Keeper keeper, int x, int y) {
         x = packItem(graphics, x, y, Items.SHEARS,
                 keeper.shears() ? Tr.s("screen.dynamicvillages.ranch.pack.yes", "Yes") : Tr.s("screen.dynamicvillages.ranch.pack.none", "None"),
                 keeper.shears() ? StorageUi.ACCENT : StorageUi.DENIED, keeper.shears()
@@ -906,9 +929,9 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     /** An item icon with its word after it; returns where the next one starts. */
-    private int packItem(GuiGraphics graphics, int x, int y, Item icon, String word, int color, List<Component> tip) {
-        graphics.renderFakeItem(new ItemStack(icon), x, y);
-        graphics.drawString(font, word, x + 18, y + 4, color, false);
+    private int packItem(GuiGraphicsExtractor graphics, int x, int y, Item icon, String word, int color, List<Component> tip) {
+        graphics.fakeItem(new ItemStack(icon), x, y);
+        LegacyGui.text(graphics, font, word, x + 18, y + 4, color, false);
         int width = 18 + font.width(word);
         List<Component> lines = new ArrayList<>();
         for (int i = 0; i < tip.size(); i++) {
@@ -923,7 +946,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     // =========================================================================
 
     /** One row per animal outside, this pen's own first, each with why it is or is not led in. */
-    private void renderOutside(GuiGraphics graphics, int x, int y, int width) {
+    private void renderOutside(GuiGraphicsExtractor graphics, int x, int y, int width) {
         RanchOutside.Result outside = pen().outside();
         List<RanchOutside.Outsider> list = outside.listed();
         if (list.isEmpty()) {
@@ -943,17 +966,17 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             }
             StorageUi.row(graphics, x, y, width, rowH, false, inside(lastMouseX, lastMouseY, x, y, width, rowH));
             tips.add(new Tip(x, y, width, rowH, () -> outsiderTooltip(out)));
-            EntityType<?> type = EntityType.byString(out.type()).orElse(null);
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(out.type())).orElse(null);
             Kind kind = kindOf(type);
-            if (kind != null) graphics.renderFakeItem(new ItemStack(kind.egg()), x + 4, y + (rowH - 16) / 2);
+            if (kind != null) graphics.fakeItem(new ItemStack(kind.egg()), x + 4, y + (rowH - 16) / 2);
             String far = Tr.s("screen.dynamicvillages.ranch.outside.blocks", "%s blocks", out.distance());
             int farX = x + width - 5 - font.width(far);
-            graphics.drawString(font, far, farX, y + 3, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, far, farX, y + 3, StorageUi.MUTED, false);
             graphics.fill(farX - 12, y + 3, farX - 5, y + 10, out.stray() ? STRAY : LOOSE);
-            graphics.drawString(font, trim(outsiderTitle(out, type), farX - x - 40), x + 24, y + 3, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, trim(outsiderTitle(out, type), farX - x - 40), x + 24, y + 3, StorageUi.TEXT, false);
             int color = toneColor(RanchRoundUp.tone(why.reason()));
             for (int l = 0; l < lines.size(); l++) {
-                graphics.drawString(font, lines.get(l), x + 24, y + 13 + l * 10, color, false);
+                LegacyGui.text(graphics, font, lines.get(l), x + 24, y + 13 + l * 10, color, false);
             }
             y += rowH + 2;
         }
@@ -988,7 +1011,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
 
     /** An animal outside, hovered in the list or the view: why, who leads it, where it stands. */
     private List<Component> outsiderTooltip(RanchOutside.Outsider out) {
-        EntityType<?> type = EntityType.byString(out.type()).orElse(null);
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(out.type())).orElse(null);
         List<Component> lines = new ArrayList<>();
         lines.add(Component.literal(outsiderTitle(out, type)));
         lines.add(RanchRoundUp.text(out.why()).withColor(toneColor(RanchRoundUp.tone(out.why().reason()))));
@@ -1012,7 +1035,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     // =========================================================================
 
     /** A small dot in the top right corner of a tab. */
-    private void tabDot(GuiGraphics graphics, int tab, int color) {
+    private void tabDot(GuiGraphicsExtractor graphics, int tab, int color) {
         int dotX = tabX(tab) + tabWidth() - 6;
         graphics.fill(dotX, tabY() + 2, dotX + 4, tabY() + 6, color);
     }
@@ -1044,7 +1067,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
                         ? new Check(CHECK_OK, Tr.s("screen.dynamicvillages.ranch.check.flat", "Flat ground in and out of the gate"))
                         : new Check(CHECK_TIP, Tr.s("screen.dynamicvillages.ranch.check.snags", "Stairs or slabs at the gate: animals on a lead can snag on half steps.")));
             }
-            int[] sheep = herd(EntityType.SHEEP);
+            int[] sheep = herd(EntityTypes.SHEEP);
             if (sheep[0] + sheep[1] > 0) {
                 out.add(scan.grass() == 0
                         ? new Check(CHECK_BAD, Tr.s("screen.dynamicvillages.ranch.check.no_grass", "No grass in the pen: sheared sheep only grow their wool back by eating grass."))
@@ -1146,11 +1169,11 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     /** The check list: a coloured square, then the line (green fine, red to fix, gold a tip, grey to know). */
-    private void renderChecks(GuiGraphics graphics, List<Check> checks, int x, int y, int width) {
+    private void renderChecks(GuiGraphicsExtractor graphics, List<Check> checks, int x, int y, int width) {
         for (Check check : checks) {
             if (y + font.lineHeight > sideBottom() - 4) break;
             if (check.color() == 0) {
-                graphics.drawString(font, trim(check.text(), width), x, y + 2, StorageUi.TEXT, false);
+                LegacyGui.text(graphics, font, trim(check.text(), width), x, y + 2, StorageUi.TEXT, false);
                 y += font.lineHeight + 5;
                 continue;
             }
@@ -1167,8 +1190,8 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         for (Beast beast : pen().animals()) {
             if (!readyToCollect(beast, now)) continue;
             EntityType<?> type = typeOf(beast);
-            if (type == EntityType.CHICKEN) eggs++;
-            else if (type == EntityType.SHEEP) sheep++;
+            if (type == EntityTypes.CHICKEN) eggs++;
+            else if (type == EntityTypes.SHEEP) sheep++;
             else hides++;
         }
         List<String> parts = new ArrayList<>();
@@ -1214,7 +1237,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         List<String> stocked = new ArrayList<>();
         for (RanchStatus.Stock stock : line.stock()) {
             if (stock.stored() > 0) stocked.add(Tr.s("screen.dynamicvillages.ranch.other_count", "%s (%s)",
-                    stock.item().getDescription().getString(), stock.stored()));
+                    Legacy.itemName(stock.item()).getString(), stock.stored()));
         }
         lines.add((stocked.isEmpty()
                 ? Tr.c("screen.dynamicvillages.ranch.tip.kind.stored_none", "None of its food in storage")
@@ -1224,7 +1247,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             lines.add(Tr.c("screen.dynamicvillages.ranch.tip.kind.pack", "The Rancher carries %s, a pair eats %s",
                     line.carried(), line.perPair()).withStyle(ChatFormatting.GRAY));
         }
-        if (kind.type() == EntityType.PIG) {
+        if (kind.type() == EntityTypes.PIG) {
             lines.add(Tr.c("screen.dynamicvillages.ranch.tip.kind.kept", "The Rancher keeps up to 8 of each for the pigs, not for its lunch")
                     .withStyle(ChatFormatting.GRAY));
         }
@@ -1232,10 +1255,10 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     }
 
     /** Wrapped text from {@code y}; returns the line below it. */
-    private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
+    private int drawNote(GuiGraphicsExtractor graphics, String note, int x, int y, int width, int color) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
             if (y + font.lineHeight > sideBottom() - 4) break;
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += font.lineHeight + 1;
         }
         return y;
@@ -1245,32 +1268,25 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         return StorageUi.trim(font, value, width);
     }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion || gameTime() >= nextMarkChange) {
-            seenVersion = menu.version();
-            buildPen();
-        }
-        // super.render draws the background, and with it the view, once.
-        lastMouseX = mouseX;
-        lastMouseY = mouseY;
-        tips.clear();
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        // The background, drawn just before this, built the view and this frame's tips. The hover is read
+        // after this pass, when the view is painted.
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.setHovered(view.isDragging() ? null : view.pick(mouseX, mouseY));
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
         // The last drawn first: a chip lies over its Rancher's card.
         for (int i = tips.size() - 1; i >= 0; i--) {
             Tip tip = tips.get(i);
             if (inside(mouseX, mouseY, tip.x(), tip.y(), tip.width(), tip.height())) {
-                graphics.renderComponentTooltip(font, tip.lines().get(), mouseX, mouseY);
+                graphics.setComponentTooltipForNextFrame(font, tip.lines().get(), mouseX, mouseY);
                 return;
             }
         }
         BlockPos hovered = view.hovered();
         if (hovered == null) return;
         List<Component> lines = tooltipFor(hovered);
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        if (!lines.isEmpty()) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
     }
 
     /** The animals on the hovered tile, else what the gate, pond or token spot is. */
@@ -1292,12 +1308,12 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
                 for (String detail : details(beast, type, now)) {
                     lines.add(Component.literal(detail).withStyle(ChatFormatting.GRAY));
                 }
-                if (type == EntityType.MOOSHROOM) {
+                if (type == EntityTypes.MOOSHROOM) {
                     notes.add(Tr.s("screen.dynamicvillages.ranch.tip.mooshroom", "The Rancher combs its hide and milks it, but never breeds it"));
                 } else if (kindOf(type) == null) {
                     notes.add(Tr.s("screen.dynamicvillages.ranch.tip.other", "The Rancher leaves this animal alone"));
                 }
-                if (!beast.baby() && (type == EntityType.COW || type == EntityType.MOOSHROOM)) {
+                if (!beast.baby() && (type == EntityTypes.COW || type == EntityTypes.MOOSHROOM)) {
                     notes.add(pen.milkWanted() > 0
                             ? Tr.s("screen.dynamicvillages.ranch.tip.milk_now", "The Cook wants milk for a cake, so cows are milked now")
                             : Tr.s("screen.dynamicvillages.ranch.tip.milk_later", "Cows are milked only when the Cook wants milk for a cake"));
@@ -1344,10 +1360,10 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         }
         if (kindOf(type) == null) return out;
         if (!beast.baby()) {
-            if (type == EntityType.SHEEP) {
+            if (type == EntityTypes.SHEEP) {
                 out.add(beast.wool() >= 0 ? Tr.s("screen.dynamicvillages.ranch.tip.woolly", "Woolly: ready to shear")
                         : Tr.s("screen.dynamicvillages.ranch.tip.sheared", "Sheared: it eats grass to grow its wool back"));
-            } else if (type == EntityType.CHICKEN) {
+            } else if (type == EntityTypes.CHICKEN) {
                 out.add(beast.productAt() <= now ? Tr.s("screen.dynamicvillages.ranch.tip.egg_ready", "Egg ready to collect")
                         : Tr.s("screen.dynamicvillages.ranch.tip.egg_in", "Next egg %s", in(beast.productAt() - now)));
             } else {
@@ -1355,7 +1371,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
                         : Tr.s("screen.dynamicvillages.ranch.tip.hide_in", "Next hide %s", in(beast.productAt() - now)));
             }
         }
-        if (type == EntityType.MOOSHROOM) return out;
+        if (type == EntityTypes.MOOSHROOM) return out;
         if (beast.baby()) {
             out.add(beast.grownAt() > now ? Tr.s("screen.dynamicvillages.ranch.tip.grows", "Grows up %s", in(beast.grownAt() - now))
                     : Tr.s("screen.dynamicvillages.ranch.tip.grows_soon", "Grows up any moment now"));
@@ -1388,7 +1404,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         }
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+    @Override protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         // Everything is drawn in screen coordinates by renderBg.
     }
 
@@ -1396,14 +1412,17 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20)) {
             view.resetCamera();
             return true;
         }
         if (button == 0 && fromMayor() && inside(mouseX, mouseY, mayorX(), headerY(), mayorWidth(), 20)) {
             MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-            PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+            ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
             return true;
         }
         if (button == 0 && pen().valid()) {
@@ -1415,17 +1434,23 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
             }
         }
         if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         view.endDrag(button);
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

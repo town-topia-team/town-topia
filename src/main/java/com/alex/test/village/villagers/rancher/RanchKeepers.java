@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -172,10 +174,10 @@ public final class RanchKeepers {
     }
 
     private static MutableComponent feed(@Nullable EntityType<?> kind) {
-        if (kind == EntityType.COW) return Tr.c("screen.dynamicvillages.ranch.doing.feed_cows", "Feeding a pair of cows");
-        if (kind == EntityType.SHEEP) return Tr.c("screen.dynamicvillages.ranch.doing.feed_sheep", "Feeding a pair of sheep");
-        if (kind == EntityType.PIG) return Tr.c("screen.dynamicvillages.ranch.doing.feed_pigs", "Feeding a pair of pigs");
-        if (kind == EntityType.CHICKEN) return Tr.c("screen.dynamicvillages.ranch.doing.feed_chickens", "Feeding a pair of chickens");
+        if (kind == EntityTypes.COW) return Tr.c("screen.dynamicvillages.ranch.doing.feed_cows", "Feeding a pair of cows");
+        if (kind == EntityTypes.SHEEP) return Tr.c("screen.dynamicvillages.ranch.doing.feed_sheep", "Feeding a pair of sheep");
+        if (kind == EntityTypes.PIG) return Tr.c("screen.dynamicvillages.ranch.doing.feed_pigs", "Feeding a pair of pigs");
+        if (kind == EntityTypes.CHICKEN) return Tr.c("screen.dynamicvillages.ranch.doing.feed_chickens", "Feeding a pair of chickens");
         return Tr.c("screen.dynamicvillages.ranch.doing.feed", "Feeding a pair to breed");
     }
 }

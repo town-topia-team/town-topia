@@ -12,6 +12,7 @@ import net.minecraft.world.item.component.CustomData;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * A Charter (realms, plan docs/features/economy/2026-12-19-linked-villages.plan.md): a Town Hall token with a
@@ -38,30 +39,30 @@ public final class Charter {
     public static boolean hasNote(ItemStack stack) {
         if (!VillageTokenBinding.isTownHallToken(stack) || VillageTokenBinding.isBound(stack)) return false;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.getUnsafe().contains(KEY);
+        return data != null && data.contains(KEY);
     }
 
     /** The note, or null for a plain Town Hall token, a bound one, or a note that cannot be read. */
     @Nullable
     public static Note read(ItemStack stack) {
         if (!hasNote(stack)) return null;
-        CompoundTag tag = stack.get(DataComponents.CUSTOM_DATA).getUnsafe();
-        if (!tag.contains(KEY, Tag.TAG_COMPOUND)) return null;
-        CompoundTag note = tag.getCompound(KEY);
-        if (!note.hasUUID(TAG_REALM) || !note.hasUUID(TAG_BUYER)
-                || !note.contains(TAG_DIMENSION, Tag.TAG_STRING)) return null;
-        String dimension = note.getString(TAG_DIMENSION);
+        CompoundTag tag = stack.get(DataComponents.CUSTOM_DATA).copyTag();
+        if (!LegacyNbt.contains(tag, KEY, Tag.TAG_COMPOUND)) return null;
+        CompoundTag note = tag.getCompoundOrEmpty(KEY);
+        if (!LegacyNbt.hasUUID(note, TAG_REALM) || !LegacyNbt.hasUUID(note, TAG_BUYER)
+                || !LegacyNbt.contains(note, TAG_DIMENSION, Tag.TAG_STRING)) return null;
+        String dimension = note.getStringOr(TAG_DIMENSION, "");
         if (dimension.isBlank()) return null;
-        return new Note(note.getUUID(TAG_REALM), dimension, note.getUUID(TAG_BUYER));
+        return new Note(LegacyNbt.getUUID(note, TAG_REALM), dimension, LegacyNbt.getUUID(note, TAG_BUYER));
     }
 
     /** A new Charter for {@code village}'s realm, bought by {@code buyer}. Server only (the shop). */
     public static ItemStack make(VillageManager village, UUID buyer) {
         ItemStack stack = new ItemStack(ModItems.TOWN_HALL.get());
         CompoundTag note = new CompoundTag();
-        note.putUUID(TAG_REALM, village.realmId());
-        note.putString(TAG_DIMENSION, village.getLevel().dimension().location().toString());
-        note.putUUID(TAG_BUYER, buyer);
+        LegacyNbt.putUUID(note, TAG_REALM, village.realmId());
+        note.putString(TAG_DIMENSION, village.getLevel().dimension().identifier().toString());
+        LegacyNbt.putUUID(note, TAG_BUYER, buyer);
         CompoundTag data = new CompoundTag();
         data.put(KEY, note);
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
@@ -76,7 +77,7 @@ public final class Charter {
      */
     public static void strip(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        if (data != null && data.getUnsafe().contains(KEY)) {
+        if (data != null && data.contains(KEY)) {
             CompoundTag copy = data.copyTag();
             copy.remove(KEY);
             if (copy.isEmpty()) stack.remove(DataComponents.CUSTOM_DATA);

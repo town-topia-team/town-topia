@@ -1,16 +1,23 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.MerchantTradePayloads;
 import com.alex.test.ui.MerchantMenu;
 import com.alex.test.village.visitors.MerchantCatalog;
 import com.alex.test.village.visitors.MerchantOffer;
 import com.alex.test.village.visitors.MerchantPricing;
-import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Util;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -25,9 +32,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
  *
  * <p>Every place that is drawn and clicked comes from one rectangle method ({@code sellButton()}, {@code tabRect(i)} ...),
  * so drawing and clicking cannot drift apart. The hover text of a frame is kept in {@link #tip} and drawn last in
- * {@link #render}, above the items.
+ * {@link #extractRenderState}, above the items.
  */
-public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> {
+public final class MerchantScreen extends SizedContainerScreen<MerchantMenu> {
 
     // ---------------------------------------------------------------- sizes (GUI pixels from the window's top-left)
 
@@ -61,7 +68,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     /** Paper buttons: fill, hover, greyed, and their text. */
     private static final int BTN = 0xFFDCC9A0, BTN_HOVER = 0xFFEADBB8, BTN_OFF = 0xFFCDBB94, BTN_SHADE = 0xFFB59E74, INK_OFF = 0xFFA08A68;
 
-    private static final ResourceLocation PLANKS = ResourceLocation.withDefaultNamespace("textures/block/spruce_planks.png");
+    private static final Identifier PLANKS = Identifier.withDefaultNamespace("textures/block/spruce_planks.png");
     private static final int PLANK_TILE = 32;
 
     // ---------------------------------------------------------------- the coin's pixel art (16 x 16, both faces)
@@ -165,14 +172,16 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     // ================================================================ drawing
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        tip = null;
-        super.render(graphics, mouseX, mouseY, partialTick);
-        if (tip != null) graphics.renderTooltip(font, font.split(Component.literal(tip), TIP_W), mouseX, mouseY);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        // The stall (extractBackground) is drawn before this each frame and leaves its hover text in tip: tip is cleared there.
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        if (tip != null) graphics.setTooltipForNextFrame(font, font.split(Component.literal(tip), TIP_W), mouseX, mouseY);
     }
 
     @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+        tip = null;
         page = Math.min(page, pageCount() - 1);
         if (!menu.offers().isEmpty()) selected = Math.min(selected, menu.offers().size() - 1);
         noteCoin();
@@ -193,12 +202,12 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** The wooden stall, its awning and the shade under it. */
-    private void stall(GuiGraphics graphics) {
+    private void stall(GuiGraphicsExtractor graphics) {
         int x = leftPos, y = topPos;
         int top = y + AWNING_H - 2;
         graphics.fill(x + 3, top + 3, x + WIDTH + 3, y + HEIGHT + 3, 0x55000000);          // drop shadow
         graphics.fill(x - 1, top - 1, x + WIDTH + 1, y + HEIGHT + 1, OUTLINE);
-        graphics.blit(PLANKS, x, top, 0, 0, WIDTH, y + HEIGHT - top, PLANK_TILE, PLANK_TILE);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, PLANKS, x, top, 0, 0, WIDTH, y + HEIGHT - top, PLANK_TILE, PLANK_TILE);
         graphics.fill(x, top, x + WIDTH, y + HEIGHT, 0x50000000);
         graphics.fill(x, top, x + WIDTH, top + 1, 0x40FFFFFF);
         graphics.fill(x, top, x + 1, y + HEIGHT, 0x40FFFFFF);
@@ -225,20 +234,20 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** His name, his purse, and the emeralds the player carries (plus change he owes them). */
-    private void header(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void header(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = leftPos, y = topPos;
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), x + 12, y + 24);
-        graphics.drawString(font, trim(title.getString(), 190), x + 34, y + 23, TITLE_GOLD, true);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), x + 12, y + 24);
+        LegacyGui.text(graphics, font, trim(title.getString(), 190), x + 34, y + 23, TITLE_GOLD, true);
         String purse = menu.purse() == 0
                 ? Tr.s("screen.dynamicvillages.merchant.out_of_emeralds", "Merchant is out of emeralds")
                 : menu.purse() > 0 ? Tr.s("screen.dynamicvillages.merchant.purse", "He has %s emeralds to spend", menu.purse()) : "";
         if (!purse.isEmpty())
-            graphics.drawString(font, trim(purse, 190), x + 34, y + 35, menu.purse() == 0 ? 0xFFFF8A80 : WOOD_TEXT, true);
+            LegacyGui.text(graphics, font, trim(purse, 190), x + 34, y + 35, menu.purse() == 0 ? 0xFFFF8A80 : WOOD_TEXT, true);
 
         R chip = carriedChip();
         pill(graphics, chip);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), chip.x() + 2, chip.y() + 1);
-        graphics.drawString(font, Integer.toString(emeralds()), chip.x() + 21, chip.y() + 5, 0xFFFFFFFF, true);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), chip.x() + 2, chip.y() + 1);
+        LegacyGui.text(graphics, font, Integer.toString(emeralds()), chip.x() + 21, chip.y() + 5, 0xFFFFFFFF, true);
         if (chip.has(mouseX, mouseY)) tip = Tr.s("screen.dynamicvillages.merchant.carry_tip", "Emeralds you carry.");
         if (menu.change() > 0 && menu.purse() != 0) {
             String saved = Tr.s("screen.dynamicvillages.merchant.saved_change", "Saved change: %s",
@@ -246,7 +255,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             int w = font.width(saved) + 10;
             R pill = new R(chip.x() - w - 4, chip.y(), w, chip.h());
             pill(graphics, pill);
-            graphics.drawString(font, saved, pill.x() + 5, pill.y() + 5, 0xFFA5E8A0, true);
+            LegacyGui.text(graphics, font, saved, pill.x() + 5, pill.y() + 5, 0xFFA5E8A0, true);
             if (pill.has(mouseX, mouseY))
                 tip = Tr.s("screen.dynamicvillages.merchant.saved_change_tip",
                         "Part of an emerald the merchants owe you here. It's added to your next sale.");
@@ -254,7 +263,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** A ledger tab on top of the panel; the open one runs into the paper below it. */
-    private void tab(GuiGraphics graphics, int i, String label, ItemStack icon, boolean active, int mouseX, int mouseY) {
+    private void tab(GuiGraphicsExtractor graphics, int i, String label, ItemStack icon, boolean active, int mouseX, int mouseY) {
         R r = tabRect(i);
         boolean hovered = r.has(mouseX, mouseY);
         int bottom = active ? r.y() + r.h() + 1 : r.y() + r.h();
@@ -264,17 +273,17 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         int textW = font.width(label);
         int startX = r.x() + (r.w() - textW - 11) / 2;
         smallItem(graphics, icon, startX, r.y() + 4, 0.5F);
-        graphics.drawString(font, label, startX + 11, r.y() + 4, active ? INK : INK_MUTED, false);
+        LegacyGui.text(graphics, font, label, startX + 11, r.y() + 4, active ? INK : INK_MUTED, false);
     }
 
     // ---------------------------------------------------------------- what he buys
 
-    private void renderBuys(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderBuys(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = leftPos;
         if (pageCount() > 1) {
             String pageLabel = (page + 1) + " / " + pageCount();
             smallButton(graphics, pagePrev(), "<", page > 0, mouseX, mouseY);
-            graphics.drawString(font, pageLabel, pagePrev().x() + 32 - font.width(pageLabel) / 2, topPos + TAB_Y + 3, WOOD_TEXT, true);
+            LegacyGui.text(graphics, font, pageLabel, pagePrev().x() + 32 - font.width(pageLabel) / 2, topPos + TAB_Y + 3, WOOD_TEXT, true);
             smallButton(graphics, pageNext(), ">", page + 1 < pageCount(), mouseX, mouseY);
         }
         int first = page * PAGE_SIZE;
@@ -300,7 +309,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
 
         int dy = topPos + DETAIL_Y;
         if (menu.offers().isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.no_requests", "The merchant has no requests today."),
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.no_requests", "The merchant has no requests today."),
                     x + PANEL_X + 10, dy + 26, INK_MUTED, false);
             return;
         }
@@ -319,23 +328,23 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         String reason = tradeReason(selected, item, quantity, payout);
 
         detailItem(graphics, item, dy);
-        graphics.drawString(font, trim((menu.wanted(offer) ? "\u2605 " : "") + item.getHoverName().getString(), 170),
+        LegacyGui.text(graphics, font, trim((menu.wanted(offer) ? "\u2605 " : "") + item.getHoverName().getString(), 170),
                 x + PANEL_X + 40, dy + 9, INK, false);
-        graphics.drawString(font, trim(offer.profession(), 170), x + PANEL_X + 40, dy + 20, INK_MUTED, false);
+        LegacyGui.text(graphics, font, trim(offer.profession(), 170), x + PANEL_X + 40, dy + 20, INK_MUTED, false);
         String have = Tr.s("screen.dynamicvillages.merchant.you_have", "You have %s", owned(item));
-        graphics.drawString(font, have, x + PANEL_X + PANEL_W - 10 - font.width(have), dy + 9,
+        LegacyGui.text(graphics, font, have, x + PANEL_X + PANEL_W - 10 - font.width(have), dy + 9,
                 owned(item) >= quantity ? INK_MUTED : BAD, false);
 
         R toggle = quantityToggle();
         segmented(graphics, toggle, Integer.toString(item.getMaxStackSize() / 2), Integer.toString(item.getMaxStackSize()),
                 half, mouseX, mouseY);
         R pay = payoutArea();
-        graphics.drawString(font, "\u2192", pay.x() - 22, pay.y() + 6, INK_MUTED, false);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), pay.x(), pay.y() + 2);
+        LegacyGui.text(graphics, font, "\u2192", pay.x() - 22, pay.y() + 6, INK_MUTED, false);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), pay.x(), pay.y() + 2);
         String payoutLabel = Integer.toString(payout);
-        graphics.drawString(font, payoutLabel, pay.x() + 19, pay.y() + 6, priceColour, false);
+        LegacyGui.text(graphics, font, payoutLabel, pay.x() + 19, pay.y() + 6, priceColour, false);
         if (saves > 0)
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.saved_suffix", "+ %s saved",
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.saved_suffix", "+ %s saved",
                     MerchantPricing.formatChange(saves)), pay.x() + 23 + font.width(payoutLabel), pay.y() + 6, INK_MUTED, false);
         if (pay.has(mouseX, mouseY)) {
             tip = price < base ? Tr.s("screen.dynamicvillages.merchant.price_down",
@@ -373,7 +382,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
 
     // ---------------------------------------------------------------- his own wares (project 2 R7)
 
-    private void renderSale(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderSale(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = leftPos, dy = topPos + DETAIL_Y;
         int count = menu.wareCount();
         if (count == 0) {
@@ -402,17 +411,17 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         int left = menu.wareLeft(saleSelected);
         detailItem(graphics, lot, dy);
         String name = lot.getHoverName().getString() + (lot.getCount() > 1 ? " x" + lot.getCount() : "");
-        graphics.drawString(font, trim(name, 200), x + PANEL_X + 40, dy + 9, INK, false);
+        LegacyGui.text(graphics, font, trim(name, 200), x + PANEL_X + 40, dy + 9, INK, false);
         if (menu.wareRare(saleSelected))
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.rare_label", "\u2605 Rare find today"),
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.rare_label", "\u2605 Rare find today"),
                     x + PANEL_X + 40, dy + 20, LOT_GOLD, false);
         String leftLabel = left > 0 ? Tr.s("screen.dynamicvillages.merchant.left", "%s left", left)
                 : Tr.s("screen.dynamicvillages.merchant.sold_out", "Sold out");
-        graphics.drawString(font, leftLabel, x + PANEL_X + PANEL_W - 10 - font.width(leftLabel), dy + 9,
+        LegacyGui.text(graphics, font, leftLabel, x + PANEL_X + PANEL_W - 10 - font.width(leftLabel), dy + 9,
                 left > 0 ? INK_MUTED : BAD, false);
         R pay = payoutArea();
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), pay.x(), pay.y() + 2);
-        graphics.drawString(font, Integer.toString(price), pay.x() + 19, pay.y() + 6,
+        graphics.fakeItem(new ItemStack(Items.EMERALD), pay.x(), pay.y() + 2);
+        LegacyGui.text(graphics, font, Integer.toString(price), pay.x() + 19, pay.y() + 6,
                 !minecraft.player.getAbilities().instabuild && emeralds() < price ? BAD : INK, false);
         String reason = buyReason(saleSelected);
         R buy = actionButton();
@@ -423,7 +432,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
                     : price == 1 ? Tr.s("screen.dynamicvillages.merchant.buy_for_one", "Buy %s for 1 emerald", name)
                     : Tr.s("screen.dynamicvillages.merchant.buy_for", "Buy %1$s for %2$s emeralds", name, price);
         if (buyTried && !menu.buyStatus().isEmpty())
-            graphics.drawString(font, trim(menu.buyStatus(), 100), x + PANEL_X + 10, dy + 40,
+            LegacyGui.text(graphics, font, trim(menu.buyStatus(), 100), x + PANEL_X + 10, dy + 40,
                     menu.buySuccess() ? GOOD : BAD, false);
     }
 
@@ -443,11 +452,11 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         seenCoin = now;
     }
 
-    private void renderGames(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderGames(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int px = leftPos + PANEL_X, py = topPos + PANEL_Y;
         // ---- the coin, on the left
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.coin.title", "Coin flip"), px + 8, py + 6, INK, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.merchant.coin.rule", "Bet 1, call it, win 2."), COIN_W - 16),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.coin.title", "Coin flip"), px + 8, py + 6, INK, false);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.merchant.coin.rule", "Bet 1, call it, win 2."), COIN_W - 16),
                 px + 8, py + 17, INK_MUTED, false);
         graphics.fill(px + COIN_W, py + 6, px + COIN_W + 1, py + PANEL_H - 6, PARCHMENT_SHADE);      // the fold between
 
@@ -479,7 +488,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         };
         if (!said.isEmpty()) {
             said = trim(said, COIN_W - 10);
-            graphics.drawString(font, said, (int) cx - font.width(said) / 2, py + 72,
+            LegacyGui.text(graphics, font, said, (int) cx - font.width(said) / 2, py + 72,
                     status == 2 ? GOOD : status >= 3 ? BAD : INK, false);
         }
         String coinWhy = coinReason();
@@ -498,56 +507,57 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         var auc = menu.auction();
         if (auc == null) {
             String none = Tr.s("screen.dynamicvillages.merchant.auction.none", "No auction this visit.");
-            graphics.drawString(font, none, ax + (AUC_W - font.width(none)) / 2, py + PANEL_H / 2 - 4, INK_MUTED, false);
+            LegacyGui.text(graphics, font, none, ax + (AUC_W - font.width(none)) / 2, py + PANEL_H / 2 - 4, INK_MUTED, false);
             // wrapped, centred in the panel (12-21: one trimmed line ran past it at large GUI scales)
             var lines = font.split(Component.literal(Tr.s("screen.dynamicvillages.merchant.coin.hint",
                     "Call heads or tails. If the coin lands your way, he pays you 2 emeralds.")), PANEL_W - 24);
             int ly = dy + (DETAIL_H - lines.size() * 11 + 2) / 2;
             for (var line : lines) {
-                graphics.drawString(font, line, px + (PANEL_W - font.width(line)) / 2, ly, INK_MUTED, false);
+                LegacyGui.text(graphics, font, line, px + (PANEL_W - font.width(line)) / 2, ly, INK_MUTED, false);
                 ly += 11;
             }
             return;
         }
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.tab_auction", "Auction"), ax + 6, py + 6, INK, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.tab_auction", "Auction"), ax + 6, py + 6, INK, false);
         ItemStack lot = lotStack(auc.lotId());
         R lotSlot = new R(ax + 6, py + 18, 36, 36);
         graphics.fill(lotSlot.x() - 1, lotSlot.y() - 1, lotSlot.x() + lotSlot.w() + 1, lotSlot.y() + lotSlot.h() + 1, RARE_GOLD);
         slot(graphics, lotSlot, SLOT_FILL);
+        // PORT-CHECK: the lot is the game's 16 px item picture drawn twice as big here; look whether it is still sharp.
         smallItem(graphics, lot, lotSlot.x() + 2, lotSlot.y() + 2, 2F);
         if (lotSlot.has(mouseX, mouseY))
             tip = String.join("\n", getTooltipFromItem(minecraft, lot).stream().map(Component::getString).toList());
         int textX = ax + 48, textW = AUC_W - 54;
-        graphics.drawString(font, trim(lot.getHoverName().getString(), textW), textX, py + 19, LOT_GOLD, false);
+        LegacyGui.text(graphics, font, trim(lot.getHoverName().getString(), textW), textX, py + 19, LOT_GOLD, false);
         var top = auc.top();
         boolean mine = top != null && top.player().equals(minecraft.player.getUUID().toString());
         String topLine = top == null ? Tr.s("screen.dynamicvillages.merchant.auction.no_bids", "No bids yet. Opens at %s.", auc.minNext())
                 : mine ? Tr.s("screen.dynamicvillages.merchant.auction.yours", "You hold the top bid: %s", top.amount())
                 : Tr.s("screen.dynamicvillages.merchant.auction.top", "Top: %1$s by %2$s", top.amount(), top.name());
-        graphics.drawString(font, trim(topLine, textW), textX, py + 31, mine ? GOOD : INK, false);
+        LegacyGui.text(graphics, font, trim(topLine, textW), textX, py + 31, mine ? GOOD : INK, false);
         // auc.left(): ticks until bidding closes; the same words as the notice board
         String time = auc.closed() ? closedText(auc) : com.alex.test.client.MerchantAuctionBoard.timeText(auc.left());
         boolean late = auc.closed() || auc.left() < com.alex.test.entity.merchant.MerchantAuction.LAST_HOUR;
-        graphics.drawString(font, trim(time, textW), textX, py + 43, late ? BAD : INK_MUTED, false);
+        LegacyGui.text(graphics, font, trim(time, textW), textX, py + 43, late ? BAD : INK_MUTED, false);
         if (auc.lastBids().size() > 1) {
             graphics.fill(ax + 6, py + 60, ax + AUC_W - 6, py + 61, PARCHMENT_SHADE);
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.auction.earlier", "Earlier bids"), ax + 6, py + 65, INK_MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.auction.earlier", "Earlier bids"), ax + 6, py + 65, INK_MUTED, false);
             int line = 0;
             for (int i = auc.lastBids().size() - 2; i >= 0 && line < 4; i--, line++) {      // earlier bids, newest first
                 var b = auc.lastBids().get(i);
                 int ly = py + 77 + line * 11;
                 smallItem(graphics, new ItemStack(Items.EMERALD), ax + 6, ly, 0.5F);
-                graphics.drawString(font, trim(b.amount() + "  " + b.name(), AUC_W - 24), ax + 17, ly, INK_MUTED, false);
+                LegacyGui.text(graphics, font, trim(b.amount() + "  " + b.name(), AUC_W - 24), ax + 17, ly, INK_MUTED, false);
             }
         }
 
         if (bidAmount < auc.minNext()) bidAmount = auc.minNext();
         int lx = leftPos + PANEL_X + 10;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.merchant.auction.your_bid", "Your bid"), lx, dy + 8, INK_MUTED, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.merchant.auction.your_bid", "Your bid"), lx, dy + 8, INK_MUTED, false);
         R box = new R(lx - 2, dy + 19, 80, 20);
         sunken(graphics, box);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), box.x() + 2, box.y() + 2);
-        graphics.drawString(font, Integer.toString(bidAmount), box.x() + 22, box.y() + 6, INK, false);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), box.x() + 2, box.y() + 2);
+        LegacyGui.text(graphics, font, Integer.toString(bidAmount), box.x() + 22, box.y() + 6, INK, false);
         String[] steps = {"+1", "+5", "+10%", Tr.s("screen.dynamicvillages.merchant.auction.lowest", "Lowest")};
         for (int i = 0; i < steps.length; i++) smallButton(graphics, bidStep(i), steps[i], !auc.closed(), mouseX, mouseY);
         String why = bidReason(auc);
@@ -557,16 +567,16 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             tip = !why.isEmpty() ? why : Tr.s("screen.dynamicvillages.merchant.auction.bid_tip",
                     "Bid %s emeralds. They are held, and handed straight back if someone bids more.", bidAmount);
         String said2 = menu.coinStatus() == 4 ? "" : menu.coinText();
-        if (!said2.isEmpty()) graphics.drawString(font, trim(said2, 220), lx, dy + 46, BAD, false);
+        if (!said2.isEmpty()) LegacyGui.text(graphics, font, trim(said2, 220), lx, dy + 46, BAD, false);
     }
 
     /** The coin, {@code spin} its width (1 face on, 0 edge on), {@code scale} 1 = 32 px; {@code faded}: a used flip. */
-    private void drawCoin(GuiGraphics graphics, float cx, float cy, float spin, float scale, boolean heads, boolean faded) {
+    private void drawCoin(GuiGraphicsExtractor graphics, float cx, float cy, float spin, float scale, boolean heads, boolean faded) {
         float width = Math.max(0.12F, Math.abs(spin));
         int[] pixels = heads ? HEADS_PIXELS : TAILS_PIXELS;
-        graphics.pose().pushPose();
-        graphics.pose().translate(cx, cy, 0);
-        graphics.pose().scale(2F * scale * width, 2F * scale, 1F);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(cx, cy);
+        graphics.pose().scale(2F * scale * width, 2F * scale);
         for (int i = 0; i < 256; i++) {
             int c = pixels[i];
             if (c == 0) continue;
@@ -574,24 +584,24 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             int px = i % 16 - 8, py = i / 16 - 8;
             graphics.fill(px, py, px + 1, py + 1, c);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** A soft round glow behind the landed coin. */
-    private void drawDisc(GuiGraphics graphics, float cx, float cy, float scale, int colour) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(cx, cy, 0);
-        graphics.pose().scale(2F * scale, 2F * scale, 1F);
+    private void drawDisc(GuiGraphicsExtractor graphics, float cx, float cy, float scale, int colour) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(cx, cy);
+        graphics.pose().scale(2F * scale, 2F * scale);
         for (int i = 0; i < 256; i++) {
             if (HEADS_PIXELS[i] == 0) continue;
             int px = i % 16 - 8, py = i / 16 - 8;
             graphics.fill(px, py, px + 1, py + 1, colour);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** The coin's shadow on the counter, smaller as it rises. */
-    private static void shadow(GuiGraphics graphics, float cx, float y, float size) {
+    private static void shadow(GuiGraphicsExtractor graphics, float cx, float y, float size) {
         int half = Math.round(12 * Mth.clamp(size, 0.35F, 1F));
         graphics.fill((int) cx - half, (int) y, (int) cx + half, (int) y + 2, 0x40000000);
         graphics.fill((int) cx - half + 3, (int) y + 2, (int) cx + half - 3, (int) y + 3, 0x25000000);
@@ -656,7 +666,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     // ---------------------------------------------------------------- drawing pieces
 
     /** Warm paper with a dark brown edge, lit at the top left. */
-    private static void parchment(GuiGraphics graphics, int x, int y, int w, int h) {
+    private static void parchment(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
         graphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, BROWN_EDGE);
         graphics.fill(x, y, x + w, y + h, PARCHMENT);
         graphics.fill(x, y, x + w, y + 1, PARCHMENT_LIGHT);
@@ -666,20 +676,20 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** A dark see-through pill on the wood. */
-    private static void pill(GuiGraphics graphics, R r) {
+    private static void pill(GuiGraphicsExtractor graphics, R r) {
         graphics.fill(r.x(), r.y(), r.x() + r.w(), r.y() + r.h(), 0x70000000);
         graphics.fill(r.x(), r.y(), r.x() + r.w(), r.y() + 1, 0x30FFFFFF);
     }
 
     /** A box set into the paper. */
-    private static void sunken(GuiGraphics graphics, R r) {
+    private static void sunken(GuiGraphicsExtractor graphics, R r) {
         graphics.fill(r.x(), r.y(), r.x() + r.w(), r.y() + r.h(), PARCHMENT_LIGHT);
         graphics.fill(r.x(), r.y(), r.x() + r.w() - 1, r.y() + r.h() - 1, PARCHMENT_SHADE);
         graphics.fill(r.x() + 1, r.y() + 1, r.x() + r.w() - 1, r.y() + r.h() - 1, 0xFFDCCBA4);
     }
 
     /** A slot pressed into the paper: a soft shadow along the top and left, lit along the bottom and right. */
-    private static void slot(GuiGraphics graphics, R r, int fill) {
+    private static void slot(GuiGraphicsExtractor graphics, R r, int fill) {
         graphics.fill(r.x(), r.y(), r.x() + r.w(), r.y() + r.h(), fill);
         graphics.fill(r.x(), r.y(), r.x() + r.w(), r.y() + 1, SLOT_SHADOW);
         graphics.fill(r.x(), r.y(), r.x() + 1, r.y() + r.h(), SLOT_SHADOW);
@@ -688,7 +698,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** A 1 px ring round a box. */
-    private static void ring(GuiGraphics graphics, int x0, int y0, int x1, int y1, int colour) {
+    private static void ring(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int colour) {
         graphics.fill(x0, y0, x1, y0 + 1, colour);
         graphics.fill(x0, y1 - 1, x1, y1, colour);
         graphics.fill(x0, y0, x0 + 1, y1, colour);
@@ -696,44 +706,42 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
     }
 
     /** One ware: its slot (dark ring and light paper when chosen, {@code corner} star colour or 0), faded when sold out. */
-    private void card(GuiGraphics graphics, R r, ItemStack item, boolean chosen, boolean hovered, boolean dim, int corner) {
+    private void card(GuiGraphicsExtractor graphics, R r, ItemStack item, boolean chosen, boolean hovered, boolean dim, int corner) {
         R s = new R(r.x() + (CARD_W - SLOT) / 2, r.y() + 1, SLOT, SLOT);
         slot(graphics, s, chosen ? SLOT_CHOSEN : hovered && !dim ? SLOT_HOVER : SLOT_FILL);
         if (chosen) ring(graphics, s.x() - 1, s.y() - 1, s.x() + SLOT + 1, s.y() + SLOT + 1, INK);
         else if (corner != 0) ring(graphics, s.x() - 1, s.y() - 1, s.x() + SLOT + 1, s.y() + SLOT + 1, corner);
-        graphics.renderFakeItem(item, s.x() + 3, s.y() + 3);
-        graphics.renderItemDecorations(font, item, s.x() + 3, s.y() + 3);
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 300);
+        graphics.fakeItem(item, s.x() + 3, s.y() + 3);
+        graphics.itemDecorations(font, item, s.x() + 3, s.y() + 3);
+        // Drawn after the item, so both go over it.
         if (dim) graphics.fill(s.x() + 1, s.y() + 1, s.x() + SLOT - 1, s.y() + SLOT - 1, 0xB0E8D9B5);
-        if (corner != 0 && !dim) graphics.drawString(font, "\u2605", s.x() + SLOT - 5, s.y() - 3, corner, true);
-        graphics.pose().popPose();
+        if (corner != 0 && !dim) LegacyGui.text(graphics, font, "\u2605", s.x() + SLOT - 5, s.y() - 3, corner, true);
     }
 
     /** Under a ware's slot: a small emerald and its price, or "Sold out" when {@code text} is null. */
-    private void cardPrice(GuiGraphics graphics, R r, String text, int colour) {
+    private void cardPrice(GuiGraphicsExtractor graphics, R r, String text, int colour) {
         int y = r.y() + SLOT + 5;
         if (text == null) {
             String sold = trim(Tr.s("screen.dynamicvillages.merchant.sold_out", "Sold out"), CARD_W + 4);
-            graphics.drawString(font, sold, r.x() + (CARD_W - font.width(sold)) / 2, y, colour, false);
+            LegacyGui.text(graphics, font, sold, r.x() + (CARD_W - font.width(sold)) / 2, y, colour, false);
             return;
         }
         int w = 9 + font.width(text);
         int sx = r.x() + (CARD_W - w) / 2;
         smallItem(graphics, new ItemStack(Items.EMERALD), sx, y, 0.5F);
-        graphics.drawString(font, text, sx + 9, y, colour, false);
+        LegacyGui.text(graphics, font, text, sx + 9, y, colour, false);
     }
 
     /** The chosen ware in the detail panel, in its own slot. */
-    private void detailItem(GuiGraphics graphics, ItemStack item, int dy) {
+    private void detailItem(GuiGraphicsExtractor graphics, ItemStack item, int dy) {
         R s = new R(leftPos + PANEL_X + 10, dy + 8, SLOT, SLOT);
         slot(graphics, s, SLOT_FILL);
-        graphics.renderFakeItem(item, s.x() + 3, s.y() + 3);
-        graphics.renderItemDecorations(font, item, s.x() + 3, s.y() + 3);
+        graphics.fakeItem(item, s.x() + 3, s.y() + 3);
+        graphics.itemDecorations(font, item, s.x() + 3, s.y() + 3);
     }
 
     /** Two halves in one sunken box: the chosen half raised. */
-    private void segmented(GuiGraphics graphics, R r, String left, String right, boolean leftChosen, int mouseX, int mouseY) {
+    private void segmented(GuiGraphicsExtractor graphics, R r, String left, String right, boolean leftChosen, int mouseX, int mouseY) {
         sunken(graphics, r);
         int mid = r.x() + r.w() / 2;
         R on = leftChosen ? new R(r.x() + 1, r.y() + 1, mid - r.x() - 1, r.h() - 2) : new R(mid, r.y() + 1, r.x() + r.w() - 1 - mid, r.h() - 2);
@@ -744,12 +752,12 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             if (overLeft != leftChosen)
                 graphics.fill(overLeft ? r.x() + 1 : mid, r.y() + 1, overLeft ? mid : r.x() + r.w() - 1, r.y() + r.h() - 1, 0x30FFFFFF);
         }
-        graphics.drawString(font, left, r.x() + r.w() / 4 - font.width(left) / 2, r.y() + 5, leftChosen ? INK : INK_MUTED, false);
-        graphics.drawString(font, right, r.x() + 3 * r.w() / 4 - font.width(right) / 2, r.y() + 5, leftChosen ? INK_MUTED : INK, false);
+        LegacyGui.text(graphics, font, left, r.x() + r.w() / 4 - font.width(left) / 2, r.y() + 5, leftChosen ? INK : INK_MUTED, false);
+        LegacyGui.text(graphics, font, right, r.x() + 3 * r.w() / 4 - font.width(right) / 2, r.y() + 5, leftChosen ? INK_MUTED : INK, false);
     }
 
     /** A paper button: a brown edge, lit along the top, shaded along the bottom; greyed when it can't be pressed. */
-    private void paperButton(GuiGraphics graphics, R r, boolean enabled, int mouseX, int mouseY) {
+    private void paperButton(GuiGraphicsExtractor graphics, R r, boolean enabled, int mouseX, int mouseY) {
         int x0 = r.x(), y0 = r.y(), x1 = r.x() + r.w(), y1 = r.y() + r.h();
         graphics.fill(x0, y0, x1, y1, enabled ? BROWN_EDGE : PARCHMENT_SHADE);
         graphics.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, !enabled ? BTN_OFF : r.has(mouseX, mouseY) ? BTN_HOVER : BTN);
@@ -758,23 +766,23 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         graphics.fill(x0 + 1, y1 - 2, x1 - 1, y1 - 1, BTN_SHADE);
     }
 
-    private void smallButton(GuiGraphics graphics, R r, String label, boolean enabled, int mouseX, int mouseY) {
+    private void smallButton(GuiGraphicsExtractor graphics, R r, String label, boolean enabled, int mouseX, int mouseY) {
         paperButton(graphics, r, enabled, mouseX, mouseY);
-        graphics.drawString(font, label, r.x() + (r.w() - font.width(label) + 1) / 2, r.y() + (r.h() - 7) / 2,
+        LegacyGui.text(graphics, font, label, r.x() + (r.w() - font.width(label) + 1) / 2, r.y() + (r.h() - 7) / 2,
                 enabled ? INK : INK_OFF, false);
     }
 
     /** Heads or Tails: a paper button with the coin's face beside the word. */
-    private void coinButton(GuiGraphics graphics, R r, String label, boolean heads, boolean enabled, int mouseX, int mouseY) {
+    private void coinButton(GuiGraphicsExtractor graphics, R r, String label, boolean heads, boolean enabled, int mouseX, int mouseY) {
         paperButton(graphics, r, enabled, mouseX, mouseY);
         int w = 11 + font.width(label);
         int sx = r.x() + (r.w() - w) / 2;
         drawCoin(graphics, sx + 4, r.y() + r.h() / 2F, 1F, 0.28F, heads, !enabled);
-        graphics.drawString(font, label, sx + 11, r.y() + (r.h() - 7) / 2, enabled ? INK : INK_OFF, false);
+        LegacyGui.text(graphics, font, label, sx + 11, r.y() + (r.h() - 7) / 2, enabled ? INK : INK_OFF, false);
     }
 
     /** Sell, Buy, Bid: the one green button on the screen; a greyed paper button when it can't be pressed. */
-    private void primaryButton(GuiGraphics graphics, R r, String label, boolean enabled, int mouseX, int mouseY) {
+    private void primaryButton(GuiGraphicsExtractor graphics, R r, String label, boolean enabled, int mouseX, int mouseY) {
         if (!enabled) {
             smallButton(graphics, r, label, false, mouseX, mouseY);
             return;
@@ -785,26 +793,29 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         graphics.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, hovered ? 0xFF46A055 : 0xFF3A8A47);
         graphics.fill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, 0xFF6DB878);
         graphics.fill(x0 + 1, y1 - 2, x1 - 1, y1 - 1, 0xFF2C6B37);
-        graphics.drawString(font, label, r.x() + (r.w() - font.width(label) + 1) / 2, r.y() + (r.h() - 7) / 2, 0xFFFFFFFF, true);
+        LegacyGui.text(graphics, font, label, r.x() + (r.w() - font.width(label) + 1) / 2, r.y() + (r.h() - 7) / 2, 0xFFFFFFFF, true);
     }
 
-    private void centred(GuiGraphics graphics, String text, int y, int colour) {
-        graphics.drawString(font, text, leftPos + PANEL_X + (PANEL_W - font.width(text)) / 2, y, colour, false);
+    private void centred(GuiGraphicsExtractor graphics, String text, int y, int colour) {
+        LegacyGui.text(graphics, font, text, leftPos + PANEL_X + (PANEL_W - font.width(text)) / 2, y, colour, false);
     }
 
-    private void smallItem(GuiGraphics graphics, ItemStack item, int x, int y, float scale) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1.0F);
-        graphics.renderFakeItem(item, 0, 0);
-        graphics.pose().popPose();
+    private void smallItem(GuiGraphicsExtractor graphics, ItemStack item, int x, int y, float scale) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(scale, scale);
+        graphics.fakeItem(item, 0, 0);
+        graphics.pose().popMatrix();
     }
 
     // ================================================================ clicks
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
+        if (button != 0) return super.mouseClicked(event, doubleClick);
         if (tabRect(0).has(mouseX, mouseY)) {
             saleMode = false;
             gamesMode = false;
@@ -819,8 +830,8 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             gamesMode = true;
             return true;
         }
-        if (gamesMode) return gamesClicked(mouseX, mouseY) || super.mouseClicked(mouseX, mouseY, button);
-        if (saleMode) return saleClicked(mouseX, mouseY) || super.mouseClicked(mouseX, mouseY, button);
+        if (gamesMode) return gamesClicked(mouseX, mouseY) || super.mouseClicked(event, doubleClick);
+        if (saleMode) return saleClicked(mouseX, mouseY) || super.mouseClicked(event, doubleClick);
         if (pageCount() > 1 && pagePrev().has(mouseX, mouseY)) {
             changePage(-1);
             return true;
@@ -852,11 +863,11 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             int payout = menu.payout(half ? MerchantPricing.lotCents(menu.priceCents(selected)) : menu.priceCents(selected));
             if (tradeReason(selected, item, quantity, payout).isEmpty()) {
                 lastAttempt = selected;
-                PacketDistributor.sendToServer(new MerchantTradePayloads.Sell(menu.merchantId(), selected, half));
+                ClientPacketDistributor.sendToServer(new MerchantTradePayloads.Sell(menu.merchantId(), selected, half));
             }
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     private boolean gamesClicked(double mouseX, double mouseY) {
@@ -864,7 +875,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         if (heads || tailsButton().has(mouseX, mouseY)) {
             if (coinReason().isEmpty()) {
                 lastCall = heads ? 1 : 0;
-                PacketDistributor.sendToServer(new com.alex.test.network.MerchantGamePayloads.Act(
+                ClientPacketDistributor.sendToServer(new com.alex.test.network.MerchantGamePayloads.Act(
                         menu.merchantId(), com.alex.test.network.MerchantGamePayloads.COIN, lastCall));
             }
             return true;
@@ -883,7 +894,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
             return true;
         }
         if (actionButton().has(mouseX, mouseY)) {
-            if (bidReason(auc).isEmpty()) PacketDistributor.sendToServer(new com.alex.test.network.MerchantGamePayloads.Act(
+            if (bidReason(auc).isEmpty()) ClientPacketDistributor.sendToServer(new com.alex.test.network.MerchantGamePayloads.Act(
                     menu.merchantId(), com.alex.test.network.MerchantGamePayloads.BID, bidAmount));
             return true;
         }
@@ -902,7 +913,7 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         if (count > 0 && actionButton().has(mouseX, mouseY)) {
             if (buyReason(saleSelected).isEmpty()) {
                 buyTried = true;
-                PacketDistributor.sendToServer(new MerchantTradePayloads.Buy(menu.merchantId(), saleSelected));
+                ClientPacketDistributor.sendToServer(new MerchantTradePayloads.Buy(menu.merchantId(), saleSelected));
             }
             return true;
         }
@@ -967,5 +978,5 @@ public final class MerchantScreen extends AbstractContainerScreen<MerchantMenu> 
         return font.width(value) <= width ? value : font.plainSubstrByWidth(value, width - 6) + "...";
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {}
+    @Override protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {}
 }

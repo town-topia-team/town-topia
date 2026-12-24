@@ -8,7 +8,7 @@ import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.guard.settings.GuardMobPolicy;
 import com.alex.test.village.villagers.guard.settings.GuardSettings;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 
@@ -26,7 +26,7 @@ public final class GuardThreatRules {
     /** How long a village's "which friendly mobs are turned hostile" answer is reused. */
     private static final int VILLAGE_POLICY_TTL_TICKS = 100;
 
-    private record VillagePolicy(long until, Set<ResourceLocation> turnedHostile) {}
+    private record VillagePolicy(long until, Set<Identifier> turnedHostile) {}
 
     private static final Map<UUID, VillagePolicy> VILLAGE_POLICIES = new HashMap<>();
 
@@ -68,16 +68,16 @@ public final class GuardThreatRules {
     }
 
     /** Whether a defender of the village has the normally-friendly mob {@code id} ticked on. */
-    public static boolean villageTurnedHostile(VillageManager manager, long now, ResourceLocation id) {
+    public static boolean villageTurnedHostile(VillageManager manager, long now, Identifier id) {
         VillagePolicy policy = VILLAGE_POLICIES.get(manager.getVillageId());
         if (policy == null || now >= policy.until() || now < policy.until() - VILLAGE_POLICY_TTL_TICKS) {
-            Set<ResourceLocation> turned = new HashSet<>();
+            Set<Identifier> turned = new HashSet<>();
             for (VillagerModel model : manager.getVillagers()) {
                 NpcEntity npc = model.puppet();
                 if (npc == null || !npc.getProfession().isDefender()) continue;
                 GuardSettings settings = GuardSettings.of(npc);
                 if (!settings.attackHostileMobs()) continue;
-                for (ResourceLocation friendly : GuardMobPolicy.defaultDisabled()) {
+                for (Identifier friendly : GuardMobPolicy.defaultDisabled()) {
                     if (settings.isMobAllowed(friendly)) turned.add(friendly);
                 }
             }
@@ -94,7 +94,7 @@ public final class GuardThreatRules {
 
     public static boolean isHostileMonsterForGuard(NpcEntity guard, @Nullable Entity entity) {
         if (!GuardMobPolicy.isGuardAttackCandidate(entity)) return false;
-        if (entity.isInWaterOrBubble()) return false;
+        if (entity.isInWater()) return false;
         GuardSettings settings = GuardSettings.of(guard);
         return settings.attackHostileMobs()
                 && settings.isMobAllowed(entity.getType());
@@ -109,6 +109,6 @@ public final class GuardThreatRules {
     public static boolean isSelfDefenseTarget(NpcEntity guard, @Nullable Entity entity, int memoryTicks) {
         if (entity == null || entity != guard.getLastHurtByMob()) return false;
         if (guard.tickCount - guard.getLastHurtByMobTimestamp() > memoryTicks) return false;
-        return GuardMobPolicy.isHostileCreature(entity) && !entity.isInWaterOrBubble();
+        return GuardMobPolicy.isHostileCreature(entity) && !entity.isInWater();
     }
 }

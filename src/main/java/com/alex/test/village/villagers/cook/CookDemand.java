@@ -3,7 +3,7 @@ package com.alex.test.village.villagers.cook;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 
 import javax.annotation.Nullable;
@@ -49,18 +49,18 @@ public final class CookDemand {
      * folds yesterday into the running figure.
      */
     public static void observe(CompoundTag data, long gameTime, long day, Map<Item, Integer> storage) {
-        if (data.contains(TAG_LAST_LOOK) && gameTime - data.getLong(TAG_LAST_LOOK) < LOOK_TICKS
-                && gameTime >= data.getLong(TAG_LAST_LOOK)) return;
+        if (data.contains(TAG_LAST_LOOK) && gameTime - data.getLongOr(TAG_LAST_LOOK, 0L) < LOOK_TICKS
+                && gameTime >= data.getLongOr(TAG_LAST_LOOK, 0L)) return;
         data.putLong(TAG_LAST_LOOK, gameTime);
 
-        CompoundTag today = data.getCompound(TAG_TODAY);
-        if (data.contains(TAG_DAY) && data.getLong(TAG_DAY) != day) {
-            foldDay(data, today, Math.max(1, day - data.getLong(TAG_DAY)));
+        CompoundTag today = data.getCompoundOrEmpty(TAG_TODAY);
+        if (data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) != day) {
+            foldDay(data, today, Math.max(1, day - data.getLongOr(TAG_DAY, 0L)));
             today = new CompoundTag();
         }
         data.putLong(TAG_DAY, day);
 
-        CompoundTag seen = data.getCompound(TAG_SEEN);
+        CompoundTag seen = data.getCompoundOrEmpty(TAG_SEEN);
         CompoundTag now = new CompoundTag();
         for (CookActivity.Recipe recipe : CookActivity.recipes()) {
             Item dish = recipe.result();
@@ -68,8 +68,8 @@ public final class CookDemand {
             int count = storage.getOrDefault(dish, 0);
             now.putInt(key, count);
             if (!seen.contains(key)) continue;
-            int taken = Math.min(MAX_TAKEN_PER_LOOK, seen.getInt(key) - count);
-            if (taken > 0) today.putInt(key, today.getInt(key) + taken);
+            int taken = Math.min(MAX_TAKEN_PER_LOOK, seen.getIntOr(key, 0) - count);
+            if (taken > 0) today.putInt(key, today.getIntOr(key, 0) + taken);
         }
         data.put(TAG_SEEN, now);
         data.put(TAG_TODAY, today);
@@ -82,9 +82,9 @@ public final class CookDemand {
      * changed while away, and the first look back would count that as eaten.
      */
     public static void recordAwayDay(CompoundTag data, long day, Map<Item, Integer> eaten) {
-        CompoundTag today = data.getCompound(TAG_TODAY);
-        if (data.contains(TAG_DAY) && data.getLong(TAG_DAY) != day) {
-            foldDay(data, today, Math.max(1, day - data.getLong(TAG_DAY)));
+        CompoundTag today = data.getCompoundOrEmpty(TAG_TODAY);
+        if (data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) != day) {
+            foldDay(data, today, Math.max(1, day - data.getLongOr(TAG_DAY, 0L)));
             today = new CompoundTag();
         }
         data.putLong(TAG_DAY, day);
@@ -92,7 +92,7 @@ public final class CookDemand {
             int count = eaten.getOrDefault(recipe.result(), 0);
             if (count <= 0) continue;
             String key = key(recipe.result());
-            today.putInt(key, today.getInt(key) + count);
+            today.putInt(key, today.getIntOr(key, 0) + count);
         }
         data.put(TAG_TODAY, today);
         data.remove(TAG_SEEN);
@@ -105,7 +105,7 @@ public final class CookDemand {
      */
     public static void skipUncountedDays(CompoundTag data, long days, long today) {
         if (days <= 0L || !data.contains(TAG_DAY)) return;
-        data.putLong(TAG_DAY, Math.max(data.getLong(TAG_DAY), Math.min(today, data.getLong(TAG_DAY) + days)));
+        data.putLong(TAG_DAY, Math.max(data.getLongOr(TAG_DAY, 0L), Math.min(today, data.getLongOr(TAG_DAY, 0L) + days)));
     }
 
     /**
@@ -114,33 +114,33 @@ public final class CookDemand {
      * long absence does not leave an old appetite standing.
      */
     private static void foldDay(CompoundTag data, CompoundTag today, long days) {
-        CompoundTag daily = data.getCompound(TAG_DAILY);
+        CompoundTag daily = data.getCompoundOrEmpty(TAG_DAILY);
         for (CookActivity.Recipe recipe : CookActivity.recipes()) {
             String key = key(recipe.result());
-            double value = daily.getDouble(key);
-            value = value * (1.0 - NEW_DAY_WEIGHT) + today.getInt(key) * NEW_DAY_WEIGHT;
+            double value = daily.getDoubleOr(key, 0d);
+            value = value * (1.0 - NEW_DAY_WEIGHT) + today.getIntOr(key, 0) * NEW_DAY_WEIGHT;
             for (long missed = 1; missed < Math.min(days, 7); missed++) value *= 1.0 - NEW_DAY_WEIGHT;
             daily.putDouble(key, value);
         }
         data.put(TAG_DAILY, daily);
-        data.putInt(TAG_DAYS, data.getInt(TAG_DAYS) + 1);
+        data.putInt(TAG_DAYS, data.getIntOr(TAG_DAYS, 0) + 1);
     }
 
     /** Dishes eaten a day, or null until a whole day has been seen. */
     @Nullable
     public static Map<Item, Double> perDay(CompoundTag data) {
-        if (data.getInt(TAG_DAYS) <= 0) return null;
-        CompoundTag daily = data.getCompound(TAG_DAILY);
+        if (data.getIntOr(TAG_DAYS, 0) <= 0) return null;
+        CompoundTag daily = data.getCompoundOrEmpty(TAG_DAILY);
         Map<Item, Double> perDay = new HashMap<>();
         for (CookActivity.Recipe recipe : CookActivity.recipes()) {
-            double value = daily.getDouble(key(recipe.result()));
+            double value = daily.getDoubleOr(key(recipe.result()), 0d);
             if (value > 0) perDay.put(recipe.result(), value);
         }
         return perDay;
     }
 
     private static String key(Item item) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         return id.toString();
     }
 }

@@ -6,6 +6,7 @@ import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
+import com.alex.test.util.Legacy;
 
 /**
  * The map window's facts besides what is drawn: the land in chunks, who draws the map, how far it is, and what the
@@ -40,7 +41,7 @@ public record MapStatus(int minX, int minZ, int maxX, int maxZ, BlockPos townHal
         if (map != null) for (VillageMap.Placed placed : map.drawnSince(0, land)) newest = Math.max(newest, placed.sheet().day());
         return new MapStatus(land[0], land[1], land[2], land[3], hall.immutable(),
                 best == null ? "" : best.name(), best == null ? 0 : best.level(),
-                VillageMaps.today(player.serverLevel()), newest,
+                VillageMaps.today(player.level()), newest,
                 map == null ? 0 : map.drawnOf(land), map == null ? 0 : map.sheetsNoted(),
                 map == null ? VillageMap.NEVER : map.firstFullDay(),
                 mayDraw(player, village), isFriend(player, village), isOwner(player, village));
@@ -58,8 +59,8 @@ public record MapStatus(int minX, int minZ, int maxX, int maxZ, BlockPos townHal
 
     /** The owner; anyone in a village nobody owns or with claims off; an operator. */
     public static boolean isOwner(ServerPlayer player, VillageManager village) {
-        return !village.claim().hasOwner() || !VillageManagerRegistry.get(player.server).claimsEnabled()
-                || village.claim().isOwner(player.getUUID()) || player.hasPermissions(2);
+        return !village.claim().hasOwner() || !VillageManagerRegistry.get(player.level().getServer()).claimsEnabled()
+                || village.claim().isOwner(player.getUUID()) || Legacy.hasPermission(player, 2);
     }
 
     public void write(FriendlyByteBuf buf) {

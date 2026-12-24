@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior.combat;
 
+import net.minecraft.tags.ItemTags;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.villagers.guard.CombatRank;
@@ -11,13 +13,12 @@ import com.alex.test.village.villagers.guard.settings.GuardMobPolicy;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.monster.AbstractIllager;
-import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.entity.monster.illager.AbstractIllager;
+import net.minecraft.world.entity.monster.skeleton.AbstractSkeleton;
 import net.minecraft.world.entity.monster.Creeper;
-import net.minecraft.world.entity.monster.Drowned;
+import net.minecraft.world.entity.monster.zombie.Drowned;
 import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
@@ -435,7 +436,7 @@ public final class GuardShieldTactics {
     @Nullable
     private Mob axeAboutToFall(NpcEntity npc, int strikeLandTicks) {
         for (Mob mob : meleeNear) {
-            if (!mob.isAlive() || !(mob.getMainHandItem().getItem() instanceof AxeItem)) continue;
+            if (!mob.isAlive() || !mob.getMainHandItem().is(ItemTags.AXES)) continue;
             if (!mob.isWithinMeleeAttackRange(npc)) continue;
             int hitIn = knownHitIn(npc, mob);
             if (hitIn >= 0 && hitIn <= DODGE_WARN_TICKS && hitIn < strikeLandTicks) return mob;

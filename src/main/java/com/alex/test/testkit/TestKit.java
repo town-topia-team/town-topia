@@ -106,7 +106,7 @@ public final class TestKit {
     public static void setSimulatedPlayer(BlockPos pos, ResourceKey<Level> dimension) {
         simulatedPlayerPos = pos;
         simulatedPlayerDim = dimension;
-        DynamicVillages.LOGGER.info("[TestKit] Simulated player set at {} in {}.", pos, dimension.location());
+        DynamicVillages.LOGGER.info("[TestKit] Simulated player set at {} in {}.", pos, dimension.identifier());
     }
 
     public static void clearSimulatedPlayer() {

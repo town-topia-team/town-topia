@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.tradesman.behavior;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.VillagerModel;
@@ -47,7 +49,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
@@ -1067,16 +1069,16 @@ public final class TradesmanActivity extends WorkActivity {
 
     private static Map<Item, Integer> boxGoods(Context ctx) {
         expireBoxNotes(ctx);
-        return readBoxGoods(ctx.npc().getBrainData().getCompound(TAG_SELL_BOX));
+        return readBoxGoods(ctx.npc().getBrainData().getCompoundOrEmpty(TAG_SELL_BOX));
     }
 
     private static Map<Item, Integer> readBoxGoods(CompoundTag notes) {
-        CompoundTag saved = notes.getCompound("goods");
+        CompoundTag saved = notes.getCompoundOrEmpty("goods");
         Map<Item, Integer> goods = new HashMap<>();
-        for (String id : saved.getAllKeys()) {
-            ResourceLocation key = ResourceLocation.tryParse(id);
+        for (String id : saved.keySet()) {
+            Identifier key = Identifier.tryParse(id);
             Item item = key == null ? null : BuiltInRegistries.ITEM.getOptional(key).orElse(null);
-            if (item != null && item != Items.AIR && saved.getInt(id) > 0) goods.put(item, saved.getInt(id));
+            if (item != null && item != Items.AIR && saved.getIntOr(id, 0) > 0) goods.put(item, saved.getIntOr(id, 0));
         }
         return goods;
     }
@@ -1088,10 +1090,10 @@ public final class TradesmanActivity extends WorkActivity {
 
     private static void addBoxGoods(Context ctx, Item item, int units) {
         CompoundTag notes = writeBoxNotes(ctx);
-        if (!notes.contains("goods", Tag.TAG_COMPOUND)) notes.put("goods", new CompoundTag());
-        CompoundTag goods = notes.getCompound("goods");
+        if (!LegacyNbt.contains(notes, "goods", Tag.TAG_COMPOUND)) notes.put("goods", new CompoundTag());
+        CompoundTag goods = notes.getCompoundOrEmpty("goods");
         String id = BuiltInRegistries.ITEM.getKey(item).toString();
-        int now = goods.getInt(id) + units;
+        int now = goods.getIntOr(id, 0) + units;
         if (now > 0) goods.putInt(id, now);
         else goods.remove(id);
         dropIfEmpty(ctx);
@@ -1099,26 +1101,26 @@ public final class TradesmanActivity extends WorkActivity {
 
     private static int boxOwed(Context ctx) {
         expireBoxNotes(ctx);
-        return ctx.npc().getBrainData().getCompound(TAG_SELL_BOX).getInt("owed");
+        return ctx.npc().getBrainData().getCompoundOrEmpty(TAG_SELL_BOX).getIntOr("owed", 0);
     }
 
     private static void addBoxOwed(Context ctx, int emeralds) {
         CompoundTag notes = writeBoxNotes(ctx);
-        notes.putInt("owed", notes.getInt("owed") + emeralds);
+        notes.putInt("owed", notes.getIntOr("owed", 0) + emeralds);
     }
 
     /** The notes, created if missing, with {@code touched} set to now. */
     private static CompoundTag writeBoxNotes(Context ctx) {
         CompoundTag brain = ctx.npc().getBrainData();
-        if (!brain.contains(TAG_SELL_BOX, Tag.TAG_COMPOUND)) brain.put(TAG_SELL_BOX, new CompoundTag());
-        CompoundTag notes = brain.getCompound(TAG_SELL_BOX);
+        if (!LegacyNbt.contains(brain, TAG_SELL_BOX, Tag.TAG_COMPOUND)) brain.put(TAG_SELL_BOX, new CompoundTag());
+        CompoundTag notes = brain.getCompoundOrEmpty(TAG_SELL_BOX);
         notes.putLong("touched", ctx.level().getGameTime());
         return notes;
     }
 
     private static void dropIfEmpty(Context ctx) {
-        CompoundTag notes = ctx.npc().getBrainData().getCompound(TAG_SELL_BOX);
-        if (notes.getInt("owed") <= 0 && notes.getCompound("goods").isEmpty()) clearBox(ctx);
+        CompoundTag notes = ctx.npc().getBrainData().getCompoundOrEmpty(TAG_SELL_BOX);
+        if (notes.getIntOr("owed", 0) <= 0 && notes.getCompoundOrEmpty("goods").isEmpty()) clearBox(ctx);
     }
 
     private static void clearBox(Context ctx) {
@@ -1126,8 +1128,8 @@ public final class TradesmanActivity extends WorkActivity {
     }
 
     private static void expireBoxNotes(Context ctx) {
-        CompoundTag notes = ctx.npc().getBrainData().getCompound(TAG_SELL_BOX);
-        if (notes.contains("touched") && ctx.level().getGameTime() - notes.getLong("touched") > BOX_NOTE_TICKS) {
+        CompoundTag notes = ctx.npc().getBrainData().getCompoundOrEmpty(TAG_SELL_BOX);
+        if (notes.contains("touched") && ctx.level().getGameTime() - notes.getLongOr("touched", 0L) > BOX_NOTE_TICKS) {
             clearBox(ctx);
         }
     }
@@ -1138,10 +1140,10 @@ public final class TradesmanActivity extends WorkActivity {
      * the evening deposit cannot bank the barrel's emeralds into storage.
      */
     public static Map<Item, Integer> sellBoxHoldings(NpcEntity npc, long gameTime) {
-        CompoundTag notes = npc.getBrainData().getCompound(TAG_SELL_BOX);
-        if (notes.isEmpty() || gameTime - notes.getLong("touched") > BOX_NOTE_TICKS) return Map.of();
+        CompoundTag notes = npc.getBrainData().getCompoundOrEmpty(TAG_SELL_BOX);
+        if (notes.isEmpty() || gameTime - notes.getLongOr("touched", 0L) > BOX_NOTE_TICKS) return Map.of();
         Map<Item, Integer> holdings = readBoxGoods(notes);
-        if (notes.getInt("owed") > 0) holdings.merge(Items.EMERALD, notes.getInt("owed"), Integer::sum);
+        if (notes.getIntOr("owed", 0) > 0) holdings.merge(Items.EMERALD, notes.getIntOr("owed", 0), Integer::sum);
         return holdings;
     }
 
@@ -1505,11 +1507,11 @@ public final class TradesmanActivity extends WorkActivity {
         }
         talkLineTicks = style == TalkStyle.QUICK ? QUICK_LINE_TICKS : TALK_LINE_TICKS;
         talk = new ArrayList<>();
-        int greeted = greetingsToday(ctx).getInt(merchant.getUUID().toString());
+        int greeted = greetingsToday(ctx).getIntOr(merchant.getUUID().toString(), 0);
         if ((greeted & TRADESMAN_GREETED) == 0) talk.add(TalkLine.hello(false));
         if ((greeted & MERCHANT_GREETED) == 0) talk.add(TalkLine.hello(true));
         CompoundTag brainData = ctx.npc().getBrainData();
-        String lastHaggle = brainData.getString(TAG_LAST_HAGGLE);
+        String lastHaggle = brainData.getStringOr(TAG_LAST_HAGGLE, "");
         List<Say> haggle = null;
         for (int number = 1; number <= carried.size(); number++) {
             Item item = carried.get(number - 1);
@@ -1547,7 +1549,7 @@ public final class TradesmanActivity extends WorkActivity {
         if (watched(ctx) && !handsFull(merchant)) {
             List<TradeMoves.Line> lines = talk.stream().map(TalkLine::moved).toList();
             List<TradeMoves.Move> moves = TradeMoves.of(lines, style == TalkStyle.QUICK, lastHaggle,
-                    brainData.getString(TAG_LAST_PRAISE), random::nextLong);
+                    brainData.getStringOr(TAG_LAST_PRAISE, ""), random::nextLong);
             List<Integer> longer = TradeTalkTiming.pauses(talkLineTicks, TradeMoves.wants(moves), pauses);
             int ticks = TradeTalkTiming.total(talkLineTicks, longer);
             // A sad villager skips one tick of his work in four (VillagerBrain), so his talk takes a third longer.
@@ -1586,7 +1588,7 @@ public final class TradesmanActivity extends WorkActivity {
     private static long timeLeft(Context ctx, VisitorEntity merchant) {
         long leaves = merchant.getDepartureAtGameTime();
         return TradeTalkTiming.left(leaves < 0 ? Long.MAX_VALUE : leaves - ctx.level().getGameTime(),
-                Math.floorMod(ctx.level().getDayTime(), TravelerLifecycleRules.DAY_TICKS), TravelerCamp.CAMP_FROM_CLOCK);
+                Math.floorMod(ctx.level().getOverworldClockTime(), TravelerLifecycleRules.DAY_TICKS), TravelerCamp.CAMP_FROM_CLOCK);
     }
 
     /** What the conversation asks of {@code actor}, line by line, after {@link #beginSalesLine} has settled each. */
@@ -1674,9 +1676,9 @@ public final class TradesmanActivity extends WorkActivity {
     /** The current day's greetings survive new work activities and entity reloads. */
     private static CompoundTag greetingsToday(Context ctx) {
         CompoundTag brainData = ctx.npc().getBrainData();
-        CompoundTag greetings = brainData.getCompound(TAG_GREETINGS);
-        long day = com.alex.test.village.VillageDays.dayIndex(ctx.level().getDayTime());
-        if (!greetings.contains("Day") || greetings.getLong("Day") != day) {
+        CompoundTag greetings = brainData.getCompoundOrEmpty(TAG_GREETINGS);
+        long day = com.alex.test.village.VillageDays.dayIndex(ctx.level().getOverworldClockTime());
+        if (!greetings.contains("Day") || greetings.getLongOr("Day", 0L) != day) {
             greetings = new CompoundTag();
             greetings.putLong("Day", day);
             brainData.put(TAG_GREETINGS, greetings);
@@ -1694,7 +1696,7 @@ public final class TradesmanActivity extends WorkActivity {
             CompoundTag greetings = greetingsToday(ctx);
             String partner = merchant.getUUID().toString();
             int speaker = line.merchantSpeaks() ? MERCHANT_GREETED : TRADESMAN_GREETED;
-            greetings.putInt(partner, greetings.getInt(partner) | speaker);
+            greetings.putInt(partner, greetings.getIntOr(partner, 0) | speaker);
         }
         // Show the goods and the money: the tradesman holds up the good it
         // names; on the sale the emerald comes into its hand and the good goes
@@ -1886,7 +1888,7 @@ public final class TradesmanActivity extends WorkActivity {
         }
         ctx.level().playSound(null, merchant.blockPosition(), SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 0.6f, 1.0f);
 
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         int stack = new ItemStack(item).getMaxStackSize();
         if (boxSold > 0) {
             addBoxGoods(ctx, item, -boxSold);

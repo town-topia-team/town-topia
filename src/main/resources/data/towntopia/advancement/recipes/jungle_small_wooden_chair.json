@@ -14,7 +14,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "towntopia:jungle_small_wooden_chair"
+        "recipes": "towntopia:jungle_small_wooden_chair"
       }
     }
   },

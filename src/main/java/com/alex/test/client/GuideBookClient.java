@@ -22,6 +22,6 @@ public final class GuideBookClient {
         // The integrated server fires this too; only the client thread opens screens.
         if (!event.getLevel().isClientSide()) return;
         if (!event.getItemStack().is(ModItems.GUIDE_BOOK.get())) return;
-        Minecraft.getInstance().setScreen(new GuideBookScreen());
+        Minecraft.getInstance().gui.setScreen(new GuideBookScreen());
     }
 }

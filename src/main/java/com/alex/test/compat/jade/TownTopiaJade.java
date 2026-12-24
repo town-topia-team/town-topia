@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.compat.LookAtTooltips;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import snownee.jade.api.EntityAccessor;
 import snownee.jade.api.IEntityComponentProvider;
@@ -23,8 +23,8 @@ import snownee.jade.api.config.IPluginConfig;
 @WailaPlugin
 public final class TownTopiaJade implements IWailaPlugin {
 
-    static final ResourceLocation VILLAGER = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "villager");
-    static final ResourceLocation BUILDING = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "building");
+    static final Identifier VILLAGER = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "villager");
+    static final Identifier BUILDING = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "building");
 
     @Override
     public void register(IWailaCommonRegistration reg) {
@@ -47,7 +47,7 @@ public final class TownTopiaJade implements IWailaPlugin {
         }
 
         @Override
-        public ResourceLocation getUid() {
+        public Identifier getUid() {
             return VILLAGER;
         }
     }
@@ -61,7 +61,7 @@ public final class TownTopiaJade implements IWailaPlugin {
         }
 
         @Override
-        public ResourceLocation getUid() {
+        public Identifier getUid() {
             return VILLAGER;
         }
     }
@@ -80,7 +80,7 @@ public final class TownTopiaJade implements IWailaPlugin {
         }
 
         @Override
-        public ResourceLocation getUid() {
+        public Identifier getUid() {
             return BUILDING;
         }
     }
@@ -94,7 +94,7 @@ public final class TownTopiaJade implements IWailaPlugin {
         }
 
         @Override
-        public ResourceLocation getUid() {
+        public Identifier getUid() {
             return BUILDING;
         }
     }

@@ -4,7 +4,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
 import com.mojang.logging.LogUtils;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
@@ -66,7 +66,7 @@ final class StuckReport {
                     + " the maps below show where it was caught", npc.getX(), npc.getY(), npc.getZ(), movedTo.toShortString()));
         }
         line(out, "Caught:  " + p.kind().label + ": " + p.reason());
-        long day = level.getDayTime();
+        long day = level.getOverworldClockTime();
         line(out, String.format(Locale.ROOT, "When:    game tick %d, day %d, time of day %d", c.tick, day / 24000L, day % 24000L));
         line(out, "Mode:    " + (StuckWatch.recordOnly() ? "record only (not frozen)" : "frozen")
                 + (StuckWatch.early() ? ", early trigger on" : ""));

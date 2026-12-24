@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
@@ -72,9 +74,9 @@ public final class NomadRecruitment {
     @Nullable
     private static NpcEntity convert(NomadEntity nomad, ServerLevel level,
                                      VillageManager village, Profession profession) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(nomad.getX(), nomad.getY(), nomad.getZ(), nomad.getYRot(), nomad.getXRot());
+        npc.snapTo(nomad.getX(), nomad.getY(), nomad.getZ(), nomad.getYRot(), nomad.getXRot());
         npc.setYHeadRot(nomad.getYHeadRot());
         // A nomad a player named with a name tag keeps that name if no villager has it.
         npc.suggestName(nomad.getCustomName());

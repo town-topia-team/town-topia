@@ -30,14 +30,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.util.GeckoLibUtil;
+import com.alex.test.animation.FastController;
+import com.geckolib.animatable.GeoEntity;
+import com.geckolib.animatable.instance.AnimatableInstanceCache;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.RawAnimation;
+import com.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -45,6 +47,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The Night Peddler (docs/features/visitors/2026-12-19-night-peddler.plan.md): a hooded stranger who comes some nights,
@@ -157,7 +161,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     public void begin(ServerLevel level, VillageManager village, BlockPos spot) {
         this.villageId = village.getVillageId();
         this.spot = spot;
-        this.visitDay = level.getDayTime() / 24000L;
+        this.visitDay = level.getOverworldClockTime() / 24000L;
         this.staleChecked = true;
         this.wares = new ArrayList<>(PeddlerShop.roll(level, getRandom()));
         this.purse = PeddlerWares.purse(getRandom()::nextInt);
@@ -219,7 +223,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         }
         if (!staleChecked) {
             staleChecked = true;
-            long today = level.getDayTime() / 24000L;
+            long today = level.getOverworldClockTime() / 24000L;
             if (visitDay < 0) visitDay = today;                // an older save: count it as tonight's
             else if (!test && (today != visitDay || !isDarkNight(level))) {
                 finish(level);                                 // a visit left from an earlier night: word gets round, he is gone
@@ -267,7 +271,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         getNavigation().stop();
         setDeltaMovement(0, getDeltaMovement().y, 0);
         if (seat == null) seat = position();
-        if (position().distanceToSqr(seat) > 0.5) moveTo(seat.x, seat.y, seat.z, getYRot(), 0);
+        if (position().distanceToSqr(seat) > 0.5) snapTo(seat.x, seat.y, seat.z, getYRot(), 0);
         yBodyRot = getYRot();
         if (stateTicks == SIT_DOWN_TICKS) entityData.set(DATA_SEATED, true);
         Player near = level.getNearestPlayer(this, 8);
@@ -422,7 +426,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         if (test) return;                                     // brought by the command: no rumour, diary or raiders
         VillageManager village = village(level);
         if (village == null) return;
-        long day = visitDay >= 0 ? visitDay : level.getDayTime() / 24000L;
+        long day = visitDay >= 0 ? visitDay : level.getOverworldClockTime() / 24000L;
         NightPeddlerState.get(level.getServer()).visitEnded(village.getVillageId(), day, dealt, chased);
         com.alex.test.village.brain.DiaryNews.onPeddler(village, level, spot != null ? spot : blockPosition(),
                 chased ? "PEDDLER_CHASED" : dealt ? "PEDDLER_TRADED" : "PEDDLER_SEEN");
@@ -439,9 +443,9 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        boolean hurt = super.hurt(source, amount);
-        if (hurt && level() instanceof ServerLevel level) goAway(level);       // he runs, he never fights
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        boolean hurt = super.hurtServer(level, source, amount);
+        if (hurt) goAway(level);       // he runs, he never fights
         return hurt;
     }
 
@@ -468,7 +472,7 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     /** Night: from {@link #DUSK} to {@link #DAWN}. */
     public static boolean isDarkNight(ServerLevel level) {
-        long t = Math.floorMod(level.getDayTime(), 24000L);
+        long t = Math.floorMod(level.getOverworldClockTime(), 24000L);
         return t >= DUSK && t < DAWN;
     }
 
@@ -593,10 +597,10 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (level().isClientSide) return InteractionResult.CONSUME;
+        if (level().isClientSide()) return InteractionResult.CONSUME;
         if (!(player instanceof ServerPlayer sp)) return InteractionResult.PASS;
         if (!open()) {
-            sp.displayClientMessage(Tr.c("chat.dynamicvillages.peddler.busy", "\"Not now, not here.\""), true);
+            Legacy.message(sp, Tr.c("chat.dynamicvillages.peddler.busy", "\"Not now, not here.\""), true);
             return InteractionResult.SUCCESS;
         }
         sp.openMenu(new SimpleMenuProvider((id, inv, ignored) -> new PeddlerMenu(id, inv, this),
@@ -626,23 +630,38 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     @Override public boolean removeWhenFarAway(double distance) { return false; }
     @Override public boolean isPushable() { return state() != State.SITTING; }
-    @Override protected boolean shouldDespawnInPeaceful() { return false; }
+    // Peaceful does not take him away: 26.3 asks his entity type for that, and his is allowed in Peaceful.
     /** No lead, no boat, no minecart: nobody carts him off (a command's forced ride still works). */
     @Override public boolean canBeLeashed() { return false; }
     @Override protected boolean canRide(net.minecraft.world.entity.Entity vehicle) { return false; }
 
-    /** Sitting, his blanket and wares lie up to about 1.3 blocks in front: draw him while any of it is on screen. */
-    @Override
+    /**
+     * Sitting, his blanket and wares lie up to about 1.3 blocks in front: draw him while any of it is on screen.
+     * 26.3 asks the renderer for this box, no longer the entity: {@code client.NightPeddlerRenderer} hands out this one.
+     */
     public net.minecraft.world.phys.AABB getBoundingBoxForCulling() {
-        return state() == State.SITTING ? getBoundingBox().inflate(1.5, 0.25, 1.5) : super.getBoundingBoxForCulling();
+        return state() == State.SITTING ? getBoundingBox().inflate(1.5, 0.25, 1.5) : getBoundingBox();
     }
 
     // ---------------------------------------------------------------- saving
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
-        if (villageId != null) tag.putUUID("PeddlerVillage", villageId);
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        CompoundTag tag = new CompoundTag();
+        saveLegacy(tag);
+        output.store(LegacyNbt.ROOT, tag);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        loadLegacy(input.read(LegacyNbt.ROOT).orElseGet(CompoundTag::new));
+    }
+
+    /** His own keys, written at the top of his save as on 1.21.1. */
+    public void saveLegacy(CompoundTag tag) {
+        if (villageId != null) LegacyNbt.putUUID(tag, "PeddlerVillage", villageId);
         if (spot != null) tag.putLong("PeddlerSpot", spot.asLong());
         tag.putInt("PeddlerState", state().ordinal());
         tag.put("PeddlerWares", PeddlerShop.save(wares, registryAccess()));
@@ -665,38 +684,36 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     private static net.minecraft.nbt.ListTag saveIds(Set<UUID> ids) {
         net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
-        for (UUID id : ids) list.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (UUID id : ids) list.add(LegacyNbt.createUUID(id));
         return list;
     }
 
     private static void loadIds(CompoundTag tag, String key, Set<UUID> into) {
         into.clear();
-        for (Tag t : tag.getList(key, Tag.TAG_INT_ARRAY)) {
+        for (Tag t : LegacyNbt.list(tag, key, Tag.TAG_INT_ARRAY)) {
             try {
-                into.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
+                into.add(LegacyNbt.loadUUID(t));
             } catch (IllegalArgumentException ignored) {
             }
         }
     }
 
-    @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
-        villageId = tag.hasUUID("PeddlerVillage") ? tag.getUUID("PeddlerVillage") : null;
-        spot = tag.contains("PeddlerSpot") ? BlockPos.of(tag.getLong("PeddlerSpot")) : null;
-        entityData.set(DATA_STATE, tag.getInt("PeddlerState"));
-        wares = new ArrayList<>(PeddlerShop.load(tag.getList("PeddlerWares", Tag.TAG_COMPOUND), registryAccess()));
+    public void loadLegacy(CompoundTag tag) {
+        villageId = LegacyNbt.hasUUID(tag, "PeddlerVillage") ? LegacyNbt.getUUID(tag, "PeddlerVillage") : null;
+        spot = tag.contains("PeddlerSpot") ? BlockPos.of(tag.getLongOr("PeddlerSpot", 0L)) : null;
+        entityData.set(DATA_STATE, tag.getIntOr("PeddlerState", 0));
+        wares = new ArrayList<>(PeddlerShop.load(LegacyNbt.list(tag, "PeddlerWares", Tag.TAG_COMPOUND), registryAccess()));
         showWares();
-        purse = tag.getInt("PeddlerPurse");
-        spent = tag.getInt("PeddlerSpent");
-        dealt = tag.getBoolean("PeddlerDealt");
-        chased = tag.getBoolean("PeddlerChased");
-        sightings = tag.getInt("PeddlerSightings");
-        sightGrace = tag.getInt("PeddlerSightGrace");
-        test =tag.getBoolean("PeddlerTest");
-        visitDay = tag.contains("PeddlerDay") ? tag.getLong("PeddlerDay") : -1;
-        seat = tag.contains("PeddlerSeatY") ? new Vec3(tag.getDouble("PeddlerSeatX"), tag.getDouble("PeddlerSeatY"),
-                tag.getDouble("PeddlerSeatZ")) : null;
+        purse = tag.getIntOr("PeddlerPurse", 0);
+        spent = tag.getIntOr("PeddlerSpent", 0);
+        dealt = tag.getBooleanOr("PeddlerDealt", false);
+        chased = tag.getBooleanOr("PeddlerChased", false);
+        sightings = tag.getIntOr("PeddlerSightings", 0);
+        sightGrace = tag.getIntOr("PeddlerSightGrace", 0);
+        test =tag.getBooleanOr("PeddlerTest", false);
+        visitDay = tag.contains("PeddlerDay") ? tag.getLongOr("PeddlerDay", 0L) : -1;
+        seat = tag.contains("PeddlerSeatY") ? new Vec3(tag.getDoubleOr("PeddlerSeatX", 0d), tag.getDoubleOr("PeddlerSeatY", 0d),
+                tag.getDoubleOr("PeddlerSeatZ", 0d)) : null;
         loadIds(tag, "PeddlerWhispered", whispered);
         loadIds(tag, "PeddlerTipped", tipped);
         entityData.set(DATA_SEATED, state() == State.SITTING);   // loaded sitting: clients start the sit loop
@@ -722,8 +739,8 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        AnimationController<NightPeddlerEntity> body = new AnimationController<>(this, "body", 5, s -> {
-            NightPeddlerEntity p = s.getAnimatable();
+        FastController<NightPeddlerEntity> body = new FastController<>(this, "body", 5, s -> {
+            NightPeddlerEntity p = s.animatable();
             double speed = p.getDeltaMovement().horizontalDistance() * 20;
             boolean moving = s.isMoving() && speed > 0.1;
             if (p.state() != State.SITTING) p.sitClip = null;
@@ -733,18 +750,19 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
                 case LEAVING -> moving ? RUN : IDLE;
                 default -> moving ? WALK : IDLE;
             };
-            s.getController().setAnimation(want);
+            s.controller().setAnimation(want);
             return PlayState.CONTINUE;
         });
         // No speed read from his movement: GeckoLib 4.8.4 multiplies the speed into the clip's whole elapsed time, so a
         // speed that changes frame to frame makes the legs jump. Only a fixed one for the whole of his leaving (12-21): it
         // changes once, as the sit clip gives way, and stays put while he stands, runs or pauses.
         body.setAnimationSpeedHandler(p -> p.state() == State.LEAVING ? runClipSpeed() : 1.0);
-        AnimationController<NightPeddlerEntity> beat = new AnimationController<>(this, "beat", 3, s -> PlayState.STOP);
+        FastController<NightPeddlerEntity> beat = new FastController<>(this, "beat", 3, s -> PlayState.STOP);
         beat.triggerableAnim("beckon", RawAnimation.begin().thenPlay("beckon"));
         beat.triggerableAnim("glance", RawAnimation.begin().thenPlay("glance"));
         beat.triggerableAnim("stand_up", RawAnimation.begin().thenPlay("stand_up"));
-        controllers.add(body, beat);
+        controllers.add(body);
+        controllers.add(beat);
     }
 
     @Override

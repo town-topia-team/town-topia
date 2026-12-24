@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.animation.ProfessionAnimationPreview;
@@ -22,8 +24,8 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -63,7 +65,7 @@ final class NpcPreviewCommands {
             CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
         return SharedSuggestionProvider.suggest(
                 java.util.stream.Stream.concat(java.util.stream.Stream.of("none"),
-                        BuiltInRegistries.ITEM.keySet().stream().map(ResourceLocation::toString)), builder);
+                        BuiltInRegistries.ITEM.keySet().stream().map(Identifier::toString)), builder);
     }
 
     static int professionPreviewUsage(CommandContext<CommandSourceStack> ctx) {
@@ -105,14 +107,14 @@ final class NpcPreviewCommands {
                     + "'. Choose: " + String.join(", ", professionPreviewNames())));
             return 0;
         }
-        ResourceLocation itemId = ResourceLocationArgument.getId(ctx, "item");
+        Identifier itemId = IdentifierArgument.getId(ctx, "item");
         ItemStack tool = ItemStack.EMPTY;
-        if (!itemId.equals(ResourceLocation.withDefaultNamespace("none"))) {
+        if (!itemId.equals(Identifier.withDefaultNamespace("none"))) {
             if (!BuiltInRegistries.ITEM.containsKey(itemId)) {
                 source.sendFailure(Component.literal("Unknown item '" + itemId + "'."));
                 return 0;
             }
-            tool = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
+            tool = new ItemStack(BuiltInRegistries.ITEM.getValue(itemId));
         }
         float speed = FloatArgumentType.getFloat(ctx, "speed");
         if (!Float.isFinite(speed)) {
@@ -121,7 +123,7 @@ final class NpcPreviewCommands {
         }
         ServerLevel level = source.getLevel();
         Vec3 ahead = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) {
             source.sendFailure(Component.literal("Could not create the NPC."));
             return 0;
@@ -131,7 +133,7 @@ final class NpcPreviewCommands {
         npc.setItemSlot(EquipmentSlot.MAINHAND, tool);
         npc.setDropChance(EquipmentSlot.MAINHAND, 0f);
         npc.setPersistenceRequired();
-        npc.setInvulnerable(true);
+        npc.setPermanentlyInvulnerable(true);
         npc.startProfessionAnimationPreview(speed);
         if (!level.addFreshEntity(npc)) {
             source.sendFailure(Component.literal("Could not spawn the preview NPC."));
@@ -161,7 +163,7 @@ final class NpcPreviewCommands {
         }
         ServerLevel level = source.getLevel();
         Vec3 ahead = caller.position().add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) {
             source.sendFailure(Component.literal("Could not create the NPC."));
             return 0;
@@ -169,7 +171,7 @@ final class NpcPreviewCommands {
         face(npc, caller.getYRot() + 180f, ahead.x, caller.getY(), ahead.z);
         npc.setProfession(Profession.BARD);
         npc.setPersistenceRequired();
-        npc.setInvulnerable(true);
+        npc.setPermanentlyInvulnerable(true);
         npc.startInstrumentPreview(clip);
         if (!level.addFreshEntity(npc)) {
             source.sendFailure(Component.literal("Could not spawn the preview NPC."));
@@ -259,12 +261,12 @@ final class NpcPreviewCommands {
             return null;
         }
         ServerLevel level = source.getLevel();
-        var merchant = type.create(level);
+        var merchant = Legacy.create(type, level);
         if (merchant == null) {
             source.sendFailure(Component.literal("Could not create the " + name + "."));
             return null;
         }
-        merchant.moveTo(at.x, caller.getY(), at.z, yaw, 0f);
+        merchant.snapTo(at.x, caller.getY(), at.z, yaw, 0f);
         merchant.setYBodyRot(yaw);
         merchant.setYHeadRot(yaw);
         merchant.yBodyRotO = yaw;
@@ -466,7 +468,7 @@ final class NpcPreviewCommands {
      * prop placed in front of it landed behind it for every caller heading except one.
      */
     private static void face(NpcEntity npc, float yaw, double x, double y, double z) {
-        npc.moveTo(x, y, z, yaw, 0f);
+        npc.snapTo(x, y, z, yaw, 0f);
         npc.setYBodyRot(yaw);
         npc.setYHeadRot(yaw);
         npc.yBodyRotO = yaw;
@@ -495,7 +497,7 @@ final class NpcPreviewCommands {
 
         Vec3 eye = caller.position();
         Vec3 ahead = eye.add(Vec3.directionFromRotation(0, caller.getYRot()).scale(2.5));
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) {
             source.sendFailure(Component.literal("Could not create the NPC."));
             return 0;
@@ -599,7 +601,7 @@ final class NpcPreviewCommands {
         for (int i = 1; i <= count; i++) {
             String clipName = NpcEntity.MOCAP_CLIPS[i];
             Vec3 at = base.add(right.scale((i - 1 - (count - 1) / 2.0) * spacing));
-            NpcEntity npc = DynamicVillages.NPC.get().create(level);
+            NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
             if (npc == null) continue;
             face(npc, caller.getYRot() + 180f, at.x, base.y, at.z);
             npc.setMocapClip(i);
@@ -789,11 +791,11 @@ final class NpcPreviewCommands {
         int cleared = 0;
         for (NpcEntity npc : nearby) {
             // The clip is not saved: after a reload only the tag is left.
-            if (npc.getMocapClip() <= 0 && !npc.getTags().contains(NpcEntity.MOCAP_PREVIEW_TAG)) continue;
+            if (npc.getMocapClip() <= 0 && !npc.entityTags().contains(NpcEntity.MOCAP_PREVIEW_TAG)) continue;
             BlockPos feet = npc.blockPosition();
             // A flyguys demo villager stands on plain ground and its demo puts its own blocks back.
-            boolean ownProps = !npc.getTags().contains(com.alex.test.animation.FlyguysDemo.TAG)
-                    && !npc.getTags().contains(com.alex.test.village.villagers.tradesman.behavior.TradeShow.TAG);
+            boolean ownProps = !npc.entityTags().contains(com.alex.test.animation.FlyguysDemo.TAG)
+                    && !npc.entityTags().contains(com.alex.test.village.villagers.tradesman.behavior.TradeShow.TAG);
             for (BlockPos p : BlockPos.betweenClosed(feet.offset(-2, -1, -2), feet.offset(2, 2, 2))) {
                 if (ownProps && PROP_BLOCKS.contains(level.getBlockState(p).getBlock())) {
                     level.setBlockAndUpdate(p.immutable(), Blocks.AIR.defaultBlockState());
@@ -820,7 +822,9 @@ final class NpcPreviewCommands {
      */
     static int animDebug(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
-        var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
+        // GeckoLib 5: one cache record, files keyed by their stripped id (geckolib/animations/x.animation.json = ns:x).
+        var baked = com.geckolib.cache.GeckoLibResources.getBakedAnimations();
+        var cache = baked == null ? null : baked.cache();
         if (cache == null || cache.isEmpty()) {
             source.sendFailure(Component.literal(
                     "GeckoLib has no animations loaded here (dedicated server, or the "
@@ -841,8 +845,8 @@ final class NpcPreviewCommands {
 
         // The rig everything renders on, and the clip names the controllers ask for.
         StringBuilder missing = new StringBuilder();
-        var villagerAnims = cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
-                DynamicVillages.MODID, "animations/base_villager.animation.json"));
+        var villagerAnims = cache.get(net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                DynamicVillages.MODID, "base_villager"));
         for (String name : new String[] {"walk", "chop", "act_chop", "act_till", "act_attack",
                                          "mixamo_walk", "mixamo_till", "mixamo_chop",
                                          "mocap_fence", "mocap_chop", "mocap_punch"}) {
@@ -1142,7 +1146,7 @@ final class NpcPreviewCommands {
             int col = i % perRow, row = i / perRow;
             Vec3 at = base.add(right.scale((col - (perRow - 1) / 2.0) * spacing))
                           .add(forward.scale(row * spacing * 2.0));
-            NpcEntity npc = DynamicVillages.NPC.get().create(level);
+            NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
             if (npc == null) continue;
             face(npc, caller.getYRot() + 180f, at.x, base.y, at.z);
             npc.setNoAi(true);
@@ -1181,7 +1185,7 @@ final class NpcPreviewCommands {
         int cleared = 0;
         for (NpcEntity npc : level.getEntitiesOfClass(
                 NpcEntity.class, new net.minecraft.world.phys.AABB(centre).inflate(220))) {
-            if (!npc.getTags().contains(NpcEntity.THOUGHT_PREVIEW_TAG)) continue;
+            if (!npc.entityTags().contains(NpcEntity.THOUGHT_PREVIEW_TAG)) continue;
             npc.discard();
             cleared++;
         }

@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher.settings;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.rancher.RanchAnimals;
 import com.alex.test.village.villagers.settings.SettingsSchema;
@@ -70,10 +72,10 @@ public final class RancherSettingsSchema {
      */
     private static List<SettingsSchema.AllowListEntry> animalTypes() {
         return List.of(
-                entry(EntityType.COW, "Cows"),
-                entry(EntityType.SHEEP, "Sheep"),
-                entry(EntityType.PIG, "Pigs"),
-                entry(EntityType.CHICKEN, "Chickens"));
+                entry(EntityTypes.COW, "Cows"),
+                entry(EntityTypes.SHEEP, "Sheep"),
+                entry(EntityTypes.PIG, "Pigs"),
+                entry(EntityTypes.CHICKEN, "Chickens"));
     }
 
     private static SettingsSchema.AllowListEntry entry(EntityType<?> type, String label) {

@@ -157,7 +157,7 @@ public final class InventoryManager {
         List<Tag> out = new ArrayList<>();
         for (ItemStack s : slots) {
             out.add(s.isEmpty() ? new net.minecraft.nbt.CompoundTag()
-                               : (Tag) s.save(registries));
+                               : com.alex.test.util.LegacyNbt.saveItem(s, registries));
         }
         return out;
     }
@@ -172,6 +172,6 @@ public final class InventoryManager {
     private static ItemStack decodeStack(Tag tag, HolderLookup.Provider registries) {
         return tag instanceof net.minecraft.nbt.CompoundTag compound && compound.isEmpty()
                 ? ItemStack.EMPTY
-                : ItemStack.parse(registries, tag).orElse(ItemStack.EMPTY);
+                : com.alex.test.util.LegacyNbt.parseItem(registries, tag).orElse(ItemStack.EMPTY);
     }
 }

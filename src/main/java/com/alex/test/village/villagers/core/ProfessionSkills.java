@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.core;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -186,25 +188,25 @@ public final class ProfessionSkills {
     }
 
     public static List<ProfessionSkill> load(CompoundTag owner, String key) {
-        if (!owner.contains(key, Tag.TAG_LIST)) return List.of();
-        ListTag saved = owner.getList(key, Tag.TAG_COMPOUND);
+        if (!LegacyNbt.contains(owner, key, Tag.TAG_LIST)) return List.of();
+        ListTag saved = LegacyNbt.list(owner, key, Tag.TAG_COMPOUND);
         List<ProfessionSkill> result = new ArrayList<>(Math.min(saved.size(), MAX_SKILLS));
         LinkedHashSet<Profession> seen = new LinkedHashSet<>();
         for (int i = 0; i < saved.size() && result.size() < MAX_SKILLS; i++) {
-            CompoundTag entry = saved.getCompound(i);
-            Profession profession = Profession.byName(entry.getString(TAG_PROFESSION));
+            CompoundTag entry = saved.getCompoundOrEmpty(i);
+            Profession profession = Profession.byName(entry.getStringOr(TAG_PROFESSION, ""));
             if (profession == Profession.NONE || profession == Profession.CHILD) continue;
             if (!seen.add(profession)) {
                 // An old name folded into a job (QUARRYMAN -> RELIC_HUNTER): keep the higher level.
                 for (int j = 0; j < result.size(); j++) {
                     ProfessionSkill had = result.get(j);
-                    if (had.profession() == profession && entry.getInt(TAG_LEVEL) > had.level()) {
-                        result.set(j, new ProfessionSkill(profession, entry.getInt(TAG_LEVEL)));
+                    if (had.profession() == profession && entry.getIntOr(TAG_LEVEL, 0) > had.level()) {
+                        result.set(j, new ProfessionSkill(profession, entry.getIntOr(TAG_LEVEL, 0)));
                     }
                 }
                 continue;
             }
-            result.add(new ProfessionSkill(profession, entry.getInt(TAG_LEVEL)));
+            result.add(new ProfessionSkill(profession, entry.getIntOr(TAG_LEVEL, 0)));
         }
         return List.copyOf(result);
     }

@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "towntopia:item/smith_bar",
+    "tints": [
+      {
+        "type": "minecraft:dye",
+        "default": -13274
+      }
+    ]
+  }
+}

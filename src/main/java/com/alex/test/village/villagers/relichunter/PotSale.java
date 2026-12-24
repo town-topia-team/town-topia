@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.entity.PotDecorations;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The Relic Hunter selling a decorated pot to the visiting merchant, in the
@@ -75,7 +76,7 @@ public final class PotSale extends Activity {
     public static List<String> faces(ItemStack pot) {
         PotDecorations decorations = pot.getOrDefault(DataComponents.POT_DECORATIONS, PotDecorations.EMPTY);
         List<String> faces = new ArrayList<>(4);
-        for (Item item : decorations.ordered()) {
+        for (Item item : Legacy.potFaces(decorations)) {
             faces.add(item == Items.BRICK ? "" : BuiltInRegistries.ITEM.getKey(item).toString());
         }
         while (faces.size() < 4) faces.add("");

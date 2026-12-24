@@ -3,8 +3,10 @@ package com.alex.test.ui.screen;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -25,7 +27,7 @@ import java.util.BitSet;
  * <p>Work is spread over frames so opening the desk never stutters: about
  * {@link #COLUMNS_PER_FRAME} columns are read per frame, then the quads are written
  * {@link #CELLS_PER_FRAME} cells per frame into one native buffer, which goes to the
- * GPU once as a static {@link VertexBuffer}. After that a frame only issues one draw.
+ * GPU once as a static GPU buffer ({@link GpuMesh}). After that a frame only issues one draw.
  * Nothing here is rebuilt while the desk stays open; the caller closes it. A new Layers
  * cut makes a new one ({@code cut}: the highest height shown; the top under it is found
  * through cave air), drawn around the first one's middle height so everything lines up.
@@ -56,7 +58,7 @@ final class VillageTerrainMesh {
     private double centerX, centerY, centerZ;
     @Nullable private ByteBufferBuilder bytes;
     @Nullable private BufferBuilder builder;
-    @Nullable private VertexBuffer buffer;
+    @Nullable private GpuMesh buffer;
     private boolean ready, closed;
     private final int cut;
     private final double fixedCenterY;
@@ -163,7 +165,7 @@ final class VillageTerrainMesh {
         int budget = COLUMNS_PER_FRAME;
         int lastChunkX = Integer.MIN_VALUE, lastChunkZ = Integer.MIN_VALUE;
         LevelChunk chunk = null;
-        int bottom = level.getMinBuildHeight();
+        int bottom = level.getMinY();
         while (sampled < heights.length && budget > 0) {
             int index = sampled++;
             int x0 = minX + (index % cols) * cell, z0 = minZ + (index / cols) * cell;
@@ -217,12 +219,12 @@ final class VillageTerrainMesh {
     private void startMesh(ClientLevel level) {
         if (minHeight == Integer.MAX_VALUE) {
             // Nothing loaded at all: a flat floor at the camera's height.
-            minHeight = maxHeight = Math.max(level.getMinBuildHeight(), 64);
+            minHeight = maxHeight = Math.max(level.getMinY(), 64);
         }
         centerY = Double.isNaN(fixedCenterY) ? (minHeight + maxHeight + 1) / 2.0 : fixedCenterY;
         // Top quads always, sides roughly one per cell; the builder grows if a steep village needs more.
         bytes = new ByteBufferBuilder(heights.length * 8 * DefaultVertexFormat.POSITION_COLOR.getVertexSize());
-        builder = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        builder = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
     }
 
     private void mesh() {
@@ -279,7 +281,7 @@ final class VillageTerrainMesh {
         BufferBuilder out = builder;
         builder = null;
         try {
-            if (out != null) buffer = VillageModelView.upload(null, out, VertexBuffer.Usage.STATIC);
+            if (out != null) buffer = GpuMesh.upload(null, out);
         } finally {
             if (bytes != null) bytes.close();
             bytes = null;
@@ -291,8 +293,9 @@ final class VillageTerrainMesh {
     // Drawing
     // =========================================================================
 
-    void draw(Matrix4f modelView, Matrix4f projection) {
-        VillageModelView.drawBuffer(buffer, modelView, projection);
+    /** Opaque, depth tested and written, both sides: as 1.21.1 drew it. Inside the desk view's pass. */
+    void draw(RenderPass pass, Matrix4f modelView) {
+        GpuMesh.draw(buffer, pass, UiRender.QUADS_OPAQUE, modelView);
     }
 
     /** Frees the GPU buffer and the half-written native buffer, if any. */

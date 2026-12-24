@@ -421,7 +421,7 @@ public final class TeacherActivity extends WorkActivity {
     }
 
     private SchoolDay.Phase phaseNow(Context ctx) {
-        return SchoolDay.phase(ctx.level().getDayTime(), recessOn);
+        return SchoolDay.phase(ctx.level().getOverworldClockTime(), recessOn);
     }
 
     private void beginLesson(Context ctx) {
@@ -444,7 +444,7 @@ public final class TeacherActivity extends WorkActivity {
 
     /** Rings at the door unless this part of the day's bell has already rung, then goes on to {@code next}. */
     private void ringIfDue(Context ctx, State next) {
-        int into = SchoolDay.ticksInto(ctx.level().getDayTime(), recessOn);
+        int into = SchoolDay.ticksInto(ctx.level().getOverworldClockTime(), recessOn);
         if (SchoolClasses.bellRecent(ctx.level(), key.school(), into + BELL_GRACE_TICKS)) {
             goOn(ctx, next);
         } else {
@@ -1060,7 +1060,7 @@ public final class TeacherActivity extends WorkActivity {
         if (Math.floorMod(day + key.lectern().asLong(), 7L) != 0) return false;
         boolean villageNeeds = settings(ctx).getBool(TeacherSettingsSchema.VILLAGE_NEEDS);
         Map<Profession, Integer> workers = SchoolSubjects.workerCounts(ctx.mgr());
-        Profession last = Profession.byName(ctx.npc().getBrainData().getString(TAG_LAST_TRIP));
+        Profession last = Profession.byName(ctx.npc().getBrainData().getStringOr(TAG_LAST_TRIP, ""));
         List<TripPlan> plans = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
         int total = 0;
@@ -1283,7 +1283,7 @@ public final class TeacherActivity extends WorkActivity {
         // From the middle of its tile: it may still have a step to go to it.
         BlockPos at = NavGraph.feetCell(ctx.npc()), lectern = key.lectern();
         if (at.distManhattan(lectern) != 1 || at.getY() != lectern.getY()) return yawTo(ctx, Vec3.atCenterOf(lectern));
-        return Direction.getNearest(lectern.getX() - at.getX(), 0, lectern.getZ() - at.getZ()).toYRot();
+        return Direction.getApproximateNearest(lectern.getX() - at.getX(), 0, lectern.getZ() - at.getZ()).toYRot();
     }
 
     /** To the class: square to its lectern when they sit beyond it. */
@@ -1487,7 +1487,7 @@ public final class TeacherActivity extends WorkActivity {
     }
 
     private static long today(Context ctx) {
-        return EveningSchedule.dayIndex(ctx.level().getDayTime());
+        return EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
     }
 
     private static void diary(Context ctx, String message) {
@@ -1525,7 +1525,7 @@ public final class TeacherActivity extends WorkActivity {
         SchoolBuilding school = SchoolClasses.usableSchool(ctx, key);
         if (school == null) return no(WorkReason.WORK_UNREACHABLE, "cannot reach its school from ") + ctx.npc().blockPosition().toShortString();
         if (SchoolClasses.isQuiet(ctx.level(), ctx.model().npcId)) return "resting after the last try";
-        SchoolDay.Phase phase = SchoolDay.phase(ctx.level().getDayTime(),
+        SchoolDay.Phase phase = SchoolDay.phase(ctx.level().getOverworldClockTime(),
                 settings(ctx).getBool(TeacherSettingsSchema.RECESS));
         boolean pupils = SchoolClasses.anyPupilFor(ctx, school, key);
         if (phase.atSchool() && pupils) return null;
@@ -1546,7 +1546,7 @@ public final class TeacherActivity extends WorkActivity {
      */
     public static boolean hasUrgentWork(Context ctx) {
         if (!settings(ctx).getBool(TeacherSettingsSchema.WORK_ENABLED)) return false;
-        SchoolDay.Phase phase = SchoolDay.phase(ctx.level().getDayTime(),
+        SchoolDay.Phase phase = SchoolDay.phase(ctx.level().getOverworldClockTime(),
                 settings(ctx).getBool(TeacherSettingsSchema.RECESS));
         if (!phase.atSchool() || SchoolClasses.isQuiet(ctx.level(), ctx.model().npcId)) return false;
         // Also for a new teacher with no lectern yet: it takes one now.

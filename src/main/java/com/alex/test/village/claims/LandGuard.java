@@ -9,9 +9,9 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
-import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Enderman;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.FireBlock;
@@ -148,7 +148,8 @@ public final class LandGuard {
      */
     public static void tameFireTick(FireBlock fire, BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         level.scheduleTick(pos, fire, 30 + random.nextInt(10));
-        if (!level.getGameRules().getBoolean(GameRules.RULE_DOFIRETICK)) return;
+        // 1.21.1's doFireTick check; 26.3's fire asks the spread radius around players instead (FireBlock.tick).
+        if (!level.canSpreadFireAround(pos)) return;
         if (!state.canSurvive(level, pos)) {
             level.removeBlock(pos, false);
             return;
@@ -170,7 +171,7 @@ public final class LandGuard {
     /** Asked by an enderman every tick it might take or put down a block; only endermen are stopped. */
     @SubscribeEvent
     public static void onGrief(EntityMobGriefingEvent event) {
-        if (!(event.getEntity() instanceof EnderMan enderman) || !event.canGrief()
+        if (!(event.getEntity() instanceof Enderman enderman) || !event.canGrief()
                 || !(enderman.level() instanceof ServerLevel level)) return;
         List<int[]> squares = guardedSquares(level, Kind.ENDERMEN);
         if (squares.isEmpty()) return;

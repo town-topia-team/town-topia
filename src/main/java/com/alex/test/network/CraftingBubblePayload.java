@@ -5,7 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -33,7 +33,7 @@ public record CraftingBubblePayload(BlockPos pos, ItemStack item, boolean made, 
     public static final int LINGER_TICKS = 80;
 
     public static final Type<CraftingBubblePayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "crafting_bubble"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "crafting_bubble"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CraftingBubblePayload> STREAM_CODEC =
             new StreamCodec<>() {

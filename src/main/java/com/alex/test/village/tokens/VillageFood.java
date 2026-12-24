@@ -77,7 +77,7 @@ public final class VillageFood {
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
         if (!tag.contains(KEY)) return null;
-        return "villager".equals(tag.getString(KEY)) ? Maker.VILLAGER : Maker.CHEF;
+        return "villager".equals(tag.getStringOr(KEY, "")) ? Maker.VILLAGER : Maker.CHEF;
     }
 
     public static boolean isChefMade(ItemStack stack) {

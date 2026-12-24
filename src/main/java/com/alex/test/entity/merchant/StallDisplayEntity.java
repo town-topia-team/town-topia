@@ -8,10 +8,10 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.alex.test.animation.FastController;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.RawAnimation;
 
 /**
  * A merchant's goods once laid out (docs/features/visitors/2026-12-07-merchant-stall-layouts.plan.md): his own model,
@@ -74,7 +74,9 @@ public class StallDisplayEntity extends MerchantPropEntity {
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "held", 0,
-                state -> state.setAndContinue(RawAnimation.begin().thenLoop(heldClip()))));
+        controllers.add(new FastController<>(this, "held", 0, state -> {
+            state.controller().setAnimation(RawAnimation.begin().thenLoop(heldClip()));
+            return PlayState.CONTINUE;
+        }));
     }
 }

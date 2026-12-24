@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.supplies;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageManager;
@@ -15,7 +17,7 @@ import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.cow.AbstractCow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -219,7 +221,7 @@ public final class BucketNeeds {
         return settings.getBool(RancherSettingsSchema.WORK_ENABLED)
                 && settings.getBool(RancherSettingsSchema.PRODUCT_COLLECTION_ENABLED)
                 && settings.isAllowed(RancherSettingsSchema.ALLOWED_ANIMAL_TYPES,
-                        EntityType.getKey(EntityType.COW).toString());
+                        EntityType.getKey(EntityTypes.COW).toString());
     }
 
     /** A cook at work whose shelf is short of cake. */
@@ -235,7 +237,7 @@ public final class BucketNeeds {
         for (Building building : village.getBuildings()) {
             if (!(building instanceof RanchBuilding ranch) || !ranch.isValid()) continue;
             for (Animal animal : ranch.animalsInside(level)) {
-                if (animal instanceof Cow cow && !cow.isBaby()) return true;
+                if (animal instanceof AbstractCow cow && !cow.isBaby()) return true;
             }
         }
         return false;

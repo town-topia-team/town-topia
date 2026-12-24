@@ -1,7 +1,7 @@
 package com.alex.test.animation;
 
 import com.alex.test.village.villagers.guard.GuardBalance;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.geckolib.animation.RawAnimation;
 
 import javax.annotation.Nullable;
 import java.util.EnumMap;
@@ -16,8 +16,8 @@ import java.util.Map;
  * guard plays leaves both to {@code client.GuardHold}, which eases between the two.
  */
 public final class GuardClips {
-    /** The animation file, next to base_villager's. */
-    public static final String FILE = "animations/guard.animation.json";
+    /** The animation file, next to base_villager's (geckolib/animations/guard.animation.json): GeckoLib 5 names it with no folder and no ending. */
+    public static final String FILE = "guard";
     /** What every clip name in it starts with. */
     public static final String PREFIX = "guard_";
 

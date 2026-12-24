@@ -1,5 +1,7 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.TableTops;
 import com.alex.test.village.VillageChairs;
@@ -567,7 +569,7 @@ public final class EveningActivity extends Activity {
         boolean quiet = sleeperNear(ctx, doorBlock(), SLEEPER_QUIET_RADIUS);
         ctx.level().playSound(null, doorBlock(), SoundEvents.WOOD_HIT, SoundSource.NEUTRAL,
                 quiet ? 0.35f : 0.9f, 0.9f + ctx.npc().getRandom().nextFloat() * 0.2f);
-        ctx.npc().swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        Legacy.swing(ctx.npc(), net.minecraft.world.InteractionHand.MAIN_HAND);
     }
 
     /** The house's resident nearest the door, free to come to it; asked to answer. */
@@ -1334,7 +1336,7 @@ public final class EveningActivity extends Activity {
 
     /** For /vtest tavern info: tonight's standing room and how much of it is used. */
     static String standingLine(Context ctx, Building tavern) {
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         int[] room = standingRoom(ctx, tavern, day);
         int standers = 0;
         for (VillagerModel m : ctx.mgr().getVillagers()) {
@@ -1358,7 +1360,7 @@ public final class EveningActivity extends Activity {
 
     /** Whether the tavern still has standing room tonight for one more guest. */
     private boolean standingRoomLeft(Context ctx) {
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         int allowed = standingAllowance(ctx, venue, day);
         if (allowed <= 0) return false;
         int standers = 0;
@@ -1705,7 +1707,7 @@ public final class EveningActivity extends Activity {
     }
 
     private boolean sitDown(Context ctx) {
-        if (ctx.npc().distanceToSqr(chair.pos().getCenter()) > SIT_REACH_SQ) return false;
+        if (ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) > SIT_REACH_SQ) return false;
         if (!chair.pos().equals(ctx.npc().seatedChairPos())
                 && !VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())) return false;
         return ctx.npc().sitOnChair(chair.pos());

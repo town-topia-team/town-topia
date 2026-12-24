@@ -1,11 +1,17 @@
 package com.alex.test.ui.screen.mayor;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.ClientVillageLog;
 import com.alex.test.network.VillageLogPayloads;
 import com.alex.test.village.log.VillageLog;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -86,7 +92,7 @@ final class LogTab extends MayorPart {
 
     private void ask() {
         int mayor = screen.mayorId();
-        PacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
+        ClientPacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
     }
 
     // ---------------------------------------------------------------------
@@ -138,7 +144,7 @@ final class LogTab extends MayorPart {
         };
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + LOG_X;
         int y = top();
         Filter hoveredFilter = null;
@@ -188,11 +194,11 @@ final class LogTab extends MayorPart {
         if (hovered != null) screen.setDeferredTooltip(tooltipLines(details(hovered)));
     }
 
-    private void renderRow(GuiGraphics graphics, VillageLog.Entry entry, int x, int y, int width, boolean hovered) {
+    private void renderRow(GuiGraphicsExtractor graphics, VillageLog.Entry entry, int x, int y, int width, boolean hovered) {
         graphics.fill(x, y, x + width, y + LOG_ROW_H, hovered ? ROW_HOVER : ROW);
-        graphics.renderFakeItem(new ItemStack(icon(entry.kind())), x + 5, y + 6);
-        graphics.drawString(font, trim(entry.line().getString(), width - 30), x + 26, y + 5, TEXT, false);
-        graphics.drawString(font, when(entry.dayTime()), x + 26, y + 16, MUTED, false);
+        graphics.fakeItem(new ItemStack(icon(entry.kind())), x + 5, y + 6);
+        LegacyGui.text(graphics, font, trim(entry.line().getString(), width - 30), x + 26, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, when(entry.dayTime()), x + 26, y + 16, MUTED, false);
     }
 
     private static Item icon(VillageLog.Kind kind) {
@@ -206,7 +212,7 @@ final class LogTab extends MayorPart {
             case RAID -> Items.CROSSBOW;
             case RAID_WON -> Items.TOTEM_OF_UNDYING;
             case RAID_LOST -> Items.WITHER_SKELETON_SKULL;
-            case RAID_LEFT -> Items.WHITE_BANNER;
+            case RAID_LEFT -> Items.BANNER.pick(DyeColor.WHITE);
             case BUILDING -> Items.BRICKS;
             case BUILDING_LOST -> Items.BARRIER;
             case TOWN_HALL -> Items.BELL;
@@ -276,7 +282,7 @@ final class LogTab extends MayorPart {
     }
 
     /** Styled like the Shop's section buttons: icon (when all fit) and name centred, the chosen one underlined. */
-    private void drawFilterButton(GuiGraphics graphics, Filter target, int x, int y, int mouseX, int mouseY) {
+    private void drawFilterButton(GuiGraphicsExtractor graphics, Filter target, int x, int y, int mouseX, int mouseY) {
         boolean selected = filter == target;
         int w = filterW(target);
         boolean hovered = inside(mouseX, mouseY, x, y, w, INFO_SELECTOR_H);
@@ -287,8 +293,8 @@ final class LogTab extends MayorPart {
         int iconW = filterIconsFit() ? 16 + 4 : 0;
         String label = trim(filterLabel(target), w - 4 - iconW - 4);
         int contentX = x + (w - (iconW + font.width(label))) / 2;
-        if (iconW > 0) graphics.renderFakeItem(new ItemStack(filterIcon(target)), contentX, y + 4);
-        graphics.drawString(font, label, contentX + iconW, y + 8, selected ? TEXT : MUTED, false);
+        if (iconW > 0) graphics.fakeItem(new ItemStack(filterIcon(target)), contentX, y + 4);
+        LegacyGui.text(graphics, font, label, contentX + iconW, y + 8, selected ? TEXT : MUTED, false);
     }
 
     /** "Day 41, evening": the day as the world counts it, and a rough time of day. */

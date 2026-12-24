@@ -90,7 +90,7 @@ public final class RaidEvents {
     /** A raider that could not get at a foe for a while leaves it alone and marches on ({@link RaidStandoff}). */
     @SubscribeEvent
     public static void onChangeTarget(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent event) {
-        if (event.getEntity().level().isClientSide || !(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
+        if (event.getEntity().level().isClientSide() || !(event.getEntity() instanceof net.minecraft.world.entity.Mob mob)) return;
         LivingEntity asked = event.getNewAboutToBeSetTarget();
         // Nobody has noticed the Raiding Thief: no golem or pet goes for it.
         if (asked instanceof RaidThief thief && thief.isUnseen()) {
@@ -203,7 +203,7 @@ public final class RaidEvents {
         MobEffectInstance badOmen = player.getEffect(MobEffects.BAD_OMEN);
         MobEffectInstance raidOmen = player.getRaidOmenPosition() != null ? player.getEffect(MobEffects.RAID_OMEN) : null;
         if (badOmen == null && raidOmen == null) return;
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         if (level.getServer() == null) return;
         VillageManager village = omenVillage(level, player);
         if (village == null) return;

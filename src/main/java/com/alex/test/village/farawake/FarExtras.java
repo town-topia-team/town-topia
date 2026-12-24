@@ -222,7 +222,7 @@ public final class FarExtras {
         boolean ready = true;
         for (int cx = cx0; cx <= cx1; cx++) {
             for (int cz = cz0; cz <= cz1; cz++) {
-                long chunk = ChunkPos.asLong(cx, cz);
+                long chunk = ChunkPos.pack(cx, cz);
                 ls.book.need(chunk, FarAwake.SYSTEM_ID, FarRank.WORK, now);
                 if (ready && !FarHolds.ready(sl, chunk)) ready = false;
             }

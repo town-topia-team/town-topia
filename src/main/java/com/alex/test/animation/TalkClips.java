@@ -3,10 +3,10 @@ package com.alex.test.animation;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.social.TalkMoves;
 import com.alex.test.village.social.TalkMoves.Move;
-import net.minecraft.resources.ResourceLocation;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.cache.GeckoLibCache;
-import software.bernie.geckolib.loading.object.BakedAnimations;
+import net.minecraft.resources.Identifier;
+import com.geckolib.animation.RawAnimation;
+import com.geckolib.cache.GeckoLibResources;
+import com.geckolib.cache.animation.BakedAnimations;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -19,8 +19,11 @@ import java.util.stream.Stream;
 /** Client: the clips behind the talk states ({@link TalkMoves}), standing and on a chair, as far as the file has them. */
 public final class TalkClips {
 
-    public static final String FILE = "animations/talk.animation.json";
-    private static final ResourceLocation LOCATION = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, FILE);
+    /** The animation file as GeckoLib 5 names it: no folder, no ending. */
+    public static final String FILE = "talk";
+    /** The file itself under the mod's assets, for whoever reads it as plain text (the server does: only the client loads clips). */
+    public static final String RESOURCE = "geckolib/animations/" + FILE + ".animation.json";
+    private static final Identifier LOCATION = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, FILE);
 
     private static final Map<VillagerAnimationState, RawAnimation> STANDING = new EnumMap<>(VillagerAnimationState.class);
     private static final Map<VillagerAnimationState, RawAnimation> SEATED = new EnumMap<>(VillagerAnimationState.class);
@@ -32,8 +35,8 @@ public final class TalkClips {
     /** The clip for a talk state, or null while the file lacks it: then {@link #before} goes for it. */
     @Nullable
     public static RawAnimation clip(VillagerAnimationState state, boolean seated) {
-        var cache = GeckoLibCache.getBakedAnimations();
-        BakedAnimations baked = cache == null ? null : cache.get(LOCATION);
+        var cache = GeckoLibResources.getBakedAnimations();
+        BakedAnimations baked = cache == null ? null : cache.cache().get(LOCATION);
         if (baked != from) read(baked);
         return (seated ? SEATED : STANDING).get(state);
     }

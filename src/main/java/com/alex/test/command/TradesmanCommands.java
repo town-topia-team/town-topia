@@ -17,11 +17,11 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -44,10 +44,10 @@ final class TradesmanCommands {
         var scene = Commands.literal("scene").executes(c -> scene(c, null, null));
         for (MerchantKind kind : MerchantKind.values()) {
             scene.then(Commands.literal(kind.name().toLowerCase(Locale.ROOT)).executes(c -> scene(c, kind, null))
-                    .then(Commands.argument("good", ResourceLocationArgument.id())
+                    .then(Commands.argument("good", IdentifierArgument.id())
                             .suggests((c, b) -> SharedSuggestionProvider.suggestResource(BuiltInRegistries.ITEM.keySet().stream()
-                                    .filter(id -> BuiltInRegistries.ITEM.get(id) != Items.AIR), b))
-                            .executes(c -> scene(c, kind, ResourceLocationArgument.getId(c, "good")))));
+                                    .filter(id -> BuiltInRegistries.ITEM.getValue(id) != Items.AIR), b))
+                            .executes(c -> scene(c, kind, IdentifierArgument.getId(c, "good")))));
         }
         return Commands.literal("tradesman")
                 .then(scene)
@@ -55,7 +55,7 @@ final class TradesmanCommands {
                 .then(Commands.literal("sale").executes(TradesmanCommands::sale));
     }
 
-    private static int scene(CommandContext<CommandSourceStack> ctx, @Nullable MerchantKind asked, @Nullable ResourceLocation goodId) {
+    private static int scene(CommandContext<CommandSourceStack> ctx, @Nullable MerchantKind asked, @Nullable Identifier goodId) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return no(ctx, Tr.c("chat.dynamicvillages.tradesman.player_only", "Only a player can do this."));
         Item good = goodId == null ? null : BuiltInRegistries.ITEM.getOptional(goodId).orElse(Items.AIR);

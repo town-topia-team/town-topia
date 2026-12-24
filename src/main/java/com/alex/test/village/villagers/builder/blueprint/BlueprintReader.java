@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -70,9 +72,9 @@ public final class BlueprintReader {
 
     /** The floor row a copy of this mod wrote ({@link #FLOOR_KEY}); -1 when the file has none that fits. */
     private static int floorRow(CompoundTag root, int sizeY) {
-        CompoundTag info = root.getCompound(COPY_TAG);
-        if (!info.contains(FLOOR_KEY, Tag.TAG_INT)) return -1;
-        int row = info.getInt(FLOOR_KEY);
+        CompoundTag info = root.getCompoundOrEmpty(COPY_TAG);
+        if (!LegacyNbt.contains(info, FLOOR_KEY, Tag.TAG_INT)) return -1;
+        int row = info.getIntOr(FLOOR_KEY, 0);
         return row >= 0 && row < sizeY ? row : -1;
     }
 
@@ -114,21 +116,21 @@ public final class BlueprintReader {
     // =========================================================================
 
     private static Raw parse(CompoundTag root) throws BlueprintException {
-        if (root.contains("Regions", Tag.TAG_COMPOUND)) {
+        if (LegacyNbt.contains(root, "Regions", Tag.TAG_COMPOUND)) {
             return LitematicaFormat.read(root);
         }
-        if (root.contains("Schematic", Tag.TAG_COMPOUND)) {
-            return SpongeSchemFormat.read(root.getCompound("Schematic"));
+        if (LegacyNbt.contains(root, "Schematic", Tag.TAG_COMPOUND)) {
+            return SpongeSchemFormat.read(root.getCompoundOrEmpty("Schematic"));
         }
-        if (root.contains("Palette", Tag.TAG_COMPOUND) && root.contains("BlockData", Tag.TAG_BYTE_ARRAY)) {
+        if (LegacyNbt.contains(root, "Palette", Tag.TAG_COMPOUND) && LegacyNbt.contains(root, "BlockData", Tag.TAG_BYTE_ARRAY)) {
             return SpongeSchemFormat.read(root);
         }
-        if (root.contains("Blocks", Tag.TAG_BYTE_ARRAY)
-                && (root.contains("Materials", Tag.TAG_STRING) || root.contains("Data", Tag.TAG_BYTE_ARRAY))) {
+        if (LegacyNbt.contains(root, "Blocks", Tag.TAG_BYTE_ARRAY)
+                && (LegacyNbt.contains(root, "Materials", Tag.TAG_STRING) || LegacyNbt.contains(root, "Data", Tag.TAG_BYTE_ARRAY))) {
             // MCEdit / old WorldEdit: numeric block ids from before the 1.13 flattening.
             throw new BlueprintException("This file is from before Minecraft 1.13, so it can't be read.");
         }
-        if (root.contains("size", Tag.TAG_LIST) && root.contains("blocks", Tag.TAG_LIST)) {
+        if (LegacyNbt.contains(root, "size", Tag.TAG_LIST) && LegacyNbt.contains(root, "blocks", Tag.TAG_LIST)) {
             return VanillaStructureFormat.read(root);
         }
         throw new BlueprintException("This file is not a blueprint this mod can read.");

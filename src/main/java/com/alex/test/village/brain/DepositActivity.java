@@ -131,7 +131,7 @@ public final class DepositActivity extends ChestActivity {
             // Today's best, for showing off to visitors in the evening.
             if (moved > 0) com.alex.test.village.visitors.MadeToday.record(ctx.npc(), item, moved, ctx.level());
             // Round G: the Diary tab's "what went well" line.
-            if (moved > 0) WorkJournal.banked(ctx.npc(), ctx.level().getDayTime(), item, moved);
+            if (moved > 0) WorkJournal.banked(ctx.npc(), ctx.level().getOverworldClockTime(), item, moved);
             // A maker banking its work: the Stock tab counts orders as delivered.
             if (moved > 0 && ctx.npc().getProfession() == StockReserves.producerOf(item)) {
                 StockReserves.get(ctx.level().getServer()).onDelivered(ctx.mgr(), ctx.level(), item, moved);

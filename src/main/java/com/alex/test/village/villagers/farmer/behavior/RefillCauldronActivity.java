@@ -251,7 +251,7 @@ public final class RefillCauldronActivity extends Activity {
                 level.playSound(null, cauldron, SoundEvents.BUCKET_EMPTY, SoundSource.NEUTRAL, 1f, 1f);
                 splash(level, cauldron, 12);
                 level.gameEvent(ctx.npc(), GameEvent.FLUID_PLACE, cauldron);
-                ctx.mgr().cauldrons().markRefilled(cauldron, EveningSchedule.dayIndex(level.getDayTime()));
+                ctx.mgr().cauldrons().markRefilled(cauldron, EveningSchedule.dayIndex(level.getOverworldClockTime()));
                 poured = true;
                 diary(ctx, "REFILL poured → lvl 3 " + cauldron.toShortString());
                 return toReturn(ctx);

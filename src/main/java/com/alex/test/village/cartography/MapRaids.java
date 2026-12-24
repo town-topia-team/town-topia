@@ -9,6 +9,7 @@ import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.server.level.ServerLevel;
 
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * What the map shows about raids. Before one: only what the village was told (the side, then the camp once it stands).
@@ -54,13 +55,13 @@ public record MapRaids(int from, List<Spot> camp, boolean fighting, Component la
     }
 
     private static void spots(RegistryFriendlyByteBuf buf, List<Spot> spots) {
-        buf.writeCollection(spots, (b, spot) -> {
+        Legacy.writeCollection(buf, spots, (b, spot) -> {
             b.writeInt(spot.x());
             b.writeInt(spot.z());
         });
     }
 
     private static List<Spot> spots(RegistryFriendlyByteBuf buf) {
-        return buf.readList(b -> new Spot(b.readInt(), b.readInt()));
+        return Legacy.readList(buf, b -> new Spot(b.readInt(), b.readInt()));
     }
 }

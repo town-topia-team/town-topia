@@ -1,5 +1,13 @@
 package com.alex.test.village.raid.warlord;
 
+import java.util.UUID;
+
+import com.alex.test.util.LegacyNbt;
+
+import net.minecraft.world.level.storage.ValueInput;
+
+import net.minecraft.world.level.storage.ValueOutput;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModSounds;
 import com.alex.test.entity.NpcEntity;
@@ -31,8 +39,8 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.monster.illager.AbstractIllager;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.raid.Raider;
@@ -40,10 +48,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.util.GeckoLibUtil;
+import com.geckolib.animatable.GeoEntity;
+import com.geckolib.animatable.instance.AnimatableInstanceCache;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
 
@@ -69,7 +77,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
     private static final double VANILLA_ATTACK_REACH = Math.sqrt(2.04F) - 0.6F;
 
     private final AnimatableInstanceCache animatableCache = GeckoLibUtil.createInstanceCache(this);
-    private final ServerBossEvent bossBar = new ServerBossEvent(
+    private final ServerBossEvent bossBar = new ServerBossEvent(UUID.randomUUID(),
             Component.translatable("entity." + DynamicVillages.MODID + ".raid_warlord"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
     private int omenLevel = 1;
@@ -175,18 +183,29 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        CompoundTag tag = new CompoundTag();
+        saveLegacy(tag);
+        output.store(LegacyNbt.ROOT, tag);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        loadLegacy(input.read(LegacyNbt.ROOT).orElseGet(CompoundTag::new));
+    }
+
+
+    public void saveLegacy(CompoundTag tag) {
         tag.putInt("OmenLevel", omenLevel);
         tag.putBoolean("Enraged", isEnraged());
     }
 
-    @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
+    public void loadLegacy(CompoundTag tag) {
         // Health and the levelled attributes come back with the entity's own saved attributes.
-        omenLevel = com.alex.test.village.raid.RaidOmenMath.clampLevel(tag.getInt("OmenLevel"));
-        if (tag.getBoolean("Enraged")) setEnraged();
+        omenLevel = com.alex.test.village.raid.RaidOmenMath.clampLevel(tag.getIntOr("OmenLevel", 0));
+        if (tag.getBooleanOr("Enraged", false)) setEnraged();
         if (hasCustomName()) bossBar.setName(getDisplayName());
     }
 
@@ -212,20 +231,20 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         goalSelector.addGoal(9, new LookAtPlayerGoal(this, Player.class, 15.0F));
         targetSelector.addGoal(1, new HurtByTargetGoal(this, Raider.class));
         targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, NpcEntity.class, 10, true, false,
-                target -> target instanceof NpcEntity npc && npc.getProfession().isDefender()));
+                (target, level) -> target instanceof NpcEntity npc && npc.getProfession().isDefender()));
         targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, IronGolem.class, true));
         targetSelector.addGoal(4, new NearestAttackableTargetGoal<>(this, Player.class, true));
         targetSelector.addGoal(5, new NearestAttackableTargetGoal<>(this, NpcEntity.class, 10, true, false,
-                target -> target instanceof NpcEntity npc && !npc.getProfession().isDefender()
+                (target, level) -> target instanceof NpcEntity npc && !npc.getProfession().isDefender()
                         && !RaidKidnap.isCaptive(npc)
                         && npc.level().canSeeSky(BlockPos.containing(npc.getEyePosition()))));
     }
 
     /** Once a second: getting unstuck, and the glow when it has been out of a fight for long. */
     @Override
-    protected void customServerAiStep() {
-        super.customServerAiStep();
-        if (tickCount % 20 == 0 && level() instanceof ServerLevel server) unstuck().check(server);
+    protected void customServerAiStep(ServerLevel server) {
+        super.customServerAiStep(server);
+        if (tickCount % 20 == 0) unstuck().check(server);
     }
 
     /** In tick, not the AI step: the showcase's Warlord has no AI and still gets angry and shows its health. */
@@ -238,15 +257,15 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
     }
 
     @Override
-    public boolean doHurtTarget(Entity target) {
-        boolean hit = super.doHurtTarget(target);
+    public boolean doHurtTarget(ServerLevel level, Entity target) {
+        boolean hit = super.doHurtTarget(level, target);
         if (hit) lastFightTick = level().getGameTime();
         return hit;
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        boolean hurt = super.hurt(source, amount);
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        boolean hurt = super.hurtServer(level, source, amount);
         if (hurt) lastFightTick = level().getGameTime();
         return hurt;
     }
@@ -264,7 +283,7 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
 
     /** Hurts {@code foe} with one of its heavy moves (the slam, the spin, the charge); false if it was blocked. */
     public boolean strike(LivingEntity foe, double damage) {
-        boolean hurt = foe.hurt(damageSources().mobAttack(this), (float) damage);
+        boolean hurt = foe.hurtOrSimulate(damageSources().mobAttack(this), (float) damage);
         if (hurt) lastFightTick = level().getGameTime();
         return hurt;
     }
@@ -306,19 +325,23 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         if (flat.lengthSqr() < 1.0e-6) flat = new Vec3(1, 0, 0);
         flat = flat.normalize().scale(sideways * scale);
         foe.setDeltaMovement(flat.x, up * scale, flat.z);
-        foe.hurtMarked = true;
+        foe.syncVelocity = true;
     }
 
     @Override
-    protected AABB getAttackBoundingBox() {
+    protected AABB getAttackBoundingBox(double horizontalExpansion) {
+        // 26.3 passes the reach in (vanilla's own for a bare hand); ours reaches further by the same amount as before.
         double extra = ATTACK_REACH - VANILLA_ATTACK_REACH;
-        return super.getAttackBoundingBox().inflate(extra, 0.0, extra);
+        return super.getAttackBoundingBox(horizontalExpansion).inflate(extra, 0.0, extra);
     }
 
-    /** A blocked swing knocks the shield down for a few seconds, as an axe does. */
+    /**
+     * A blocked swing knocks the shield down for a few seconds, as an axe does (1.21.1's canDisableShield; 26.3
+     * reads the seconds from the weapon, and an axe's are 5, the 100 ticks 1.21.1 gave).
+     */
     @Override
-    public boolean canDisableShield() {
-        return true;
+    public float getSecondsToDisableBlocking() {
+        return 5.0F;
     }
 
     @Override
@@ -339,10 +362,18 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
         return false;
     }
 
-    /** Like any monster it goes on Peaceful, except in the showcase, which plays on any difficulty. */
+    /**
+     * Like any monster it goes on Peaceful, except in the showcase, which plays on any difficulty. 1.21.1 asked
+     * {@code shouldDespawnInPeaceful}; 26.3 asks the entity type, which cannot tell the showcase's Warlord apart.
+     */
     @Override
-    protected boolean shouldDespawnInPeaceful() {
-        return !getTags().contains(WarlordShowcase.TAG);
+    public void checkDespawn() {
+        if (level().getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL && !entityTags().contains(WarlordShowcase.TAG)
+                && !net.neoforged.neoforge.event.EventHooks.checkMobDespawn(this)) {
+            discard();
+            return;
+        }
+        super.checkDespawn();
     }
 
     // -------------------------------------------------------------------------

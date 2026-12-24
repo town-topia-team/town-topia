@@ -1,28 +1,26 @@
 package com.alex.test.ui.screen;
 
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.ViewBlocks;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.Util;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
@@ -92,7 +90,7 @@ final class BlueprintGhost {
     // Made on the render thread from the shape, once.
     private boolean gpuDone;
     @Nullable private List<Recording> recordings;
-    @Nullable private VertexBuffer boxes;
+    @Nullable private GpuMesh boxes;
 
     // =========================================================================
     // What is shown
@@ -226,13 +224,13 @@ final class BlueprintGhost {
         }
     }
 
-    /** Real blocks into the GUI buffers, through {@code pose} (camera plus the ghost's corner). */
-    void replay(MultiBufferSource.BufferSource buffers, PoseStack pose) {
-        if (recordings == null) return;
-        Matrix4f view = pose.last().pose();
-        Matrix3f normal = pose.last().normal();
-        for (Recording recording : recordings) {
-            recording.vertices().replay(buffers.getBuffer(recording.type()), view, normal, TINT);
+    /** Real blocks as features of the desk view, through {@code pose} (camera plus the ghost's corner). */
+    void submit(SubmitNodeCollector collector, PoseStack pose) {
+        List<Recording> shown = recordings;
+        if (shown == null) return;
+        for (Recording recording : shown) {
+            collector.submitCustomGeometry(pose, recording.type(),
+                    (at, buffer) -> recording.vertices().replay(buffer, at.pose(), at.normal(), TINT));
         }
     }
 
@@ -241,8 +239,8 @@ final class BlueprintGhost {
     }
 
     /** The column boxes of a big ghost; {@code modelView} already moved to the ghost's corner. */
-    void drawBoxes(Matrix4f modelView, Matrix4f projection) {
-        VillageModelView.drawBuffer(boxes, modelView, projection);
+    void drawBoxes(RenderPass pass, Matrix4f modelView) {
+        GpuMesh.draw(boxes, pass, UiRender.QUADS_SEE_THROUGH, modelView);
     }
 
     static List<Recording> record(Minecraft minecraft, ClientLevel world, Shape shape) {
@@ -268,39 +266,28 @@ final class BlueprintGhost {
     static void recordRange(Minecraft minecraft, BlueprintPreviewView.PreviewLevel level, Shape shape, int[] cells,
                             int from, int to, Map<RenderType, RoomSchematicView.Recorder> byType) {
         Blueprint blueprint = shape.blueprint();
-        ModelBlockRenderer tesselator = minecraft.getBlockRenderer().getModelRenderer();
-        PoseStack pose = new PoseStack();
+        ModelBlockRenderer tesselator = ViewBlocks.tesselator();
         for (int k = from; k < to; k++) {
             int i = cells[k];
             int x = blueprint.xOf(i), y = blueprint.yOf(i), z = blueprint.zOf(i);
             BlockState state = blueprint.palette().get(blueprint.paletteIndex(i));
             // Chests, beds and signs draw through their own renderer: the ghost leaves them out.
             if (state.getRenderShape() != RenderShape.MODEL) continue;
-            BlockPos pos = new BlockPos(x, y, z);
-            pose.pushPose();
-            pose.translate(x, y, z);
             try {
-                BakedModel model = minecraft.getBlockRenderer().getBlockModel(state);
-                long seed = state.getSeed(pos);
-                for (RenderType type : model.getRenderTypes(state, RandomSource.create(seed), ModelData.EMPTY)) {
-                    RoomSchematicView.Recorder recorder = byType.computeIfAbsent(
-                            RoomSchematicView.viewRenderType(type), key -> new RoomSchematicView.Recorder());
-                    tesselator.tesselateBlock(level, model, state, pos, pose, recorder, true,
-                            RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
-                }
+                ViewBlocks.tesselate(tesselator, level, new BlockPos(x, y, z), state, x, y, z,
+                        layer -> byType.computeIfAbsent(UiRender.viewType(layer), key -> new RoomSchematicView.Recorder()));
             } catch (RuntimeException e) {
                 // A modded model that needs a real world: skip that one block.
             }
-            pose.popPose();
         }
     }
 
     /** One box per run of equal columns along X, in the blueprint's own coordinates. */
     @Nullable
-    static VertexBuffer buildBoxes(Shape shape) {
+    static GpuMesh buildBoxes(Shape shape) {
         int sx = shape.sizeX(), sz = shape.sizeZ();
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (int z = 0; z < sz; z++) {
                 int x = 0;
                 while (x < sx) {
@@ -313,7 +300,7 @@ final class BlueprintGhost {
                     x = end;
                 }
             }
-            return VillageModelView.upload(null, out, VertexBuffer.Usage.STATIC);
+            return GpuMesh.upload(null, out);
         }
     }
 

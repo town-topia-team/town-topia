@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -131,7 +133,7 @@ final class SaveFileBodyScan {
             try {
                 CompoundTag chunk = readChunk(file, data, (long) (entry >>> 8) * SECTOR_BYTES,
                         (entry & 0xFF) * SECTOR_BYTES, chunkX, chunkZ);
-                if (chunk != null) search(dimension, chunk.getList("Entities", Tag.TAG_COMPOUND), ids, found);
+                if (chunk != null) search(dimension, LegacyNbt.list(chunk, "Entities", Tag.TAG_COMPOUND), ids, found);
             } catch (IOException | RuntimeException e) {
                 if (problem == null) problem = file + " chunk " + chunkX + "," + chunkZ + ": " + e;
             }
@@ -172,20 +174,20 @@ final class SaveFileBodyScan {
 
     private static void search(ResourceKey<Level> dimension, ListTag entities, Set<UUID> ids, Map<UUID, Body> found) {
         for (int i = 0; i < entities.size(); i++) {
-            CompoundTag entity = entities.getCompound(i);
-            if (entity.hasUUID("NpcId")) {
-                UUID id = entity.getUUID("NpcId");
-                ListTag pos = entity.getList("Pos", Tag.TAG_DOUBLE);
+            CompoundTag entity = entities.getCompoundOrEmpty(i);
+            if (LegacyNbt.hasUUID(entity, "NpcId")) {
+                UUID id = LegacyNbt.getUUID(entity, "NpcId");
+                ListTag pos = LegacyNbt.list(entity, "Pos", Tag.TAG_DOUBLE);
                 if (ids.contains(id) && pos.size() == 3) {
-                    String name = entity.getCompound("BrainData").getString("GivenName");
+                    String name = entity.getCompoundOrEmpty("BrainData").getStringOr("GivenName", "");
                     found.put(id, new Body(dimension,
-                            BlockPos.containing(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2)),
+                            BlockPos.containing(pos.getDoubleOr(0, 0d), pos.getDoubleOr(1, 0d), pos.getDoubleOr(2, 0d)),
                             name.isEmpty() ? null : name));
                 }
             }
             // Riders (a villager on a chair seat) are saved inside what they ride.
-            if (entity.contains("Passengers", Tag.TAG_LIST)) {
-                search(dimension, entity.getList("Passengers", Tag.TAG_COMPOUND), ids, found);
+            if (LegacyNbt.contains(entity, "Passengers", Tag.TAG_LIST)) {
+                search(dimension, LegacyNbt.list(entity, "Passengers", Tag.TAG_COMPOUND), ids, found);
             }
         }
     }

@@ -18,24 +18,34 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.BlockTransformer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.BlockTransformers;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.ItemAbilities;
+import net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * Remembers the farmland, crops and field water that sit too deep for the regular farm scan.
@@ -121,7 +131,7 @@ public final class FarmDepthMemory {
             long[] found = sweep(level, chunk, bounds);
             long[] before = found.length == 0 ? this.byChunk.remove(key) : this.byChunk.put(key, found);
             if (!Arrays.equals(before == null ? NONE : before, found)) {
-                changed.add(new BlockPos(chunk.getPos().getMiddleBlockX(), level.getMinBuildHeight(), chunk.getPos().getMiddleBlockZ()));
+                changed.add(new BlockPos(chunk.getPos().getMiddleBlockX(), level.getMinY(), chunk.getPos().getMiddleBlockZ()));
             }
             if (this.firstPassDone) {
                 break;
@@ -135,7 +145,7 @@ public final class FarmDepthMemory {
         List<BlockPos> result = new ArrayList<>();
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                long[] stored = this.byChunk.get(ChunkPos.asLong(chunkX + dx, chunkZ + dz));
+                long[] stored = this.byChunk.get(ChunkPos.pack(chunkX + dx, chunkZ + dz));
                 if (stored == null) {
                     continue;
                 }
@@ -188,7 +198,7 @@ public final class FarmDepthMemory {
         LongOpenHashSet keep = new LongOpenHashSet();
         this.order = new long[chunks.size()];
         for (int i = 0; i < this.order.length; i++) {
-            this.order[i] = ChunkPos.asLong((int) chunks.get(i)[1], (int) chunks.get(i)[2]);
+            this.order[i] = ChunkPos.pack((int) chunks.get(i)[1], (int) chunks.get(i)[2]);
             keep.add(this.order[i]);
         }
         for (LongIterator stored = this.byChunk.keySet().iterator(); stored.hasNext(); ) {
@@ -358,28 +368,27 @@ public final class FarmDepthMemory {
         private static final String TAG_VINES = "planted_vines";
         /** The longest vine column walked up when looking for a planted segment. */
         private static final int MAX_VINE_LENGTH = 64;
-        private static final SavedData.Factory<Claims> FACTORY = new SavedData.Factory<>(Claims::new, Claims::load);
+        private static final SavedDataType<Claims> FACTORY = LegacySavedData.type(NAME, Claims::new, Claims::load, Claims::save);
 
         private final LongOpenHashSet claimed = new LongOpenHashSet();
         /** Vine segments a player placed. A vine grows down from its tip, so everything below a planted segment counts too. */
         private final LongOpenHashSet plantedVines = new LongOpenHashSet();
 
         static Claims get(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+            return LegacySavedData.get(level, FACTORY);
         }
 
         private static Claims load(CompoundTag tag, HolderLookup.Provider registries) {
             Claims claims = new Claims();
-            for (long packed : tag.getLongArray(TAG_CLAIMED)) {
+            for (long packed : tag.getLongArray(TAG_CLAIMED).orElse(new long[0])) {
                 claims.claimed.add(packed);
             }
-            for (long packed : tag.getLongArray(TAG_VINES)) {
+            for (long packed : tag.getLongArray(TAG_VINES).orElse(new long[0])) {
                 claims.plantedVines.add(packed);
             }
             return claims;
         }
 
-        @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             tag.putLongArray(TAG_CLAIMED, this.claimed.toLongArray());
             tag.putLongArray(TAG_VINES, this.plantedVines.toLongArray());
@@ -447,14 +456,30 @@ public final class FarmDepthMemory {
         private Events() {
         }
 
-        @SubscribeEvent
-        public static void onTill(BlockEvent.BlockToolModificationEvent event) {
-            if (event.isSimulated() || event.getPlayer() == null || event.getItemAbility() != ItemAbilities.HOE_TILL) {
+        /**
+         * 26.3 has no tool event for a hoe (it tills through its block transformer): the hoe's own use on a block is
+         * caught instead, at the moment 1.21.1 sent the tilling event. Last, so a use another mod cancels claims nothing.
+         */
+        // PORT-CHECK: a tilling tool of another mod counts only if it carries Minecraft's hoe transformer or is tagged #minecraft:hoes
+        @SubscribeEvent(priority = EventPriority.LOWEST)
+        public static void onTill(UseItemOnBlockEvent event) {
+            Player player = event.getPlayer();
+            if (event.getUsePhase() != UseItemOnBlockEvent.UsePhase.ITEM_AFTER_BLOCK || player == null || !isHoe(event.getItemStack())) {
                 return;
             }
             if (event.getLevel() instanceof ServerLevel level) {
+                // 1.21.1 never let an adventure-mode player's hoe get as far as tilling; 26.3 checks that after this event
+                if (!player.getAbilities().mayBuild
+                        && !event.getItemStack().canPlaceOnBlockInAdventureMode(new BlockInWorld(level, event.getPos(), false))) {
+                    return;
+                }
                 claimField(level, event.getPos(), true);   // still dirt now; its farmland neighbours join the claim
             }
+        }
+
+        private static boolean isHoe(ItemStack stack) {
+            Holder<BlockTransformer> transformer = stack.get(DataComponents.BLOCK_TRANSFORMER);
+            return transformer != null && (transformer.is(BlockTransformers.HOE) || stack.is(ItemTags.HOES));
         }
 
         @SubscribeEvent
@@ -480,7 +505,7 @@ public final class FarmDepthMemory {
         }
 
         @SubscribeEvent
-        public static void onBreak(BlockEvent.BreakEvent event) {
+        public static void onBreak(BreakBlockEvent event) {
             if (event.getLevel() instanceof ServerLevel level) {
                 CropDefinition crop = CropDefinitionRegistry.byCropBlock(event.getState().getBlock());
                 if (crop != null && crop.planting() instanceof CropPlantingStrategy.Hanging) {

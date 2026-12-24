@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.animation.WorkAnimationStagger;
@@ -52,7 +54,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CocoaBlock;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1000,13 +1002,13 @@ public final class FarmerActivity extends WorkActivity {
         if (shearsSlot < 0 || !state.is(Blocks.SWEET_BERRY_BUSH)
                 || state.getValue(SweetBerryBushBlock.AGE) <= 1) return false;
         boolean full = state.getValue(SweetBerryBushBlock.AGE) >= SweetBerryBushBlock.MAX_AGE;
-        int count = 1 + level.random.nextInt(2) + (full ? 1 : 0);
-        if (level.random.nextDouble() < FarmerBalance.extraFoodChance(ctx.brain().farmerSkillLevel())) count++;
+        int count = 1 + level.getRandom().nextInt(2) + (full ? 1 : 0);
+        if (level.getRandom().nextDouble() < FarmerBalance.extraFoodChance(ctx.brain().farmerSkillLevel())) count++;
         BlockState picked = state.setValue(SweetBerryBushBlock.AGE, 1);
         level.setBlock(pos, picked, 2);
         level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(ctx.npc(), picked));
         level.playSound(null, pos, SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES, SoundSource.BLOCKS,
-                1f, 0.8f + level.random.nextFloat() * 0.4f);
+                1f, 0.8f + level.getRandom().nextFloat() * 0.4f);
         ItemStack berries = com.alex.test.village.tokens.VillageItemOwnership.produce(
                 new ItemStack(Items.SWEET_BERRIES, count), ctx.mgr());
         if (!berries.isEmpty() && !ctx.npc().getInventory().addItem(berries)) {
@@ -1113,12 +1115,15 @@ public final class FarmerActivity extends WorkActivity {
                 ctx.mgr().markNavigationDirtyAt(current.target());
             }
         }
-        UseOnContext use = useContext(ctx, soil, hoe);
-        BlockState modified = ctx.level().getBlockState(soil).getToolModifiedState(
-                use, net.neoforged.neoforge.common.ItemAbilities.HOE_TILL, false);
+        // 1.21.1 asked NeoForge's HOE_TILL; 26.3 tills through the hoe's block transformer, clicked from above.
+        Legacy.ToolTransform till = Legacy.toolTransform(ctx.level(), soil, hoe, Direction.UP);
+        BlockState modified = till == null ? null : till.state();
         if (modified == null || !FarmerManager.isActuallyHydrated(ctx.level(), soil)) return false;
-        ctx.level().playSound(null, soil, SoundEvents.HOE_TILL, SoundSource.BLOCKS, 1f, 1f);
+        ctx.level().playSound(null, soil, SoundEvents.HOE_TILL.value(), SoundSource.BLOCKS, 1f, 1f);
+        BlockState untilled = ctx.level().getBlockState(soil);
         ctx.level().setBlock(soil, modified, 11);
+        // 1.21.1's HOE_TILL query fired NeoForge's tool event, which told the walking map; a transform fires none.
+        ctx.mgr().routeToolModification(soil, untilled);
         ctx.level().gameEvent(GameEvent.BLOCK_CHANGE, soil, GameEvent.Context.of(ctx.npc(), modified));
         FarmerHoeUtils.damageHoeAfterUse(ctx.level(), ctx.npc().getInventory(), hoeSlot);
         diary(ctx, "FARM tilled " + current.target().toShortString());
@@ -1181,11 +1186,12 @@ public final class FarmerActivity extends WorkActivity {
         // their own growing block and never use this roll.
         BlockPos soil = current.target().below();
         if (ctx.level().getBlockState(soil).is(Blocks.FARMLAND)
-                && ctx.level().random.nextDouble()
+                && ctx.level().getRandom().nextDouble()
                 >= FarmerBalance.soilRetentionChance(ctx.brain().farmerSkillLevel())) {
             // turnToDirt lifts the farmer standing on this tile onto the taller
             // dirt; a plain setBlock left its feet inside it and MoveControl hopped.
-            FarmBlock.turnToDirt(ctx.npc(), ctx.level().getBlockState(soil), ctx.level(), soil);
+            BlockState farmland = ctx.level().getBlockState(soil);
+            ((FarmlandBlock) farmland.getBlock()).turnToBaseBlock(ctx.npc(), farmland, ctx.level(), soil);
         }
 
         // Replanting is deliberately a later PLANT job. Keeping harvest and
@@ -1234,7 +1240,7 @@ public final class FarmerActivity extends WorkActivity {
         level.setBlock(pos, picked, 2);
         level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(ctx.npc(), picked));
         level.playSound(null, pos, SoundEvents.CAVE_VINES_PICK_BERRIES, SoundSource.BLOCKS,
-                1f, 0.8f + level.random.nextFloat() * 0.4f);
+                1f, 0.8f + level.getRandom().nextFloat() * 0.4f);
         ItemStack berries = com.alex.test.village.tokens.VillageItemOwnership.produce(
                 new ItemStack(Items.GLOW_BERRIES), ctx.mgr());
         if (!berries.isEmpty() && !ctx.npc().getInventory().addItem(berries)) {
@@ -1256,7 +1262,7 @@ public final class FarmerActivity extends WorkActivity {
         BlockEntity blockEntity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
         // A player's tool harvests with its enchantments at their share (PlayerGear).
         List<ItemStack> drops = Block.getDrops(state, level, pos, blockEntity, ctx.npc(),
-                com.alex.test.village.tokens.PlayerGear.effective(tool, level.random));
+                com.alex.test.village.tokens.PlayerGear.effective(tool, level.getRandom()));
         if (!level.destroyBlock(pos, false, ctx.npc())) return false;
         // Crops have no collision, but a melon or pumpkin is a full block the
         // graph stands on; left alone it keeps a step onto air.
@@ -1264,7 +1270,7 @@ public final class FarmerActivity extends WorkActivity {
             ctx.mgr().markNavigationDirtyAt(pos);
         }
         Item bonus = eligibleBonusProduct(drops);
-        if (bonus != null && level.random.nextDouble()
+        if (bonus != null && level.getRandom().nextDouble()
                 < FarmerBalance.extraFoodChance(ctx.brain().farmerSkillLevel())) {
             drops = new ArrayList<>(drops);
             drops.add(new ItemStack(bonus));

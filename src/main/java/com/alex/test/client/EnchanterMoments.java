@@ -3,7 +3,7 @@ package com.alex.test.client;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.ParticleStatus;
+import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -89,7 +89,7 @@ public final class EnchanterMoments {
         if (now < WORD_FROM || now >= WORD_TO || game.options.particles().get() == ParticleStatus.MINIMAL) return;
         RandomSource random = npc.getRandom();
         Vec3 hand = beside(npc, HAND);
-        if (game.gameRenderer.getMainCamera().getPosition().distanceToSqr(hand) > 32.0 * 32.0) return;
+        if (game.gameRenderer.mainCamera().position().distanceToSqr(hand) > 32.0 * 32.0) return;
         List<BlockPos> shelves = shelvesOnItsRight(npc);
         int ticks = Math.max(4, (int) Math.round((SNATCH - now) / Math.max(0.1f, npc.workClipSpeed())));
         for (int i = 0; i < 2; i++) {

@@ -2,18 +2,24 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1,
-      "conditions": [
-        { "condition": "minecraft:survives_explosion" },
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
         {
-          "condition": "minecraft:block_state_property",
-          "block": "towntopia:jungle_zalith_piano",
-          "properties": { "half": "lower", "side": "right" }
+          "type": "minecraft:item",
+          "condition": {
+            "type": "minecraft:match_block",
+            "blocks": "towntopia:jungle_zalith_piano",
+            "state": {
+              "half": "lower",
+              "side": "right"
+            }
+          },
+          "name": "towntopia:jungle_zalith_piano"
         }
       ],
-      "entries": [
-        { "type": "minecraft:item", "name": "towntopia:jungle_zalith_piano" }
-      ]
+      "rolls": 1
     }
   ],
   "random_sequence": "towntopia:blocks/jungle_zalith_piano"

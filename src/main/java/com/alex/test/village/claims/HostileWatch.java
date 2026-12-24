@@ -120,7 +120,7 @@ public final class HostileWatch {
         for (Map.Entry<UUID, VillageClaim.Member> member : claim.members().entrySet()) {
             if (member.getValue().rank() != ClaimRank.HOSTILE) continue;
             ServerPlayer player = server.getPlayerList().getPlayer(member.getKey());
-            if (player == null || player.isSpectator() || !player.isAlive() || player.serverLevel() != level) continue;
+            if (player == null || player.isSpectator() || !player.isAlive() || player.level() != level) continue;
             int x = player.getBlockX();
             int z = player.getBlockZ();
             int margin = (int) HIDE_RADIUS;
@@ -137,7 +137,7 @@ public final class HostileWatch {
     }
 
     private static void announceEntered(VillageManager village, ServerPlayer player) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         long now = level.getGameTime();
         String key = village.getVillageId() + "/" + player.getUUID();
         Long last = LAST_ENTERED.get(key);

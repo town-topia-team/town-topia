@@ -1,5 +1,7 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavReachability;
 import com.alex.test.village.RouteRules;
@@ -12,7 +14,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.DyeColor;
@@ -143,8 +145,8 @@ public final class RaidCamp {
         Spot joinedBest = null;
         int joinedRoom = 0;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            double a = angle + (level.random.nextDouble() - 0.5) * (Math.PI / 2);
-            double d = halfDiagonal + minOut + level.random.nextInt(Math.max(1, maxOut - minOut + 1));
+            double a = angle + (level.getRandom().nextDouble() - 0.5) * (Math.PI / 2);
+            double d = halfDiagonal + minOut + level.getRandom().nextInt(Math.max(1, maxOut - minOut + 1));
             int x = (int) Math.floor(cx + Math.cos(a) * d);
             int z = (int) Math.floor(cz + Math.sin(a) * d);
             BlockPos probe = new BlockPos(x, box[4], z);
@@ -259,10 +261,10 @@ public final class RaidCamp {
         // The ominous banner on a post, two blocks from the fire.
         BlockPos post = c.offset(2, 0, 0);
         if (place(level, post, Blocks.DARK_OAK_FENCE.defaultBlockState(), placed)
-                && place(level, post.above(), Blocks.WHITE_BANNER.defaultBlockState(), placed)
+                && place(level, post.above(), Blocks.BANNER.pick(DyeColor.WHITE).defaultBlockState(), placed)
                 && level.getBlockEntity(post.above()) instanceof BannerBlockEntity banner) {
-            banner.fromItem(Raid.getLeaderBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)),
-                    DyeColor.WHITE);
+            banner.applyComponentsFromItemStack(
+                    Raid.getOminousBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
             banner.setChanged();
             level.sendBlockUpdated(post.above(), banner.getBlockState(), banner.getBlockState(), 3);
         }
@@ -287,7 +289,7 @@ public final class RaidCamp {
     /** Four posts two blocks high and a 3 by 3 wool roof on them. */
     private static void tent(ServerLevel level, BlockPos corner, List<Placed> placed) {
         BlockState post = Blocks.DARK_OAK_FENCE.defaultBlockState();
-        BlockState cloth = Blocks.GRAY_WOOL.defaultBlockState();
+        BlockState cloth = Blocks.WOOL.pick(DyeColor.GRAY).defaultBlockState();
         int[][] corners = {{0, 0}, {2, 0}, {0, 2}, {2, 2}};
         for (int[] at : corners) {
             BlockPos base = corner.offset(at[0], 0, at[1]);
@@ -340,7 +342,7 @@ public final class RaidCamp {
     }
 
     static boolean isNatural(BlockState ground) {
-        return ground.is(BlockTags.DIRT) || ground.is(BlockTags.SAND) || ground.is(Blocks.GRAVEL)
+        return ground.is(BlockTags.SUBSTRATE_OVERWORLD) || ground.is(BlockTags.SAND) || ground.is(Blocks.GRAVEL)
                 || ground.is(Blocks.SNOW_BLOCK) || ground.is(Blocks.SNOW) || ground.is(BlockTags.BASE_STONE_OVERWORLD)
                 || ground.is(BlockTags.TERRACOTTA) || ground.is(Blocks.CLAY);
     }
@@ -393,15 +395,15 @@ public final class RaidCamp {
 
     public static List<Placed> load(CompoundTag parent, String key) {
         List<Placed> placed = new ArrayList<>();
-        if (!parent.contains(key, Tag.TAG_LIST)) return placed;
-        ListTag list = parent.getList(key, Tag.TAG_COMPOUND);
+        if (!LegacyNbt.contains(parent, key, Tag.TAG_LIST)) return placed;
+        ListTag list = LegacyNbt.list(parent, key, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag tag = list.getCompound(i);
-            ResourceLocation id = ResourceLocation.tryParse(tag.getString("block"));
+            CompoundTag tag = list.getCompoundOrEmpty(i);
+            Identifier id = Identifier.tryParse(tag.getStringOr("block", ""));
             if (id == null) continue;
-            Block block = BuiltInRegistries.BLOCK.get(id);
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
             if (block == Blocks.AIR) continue;
-            placed.add(new Placed(BlockPos.of(tag.getLong("pos")), block));
+            placed.add(new Placed(BlockPos.of(tag.getLongOr("pos", 0L)), block));
         }
         return placed;
     }

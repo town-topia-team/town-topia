@@ -79,7 +79,7 @@ final class BowWear {
         if (!broke[0] && !bow.isEmpty()) return false;
         npc.getInventory().setSlot(slot, ItemStack.EMPTY);
         // The break sound and splinters, from the copy still in the hand.
-        npc.onEquippedItemBroken(Items.BOW, EquipmentSlot.MAINHAND);
+        npc.onEquippedItemBroken(new ItemStack(Items.BOW), EquipmentSlot.MAINHAND);
         ArcherBowUtils.equipBow(npc);
         boolean another = ArcherBowUtils.hasBow(npc.getInventory());
         if (!another) npc.showBubble(ThoughtIcon.STATUS_NO_TOOLS, false, 100);

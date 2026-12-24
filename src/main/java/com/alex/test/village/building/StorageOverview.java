@@ -4,7 +4,7 @@ import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.village.VillageManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -73,7 +73,7 @@ public final class StorageOverview {
         List<StorageRoomPayloads.OverviewRow> rows = new ArrayList<>();
         for (Map.Entry<Item, int[]> entry : sorted) {
             if (rows.size() >= MAX_KINDS) break;
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(entry.getKey());
+            Identifier id = BuiltInRegistries.ITEM.getKey(entry.getKey());
             rows.add(new StorageRoomPayloads.OverviewRow(id, entry.getValue()[0], entry.getValue()[1],
                     limits.getOrDefault(entry.getKey(), -1)));
         }

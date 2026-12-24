@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -64,7 +66,7 @@ public final class TreeCheckCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> scanTree() {
         return Commands.literal("treescan")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> scan(ctx.getSource(), DEFAULT_SCAN_RADIUS))
                 .then(Commands.argument("radius", IntegerArgumentType.integer(1, MAX_SCAN_RADIUS))
                         .executes(ctx -> scan(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "radius"))));
@@ -176,7 +178,7 @@ public final class TreeCheckCommands {
     }
 
     private static ClickEvent checkClick(BlockPos pos) {
-        return new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND,
+        return new ClickEvent.SuggestCommand(
                 "/villager treecheck " + pos.getX() + " " + pos.getY() + " " + pos.getZ());
     }
 
@@ -198,8 +200,8 @@ public final class TreeCheckCommands {
         List<Difference> nowTaken = new ArrayList<>();
         Set<Long> inTrees = new HashSet<>();
         int bases = 0;
-        int minY = Math.max(level.getMinBuildHeight(), centre.getY() - SCAN_BELOW);
-        int maxY = Math.min(level.getMaxBuildHeight() - 1, centre.getY() + SCAN_ABOVE);
+        int minY = Math.max(level.getMinY(), centre.getY() - SCAN_BELOW);
+        int maxY = Math.min((level.getMaxY() + 1) - 1, centre.getY() + SCAN_ABOVE);
 
         for (int x = centre.getX() - radius; x <= centre.getX() + radius; x++) {
             for (int z = centre.getZ() - radius; z <= centre.getZ() + radius; z++) {
@@ -247,7 +249,7 @@ public final class TreeCheckCommands {
         BlockState state = level.getBlockState(pos);
         if (!state.is(BlockTags.LOGS) || !TreeStructure.isUpright(state)) return false;
         BlockState below = level.getBlockState(pos.below());
-        return below.blocksMotion() && !below.is(BlockTags.LOGS);
+        return Legacy.blocksMotion(below) && !below.is(BlockTags.LOGS);
     }
 
     private static void list(CommandSourceStack source, String title, List<Difference> differences,
@@ -259,7 +261,7 @@ public final class TreeCheckCommands {
             Difference difference = differences.get(i);
             Style style = Style.EMPTY.withColor(ChatFormatting.GRAY)
                     .withClickEvent(checkClick(difference.base()))
-                    .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                    .withHoverEvent(new HoverEvent.ShowText(
                             Component.literal("Check this one")));
             source.sendSuccess(() -> Component.literal("  " + difference.base().toShortString() + ": "
                     + difference.text()).withStyle(style), false);

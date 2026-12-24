@@ -1,5 +1,7 @@
 package com.alex.test.animation;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModBlocks;
 import com.alex.test.block.WoodenChairBlock;
@@ -16,7 +18,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
@@ -163,8 +165,8 @@ public final class FlyguysDemo {
                 BlockPos crop = stand.relative(right, row).relative(ahead, side);
                 BlockState soil = level.getBlockState(crop.below());
                 // only soil becomes farmland: never a chest, a floor or anything else worth keeping
-                if (!open(level, crop) || !(soil.is(BlockTags.DIRT) || soil.is(Blocks.FARMLAND))) continue;
-                put(demo, crop.below(), Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, FarmBlock.MAX_MOISTURE));
+                if (!open(level, crop) || !(soil.is(BlockTags.SUBSTRATE_OVERWORLD) || soil.is(Blocks.FARMLAND))) continue;
+                put(demo, crop.below(), Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, FarmlandBlock.MAX_MOISTURE));
                 put(demo, crop, row == 1 ? Blocks.AIR.defaultBlockState()
                         : Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 2));
             }
@@ -190,7 +192,7 @@ public final class FlyguysDemo {
     /** A brainless, unhurtable villager looping {@code clip} where it is put. */
     private static NpcEntity puppet(ServerLevel level, String clip, Vec3 at, float yaw, String label, boolean farmer) {
         int index = NpcEntity.mocapClipByName(clip);
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (index <= 0 || npc == null) return null;
         pose(npc, at, yaw, true);
         if (farmer) npc.setProfession(Profession.FARMER);
@@ -200,7 +202,7 @@ public final class FlyguysDemo {
         npc.setCustomName(Component.literal(label));
         npc.setCustomNameVisible(true);
         npc.setNoAi(true);
-        npc.setInvulnerable(true);
+        npc.setPermanentlyInvulnerable(true);
         npc.addTag(NpcEntity.MOCAP_PREVIEW_TAG);   // saved, so a reload still knows it is a puppet
         npc.addTag(TAG);
         return level.addFreshEntity(npc) ? npc : null;
@@ -208,7 +210,7 @@ public final class FlyguysDemo {
 
     /** Same as NpcPreviewCommands.face: with no AI nothing turns the body, so set it outright. */
     private static void pose(NpcEntity npc, Vec3 at, float yaw, boolean snap) {
-        if (snap) npc.moveTo(at.x, at.y, at.z, yaw, 0f);
+        if (snap) npc.snapTo(at.x, at.y, at.z, yaw, 0f);
         else {
             npc.setPos(at.x, at.y, at.z);
             npc.setYRot(yaw);

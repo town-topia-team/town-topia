@@ -74,7 +74,7 @@ public final class MageReagents {
     public static MageMana loadMana(NpcEntity npc, int level, long now) {
         CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_MANA)) return MageMana.full(level, now);
-        return new MageMana(data.getFloat(TAG_MANA), data.getLong(TAG_MANA_AT));
+        return new MageMana(data.getFloatOr(TAG_MANA, 0f), data.getLongOr(TAG_MANA_AT, 0L));
     }
 
     /** The info screen's line: mana now and reagents carried. */

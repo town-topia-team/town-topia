@@ -76,7 +76,7 @@ public final class CraftingBubble {
     }
 
     private static void send(ServerLevel level, BlockPos station, ItemStack shown, boolean made, float workerTop) {
-        PacketDistributor.sendToPlayersTrackingChunk(level, new ChunkPos(station),
+        PacketDistributor.sendToPlayersTrackingChunk(level, ChunkPos.containing(station),
                 new CraftingBubblePayload(station.immutable(), shown, made, workerTop));
     }
 }

@@ -273,7 +273,7 @@ final class BorderWork {
             leftAlone.add(foot.asLong());
             BorderPosts.takeDown(ctx.mgr(), ctx.level(), foot);
         }
-        pose.sound(ctx, VillagerAnimationState.CARTO_SHOVEL_PAT_TICKS, SoundEvents.SHOVEL_FLATTEN, 0.8f, 1.0f);
+        pose.sound(ctx, VillagerAnimationState.CARTO_SHOVEL_PAT_TICKS, SoundEvents.SHOVEL_FLATTEN.value(), 0.8f, 1.0f);
         if (!pose.roundOver()) return;
         carries = true;
         finish(ctx);

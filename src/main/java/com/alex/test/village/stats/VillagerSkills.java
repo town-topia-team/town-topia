@@ -465,7 +465,7 @@ public final class VillagerSkills {
 
     public void load(CompoundTag tag) {
         if (tag.contains(TAG_INTELLIGENCE)) {
-            intelligence = StatMath.clampPercent(tag.getFloat(TAG_INTELLIGENCE));
+            intelligence = StatMath.clampPercent(tag.getFloatOr(TAG_INTELLIGENCE, 0f));
         }
         VillagerSkillsNbt.loadExperience(tag, experience);
     }

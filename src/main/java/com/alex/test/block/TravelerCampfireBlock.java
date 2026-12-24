@@ -1,5 +1,15 @@
 package com.alex.test.block;
 
+import net.minecraft.world.phys.BlockHitResult;
+
+import net.minecraft.world.item.ItemStack;
+
+import net.minecraft.world.InteractionHand;
+
+import net.minecraft.world.InteractionResult;
+
+import net.minecraft.world.entity.LivingEntity;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.visitors.TravelerCamp;
 import net.minecraft.core.BlockPos;
@@ -72,7 +82,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
     @Nullable
     @Override
     public PathType getBlockPathType(BlockState state, BlockGetter level, BlockPos pos, @Nullable Mob mob) {
-        return PathType.DAMAGE_FIRE;
+        return PathType.FIRE;
     }
 
     /** No block entity: nothing to cook, nothing to drop. */
@@ -101,7 +111,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
 
     // Water does not put it out, and flowing water stops at it.
     @Override
-    public boolean canPlaceLiquid(@Nullable Player player, BlockGetter level, BlockPos pos,
+    public boolean canPlaceLiquid(@Nullable LivingEntity user, BlockGetter level, BlockPos pos,
                                   BlockState state, Fluid fluid) {
         return false;
     }
@@ -111,7 +121,23 @@ public class TravelerCampfireBlock extends CampfireBlock {
         return false;
     }
 
-    /** Dousing it with a shovel counts as breaking it: warned once, then it upsets the campers. */
+    /**
+     * Dousing it with a shovel counts as breaking it: warned once, then it upsets the campers. 26.3's campfire
+     * douses for a shovel right here (1.21.1 asked {@link #getToolModifiedState} with SHOVEL_DOUSE, kept below for
+     * other mods' tools); the answer is PASS either way, as 1.21.1's shovel gave.
+     */
+    @Override
+    protected InteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player,
+                                          InteractionHand hand, BlockHitResult hit) {
+        if (!stack.canPerformAction(ItemAbilities.SHOVEL_DOUSE) || !state.getValue(LIT)) {
+            return super.useItemOn(stack, state, level, pos, player, hand, hit);
+        }
+        if (level instanceof ServerLevel server && TravelerCamp.onPlayerBreaksFire(server, player, pos)) {
+            server.removeBlock(pos, false);
+        }
+        return InteractionResult.PASS;
+    }
+
     @Nullable
     @Override
     public BlockState getToolModifiedState(BlockState state, UseOnContext context, ItemAbility itemAbility,
@@ -130,7 +156,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide && !state.getValue(LIT)) level.scheduleTick(pos, this, 20);
+        if (!level.isClientSide() && !state.getValue(LIT)) level.scheduleTick(pos, this, 20);
     }
 
     @Override

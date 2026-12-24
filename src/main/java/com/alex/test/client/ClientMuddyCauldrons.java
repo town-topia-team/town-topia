@@ -5,7 +5,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -52,7 +52,7 @@ public final class ClientMuddyCauldrons {
         if (minecraft.levelRenderer == null || minecraft.level == null) return;
         for (long packed : changed) {
             BlockPos pos = BlockPos.of(packed);
-            minecraft.levelRenderer.setBlocksDirty(pos.getX(), pos.getY(), pos.getZ(),
+            minecraft.levelExtractor.setBlocksDirty(pos.getX(), pos.getY(), pos.getZ(),
                     pos.getX(), pos.getY(), pos.getZ());
         }
     }

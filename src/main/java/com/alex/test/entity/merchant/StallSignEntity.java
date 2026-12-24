@@ -3,7 +3,7 @@ package com.alex.test.entity.merchant;
 import com.alex.test.entity.merchant.stall.StallDisplayLife;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
-import software.bernie.geckolib.animation.AnimatableManager;
+import com.geckolib.animatable.manager.AnimatableManager;
 
 /**
  * A merchant's sign on the outside wall beside a room stall's door ({@code geo/entity/<model>_sign.geo.json}): its

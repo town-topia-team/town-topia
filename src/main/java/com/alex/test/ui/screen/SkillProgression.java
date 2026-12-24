@@ -535,8 +535,8 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                 new Milestone(MageBalance.WARD_LEVEL, "Ward", Items.SHIELD, List.of(
                         new Unlock(Items.SHIELD, "Ward", "A shield bubble on the guard in the most trouble;"
                                 + " it soaks up the next few hits"))),
-                new Milestone(MageBalance.CHAIN_SPARK_LEVEL, "Chain Spark", Items.LIGHTNING_ROD, List.of(
-                        new Unlock(Items.LIGHTNING_ROD, "Chain Spark", "Lightning that jumps from mob to mob, "
+                new Milestone(MageBalance.CHAIN_SPARK_LEVEL, "Chain Spark", Items.LIGHTNING_ROD.weathering().unaffected(), List.of(
+                        new Unlock(Items.LIGHTNING_ROD.weathering().unaffected(), "Chain Spark", "Lightning that jumps from mob to mob, "
                                 + MageBalance.CHAIN_FIRST_JUMPS + " of them (" + MageBalance.CHAIN_FULL_JUMPS
                                 + " from level " + MageBalance.CHAIN_FULL_LEVEL + "); never real lightning,"
                                 + " never fire. Costs a reagent"))),

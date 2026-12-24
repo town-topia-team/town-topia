@@ -141,10 +141,10 @@ public final class CartographerActivity extends WorkActivity {
         if (map == null) return Status.FAILED;
         boolean noted = map.sheetsNoted() > 0;
         boolean drawNow = noted && (map.stopsNoted() >= CartographerBalance.DRAW_AFTER_STOPS
-                || CartographerBalance.isDrawingTime(ctx.level().getDayTime() % 24_000L));
+                || CartographerBalance.isDrawingTime(ctx.level().getOverworldClockTime() % 24_000L));
         if (!drawNow) {
             var data = ctx.npc().getBrainData();
-            boolean roadFirst = !data.getBoolean(TAG_LAID_ROAD);
+            boolean roadFirst = !data.getBooleanOr(TAG_LAID_ROAD, false);
             data.remove(TAG_LAID_ROAD);
             if (roadFirst && beginRoad(ctx)) return Status.RUNNING;
             SurveyPlan.Stop next = SurveyPlan.next(ctx, map);
@@ -447,7 +447,7 @@ public final class CartographerActivity extends WorkActivity {
     private static BlockPos badTable(Context ctx) {
         var data = ctx.npc().getBrainData();
         if (!data.contains(TAG_BAD_TABLE)) return null;
-        long until = data.getLong(TAG_BAD_TABLE_UNTIL);
+        long until = data.getLongOr(TAG_BAD_TABLE_UNTIL, 0L);
         long now = ctx.level().getGameTime();
         // A world clock set back must not write a table off for ever.
         if (now >= until || until - now > CartographerBalance.TABLE_RETRY_TICKS) {
@@ -455,7 +455,7 @@ public final class CartographerActivity extends WorkActivity {
             data.remove(TAG_BAD_TABLE_UNTIL);
             return null;
         }
-        return BlockPos.of(data.getLong(TAG_BAD_TABLE));
+        return BlockPos.of(data.getLongOr(TAG_BAD_TABLE, 0L));
     }
 
     private static void rememberBadTable(Context ctx, BlockPos table) {

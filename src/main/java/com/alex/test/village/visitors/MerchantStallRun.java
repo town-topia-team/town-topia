@@ -54,7 +54,7 @@ public final class MerchantStallRun {
     public static boolean tryStart(VisitorEntity v, ServerLevel level, VillageManager village,
                                    @Nullable MerchantStallBuilding stall, @Nullable BlockPos standPos) {
         State s = STATES.computeIfAbsent(v, k -> new State());
-        long day = level.getDayTime() / 24_000L;
+        long day = level.getOverworldClockTime() / 24_000L;
         if (s.day != day) {                                        // a new day: try his stall again
             s.day = day;
             s.noStall = false;
@@ -94,7 +94,7 @@ public final class MerchantStallRun {
         if (stall != null) return StallSpaceReader.read(level, stall, bell);
         if (standPos == null) return null;
         int dx = bell.getX() - standPos.getX(), dz = bell.getZ() - standPos.getZ();
-        Direction toBell = dx == 0 && dz == 0 ? Direction.NORTH : Direction.getNearest(dx, 0, dz);
+        Direction toBell = dx == 0 && dz == 0 ? Direction.NORTH : Direction.getApproximateNearest(dx, 0, dz);
         return StallSpaceReader.openSquare(level, standPos, StallSpaceReader.dir(toBell));
     }
 

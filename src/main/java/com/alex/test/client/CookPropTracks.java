@@ -3,14 +3,15 @@ package com.alex.test.client;
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.village.brain.LibraryMoves;
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.Mth;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -29,7 +30,7 @@ import java.util.Set;
  * {@link CookProps#JOBS}. Read once per resource reload into plain numbers; {@link CookProps} draws along them. A clip
  * whose file is missing or wrong is named once in the log and draws no props.
  */
-final class CookPropTracks extends SimpleJsonResourceReloadListener {
+final class CookPropTracks extends SimpleJsonResourceReloadListener<JsonElement> {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -106,7 +107,7 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
     }
 
     CookPropTracks(String job) {
-        super(new Gson(), job + "_props");
+        super(ExtraCodecs.JSON, FileToIdConverter.json(job + "_props"));
         this.job = job;
     }
 
@@ -122,14 +123,14 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
         return LIBRARY[seated ? 1 : 0][LibraryMoves.shown(state).ordinal()];
     }
 
-    private void applyLibrary(Map<ResourceLocation, JsonElement> files) {
+    private void applyLibrary(Map<Identifier, JsonElement> files) {
         if (files.isEmpty()) LOGGER.warn("No library_props: readers are drawn without their book.");
         for (VillagerAnimationState state : VillagerAnimationState.values()) for (int seated = 0; seated < 2; seated++) {
             LIBRARY[seated][state.ordinal()] = null;
             if (files.isEmpty() || !state.isLibraryMove() || !job.equals(state.propJob())
                     || !(seated == 1 ? LibraryMoves.hasSeated(state) : LibraryMoves.hasStanding(state))) continue;
             String name = LibraryMoves.clip(state, seated == 1);
-            JsonElement file = files.get(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
+            JsonElement file = files.get(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, name));
             try {
                 if (file == null) throw new IllegalArgumentException("no readable file");
                 LIBRARY[seated][state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state);
@@ -140,7 +141,7 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
     }
 
     @Override
-    protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
+    protected void apply(Map<Identifier, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
         if (job.equals("library")) {
             applyLibrary(files);
             return;
@@ -149,7 +150,7 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
             if (!job.equals(state.propJob())) continue;
             CLIPS[state.ordinal()] = null;
             String name = state.name().toLowerCase(Locale.ROOT);
-            JsonElement file = files.get(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
+            JsonElement file = files.get(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, name));
             try {
                 if (file == null) throw new IllegalArgumentException("no readable file");
                 CLIPS[state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state);

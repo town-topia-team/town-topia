@@ -1,5 +1,7 @@
 package com.alex.test.village.claims;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.claims.ClaimLock.Act;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -133,13 +135,13 @@ public final class ClaimRights {
     static ClaimRights load(CompoundTag tag) {
         ClaimRights rights = defaults();
         for (Act act : Act.values()) {
-            if (!tag.contains(saveName(act), Tag.TAG_LIST)) continue;
+            if (!LegacyNbt.contains(tag, saveName(act), Tag.TAG_LIST)) continue;
             int mask = bit(ClaimRank.OWNER);
-            ListTag ranks = tag.getList(saveName(act), Tag.TAG_STRING);
+            ListTag ranks = LegacyNbt.list(tag, saveName(act), Tag.TAG_STRING);
             for (int i = 0; i < ranks.size(); i++) {
                 // Matched by hand: bySaveName turns an unknown word into Friend, which would hand out a right.
                 for (ClaimRank rank : COLUMNS) {
-                    if (rank.saveName().equals(ranks.getString(i))) mask |= bit(rank);
+                    if (rank.saveName().equals(ranks.getStringOr(i, ""))) mask |= bit(rank);
                 }
             }
             rights.allowed[act.ordinal()] = mask;

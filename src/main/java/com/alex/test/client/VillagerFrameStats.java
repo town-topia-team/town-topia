@@ -163,7 +163,7 @@ public final class VillagerFrameStats {
                 + "/" + lastLimbs[Limb.BLOCKY.ordinal()] + "/" + lastLimbs[Limb.STRAIGHT.ordinal()]
                 + "; left out for size " + lastDetailBones + " bones, " + lastDetailExtras + " extras"
                 + "; armor trims off " + lastArmorTrimmed + ", stiff " + lastArmorStiff
-                + "; in unseen sections " + lastUnseen + " (camera sees " + SectionVisibility.sectionsVisible() + ")";
+                + "; in unseen sections " + lastUnseen;
     }
 
     /** Four lines about the last whole frame. */

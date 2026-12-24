@@ -136,7 +136,7 @@ public final class EatActivity extends Activity {
 
         boolean seated = arrived
                 && !moveFailed(ctx, chair.approach())
-                && ctx.npc().distanceToSqr(chair.pos().getCenter()) <= SIT_REACH_SQ
+                && ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) <= SIT_REACH_SQ
                 && VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())
                 && ctx.npc().sitOnChair(chair.pos());
         VillageChairs.release(ctx.level(), chair.pos(), ctx.npc().getUUID());
@@ -155,7 +155,7 @@ public final class EatActivity extends Activity {
         for (VillageChairs.Chair c : VillageChairs.findNear(
                 ctx.level(), graph, ctx.npc().blockPosition(), CHAIR_RADIUS)) {
             if (!VillageChairs.isFreeFor(ctx.level(), c.pos(), ctx.npc().getUUID())) continue;
-            double d = ctx.npc().distanceToSqr(c.approach().getBottomCenter());
+            double d = ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atBottomCenterOf(c.approach()));
             if (d < bestDist) { bestDist = d; best = c; }
         }
         return best;
@@ -271,7 +271,7 @@ public final class EatActivity extends Activity {
         float projectedHunger = needs.hunger;
         // Breakfast, lunch and dinner fill a villager up; a snack between
         // meals only takes the edge off.
-        properMeal = dinner || HungerSystem.isMealTime(ctx.level().getDayTime());
+        properMeal = dinner || HungerSystem.isMealTime(ctx.level().getOverworldClockTime());
         float targetHunger = properMeal
                 ? HungerSystem.PROPER_MEAL_TARGET : needs.hungerRules().mealTargetHunger();
         boolean starving = needs.hungerRules().isCritical(needs);
@@ -405,7 +405,7 @@ public final class EatActivity extends Activity {
             }
             FoodCatalog.Tier tier = FoodCatalog.tier(activeMeal, props);
             // No sound here: each bite of the clip already made its own (eatBite).
-            if (ctx.npc() != null) DiaryBook.add(ctx.npc(), ctx.level().getDayTime(), "ATE",
+            if (ctx.npc() != null) DiaryBook.add(ctx.npc(), ctx.level().getOverworldClockTime(), "ATE",
                     net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(activeMeal.getItem()).toString());
             ctx.brain().diary().log(String.format(
                     "%s eat  %s (+%d nutrition, %s%s, joy %+.1f) -> hunger=%.1f wellbeing=%.1f",
@@ -531,7 +531,7 @@ public final class EatActivity extends Activity {
         float allowed = Math.clamp(mealJoy + joy, Math.min(floor, mealJoy), FoodCatalog.MEAL_JOY_MAX)
                 - mealJoy;
         mealJoy += allowed;
-        return ctx.brain().needs().onFoodJoy(allowed, EveningSchedule.dayIndex(ctx.level().getDayTime()));
+        return ctx.brain().needs().onFoodJoy(allowed, EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()));
     }
 
     private static boolean isInTavern(Context ctx) {

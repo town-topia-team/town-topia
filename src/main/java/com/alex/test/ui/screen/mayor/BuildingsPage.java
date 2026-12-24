@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorBuildingPayloads;
@@ -8,7 +12,7 @@ import com.alex.test.town.BuildingStatsEntry;
 import com.alex.test.town.VillagerStatsEntry;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.stats.CrowdingBalance;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -246,13 +250,13 @@ final class BuildingsPage extends MayorPart {
     }
 
     /** The list, or the open building's page. */
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (selected >= instances().size()) selected = -1;
         if (selected >= 0) renderDetails(graphics, mouseX, mouseY);
         else renderList(graphics, mouseX, mouseY);
     }
 
-    private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
 
         for (int i = 0; i < CATEGORIES.length; i++) {
@@ -268,7 +272,7 @@ final class BuildingsPage extends MayorPart {
                     on ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
             if (on) graphics.fill(bx + 1, by + BUILDING_CHIP_H - 2, bx + bw - 1, by + BUILDING_CHIP_H, ACCENT);
             String label = categoryLabel(category) + " " + count;
-            graphics.drawString(font, label, bx + (bw - font.width(label)) / 2, by + (BUILDING_CHIP_H - 8) / 2,
+            LegacyGui.text(graphics, font, label, bx + (bw - font.width(label)) / 2, by + (BUILDING_CHIP_H - 8) / 2,
                     on ? TEXT : count > 0 ? MUTED : 0xFF5A5A5A, false);
         }
 
@@ -293,7 +297,7 @@ final class BuildingsPage extends MayorPart {
                 boolean onProblem = problemButtonAt(entry, cardX, cardY, cardW, cardH, mouseX, mouseY);
                 boolean hovered = !onProblem && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
                 graphics.fill(cardX, cardY, cardX + cardW, cardY + cardH, hovered ? ROW_HOVER : ROW);
-                graphics.renderFakeItem(icon(entry.iconItemId()), cardX + 3, cardY + (cardH - 16) / 2);
+                graphics.fakeItem(icon(entry.iconItemId()), cardX + 3, cardY + (cardH - 16) / 2);
 
                 int textX = cardX + 22;
                 int textRight = cardX + cardW - 5;
@@ -307,17 +311,17 @@ final class BuildingsPage extends MayorPart {
                             onProblem ? 0xFFE07A6E : 0xFF9A3B33);
                     graphics.fill(buttonX + 1, buttonY + 1, buttonX + buttonW - 1, buttonY + PROBLEM_BUTTON_H - 1,
                             onProblem ? 0xFF7E2B25 : 0xFF4A1C19);
-                    graphics.drawString(font, shownProblem(problem), buttonX + 4, buttonY + 2,
+                    LegacyGui.text(graphics, font, shownProblem(problem), buttonX + 4, buttonY + 2,
                             onProblem ? 0xFFFFFFFF : 0xFFF2A39A, false);
                     textRight = buttonX - 4;
                 } else if (entry.hasBeds()) {
                     String beds = Tr.s("screen.dynamicvillages.mayor.beds_count", "%1$s/%2$s beds", entry.residents().size(), entry.capacity());
-                    graphics.drawString(font, beds, textRight - font.width(beds), cardY + (cardH - 8) / 2,
+                    LegacyGui.text(graphics, font, beds, textRight - font.width(beds), cardY + (cardH - 8) / 2,
                             MUTED, false);
                     textRight -= font.width(beds) + 4;
                 }
-                graphics.drawString(font, trim(entry.type(), textRight - textX), textX, cardY + 2, TEXT, false);
-                graphics.drawString(font, trim(position(entry.door()), textRight - textX), textX, cardY + 12,
+                LegacyGui.text(graphics, font, trim(entry.type(), textRight - textX), textX, cardY + 2, TEXT, false);
+                LegacyGui.text(graphics, font, trim(position(entry.door()), textRight - textX), textX, cardY + 12,
                         DIM, false);
             }
         }
@@ -371,7 +375,7 @@ final class BuildingsPage extends MayorPart {
         return inside(mouseX, mouseY, buttonX, cardY + (cardH - PROBLEM_BUTTON_H) / 2, buttonW, PROBLEM_BUTTON_H);
     }
 
-    void renderProblemTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+    void renderProblemTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int[] hit = cardAt(mouseX, mouseY);
         if (hit == null || hit[1] == 0) return;
         BuildingInstanceEntry entry = instances().get(hit[0]);
@@ -381,13 +385,13 @@ final class BuildingsPage extends MayorPart {
             case "Crowded" -> Tr.s("screen.dynamicvillages.mayor.problem.crowded.desc", "Too many villagers inside");
             default -> Tr.s("screen.dynamicvillages.mayor.there_are_no_beds_in_this", "There are no beds in this house");
         };
-        graphics.renderComponentTooltip(font, List.of(Component.literal(why),
+        graphics.setComponentTooltipForNextFrame(font, List.of(Component.literal(why),
                 Tr.c("screen.dynamicvillages.mayor.click_to_see_what_s_wrong", "Click to see what's wrong").withStyle(net.minecraft.ChatFormatting.GRAY)),
                 mouseX, mouseY);
     }
 
     /** The mod's usual scrollbar: a 4-wide track beside the list, not inside it. */
-    private static void drawSideScrollbar(GuiGraphics graphics, int x, int y, int height,
+    private static void drawSideScrollbar(GuiGraphicsExtractor graphics, int x, int y, int height,
                                           int scroll, int maxScroll, int visible, int total) {
         int thumbH = sideThumbHeight(height, visible, total);
         int thumbY = y + (height - thumbH) * scroll / maxScroll;
@@ -501,7 +505,7 @@ final class BuildingsPage extends MayorPart {
     }
 
     /** One building's page: Back, Manage beds and Locate on top, its facts in the card. */
-    private void renderDetails(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderDetails(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<BuildingInstanceEntry> instances = instances();
         if (selected < 0 || selected >= instances.size()) {
             selected = -1;
@@ -516,7 +520,7 @@ final class BuildingsPage extends MayorPart {
         boolean backHovered = inside(mouseX, mouseY, x, y, 66, SUBNAV_H);
         graphics.fill(x, y, x + 66, y + SUBNAV_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + 65, y + SUBNAV_H - 1, backHovered ? ROW_HOVER : ROW);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
         String manage = manageLabel(entry);
         if (manage != null) {
             int manageX = manageX(manage);
@@ -526,7 +530,7 @@ final class BuildingsPage extends MayorPart {
             graphics.fill(manageX, y, manageX + manageW, y + SUBNAV_H, PANEL_BORDER);
             graphics.fill(manageX + 1, y + 1, manageX + manageW - 1, y + SUBNAV_H - 1,
                     refused ? ROW : manageHovered ? ROW_HOVER : ROW_SELECTED);
-            graphics.drawString(font, manage, manageX + (manageW - font.width(manage)) / 2, y + 5,
+            LegacyGui.text(graphics, font, manage, manageX + (manageW - font.width(manage)) / 2, y + 5,
                     refused ? MUTED : TEXT, false);
             if (refused && manageHovered) {
                 screen.setDeferredTooltip(font.split(Component.literal(menu.byBook() ? Tr.s(
@@ -540,7 +544,7 @@ final class BuildingsPage extends MayorPart {
         graphics.fill(locateX, y, locateX + 72, y + SUBNAV_H, PANEL_BORDER);
         graphics.fill(locateX + 1, y + 1, locateX + 71, y + SUBNAV_H - 1,
                 locateHovered ? ROW_HOVER : ROW_SELECTED);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2, y + 5, TEXT, false);
 
         int cardY = top() + DETAIL_Y;
         int cardW = detailCardW();
@@ -554,18 +558,18 @@ final class BuildingsPage extends MayorPart {
         for (int i = 0; i < stats.size(); i++) {
             HeaderStat stat = stats.get(i);
             boolean statHovered = inside(mouseX, mouseY, statXs[i] - 2, cardY + 5, headerStatW(stat) + 4, 24);
-            graphics.drawString(font, stat.label(), statXs[i], cardY + 7, statHovered ? TEXT : MUTED, false);
+            LegacyGui.text(graphics, font, stat.label(), statXs[i], cardY + 7, statHovered ? TEXT : MUTED, false);
             // A dotted underline says "hover me".
             int labelW = font.width(stat.label());
             for (int dot = 0; dot < labelW; dot += 2) {
                 graphics.fill(statXs[i] + dot, cardY + 16, statXs[i] + dot + 1, cardY + 17, statHovered ? TEXT : 0xFF6A6A6A);
             }
-            graphics.drawString(font, stat.value(), statXs[i], cardY + 19, stat.valueColor(), false);
+            LegacyGui.text(graphics, font, stat.value(), statXs[i], cardY + 19, stat.valueColor(), false);
         }
         int nameW = statsLeft - 10 - (textX + 24);
-        graphics.renderFakeItem(icon(entry.iconItemId()), textX, cardY + 7);
-        graphics.drawString(font, trim(entry.type(), nameW), textX + 24, cardY + 7, TEXT, false);
-        graphics.drawString(font, trim(position(entry.door()), nameW), textX + 24, cardY + 19, MUTED, false);
+        graphics.fakeItem(icon(entry.iconItemId()), textX, cardY + 7);
+        LegacyGui.text(graphics, font, trim(entry.type(), nameW), textX + 24, cardY + 7, TEXT, false);
+        LegacyGui.text(graphics, font, trim(position(entry.door()), nameW), textX + 24, cardY + 19, MUTED, false);
         graphics.fill(textX, cardY + 31, textX + textW, cardY + 32, PANEL_BORDER);
 
         List<DetailLine> lines = facts(entry, textW);
@@ -585,9 +589,9 @@ final class BuildingsPage extends MayorPart {
                 graphics.fill(textX, lineY - 2, textX + 2, lineY + 9, line.bar());
                 indent = 6;
             }
-            graphics.drawString(font, line.text(), textX + indent, lineY, line.color(), false);
+            LegacyGui.text(graphics, font, line.text(), textX + indent, lineY, line.color(), false);
             if (!line.value().isEmpty()) {
-                graphics.drawString(font, line.value(), textX + textW - font.width(line.value()), lineY,
+                LegacyGui.text(graphics, font, line.value(), textX + textW - font.width(line.value()), lineY,
                         line.valueColor(), false);
             }
         }
@@ -627,7 +631,7 @@ final class BuildingsPage extends MayorPart {
         return xs;
     }
 
-    void renderHeaderStatTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+    void renderHeaderStatTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<BuildingInstanceEntry> instances = instances();
         if (selected < 0 || selected >= instances.size()) return;
         List<HeaderStat> stats = headerStats(instances.get(selected));
@@ -642,7 +646,7 @@ final class BuildingsPage extends MayorPart {
                     if (paragraph.isEmpty()) lines.add(FormattedCharSequence.EMPTY);
                     else lines.addAll(font.split(Component.literal(paragraph), TIP_WRAP_W));
                 }
-                graphics.renderTooltip(font, lines, mouseX, mouseY);
+                graphics.setTooltipForNextFrame(font, lines, mouseX, mouseY);
                 return;
             }
         }
@@ -671,7 +675,7 @@ final class BuildingsPage extends MayorPart {
      */
     private List<DetailLine> facts(BuildingInstanceEntry entry, int width) {
         List<DetailLine> lines = new ArrayList<>();
-        boolean post = entry.id().equals(net.minecraft.Util.NIL_UUID);
+        boolean post = entry.id().equals(net.minecraft.util.Util.NIL_UUID);
 
         // Status and room tiles sit in the card's header; the facts below are the rest.
         switch (entry.status()) {
@@ -862,7 +866,7 @@ final class BuildingsPage extends MayorPart {
         String manage = manageLabel(entry);
         if (manage != null && inside(mouseX, mouseY, manageX(manage), y, manageWidth(manage), SUBNAV_H)) {
             if (manageRefused(entry)) return true;
-            PacketDistributor.sendToServer(entry.hasBeds() || isTownHall(entry)
+            ClientPacketDistributor.sendToServer(entry.hasBeds() || isTownHall(entry)
                     ? new MayorBuildingPayloads.OpenHouse(menu.mayorId(), entry.id())
                     : isMine(entry) ? new MayorBuildingPayloads.OpenMine(menu.mayorId(), entry.id())
                     : isButchery(entry) ? new MayorBuildingPayloads.OpenButchery(menu.mayorId(), entry.id())
@@ -874,7 +878,7 @@ final class BuildingsPage extends MayorPart {
             return true;
         }
         if (inside(mouseX, mouseY, x + innerW() - 72, y, 72, SUBNAV_H)) {
-            PacketDistributor.sendToServer(new MayorBuildingPayloads.Locate(menu.mayorId(), entry.id(), entry.door()));
+            ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.Locate(menu.mayorId(), entry.id(), entry.door()));
             return true;
         }
         // A resident's line opens that villager.

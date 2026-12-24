@@ -18,9 +18,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Chicken;
-import net.minecraft.world.entity.animal.Pig;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.chicken.Chicken;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -77,8 +77,8 @@ public final class ButcherMoves {
                 }
             }
             case BUTCHER_STEEL -> {   // the cleaver along the steel: two short strokes and a long one
-                if (tick == at(0.14f) || tick == at(0.49f)) play(level, butcher, SoundEvents.AXE_SCRAPE, 0.3f, 1.6f);
-                else if (tick == at(0.875f)) play(level, butcher, SoundEvents.AXE_SCRAPE, 0.4f, 1.4f);
+                if (tick == at(0.14f) || tick == at(0.49f)) play(level, butcher, SoundEvents.AXE_SCRAPE.value(), 0.3f, 1.6f);
+                else if (tick == at(0.875f)) play(level, butcher, SoundEvents.AXE_SCRAPE.value(), 0.4f, 1.4f);
             }
             case BUTCHER_CUT_BIG -> {
                 if (tick == at(0.52f)) play(level, butcher, SoundEvents.SLIME_BLOCK_FALL, 0.6f, 0.8f);

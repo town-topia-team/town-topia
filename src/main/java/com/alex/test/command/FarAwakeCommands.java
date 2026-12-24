@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.performance.PerformanceSettings;
 import com.alex.test.village.farawake.FarAwake;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -32,7 +34,7 @@ public final class FarAwakeCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("farawake")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> report(ctx.getSource()))
                 .then(Commands.literal("on").executes(ctx -> {
                     FarAwake.setAwake(true);

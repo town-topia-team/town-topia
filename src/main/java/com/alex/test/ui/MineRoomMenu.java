@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
@@ -280,24 +282,24 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         buffer.writeVarInt(snapshot.direction().get3DDataValue());
         writeSettings(buffer, snapshot.settings());
         buffer.writeVarInt(snapshot.villageSides());
-        buffer.writeCollection(snapshot.dug(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(snapshot.undug(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(snapshot.ores(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(snapshot.ends(), (buf, end) -> {
+        Legacy.writeCollection(buffer, snapshot.dug(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.undug(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.ores(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.ends(), (buf, end) -> {
             buf.writeBlockPos(end.at());
             buf.writeVarInt(end.why().ordinal());
             buf.writeBoolean(end.branch());
         });
-        buffer.writeCollection(snapshot.seals(), (buf, seal) -> {
+        Legacy.writeCollection(buffer, snapshot.seals(), (buf, seal) -> {
             buf.writeBlockPos(seal.pos());
             buf.writeBoolean(seal.lava());
         });
-        buffer.writeCollection(snapshot.workers(), (buf, worker) -> {
+        Legacy.writeCollection(buffer, snapshot.workers(), (buf, worker) -> {
             buf.writeBlockPos(worker.pos());
             buf.writeUtf(worker.name(), 64);
             buf.writeBoolean(worker.druid());
         });
-        buffer.writeCollection(snapshot.tunnel(), (buf, line) -> buf.writeUtf(line, 256));
+        Legacy.writeCollection(buffer, snapshot.tunnel(), (buf, line) -> buf.writeUtf(line, 256));
         buffer.writeVarInt(snapshot.shaftY());
         buffer.writeUtf(snapshot.oresHere(), 256);
         buffer.writeUtf(snapshot.holder(), 64);
@@ -312,19 +314,19 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
         if (direction.getAxis().isVertical()) direction = Direction.NORTH;
         MineSettings settings = readSettings(buffer);
         int villageSides = buffer.readVarInt();
-        List<BlockPos> dug = buffer.readList(buf -> buf.readBlockPos());
-        List<BlockPos> undug = buffer.readList(buf -> buf.readBlockPos());
-        List<BlockPos> ores = buffer.readList(buf -> buf.readBlockPos());
+        List<BlockPos> dug = Legacy.readList(buffer, buf -> buf.readBlockPos());
+        List<BlockPos> undug = Legacy.readList(buffer, buf -> buf.readBlockPos());
+        List<BlockPos> ores = Legacy.readList(buffer, buf -> buf.readBlockPos());
         MineShaftPlan.Stop[] stops = MineShaftPlan.Stop.values();
-        List<MineShaftPlan.End> ends = buffer.readList(buf -> {
+        List<MineShaftPlan.End> ends = Legacy.readList(buffer, buf -> {
             BlockPos at = buf.readBlockPos();
             int why = buf.readVarInt();
             return new MineShaftPlan.End(at, why >= 0 && why < stops.length ? stops[why] : MineShaftPlan.Stop.BORDER,
                     buf.readBoolean());
         });
-        List<Seal> seals = buffer.readList(buf -> new Seal(buf.readBlockPos(), buf.readBoolean()));
-        List<Worker> workers = buffer.readList(buf -> new Worker(buf.readBlockPos(), buf.readUtf(64), buf.readBoolean()));
-        List<String> tunnel = buffer.readList(buf -> buf.readUtf(256));
+        List<Seal> seals = Legacy.readList(buffer, buf -> new Seal(buf.readBlockPos(), buf.readBoolean()));
+        List<Worker> workers = Legacy.readList(buffer, buf -> new Worker(buf.readBlockPos(), buf.readUtf(64), buf.readBoolean()));
+        List<String> tunnel = Legacy.readList(buffer, buf -> buf.readUtf(256));
         int shaftY = buffer.readVarInt();
         String oresHere = buffer.readUtf(256);
         String holder = buffer.readUtf(64);
@@ -364,9 +366,9 @@ public final class MineRoomMenu extends AbstractContainerMenu implements NpcUiMe
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || mine == null
-                || !stillValid(player) || player.serverLevel().getGameTime() < nextRefresh) return;
-        nextRefresh = player.serverLevel().getGameTime() + 20;
-        Snapshot next = snapshot(player.serverLevel(), village, mine);
+                || !stillValid(player) || player.level().getGameTime() < nextRefresh) return;
+        nextRefresh = player.level().getGameTime() + 20;
+        Snapshot next = snapshot(player.level(), village, mine);
         if (next.equals(snapshot)) return;
         snapshot = next;
         PacketDistributor.sendToPlayer(player, new MineRoomPayloads.Sync(frameId, next, message));

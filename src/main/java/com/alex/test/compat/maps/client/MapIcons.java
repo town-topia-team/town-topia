@@ -1,7 +1,7 @@
 package com.alex.test.compat.maps.client;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -37,7 +37,7 @@ final class MapIcons {
             // jobs add-ons bring (TownTopia Professions Expanded)
             Map.entry("QUARRYMAN", "flint"), Map.entry("COURIER", "bundle"));
 
-    static final ResourceLocation MAYOR = texture("bell");
+    static final Identifier MAYOR = texture("bell");
 
     private MapIcons() {}
 
@@ -46,32 +46,32 @@ final class MapIcons {
     }
 
     static ItemStack stack(String item) {
-        Item i = BuiltInRegistries.ITEM.get(ResourceLocation.withDefaultNamespace(item));
+        Item i = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(item));
         return new ItemStack(i == Items.AIR ? Items.ITEM_FRAME : i);
     }
 
     /** Any item id, "minecraft:bell" or "mymod:thing". */
     static ItemStack stackOf(String id) {
-        ResourceLocation rl = ResourceLocation.tryParse(id);
-        Item i = rl == null ? Items.AIR : BuiltInRegistries.ITEM.get(rl);
+        Identifier rl = Identifier.tryParse(id);
+        Item i = rl == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(rl);
         return new ItemStack(i == Items.AIR ? Items.ITEM_FRAME : i);
     }
 
     /** A full item id's flat picture (JourneyMap). */
-    static ResourceLocation textureOf(String id) {
-        ResourceLocation rl = ResourceLocation.tryParse(id);
+    static Identifier textureOf(String id) {
+        Identifier rl = Identifier.tryParse(id);
         if (rl == null) return texture("item_frame");
-        return ResourceLocation.fromNamespaceAndPath(rl.getNamespace(), "textures/item/" + rl.getPath() + ".png");
+        return Identifier.fromNamespaceAndPath(rl.getNamespace(), "textures/item/" + rl.getPath() + ".png");
     }
 
-    static ResourceLocation texture(String item) {
-        return ResourceLocation.withDefaultNamespace("textures/item/" + item + ".png");
+    static Identifier texture(String item) {
+        return Identifier.withDefaultNamespace("textures/item/" + item + ".png");
     }
 
     /** The job's picture for JourneyMap, or null for a job with none (the sapling's lives with the blocks). */
-    static ResourceLocation job(String job) {
+    static Identifier job(String job) {
         String item = job == null ? null : JOBS.get(job);
         if (item == null) return null;
-        return item.equals("oak_sapling") ? ResourceLocation.withDefaultNamespace("textures/block/oak_sapling.png") : texture(item);
+        return item.equals("oak_sapling") ? Identifier.withDefaultNamespace("textures/block/oak_sapling.png") : texture(item);
     }
 }

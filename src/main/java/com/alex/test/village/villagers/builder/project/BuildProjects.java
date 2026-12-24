@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.builder.project;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -21,8 +27,8 @@ import java.util.UUID;
  */
 public final class BuildProjects extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_build_projects";
-    private static final SavedData.Factory<BuildProjects> FACTORY =
-            new SavedData.Factory<>(BuildProjects::new, BuildProjects::load, null);
+    private static final SavedDataType<BuildProjects> FACTORY =
+            LegacySavedData.type(DATA_NAME, BuildProjects::new, BuildProjects::load, BuildProjects::save);
     /** Projects one village may have waiting. */
     public static final int MAX_PER_VILLAGE = 8;
 
@@ -96,17 +102,17 @@ public final class BuildProjects extends SavedData {
 
         CompoundTag save() {
             CompoundTag tag = new CompoundTag();
-            tag.putUUID("id", id);
-            tag.putUUID("village", villageId);
+            LegacyNbt.putUUID(tag, "id", id);
+            LegacyNbt.putUUID(tag, "village", villageId);
             tag.putString("dimension", dimension);
             tag.putString("name", name);
             tag.putString("file", fileHash);
-            tag.put("origin", NbtUtils.writeBlockPos(origin));
+            tag.put("origin", LegacyNbt.writeBlockPos(origin));
             tag.putInt("sx", sizeX);
             tag.putInt("sy", sizeY);
             tag.putInt("sz", sizeZ);
             tag.putInt("blocks", blocks);
-            if (orderedBy != null) tag.putUUID("by", orderedBy);
+            if (orderedBy != null) LegacyNbt.putUUID(tag, "by", orderedBy);
             tag.putLong("at", orderedAt);
             tag.putString("status", status);
             tag.putInt("phase", phase);
@@ -122,23 +128,23 @@ public final class BuildProjects extends SavedData {
 
         @Nullable
         static Project load(CompoundTag tag) {
-            if (!tag.hasUUID("id") || !tag.hasUUID("village")) return null;
-            BlockPos origin = NbtUtils.readBlockPos(tag, "origin").orElse(null);
+            if (!LegacyNbt.hasUUID(tag, "id") || !LegacyNbt.hasUUID(tag, "village")) return null;
+            BlockPos origin = LegacyNbt.readBlockPos(tag, "origin").orElse(null);
             if (origin == null) return null;
-            Project project = new Project(tag.getUUID("id"), tag.getUUID("village"), tag.getString("dimension"),
-                    tag.getString("name"), tag.getString("file"), origin, tag.getInt("sx"), tag.getInt("sy"),
-                    tag.getInt("sz"), tag.getInt("blocks"), tag.hasUUID("by") ? tag.getUUID("by") : null,
-                    tag.getLong("at"));
-            if (tag.contains("status")) project.status = tag.getString("status");
-            project.phase = tag.getInt("phase");
-            project.cursor = tag.getInt("cursor");
+            Project project = new Project(LegacyNbt.getUUID(tag, "id"), LegacyNbt.getUUID(tag, "village"), tag.getStringOr("dimension", ""),
+                    tag.getStringOr("name", ""), tag.getStringOr("file", ""), origin, tag.getIntOr("sx", 0), tag.getIntOr("sy", 0),
+                    tag.getIntOr("sz", 0), tag.getIntOr("blocks", 0), LegacyNbt.hasUUID(tag, "by") ? LegacyNbt.getUUID(tag, "by") : null,
+                    tag.getLongOr("at", 0L));
+            if (tag.contains("status")) project.status = tag.getStringOr("status", "");
+            project.phase = tag.getIntOr("phase", 0);
+            project.cursor = tag.getIntOr("cursor", 0);
             // Saves before 10-25 have none (getInt would say 0, a real cell): set at the next look.
-            project.back = tag.contains("back") ? tag.getInt("back") : -1;
-            project.changedThisPass = tag.getInt("changed");
-            project.deferred = tag.getInt("deferred");
-            project.idlePasses = tag.getInt("idle");
-            project.progress = tag.getInt("progress");
-            project.paused = tag.getBoolean("paused");
+            project.back = tag.contains("back") ? tag.getIntOr("back", 0) : -1;
+            project.changedThisPass = tag.getIntOr("changed", 0);
+            project.deferred = tag.getIntOr("deferred", 0);
+            project.idlePasses = tag.getIntOr("idle", 0);
+            project.progress = tag.getIntOr("progress", 0);
+            project.paused = tag.getBooleanOr("paused", false);
             return project;
         }
     }
@@ -146,7 +152,7 @@ public final class BuildProjects extends SavedData {
     private final List<Project> projects = new ArrayList<>();
 
     public static BuildProjects get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     public List<Project> all() {
@@ -229,7 +235,6 @@ public final class BuildProjects extends SavedData {
         return null;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (Project project : projects) list.add(project.save());
@@ -239,9 +244,9 @@ public final class BuildProjects extends SavedData {
 
     private static BuildProjects load(CompoundTag tag, HolderLookup.Provider registries) {
         BuildProjects data = new BuildProjects();
-        ListTag list = tag.getList("projects", Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, "projects", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            Project project = Project.load(list.getCompound(i));
+            Project project = Project.load(list.getCompoundOrEmpty(i));
             if (project != null) data.projects.add(project);
         }
         return data;

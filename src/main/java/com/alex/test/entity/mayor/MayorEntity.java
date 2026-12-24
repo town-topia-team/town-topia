@@ -108,7 +108,7 @@ public final class MayorEntity extends NpcEntity {
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (!level().isClientSide) {
+        if (!level().isClientSide()) {
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;
             if (mayorAi == null && townHallLink != null) mayorAi = new MayorAi(this);
             if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
@@ -124,7 +124,7 @@ public final class MayorEntity extends NpcEntity {
     @Override
     public Component getDisplayName() {
         // Over the head (client): "Mayor Mello Ashford". Screen titles (server): "Mayor".
-        if (level().isClientSide && hasCustomName()) return getCustomName();
+        if (level().isClientSide() && hasCustomName()) return getCustomName();
         return Component.translatable("entity." + DynamicVillages.MODID + ".mayor");
     }
 
@@ -210,14 +210,14 @@ public final class MayorEntity extends NpcEntity {
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+    public void saveLegacy(CompoundTag tag) {
+        super.saveLegacy(tag);
         if (townHallLink != null) townHallLink.save(tag);
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
+    public void loadLegacy(CompoundTag tag) {
+        super.loadLegacy(tag);
         townHallLink = MayorTownHallLink.load(tag);
         mayorAi = null;
     }

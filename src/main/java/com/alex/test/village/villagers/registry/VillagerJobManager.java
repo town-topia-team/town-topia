@@ -32,7 +32,7 @@ import com.alex.test.village.villagers.archer.ArcherAssignmentHandler;
 import net.minecraft.network.chat.Component;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -66,9 +66,9 @@ public final class VillagerJobManager {
         if (profession == null || profession == Profession.NONE || profession == Profession.CHILD) {
             return Items.AIR;
         }
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        Identifier id = Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, profession.name().toLowerCase(java.util.Locale.ROOT) + "_token");
-        Item item = BuiltInRegistries.ITEM.get(id);
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         return item == null ? Items.AIR : item;
     }
 
@@ -362,7 +362,7 @@ public final class VillagerJobManager {
         if (skills.size() != ProfessionSkills.MAX_SKILLS
                 || skills.stream().anyMatch(skill -> skill.profession() == pending.target())) return;
         ProfessionSkill replaced = skills.get(slot);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         VillageManager village = resolveManager(villager, level);
         ItemStack token = player.getItemInHand(pending.hand());
         if (village == null || village.getLevel() != level
@@ -385,7 +385,7 @@ public final class VillagerJobManager {
             return;
         }
         logJobChange(village, level, villager, before, pending.target());
-        villager.getBrainData().getCompound("Skills").remove(replaced.profession().name());
+        villager.getBrainData().getCompoundOrEmpty("Skills").remove(replaced.profession().name());
         VillageManager owner = resolveManager(villager, level);
         VillagerModel ownerModel = owner == null ? null : owner.getModel(villager.getNpcId());
         if (ownerModel != null) {

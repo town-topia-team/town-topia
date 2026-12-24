@@ -14,7 +14,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -33,7 +33,7 @@ public final class BuilderPlanPayloads {
 
     /** From the open desk: give me a plan of the picked blueprint. */
     public record TakePlan(int villagerId, String blueprintName, boolean copy) implements CustomPacketPayload {
-        public static final Type<TakePlan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<TakePlan> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_take_plan"));
         public static final StreamCodec<FriendlyByteBuf, TakePlan> CODEC = new StreamCodec<>() {
             @Override public TakePlan decode(FriendlyByteBuf buffer) {
@@ -54,7 +54,7 @@ public final class BuilderPlanPayloads {
      * footprint size), go {@link #BACK_TO_DESK}, or {@link #CANCEL} (put it away).
      */
     public record PlanAction(int action, BlockPos origin, int sizeX, int sizeZ) implements CustomPacketPayload {
-        public static final Type<PlanAction> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<PlanAction> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_plan_action"));
         public static final StreamCodec<FriendlyByteBuf, PlanAction> CODEC = new StreamCodec<>() {
             @Override public PlanAction decode(FriendlyByteBuf buffer) {
@@ -76,7 +76,7 @@ public final class BuilderPlanPayloads {
      */
     public record PlanCopyScan(int requestId, BlockPos pick, int[] grow, @javax.annotation.Nullable BlockPos corner)
             implements CustomPacketPayload {
-        public static final Type<PlanCopyScan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<PlanCopyScan> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_plan_copy_scan"));
         public static final StreamCodec<FriendlyByteBuf, PlanCopyScan> CODEC = new StreamCodec<>() {
             @Override public PlanCopyScan decode(FriendlyByteBuf buffer) {
@@ -102,7 +102,7 @@ public final class BuilderPlanPayloads {
 
     /** To the client: the plan was put away (or never given); stop drawing it. */
     public record PlanEnded() implements CustomPacketPayload {
-        public static final Type<PlanEnded> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<PlanEnded> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_plan_ended"));
         public static final StreamCodec<FriendlyByteBuf, PlanEnded> CODEC = StreamCodec.unit(new PlanEnded());
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -121,7 +121,7 @@ public final class BuilderPlanPayloads {
             if (plan == null || !plan.copy) return;
             NpcEntity villager = builderOf(player, plan);
             if (villager == null) {
-                player.displayClientMessage(Component.literal("Go closer to the Builder to copy."), true);
+                player.sendSystemMessage(Component.literal("Go closer to the Builder to copy."), true);
                 return;
             }
             BuilderDeskPayloads.copyAndSend(player, villager, payload.requestId(), null, payload.pick(), payload.grow(),
@@ -142,7 +142,7 @@ public final class BuilderPlanPayloads {
         }
         String refused = BuilderPlans.give(player, villager, payload.blueprintName(), payload.copy());
         if (refused != null) {
-            player.displayClientMessage(Component.literal(refused), true);
+            player.sendSystemMessage(Component.literal(refused), true);
             PacketDistributor.sendToPlayer(player, new PlanEnded());
             return;
         }
@@ -159,13 +159,13 @@ public final class BuilderPlanPayloads {
         if (payload.action() == CONFIRM && villager != null && outsideBorder(villager, payload)) {
             // The client checks every column before it lets the player confirm; this only
             // catches a client that did not. The full check comes with ordering a build.
-            player.displayClientMessage(Component.literal("That spot is outside the village border."), true);
+            player.sendSystemMessage(Component.literal("That spot is outside the village border."), true);
             return;
         }
         BuilderPlans.end(player, payload.action() == CANCEL ? "Builder's plan put away." : null);
         if (payload.action() == CANCEL) return;
         if (villager == null || !villager.canPlayerAccessSettings(player)) {
-            player.displayClientMessage(Component.literal(payload.action() == CONFIRM
+            player.sendSystemMessage(Component.literal(payload.action() == CONFIRM
                     ? "Spot kept. Open the Builder's desk to see it there."
                     : "The Builder is too far away to open the desk."), true);
             return;
@@ -176,7 +176,7 @@ public final class BuilderPlanPayloads {
     /** The plan's Builder when it is loaded, alive, still a Builder and the player may use it; else null. */
     @javax.annotation.Nullable
     static NpcEntity builderOf(ServerPlayer player, BuilderPlans.Plan plan) {
-        return player.serverLevel().getEntity(plan.villagerId) instanceof NpcEntity npc && npc.isAlive()
+        return player.level().getEntity(plan.villagerId) instanceof NpcEntity npc && npc.isAlive()
                 && npc.getProfession() == Profession.BUILDER && npc.canPlayerAccessSettings(player) ? npc : null;
     }
 

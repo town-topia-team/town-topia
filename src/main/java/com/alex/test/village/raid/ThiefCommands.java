@@ -8,7 +8,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.EventHooks;
 
@@ -43,14 +43,14 @@ final class ThiefCommands {
             return 0;
         }
         ServerLevel level = ctx.getSource().getLevel();
-        RaidThief thief = DynamicVillages.RAIDING_THIEF.get().create(level);
+        RaidThief thief = com.alex.test.util.Legacy.create(DynamicVillages.RAIDING_THIEF.get(), level);
         if (thief == null) return 0;
         Vec3 look = player.getLookAngle().multiply(1, 0, 1);
         Vec3 ahead = (look.lengthSqr() < 1.0e-6 ? new Vec3(0, 0, 1) : look.normalize()).scale(3);
-        thief.moveTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180.0F, 0.0F);
+        thief.snapTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180.0F, 0.0F);
         thief.setYHeadRot(thief.getYRot());
         thief.setYBodyRot(thief.getYRot());
-        EventHooks.finalizeMobSpawn(thief, level, level.getCurrentDifficultyAt(thief.blockPosition()), MobSpawnType.COMMAND, null);
+        EventHooks.finalizeMobSpawn(thief, level, level.getCurrentDifficultyAt(thief.blockPosition()), EntitySpawnReason.COMMAND, null);
         thief.setPersistenceRequired();
         if (pose != null) thief.pose(pose);
         level.addFreshEntity(thief);

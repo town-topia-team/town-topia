@@ -2,18 +2,23 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1,
-      "conditions": [
-        { "condition": "minecraft:survives_explosion" },
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
         {
-          "condition": "minecraft:block_state_property",
-          "block": "towntopia:cherry_zalith_piano_bench",
-          "properties": { "side": "right" }
+          "type": "minecraft:item",
+          "condition": {
+            "type": "minecraft:match_block",
+            "blocks": "towntopia:cherry_zalith_piano_bench",
+            "state": {
+              "side": "right"
+            }
+          },
+          "name": "towntopia:cherry_zalith_piano_bench"
         }
       ],
-      "entries": [
-        { "type": "minecraft:item", "name": "towntopia:cherry_zalith_piano_bench" }
-      ]
+      "rolls": 1
     }
   ],
   "random_sequence": "towntopia:blocks/cherry_zalith_piano_bench"

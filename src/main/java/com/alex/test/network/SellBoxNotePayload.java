@@ -1,10 +1,12 @@
 package com.alex.test.network;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 
@@ -15,16 +17,16 @@ import java.util.List;
  * counts change.
  */
 public record SellBoxNotePayload(int containerId, List<String> lines) implements CustomPacketPayload {
-    public static final Type<SellBoxNotePayload> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+    public static final Type<SellBoxNotePayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
             DynamicVillages.MODID, "sell_box_note"));
     public static final StreamCodec<FriendlyByteBuf, SellBoxNotePayload> CODEC = new StreamCodec<>() {
         @Override public SellBoxNotePayload decode(FriendlyByteBuf buf) {
             int containerId = buf.readVarInt();
-            return new SellBoxNotePayload(containerId, buf.readList(b -> b.readUtf(256)));
+            return new SellBoxNotePayload(containerId, Legacy.readList(buf, b -> b.readUtf(256)));
         }
         @Override public void encode(FriendlyByteBuf buf, SellBoxNotePayload payload) {
             buf.writeVarInt(payload.containerId());
-            buf.writeCollection(payload.lines(), (b, line) -> b.writeUtf(line, 256));
+            Legacy.writeCollection(buf, payload.lines(), (b, line) -> b.writeUtf(line, 256));
         }
     };
     @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

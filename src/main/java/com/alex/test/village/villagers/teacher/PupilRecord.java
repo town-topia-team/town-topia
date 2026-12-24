@@ -41,13 +41,13 @@ public final class PupilRecord {
      */
     public static float learn(CompoundTag data, VillagerSkills skills, long day, float amount, float dailyCap) {
         if (amount <= 0f) return 0f;
-        float today = data.contains(TAG_DAY) && data.getLong(TAG_DAY) == day ? data.getFloat(TAG_TODAY) : 0f;
+        float today = data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == day ? data.getFloatOr(TAG_TODAY, 0f) : 0f;
         float paid = Math.min(amount, Math.max(0f, dailyCap - today));
         if (paid <= 0f) return 0f;
         skills.addIntelligence(paid);
         data.putLong(TAG_DAY, day);
         data.putFloat(TAG_TODAY, today + paid);
-        data.putFloat(TAG_TOTAL, data.getFloat(TAG_TOTAL) + paid);
+        data.putFloat(TAG_TOTAL, data.getFloatOr(TAG_TOTAL, 0f) + paid);
         return paid;
     }
 
@@ -55,38 +55,38 @@ public final class PupilRecord {
     public static void credit(CompoundTag data, VillagerSkills skills, float amount) {
         if (amount <= 0f) return;
         skills.addIntelligence(amount);
-        data.putFloat(TAG_TOTAL, data.getFloat(TAG_TOTAL) + amount);
+        data.putFloat(TAG_TOTAL, data.getFloatOr(TAG_TOTAL, 0f) + amount);
     }
 
     /** Learned so far today. */
     public static float learnedToday(CompoundTag data, long day) {
-        return data.contains(TAG_DAY) && data.getLong(TAG_DAY) == day ? data.getFloat(TAG_TODAY) : 0f;
+        return data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == day ? data.getFloatOr(TAG_TODAY, 0f) : 0f;
     }
 
     /** Learned at school (and from homework) in all. */
     public static float learnedTotal(CompoundTag data) {
-        return data.getFloat(TAG_TOTAL);
+        return data.getFloatOr(TAG_TOTAL, 0f);
     }
 
     /** A unit of {@code subject} taught; the child's own leaning counts half as much again. */
     public static void taught(CompoundTag data, UUID pupil, Profession subject, float units) {
         if (subject == null || subject == Profession.NONE || units <= 0f) return;
-        CompoundTag subjects = data.getCompound(TAG_SUBJECTS);
+        CompoundTag subjects = data.getCompoundOrEmpty(TAG_SUBJECTS);
         float weight = subject == leaning(pupil) ? LEANING_SHARE : 1f;
-        subjects.putFloat(subject.name(), subjects.getFloat(subject.name()) + units * weight);
+        subjects.putFloat(subject.name(), subjects.getFloatOr(subject.name(), 0f) + units * weight);
         data.put(TAG_SUBJECTS, subjects);
     }
 
     /** The subject taught most, leaning included; null before any. */
     @Nullable
     public static Profession favourite(CompoundTag data) {
-        CompoundTag subjects = data.getCompound(TAG_SUBJECTS);
+        CompoundTag subjects = data.getCompoundOrEmpty(TAG_SUBJECTS);
         Profession best = null;
         float bestPoints = 0f;
-        for (String key : subjects.getAllKeys()) {
+        for (String key : subjects.keySet()) {
             Profession p = Profession.byName(key);
             if (p == Profession.NONE) continue;
-            float points = subjects.getFloat(key);
+            float points = subjects.getFloatOr(key, 0f);
             if (points > bestPoints) {
                 bestPoints = points;
                 best = p;
@@ -98,7 +98,7 @@ public final class PupilRecord {
     /** A grown-up's favourite job from school; null when it has none. */
     @Nullable
     public static Profession favouriteJob(CompoundTag data) {
-        String saved = data.getString(TAG_FAVOURITE_JOB);
+        String saved = data.getStringOr(TAG_FAVOURITE_JOB, "");
         if (saved.isEmpty()) return null;
         Profession job = Profession.byName(saved);
         return job == Profession.NONE || job == Profession.CHILD ? null : job;
@@ -106,16 +106,16 @@ public final class PupilRecord {
 
     /** The best teacher this child has had, by level. */
     public static void taughtBy(CompoundTag data, int teacherLevel) {
-        if (teacherLevel > data.getInt(TAG_BEST_TEACHER)) data.putInt(TAG_BEST_TEACHER, teacherLevel);
+        if (teacherLevel > data.getIntOr(TAG_BEST_TEACHER, 0)) data.putInt(TAG_BEST_TEACHER, teacherLevel);
     }
 
     public static int bestTeacher(CompoundTag data) {
-        return data.getInt(TAG_BEST_TEACHER);
+        return data.getIntOr(TAG_BEST_TEACHER, 0);
     }
 
     /** Whether this child ever went to school. */
     public static boolean wentToSchool(CompoundTag data) {
-        return data.getFloat(TAG_TOTAL) > 0f;
+        return data.getFloatOr(TAG_TOTAL, 0f) > 0f;
     }
 
     /** Forgets the school record (kept: the favourite job, saved separately). */

@@ -1,5 +1,7 @@
 package com.alex.test.village.economy.away.jobs;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.brain.DepositActivity;
@@ -148,14 +150,14 @@ public final class RancherAway implements AwayJob {
             this.collect = settings.getBool(RancherSettingsSchema.PRODUCT_COLLECTION_ENABLED);
             this.breed = settings.getBool(RancherSettingsSchema.BREEDING_ENABLED);
             this.shears = RancherActivity.hasShears(npc);
-            this.carry = npc.getBrainData().getCompound(TAG_CARRY).copy();
+            this.carry = npc.getBrainData().getCompoundOrEmpty(TAG_CARRY).copy();
             this.t = pens.dayStart(ctx.day);
             this.end = t + Math.round(ctx.day.workTicks() * AwayClock.AWAY_PACE);
         }
 
         void run() {
             if (RancherBalance.goodBreeder(level())) pens.goodBreederAtWork();
-            if (collect && allowed(EntityType.COW)) {
+            if (collect && allowed(EntityTypes.COW)) {
                 // Counted afresh: the count is kept 100 ticks, and every step of a catch-up runs in one tick.
                 BucketNeeds.forget(ctx.mgr);
                 milkLeft = BucketNeeds.milkWanted(ctx.mgr, ctx.level);
@@ -177,25 +179,25 @@ public final class RancherAway implements AwayJob {
         private boolean next() {
             for (AwayPens.Pen pen : pens.pens()) {
                 if (collect) {
-                    if (shears && allowed(EntityType.SHEEP)) {
+                    if (shears && allowed(EntityTypes.SHEEP)) {
                         for (AwayPens.Beast sheep : pen.beasts()) {
-                            if (sheep.type() == EntityType.SHEEP && works(sheep) && !noRoom.contains(sheep.wool())
+                            if (sheep.type() == EntityTypes.SHEEP && works(sheep) && !noRoom.contains(sheep.wool())
                                     && pens.woolly(pen, sheep, t) && shear(pen, sheep)) return true;
                         }
                     }
-                    if (allowed(EntityType.CHICKEN) && !noRoom.contains(Items.EGG)) {
+                    if (allowed(EntityTypes.CHICKEN) && !noRoom.contains(Items.EGG)) {
                         for (AwayPens.Beast chicken : pen.beasts()) {
-                            if (chicken.type() == EntityType.CHICKEN && works(chicken)
+                            if (chicken.type() == EntityTypes.CHICKEN && works(chicken)
                                     && due(chicken.eggStamp(), eggInterval()) && egg(chicken)) return true;
                         }
                     }
-                    if (allowed(EntityType.COW) && !noRoom.contains(Items.LEATHER)) {
+                    if (allowed(EntityTypes.COW) && !noRoom.contains(Items.LEATHER)) {
                         for (AwayPens.Beast cow : pen.beasts()) {
-                            if (cow.type() == EntityType.COW && works(cow)
+                            if (cow.type() == EntityTypes.COW && works(cow)
                                     && due(cow.shedStamp(), RancherActivity.SHED_INTERVAL_TICKS) && hide(cow)) return true;
                         }
                     }
-                    if (allowed(EntityType.COW) && milk(pen)) return true;
+                    if (allowed(EntityTypes.COW) && milk(pen)) return true;
                 }
                 if (breed && breedPair(pen)) return true;
             }
@@ -249,7 +251,7 @@ public final class RancherAway implements AwayJob {
             if (milkLeft <= 0 || noRoom.contains(Items.MILK_BUCKET)) return false;
             boolean cow = false;
             for (AwayPens.Beast beast : pen.beasts()) {
-                if (beast.type() == EntityType.COW && works(beast)) {
+                if (beast.type() == EntityTypes.COW && works(beast)) {
                     cow = true;
                     break;
                 }
@@ -356,14 +358,14 @@ public final class RancherAway implements AwayJob {
                 for (AwayPens.Beast beast : pen.beasts()) {
                     if (!works(beast) || !allowed(beast.type())) continue;
                     if (collect) {
-                        if (beast.type() == EntityType.SHEEP && shears && beast.sheared() && !noRoom.contains(beast.wool())) {
+                        if (beast.type() == EntityTypes.SHEEP && shears && beast.sheared() && !noRoom.contains(beast.wool())) {
                             next = Math.min(next, beast.woollyAt());
                         }
-                        if (beast.type() == EntityType.CHICKEN && beast.eggStamp() != AwayPens.NONE
+                        if (beast.type() == EntityTypes.CHICKEN && beast.eggStamp() != AwayPens.NONE
                                 && !noRoom.contains(Items.EGG)) {
                             next = Math.min(next, beast.eggStamp() + eggInterval);
                         }
-                        if (beast.type() == EntityType.COW && beast.shedStamp() != AwayPens.NONE
+                        if (beast.type() == EntityTypes.COW && beast.shedStamp() != AwayPens.NONE
                                 && !noRoom.contains(Items.LEATHER)) {
                             next = Math.min(next, beast.shedStamp() + RancherActivity.SHED_INTERVAL_TICKS);
                         }
@@ -383,7 +385,7 @@ public final class RancherAway implements AwayJob {
 
         /** Whether the whole goods of a job fit somewhere: the pack, else storage (a bank trip). */
         private boolean room(Item item, double amount) {
-            int whole = (int) Math.floor(carry.getDouble(key(item)) + amount + 1e-9);
+            int whole = (int) Math.floor(carry.getDoubleOr(key(item), 0d) + amount + 1e-9);
             if (whole <= 0) return true;
             ItemStack stack = VillageItemOwnership.produce(new ItemStack(item, whole), ctx.mgr);
             if (stack.isEmpty() || pack.capacityFor(stack) >= whole) return true;
@@ -395,7 +397,7 @@ public final class RancherAway implements AwayJob {
         /** The goods into the pack, fractions owed; a full pack banks first, then storage straight. */
         private void give(Item item, double amount) {
             String key = key(item);
-            double total = carry.getDouble(key) + amount;
+            double total = carry.getDoubleOr(key, 0d) + amount;
             int whole = (int) Math.floor(total + 1e-9);
             if (whole <= 0) {
                 carry.putDouble(key, total);
@@ -544,7 +546,7 @@ public final class RancherAway implements AwayJob {
 
         private void finish() {
             if (!storageFull && depositable() > 0) bank();
-            carry.getAllKeys().removeIf(key -> carry.getDouble(key) < 1e-6);
+            carry.keySet().removeIf(key -> carry.getDoubleOr(key, 0d) < 1e-6);
             npc.getBrainData().put(TAG_CARRY, carry);
             gross.forEach(ctx::made);
             spent.forEach(ctx::used);

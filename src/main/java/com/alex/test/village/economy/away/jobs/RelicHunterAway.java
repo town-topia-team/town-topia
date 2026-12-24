@@ -144,7 +144,7 @@ public final class RelicHunterAway implements AwayJob {
             this.id = npc.getNpcId();
             this.pack = npc.getInventory();
             this.level = ctx.level;
-            this.random = ctx.level.random;
+            this.random = ctx.level.getRandom();
             this.grid = ctx.digSites();
             this.settings = settings(ctx);
             this.end = Math.round(ctx.day.workTicks() * AwayClock.AWAY_PACE);

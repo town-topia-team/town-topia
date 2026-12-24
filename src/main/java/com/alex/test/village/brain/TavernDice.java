@@ -204,7 +204,7 @@ public final class TavernDice {
     private static void writeDiaries(Game g) {
         int w = g.winner(g.rolls.length - 1);
         NpcEntity winner = g.players.get(w);
-        long dayTime = winner.level().getDayTime();
+        long dayTime = winner.level().getOverworldClockTime();
         for (int i = 0; i < g.players.size(); i++) {
             NpcEntity n = g.players.get(i);
             NpcEntity other = i == w ? g.players.get((w + 1) % g.players.size()) : winner;

@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.teacher;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
@@ -143,9 +145,9 @@ public final class SchoolClasses {
     @Nullable
     public static ClassKey savedTeacherClass(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
-        if (!data.hasUUID(TAG_TEACHER_SCHOOL) || !data.contains(TAG_TEACHER_LECTERN)) return null;
-        return new ClassKey(data.getUUID(TAG_TEACHER_SCHOOL),
-                BlockPos.of(data.getLong(TAG_TEACHER_LECTERN)));
+        if (!LegacyNbt.hasUUID(data, TAG_TEACHER_SCHOOL) || !data.contains(TAG_TEACHER_LECTERN)) return null;
+        return new ClassKey(LegacyNbt.getUUID(data, TAG_TEACHER_SCHOOL),
+                BlockPos.of(data.getLongOr(TAG_TEACHER_LECTERN, 0L)));
     }
 
     private static void saveTeacherClass(ServerLevel level, UUID me, NpcEntity npc, @Nullable ClassKey key) {
@@ -157,7 +159,7 @@ public final class SchoolClasses {
             data.remove(TAG_TEACHER_LECTERN);
             return;
         }
-        data.putUUID(TAG_TEACHER_SCHOOL, key.school());
+        LegacyNbt.putUUID(data, TAG_TEACHER_SCHOOL, key.school());
         data.putLong(TAG_TEACHER_LECTERN, key.lectern().asLong());
         state(level).knownClaims.put(me, key);
     }
@@ -492,8 +494,8 @@ public final class SchoolClasses {
     @Nullable
     public static ClassKey savedEnrolment(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
-        if (!data.hasUUID(TAG_PUPIL_SCHOOL) || !data.contains(TAG_PUPIL_LECTERN)) return null;
-        return new ClassKey(data.getUUID(TAG_PUPIL_SCHOOL), BlockPos.of(data.getLong(TAG_PUPIL_LECTERN)));
+        if (!LegacyNbt.hasUUID(data, TAG_PUPIL_SCHOOL) || !data.contains(TAG_PUPIL_LECTERN)) return null;
+        return new ClassKey(LegacyNbt.getUUID(data, TAG_PUPIL_SCHOOL), BlockPos.of(data.getLongOr(TAG_PUPIL_LECTERN, 0L)));
     }
 
     /**
@@ -550,7 +552,7 @@ public final class SchoolClasses {
         if (enrolmentHolds(ctx.mgr(), roster(ctx.mgr()), enrolled)
                 && teacherOf(ctx.level(), enrolled) == null) return;
         CompoundTag data = npc.getBrainData();
-        data.putUUID(TAG_PUPIL_SCHOOL, key.school());
+        LegacyNbt.putUUID(data, TAG_PUPIL_SCHOOL, key.school());
         data.putLong(TAG_PUPIL_LECTERN, key.lectern().asLong());
         data.remove(TAG_PUPIL_SEAT);
     }
@@ -660,7 +662,7 @@ public final class SchoolClasses {
      */
     public static long quietAfterEmpty(ServerLevel level, UUID teacher, long baseTicks) {
         State state = state(level);
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         Long streakDay = state.streakDay.put(teacher, day);
         if (streakDay == null || streakDay != day) state.emptyStreak.remove(teacher);
         int streak = state.emptyStreak.merge(teacher, 1, Integer::sum);
@@ -706,7 +708,7 @@ public final class SchoolClasses {
     /** Whether this teacher has already prepared lessons on village day {@code day}. */
     public static boolean preparedOn(NpcEntity npc, long day) {
         CompoundTag data = npc.getBrainData();
-        return data.contains(TAG_PREP_DAY) && data.getLong(TAG_PREP_DAY) == day;
+        return data.contains(TAG_PREP_DAY) && data.getLongOr(TAG_PREP_DAY, 0L) == day;
     }
 
     public static void markPrepared(NpcEntity npc, long day) {

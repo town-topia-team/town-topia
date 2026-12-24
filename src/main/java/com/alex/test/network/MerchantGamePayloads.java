@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * The Large Merchant's coin flip and auction (docs/features/visitors/2026-12-19-merchant-coin-flip-pets.plan.md A,
@@ -19,7 +19,7 @@ public final class MerchantGamePayloads {
     public static final int BID = 1;
 
     public record Act(int merchantId, int action, int value) implements CustomPacketPayload {
-        public static final Type<Act> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Act> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_game_act"));
         public static final StreamCodec<FriendlyByteBuf, Act> CODEC = new StreamCodec<>() {
             @Override public Act decode(FriendlyByteBuf buf) {
@@ -40,7 +40,7 @@ public final class MerchantGamePayloads {
      */
     public record State(int merchantId, int flipsLeft, int coinStatus, String coinText, int purse, String auction)
             implements CustomPacketPayload {
-        public static final Type<State> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<State> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_game_state"));
         public static final StreamCodec<FriendlyByteBuf, State> CODEC = new StreamCodec<>() {
             @Override public State decode(FriendlyByteBuf buf) {

@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 import javax.annotation.Nullable;
+import com.alex.test.util.Legacy;
 
 /**
  * {@code /village size} tells the border of the village you stand in; {@code /village size <chunks>} lets its owner
@@ -74,7 +75,7 @@ public final class VillageSizeCommands {
             return 0;
         }
         ServerPlayer player = source.getPlayer();
-        if (player != null && !player.hasPermissions(2)
+        if (player != null && !Legacy.hasPermission(player, 2)
                 && !(village.claim().hasOwner() && village.claim().isOwner(player.getUUID()))) {
             source.sendFailure(village.claim().hasOwner()
                     ? Tr.c("chat.dynamicvillages.size.owner_only",
@@ -90,14 +91,14 @@ public final class VillageSizeCommands {
             return 0;
         }
         // Past the standard size the village grows through its Cartographer; an operator still says so here.
-        if (player != null && !player.hasPermissions(2) && chunks > village.getGraphChunkRadius()
+        if (player != null && !Legacy.hasPermission(player, 2) && chunks > village.getGraphChunkRadius()
                 && chunks > BorderPosts.freeUpTo(village)) {
             source.sendFailure(Tr.c("chat.dynamicvillages.size.cartographer",
                     "Past %s chunks each way the village grows through its Cartographer: open the map in the Map Room and pick Border.",
                     BorderPosts.freeUpTo(village)));
             return 0;
         }
-        Component line = VillageBorder.change(village, chunks, player == null ? "The server" : player.getGameProfile().getName());
+        Component line = VillageBorder.change(village, chunks, player == null ? "The server" : player.getGameProfile().name());
         source.sendSuccess(() -> line, true);
         Component lockLine = unprotected(village);
         if (lockLine != null) source.sendSuccess(() -> lockLine, false);

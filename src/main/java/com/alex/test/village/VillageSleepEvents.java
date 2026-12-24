@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.LegacyTime;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,16 +15,18 @@ public final class VillageSleepEvents {
     public static void onSleepFinished(SleepFinishedTimeEvent event) {
         if (DynamicVillages.isServerStopping()
                 || !(event.getLevel() instanceof ServerLevel level)) return;
-        long skippedTicks = event.getNewTime() - level.getDayTime();
+        // 26.3's event holds a clock adjustment, not the new time: work out where it lands.
+        long newTime = LegacyTime.timeAfter(level, event.getAdjustment());
+        long skippedTicks = newTime - level.getOverworldClockTime();
         if (skippedTicks <= 0L) return;
 
         VillageManager singleton = VillageManager.INSTANCE;
         if (singleton.getLevel() == level) {
-            singleton.onPlayerSleepFinished(level, skippedTicks, event.getNewTime());
+            singleton.onPlayerSleepFinished(level, skippedTicks, newTime);
         }
         for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
             if (village.getLevel() == level && !village.isDormantOrReconciling()) {
-                village.onPlayerSleepFinished(level, skippedTicks, event.getNewTime());
+                village.onPlayerSleepFinished(level, skippedTicks, newTime);
             }
         }
     }

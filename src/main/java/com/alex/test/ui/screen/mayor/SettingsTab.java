@@ -1,10 +1,12 @@
 package com.alex.test.ui.screen.mayor;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.network.RaidPayloads;
 import com.alex.test.village.DefenderTeamRules;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
@@ -105,7 +107,7 @@ final class SettingsTab extends MayorPart {
         return VillageRulesPage.RULES_BOTTOM;
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int y = top();
         for (Section each : Section.values()) {
             drawSegment(graphics, buttonX(each), y + BUTTONS_Y, buttonW(), section == each,
@@ -164,7 +166,7 @@ final class SettingsTab extends MayorPart {
         raidsOpen = true;
         rulesScroll = screen.pageScroll();
         screen.setPageScroll(0);
-        PacketDistributor.sendToServer(new RaidPayloads.RequestInfo(menu.mayorId()));
+        ClientPacketDistributor.sendToServer(new RaidPayloads.RequestInfo(menu.mayorId()));
     }
 
     void closeRaids() {
@@ -174,7 +176,7 @@ final class SettingsTab extends MayorPart {
 
     /** Sends the defender team rules to the server and shows them at once (Village rules and a defender job's page). */
     void sendDefenderTeams(DefenderTeamRules teams) {
-        PacketDistributor.sendToServer(new MayorTradePayloads.SetDefenderTeams(menu.mayorId(), teams));
+        ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetDefenderTeams(menu.mayorId(), teams));
         menu.setDefenderTeamsLocally(teams);
     }
 }

@@ -7,7 +7,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import org.slf4j.Logger;
 
@@ -24,7 +24,7 @@ import java.util.Optional;
 public final class SupportersList {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final ResourceLocation FILE = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "supporters.json");
+    private static final Identifier FILE = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "supporters.json");
 
     /** One kind of work on the mod ("Artists"), its card's item icon id ("" = none given), and who did it. */
     public record Role(String role, String icon, List<String> names) {}

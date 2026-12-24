@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /** Tells each player's map mod which villages to show, with their land, the player's rank there and hover text. */
 public final class MapSync {
@@ -97,10 +98,10 @@ public final class MapSync {
         }
         MapVisits visits = MapVisits.get(server);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            VillageManager village = registry.findVillageAt(p.serverLevel(), p.blockPosition());
+            VillageManager village = registry.findVillageAt(p.level(), p.blockPosition());
             if (village == null || !visits.add(p.getUUID(), village.getVillageId())) continue;
             if (Config.mapTellNewVillages() && MapPayloads.canReceive(p) && !belongs(rank(village, p.getUUID()))) {
-                p.displayClientMessage(Tr.c("chat.dynamicvillages.map.added", "%s added to your map", name(village))
+                Legacy.message(p, Tr.c("chat.dynamicvillages.map.added", "%s added to your map", name(village))
                         .withStyle(ChatFormatting.GOLD), true);
             }
         }
@@ -122,7 +123,7 @@ public final class MapSync {
                 ClaimRank rank = rank(village, p.getUUID());
                 if (!all && !belongs(rank) && !seen.contains(village.getVillageId())) continue;
                 int[] land = land(village);
-                list.add(new MapPayloads.Village(village.getVillageId(), name(village), village.getLevel().dimension().location().toString(),
+                list.add(new MapPayloads.Village(village.getVillageId(), name(village), village.getLevel().dimension().identifier().toString(),
                         village.getBellPos(), land[0], land[1], land[2], land[3], rankByte(rank), info(village, rank), buildings(village, rank)));
             }
             if (list.equals(sent.get(p.getUUID()))) continue;
@@ -275,7 +276,7 @@ public final class MapSync {
         if (!Config.mapVillages() || !Config.mapLocatePins()) return;
         String shown = name == null || name.isBlank() ? Tr.s("map.dynamicvillages.villager", "Villager") : name;
         MapPayloads.send(player, new MapPayloads.Pin(MapPayloads.PIN_LOCATE, shown,
-                villager.level().dimension().location().toString(), villager.blockPosition()));
+                villager.level().dimension().identifier().toString(), villager.blockPosition()));
     }
 
     static void forget(ServerPlayer player) {

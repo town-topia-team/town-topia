@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.blacksmith;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillagerModel;
@@ -13,7 +15,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -256,8 +257,9 @@ public final class ForgeOrderBook {
                     if (!worn && !ironUser && tier > TIER_IRON) freshFine[kind.ordinal()] += stack.getCount();
                 }
             }
-            if (stack.getItem() instanceof ArmorItem armorItem) {
-                int slot = slotIndex(armorItem.getEquipmentSlot());
+            EquipmentSlot armorSlot = Legacy.armorSlot(stack);
+            if (armorSlot != null) {
+                int slot = slotIndex(armorSlot);
                 if (slot >= 0) armor[slot][tier] += stack.getCount();
             }
             if (!worn && stack.is(Items.SHIELD)) freshShields += stack.getCount();
@@ -366,7 +368,7 @@ public final class ForgeOrderBook {
                 ItemStack stack = inv.getSlot(i);
                 if (isTracked(stack) && inv.mayUse(stack)) stock.add(stack, relicHunter);
             }
-            for (ItemStack worn : npc.getArmorSlots()) {
+            for (ItemStack worn : Legacy.armorSlots(npc)) {
                 if (isTracked(worn) && inv.mayUse(worn)) stock.add(worn);
             }
         }
@@ -387,7 +389,7 @@ public final class ForgeOrderBook {
      */
     private static boolean isTracked(ItemStack stack) {
         if (stack.isEmpty()) return false;
-        if (stack.getItem() instanceof ArmorItem || stack.is(Items.SHIELD)
+        if (Legacy.isArmor(stack) || stack.is(Items.SHIELD)
                 || stack.is(Items.SHEARS) || stack.is(Items.BRUSH)) return true;
         for (ToolKind kind : KINDS) {
             if (stack.is(kind.tag())) return true;

@@ -133,7 +133,7 @@ public final class SophisticatedCompat {
                         .getConstructor(BlockPos.class, boolean.class);
             }
             CustomPacketPayload payload = (CustomPacketPayload) lidPayload.newInstance(pos.immutable(), open);
-            PacketDistributor.sendToPlayersTrackingChunk(level, new ChunkPos(pos), payload);
+            PacketDistributor.sendToPlayersTrackingChunk(level, ChunkPos.containing(pos), payload);
             return true;
         } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
             lidPayloadMissing = true;

@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class MerchantTalkClipsTest {
 
     private static String text(MerchantKind kind) throws IOException {
-        return Files.readString(Path.of("src/main/resources/assets/towntopia/animations/entity/" + kind.model() + ".animation.json"));
+        return Files.readString(Path.of("src/main/resources/assets/towntopia/geckolib/animations/entity/" + kind.model() + ".animation.json"));
     }
 
     @Test

@@ -47,24 +47,24 @@ public final class VillageClaims {
 
     /** The player pressed Claim at the Mayor: the first press owns the village. */
     public static ClaimResult claim(ServerPlayer player, @Nullable VillageManager village) {
-        if (player instanceof FakePlayer || !showsClaimPageOrOwned(player.serverLevel(), village)) {
+        if (player instanceof FakePlayer || !showsClaimPageOrOwned(player.level(), village)) {
             return ClaimResult.NOT_CLAIMABLE;
         }
         VillageClaim claim = village.claim();
         if (claim.isOwner(player.getUUID())) return ClaimResult.ALREADY_YOURS;
         if (claim.hasOwner()) return ClaimResult.TAKEN;
         // Realms: claiming one town claims every town of it. Never half a realm: an owner elsewhere in it refuses.
-        List<VillageManager> towns = realmTowns(player.getServer(), village);
+        List<VillageManager> towns = realmTowns(player.level().getServer(), village);
         for (VillageManager town : towns) {
             if (town.claim().hasOwner() && !town.claim().isOwner(player.getUUID())) return ClaimResult.TAKEN;
         }
         for (VillageManager town : towns) {
             if (town.claim().isOwner(player.getUUID())) continue;
-            town.setClaimOwner(player.getUUID(), player.getGameProfile().getName());
+            town.setClaimOwner(player.getUUID(), player.getGameProfile().name());
             com.alex.test.village.names.VillageNames.noteFounded(town);
             town.markPersistentDataDirty();
             LOGGER.info("[Claims] Village {} claimed at the Mayor by {}{}.",
-                    town.getVillageId().toString().substring(0, 8), player.getGameProfile().getName(),
+                    town.getVillageId().toString().substring(0, 8), player.getGameProfile().name(),
                     town == village ? "" : " (with its realm)");
         }
         return ClaimResult.CLAIMED;
@@ -104,7 +104,7 @@ public final class VillageClaims {
      * nobody owns it, else the owner, Officers and Friends; a Visitor walking through is not welcomed back.
      */
     public static boolean hearsNews(ServerPlayer player, VillageManager village) {
-        if (player.getServer() == null || !VillageManagerRegistry.get(player.getServer()).claimsEnabled()) return true;
+        if (player.level().getServer() == null || !VillageManagerRegistry.get(player.level().getServer()).claimsEnabled()) return true;
         VillageClaim claim = village.claim();
         if (!claim.hasOwner()) return true;
         ClaimRank rank = claim.rankOf(player.getUUID());
@@ -154,8 +154,8 @@ public final class VillageClaims {
 
     /** Whether the player may change this village's people list: its owner only (an Officer may not, plan). */
     public static boolean managesPeople(ServerPlayer player, @Nullable VillageManager village) {
-        if (player instanceof FakePlayer || village == null || player.getServer() == null) return false;
-        VillageManagerRegistry registry = VillageManagerRegistry.get(player.getServer());
+        if (player instanceof FakePlayer || village == null || player.level().getServer() == null) return false;
+        VillageManagerRegistry registry = VillageManagerRegistry.get(player.level().getServer());
         return registry.get(village.getVillageId()) == village && village.claim().isOwner(player.getUUID());
     }
 
@@ -200,7 +200,7 @@ public final class VillageClaims {
         UUID oldOwner = village.claim().ownerId();
         if (!village.claim().handOver(id)) return PeopleReply.NOT_LISTED;
         changed(owner, village, "handed the village to " + member.name());
-        for (VillageManager town : realmTowns(owner.getServer(), village)) {
+        for (VillageManager town : realmTowns(owner.level().getServer(), village)) {
             if (town == village || oldOwner == null || !town.claim().isOwner(oldOwner)) continue;
             town.claim().handOverWithRealm(id, member.name());
             changed(owner, town, "handed the village to " + member.name() + " with its realm");
@@ -214,7 +214,7 @@ public final class VillageClaims {
      */
     public static PeopleReply giveUp(ServerPlayer owner, VillageManager village) {
         UUID oldOwner = village.claim().ownerId();
-        for (VillageManager town : realmTowns(owner.getServer(), village)) {
+        for (VillageManager town : realmTowns(owner.level().getServer(), village)) {
             if (town != village && (oldOwner == null || !town.claim().isOwner(oldOwner))) continue;
             town.claim().clearOwner();
             changed(owner, town, town == village ? "gave the village up" : "gave the village up with its realm");
@@ -243,6 +243,6 @@ public final class VillageClaims {
     private static void changed(ServerPlayer owner, VillageManager village, String what) {
         village.markPersistentDataDirty();
         LOGGER.info("[Claims] Village {}: {} {}.", village.getVillageId().toString().substring(0, 8),
-                owner.getGameProfile().getName(), what);
+                owner.getGameProfile().name(), what);
     }
 }

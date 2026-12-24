@@ -1,11 +1,15 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -47,7 +51,7 @@ final class TownTopiaWiki {
                         Tr.s("guide.dynamicvillages.wiki.farms", "Farms"), HOME + "farms/"),
                 new Page(Items.IRON_AXE,
                         Tr.s("guide.dynamicvillages.wiki.jobs", "Jobs"), HOME + "jobs/"),
-                new Page(Items.RED_BED,
+                new Page(Items.BED.pick(DyeColor.RED),
                         Tr.s("guide.dynamicvillages.wiki.villager_life", "Villager Life"), HOME + "villager-life/"),
                 new Page(Items.SHIELD,
                         Tr.s("guide.dynamicvillages.wiki.defending", "Defending Your Village"), HOME + "defending-your-village/"),
@@ -62,10 +66,10 @@ final class TownTopiaWiki {
     }
 
     /** One link card: bordered row, the page's icon, its name in link green. */
-    static void drawCard(GuiGraphics graphics, Font font, Page page, int x, int y, int width, boolean hover) {
+    static void drawCard(GuiGraphicsExtractor graphics, Font font, Page page, int x, int y, int width, boolean hover) {
         StorageUi.row(graphics, x, y, width, CARD_H, false, hover);
-        graphics.renderFakeItem(new ItemStack(page.icon()), x + 3, y + 3);
-        graphics.drawString(font, StorageUi.trim(font, page.label(), width - 30), x + 24, y + 7,
+        graphics.fakeItem(new ItemStack(page.icon()), x + 3, y + 3);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, page.label(), width - 30), x + 24, y + 7,
                 hover ? StorageUi.TEXT : LINK, false);
     }
 
@@ -80,6 +84,6 @@ final class TownTopiaWiki {
     /** Click sound, then the vanilla "open this link?" screen, which comes back to {@code from}. */
     static void open(Screen from, String url) {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-        ConfirmLinkScreen.confirmLinkNow(from, url);
+        ConfirmLinkScreen.confirmLinkNow(from, java.net.URI.create(url));
     }
 }

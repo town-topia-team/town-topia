@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.villagers.builder.copy.CopyLandCheck;
@@ -36,7 +38,7 @@ public final class CopyCheckCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("copycheck")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> checkLookedAt(ctx.getSource()))
                 .then(Commands.argument("pos", BlockPosArgument.blockPos())
                         .executes(ctx -> check(ctx.getSource(), BlockPosArgument.getBlockPos(ctx, "pos"))));

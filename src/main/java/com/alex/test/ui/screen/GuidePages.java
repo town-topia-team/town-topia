@@ -3,9 +3,9 @@ package com.alex.test.ui.screen;
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
@@ -28,6 +28,8 @@ import static com.alex.test.ui.screen.StorageUi.PANEL_BORDER;
 import static com.alex.test.ui.screen.StorageUi.TEXT;
 import static com.alex.test.ui.screen.StorageUi.VIEW;
 import static com.alex.test.ui.screen.StorageUi.inside;
+import com.alex.test.client.gui.LegacyGui;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The guide's pages (Start, Wiki, Visitors, Mines) without a window round them: the TownTopia Guide
@@ -107,7 +109,7 @@ public final class GuidePages {
                 new LinkGrid(TownTopiaWiki.pages())));
         pages.put(Section.VISITORS, List.of(
                 new Heading(Tr.s("guide.dynamicvillages.travelers.title", "Visitors")),
-                new Card(null, 0, new ItemStack(Items.RED_BED),
+                new Card(null, 0, new ItemStack(Items.BED.pick(DyeColor.RED)),
                         Tr.s("guide.dynamicvillages.travelers.stay", "Merchants and nomads who come late may stay "
                                 + "the night. They sleep in beds you put in the tavern, or camp by a small fire, "
                                 + "and leave in the morning."), TEXT, null, false),
@@ -155,7 +157,7 @@ public final class GuidePages {
     }
 
     /** Draws a page inside this room and records its links; {@link #tooltip} is then what the mouse is on. */
-    public void render(GuiGraphics graphics, Section section, int left, int top, int right, int bottom,
+    public void render(GuiGraphicsExtractor graphics, Section section, int left, int top, int right, int bottom,
                        int mouseX, int mouseY) {
         List<Block> blocks = new ArrayList<>();
         if (notice != null) blocks.add(notice);
@@ -164,7 +166,7 @@ public final class GuidePages {
     }
 
     /** The same for a page made elsewhere ({@link FirstStepsPage}). */
-    void renderBlocks(GuiGraphics graphics, List<Block> blocks, int left, int top, int right, int bottom,
+    void renderBlocks(GuiGraphicsExtractor graphics, List<Block> blocks, int left, int top, int right, int bottom,
                       int mouseX, int mouseY) {
         hits.clear();
         tooltip = null;
@@ -272,9 +274,9 @@ public final class GuidePages {
         return lines <= 0 ? 0 : lines * LINE_H - 2;
     }
 
-    void drawLines(GuiGraphics graphics, List<FormattedCharSequence> lines, int x, int y, int color) {
+    void drawLines(GuiGraphicsExtractor graphics, List<FormattedCharSequence> lines, int x, int y, int color) {
         for (int i = 0; i < lines.size(); i++) {
-            graphics.drawString(font, lines.get(i), x, y + i * LINE_H, color, false);
+            LegacyGui.text(graphics, font, lines.get(i), x, y + i * LINE_H, color, false);
         }
     }
 
@@ -286,7 +288,7 @@ public final class GuidePages {
     abstract static class Block {
         abstract int height(int width);
 
-        abstract void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY);
+        abstract void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY);
     }
 
     /** Bold gold title with a thin line under it. */
@@ -298,8 +300,8 @@ public final class GuidePages {
         @Override int height(int width) { return 13; }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
-            graphics.drawString(font, Component.literal(text).withStyle(ChatFormatting.BOLD), x, y, GOLD, false);
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+            LegacyGui.text(graphics, font, Component.literal(text).withStyle(ChatFormatting.BOLD), x, y, GOLD, false);
             graphics.fill(x, y + 12, x + width, y + 13, PANEL_BORDER);
         }
     }
@@ -317,7 +319,7 @@ public final class GuidePages {
         @Override int height(int width) { return linesHeight(wrap(text, width).size()); }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             drawLines(graphics, wrap(text, width), x, y, color);
         }
     }
@@ -367,7 +369,7 @@ public final class GuidePages {
         }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             StorageUi.row(graphics, x, y, width, h, false, false);
             int mid = y + h / 2;
             int cx = x + IN;
@@ -375,10 +377,10 @@ public final class GuidePages {
                 int by = mid - BADGE / 2;
                 graphics.fill(cx, by, cx + BADGE, by + BADGE, badgeColor);
                 graphics.fill(cx + 1, by + 1, cx + BADGE - 1, by + BADGE - 1, darker(badgeColor));
-                graphics.drawString(font, badge, cx + (BADGE + 1 - font.width(badge)) / 2, by + 3, TEXT, false);
+                LegacyGui.text(graphics, font, badge, cx + (BADGE + 1 - font.width(badge)) / 2, by + 3, TEXT, false);
                 cx += BADGE + 6;
             }
-            graphics.renderFakeItem(icon, cx, mid - 8);
+            graphics.fakeItem(icon, cx, mid - 8);
 
             int tw = textW(width);
             List<FormattedCharSequence> lines = wrap(text, tw);
@@ -391,7 +393,7 @@ public final class GuidePages {
         }
 
         /** 8 logs around a crafting table, an arrow, and the Town Hall in a gold slot. */
-        private void drawRecipe(GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
+        private void drawRecipe(GuiGraphicsExtractor graphics, int x, int y, int mouseX, int mouseY) {
             ItemStack log = new ItemStack(LOGS[(int) (Util.getMillis() / 1000L % LOGS.length)]);
             for (int row = 0; row < 3; row++) {
                 for (int col = 0; col < 3; col++) {
@@ -400,7 +402,7 @@ public final class GuidePages {
                     int sx = x + col * 18;
                     int sy = y + row * 18;
                     slot(graphics, sx, sy, 18, PANEL_BORDER);
-                    graphics.renderFakeItem(stack, sx + 1, sy + 1);
+                    graphics.fakeItem(stack, sx + 1, sy + 1);
                     if (hovered(mouseX, mouseY, sx, sy, 18, 18)) {
                         tooltip = table ? List.of(stack.getHoverName().getVisualOrderText()) : List.of(
                                 stack.getHoverName().getVisualOrderText(),
@@ -417,12 +419,12 @@ public final class GuidePages {
             int oy = ay - 11;
             ItemStack result = new ItemStack(ModItems.TOWN_HALL.get());
             slot(graphics, ox, oy, 22, GOLD);
-            graphics.renderFakeItem(result, ox + 3, oy + 3);
+            graphics.fakeItem(result, ox + 3, oy + 3);
             if (hovered(mouseX, mouseY, ox, oy, 22, 22)) tooltip = List.of(result.getHoverName().getVisualOrderText());
         }
     }
 
-    private static void slot(GuiGraphics graphics, int x, int y, int size, int border) {
+    private static void slot(GuiGraphicsExtractor graphics, int x, int y, int size, int border) {
         graphics.fill(x, y, x + size, y + size, border);
         graphics.fill(x + 1, y + 1, x + size - 1, y + size - 1, VIEW);
     }
@@ -450,7 +452,7 @@ public final class GuidePages {
         }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             int leftW = leftW(width);
             left.draw(graphics, x, y, leftW, h, mouseX, mouseY);
             right.draw(graphics, x + leftW + BLOCK_GAP, y, width - leftW - BLOCK_GAP, h, mouseX, mouseY);
@@ -474,12 +476,12 @@ public final class GuidePages {
         @Override int height(int width) { return 24; }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             boolean hover = hovered(mouseX, mouseY, x, y, width, h);
             graphics.fill(x, y, x + width, y + h, ACCENT);
             graphics.fill(x + 1, y + 1, x + width - 1, y + h - 1, hover ? BUTTON_HOVER : BUTTON);
-            graphics.renderFakeItem(icon, x + 6, y + h / 2 - 8);
-            graphics.drawString(font, StorageUi.trim(font, label, width - 38), x + 28, y + h / 2 - 4, TEXT, false);
+            graphics.fakeItem(icon, x + 6, y + h / 2 - 8);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, label, width - 38), x + 28, y + h / 2 - 4, TEXT, false);
             addLink(x, y, width, h, url);
             if (hover) linkTooltip(url);
         }
@@ -494,7 +496,7 @@ public final class GuidePages {
         @Override int height(int width) { return TownTopiaWiki.gridHeight(links.size()); }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             int cellW = (width - TownTopiaWiki.CARD_GAP) / 2;
             for (int i = 0; i < links.size(); i++) {
                 TownTopiaWiki.Page link = links.get(i);
@@ -526,16 +528,16 @@ public final class GuidePages {
         }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             int cellW = (width - (COLUMNS - 1) * GAP) / COLUMNS;
             for (int i = 0; i < ores.size(); i++) {
                 Ore ore = ores.get(i);
                 int cx = x + (i % COLUMNS) * (cellW + GAP);
                 int cy = y + (i / COLUMNS) * (CELL_H + GAP);
                 StorageUi.row(graphics, cx, cy, cellW, CELL_H, false, false);
-                graphics.renderFakeItem(new ItemStack(ore.icon()), cx + 4, cy + 4);
-                graphics.drawString(font, StorageUi.trim(font, ore.name(), cellW - 28), cx + 24, cy + 3, TEXT, false);
-                graphics.drawString(font, StorageUi.trim(font, ore.height(), cellW - 28), cx + 24, cy + 13, GOLD, false);
+                graphics.fakeItem(new ItemStack(ore.icon()), cx + 4, cy + 4);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, ore.name(), cellW - 28), cx + 24, cy + 3, TEXT, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, ore.height(), cellW - 28), cx + 24, cy + 13, GOLD, false);
             }
         }
     }

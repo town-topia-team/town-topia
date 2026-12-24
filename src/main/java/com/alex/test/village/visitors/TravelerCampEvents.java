@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
+
 import com.alex.test.block.TravelerCampfireBlock;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -24,7 +26,7 @@ public final class TravelerCampEvents {
     private TravelerCampEvents() {}
 
     @SubscribeEvent
-    public static void onBreak(BlockEvent.BreakEvent event) {
+    public static void onBreak(BreakBlockEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || event.getPlayer() == null) return;
         if (event.getState().getBlock() instanceof TravelerCampfireBlock) {
             if (!TravelerCamp.onPlayerBreaksFire(level, event.getPlayer(), event.getPos())) event.setCanceled(true);
@@ -62,7 +64,7 @@ public final class TravelerCampEvents {
     public static void onClone(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
         String key = VisitorSpawnManager.TRADESMAN_TIP_KEY;
         var old = event.getOriginal().getPersistentData();
-        if (old.contains(key)) event.getEntity().getPersistentData().putInt(key, old.getInt(key));
+        if (old.contains(key)) event.getEntity().getPersistentData().putInt(key, old.getIntOr(key, 0));
     }
 
     /**

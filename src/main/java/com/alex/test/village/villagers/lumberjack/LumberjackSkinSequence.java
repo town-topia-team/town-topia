@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.lumberjack;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -9,14 +13,14 @@ import net.minecraft.world.level.saveddata.SavedData;
 public final class LumberjackSkinSequence extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_lumberjack_skins";
-    private static final SavedData.Factory<LumberjackSkinSequence> FACTORY =
-            new SavedData.Factory<>(LumberjackSkinSequence::new, LumberjackSkinSequence::load, null);
+    private static final SavedDataType<LumberjackSkinSequence> FACTORY =
+            LegacySavedData.type(DATA_NAME, LumberjackSkinSequence::new, LumberjackSkinSequence::load, LumberjackSkinSequence::save);
 
     private int lastSkin = -1;
     private int streak;
 
     private static LumberjackSkinSequence get(ServerLevel level) {
-        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level.getServer().overworld(), FACTORY);
     }
 
     /** Returns 0 for male 1, 1 for female 1, and 2 for female 2. */
@@ -40,7 +44,6 @@ public final class LumberjackSkinSequence extends SavedData {
         return skin;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("LastSkin", lastSkin);
         tag.putInt("Streak", streak);
@@ -49,9 +52,9 @@ public final class LumberjackSkinSequence extends SavedData {
 
     private static LumberjackSkinSequence load(CompoundTag tag, HolderLookup.Provider registries) {
         LumberjackSkinSequence sequence = new LumberjackSkinSequence();
-        int skin = tag.getInt("LastSkin");
+        int skin = tag.getIntOr("LastSkin", 0);
         sequence.lastSkin = skin >= 0 && skin < 3 ? skin : -1;
-        sequence.streak = sequence.lastSkin < 0 ? 0 : Math.clamp(tag.getInt("Streak"), 0, 2);
+        sequence.streak = sequence.lastSkin < 0 ? 0 : Math.clamp(tag.getIntOr("Streak", 0), 0, 2);
         return sequence;
     }
 }

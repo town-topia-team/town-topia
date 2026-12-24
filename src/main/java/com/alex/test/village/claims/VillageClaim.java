@@ -1,5 +1,7 @@
 package com.alex.test.village.claims;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -253,22 +255,22 @@ public final class VillageClaim {
      * is grown at load (the old generated villages, 6 to 9 chunks): the ring it grows into stays unlocked.
      */
     public static void fixLockInSave(CompoundTag tag, int chunks) {
-        if (tag.hasUUID(TAG_OWNER) && !tag.contains(TAG_LOCK_RADIUS, Tag.TAG_INT)) tag.putInt(TAG_LOCK_RADIUS, chunks);
+        if (LegacyNbt.hasUUID(tag, TAG_OWNER) && !LegacyNbt.contains(tag, TAG_LOCK_RADIUS, Tag.TAG_INT)) tag.putInt(TAG_LOCK_RADIUS, chunks);
     }
 
     /** Empty when nobody owns the village and it is a realm of one, so older saves and unowned villages write nothing (but a lock size, once fixed). */
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         // The realm stays when nobody owns the village (given up): its stock still carries it.
-        if (realmId != null) tag.putUUID(TAG_REALM, realmId);
+        if (realmId != null) LegacyNbt.putUUID(tag, TAG_REALM, realmId);
         if (ownerId != null) {
-            tag.putUUID(TAG_OWNER, ownerId);
+            LegacyNbt.putUUID(tag, TAG_OWNER, ownerId);
             tag.putString(TAG_OWNER_NAME, ownerName);
             if (!members.isEmpty()) {
                 ListTag list = new ListTag();
                 for (Map.Entry<UUID, Member> entry : members.entrySet()) {
                     CompoundTag one = new CompoundTag();
-                    one.putUUID(TAG_ID, entry.getKey());
+                    LegacyNbt.putUUID(one, TAG_ID, entry.getKey());
                     one.putString(TAG_NAME, entry.getValue().name());
                     one.putString(TAG_RANK, entry.getValue().rank().saveName());
                     list.add(one);
@@ -291,25 +293,25 @@ public final class VillageClaim {
 
     public void load(@Nullable CompoundTag tag) {
         clearOwner();
-        realmId = tag != null && tag.hasUUID(TAG_REALM) ? tag.getUUID(TAG_REALM) : null;
+        realmId = tag != null && LegacyNbt.hasUUID(tag, TAG_REALM) ? LegacyNbt.getUUID(tag, TAG_REALM) : null;
         lockRadius = -1;
-        if (tag != null && tag.contains(TAG_LOCK_RADIUS, Tag.TAG_INT)) lockRadius = Math.max(0, tag.getInt(TAG_LOCK_RADIUS));
-        if (tag == null || !tag.hasUUID(TAG_OWNER)) return;
-        setOwner(tag.getUUID(TAG_OWNER), tag.getString(TAG_OWNER_NAME));
-        ListTag list = tag.getList(TAG_MEMBERS, Tag.TAG_COMPOUND);
+        if (tag != null && LegacyNbt.contains(tag, TAG_LOCK_RADIUS, Tag.TAG_INT)) lockRadius = Math.max(0, tag.getIntOr(TAG_LOCK_RADIUS, 0));
+        if (tag == null || !LegacyNbt.hasUUID(tag, TAG_OWNER)) return;
+        setOwner(LegacyNbt.getUUID(tag, TAG_OWNER), tag.getStringOr(TAG_OWNER_NAME, ""));
+        ListTag list = LegacyNbt.list(tag, TAG_MEMBERS, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size() && members.size() < MAX_MEMBERS; i++) {
-            CompoundTag one = list.getCompound(i);
-            if (!one.hasUUID(TAG_ID)) continue;
-            UUID id = one.getUUID(TAG_ID);
-            ClaimRank rank = ClaimRank.bySaveName(one.getString(TAG_RANK));
+            CompoundTag one = list.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(one, TAG_ID)) continue;
+            UUID id = LegacyNbt.getUUID(one, TAG_ID);
+            ClaimRank rank = ClaimRank.bySaveName(one.getStringOr(TAG_RANK, ""));
             if (isOwner(id) || !rank.isListed()) continue;
-            members.put(id, new Member(one.getString(TAG_NAME), rank));
+            members.put(id, new Member(one.getStringOr(TAG_NAME, ""), rank));
         }
-        if (tag.contains(TAG_RIGHTS, Tag.TAG_COMPOUND)) rights = ClaimRights.load(tag.getCompound(TAG_RIGHTS));
-        ListTag off = tag.getList(TAG_GUARDS_OFF, Tag.TAG_STRING);
+        if (LegacyNbt.contains(tag, TAG_RIGHTS, Tag.TAG_COMPOUND)) rights = ClaimRights.load(tag.getCompoundOrEmpty(TAG_RIGHTS));
+        ListTag off = LegacyNbt.list(tag, TAG_GUARDS_OFF, Tag.TAG_STRING);
         for (int i = 0; i < off.size(); i++) {
             for (LandGuard.Kind kind : LandGuard.Kind.values()) {
-                if (kind.saveName().equals(off.getString(i))) guardsOff |= 1 << kind.ordinal();
+                if (kind.saveName().equals(off.getStringOr(i, ""))) guardsOff |= 1 << kind.ordinal();
             }
         }
     }

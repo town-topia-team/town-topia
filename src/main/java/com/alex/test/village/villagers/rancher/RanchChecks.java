@@ -68,7 +68,7 @@ public final class RanchChecks {
             double dist = Math.sqrt(nearest.killSpot().distSqr(gate));
             distance = (int) Math.round(dist);
             link = dist > ButcherActivity.MAX_BUTCHERY_DIST ? Link.TOO_FAR : Link.OK;
-            paused = nearest.isPaused(VillageDays.dayIndex(level.getDayTime()));
+            paused = nearest.isPaused(VillageDays.dayIndex(level.getOverworldClockTime()));
         }
 
         Butchers butchers = Butchers.NONE;

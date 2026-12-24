@@ -14,7 +14,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +23,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,6 +32,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * The storage window's keep-at-most limits, per village (storage plan 12-21 rounds 2 and 4), and
@@ -47,8 +51,8 @@ import java.util.UUID;
  */
 public final class StorageLimits extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_storage_limits";
-    private static final SavedData.Factory<StorageLimits> FACTORY =
-            new SavedData.Factory<>(StorageLimits::new, StorageLimits::load, null);
+    private static final SavedDataType<StorageLimits> FACTORY =
+            LegacySavedData.type(DATA_NAME, StorageLimits::new, StorageLimits::load, StorageLimits::save);
 
     /** Highest limit the box takes. */
     public static final int MAX_LIMIT = 99_999;
@@ -67,7 +71,7 @@ public final class StorageLimits extends SavedData {
     private final Map<UUID, Long> lastClearDay = new HashMap<>();
 
     public static StorageLimits get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     // =========================================================================
@@ -80,7 +84,7 @@ public final class StorageLimits extends SavedData {
         if (saved == null || saved.isEmpty()) return Map.of();
         Map<Item, Integer> result = new LinkedHashMap<>();
         saved.forEach((id, limit) -> {
-            ResourceLocation key = ResourceLocation.tryParse(id);
+            Identifier key = Identifier.tryParse(id);
             Item item = key == null ? Items.AIR : BuiltInRegistries.ITEM.getOptional(key).orElse(Items.AIR);
             if (item != Items.AIR) result.put(item, limit);
         });
@@ -127,7 +131,7 @@ public final class StorageLimits extends SavedData {
     public void tick(VillageManager village, ServerLevel level) {
         if (village == VillageManager.INSTANCE) return;
         if ((level.getGameTime() + (village.getVillageId().hashCode() & 0x7fff)) % CHECK_EVERY != 0) return;
-        long today = VillageDays.dayIndex(level.getDayTime());
+        long today = VillageDays.dayIndex(level.getOverworldClockTime());
         UUID id = village.getVillageId();
         Long last = lastClearDay.get(id);
         if (last != null && today <= last) return;
@@ -324,7 +328,7 @@ public final class StorageLimits extends SavedData {
         for (Map.Entry<Item, Integer> entry : sorted) {
             if (shown == NAMED_IN_LINE) break;
             if (shown > 0) line.append(", ");
-            line.append(Component.literal(entry.getValue() + " ")).append(entry.getKey().getDescription());
+            line.append(Component.literal(entry.getValue() + " ")).append(Legacy.itemName(entry.getKey()));
             shown++;
         }
         if (sorted.size() > shown) {
@@ -352,7 +356,6 @@ public final class StorageLimits extends SavedData {
     // Saving
     // =========================================================================
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag villages = new ListTag();
         java.util.Set<UUID> ids = new java.util.LinkedHashSet<>(limits.keySet());
@@ -360,7 +363,7 @@ public final class StorageLimits extends SavedData {
         ids.addAll(lastNoticeDay.keySet());
         for (UUID id : ids) {
             CompoundTag entry = new CompoundTag();
-            entry.putUUID("village", id);
+            LegacyNbt.putUUID(entry, "village", id);
             CompoundTag items = new CompoundTag();
             limits.getOrDefault(id, Map.of()).forEach(items::putInt);
             entry.put("limits", items);
@@ -376,21 +379,21 @@ public final class StorageLimits extends SavedData {
 
     private static StorageLimits load(CompoundTag tag, HolderLookup.Provider registries) {
         StorageLimits data = new StorageLimits();
-        ListTag villages = tag.getList("villages", Tag.TAG_COMPOUND);
+        ListTag villages = LegacyNbt.list(tag, "villages", Tag.TAG_COMPOUND);
         for (int i = 0; i < villages.size(); i++) {
-            CompoundTag entry = villages.getCompound(i);
-            if (!entry.hasUUID("village")) continue;
-            UUID id = entry.getUUID("village");
-            CompoundTag items = entry.getCompound("limits");
+            CompoundTag entry = villages.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, "village")) continue;
+            UUID id = LegacyNbt.getUUID(entry, "village");
+            CompoundTag items = entry.getCompoundOrEmpty("limits");
             if (!items.isEmpty()) {
                 Map<String, Integer> saved = new LinkedHashMap<>();
-                for (String key : items.getAllKeys()) {
-                    saved.put(key, Math.max(0, Math.min(MAX_LIMIT, items.getInt(key))));
+                for (String key : items.keySet()) {
+                    saved.put(key, Math.max(0, Math.min(MAX_LIMIT, items.getIntOr(key, 0))));
                 }
                 data.limits.put(id, saved);
             }
-            if (entry.contains("cleared_day", Tag.TAG_LONG)) data.lastClearDay.put(id, entry.getLong("cleared_day"));
-            if (entry.contains("notice_day", Tag.TAG_LONG)) data.lastNoticeDay.put(id, entry.getLong("notice_day"));
+            if (LegacyNbt.contains(entry, "cleared_day", Tag.TAG_LONG)) data.lastClearDay.put(id, entry.getLongOr("cleared_day", 0L));
+            if (LegacyNbt.contains(entry, "notice_day", Tag.TAG_LONG)) data.lastNoticeDay.put(id, entry.getLongOr("notice_day", 0L));
         }
         return data;
     }

@@ -1,11 +1,13 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import com.alex.test.client.VillagerTheme;
 import com.alex.test.village.villagers.core.Profession;
-import net.minecraft.Util;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Util;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
@@ -444,7 +446,7 @@ final class ThemePackView extends MayorPart {
     // ---------------------------------------------------------------------
 
     /** The whole page, frame included; hover text goes through the screen, drawn after. */
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (set == null) return;
         follow();
         int x = pageLeft();
@@ -467,19 +469,19 @@ final class ThemePackView extends MayorPart {
      * Back, the set's icon and name, Undo (the set in use, with changes), "12 of 42 skins" over its bar, and
      * Use / In use at the right end. On "Your look": the set in use and how many changes at the right end instead.
      */
-    private void drawHeader(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void drawHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = pageLeft() + CONTENT_X;
         int y = top();
         boolean backHovered = inside(mouseX, mouseY, x, y + BACK_Y, backW(), BACK_H);
-        graphics.drawString(font, backLabel(), x + 2, y + 8, backHovered ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, backLabel(), x + 2, y + 8, backHovered ? TEXT : MUTED, false);
 
         int infoRight;
         if (yourLook) {
             infoRight = pageRight();
             String using = ThemeSets.lookSetLine(set);
             String changes = ThemeSets.lookChangesLine(set);
-            graphics.drawString(font, using, infoRight - font.width(using), y + 4, MUTED, false);
-            graphics.drawString(font, changes, infoRight - font.width(changes), y + 14,
+            LegacyGui.text(graphics, font, using, infoRight - font.width(using), y + 4, MUTED, false);
+            LegacyGui.text(graphics, font, changes, infoRight - font.width(changes), y + 14,
                     VillagerTheme.changeCount(set) > 0 ? GOLD : DIM, false);
         } else {
             int useX = useX();
@@ -491,7 +493,7 @@ final class ThemePackView extends MayorPart {
             infoRight = barRight();
             int barX = infoRight - BAR_W;
             String painted = ThemeSets.paintedLine(set);
-            graphics.drawString(font, painted, infoRight - font.width(painted), y + 4, MUTED, false);
+            LegacyGui.text(graphics, font, painted, infoRight - font.width(painted), y + 4, MUTED, false);
             int count = set.paintedCount();
             int total = VillagerTheme.skinCount();
             graphics.fill(barX, y + 15, infoRight, y + 15 + BAR_H, 0xFF333333);
@@ -516,13 +518,13 @@ final class ThemePackView extends MayorPart {
         }
 
         int iconX = x + backW() + 8;
-        graphics.renderFakeItem(new ItemStack(yourLook ? ThemeSets.LOOK_ICON : ThemeSets.icon(set)), iconX, y + HEADER_Y);
+        graphics.fakeItem(new ItemStack(yourLook ? ThemeSets.LOOK_ICON : ThemeSets.icon(set)), iconX, y + HEADER_Y);
         int nameX = iconX + 20;
         String name = yourLook ? ThemeSets.lookName() : ThemeSets.name(set, nameEnd - 8 - nameX);
         // A set with an artist: the name moves up and the credit goes under it, like the count over its bar.
         String credit = yourLook ? null : ThemeSets.creditLine(set, nameEnd - 8 - nameX);
-        graphics.drawString(font, trim(name, nameEnd - 8 - nameX), nameX, y + (credit == null ? 8 : 4), TEXT, false);
-        if (credit != null) graphics.drawString(font, trim(credit, nameEnd - 8 - nameX), nameX, y + 14, GOLD, false);
+        LegacyGui.text(graphics, font, trim(name, nameEnd - 8 - nameX), nameX, y + (credit == null ? 8 : 4), TEXT, false);
+        if (credit != null) LegacyGui.text(graphics, font, trim(credit, nameEnd - 8 - nameX), nameX, y + 14, GOLD, false);
         boolean onName = inside(mouseX, mouseY, iconX, y + HEADER_Y, nameEnd - 4 - iconX, ThemeSets.BUTTON_H);
         boolean onCount = inside(mouseX, mouseY, infoLeft(), y + HEADER_Y, infoRight - infoLeft(), ThemeSets.BUTTON_H);
         if (onName || onCount) {
@@ -530,7 +532,7 @@ final class ThemePackView extends MayorPart {
         }
     }
 
-    private void drawSections(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void drawSections(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         for (Section each : Section.values()) {
             drawSegment(graphics, sectionX(each), gridTop(), sectionW(), section == each, switch (each) {
                 case SKINS -> Tr.s("screen.dynamicvillages.mayor.theme.section_skins", "Skins");
@@ -544,7 +546,7 @@ final class ThemePackView extends MayorPart {
     }
 
     /** The guards' and the captain's armor side by side, in the material picked in the row under them. */
-    private void drawArmors(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void drawArmors(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int hovered = armorAt(mouseX, mouseY);
         int y = tilesTop();
         int w = sectionW();
@@ -561,13 +563,13 @@ final class ThemePackView extends MayorPart {
             drawVillager(graphics, entry, x + 1, boxTop, x + w - 1, boxTop + boxH, VillagerPreview.SIDE_TURN, 0F);
             drawMark(graphics, mark(entry), x + w - 2, y + 2);
             String label = trim(entry.label(), w - 4);
-            graphics.drawString(font, label, x + (w - font.width(label)) / 2, boxBottom + 3, selected ? TEXT : MUTED, false);
+            LegacyGui.text(graphics, font, label, x + (w - font.width(label)) / 2, boxBottom + 3, selected ? TEXT : MUTED, false);
         }
         VillagerPreview.Material onMaterial = materialAt(mouseX, mouseY);
         for (VillagerPreview.Material material : VillagerPreview.Material.values()) {
             int x = materialX(material.ordinal());
             drawTileFrame(graphics, x, materialsY(), MATERIAL_SIZE, MATERIAL_SIZE, material == preview.material(), material == onMaterial);
-            graphics.renderFakeItem(new ItemStack(material.chestplate), x + 2, materialsY() + 2);
+            graphics.fakeItem(new ItemStack(material.chestplate), x + 2, materialsY() + 2);
         }
 
         if (hovered >= 0) {
@@ -582,22 +584,22 @@ final class ThemePackView extends MayorPart {
     }
 
     /** A tile's border and ground, lit under the mouse, green when it is the one shown. */
-    private static void drawTileFrame(GuiGraphics graphics, int x, int y, int w, int h, boolean selected, boolean hovered) {
+    private static void drawTileFrame(GuiGraphicsExtractor graphics, int x, int y, int w, int h, boolean selected, boolean hovered) {
         graphics.fill(x, y, x + w, y + h, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, selected ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
         if (selected) graphics.fill(x + 1, y + h - 2, x + w - 1, y + h, ACCENT);
     }
 
     /** The entry's villager in the page's set, or as worn in the world on "Your look"; an item where it can't be drawn. */
-    private boolean drawVillager(GuiGraphics graphics, VillagerPreview.Entry entry, int x1, int y1, int x2, int y2,
+    private boolean drawVillager(GuiGraphicsExtractor graphics, VillagerPreview.Entry entry, int x1, int y1, int x2, int y2,
                                  float turn, float tilt) {
         boolean drawn = yourLook ? preview.drawWorn(graphics, entry, x1, y1, x2, y2, turn, tilt)
                 : preview.drawTurned(graphics, entry, set, x1, y1, x2, y2, turn, tilt);
-        if (!drawn) graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG), (x1 + x2) / 2 - 8, (y1 + y2) / 2 - 8);
+        if (!drawn) graphics.fakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG), (x1 + x2) / 2 - 8, (y1 + y2) / 2 - 8);
         return drawn;
     }
 
-    private void drawGrid(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void drawGrid(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         scrollRow = Mth.clamp(scrollRow, 0, maxScroll());
         int hovered = tileAt(mouseX, mouseY);
         for (int i = firstShown(); i < endShown(); i++) drawTile(graphics, i, i == hovered);
@@ -632,7 +634,7 @@ final class ThemePackView extends MayorPart {
      * A small villager in this set (its Classic look, greyed, when the set has not painted it; on "Your look" as worn
      * in the world, never greyed), its corner mark and its name.
      */
-    private void drawTile(GuiGraphics graphics, int index, boolean hovered) {
+    private void drawTile(GuiGraphicsExtractor graphics, int index, boolean hovered) {
         VillagerPreview.Entry entry = VillagerPreview.ENTRIES.get(index);
         int x = tileX(index);
         int y = tileY(index);
@@ -644,15 +646,14 @@ final class ThemePackView extends MayorPart {
         int boxBottom = y + tileH() - TILE_NAME_H;
         drawVillager(graphics, entry, x + 1, y + 1, x + w - 1, boxBottom, VillagerPreview.SIDE_TURN, 0F);
         if (!painted) {
-            // Over the villager, which is drawn nearer than the window (see VillagerPreview.renderTurned).
-            graphics.pose().pushPose();
-            graphics.pose().translate(0F, 0F, 300F);
+            // Over the villager: drawn after its picture, so on top of it (26.3 draws later GUI elements above).
+            graphics.pose().pushMatrix();
             graphics.fill(x + 1, y + 1, x + w - 1, boxBottom, GREYED);
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         }
         drawMark(graphics, mark(entry), x + w - 2, y + 2);
         String label = tileLabel(entry, w - 4);
-        graphics.drawString(font, label, x + (w - font.width(label)) / 2, boxBottom + 3,
+        LegacyGui.text(graphics, font, label, x + (w - font.width(label)) / 2, boxBottom + 3,
                 selected ? TEXT : painted ? MUTED : DIM, false);
     }
 
@@ -668,7 +669,7 @@ final class ThemePackView extends MayorPart {
      * The big villager of the clicked tile (drag to turn), the arrows, its name, whether this set painted it, and the
      * button that leaves its skin out, brings it in, or undoes that.
      */
-    private void drawStage(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void drawStage(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = stageX();
         int y = gridTop();
         int bottom = bodyBottom() - PAD;
@@ -724,7 +725,7 @@ final class ThemePackView extends MayorPart {
     }
 
     /** The tick, cross or arrow in a tile's top right corner, nearer than the villager and the grey over it. */
-    private static void drawMark(GuiGraphics graphics, Mark mark, int right, int top) {
+    private static void drawMark(GuiGraphicsExtractor graphics, Mark mark, int right, int top) {
         String[] sign;
         int color;
         switch (mark) {
@@ -745,8 +746,7 @@ final class ThemePackView extends MayorPart {
             }
         }
         int x = right - MARK_W;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0F, 0F, 310F);
+        graphics.pose().pushMatrix();
         graphics.fill(x, top, x + MARK_W, top + MARK_H, PANEL_BORDER);
         graphics.fill(x + 1, top + 1, x + MARK_W - 1, top + MARK_H - 1, PANEL_DARK);
         int signX = x + (MARK_W - sign[0].length()) / 2;
@@ -764,7 +764,7 @@ final class ThemePackView extends MayorPart {
                 }
             }
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** "Painted for Rustic", or "Not painted yet: Classic look". */
@@ -775,15 +775,15 @@ final class ThemePackView extends MayorPart {
                         ThemeSets.name(VillagerTheme.CLASSIC));
     }
 
-    private void drawArrow(GuiGraphics graphics, int x, int y, String label, int mouseX, int mouseY) {
+    private void drawArrow(GuiGraphicsExtractor graphics, int x, int y, String label, int mouseX, int mouseY) {
         boolean hovered = inside(mouseX, mouseY, x, y, ARROW_W, ARROW_H);
         graphics.fill(x, y, x + ARROW_W, y + ARROW_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + ARROW_W - 1, y + ARROW_H - 1, hovered ? ROW_HOVER : ROW);
-        graphics.drawString(font, label, x + (ARROW_W - font.width(label)) / 2 + 1, y + 3, hovered ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, label, x + (ARROW_W - font.width(label)) / 2 + 1, y + 3, hovered ? TEXT : MUTED, false);
     }
 
-    private void drawCentred(GuiGraphics graphics, String text, int midX, int y, int color) {
-        graphics.drawString(font, text, midX - font.width(text) / 2, y, color, false);
+    private void drawCentred(GuiGraphicsExtractor graphics, String text, int midX, int y, int color) {
+        LegacyGui.text(graphics, font, text, midX - font.width(text) / 2, y, color, false);
     }
 
     // ---------------------------------------------------------------------

@@ -8,8 +8,8 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Chicken;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.chicken.Chicken;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
@@ -19,6 +19,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import javax.annotation.Nullable;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The still animal in front of {@code /villager preview rancher}, one at a time: the clip's own kind, placed as the clips
@@ -35,17 +37,17 @@ public final class RanchPreviewAnimal {
 
     /** Whether it is a preview's: only a picture, so no ranch counts it and nobody works on it, wherever it is put. */
     public static boolean isOne(Animal animal) {
-        return animal.getTags().contains(TAG);
+        return animal.entityTags().contains(TAG);
     }
 
     /** The kind of animal a ranch clip is shown on; null for every other clip. */
     @Nullable
     private static EntityType<? extends Animal> kindFor(VillagerAnimationState clip) {
         return switch (clip) {
-            case RANCH_SHEAR -> EntityType.SHEEP;
-            case RANCH_MILK, RANCH_FEED_TALL, RANCH_BRUSH -> EntityType.COW;
-            case RANCH_FEED_PIG -> EntityType.PIG;
-            case RANCH_EGG, RANCH_FEED_HEN -> EntityType.CHICKEN;
+            case RANCH_SHEAR -> EntityTypes.SHEEP;
+            case RANCH_MILK, RANCH_FEED_TALL, RANCH_BRUSH -> EntityTypes.COW;
+            case RANCH_FEED_PIG -> EntityTypes.PIG;
+            case RANCH_EGG, RANCH_FEED_HEN -> EntityTypes.CHICKEN;
             default -> null;
         };
     }
@@ -58,7 +60,7 @@ public final class RanchPreviewAnimal {
     /** What a ranch clip draws in his hands or takes its colour from, as {@code RancherActivity} gives it at work. */
     public static ItemStack prop(VillagerAnimationState clip) {
         return new ItemStack(switch (clip) {
-            case RANCH_SHEAR -> Items.WHITE_WOOL;
+            case RANCH_SHEAR -> Items.WOOL.pick(DyeColor.WHITE);
             case RANCH_MILK -> Items.MILK_BUCKET;
             case RANCH_EGG -> Items.EGG;
             case RANCH_FEED_TALL -> Items.WHEAT;
@@ -100,20 +102,20 @@ public final class RanchPreviewAnimal {
 
     @Nullable
     private static Animal place(NpcEntity rancher, EntityType<? extends Animal> kind, boolean feeding, float yaw) {
-        Animal animal = kind.create(rancher.level());
+        Animal animal = com.alex.test.util.Legacy.create(kind, rancher.level());
         if (animal == null) return null;
         Vec3 at = rancher.position().add(Vec3.directionFromRotation(0f, rancher.getYRot())
                 .scale(RanchStepUp.away(animal, feeding)));
         // Its chunk and his may not unload together: the one left standing there goes first.
         for (Animal old : rancher.level().getEntitiesOfClass(Animal.class, AABB.ofSize(at, 1.0, 1.0, 1.0),
                 old -> isOne(old) && old.distanceToSqr(at) < 0.01)) old.discard();
-        animal.moveTo(at.x, at.y, at.z, yaw, 0f);
+        animal.snapTo(at.x, at.y, at.z, yaw, 0f);
         animal.setYBodyRot(yaw);
         animal.setYHeadRot(yaw);
         animal.setNoAi(true);
         animal.setNoGravity(true);
         animal.setSilent(true);
-        animal.setInvulnerable(true);
+        animal.setPermanentlyInvulnerable(true);
         // A hen without a mind still lays.
         if (animal instanceof Chicken hen) hen.eggTime = Integer.MAX_VALUE;
         animal.addTag(TAG); // before it is there: a rancher at work must never see it without

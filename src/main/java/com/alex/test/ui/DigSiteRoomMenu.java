@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * The Dig Site screen's data (12-19): each column of the pit with its depth,
@@ -215,7 +216,7 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     private static void writeCells(FriendlyByteBuf buffer, List<Cell> cells) {
-        buffer.writeCollection(cells, (buf, cell) -> {
+        Legacy.writeCollection(buffer, cells, (buf, cell) -> {
             buf.writeVarInt(cell.x());
             buf.writeVarInt(cell.z());
             buf.writeVarInt(cell.depth());
@@ -223,18 +224,18 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     private static List<Cell> readCells(FriendlyByteBuf buffer) {
-        return buffer.readList(buf -> new Cell(buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
+        return Legacy.readList(buffer, buf -> new Cell(buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
     }
 
     private static void writeCounts(FriendlyByteBuf buffer, List<Count> counts) {
-        buffer.writeCollection(counts, (buf, count) -> {
+        Legacy.writeCollection(buffer, counts, (buf, count) -> {
             buf.writeUtf(count.item(), 128);
             buf.writeVarInt(count.count());
         });
     }
 
     private static List<Count> readCounts(FriendlyByteBuf buffer) {
-        return buffer.readList(buf -> new Count(buf.readUtf(128), buf.readVarInt()));
+        return Legacy.readList(buffer, buf -> new Count(buf.readUtf(128), buf.readVarInt()));
     }
 
     public static void writeSnapshot(FriendlyByteBuf buffer, Snapshot snapshot) {
@@ -248,7 +249,7 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
         writeCells(buffer, snapshot.pit());
         writeCells(buffer, snapshot.rim());
         writeCells(buffer, snapshot.otherHoles());
-        buffer.writeCollection(snapshot.workers(), (buf, worker) -> {
+        Legacy.writeCollection(buffer, snapshot.workers(), (buf, worker) -> {
             buf.writeVarInt(worker.x());
             buf.writeVarInt(worker.y());
             buf.writeVarInt(worker.z());
@@ -268,12 +269,12 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
         buffer.writeVarLong(snapshot.day());
         writeCounts(buffer, snapshot.today());
         writeCounts(buffer, snapshot.yesterday());
-        buffer.writeCollection(snapshot.rare(), (buf, rare) -> {
+        Legacy.writeCollection(buffer, snapshot.rare(), (buf, rare) -> {
             buf.writeVarLong(rare.day());
             buf.writeUtf(rare.item(), 128);
             buf.writeUtf(rare.who(), 64);
         });
-        buffer.writeCollection(snapshot.collection(), (buf, first) -> {
+        Legacy.writeCollection(buffer, snapshot.collection(), (buf, first) -> {
             buf.writeUtf(first.item(), 128);
             buf.writeVarLong(first.day());
             buf.writeUtf(first.who(), 64);
@@ -290,7 +291,7 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
         List<Cell> pit = readCells(buffer);
         List<Cell> rim = readCells(buffer);
         List<Cell> other = readCells(buffer);
-        List<Worker> workers = buffer.readList(buf -> new Worker(buf.readVarInt(), buf.readVarInt(),
+        List<Worker> workers = Legacy.readList(buffer, buf -> new Worker(buf.readVarInt(), buf.readVarInt(),
                 buf.readVarInt(), buf.readUtf(64), buf.readBoolean(), buf.readVarInt()));
         int hunters = buffer.readVarInt();
         int places = buffer.readVarInt();
@@ -304,9 +305,9 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
         long day = buffer.readVarLong();
         List<Count> today = readCounts(buffer);
         List<Count> yesterday = readCounts(buffer);
-        List<DigSiteBook.Rare> rare = buffer.readList(buf -> new DigSiteBook.Rare(buf.readVarLong(),
+        List<DigSiteBook.Rare> rare = Legacy.readList(buffer, buf -> new DigSiteBook.Rare(buf.readVarLong(),
                 buf.readUtf(128), buf.readUtf(64)));
-        List<DigSiteBook.First> collection = buffer.readList(buf -> new DigSiteBook.First(buf.readUtf(128),
+        List<DigSiteBook.First> collection = Legacy.readList(buffer, buf -> new DigSiteBook.First(buf.readUtf(128),
                 buf.readVarLong(), buf.readUtf(64), buf.readVarInt()));
         return new Snapshot(valid, loaded, gateX, gateZ, rimY, ladderX, ladderZ, pit, rim, other, workers,
                 hunters, places, druidHere, dugOut, workshop, grindstone, depthLimit, fullLimit, digLine, day,
@@ -344,9 +345,9 @@ public final class DigSiteRoomMenu extends AbstractContainerMenu implements NpcU
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || site == null
-                || !stillValid(player) || player.serverLevel().getGameTime() < nextRefresh) return;
-        nextRefresh = player.serverLevel().getGameTime() + 20;
-        Snapshot next = snapshot(player.serverLevel(), village, site);
+                || !stillValid(player) || player.level().getGameTime() < nextRefresh) return;
+        nextRefresh = player.level().getGameTime() + 20;
+        Snapshot next = snapshot(player.level(), village, site);
         if (next.equals(snapshot)) return;
         snapshot = next;
         PacketDistributor.sendToPlayer(player, new DigSiteRoomPayloads.Sync(frameId, next, message));

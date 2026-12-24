@@ -9,7 +9,7 @@ import com.alex.test.village.names.VillageNames;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -21,6 +21,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
+import com.alex.test.client.gui.LegacyGui;
+import com.alex.test.util.Legacy;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * Customise (the Overview's button, or Village rules > Name): the whole window, as the Wiki view, while open. A box
@@ -63,7 +66,7 @@ final class VillageRenamePanel {
     static boolean mayRename(MayorStatsMenu menu) {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null) return false;
-        if (player.hasPermissions(2)) return true;
+        if (Legacy.hasPermission(player, 2)) return true;
         com.alex.test.village.claims.LandView land = menu.land();
         return land != null && land.ownerId() != null && land.ownerId().equals(player.getUUID());
     }
@@ -124,7 +127,7 @@ final class VillageRenamePanel {
         return box;
     }
 
-    void render(GuiGraphics graphics, int x, int y, int windowW, int frameHeight, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int x, int y, int windowW, int frameHeight, int mouseX, int mouseY) {
         if (waiting && menu.renameReplies() > sentAt) {
             waiting = false;
             if (menu.renameDone()) {
@@ -139,13 +142,13 @@ final class VillageRenamePanel {
         graphics.fill(x, y, x + windowW, y + frameHeight, PANEL);
         int left = x + CONTENT_X + 6;
         int width = windowW - (CONTENT_X + 6) * 2;
-        graphics.renderFakeItem(new ItemStack(Items.NAME_TAG), left, y + TITLE_Y - 4);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.name.title", "Customise the village"),
+        graphics.fakeItem(new ItemStack(Items.NAME_TAG), left, y + TITLE_Y - 4);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.name.title", "Customise the village"),
                 left + 22, y + TITLE_Y, GOLD, false);
 
         Component now = ClientVillageNames.title(menu.villageId());
         String nowText = now == null ? "" : now.getString();
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.name.now", "Now called: %s", nowText), width),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.name.now", "Now called: %s", nowText), width),
                 left, y + NOW_Y, MUTED, false);
 
         if (box != null) {
@@ -158,7 +161,7 @@ final class VillageRenamePanel {
                 "Up to %s letters, numbers and spaces. No other village may have it.", VillageNames.MAX_LENGTH)), width);
         int lineY = y + HINT_Y;
         for (FormattedCharSequence line : hint) {
-            graphics.drawString(font, line, left, lineY, DIM, false);
+            LegacyGui.text(graphics, font, line, left, lineY, DIM, false);
             lineY += 10;
         }
 
@@ -178,12 +181,12 @@ final class VillageRenamePanel {
         }
 
         if (waiting) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.name.waiting", "Asking the Mayor..."),
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.name.waiting", "Asking the Mayor..."),
                     left, y + ANSWER_Y, MUTED, false);
         } else if (!answer.getString().isEmpty()) {
             int answerY = y + ANSWER_Y;
             for (FormattedCharSequence line : font.split(answer, width)) {
-                graphics.drawString(font, line, left, answerY, answerOk ? ACCENT : DENIED, false);
+                LegacyGui.text(graphics, font, line, left, answerY, answerOk ? ACCENT : DENIED, false);
                 answerY += 10;
             }
         }
@@ -195,7 +198,8 @@ final class VillageRenamePanel {
         boolean custom = ClientVillageNames.hasCustomName(menu.villageId());
         if (box != null && box.isMouseOver(mouseX, mouseY)) {
             box.setFocused(true);
-            box.mouseClicked(mouseX, mouseY, 0);
+            // The box wants the click as an event; Shift held still stretches the selection to the click.
+            box.mouseClicked(LegacyGui.mouse(mouseX, mouseY, 0, LegacyGui.hasShiftDown() ? 1 : 0), false);
             return true;
         }
         if (!waiting && inside(mouseX, mouseY, saveX(left), y + BUTTONS_Y, saveW(), BUTTON_H)) {
@@ -284,7 +288,7 @@ final class VillageRenamePanel {
         sentAt = menu.renameReplies();
         waiting = true;
         answer = Component.empty();
-        PacketDistributor.sendToServer(new VillageNamePayloads.Rename(menu.mayorId(), name, reset));
+        ClientPacketDistributor.sendToServer(new VillageNamePayloads.Rename(menu.mayorId(), name, reset));
     }
 
     // Buttons, left to right: Save, Reset (only with a name), Cancel.
@@ -325,7 +329,7 @@ final class VillageRenamePanel {
         return custom ? resetX(left) + resetW() + BUTTON_GAP : resetX(left);
     }
 
-    private void drawButton(GuiGraphics graphics, int x, int y, int width, String label, boolean enabled,
+    private void drawButton(GuiGraphicsExtractor graphics, int x, int y, int width, String label, boolean enabled,
                             boolean main, int mouseX, int mouseY) {
         boolean hovered = enabled && inside(mouseX, mouseY, x, y, width, BUTTON_H);
         drawToggleButton(graphics, x, y, width, BUTTON_H, label, main, enabled, hovered);

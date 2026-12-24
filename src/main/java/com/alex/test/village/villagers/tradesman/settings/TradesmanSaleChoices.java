@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.tradesman.settings;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -22,8 +28,8 @@ import java.util.UUID;
  */
 public final class TradesmanSaleChoices extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_tradesman_sale_choices";
-    private static final SavedData.Factory<TradesmanSaleChoices> FACTORY =
-            new SavedData.Factory<>(TradesmanSaleChoices::new, TradesmanSaleChoices::load, null);
+    private static final SavedDataType<TradesmanSaleChoices> FACTORY =
+            LegacySavedData.type(DATA_NAME, TradesmanSaleChoices::new, TradesmanSaleChoices::load, TradesmanSaleChoices::save);
 
     static final String SALE_ITEMS = "sale_items";
     static final String SALE_KEEP = "sale_keep";
@@ -31,17 +37,17 @@ public final class TradesmanSaleChoices extends SavedData {
     private final Map<UUID, CompoundTag> byVillage = new HashMap<>();
 
     public static TradesmanSaleChoices get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     /** The village's SELL/KEEP choices; read only, never null. */
     CompoundTag allowed(UUID village) {
-        return byVillage.getOrDefault(village, new CompoundTag()).getCompound(SALE_ITEMS);
+        return byVillage.getOrDefault(village, new CompoundTag()).getCompoundOrEmpty(SALE_ITEMS);
     }
 
     /** The village's own keep numbers; read only, never null. */
     CompoundTag keeps(UUID village) {
-        return byVillage.getOrDefault(village, new CompoundTag()).getCompound(SALE_KEEP);
+        return byVillage.getOrDefault(village, new CompoundTag()).getCompoundOrEmpty(SALE_KEEP);
     }
 
     void setAllowed(UUID village, String itemId, boolean allowed) {
@@ -56,8 +62,8 @@ public final class TradesmanSaleChoices extends SavedData {
 
     void clearKeep(UUID village, String itemId) {
         CompoundTag entry = byVillage.get(village);
-        if (entry == null || !entry.getCompound(SALE_KEEP).contains(itemId)) return;
-        entry.getCompound(SALE_KEEP).remove(itemId);
+        if (entry == null || !entry.getCompoundOrEmpty(SALE_KEEP).contains(itemId)) return;
+        entry.getCompoundOrEmpty(SALE_KEEP).remove(itemId);
         setDirty();
     }
 
@@ -69,30 +75,29 @@ public final class TradesmanSaleChoices extends SavedData {
     void merge(UUID village, CompoundTag oldAllowed, CompoundTag oldKeeps) {
         if (oldAllowed.isEmpty() && oldKeeps.isEmpty()) return;
         CompoundTag allowed = section(village, SALE_ITEMS);
-        for (String id : oldAllowed.getAllKeys()) {
-            boolean value = oldAllowed.getBoolean(id);
-            allowed.putBoolean(id, allowed.contains(id) ? allowed.getBoolean(id) && value : value);
+        for (String id : oldAllowed.keySet()) {
+            boolean value = oldAllowed.getBooleanOr(id, false);
+            allowed.putBoolean(id, allowed.contains(id) ? allowed.getBooleanOr(id, false) && value : value);
         }
         CompoundTag keeps = section(village, SALE_KEEP);
-        for (String id : oldKeeps.getAllKeys()) {
-            int value = oldKeeps.getInt(id);
-            keeps.putInt(id, keeps.contains(id) ? Math.max(keeps.getInt(id), value) : value);
+        for (String id : oldKeeps.keySet()) {
+            int value = oldKeeps.getIntOr(id, 0);
+            keeps.putInt(id, keeps.contains(id) ? Math.max(keeps.getIntOr(id, 0), value) : value);
         }
         setDirty();
     }
 
     private CompoundTag section(UUID village, String key) {
         CompoundTag entry = byVillage.computeIfAbsent(village, ignored -> new CompoundTag());
-        if (!entry.contains(key, Tag.TAG_COMPOUND)) entry.put(key, new CompoundTag());
-        return entry.getCompound(key);
+        if (!LegacyNbt.contains(entry, key, Tag.TAG_COMPOUND)) entry.put(key, new CompoundTag());
+        return entry.getCompoundOrEmpty(key);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag villages = new ListTag();
         for (Map.Entry<UUID, CompoundTag> entry : byVillage.entrySet()) {
             CompoundTag saved = entry.getValue().copy();
-            saved.putUUID("village", entry.getKey());
+            LegacyNbt.putUUID(saved, "village", entry.getKey());
             villages.add(saved);
         }
         tag.put("villages", villages);
@@ -101,11 +106,11 @@ public final class TradesmanSaleChoices extends SavedData {
 
     private static TradesmanSaleChoices load(CompoundTag tag, HolderLookup.Provider registries) {
         TradesmanSaleChoices choices = new TradesmanSaleChoices();
-        ListTag villages = tag.getList("villages", Tag.TAG_COMPOUND);
+        ListTag villages = LegacyNbt.list(tag, "villages", Tag.TAG_COMPOUND);
         for (int i = 0; i < villages.size(); i++) {
-            CompoundTag saved = villages.getCompound(i).copy();
-            if (!saved.hasUUID("village")) continue;
-            UUID village = saved.getUUID("village");
+            CompoundTag saved = villages.getCompoundOrEmpty(i).copy();
+            if (!LegacyNbt.hasUUID(saved, "village")) continue;
+            UUID village = LegacyNbt.getUUID(saved, "village");
             saved.remove("village");
             choices.byVillage.put(village, saved);
         }

@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.Tr;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
@@ -134,7 +136,7 @@ public final class RanchRoundUp {
         if (inButchery(ctx.mgr(), animal)) return Why.of(Reason.IN_BUTCHERY);
         if (!isAllowed(settings, type)) return Why.of(Reason.UNTICKED);
         int range = settings.getInt(RancherSettingsSchema.ROUNDUP_RANGE);
-        double dist = Math.sqrt(animal.distanceToSqr(ranch.getGatePos().getCenter()));
+        double dist = Math.sqrt(animal.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(ranch.getGatePos())));
         if (dist > range) return new Why(Reason.TOO_FAR, (int) Math.round(dist), range);
         if (room.getOrDefault(type, 0) <= 0) return new Why(Reason.NO_ROOM, ranch.capacityPerSpecies(), 0);
         UUID me = ctx.npc().getUUID();
@@ -202,7 +204,7 @@ public final class RanchRoundUp {
     public static boolean fetchable(RanchBuilding ranch, Animal animal, double range) {
         return animal.isAlive() && !animal.isBaby() && !animal.isLeashed() && !LedAnimals.isLed(animal)
                 && !RanchStrays.isSaddled(animal) && !RanchPreviewAnimal.isOne(animal)
-                && animal.distanceToSqr(ranch.getGatePos().getCenter()) <= range * range
+                && animal.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(ranch.getGatePos())) <= range * range
                 && !ranch.isPenTile((ServerLevel) animal.level(), PenSide.of(animal));
     }
 
@@ -213,7 +215,7 @@ public final class RanchRoundUp {
      */
     public static Map<EntityType<?>, Integer> roomIn(ServerLevel level, RanchBuilding ranch, UUID me, long now) {
         Map<EntityType<?>, Integer> room = new HashMap<>();
-        for (EntityType<?> type : List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG, EntityType.CHICKEN)) {
+        for (EntityType<?> type : List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG, EntityTypes.CHICKEN)) {
             room.put(type, ranch.capacityPerSpecies());
         }
         for (Animal animal : ranch.animalsInside(level)) room.computeIfPresent(animal.getType(), (t, n) -> n - 1);

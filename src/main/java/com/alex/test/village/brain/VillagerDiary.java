@@ -1,5 +1,7 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.LegacyModId;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
@@ -271,7 +273,7 @@ public final class VillagerDiary {
     /** {@code /villager diary [on|off]}: diaries for every villager, until the game restarts. */
     public static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> commandTree() {
         return net.minecraft.commands.Commands.literal("diary")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> diaryReport(ctx.getSource()))
                 .then(net.minecraft.commands.Commands.literal("on").executes(ctx -> {
                     enabled = true;
@@ -380,7 +382,7 @@ public final class VillagerDiary {
      * pre-12-04 {@code villager-diaries} folder in the game folder (its .log files only).
      */
     public static void onServerStarted(MinecraftServer server) {
-        DiaryBook.worldOpened(server.overworld().getDayTime());
+        DiaryBook.worldOpened(server.overworld().getOverworldClockTime());
         Path dir = folder(server);
         Path oldDir = Path.of(OLD_FOLDER);
         FILES.execute(() -> {
@@ -447,7 +449,7 @@ public final class VillagerDiary {
      * every entry.
      */
     public static String ts(ServerLevel level) {
-        long dt  = level.getDayTime();
+        long dt  = level.getOverworldClockTime();
         // Every line of one tick shares its stamp: made once a tick, not once a line.
         Stamp last = lastStamp;
         if (last != null && last.dayTime() == dt) return last.text();

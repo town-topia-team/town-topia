@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.BookOrderPayloads;
 import com.alex.test.network.StorageRoomPayloads;
@@ -15,11 +21,11 @@ import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
@@ -134,14 +140,14 @@ final class StorageStockPage {
         return index < 3 ? quarter : right - makerX(3);
     }
 
-    private boolean mine(ResourceLocation item) {
+    private boolean mine(Identifier item) {
         return StockReserves.producerOf(item(item)) == maker;
     }
 
     /** Asks the server for fresh progress. */
     void refresh() {
         refreshTimer = 0;
-        PacketDistributor.sendToServer(new StorageRoomPayloads.StockRequest(menu.frameId()));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.StockRequest(menu.frameId()));
     }
 
     void tick() {
@@ -164,11 +170,11 @@ final class StorageStockPage {
         return done;
     }
 
-    private static Item item(ResourceLocation id) {
-        return BuiltInRegistries.ITEM.get(id);
+    private static Item item(Identifier id) {
+        return BuiltInRegistries.ITEM.getValue(id);
     }
 
-    private static ResourceLocation key(Item item) {
+    private static Identifier key(Item item) {
         return BuiltInRegistries.ITEM.getKey(item);
     }
 
@@ -177,7 +183,7 @@ final class StorageStockPage {
     }
 
     private boolean hasRow(Item item) {
-        ResourceLocation id = key(item);
+        Identifier id = key(item);
         for (StockRowView row : rows()) if (row.item().equals(id)) return true;
         return false;
     }
@@ -208,23 +214,23 @@ final class StorageStockPage {
         int min = once && row.once() ? Math.max(1, row.made()) : 1;
         count = Mth.clamp(count, min, maxCount(once));
         menu.editStockRowLocally(row.id(), count, once, forPlayer);
-        PacketDistributor.sendToServer(new StorageRoomPayloads.StockEdit(menu.frameId(), row.id(),
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.StockEdit(menu.frameId(), row.id(),
                 count, once, forPlayer));
     }
 
     private void remove(StockRowView row) {
         menu.removeStockRowLocally(row.id());
-        PacketDistributor.sendToServer(new StorageRoomPayloads.StockRemove(menu.frameId(), row.id()));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.StockRemove(menu.frameId(), row.id()));
     }
 
     private void add(Item item) {
-        PacketDistributor.sendToServer(new StorageRoomPayloads.StockAdd(menu.frameId(), key(item),
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.StockAdd(menu.frameId(), key(item),
                 true, true, 1));
     }
 
     private static String name(Item item) {
         return item == BlacksmithActivity.WOOD_STAND_IN ? Tr.s("screen.dynamicvillages.orders.wood", "Wood (any log, or 2 planks)")
-                : item.getDescription().getString();
+                : Legacy.itemName(item).getString();
     }
 
     private static int toneColor(int tone) {
@@ -277,7 +283,7 @@ final class StorageStockPage {
     // Rendering
     // =========================================================================
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         // Whose orders: the blacksmith's, the cook's or the archers'.
         makerButton(graphics, makerX(0), makerW(0), Items.ANVIL, Profession.BLACKSMITH.shownName(), smith(),
                 inside(mouseX, mouseY, makerX(0), barTop, makerW(0), BAR_H));
@@ -311,7 +317,7 @@ final class StorageStockPage {
                         + " " + Tr.s("screen.dynamicvillages.orders.note.modes", "Once: made one time. Always: kept topped up. For me: locked in storage until you take it. Villagers: theirs to use.");
         for (FormattedCharSequence line : font.split(Component.literal(note), listRight() - left - 12)) {
             if (noteY + 9 > bottom - 2) break;
-            graphics.drawString(font, line, left + 6, noteY, MUTED, false);
+            LegacyGui.text(graphics, font, line, left + 6, noteY, MUTED, false);
             noteY += 10;
         }
 
@@ -322,7 +328,7 @@ final class StorageStockPage {
      * A button for the Blacksmith / Cook switch: icon and label in a 1 px border, and the
      * green fill with accent bar when chosen.
      */
-    private void makerButton(GuiGraphics graphics, int x, int width, Item icon, String label,
+    private void makerButton(GuiGraphicsExtractor graphics, int x, int width, Item icon, String label,
                              boolean selected, boolean hover) {
         int y = barTop, h = BAR_H;
         graphics.fill(x, y, x + width, y + h, hover && !selected ? BUTTON_HOVER_BORDER : PANEL_BORDER);
@@ -331,11 +337,11 @@ final class StorageStockPage {
         // The same 1 px border all round; the chosen one gets the accent bar along the bottom.
         if (selected) graphics.fill(x + 1, y + h - 3, x + width - 1, y + h - 1, ACCENT);
         int content = x + (width - 20 - font.width(label)) / 2;
-        graphics.renderFakeItem(new ItemStack(icon), content, y + (h - 16) / 2);
-        graphics.drawString(font, label, content + 20, y + (h - 8) / 2, selected ? TEXT : MUTED, false);
+        graphics.fakeItem(new ItemStack(icon), content, y + (h - 16) / 2);
+        LegacyGui.text(graphics, font, label, content + 20, y + (h - 8) / 2, selected ? TEXT : MUTED, false);
     }
 
-    private void renderRows(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderRows(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<StockRowView> rows = rows();
         int visible = visibleRows();
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, rows.size() - visible));
@@ -343,7 +349,7 @@ final class StorageStockPage {
             String empty = smith() ? Tr.s("screen.dynamicvillages.orders.empty.smith", "Nothing ordered yet. Pick a tool or armour piece on the right.")
                     : archer() ? Tr.s("screen.dynamicvillages.orders.empty.archer", "Nothing ordered yet. Pick arrows or a bow on the right.")
                     : Tr.s("screen.dynamicvillages.orders.empty.cook", "Nothing ordered yet. Pick a dish on the right.");
-            graphics.drawString(font, trim(font, empty, listRight() - left - 12),
+            LegacyGui.text(graphics, font, trim(font, empty, listRight() - left - 12),
                     left + 6, listTop() + 8, MUTED, false);
         }
         int width = rowWidth(rows.size());
@@ -356,11 +362,11 @@ final class StorageStockPage {
         }
     }
 
-    private void renderRow(GuiGraphics graphics, StockRowView row, int x, int y, int width,
+    private void renderRow(GuiGraphicsExtractor graphics, StockRowView row, int x, int y, int width,
                            int mouseX, int mouseY) {
         Item item = item(row.item());
         row(graphics, x, y, width, ROW_H, false, false);
-        graphics.renderFakeItem(new ItemStack(item), x + 4, y + 4);
+        graphics.fakeItem(new ItemStack(item), x + 4, y + 4);
 
         int removeX = removeX(x, width), plusX = plusX(x, width), minusX = minusX(x, width);
         button(graphics, font, removeX, y + 3, BTN, BTN, "x", inside(mouseX, mouseY, removeX, y + 3, BTN, BTN), true);
@@ -370,15 +376,15 @@ final class StorageStockPage {
         button(graphics, font, minusX, y + 3, BTN, BTN, "-", inside(mouseX, mouseY, minusX, y + 3, BTN, BTN),
                 row.count() > min);
         String value = "x" + row.count();
-        graphics.drawString(font, value, minusX + BTN + (30 - font.width(value)) / 2, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, value, minusX + BTN + (30 - font.width(value)) / 2, y + 6, TEXT, false);
 
         String progress = progress(row);
         int nameRoom = minusX - x - 30;
         String title = trim(font, name(item), nameRoom);
-        graphics.drawString(font, title, x + 24, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, title, x + 24, y + 6, TEXT, false);
         int progressX = x + 24 + font.width(title) + 8;
         if (progressX + font.width(progress) < minusX - 6) {
-            graphics.drawString(font, progress, progressX, y + 6, MUTED, false);
+            LegacyGui.text(graphics, font, progress, progressX, y + 6, MUTED, false);
         }
 
         int modeX = modeX(x, width), whoX = whoX(x, width), segY = y + ROW_H - SEG_H - 4;
@@ -391,16 +397,16 @@ final class StorageStockPage {
         segment(graphics, font, whoX + WHO_W, segY, WHO_W, SEG_H, Tr.s("screen.dynamicvillages.orders.villagers", "Villagers"), !row.forPlayer(),
                 inside(mouseX, mouseY, whoX + WHO_W, segY, WHO_W, SEG_H));
 
-        graphics.drawString(font, trim(font, row.status(), modeX - x - 30), x + 24, segY + 3,
+        LegacyGui.text(graphics, font, trim(font, row.status(), modeX - x - 30), x + 24, segY + 3,
                 toneColor(row.tone()), false);
     }
 
-    private void renderHistory(GuiGraphics graphics) {
+    private void renderHistory(GuiGraphicsExtractor graphics) {
         List<StockDoneView> done = history();
         int visible = visibleRows();
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, done.size() - visible));
         if (done.isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.orders.no_finished", "No finished orders yet."), left + 6, listTop() + 8, MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.orders.no_finished", "No finished orders yet."), left + 6, listTop() + 8, MUTED, false);
         }
         int width = rowWidth(done.size());
         for (int i = 0; i < visible && listScroll + i < done.size(); i++) {
@@ -408,17 +414,17 @@ final class StorageStockPage {
             int x = left + 6, y = rowY(i);
             Item item = item(entry.item());
             row(graphics, x, y, width, DONE_H, false, false);
-            graphics.renderFakeItem(new ItemStack(item), x + 4, y + 5);
+            graphics.fakeItem(new ItemStack(item), x + 4, y + 5);
             String outcome = outcome(entry);
             int outcomeColor = entry.outcome() == StockReserves.Outcome.CANCELLED.ordinal() ? DENIED : ACCENT;
-            graphics.drawString(font, outcome, x + width - 6 - font.width(outcome), y + 4, outcomeColor, false);
-            graphics.drawString(font, trim(font, entry.count() + " " + name(item),
+            LegacyGui.text(graphics, font, outcome, x + width - 6 - font.width(outcome), y + 4, outcomeColor, false);
+            LegacyGui.text(graphics, font, trim(font, entry.count() + " " + name(item),
                     width - 40 - font.width(outcome)), x + 24, y + 4, TEXT, false);
             String detail = entry.forPlayer()
                     ? Tr.s("screen.dynamicvillages.orders.done.for_you", "Day %s, for you", entry.day())
                     : Tr.s("screen.dynamicvillages.orders.done.for_villagers", "Day %s, for the villagers", entry.day());
             if (!entry.by().isEmpty()) detail += Tr.s("screen.dynamicvillages.orders.done.ordered_by", ", ordered by %s", entry.by());
-            graphics.drawString(font, trim(font, detail, width - 30), x + 24, y + 15, MUTED, false);
+            LegacyGui.text(graphics, font, trim(font, detail, width - 30), x + 24, y + 15, MUTED, false);
         }
         if (done.size() > visible) {
             scrollbar(graphics, listRight() - 9, listTop(), listBottom() - listTop(),
@@ -432,9 +438,9 @@ final class StorageStockPage {
         return Tr.s("screen.dynamicvillages.orders.cancelled_partly", "Cancelled, %1$s of %2$s stored", entry.delivered(), entry.count());
     }
 
-    private void renderChoices(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderChoices(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         graphics.fill(sideLeft(), top, right, bottom, PANEL_DARK);
-        graphics.drawString(font, smith() ? Tr.s("screen.dynamicvillages.orders.order_from.smith", "Order from the blacksmith")
+        LegacyGui.text(graphics, font, smith() ? Tr.s("screen.dynamicvillages.orders.order_from.smith", "Order from the blacksmith")
                         : archer() ? Tr.s("screen.dynamicvillages.orders.order_from.archer", "Order from the archers")
                         : Tr.s("screen.dynamicvillages.orders.order_from.cook", "Order from the cook"),
                 sideLeft() + 6, top + 6, TEXT, false);
@@ -449,15 +455,15 @@ final class StorageStockPage {
             boolean listed = hasRow(choice);
             row(graphics, x, y, width, DISH_H, listed, !blocked && inside(mouseX, mouseY, x, y, width, DISH_H));
             if (blocked) graphics.fill(x + 1, y + 1, x + width - 1, y + DISH_H - 1, ROW_DISABLED);
-            graphics.renderFakeItem(new ItemStack(choice), x + 2, y + 2);
+            graphics.fakeItem(new ItemStack(choice), x + 2, y + 2);
             String mark = blocked ? "!" : "+";
-            graphics.drawString(font, mark, x + width - 5 - font.width(mark), y + 6,
+            LegacyGui.text(graphics, font, mark, x + width - 5 - font.width(mark), y + 6,
                     blocked ? DENIED : listed ? ACCENT : MUTED, false);
-            graphics.drawString(font, trim(font, name(choice), width - 30 - font.width(mark)),
+            LegacyGui.text(graphics, font, trim(font, name(choice), width - 30 - font.width(mark)),
                     x + 20, y + 6, blocked ? MUTED : listed ? TEXT : MUTED, false);
         }
         if (choices.isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.orders.nothing_matches", "Nothing matches"), sideLeft() + 6, dishTop() + 4, MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.orders.nothing_matches", "Nothing matches"), sideLeft() + 6, dishTop() + 4, MUTED, false);
         } else if (choices.size() > visible) {
             scrollbar(graphics, right - 9, dishTop(), visible * (DISH_H + DISH_GAP) - DISH_GAP,
                     dishScroll, choices.size() - visible, visible);
@@ -705,7 +711,7 @@ final class StorageStockPage {
                 : Tr.s("screen.dynamicvillages.orders.made", "%1$s/%2$s made", row.made(), row.count());
     }
 
-    private void renderBooks(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderBooks(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         graphics.fill(left, top, listRight(), bottom, PANEL_DARK);
         int segW = segmentWidth();
         segment(graphics, font, left + 6, top + 4, segW, 14, Tr.s("screen.dynamicvillages.orders.tab.orders", "Orders (%s)", bookRows().size()),
@@ -723,18 +729,18 @@ final class StorageStockPage {
                 : Tr.s("screen.dynamicvillages.orders.note.books", "Orders come first for the enchanter, within its books a day. Books you order are yours: no villager uses or sells them. Books for the villagers' tools need no order, the enchanter plans those itself."));
         for (FormattedCharSequence line : font.split(Component.literal(note), listRight() - left - 12)) {
             if (noteY + 9 > bottom - 2) break;
-            graphics.drawString(font, line, left + 6, noteY, MUTED, false);
+            LegacyGui.text(graphics, font, line, left + 6, noteY, MUTED, false);
             noteY += 10;
         }
         renderBookChoices(graphics, mouseX, mouseY);
     }
 
-    private void renderBookRows(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderBookRows(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<BookOrderPayloads.RowView> rows = bookRows();
         int visible = visibleRows();
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, rows.size() - visible));
         if (rows.isEmpty()) {
-            graphics.drawString(font, trim(font, Tr.s("screen.dynamicvillages.orders.empty.books", "Nothing ordered yet. Pick a book on the right."),
+            LegacyGui.text(graphics, font, trim(font, Tr.s("screen.dynamicvillages.orders.empty.books", "Nothing ordered yet. Pick a book on the right."),
                     listRight() - left - 12), left + 6, listTop() + 8, MUTED, false);
         }
         int width = rowWidth(rows.size());
@@ -747,10 +753,10 @@ final class StorageStockPage {
         }
     }
 
-    private void renderBookRow(GuiGraphics graphics, BookOrderPayloads.RowView row, int x, int y, int width,
+    private void renderBookRow(GuiGraphicsExtractor graphics, BookOrderPayloads.RowView row, int x, int y, int width,
                                int mouseX, int mouseY) {
         row(graphics, x, y, width, ROW_H, false, false);
-        graphics.renderFakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 4, y + 4);
+        graphics.fakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 4, y + 4);
 
         int removeX = removeX(x, width), plusX = plusX(x, width), minusX = minusX(x, width);
         button(graphics, font, removeX, y + 3, BTN, BTN, "x", inside(mouseX, mouseY, removeX, y + 3, BTN, BTN), true);
@@ -760,14 +766,14 @@ final class StorageStockPage {
         button(graphics, font, minusX, y + 3, BTN, BTN, "-", inside(mouseX, mouseY, minusX, y + 3, BTN, BTN),
                 row.count() > min);
         String value = "x" + row.count();
-        graphics.drawString(font, value, minusX + BTN + (30 - font.width(value)) / 2, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, value, minusX + BTN + (30 - font.width(value)) / 2, y + 6, TEXT, false);
 
         String progress = bookProgress(row);
         String title = trim(font, bookName(row.kind(), row.level()), minusX - x - 30);
-        graphics.drawString(font, title, x + 24, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, title, x + 24, y + 6, TEXT, false);
         int progressX = x + 24 + font.width(title) + 8;
         if (progressX + font.width(progress) < minusX - 6) {
-            graphics.drawString(font, progress, progressX, y + 6, MUTED, false);
+            LegacyGui.text(graphics, font, progress, progressX, y + 6, MUTED, false);
         }
 
         int modeX = modeX(x, width), whoX = whoX(x, width), segY = y + ROW_H - SEG_H - 4;
@@ -776,34 +782,34 @@ final class StorageStockPage {
         segment(graphics, font, modeX + MODE_W, segY, MODE_W, SEG_H, Tr.s("screen.dynamicvillages.orders.always", "Always"), !row.once(),
                 inside(mouseX, mouseY, modeX + MODE_W, segY, MODE_W, SEG_H));
         String forYou = Tr.s("screen.dynamicvillages.orders.for_you", "For you");
-        graphics.drawString(font, forYou, whoX + WHO_W - font.width(forYou) / 2, segY + 3, MUTED, false);
+        LegacyGui.text(graphics, font, forYou, whoX + WHO_W - font.width(forYou) / 2, segY + 3, MUTED, false);
 
-        graphics.drawString(font, trim(font, row.status(), modeX - x - 30), x + 24, segY + 3,
+        LegacyGui.text(graphics, font, trim(font, row.status(), modeX - x - 30), x + 24, segY + 3,
                 toneColor(row.tone()), false);
     }
 
-    private void renderBookHistory(GuiGraphics graphics) {
+    private void renderBookHistory(GuiGraphicsExtractor graphics) {
         List<BookOrderPayloads.DoneView> done = bookHistory();
         int visible = visibleRows();
         listScroll = Mth.clamp(listScroll, 0, Math.max(0, done.size() - visible));
         if (done.isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.orders.no_finished", "No finished orders yet."), left + 6, listTop() + 8, MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.orders.no_finished", "No finished orders yet."), left + 6, listTop() + 8, MUTED, false);
         }
         int width = rowWidth(done.size());
         for (int i = 0; i < visible && listScroll + i < done.size(); i++) {
             BookOrderPayloads.DoneView entry = done.get(listScroll + i);
             int x = left + 6, y = rowY(i);
             row(graphics, x, y, width, DONE_H, false, false);
-            graphics.renderFakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 4, y + 5);
+            graphics.fakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 4, y + 5);
             boolean cancelled = entry.outcome() == BookOrders.CANCELLED;
             String outcome = cancelled ? Tr.s("screen.dynamicvillages.orders.cancelled", "Cancelled") : Tr.s("screen.dynamicvillages.orders.collected", "Collected");
-            graphics.drawString(font, outcome, x + width - 6 - font.width(outcome), y + 4,
+            LegacyGui.text(graphics, font, outcome, x + width - 6 - font.width(outcome), y + 4,
                     cancelled ? DENIED : ACCENT, false);
-            graphics.drawString(font, trim(font, entry.count() + " " + bookName(entry.kind(), entry.level()),
+            LegacyGui.text(graphics, font, trim(font, entry.count() + " " + bookName(entry.kind(), entry.level()),
                     width - 40 - font.width(outcome)), x + 24, y + 4, TEXT, false);
             String detail = Tr.s("screen.dynamicvillages.orders.done.day", "Day %s", entry.day())
                     + (entry.by().isEmpty() ? "" : Tr.s("screen.dynamicvillages.orders.done.ordered_by", ", ordered by %s", entry.by()));
-            graphics.drawString(font, trim(font, detail, width - 30), x + 24, y + 15, MUTED, false);
+            LegacyGui.text(graphics, font, trim(font, detail, width - 30), x + 24, y + 15, MUTED, false);
         }
         if (done.size() > visible) {
             scrollbar(graphics, listRight() - 9, listTop(), listBottom() - listTop(),
@@ -811,9 +817,9 @@ final class StorageStockPage {
         }
     }
 
-    private void renderBookChoices(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderBookChoices(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         graphics.fill(sideLeft(), top, right, bottom, PANEL_DARK);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.orders.order_from.enchanter", "Order from the enchanter"), sideLeft() + 6, top + 6, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.orders.order_from.enchanter", "Order from the enchanter"), sideLeft() + 6, top + 6, TEXT, false);
         List<BookOrderPayloads.ChoiceView> choices = bookChoices();
         int visible = dishRows();
         dishScroll = Mth.clamp(dishScroll, 0, Math.max(0, choices.size() - visible));
@@ -825,15 +831,15 @@ final class StorageStockPage {
             boolean listed = hasBookRow(choice);
             row(graphics, x, y, width, DISH_H, listed, !blocked && inside(mouseX, mouseY, x, y, width, DISH_H));
             if (blocked) graphics.fill(x + 1, y + 1, x + width - 1, y + DISH_H - 1, ROW_DISABLED);
-            graphics.renderFakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 2, y + 2);
+            graphics.fakeItem(new ItemStack(Items.ENCHANTED_BOOK), x + 2, y + 2);
             String mark = blocked ? "!" : "+";
-            graphics.drawString(font, mark, x + width - 5 - font.width(mark), y + 6,
+            LegacyGui.text(graphics, font, mark, x + width - 5 - font.width(mark), y + 6,
                     blocked ? DENIED : listed ? ACCENT : MUTED, false);
-            graphics.drawString(font, trim(font, bookName(choice.kind(), choice.level()), width - 30 - font.width(mark)),
+            LegacyGui.text(graphics, font, trim(font, bookName(choice.kind(), choice.level()), width - 30 - font.width(mark)),
                     x + 20, y + 6, blocked ? MUTED : listed ? TEXT : MUTED, false);
         }
         if (choices.isEmpty()) {
-            graphics.drawString(font, menu.bookStatus().choices().isEmpty() ? Tr.s("screen.dynamicvillages.orders.loading", "Loading...") : Tr.s("screen.dynamicvillages.orders.nothing_matches", "Nothing matches"),
+            LegacyGui.text(graphics, font, menu.bookStatus().choices().isEmpty() ? Tr.s("screen.dynamicvillages.orders.loading", "Loading...") : Tr.s("screen.dynamicvillages.orders.nothing_matches", "Nothing matches"),
                     sideLeft() + 6, dishTop() + 4, MUTED, false);
         } else if (choices.size() > visible) {
             scrollbar(graphics, right - 9, dishTop(), visible * (DISH_H + DISH_GAP) - DISH_GAP,
@@ -910,7 +916,7 @@ final class StorageStockPage {
                 BookOrderPayloads.RowView row = rows.get(listScroll + i);
                 int x = left + 6, y = rowY(i);
                 if (inside(mouseX, mouseY, removeX(x, width), y + 3, BTN, BTN)) {
-                    PacketDistributor.sendToServer(new BookOrderPayloads.Remove(menu.frameId(), row.id()));
+                    ClientPacketDistributor.sendToServer(new BookOrderPayloads.Remove(menu.frameId(), row.id()));
                     return true;
                 }
                 int min = row.once() ? Math.max(1, row.made()) : 1;
@@ -940,7 +946,7 @@ final class StorageStockPage {
             if (inside(mouseX, mouseY, sideLeft() + 6, y, SIDE_W - 12, DISH_H)) {
                 BookOrderPayloads.ChoiceView choice = choices.get(dishScroll + i);
                 if (choice.blocked().isEmpty()) {
-                    PacketDistributor.sendToServer(new BookOrderPayloads.Add(menu.frameId(), choice.kind(),
+                    ClientPacketDistributor.sendToServer(new BookOrderPayloads.Add(menu.frameId(), choice.kind(),
                             choice.level(), true, 1));
                 }
                 return true;
@@ -950,6 +956,6 @@ final class StorageStockPage {
     }
 
     private void editBook(BookOrderPayloads.RowView row, int count, boolean once) {
-        PacketDistributor.sendToServer(new BookOrderPayloads.Edit(menu.frameId(), row.id(), count, once));
+        ClientPacketDistributor.sendToServer(new BookOrderPayloads.Edit(menu.frameId(), row.id(), count, once));
     }
 }

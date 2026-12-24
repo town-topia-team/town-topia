@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.village.building.StorageContainers;
@@ -78,11 +80,11 @@ public final class StorageChestButton {
         // Sophisticated Storage keeps its sort buttons in the title row and its upgrade and
         // settings tabs down the sides, so its button sits just above the window instead.
         boolean sophisticated = screen.getClass().getName().startsWith("net.p3pp3rf1y.");
-        int x = container.getGuiLeft() + container.getXSize() - (sophisticated ? 0 : 7) - width;
-        int y = sophisticated ? Math.max(0, container.getGuiTop() - 15) : container.getGuiTop() + 3;
+        int x = container.getLeftPos() + container.getImageWidth() - (sophisticated ? 0 : 7) - width;
+        int y = sophisticated ? Math.max(0, container.getTopPos() - 15) : container.getTopPos() + 3;
         button = Button.builder(label, ignored -> {
-            if (minecraft.screen == screen) {
-                PacketDistributor.sendToServer(new StorageRoomPayloads.OpenContainer(pos));
+            if (minecraft.gui.screen() == screen) {
+                ClientPacketDistributor.sendToServer(new StorageRoomPayloads.OpenContainer(pos));
             }
         }).bounds(x, y, width, 13)
                 .tooltip(Tooltip.create(Tr.c("screen.dynamicvillages.storage.manage_chest.desc",
@@ -90,7 +92,7 @@ public final class StorageChestButton {
                 .build();
         button.visible = false;
         event.addListener(button);
-        PacketDistributor.sendToServer(new StorageRoomPayloads.Probe(pos));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.Probe(pos));
     }
 
     /** Whether {@code screen} is a container the server confirmed belongs to a storage room. */
@@ -100,7 +102,7 @@ public final class StorageChestButton {
 
     public static void available(BlockPos pos) {
         if (button != null && pos.equals(awaitingPos)
-                && Minecraft.getInstance().screen == awaitingScreen) {
+                && Minecraft.getInstance().gui.screen() == awaitingScreen) {
             button.visible = true;
         }
     }

@@ -1,7 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.Items;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
@@ -84,7 +84,7 @@ final class InfoTab extends MayorPart {
         return infoCardW() + BuildingsPage.BUILDING_GAP;
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X;
         int y = top();
         drawSummaryCard(graphics, x + 6, y + INFO_SELECTOR_Y, infoCardW(), Items.CHEST,
@@ -99,7 +99,7 @@ final class InfoTab extends MayorPart {
     }
 
     /** Hover boxes drawn after the window (the screen's render), outside any clipping. */
-    void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+    void renderTooltips(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (villagerListShown()) villagers.renderBadgeTooltip(graphics, mouseX, mouseY);
         if (buildingListShown()) buildings.renderProblemTooltip(graphics, mouseX, mouseY);
         if (buildingDetailShown()) buildings.renderHeaderStatTooltip(graphics, mouseX, mouseY);

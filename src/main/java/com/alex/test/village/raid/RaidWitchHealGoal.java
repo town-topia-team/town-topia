@@ -1,5 +1,7 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.Legacy;
+
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -67,7 +69,7 @@ final class RaidWitchHealGoal extends Goal {
         nextAt = now + LOOK_AGAIN_TICKS;
         Raider patient = mostHurt(level);
         if (patient == null) return;
-        nextAt = now + COOLDOWN_TICKS + level.random.nextInt(20);
+        nextAt = now + COOLDOWN_TICKS + level.getRandom().nextInt(20);
         heal(level, patient);
     }
 
@@ -88,9 +90,9 @@ final class RaidWitchHealGoal extends Goal {
 
     private void heal(ServerLevel level, Raider patient) {
         witch.getLookControl().setLookAt(patient, 30.0F, 30.0F);
-        witch.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(witch, InteractionHand.MAIN_HAND);
         level.playSound(null, witch.getX(), witch.getY(), witch.getZ(), SoundEvents.WITCH_THROW,
-                witch.getSoundSource(), 1.0F, 0.8F + level.random.nextFloat() * 0.4F);
+                witch.getSoundSource(), 1.0F, 0.8F + level.getRandom().nextFloat() * 0.4F);
         boolean nearlyDead = patient.getHealth() <= NEARLY_DEAD;
         Holder<Potion> potion = nearlyDead ? Potions.HEALING : Potions.REGENERATION;
         if (nearlyDead) {

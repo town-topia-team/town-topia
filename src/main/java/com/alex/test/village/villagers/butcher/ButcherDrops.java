@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.butcher;
 
+import com.alex.test.util.LegacyNbt;
+
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.butcher.settings.ButcherSettingsSchema;
 import com.alex.test.village.villagers.core.Profession;
@@ -63,7 +67,7 @@ public final class ButcherDrops {
             int scaled = ButcherBalance.scaledYield(stack.getCount(), level, random.nextDouble());
             if (scaled != stack.getCount()) drop.setItem(stack.copyWithCount(Math.min(scaled, stack.getMaxStackSize())));
         }
-        for (ItemEntity drop : drops) drop.getPersistentData().putUUID(TAG_BUTCHER, npc.getUUID());
+        for (ItemEntity drop : drops) LegacyNbt.putUUID(drop.getPersistentData(), TAG_BUTCHER, npc.getUUID());
     }
 
     /** Meat the skill adds to one kill: the extra-meat roll and Master Butcher's Looting level. */
@@ -85,7 +89,7 @@ public final class ButcherDrops {
     /** Whether {@code item} fell from a kill by the butcher {@code butcher}. */
     public static boolean isFor(ItemEntity item, UUID butcher) {
         var data = item.getPersistentData();
-        return data.hasUUID(TAG_BUTCHER) && butcher.equals(data.getUUID(TAG_BUTCHER));
+        return LegacyNbt.hasUUID(data, TAG_BUTCHER) && butcher.equals(LegacyNbt.getUUID(data, TAG_BUTCHER));
     }
 
     /** The butcher's level on its 1..100 track, as its profession slot shows it. */
@@ -98,8 +102,8 @@ public final class ButcherDrops {
     /** The second thing a cow or chicken drops (leather, feathers); null for the rest. */
     @Nullable
     public static Item hideFor(EntityType<?> type) {
-        if (type == EntityType.COW) return Items.LEATHER;
-        if (type == EntityType.CHICKEN) return Items.FEATHER;
+        if (type == EntityTypes.COW) return Items.LEATHER;
+        if (type == EntityTypes.CHICKEN) return Items.FEATHER;
         return null;
     }
 

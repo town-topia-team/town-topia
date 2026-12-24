@@ -1,5 +1,11 @@
 package com.alex.test.village.chat;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -21,8 +27,8 @@ import java.util.UUID;
 public final class TownAlertPrefs extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_town_alerts";
-    private static final SavedData.Factory<TownAlertPrefs> FACTORY =
-            new SavedData.Factory<>(TownAlertPrefs::new, TownAlertPrefs::load, null);
+    private static final SavedDataType<TownAlertPrefs> FACTORY =
+            LegacySavedData.type(DATA_NAME, TownAlertPrefs::new, TownAlertPrefs::load, TownAlertPrefs::save);
 
     /** Only players who changed it; everyone else has the default. */
     private final Map<UUID, TownAlertLevel> levels = new HashMap<>();
@@ -34,7 +40,7 @@ public final class TownAlertPrefs extends SavedData {
     private final Set<UUID> everyInjury = new HashSet<>();
 
     private static TownAlertPrefs get(ServerPlayer player) {
-        return player.server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(player.level().getServer().overworld(), FACTORY);
     }
 
     public static TownAlertLevel of(ServerPlayer player) {
@@ -59,7 +65,6 @@ public final class TownAlertPrefs extends SavedData {
         if (on ? prefs.everyInjury.add(id) : prefs.everyInjury.remove(id)) prefs.setDirty();
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         CompoundTag players = new CompoundTag();
         levels.forEach((id, level) -> players.putString(id.toString(), level.name()));
@@ -72,19 +77,19 @@ public final class TownAlertPrefs extends SavedData {
 
     private static TownAlertPrefs load(CompoundTag tag, HolderLookup.Provider registries) {
         TownAlertPrefs prefs = new TownAlertPrefs();
-        CompoundTag players = tag.getCompound("Players");
-        for (String key : players.getAllKeys()) {
+        CompoundTag players = tag.getCompoundOrEmpty("Players");
+        for (String key : players.keySet()) {
             try {
-                prefs.levels.put(UUID.fromString(key), TownAlertLevel.valueOf(players.getString(key)));
+                prefs.levels.put(UUID.fromString(key), TownAlertLevel.valueOf(players.getStringOr(key, "")));
             } catch (IllegalArgumentException ignored) {
                 // A broken id or a level that no longer exists: that player gets the default.
             }
         }
         // Saves from before the switch have no list: off for everyone.
-        ListTag everyInjuryIds = tag.getList("EveryInjury", Tag.TAG_STRING);
+        ListTag everyInjuryIds = LegacyNbt.list(tag, "EveryInjury", Tag.TAG_STRING);
         for (int i = 0; i < everyInjuryIds.size(); i++) {
             try {
-                prefs.everyInjury.add(UUID.fromString(everyInjuryIds.getString(i)));
+                prefs.everyInjury.add(UUID.fromString(everyInjuryIds.getStringOr(i, "")));
             } catch (IllegalArgumentException ignored) {
                 // A broken id: that player has the switch off.
             }

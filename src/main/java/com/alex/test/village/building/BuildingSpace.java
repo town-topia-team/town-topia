@@ -1,12 +1,14 @@
 package com.alex.test.village.building;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.village.stats.CrowdingBalance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.block.BedBlock;
@@ -41,7 +43,7 @@ public final class BuildingSpace {
 
     /** Blocks that count as floor space although nobody can stand in them. */
     public static final TagKey<Block> FURNITURE = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "furniture"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "furniture"));
 
     private static final double EPSILON = 1e-4;
 
@@ -151,7 +153,7 @@ public final class BuildingSpace {
     }
 
     private static boolean isSolid(ServerLevel level, BlockPos pos, BlockState state) {
-        return state.blocksMotion()
+        return Legacy.blocksMotion(state)
                 || (!state.isAir() && !state.getCollisionShape(level, pos).isEmpty());
     }
 }

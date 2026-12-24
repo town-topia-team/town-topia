@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.network.StuckWatchPayloads;
 import com.alex.test.village.stuckwatch.StuckWatch;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -56,7 +58,7 @@ public final class StuckWatchCommands {
             if (kind != StuckWatch.Kind.EARLY) catchKinds.then(toggle(kind.id, kind::set));
         }
         return Commands.literal("stuckwatch")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> status(ctx.getSource()))
                 .then(Commands.literal("on").executes(ctx -> {
                     StuckWatch.turnOn();
@@ -181,8 +183,8 @@ public final class StuckWatchCommands {
         String path = c.reportPath.toAbsolutePath().toString();
         source.sendSuccess(() -> Component.literal("Report #" + c.id + ": " + path).withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, path))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Click to copy")))), false);
+                .withClickEvent(new ClickEvent.CopyToClipboard( path))
+                .withHoverEvent(new HoverEvent.ShowText( Component.literal("Click to copy")))), false);
         return 1;
     }
 

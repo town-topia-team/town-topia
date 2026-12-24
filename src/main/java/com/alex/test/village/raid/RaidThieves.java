@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The Raiding Thieves of a village's raid (docs/features/raids/2026-12-22-raiding-thief.plan.md). Kept apart from its
@@ -503,7 +504,7 @@ final class RaidThieves {
         ListTag ids = new ListTag();
         for (UUID id : out.keySet()) {
             CompoundTag entry = new CompoundTag();
-            entry.putUUID("id", id);
+            LegacyNbt.putUUID(entry, "id", id);
             entry.putInt("trips", trips.getOrDefault(id, 0));
             entry.putBoolean("away", away.contains(id));
             ids.add(entry);
@@ -521,20 +522,20 @@ final class RaidThieves {
 
     void load(CompoundTag tag) {
         clear();
-        ListTag ids = tag.getList("out", Tag.TAG_COMPOUND);
+        ListTag ids = LegacyNbt.list(tag, "out", Tag.TAG_COMPOUND);
         for (int i = 0; i < ids.size(); i++) {
-            if (!ids.getCompound(i).hasUUID("id")) continue;
-            out.put(ids.getCompound(i).getUUID("id"), 0);
-            trips.put(ids.getCompound(i).getUUID("id"), ids.getCompound(i).getInt("trips"));
-            if (ids.getCompound(i).getBoolean("away")) away.add(ids.getCompound(i).getUUID("id"));
+            if (!LegacyNbt.hasUUID(ids.getCompoundOrEmpty(i), "id")) continue;
+            out.put(LegacyNbt.getUUID(ids.getCompoundOrEmpty(i), "id"), 0);
+            trips.put(LegacyNbt.getUUID(ids.getCompoundOrEmpty(i), "id"), ids.getCompoundOrEmpty(i).getIntOr("trips", 0));
+            if (ids.getCompoundOrEmpty(i).getBooleanOr("away", false)) away.add(LegacyNbt.getUUID(ids.getCompoundOrEmpty(i), "id"));
         }
-        long[] until = tag.getLongArray("atCamp");
-        int[] made = tag.getIntArray("atCampTrips");
+        long[] until = tag.getLongArray("atCamp").orElse(new long[0]);
+        int[] made = tag.getIntArray("atCampTrips").orElse(new int[0]);
         for (int i = 0; i < until.length; i++) atCamp.add(new Resting(until[i], i < made.length ? made[i] : 0));
-        ListTag piles = tag.getList("robbed", Tag.TAG_STRING);
-        for (int i = 0; i < piles.size(); i++) robbed.add(piles.getString(i));
-        caught = tag.getInt("caught");
-        spottedTold = tag.getBoolean("spottedTold");
+        ListTag piles = LegacyNbt.list(tag, "robbed", Tag.TAG_STRING);
+        for (int i = 0; i < piles.size(); i++) robbed.add(piles.getStringOr(i, ""));
+        caught = tag.getIntOr("caught", 0);
+        spottedTold = tag.getBooleanOr("spottedTold", false);
     }
 
     /** For {@code /vtest raid status}. */

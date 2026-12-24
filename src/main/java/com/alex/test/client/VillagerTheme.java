@@ -4,7 +4,7 @@ import com.alex.test.ClientConfig;
 import com.alex.test.DynamicVillages;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -84,20 +84,20 @@ public enum VillagerTheme {
     private static VillagerTheme forcedArmor;
 
     private final String folder;
-    /** {@code geo/<set>/}: the set's own rigs, one per skin that wears 3D pieces of its own ({@link #geoOf}). */
+    /** {@code geckolib/models/<set>/}: the set's own rigs, one per skin that wears 3D pieces of its own ({@link #geoOf}). */
     private final String geoFolder;
     /** Per skin name, its rig in this set or {@link #NO_GEO}; emptied at every reload. Render thread only. */
-    private final Map<String, ResourceLocation> geos = new HashMap<>();
+    private final Map<String, Identifier> geos = new HashMap<>();
     /** Where this set's generated farmer dirt stages are registered ({@link FarmerDirtTextures}); Classic's are directly in {@code dirt_stage/}. */
     private final String stageFolder;
 
     VillagerTheme(String folder) {
         this.folder = folder;
         this.stageFolder = "dirt_stage/" + name().toLowerCase(Locale.ROOT) + "/";
-        this.geoFolder = "geo/" + name().toLowerCase(Locale.ROOT) + "/";
+        this.geoFolder = name().toLowerCase(Locale.ROOT) + "/";
     }
 
-    private static final ResourceLocation NO_GEO = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "none");
+    private static final Identifier NO_GEO = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "none");
 
     /**
      * This set's own rig for a skin ({@code geo/london/guard_2.json}: base_villager with that skin's 3D pieces; Classic's
@@ -106,11 +106,12 @@ public enum VillagerTheme {
      * {@link VillagerGeoModel#skinKey}. Looked for once per reload, then a map read.
      */
     @Nullable
-    ResourceLocation geoOf(String skin) {
-        ResourceLocation geo = geos.get(skin);
+    Identifier geoOf(String skin) {
+        Identifier geo = geos.get(skin);
         if (geo == null) {
-            ResourceLocation file = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, geoFolder + skin + ".json");
-            geo = exists(file) ? file : NO_GEO;
+            // GeckoLib 5: the file is geckolib/models/<set>/<skin>.json, its model id <set>/<skin>.
+            Identifier file = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "geckolib/models/" + geoFolder + skin + ".json");
+            geo = exists(file) ? Identifier.fromNamespaceAndPath(DynamicVillages.MODID, geoFolder + skin) : NO_GEO;
             geos.put(skin, geo);
         }
         return geo == NO_GEO ? null : geo;
@@ -126,7 +127,7 @@ public enum VillagerTheme {
      * whose 3D pieces go with that picture ({@link VillagerGeoModel}). A set with no picture of its own hands out
      * Classic's file, so that villager is Classic here too. Allocation-free: villagers ask it every frame.
      */
-    public static VillagerTheme setOf(ResourceLocation file) {
+    public static VillagerTheme setOf(Identifier file) {
         String path = file.getPath();
         for (VillagerTheme set : VALUES) {
             if (set != CLASSIC && (path.startsWith(set.folder) || path.startsWith(set.stageFolder))) return set;
@@ -170,7 +171,7 @@ public enum VillagerTheme {
      * drawing forces, else the player's pick for the set in use, else the set its clothes are from, so the two always
      * go together. Allocation-free: asked for every armored villager drawn.
      */
-    static VillagerTheme armorFor(ResourceLocation skin, boolean captain) {
+    static VillagerTheme armorFor(Identifier skin, boolean captain) {
         VillagerTheme set = forcedArmor;
         if (set != null) return set;
         set = (captain ? captainArmor : guardArmor)[current.ordinal()];
@@ -324,14 +325,14 @@ public enum VillagerTheme {
     }
 
     /** {@code textures/entity/x.png} in this set's folder; a file outside today's folder is the same in every set. */
-    ResourceLocation inThisSet(ResourceLocation classic) {
+    Identifier inThisSet(Identifier classic) {
         if (this == CLASSIC || !classic.getPath().startsWith(CLASSIC_FOLDER)) return classic;
-        return ResourceLocation.fromNamespaceAndPath(classic.getNamespace(),
+        return Identifier.fromNamespaceAndPath(classic.getNamespace(),
                 folder + classic.getPath().substring(CLASSIC_FOLDER.length()));
     }
 
     /** Whether the game's resources hold this file now (the mod's own or a resource pack's). */
-    static boolean exists(ResourceLocation file) {
+    static boolean exists(Identifier file) {
         return Minecraft.getInstance().getResourceManager().getResource(file).isPresent();
     }
 
@@ -359,7 +360,7 @@ public enum VillagerTheme {
         int[] counts = paintedBySet;
         if (counts != null) return counts;
         // Each of today's files, with the one it is only drawn with (null: none).
-        Map<ResourceLocation, ResourceLocation> files = new LinkedHashMap<>();
+        Map<Identifier, Identifier> files = new LinkedHashMap<>();
         for (Skin skin : Skin.ALL) {
             // A skin with a fallback set has no Classic file: not one of today's files to repaint.
             if (!skin.own && skin.fallback == null) files.put(skin.classic, null);
@@ -367,8 +368,8 @@ public enum VillagerTheme {
         FarmerDirtTextures.addClassicFiles(files);
         counts = new int[VALUES.length];
         for (VillagerTheme set : VALUES) {
-            for (Map.Entry<ResourceLocation, ResourceLocation> file : files.entrySet()) {
-                ResourceLocation needs = file.getValue();
+            for (Map.Entry<Identifier, Identifier> file : files.entrySet()) {
+                Identifier needs = file.getValue();
                 if (exists(set.inThisSet(file.getKey())) && (needs == null || exists(set.inThisSet(needs)))) {
                     counts[set.ordinal()]++;
                 }
@@ -388,7 +389,7 @@ public enum VillagerTheme {
         /** Every skin made, so a reload can forget them all. Filled while the model class loads. */
         private static final List<Skin> ALL = new CopyOnWriteArrayList<>();
 
-        private final ResourceLocation classic;
+        private final Identifier classic;
         /** A skin only some sets paint ({@link #own}): no Classic file, so {@link #get} may hand out null. */
         private final boolean own;
         /** Its name in the player's changes: the file name without "dynamic_villagers_" (guard_2). */
@@ -404,13 +405,13 @@ public enum VillagerTheme {
         /** Per set in use, the set its picture comes from ({@link #changesFor}); replaced whole when the config changes. */
         private volatile VillagerTheme[] from;
         /** Per set: the file to draw, or null until it has been looked for. CLASSIC is always filled. */
-        private final ResourceLocation[] bySet = new ResourceLocation[VALUES.length];
+        private final Identifier[] bySet = new Identifier[VALUES.length];
 
-        private Skin(ResourceLocation classic, String key, boolean own, @Nullable String first) {
+        private Skin(Identifier classic, String key, boolean own, @Nullable String first) {
             this(classic, key, own, first, null);
         }
 
-        private Skin(ResourceLocation classic, String key, boolean own, @Nullable String first, @Nullable VillagerTheme fallback) {
+        private Skin(Identifier classic, String key, boolean own, @Nullable String first, @Nullable VillagerTheme fallback) {
             this.classic = classic;
             this.fallback = fallback;
             this.key = key;
@@ -423,7 +424,7 @@ public enum VillagerTheme {
 
         /** {@code textures/entity/<name>.png} of this mod. */
         public static Skin of(String name) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), false, null);
         }
 
@@ -432,7 +433,7 @@ public enum VillagerTheme {
          * and the caller draws its stand-in. Not counted on the Theme tab.
          */
         public static Skin own(String name) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), true, null);
         }
 
@@ -442,19 +443,19 @@ public enum VillagerTheme {
          * (12-22). A line of its own in the config still wins.
          */
         public static Skin second(String name, String first) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), true, changeName(first));
         }
 
         /** {@link #of} for a skin painted only in {@code set} and the sets that paint it again: every other set draws {@code set}'s file, and so that set's outfit. */
         public static Skin paintedIn(String name, VillagerTheme set) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), false, null, set);
         }
 
         /** {@link #second} for a job {@link #paintedIn} one set. */
         public static Skin secondIn(String name, String first, VillagerTheme set) {
-            return new Skin(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+            return new Skin(Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
                     CLASSIC_FOLDER + name + ".png"), changeName(name), true, changeName(first), set);
         }
 
@@ -477,12 +478,12 @@ public enum VillagerTheme {
          * only for an {@link #own} skin that set has not painted.
          */
         @Nullable
-        public ResourceLocation get() {
+        public Identifier get() {
             VillagerTheme theme = drawnFrom(from);
-            ResourceLocation file = bySet[theme.ordinal()];
+            Identifier file = bySet[theme.ordinal()];
             if (file == null) {
-                ResourceLocation inSet = theme.inThisSet(classic);
-                ResourceLocation stead = fallback != null ? fallback.inThisSet(classic) : null;
+                Identifier inSet = theme.inThisSet(classic);
+                Identifier stead = fallback != null ? fallback.inThisSet(classic) : null;
                 file = exists(inSet) ? inSet
                         : stead != null && exists(stead) ? stead
                         : own ? NO_GEO : classic;
@@ -507,20 +508,20 @@ public enum VillagerTheme {
     public static final class Prop {
         private static final List<Prop> ALL = new CopyOnWriteArrayList<>();
 
-        private final ResourceLocation classic;
-        private final ResourceLocation[] bySet = new ResourceLocation[VALUES.length];
+        private final Identifier classic;
+        private final Identifier[] bySet = new Identifier[VALUES.length];
 
-        public Prop(ResourceLocation classic) {
+        public Prop(Identifier classic) {
             this.classic = classic;
             ALL.add(this);
         }
 
         /** The file to draw for a villager whose skin is this file. */
-        public ResourceLocation forSkin(ResourceLocation skin) {
+        public Identifier forSkin(Identifier skin) {
             VillagerTheme set = setOf(skin);
-            ResourceLocation file = bySet[set.ordinal()];
+            Identifier file = bySet[set.ordinal()];
             if (file == null) {
-                ResourceLocation inSet = set.inThisSet(classic);
+                Identifier inSet = set.inThisSet(classic);
                 file = exists(inSet) ? inSet : classic;
                 bySet[set.ordinal()] = file;
             }

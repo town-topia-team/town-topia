@@ -538,7 +538,7 @@ final class VillageBuildings {
                 // for good (dropped from the marker, saved). Only the room failing its scan (a roof blown off, a map
                 // not caught up yet) keeps the box locked. A door put back still brings it back, with a box again.
                 boolean landLoaded = sl.hasChunkAt(saved.doorPos()) && sl.hasChunkAt(saved.itemFramePos())
-                        && sl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(saved.itemFramePos()));
+                        && sl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.pack(saved.itemFramePos()));
                 if (landLoaded && saved.shell() != null && (frame == null || !entranceIntact(sl, saved))) {
                     savedBuildingMarkers.put(saved.itemFrameId(), saved.withoutShell());
                     village.markPersistentDataDirty();

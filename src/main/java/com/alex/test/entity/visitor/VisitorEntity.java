@@ -1,5 +1,9 @@
 package com.alex.test.entity.visitor;
 
+import com.alex.test.util.Legacy;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.merchant.LeaveWait;
@@ -16,7 +20,7 @@ import com.alex.test.entity.merchant.TalkWord;
 import net.minecraft.world.entity.Entity;
 import com.alex.test.entity.merchant.stall.StallLayout;
 import com.alex.test.entity.merchant.stall.StallLayouts;
-import software.bernie.geckolib.animation.AnimatableManager;
+import com.geckolib.animatable.manager.AnimatableManager;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -207,7 +211,7 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
             case SITUP -> "night_get_up";
             case SLEEP_LYING_DOWN -> "night_lie";
             // the camp's gestures (TravelerNight.GESTURES and its cheer): warming his hands, in the evening only
-            case THINK, ARM_ON_HIP, SHRUG, WAVE -> Math.floorMod(level().getDayTime(), 24_000L)
+            case THINK, ARM_ON_HIP, SHRUG, WAVE -> Math.floorMod(level().getOverworldClockTime(), 24_000L)
                     >= com.alex.test.village.visitors.TravelerCamp.CAMP_FROM_CLOCK ? "night_warm" : null;
             default -> null;
         };
@@ -273,7 +277,7 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (DATA_TALK.equals(key) && level().isClientSide) answers.heard();
+        if (DATA_TALK.equals(key) && level().isClientSide()) answers.heard();
     }
 
     @Override
@@ -291,7 +295,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     /** His merchant's clips only: the villager controllers would ask his animation file for clips it does not have. */
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new MerchantAnimator<>(this), MerchantAnimator.overlay(this));
+        controllers.add(new MerchantAnimator<>(this));
+        controllers.add(MerchantAnimator.overlay(this));
     }
 
     // ---- his stall (project 2 R4): StallVisit.Body; the walking is MerchantStallRun's
@@ -304,7 +309,7 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) {
+        if (level().isClientSide()) {
             signClock.note(phase(), tickCount);
             return;
         }
@@ -417,17 +422,17 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     public boolean isPushable() { return !keepsFacing() && super.isPushable(); }
 
     @Override
-    protected float tickHeadTurn(float yRot, float animStep) {
+    protected void tickHeadTurn(float yBodyRotT) {
         if (keepsFacing()) {
             yBodyRot = getYRot();
-            return animStep;
+            return;
         }
-        return super.tickHeadTurn(yRot, animStep);
+        super.tickHeadTurn(yBodyRotT);
     }
 
     @Override
     public void remove(Entity.RemovalReason reason) {
-        if (!level().isClientSide) visit.takeDownAll();
+        if (!level().isClientSide()) visit.takeDownAll();
         // gone for good with bids held or a coin in the air (not when only unloaded): an auction past its close is
         // sold first (the top bidder gets the lot), every other held bid is paid back
         if (level() instanceof ServerLevel server && reason.shouldDestroy()) games.refundAll(server, this);
@@ -455,6 +460,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
 
     @Override
     public void stopBeats() {
+        // PORT-CHECK: GeckoLib 4 took a null clip name as "whatever was triggered on this track"; the port only ever
+        // passed a name. The same goes for stopBodyClip below.
         stopTriggeredAnim(MerchantAnimator.BODY, null);
         stopTriggeredAnim(MerchantAnimator.BEAT, null);
     }
@@ -717,27 +724,27 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
         com.alex.test.village.VillageManager manager =
                 VillageManagerRegistry.get(level.getServer()).get(villageId);
         if (manager != null) manager.visitors().finishMerchant(getUUID(), level.getGameTime(),
-                level.getDayTime(), reason);
+                level.getOverworldClockTime(), reason);
     }
 
     @Override protected String lifecycleName() { return "Merchant"; }
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (!level().isClientSide
+        if (!level().isClientSide()
                 && VillagerJobManager.professionForToken(player.getItemInHand(hand)) != null) {
             player.sendSystemMessage(Component.literal(
                     "Merchants are temporary visitors and cannot be recruited."));
             return InteractionResult.SUCCESS;
         }
-        if (level().isClientSide) return InteractionResult.CONSUME;
+        if (level().isClientSide()) return InteractionResult.CONSUME;
         if (com.alex.test.village.visitors.TravelerNight.isAsleep(this)) {
             player.sendSystemMessage(Component.literal("The merchant is asleep. Come back in the morning."));
             return InteractionResult.SUCCESS;
         }
         if (player instanceof ServerPlayer serverPlayer) {             // leaving too (12-21): a player who catches him may trade
             VillageManager village = villageId == null ? null
-                    : VillageManagerRegistry.get(serverPlayer.serverLevel().getServer()).get(villageId);
+                    : VillageManagerRegistry.get(serverPlayer.level().getServer()).get(villageId);
             if (village != null && com.alex.test.village.claims.ClaimLock.isHostileIn(serverPlayer, village)) {
                 // Village claims 11a: the owner listed this player as Hostile.
                 com.alex.test.village.claims.ClaimLock.tellTravellerRefused(serverPlayer, village, true);
@@ -767,9 +774,9 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     }
 
     private void migrateLegacyNomad(ServerLevel level) {
-        NomadEntity nomad = DynamicVillages.NOMAD.get().create(level);
+        NomadEntity nomad = Legacy.create(DynamicVillages.NOMAD.get(), level);
         if (nomad == null) return;
-        nomad.moveTo(getX(), getY(), getZ(), getYRot(), getXRot());
+        nomad.snapTo(getX(), getY(), getZ(), getYRot(), getXRot());
         nomad.setDepartureAtGameTime(getDepartureAtGameTime());
         nomad.setSpawnOrigin(level, getExactSpawnOrigin());
         nomad.setVillageId(villageId);
@@ -792,9 +799,9 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
-        if (villageId != null) tag.putUUID(TAG_VILLAGE, villageId);
+    public void saveLegacy(CompoundTag tag) {
+        super.saveLegacy(tag);
+        if (villageId != null) LegacyNbt.putUUID(tag, TAG_VILLAGE, villageId);
         tag.putBoolean(TAG_ARRIVED, merchantArrived);
         tag.putInt(TAG_APPROACH_TICKS, approachTicks);
         ListTag savedOffers = new ListTag();
@@ -824,43 +831,43 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
-        villageId = tag.hasUUID(TAG_VILLAGE) ? tag.getUUID(TAG_VILLAGE) : null;
-        merchantArrived = tag.getBoolean(TAG_ARRIVED);
-        approachTicks = Math.max(0, tag.getInt(TAG_APPROACH_TICKS));
-        ListTag savedOffers = tag.getList(TAG_OFFERS, Tag.TAG_COMPOUND);
+    public void loadLegacy(CompoundTag tag) {
+        super.loadLegacy(tag);
+        villageId = LegacyNbt.hasUUID(tag, TAG_VILLAGE) ? LegacyNbt.getUUID(tag, TAG_VILLAGE) : null;
+        merchantArrived = tag.getBooleanOr(TAG_ARRIVED, false);
+        approachTicks = Math.max(0, tag.getIntOr(TAG_APPROACH_TICKS, 0));
+        ListTag savedOffers = LegacyNbt.list(tag, TAG_OFFERS, Tag.TAG_COMPOUND);
         java.util.ArrayList<MerchantOffer> loaded = new java.util.ArrayList<>();
         for (int i = 0; i < savedOffers.size(); i++) {
-            CompoundTag line = savedOffers.getCompound(i);
-            MerchantOffer offer = new MerchantOffer(line.getString("Profession"),
-                    line.getString("Item"), line.getInt("Price"));
+            CompoundTag line = savedOffers.getCompoundOrEmpty(i);
+            MerchantOffer offer = new MerchantOffer(line.getStringOr("Profession", ""),
+                    line.getStringOr("Item", ""), line.getIntOr("Price", 0));
             // An offer today's rules refuse would sit on the trade screen as
             // a row that can never be sold to.
             if (com.alex.test.village.visitors.MerchantPricing.isTradable(offer)) loaded.add(offer);
         }
-        offersReady = tag.getInt(TAG_CATALOG_VERSION) == CATALOG_VERSION
-                && tag.getBoolean(TAG_OFFERS_READY);
+        offersReady = tag.getIntOr(TAG_CATALOG_VERSION, 0) == CATALOG_VERSION
+                && tag.getBooleanOr(TAG_OFFERS_READY, false);
         offers = offersReady ? List.copyOf(loaded) : List.of();
-        welcomeVisit = tag.getBoolean(TAG_WELCOME);
-        String w = tag.getString("MerchantWanted");
+        welcomeVisit = tag.getBooleanOr(TAG_WELCOME, false);
+        String w = tag.getStringOr("MerchantWanted", "");
         wanted = w.isEmpty() ? List.of() : List.of(w.split(","));
-        wishTold = tag.getBoolean("MerchantWishTold");
-        games.load(tag.getCompound("MerchantGames"));
-        heardRumour = tag.getBoolean("MerchantRumour");
-        rumourTold = tag.getBoolean("MerchantRumourTold");
+        wishTold = tag.getBooleanOr("MerchantWishTold", false);
+        games.load(tag.getCompoundOrEmpty("MerchantGames"));
+        heardRumour = tag.getBooleanOr("MerchantRumour", false);
+        rumourTold = tag.getBooleanOr("MerchantRumourTold", false);
         for (var v : com.alex.test.village.visitors.MerchantLetter.Verdict.values())
-            if (v.name().equals(tag.getString("MerchantLetter"))) letter = v;
-        letterTold = tag.getBoolean("MerchantLetterTold");
-        purse = tag.contains(TAG_PURSE) ? tag.getInt(TAG_PURSE) : -1;
+            if (v.name().equals(tag.getStringOr("MerchantLetter", ""))) letter = v;
+        letterTold = tag.getBooleanOr("MerchantLetterTold", false);
+        purse = tag.contains(TAG_PURSE) ? tag.getIntOr(TAG_PURSE, 0) : -1;
         for (MerchantKind k : MerchantKind.values())
-            if (k.name().equals(tag.getString(TAG_MERCHANT_KIND))) setMerchantKind(k);
-        if (tag.contains(TAG_WARES, Tag.TAG_LIST)) {
+            if (k.name().equals(tag.getStringOr(TAG_MERCHANT_KIND, ""))) setMerchantKind(k);
+        if (LegacyNbt.contains(tag, TAG_WARES, Tag.TAG_LIST)) {
             wares = new java.util.ArrayList<>(com.alex.test.village.visitors.MerchantShop.load(
-                    tag.getList(TAG_WARES, Tag.TAG_COMPOUND), registryAccess()));
+                    LegacyNbt.list(tag, TAG_WARES, Tag.TAG_COMPOUND), registryAccess()));
             waresChanged();
         }
         // Legacy ordinal 0 was NOMAD and 1 was MERCHANT. New visitors are always merchants.
-        migrateLegacyNomad = tag.contains(LEGACY_TAG_KIND) && tag.getInt(LEGACY_TAG_KIND) == 0;
+        migrateLegacyNomad = tag.contains(LEGACY_TAG_KIND) && tag.getIntOr(LEGACY_TAG_KIND, 0) == 0;
     }
 }

@@ -261,7 +261,7 @@ public final class ArcheryRangeBuilding extends EnclosureBuilding {
      */
     public static Vec3 aimPoint(BlockPos target, Vec3 eye) {
         Vec3 centre = Vec3.atCenterOf(target);
-        Direction face = Direction.getNearest(eye.x - centre.x, eye.y - centre.y, eye.z - centre.z);
+        Direction face = Direction.getApproximateNearest(eye.x - centre.x, eye.y - centre.y, eye.z - centre.z);
         return centre.add(face.getStepX() * FACE_INSET, face.getStepY() * FACE_INSET,
                 face.getStepZ() * FACE_INSET);
     }

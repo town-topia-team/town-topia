@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.ClientConfig;
 import com.alex.test.entity.NpcEntity;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -57,7 +59,7 @@ public final class VillagerLabels {
     /** Whether the {@code /villagerstatus} testing view is on and allowed for this player. */
     public static boolean statusShown() {
         Minecraft mc = Minecraft.getInstance();
-        return ClientConfig.showWorkStatus() && mc.player != null && mc.player.hasPermissions(2);
+        return ClientConfig.showWorkStatus() && mc.player != null && Legacy.hasPermission(mc.player, 2);
     }
 
     /** "Bram · work", or whichever half the villager has. */
@@ -75,7 +77,7 @@ public final class VillagerLabels {
         boolean visibleToClient = !entity.isInvisibleTo(minecraft.player);
         Team entityTeam = entity.getTeam();
         if (entityTeam == null)
-            return Minecraft.renderNames() && entity != minecraft.getCameraEntity() && visibleToClient && !entity.isVehicle();
+            return !Minecraft.getInstance().gui.hud.isHidden() && entity != minecraft.getCameraEntity() && visibleToClient && !entity.isVehicle();
         Team playerTeam = minecraft.player.getTeam();
         return switch (entityTeam.getNameTagVisibility()) {
             case ALWAYS -> visibleToClient;
@@ -117,7 +119,7 @@ public final class VillagerLabels {
     @SubscribeEvent
     public static void registerCommands(RegisterClientCommandsEvent event) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("villagerstatus")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> report(ctx.getSource()))
                 .then(Commands.literal("on").executes(ctx -> {
                     ClientConfig.setShowWorkStatus(true);

@@ -1,9 +1,17 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -36,7 +44,7 @@ import static com.alex.test.ui.screen.StorageUi.inside;
  * ({@link BuilderDeskSettingsTab}; the separate settings window no longer opens for a Builder).
  * This class draws the frame and header and hands each tab its body.
  */
-public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDeskMenu> {
+public final class BuilderDeskScreen extends SizedContainerScreen<BuilderDeskMenu> {
     static final int PAD = 8, HEADER_H = 28;
     private static final int TAB_GAP = 8, TAB_W = 84, MIN_TAB_W = 64;
     /** Gap around the Build tab in its full window view. */
@@ -142,7 +150,8 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     // Rendering
     // =========================================================================
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         if (tab == Tab.BUILD && build.fullView()) {
             // The Build tab over the whole window: no frame, header or list. Nothing of the
             // header is drawn first: item icons stay on top of a fill drawn over them.
@@ -154,10 +163,10 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, PANEL);
-        graphics.renderFakeItem(new ItemStack(Items.BRICKS), x + PAD, y + 6);
+        graphics.fakeItem(new ItemStack(Items.BRICKS), x + PAD, y + 6);
         int titleWidth = tabX(Tab.BUILD) - TAB_GAP - (x + PAD + 20);
         // Just "Builder's desk": the villager's name and level were clutter.
-        graphics.drawString(font, StorageUi.trim(font, "Builder's desk", titleWidth), x + PAD + 20, y + 10,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, "Builder's desk", titleWidth), x + PAD + 20, y + 10,
                 TEXT, false);
         for (Tab target : Tab.values()) {
             int tx = tabX(target), width = tabWidth();
@@ -187,36 +196,35 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     }
 
     /** Every header control looks the same: bordered, icon and label centred, green when selected. */
-    static void headerButton(GuiGraphics graphics, Font font, int x, int y, int width, Item icon, String label,
+    static void headerButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, Item icon, String label,
                              boolean selected, boolean hover) {
         graphics.fill(x, y, x + width, y + 20, hover && !selected ? BUTTON_HOVER_BORDER : PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + 19, selected ? ROW_SELECTED : hover ? ROW_HOVER : ROW);
         if (selected) graphics.fill(x + 1, y + 17, x + width - 1, y + 19, ACCENT);
         String shown = StorageUi.trim(font, label, width - 24);
         int content = x + (width - 20 - font.width(shown)) / 2;
-        graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, shown, content + 20, y + 6, TEXT, false);
+        graphics.fakeItem(new ItemStack(icon), content, y + 2);
+        LegacyGui.text(graphics, font, shown, content + 20, y + 6, TEXT, false);
     }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (tab == Tab.BUILD) {
             List<Component> lines = build.tooltip(mouseX, mouseY);
-            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            if (lines != null) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
         } else if (tab == Tab.THEMES) {
             List<Component> lines = themes.tooltip(mouseX, mouseY);
-            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            if (lines != null) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
         } else if (tab == Tab.PROJECTS) {
             List<Component> lines = projects.tooltip(mouseX, mouseY);
-            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            if (lines != null) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
         } else if (tab == Tab.SETTINGS) {
             String text = settings.tooltip(mouseX, mouseY);
             if (text != null) SettingsTooltip.render(graphics, font, text, mouseX, mouseY);
         }
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+    @Override protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         // Everything is drawn in screen coordinates by renderBg.
     }
 
@@ -224,7 +232,10 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         // Clicking anywhere else takes the focus off the search box.
         if (getFocused() instanceof EditBox box && !box.isMouseOver(mouseX, mouseY)) setFocused(null);
         // The header is hidden in the full view; the view lies where the tabs would be.
@@ -242,21 +253,27 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         }
         if (tab == Tab.BUILD && build.mouseClicked(mouseX, mouseY, button)) return true;
         if (tab == Tab.THEMES && themes.mouseClicked(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (tab == Tab.BUILD && build.mouseDragged(button, dragX, dragY)) return true;
         if (tab == Tab.THEMES && themes.mouseDragged(button, dragX, dragY)) return true;
         if (tab == Tab.PROJECTS && projects.mouseDragged(mouseY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (build.mouseReleased(button, mouseX, mouseY)) return true;
         if (themes.mouseReleased(button)) return true;
         if (projects.mouseReleased()) return true;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     /**
@@ -279,25 +296,28 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
-    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    @Override public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.keycode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         // Typing in the search box must not close the screen (E) or trigger other keys.
         if (getFocused() instanceof EditBox box && box.isVisible()
-                && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-            box.keyPressed(keyCode, scanCode, modifiers);
+                && keyCode != com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
+            box.keyPressed(event);
             return true;
         }
         if (tab == Tab.BUILD) {
             // Esc leaves the full view before it closes the desk; F opens and closes it.
-            if (build.fullView() && keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+            if (build.fullView() && keyCode == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
                 build.setFullView(false);
                 return true;
             }
-            if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_F) {
+            if (keyCode == com.mojang.blaze3d.platform.InputConstants.KEY_F) {
                 build.setFullView(!build.fullView());
                 return true;
             }
             if (build.keyPressed(keyCode)) return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 }

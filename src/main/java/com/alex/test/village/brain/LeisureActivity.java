@@ -108,7 +108,7 @@ public final class LeisureActivity extends Activity {
         }
         // A lit campfire in the village draws people in: one free moment in three by day,
         // two in three from late afternoon on, when the day's work is winding down.
-        long timeOfDay = ctx.level().getDayTime() % 24_000L;
+        long timeOfDay = ctx.level().getOverworldClockTime() % 24_000L;
         int campfireOdds = timeOfDay >= CAMPFIRE_EVENING_FROM ? 66 : 33;
         if (CampfireActivity.worthIt(ctx) && ctx.npc().getRandom().nextInt(100) < campfireOdds) {
             return new CampfireActivity();

@@ -72,8 +72,8 @@ public final class LumberPreviewTree {
     }
 
     public static LumberPreviewTree load(CompoundTag tag) {
-        LumberPreviewTree tree = new LumberPreviewTree(BlockPos.of(tag.getLong(FOOT)), !tag.contains(OURS));
-        for (long cell : tag.getLongArray(OURS)) tree.ours.add(BlockPos.of(cell));
+        LumberPreviewTree tree = new LumberPreviewTree(BlockPos.of(tag.getLongOr(FOOT, 0L)), !tag.contains(OURS));
+        for (long cell : tag.getLongArray(OURS).orElse(new long[0])) tree.ours.add(BlockPos.of(cell));
         return tree;
     }
 

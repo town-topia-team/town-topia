@@ -66,11 +66,6 @@ public final class GuardPostEvents {
         queueFrame(event.getLevel(), event.getTarget());
     }
 
-    @SubscribeEvent
-    public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        queueFrame(event.getLevel(), event.getTarget());
-    }
-
     private static void queueFrame(
             net.minecraft.world.level.LevelAccessor level,
             Entity target) {

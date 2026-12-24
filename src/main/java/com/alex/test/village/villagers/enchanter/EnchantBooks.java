@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.enchanter;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
@@ -7,8 +9,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.world.item.ArmorItem;
-import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -79,12 +79,12 @@ public final class EnchantBooks {
     }
 
     public static Holder<Enchantment> holder(ServerLevel level, Kind kind) {
-        return level.registryAccess().registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(kind.key());
+        return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(kind.key());
     }
 
     /** A book holding {@code kind} at {@code bookLevel}, readable by anvils and trades. */
     public static ItemStack makeBook(ServerLevel level, Kind kind, int bookLevel) {
-        return EnchantedBookItem.createForEnchantment(new EnchantmentInstance(holder(level, kind),
+        return EnchantmentHelper.createBook(new EnchantmentInstance(holder(level, kind),
                 Math.clamp(bookLevel, 1, kind.maxLevel())));
     }
 
@@ -116,7 +116,7 @@ public final class EnchantBooks {
                 if (entry.getKey().is(k.key())) kind = k;
             }
             out.append(kind != null ? name(kind, entry.getIntValue())
-                    : entry.getKey().unwrapKey().map(k -> k.location().getPath()).orElse("?")
+                    : entry.getKey().unwrapKey().map(k -> k.identifier().getPath()).orElse("?")
                     + " " + roman(entry.getIntValue()));
         }
         return out.length() > 0 ? out.toString() : "blank book";
@@ -222,7 +222,7 @@ public final class EnchantBooks {
                 || tool.is(Items.LEATHER_LEGGINGS) || tool.is(Items.LEATHER_BOOTS)
                 || tool.is(Items.GOLDEN_HELMET) || tool.is(Items.GOLDEN_CHESTPLATE)
                 || tool.is(Items.GOLDEN_LEGGINGS) || tool.is(Items.GOLDEN_BOOTS)) return false;
-        return rank >= 4 || tool.getItem() instanceof ArmorItem || tool.is(Items.BOW)
+        return rank >= 4 || Legacy.isArmor(tool) || tool.is(Items.BOW)
                 || tool.is(Items.CROSSBOW) || tool.is(Items.SHIELD) || tool.is(Items.SHEARS)
                 || tool.is(ItemTags.PICKAXES) || tool.is(ItemTags.AXES) || tool.is(ItemTags.HOES)
                 || tool.is(ItemTags.SWORDS);

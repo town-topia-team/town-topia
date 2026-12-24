@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.farmer;
 
+import net.minecraft.world.level.block.FarmlandBlock;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.NavGraph;
@@ -25,7 +29,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.item.Item;
@@ -540,13 +544,13 @@ public final class FarmerManager {
         while (chosen == null && priority.hasNext()) {
             ChunkKey candidate = priority.next();
             priority.remove();
-            if (level.hasChunkAt(new BlockPos((candidate.x() << 4) + 8, level.getMinBuildHeight(),
+            if (level.hasChunkAt(new BlockPos((candidate.x() << 4) + 8, level.getMinY(),
                     (candidate.z() << 4) + 8))) chosen = candidate;
         }
         for (int checked = 0; chosen == null && checked < scanChunks.size(); checked++) {
             ChunkKey candidate = scanChunks.get(scanCursor++);
             if (scanCursor >= scanChunks.size()) scanCursor = 0;
-            BlockPos probe = new BlockPos((candidate.x() << 4) + 8, level.getMinBuildHeight(),
+            BlockPos probe = new BlockPos((candidate.x() << 4) + 8, level.getMinY(),
                     (candidate.z() << 4) + 8);
             if (level.hasChunkAt(probe)) {
                 chosen = candidate;
@@ -563,7 +567,7 @@ public final class FarmerManager {
         ChunkScan scan = chunkScan;
         int minX = scan.chunk.x() << 4;
         int minZ = scan.chunk.z() << 4;
-        BlockPos probe = new BlockPos(minX + 8, level.getMinBuildHeight(), minZ + 8);
+        BlockPos probe = new BlockPos(minX + 8, level.getMinY(), minZ + 8);
         if (!level.hasChunkAt(probe)) {
             chunkScan = null;
             return;
@@ -575,7 +579,7 @@ public final class FarmerManager {
             int z = minZ + scan.nextColumn % 16;
                 if (bounds == null || !insideXZ(bounds, x, z)) continue;
                 int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) + 1;
-                int bottom = Math.max(level.getMinBuildHeight(), top - SURFACE_SCAN_DEPTH);
+                int bottom = Math.max(level.getMinY(), top - SURFACE_SCAN_DEPTH);
                 int waterInColumn = 0;
                 for (int y = top; y >= bottom; y--) {
                     BlockPos pos = new BlockPos(x, y, z);
@@ -922,7 +926,7 @@ public final class FarmerManager {
         return FarmSiteSurvey.isClearableCover(state);
     }
 
-    /** Uses the exact mapped FarmBlock search volume and NeoForge hydration hook. */
+    /** Uses the exact mapped FarmlandBlock search volume and NeoForge hydration hook. */
     public static boolean isActuallyHydrated(ServerLevel level, BlockPos farmlandPos) {
         return FarmSiteSurvey.isActuallyHydrated(level, farmlandPos);
     }
@@ -1487,12 +1491,12 @@ public final class FarmerManager {
                 double urgency = foodUrgency(level, village, now);
                 if (gate.nextBurstAt == Long.MIN_VALUE) {
                     // A farmer just loaded or hired waits a while first.
-                    gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(urgency, level.random);
+                    gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(urgency, level.getRandom());
                     return null;
                 }
                 if (now < gate.nextBurstAt) return null;
                 gate.uses = FarmerBoneMeal.burstUses(urgency);
-                gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(urgency, level.random);
+                gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(urgency, level.getRandom());
             }
         }
         BoneMealTarget target = boneMealTarget(level, village, farmer, settings, now);
@@ -1550,7 +1554,7 @@ public final class FarmerManager {
             if (gate.nextBurstAt == Long.MIN_VALUE) {
                 // First look at a farmer just loaded or hired: it waits a while, as in boneMealJob.
                 gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(
-                        foodUrgency(level, village, now), level.random);
+                        foodUrgency(level, village, now), level.getRandom());
                 return false;
             }
             if (now < gate.nextBurstAt) return false;
@@ -1568,7 +1572,7 @@ public final class FarmerManager {
             // the crops are not searched again on every poll.
             if (gate.uses <= 0) {
                 gate.nextBurstAt = now + FarmerBoneMeal.ticksUntilNextBurst(
-                        foodUrgency(level, village, now), level.random);
+                        foodUrgency(level, village, now), level.getRandom());
             }
             gate.uses = 0;
         }
@@ -2220,7 +2224,7 @@ public final class FarmerManager {
      * cane still wants the sand of the crop file: wet dirt is a field to till.
      */
     public static boolean isCaneGround(BlockState ground) {
-        return ground.is(net.minecraft.tags.BlockTags.SAND) || ground.is(net.minecraft.tags.BlockTags.DIRT);
+        return ground.is(net.minecraft.tags.BlockTags.SAND) || ground.is(net.minecraft.tags.BlockTags.SUBSTRATE_OVERWORLD);
     }
 
     private static boolean caneBaseReachable(ServerLevel level, @Nullable NavGraph graph, BlockPos base) {
@@ -3709,7 +3713,7 @@ public final class FarmerManager {
         ListTag jobsTag = new ListTag();
         for (Map.Entry<UUID, Job> entry : assignments.entrySet()) {
             CompoundTag jobTag = writeJob(entry.getValue());
-            jobTag.putUUID(TAG_FARMER, entry.getKey());
+            LegacyNbt.putUUID(jobTag, TAG_FARMER, entry.getKey());
             jobsTag.add(jobTag);
         }
         tag.put(TAG_ASSIGNMENTS, jobsTag);
@@ -3717,8 +3721,8 @@ public final class FarmerManager {
         ListTag preferredTag = new ListTag();
         for (Map.Entry<UUID, UUID> entry : preferredFarm.entrySet()) {
             CompoundTag preferred = new CompoundTag();
-            preferred.putUUID(TAG_FARMER, entry.getKey());
-            preferred.putUUID(TAG_FARM, entry.getValue());
+            LegacyNbt.putUUID(preferred, TAG_FARMER, entry.getKey());
+            LegacyNbt.putUUID(preferred, TAG_FARM, entry.getValue());
             preferredTag.add(preferred);
         }
         tag.put(TAG_PREFERRED, preferredTag);
@@ -3727,8 +3731,8 @@ public final class FarmerManager {
         for (Map.Entry<UUID, Restoration> entry : recentHarvests.entrySet()) {
             Restoration restoration = entry.getValue();
             CompoundTag pending = new CompoundTag();
-            pending.putUUID(TAG_FARMER, entry.getKey());
-            pending.putUUID(TAG_FARM, restoration.farmId());
+            LegacyNbt.putUUID(pending, TAG_FARMER, entry.getKey());
+            LegacyNbt.putUUID(pending, TAG_FARM, restoration.farmId());
             pending.putLong(TAG_TARGET, restoration.target().asLong());
             pending.putString(TAG_ITEM, BuiltInRegistries.ITEM.getKey(restoration.seed()).toString());
             restorationTag.add(pending);
@@ -3770,7 +3774,7 @@ public final class FarmerManager {
         for (Observation observation : observations.values()) {
             if (!isWater(observation)) continue;
             BlockPos pos = observation.pos();
-            waterYByColumn.computeIfAbsent(ChunkPos.asLong(pos.getX(), pos.getZ()),
+            waterYByColumn.computeIfAbsent(ChunkPos.pack(pos.getX(), pos.getZ()),
                     ignored -> new ArrayList<>()).add(pos.getY());
         }
         for (Map.Entry<Long, List<Integer>> entry : waterYByColumn.entrySet()) {
@@ -3842,9 +3846,9 @@ public final class FarmerManager {
     public void restoreState(@Nullable CompoundTag tag) {
         clear();
         if (tag == null || tag.isEmpty()) return;
-        long[] observedPos = tag.getLongArray(TAG_OBSERVED_POS);
-        byte[] observedType = tag.getByteArray(TAG_OBSERVED_TYPE);
-        long[] observedAt = tag.getLongArray(TAG_OBSERVED_AT);
+        long[] observedPos = tag.getLongArray(TAG_OBSERVED_POS).orElse(new long[0]);
+        byte[] observedType = tag.getByteArray(TAG_OBSERVED_TYPE).orElse(new byte[0]);
+        long[] observedAt = tag.getLongArray(TAG_OBSERVED_AT).orElse(new long[0]);
         ObservationType[] types = ObservationType.values();
         int observed = Math.min(observedPos.length, Math.min(observedType.length, observedAt.length));
         for (int i = 0; i < observed; i++) {
@@ -3856,21 +3860,21 @@ public final class FarmerManager {
         trimDeepWater();
         classifyOpenWater(observations, null);
 
-        ListTag farmsTag = tag.getList(TAG_FARMS, Tag.TAG_COMPOUND);
+        ListTag farmsTag = LegacyNbt.list(tag, TAG_FARMS, Tag.TAG_COMPOUND);
         for (int i = 0; i < farmsTag.size(); i++) {
-            FarmSite site = readSite(farmsTag.getCompound(i));
+            FarmSite site = readSite(farmsTag.getCompoundOrEmpty(i));
             if (site == null || site.anchors.isEmpty()) continue;
             farms.put(site.id, site);
             restoredSites.put(site.id, false);
         }
 
-        ListTag jobsTag = tag.getList(TAG_ASSIGNMENTS, Tag.TAG_COMPOUND);
+        ListTag jobsTag = LegacyNbt.list(tag, TAG_ASSIGNMENTS, Tag.TAG_COMPOUND);
         for (int i = 0; i < jobsTag.size(); i++) {
-            CompoundTag jobTag = jobsTag.getCompound(i);
-            if (!jobTag.hasUUID(TAG_FARMER)) continue;
+            CompoundTag jobTag = jobsTag.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(jobTag, TAG_FARMER)) continue;
             Job job = readJob(jobTag);
             if (job == null) continue;
-            UUID farmerId = jobTag.getUUID(TAG_FARMER);
+            UUID farmerId = LegacyNbt.getUUID(jobTag, TAG_FARMER);
             FarmSite site = farms.get(job.farmId());
             if (job.type() == JobType.FETCH_SUPPLIES) {
                 assignments.put(farmerId, job);
@@ -3886,43 +3890,43 @@ public final class FarmerManager {
             restoredAwaitingFarmer.add(farmerId);
         }
 
-        ListTag preferredTag = tag.getList(TAG_PREFERRED, Tag.TAG_COMPOUND);
+        ListTag preferredTag = LegacyNbt.list(tag, TAG_PREFERRED, Tag.TAG_COMPOUND);
         for (int i = 0; i < preferredTag.size(); i++) {
-            CompoundTag preferred = preferredTag.getCompound(i);
-            if (preferred.hasUUID(TAG_FARMER) && preferred.hasUUID(TAG_FARM)) {
-                preferredFarm.put(preferred.getUUID(TAG_FARMER), preferred.getUUID(TAG_FARM));
+            CompoundTag preferred = preferredTag.getCompoundOrEmpty(i);
+            if (LegacyNbt.hasUUID(preferred, TAG_FARMER) && LegacyNbt.hasUUID(preferred, TAG_FARM)) {
+                preferredFarm.put(LegacyNbt.getUUID(preferred, TAG_FARMER), LegacyNbt.getUUID(preferred, TAG_FARM));
             }
         }
-        ListTag restorationTag = tag.getList(TAG_RESTORATIONS, Tag.TAG_COMPOUND);
+        ListTag restorationTag = LegacyNbt.list(tag, TAG_RESTORATIONS, Tag.TAG_COMPOUND);
         for (int i = 0; i < restorationTag.size(); i++) {
-            CompoundTag pending = restorationTag.getCompound(i);
-            if (!pending.hasUUID(TAG_FARMER) || !pending.hasUUID(TAG_FARM)
+            CompoundTag pending = restorationTag.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(pending, TAG_FARMER) || !LegacyNbt.hasUUID(pending, TAG_FARM)
                     || !pending.contains(TAG_TARGET) || !pending.contains(TAG_ITEM)) continue;
-            UUID farmId = pending.getUUID(TAG_FARM);
-            ResourceLocation itemId = ResourceLocation.tryParse(pending.getString(TAG_ITEM));
+            UUID farmId = LegacyNbt.getUUID(pending, TAG_FARM);
+            Identifier itemId = Identifier.tryParse(pending.getStringOr(TAG_ITEM, ""));
             Item seed = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
             if (farms.containsKey(farmId) && seed != null) {
-                recentHarvests.put(pending.getUUID(TAG_FARMER),
-                        new Restoration(farmId, BlockPos.of(pending.getLong(TAG_TARGET)), seed));
+                recentHarvests.put(LegacyNbt.getUUID(pending, TAG_FARMER),
+                        new Restoration(farmId, BlockPos.of(pending.getLongOr(TAG_TARGET, 0L)), seed));
             }
         }
-        long[] failurePos = tag.getLongArray(TAG_FAILURE_POS);
-        int[] failureCount = tag.getIntArray(TAG_FAILURE_COUNT);
+        long[] failurePos = tag.getLongArray(TAG_FAILURE_POS).orElse(new long[0]);
+        int[] failureCount = tag.getIntArray(TAG_FAILURE_COUNT).orElse(new int[0]);
         for (int i = 0; i < Math.min(failurePos.length, failureCount.length); i++) {
             failures.put(failurePos[i], failureCount[i]);
         }
-        long[] retryPos = tag.getLongArray(TAG_RETRY_POS);
-        long[] retryAt = tag.getLongArray(TAG_RETRY_AT);
+        long[] retryPos = tag.getLongArray(TAG_RETRY_POS).orElse(new long[0]);
+        long[] retryAt = tag.getLongArray(TAG_RETRY_AT).orElse(new long[0]);
         for (int i = 0; i < Math.min(retryPos.length, retryAt.length); i++) {
             retryAfter.put(retryPos[i], retryAt[i]);
         }
-        restoredScanCursor = tag.getInt(TAG_SCAN_CURSOR);
-        validationCursor = tag.getInt(TAG_VALIDATION_CURSOR);
-        perennials.restore(tag.getCompound(TAG_PERENNIALS));
+        restoredScanCursor = tag.getIntOr(TAG_SCAN_CURSOR, 0);
+        validationCursor = tag.getIntOr(TAG_VALIDATION_CURSOR, 0);
+        perennials.restore(tag.getCompoundOrEmpty(TAG_PERENNIALS));
         // Patches are rebuilt from the pod memory and the saved observations
         // once the first chunk scan reports a change; ask for one now.
         if (observations.values().stream().anyMatch(o -> o.type() == ObservationType.COCOA
-                || o.type() == ObservationType.BERRY || o.type() == ObservationType.GLOW_BERRY) || !tag.getCompound(TAG_PERENNIALS).isEmpty()) {
+                || o.type() == ObservationType.BERRY || o.type() == ObservationType.GLOW_BERRY) || !tag.getCompoundOrEmpty(TAG_PERENNIALS).isEmpty()) {
             perennialRebuildPending = true;
         }
     }
@@ -3970,7 +3974,7 @@ public final class FarmerManager {
 
     private static CompoundTag writeSite(FarmSite site) {
         CompoundTag tag = new CompoundTag();
-        tag.putUUID(TAG_ID, site.id);
+        LegacyNbt.putUUID(tag, TAG_ID, site.id);
         tag.putBoolean(TAG_CROP_FIELD, site.cropField);
         tag.putLongArray(TAG_ANCHORS, positions(site.anchors));
         tag.putLongArray(TAG_WATER, positions(site.water));
@@ -3988,34 +3992,34 @@ public final class FarmerManager {
 
     @Nullable
     private static FarmSite readSite(CompoundTag tag) {
-        if (!tag.hasUUID(TAG_ID)) return null;
-        FarmSite site = new FarmSite(tag.getUUID(TAG_ID));
-        site.cropField = tag.getBoolean(TAG_CROP_FIELD);
-        for (long pos : tag.getLongArray(TAG_ANCHORS)) site.anchors.add(BlockPos.of(pos));
-        for (long pos : tag.getLongArray(TAG_WATER)) site.water.add(BlockPos.of(pos));
-        for (long pos : tag.getLongArray(TAG_FRUITS)) site.fruits.add(BlockPos.of(pos));
-        for (long pos : tag.getLongArray(TAG_EVER_FARMLAND)) site.everFarmland.add(BlockPos.of(pos));
-        long[] stems = tag.getLongArray(TAG_FRUIT_STEMS);
-        long[] spaces = tag.getLongArray(TAG_FRUIT_SPACES);
+        if (!LegacyNbt.hasUUID(tag, TAG_ID)) return null;
+        FarmSite site = new FarmSite(LegacyNbt.getUUID(tag, TAG_ID));
+        site.cropField = tag.getBooleanOr(TAG_CROP_FIELD, false);
+        for (long pos : tag.getLongArray(TAG_ANCHORS).orElse(new long[0])) site.anchors.add(BlockPos.of(pos));
+        for (long pos : tag.getLongArray(TAG_WATER).orElse(new long[0])) site.water.add(BlockPos.of(pos));
+        for (long pos : tag.getLongArray(TAG_FRUITS).orElse(new long[0])) site.fruits.add(BlockPos.of(pos));
+        for (long pos : tag.getLongArray(TAG_EVER_FARMLAND).orElse(new long[0])) site.everFarmland.add(BlockPos.of(pos));
+        long[] stems = tag.getLongArray(TAG_FRUIT_STEMS).orElse(new long[0]);
+        long[] spaces = tag.getLongArray(TAG_FRUIT_SPACES).orElse(new long[0]);
         for (int i = 0; i < Math.min(stems.length, spaces.length); i++) {
             site.fruitSpaces.put(BlockPos.of(stems[i]), BlockPos.of(spaces[i]));
         }
-        readCropTiles(tag.getList(TAG_INFERRED_CROPS, Tag.TAG_COMPOUND), site.inferredCrop);
-        readCropTiles(tag.getList(TAG_LAST_GROWN, Tag.TAG_COMPOUND), site.lastGrown);
-        site.lastScan = tag.getLong(TAG_LAST_SCAN);
-        site.lastValidation = tag.getLong(TAG_LAST_VALIDATION);
-        site.lastActivity = tag.getLong(TAG_LAST_ACTIVITY);
+        readCropTiles(LegacyNbt.list(tag, TAG_INFERRED_CROPS, Tag.TAG_COMPOUND), site.inferredCrop);
+        readCropTiles(LegacyNbt.list(tag, TAG_LAST_GROWN, Tag.TAG_COMPOUND), site.lastGrown);
+        site.lastScan = tag.getLongOr(TAG_LAST_SCAN, 0L);
+        site.lastValidation = tag.getLongOr(TAG_LAST_VALIDATION, 0L);
+        site.lastActivity = tag.getLongOr(TAG_LAST_ACTIVITY, 0L);
         return site;
     }
 
     /** Tiles grouped by crop id, so a field of one crop saves as one entry. */
     private static ListTag writeCropTiles(Map<BlockPos, CropDefinition> crops) {
-        Map<ResourceLocation, List<BlockPos>> tilesByCrop = new LinkedHashMap<>();
+        Map<Identifier, List<BlockPos>> tilesByCrop = new LinkedHashMap<>();
         for (Map.Entry<BlockPos, CropDefinition> entry : crops.entrySet()) {
             tilesByCrop.computeIfAbsent(entry.getValue().id(), id -> new ArrayList<>()).add(entry.getKey());
         }
         ListTag cropsTag = new ListTag();
-        for (Map.Entry<ResourceLocation, List<BlockPos>> entry : tilesByCrop.entrySet()) {
+        for (Map.Entry<Identifier, List<BlockPos>> entry : tilesByCrop.entrySet()) {
             CompoundTag cropTag = new CompoundTag();
             cropTag.putString(TAG_CROP, entry.getKey().toString());
             cropTag.putLongArray(TAG_TILES, positions(entry.getValue()));
@@ -4027,16 +4031,16 @@ public final class FarmerManager {
     /** Crops that no longer exist (a removed mod or data pack) are skipped. */
     private static void readCropTiles(ListTag cropsTag, Map<BlockPos, CropDefinition> into) {
         for (int i = 0; i < cropsTag.size(); i++) {
-            CompoundTag cropTag = cropsTag.getCompound(i);
-            CropDefinition definition = cropById(cropTag.getString(TAG_CROP));
+            CompoundTag cropTag = cropsTag.getCompoundOrEmpty(i);
+            CropDefinition definition = cropById(cropTag.getStringOr(TAG_CROP, ""));
             if (definition == null) continue;
-            for (long pos : cropTag.getLongArray(TAG_TILES)) into.put(BlockPos.of(pos), definition);
+            for (long pos : cropTag.getLongArray(TAG_TILES).orElse(new long[0])) into.put(BlockPos.of(pos), definition);
         }
     }
 
     private static CompoundTag writeJob(Job job) {
         CompoundTag tag = new CompoundTag();
-        tag.putUUID(TAG_FARM, job.farmId());
+        LegacyNbt.putUUID(tag, TAG_FARM, job.farmId());
         tag.putString(TAG_TYPE, job.type().name());
         tag.putLong(TAG_TARGET, job.target().asLong());
         if (job.interactionPos() != null) tag.putLong(TAG_STAND, job.interactionPos().asLong());
@@ -4052,24 +4056,24 @@ public final class FarmerManager {
 
     @Nullable
     private static Job readJob(CompoundTag tag) {
-        if (!tag.hasUUID(TAG_FARM) || !tag.contains(TAG_TARGET)) return null;
+        if (!LegacyNbt.hasUUID(tag, TAG_FARM) || !tag.contains(TAG_TARGET)) return null;
         JobType type;
         try {
-            type = JobType.valueOf(tag.getString(TAG_TYPE));
+            type = JobType.valueOf(tag.getStringOr(TAG_TYPE, ""));
         } catch (IllegalArgumentException unknown) {
             return null;
         }
         Item item = null;
         if (tag.contains(TAG_ITEM)) {
-            ResourceLocation itemId = ResourceLocation.tryParse(tag.getString(TAG_ITEM));
+            Identifier itemId = Identifier.tryParse(tag.getStringOr(TAG_ITEM, ""));
             item = itemId == null ? null : BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
             if (item == null) return null;
         }
-        return new Job(tag.getUUID(TAG_FARM), type, BlockPos.of(tag.getLong(TAG_TARGET)),
-                tag.contains(TAG_STAND) ? BlockPos.of(tag.getLong(TAG_STAND)) : null,
-                tag.contains(TAG_FRUIT_SPACE) ? BlockPos.of(tag.getLong(TAG_FRUIT_SPACE)) : null,
-                item, tag.getInt(TAG_SUPPLY_AMOUNT), tag.getBoolean(TAG_ORDINARY),
-                tag.getLong(TAG_EXPIRES_AT));
+        return new Job(LegacyNbt.getUUID(tag, TAG_FARM), type, BlockPos.of(tag.getLongOr(TAG_TARGET, 0L)),
+                tag.contains(TAG_STAND) ? BlockPos.of(tag.getLongOr(TAG_STAND, 0L)) : null,
+                tag.contains(TAG_FRUIT_SPACE) ? BlockPos.of(tag.getLongOr(TAG_FRUIT_SPACE, 0L)) : null,
+                item, tag.getIntOr(TAG_SUPPLY_AMOUNT, 0), tag.getBooleanOr(TAG_ORDINARY, false),
+                tag.getLongOr(TAG_EXPIRES_AT, 0L));
     }
 
     @Nullable

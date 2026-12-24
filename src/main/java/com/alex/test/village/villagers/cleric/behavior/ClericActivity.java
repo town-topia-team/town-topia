@@ -584,7 +584,7 @@ public final class ClericActivity extends WorkActivity {
         NpcEntity who = visitee;
         VillagerBrain brain = who == null ? null : ClericCare.brainOf(ctx.mgr(), who);
         long now = ctx.level().getGameTime();
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         if (who == null || brain == null || !who.isAlive()
                 || (duty == Duty.FEED && !brain.wantsFoodBrought(who))
                 || (duty == Duty.CHEER && (brain.needs().wellbeing > com.alex.test.village.stats.WellbeingSystem.SAD_THRESHOLD + 5f
@@ -664,7 +664,7 @@ public final class ClericActivity extends WorkActivity {
                 ClericCare.markFed(who, now);
                 ctx.brain().onClericCare(ctx, ClericBalance.POINTS_FOOD_DELIVERED, "brought food to " + name);
             } else {
-                ClericCare.markCheered(who, EveningSchedule.dayIndex(ctx.level().getDayTime()));
+                ClericCare.markCheered(who, EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()));
                 ctx.brain().onClericCare(ctx, ClericBalance.POINTS_CHEERED_UP, "cheered up " + name);
             }
         } else {
@@ -679,11 +679,11 @@ public final class ClericActivity extends WorkActivity {
     // =========================================================================
 
     private static boolean prayerDue(Context ctx) {
-        long dayTime = Math.floorMod(ctx.level().getDayTime(), (long) EveningSchedule.DAY_TICKS);
+        long dayTime = Math.floorMod(ctx.level().getOverworldClockTime(), (long) EveningSchedule.DAY_TICKS);
         if (dayTime >= MORNING_END_DAY_TIME) return false;
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         if (ctx.npc().getBrainData().contains(TAG_PRAYER_DAY)
-                && ctx.npc().getBrainData().getLong(TAG_PRAYER_DAY) == day) {
+                && ctx.npc().getBrainData().getLongOr(TAG_PRAYER_DAY, 0L) == day) {
             return false;
         }
         // Another cleric leads it today; this one keeps the rounds covered.
@@ -699,7 +699,7 @@ public final class ClericActivity extends WorkActivity {
         duty = Duty.PRAYER;
         prayerSpot = ctx.mgr().getTownHallSpot(ctx.npc().blockPosition());
         // Whatever happens next, it does not try again today.
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         ctx.npc().getBrainData().putLong(TAG_PRAYER_DAY, day);
         ClericCare.claimPrayer(ctx.mgr().getVillageId(), ctx.npc(), day);
         if (prayerSpot == null) {
@@ -725,7 +725,7 @@ public final class ClericActivity extends WorkActivity {
         }
         ctx.npc().holdStillForAnimation();
         prayerBook.tick(ctx.npc(), PRAYER_READ_TICKS - prayerTicks);
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         if (prayerTicks % 20 == 0) blessVillagersNear(ctx, PRAYER_NEAR, day, false);
         if (++prayerTicks < PRAYER_READ_TICKS) return;
 

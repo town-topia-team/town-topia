@@ -30,8 +30,8 @@ final class VillagerSkillsNbt {
     static void loadExperience(CompoundTag tag, Map<Profession, Float> experience) {
         experience.clear();
         if (!tag.contains(TAG_SKILLS)) return;
-        CompoundTag skills = tag.getCompound(TAG_SKILLS);
-        for (String key : skills.getAllKeys()) {
+        CompoundTag skills = tag.getCompoundOrEmpty(TAG_SKILLS);
+        for (String key : skills.keySet()) {
             Profession profession = Profession.byName(key);
             // byName falls back to NONE for anything unrecognised, which would
             // silently pile a removed profession's history onto the jobless
@@ -39,7 +39,7 @@ final class VillagerSkillsNbt {
             if (profession == Profession.NONE && !Profession.NONE.name().equals(key)) continue;
             // An old name folded into a job (QUARRYMAN -> RELIC_HUNTER) can meet
             // that job's own entry: keep the higher, never the last one read.
-            experience.merge(profession, skills.getFloat(key), Math::max);
+            experience.merge(profession, skills.getFloatOr(key, 0f), Math::max);
         }
     }
 }

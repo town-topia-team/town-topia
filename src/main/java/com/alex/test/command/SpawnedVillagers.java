@@ -1,5 +1,11 @@
 package com.alex.test.command;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -35,8 +41,8 @@ public final class SpawnedVillagers extends SavedData {
     private static final String GEN_KEY = "dv_spawn_gen";
 
     private static final String DATA_NAME = "dynamicvillages_spawned_villagers";
-    private static final SavedData.Factory<SpawnedVillagers> FACTORY =
-            new SavedData.Factory<>(SpawnedVillagers::new, SpawnedVillagers::load, null);
+    private static final SavedDataType<SpawnedVillagers> FACTORY =
+            LegacySavedData.type(DATA_NAME, SpawnedVillagers::new, SpawnedVillagers::load, SpawnedVillagers::save);
 
     /** How many clears so far. */
     private int generation;
@@ -44,7 +50,7 @@ public final class SpawnedVillagers extends SavedData {
     private final Set<UUID> spawned = new HashSet<>();
 
     private static SpawnedVillagers get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     /** Marks a villager the command just made. */
@@ -69,7 +75,7 @@ public final class SpawnedVillagers extends SavedData {
         java.util.List<NpcEntity> bodies = new java.util.ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
             for (net.minecraft.world.entity.Entity entity : level.getAllEntities()) {
-                if (entity instanceof NpcEntity npc && npc.getTags().contains(TAG)) bodies.add(npc);
+                if (entity instanceof NpcEntity npc && npc.entityTags().contains(TAG)) bodies.add(npc);
             }
         }
         for (NpcEntity npc : bodies) {
@@ -105,15 +111,14 @@ public final class SpawnedVillagers extends SavedData {
      */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityJoin(EntityJoinLevelEvent event) {
-        if (!(event.getEntity() instanceof NpcEntity npc) || !npc.getTags().contains(TAG)) return;
+        if (!(event.getEntity() instanceof NpcEntity npc) || !npc.entityTags().contains(TAG)) return;
         if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
         SpawnedVillagers data = get(sl.getServer());
-        if (npc.getPersistentData().getInt(GEN_KEY) >= data.generation) return;
+        if (npc.getPersistentData().getIntOr(GEN_KEY, 0) >= data.generation) return;
         forget(VillageManagerRegistry.get(sl.getServer()), npc.getNpcId());
         event.setCanceled(true);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("Generation", generation);
         ListTag ids = new ListTag();
@@ -124,11 +129,11 @@ public final class SpawnedVillagers extends SavedData {
 
     private static SpawnedVillagers load(CompoundTag tag, HolderLookup.Provider registries) {
         SpawnedVillagers data = new SpawnedVillagers();
-        data.generation = tag.getInt("Generation");
-        ListTag ids = tag.getList("Spawned", Tag.TAG_STRING);
+        data.generation = tag.getIntOr("Generation", 0);
+        ListTag ids = LegacyNbt.list(tag, "Spawned", Tag.TAG_STRING);
         for (int i = 0; i < ids.size(); i++) {
             try {
-                data.spawned.add(UUID.fromString(ids.getString(i)));
+                data.spawned.add(UUID.fromString(ids.getStringOr(i, "")));
             } catch (IllegalArgumentException ignored) {
                 // A broken id: nothing to clear for it.
             }

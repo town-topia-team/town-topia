@@ -1,5 +1,11 @@
 package com.alex.test.testkit;
 
+import com.alex.test.util.LegacyTime;
+
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.ModItems;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
@@ -20,7 +26,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import javax.annotation.Nullable;
@@ -222,7 +228,7 @@ public final class ShowcaseVillage {
         // Morning, so every profession starts the day in work rather than in
         // bed. Without it the command lands whenever the world happens to be
         // and the first thing an observer sees is everyone asleep.
-        level.setDayTime(1000L);
+        LegacyTime.setDayTime(level, 1000L);
 
         int buildings = mgr.getBuildings().size();
         int valid = (int) mgr.getBuildings().stream().filter(Building::isValid).count();
@@ -274,7 +280,7 @@ public final class ShowcaseVillage {
         int minZ = ((oz + FOREST_NEAR_Z - (FOREST_ROWS * FOREST_SPACING) - 12) >> 4) << 4;
         int maxZ = (((oz + MOUNTAIN_NORTH_Z + (MOUNTAIN_RADIUS_Z * 2) + 8) >> 4) << 4) + 16;
         net.minecraft.world.phys.AABB site = new net.minecraft.world.phys.AABB(
-                minX, level.getMinBuildHeight(), minZ, maxX, level.getMaxBuildHeight(), maxZ);
+                minX, level.getMinY(), minZ, maxX, (level.getMaxY() + 1), maxZ);
         for (net.minecraft.world.entity.decoration.ItemFrame frame
                 : level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ItemFrame.class, site)) {
             ItemStack token = frame.getItem();
@@ -439,13 +445,13 @@ public final class ShowcaseVillage {
         // stock left for the rancher to breed back.
         ScenarioBuilder.Room cattle = pen(level, px, feetY, slotZ(oz, 2), false,
                 ModItems.RANCH.get());
-        stockPen(level, px, feetY, slotZ(oz, 2), EntityType.COW, 6, 0);
-        stockPen(level, px, feetY, slotZ(oz, 2), EntityType.PIG, 4, 4);
+        stockPen(level, px, feetY, slotZ(oz, 2), EntityTypes.COW, 6, 0);
+        stockPen(level, px, feetY, slotZ(oz, 2), EntityTypes.PIG, 4, 4);
         landmarks.put("ranch (cattle)", cattle.doorPos());
 
         ScenarioBuilder.Room flock = pen(level, px, feetY, slotZ(oz, 3), false,
                 ModItems.RANCH.get());
-        stockPen(level, px, feetY, slotZ(oz, 3), EntityType.SHEEP, 8, 0);
+        stockPen(level, px, feetY, slotZ(oz, 3), EntityTypes.SHEEP, 8, 0);
         landmarks.put("ranch (sheep)", flock.doorPos());
 
         return 4 * (PEN_WIDTH + 2) * (PEN_DEPTH + 2) * 3;
@@ -477,7 +483,7 @@ public final class ShowcaseVillage {
     private static List<BlockPos> plantField(ServerLevel level, int minX, int feetY,
                                              int minZ, int age) {
         BlockState farmland = Blocks.FARMLAND.defaultBlockState()
-                .setValue(FarmBlock.MOISTURE, 7);
+                .setValue(FarmlandBlock.MOISTURE, 7);
         Block[] rotation = { Blocks.WHEAT, Blocks.CARROTS, Blocks.POTATOES };
         int waterZ = minZ + PEN_DEPTH / 2;
         List<BlockPos> ripe = new ArrayList<>();
@@ -522,9 +528,9 @@ public final class ShowcaseVillage {
     private static void stockPen(ServerLevel level, int minX, int feetY, int minZ,
                                  EntityType<?> type, int count, int rowOffset) {
         for (int i = 0; i < count; i++) {
-            Entity animal = type.create(level);
+            Entity animal = Legacy.create(type, level);
             if (animal == null) continue;
-            animal.moveTo(minX + 1.5 + (i % 4) * 2, feetY,
+            animal.snapTo(minX + 1.5 + (i % 4) * 2, feetY,
                     minZ + 1.5 + rowOffset + (i / 4) * 2, 0, 0);
             level.addFreshEntity(animal);
         }

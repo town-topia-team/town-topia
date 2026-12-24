@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.builder.behavior;
 
+import com.alex.test.util.LegacyNbt;
+
+import net.minecraft.world.level.block.entity.SignTextSlot;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.BuilderMove;
 import com.alex.test.animation.VillagerAnimationState;
@@ -207,7 +213,7 @@ final class BuildSiteWork {
             return false;
         }
         long now = ctx.level().getGameTime();
-        String dimension = ctx.level().dimension().location().toString();
+        String dimension = ctx.level().dimension().identifier().toString();
         for (BuildProjects.Project project : BuildProjects.get(ctx.level().getServer()).forVillage(ctx.mgr().getVillageId())) {
             if (freeEnd(ctx, project, dimension, now) != null) return true;
         }
@@ -750,18 +756,18 @@ final class BuildSiteWork {
         BlockEntity entity = level.getBlockEntity(pos);
         if (entity == null) return;
         // A file may come from anyone: data vanilla lets only operators set is left out, a sign's words aside.
-        boolean opOnly = WalkFeel.buildSafeData && entity.onlyOpCanSetNbt();
+        boolean opOnly = WalkFeel.buildSafeData && entity.getType().onlyOpCanSetNbt();
         if (opOnly && !(entity instanceof SignBlockEntity)) return;
         CompoundTag tag = saved.copy();
         tag.putInt("x", pos.getX());
         tag.putInt("y", pos.getY());
         tag.putInt("z", pos.getZ());
         try {
-            entity.loadWithComponents(tag, level.registryAccess());
+            LegacyNbt.loadBlockEntity(entity, tag, level.registryAccess());
             if (opOnly && entity instanceof SignBlockEntity sign) {
                 // A sign's click command runs at operator level for whoever clicks it.
-                sign.setText(withoutClicks(sign.getFrontText()), true);
-                sign.setText(withoutClicks(sign.getBackText()), false);
+                sign.setText(withoutClicks(sign.getText(SignTextSlot.FRONT)), SignTextSlot.FRONT);
+                sign.setText(withoutClicks(sign.getText(SignTextSlot.BACK)), SignTextSlot.BACK);
             }
             entity.setChanged();
         } catch (RuntimeException e) {
@@ -771,12 +777,11 @@ final class BuildSiteWork {
 
     /** The sign's words and colours, with no click action on any line (the filtered lines too). */
     private static SignText withoutClicks(SignText text) {
-        SignText out = text;
-        for (int line = 0; line < text.getMessages(false).length; line++) {
-            out = out.setMessage(line, withoutClicks(text.getMessage(line, false)),
-                    withoutClicks(text.getMessage(line, true)));
-        }
-        return out;
+        List<Component> raw = new java.util.ArrayList<>();
+        List<Component> filtered = new java.util.ArrayList<>();
+        for (Component line : text.getMessages(false)) raw.add(withoutClicks(line));
+        for (Component line : text.getMessages(true)) filtered.add(withoutClicks(line));
+        return new SignText(raw, filtered, text.getColor(), text.hasGlowingText());
     }
 
     private static Component withoutClicks(Component part) {
@@ -1135,7 +1140,7 @@ final class BuildSiteWork {
 
     private static boolean filled(BuildProjects.Project project, Blueprint blueprint, BlockPos world) {
         BlockState wanted = BuildSite.wanted(blueprint, world.subtract(project.origin));
-        return wanted != null && wanted.blocksMotion();
+        return wanted != null && Legacy.blocksMotion(wanted);
     }
 
     // =========================================================================
@@ -1208,7 +1213,7 @@ final class BuildSiteWork {
 
     @Nullable
     private BuildProjects.Project claim(Activity.Context ctx, BuildProjects projects, long now) {
-        String dimension = ctx.level().dimension().location().toString();
+        String dimension = ctx.level().dimension().identifier().toString();
         for (BuildProjects.Project project : projects.forVillage(ctx.mgr().getVillageId())) {
             End free = freeEnd(ctx, project, dimension, now);
             if (free == null) continue;
@@ -1315,7 +1320,7 @@ final class BuildSiteWork {
         diary(ctx, "BUILDER " + message);
         DynamicVillages.LOGGER.info("[Builder] {} at {}", message, project.origin.toShortString());
         ServerPlayer orderer = project.orderedBy == null ? null : server.getPlayerList().getPlayer(project.orderedBy);
-        if (orderer != null) orderer.displayClientMessage(Component.literal(message), false);
+        if (orderer != null) orderer.sendSystemMessage(Component.literal(message), false);
         BuildOrders.changed(server, project.villageId);
         // All of it stands: he takes a step back and looks at it, before anything else (poses go first in tick).
         Vec3 middle = middle(project, blueprint);

@@ -50,7 +50,7 @@ final class NaturalBlocks {
         }
         if (state.is(BlockTags.LOGS)) return Kind.LOG;
         if (block == Blocks.SANDSTONE || block == Blocks.RED_SANDSTONE) return Kind.SANDSTONE;
-        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+        if (state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
                 || state.is(BlockTags.BASE_STONE_NETHER) || state.is(Tags.Blocks.ORES)
                 || state.is(Tags.Blocks.GRAVELS) || state.is(BlockTags.FLOWERS) || state.is(BlockTags.SAPLINGS)
                 || state.is(BlockTags.CROPS) || EXTRA.contains(block)) {
@@ -80,7 +80,7 @@ final class NaturalBlocks {
                 || state.is(Tags.Blocks.ORES) || ROCK_EXTRA.contains(block)) {
             return Land.ROCK;
         }
-        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(Tags.Blocks.GRAVELS)
+        if (state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(BlockTags.SAND) || state.is(Tags.Blocks.GRAVELS)
                 || SOIL_EXTRA.contains(block)) {
             return Land.SOIL;
         }

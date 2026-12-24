@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.saveddata.maps.MapDecorationTypes;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import com.alex.test.util.Legacy;
 
 /**
  * A copy of the village map to hold or hang up: an ordinary Minecraft map, filled in with what the Cartographer drew,
@@ -30,7 +31,7 @@ public final class HeldMap {
     private HeldMap() {}
 
     static MapDrawing.Answer copy(ServerPlayer player, VillageManager village) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         VillageMap map = VillageMaps.find(village);
         int[] land = village.landChunks();
         if (map == null || land == null || map.drawnOf(land) == 0) {
@@ -43,7 +44,7 @@ public final class HeldMap {
             return MapDrawing.Answer.no(noPaper());
         }
         ItemStack copy = draw(level, village, map, land);
-        if (!player.getInventory().add(copy)) player.drop(copy, false);
+        if (!player.getInventory().add(copy)) Legacy.drop(player, copy, false);
         return MapDrawing.Answer.yes(Tr.c("screen.dynamicvillages.village_map.copy.done", "Here is your copy of the map."));
     }
 
@@ -91,7 +92,7 @@ public final class HeldMap {
         // Minecraft only makes maps on its own grid, which would cut most villages in two; reading one from a save
         // takes any middle.
         CompoundTag tag = new CompoundTag();
-        tag.putString("dimension", level.dimension().location().toString());
+        tag.putString("dimension", level.dimension().identifier().toString());
         tag.putInt("xCenter", centreX);
         tag.putInt("zCenter", centreZ);
         tag.putByte("scale", scale);
@@ -99,7 +100,9 @@ public final class HeldMap {
         tag.putBoolean("trackingPosition", true);
         // Without the list reading it back writes a warning to the log.
         tag.put("banners", new net.minecraft.nbt.ListTag());
-        MapItemSavedData data = MapItemSavedData.load(tag, level.registryAccess());
+        // 26.3 reads a map save through its codec (the same keys).
+        MapItemSavedData data = MapItemSavedData.CODEC.parse(
+                level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), tag).getOrThrow();
         data.setDirty();
         MapId id = level.getFreeMapId();
         level.setMapData(id, data);

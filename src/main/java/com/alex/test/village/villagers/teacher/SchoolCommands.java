@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.teacher;
 
+import com.alex.test.util.LegacyTime;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -37,7 +41,7 @@ public final class SchoolCommands {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("school")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> status(ctx.getSource()))
                 .then(Commands.literal("time")
                         .then(Commands.argument("part", StringArgumentType.word())
@@ -88,10 +92,10 @@ public final class SchoolCommands {
             }
             source.sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.YELLOW), false);
         }
-        String clock = SchoolDay.clock((int) Math.floorMod(level.getDayTime(), 24000L));
+        String clock = SchoolDay.clock((int) Math.floorMod(level.getOverworldClockTime(), 24000L));
         source.sendSuccess(() -> Component.literal("Time " + clock + ", "
-                + SchoolDay.phase(level.getDayTime(), true).name().toLowerCase(Locale.ROOT)
-                + ", next bell " + SchoolDay.nextBell(level.getDayTime(), true)), false);
+                + SchoolDay.phase(level.getOverworldClockTime(), true).name().toLowerCase(Locale.ROOT)
+                + ", next bell " + SchoolDay.nextBell(level.getOverworldClockTime(), true)), false);
         return schools;
     }
 
@@ -112,11 +116,11 @@ public final class SchoolCommands {
             return 0;
         }
         ServerLevel level = source.getLevel();
-        long now = level.getDayTime();
+        long now = level.getOverworldClockTime();
         long dayStart = now - Math.floorMod(now, 24000L);
         long to = dayStart + target - 20;
         if (to <= now) to += 24000L;
-        for (ServerLevel l : level.getServer().getAllLevels()) l.setDayTime(to);
+        LegacyTime.setDayTime(level, to); // one clock for every dimension, as 1.21.1's loop over levels set
         String clock = SchoolDay.clock(target);
         source.sendSuccess(() -> Component.literal("Clock moved forward to just before " + clock + "."), true);
         return 1;

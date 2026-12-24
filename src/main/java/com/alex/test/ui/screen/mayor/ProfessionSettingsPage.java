@@ -1,12 +1,16 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.village.DefenderTeamRules;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
@@ -128,7 +132,7 @@ final class ProfessionSettingsPage extends MayorPart {
         return entries;
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
         int y = top() + PAGE_Y;
         int width = innerW();
@@ -140,8 +144,8 @@ final class ProfessionSettingsPage extends MayorPart {
             renderMinerPage(graphics, mouseX, mouseY);
             return;
         }
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.settings_for_the_whole_village", "Settings for the whole village"), x, y, GOLD, false);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.one_villager_s_own_settings_right", "One villager's own settings: right click it."),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.settings_for_the_whole_village", "Settings for the whole village"), x, y, GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.one_villager_s_own_settings_right", "One villager's own settings: right click it."),
                 x, y + 12, MUTED, false);
 
         List<ProfessionSummary> entries = professionSummaries();
@@ -159,11 +163,11 @@ final class ProfessionSettingsPage extends MayorPart {
             boolean hovered = inside(mouseX, mouseY, x + 1, rowY + 1, width - 2, PROFESSION_ROW_H - 1);
             graphics.fill(x + 1, rowY + 1, x + width - 1, rowY + PROFESSION_ROW_H - 1,
                     hovered ? ROW_HOVER : ROW);
-            graphics.renderFakeItem(icon(entry.iconItemId()), x + 7, rowY + 8);
-            graphics.drawString(font, professionName(entry.name()), x + 31, rowY + 5, TEXT, false);
+            graphics.fakeItem(icon(entry.iconItemId()), x + 7, rowY + 8);
+            LegacyGui.text(graphics, font, professionName(entry.name()), x + 31, rowY + 5, TEXT, false);
             String count = entry.count() == 1 ? Tr.s("screen.dynamicvillages.mayor.one_villager", "1 villager") : Tr.s("screen.dynamicvillages.mayor.n_villagers", "%s villagers", entry.count());
-            graphics.drawString(font, count, x + width - 10 - font.width(count), rowY + 5, GOLD, false);
-            graphics.drawString(font, entry.name().equals("Miner")
+            LegacyGui.text(graphics, font, count, x + width - 10 - font.width(count), rowY + 5, GOLD, false);
+            LegacyGui.text(graphics, font, entry.name().equals("Miner")
                             ? Tr.s("screen.dynamicvillages.mayor.professions.miner", "Longest side tunnel in any mine") + "  >"
                             : DefenderTeamRules.Role.byLabel(entry.name()) != null
                             ? Tr.s("screen.dynamicvillages.mayor.professions.defender", "How they answer fights") + "  >"
@@ -178,12 +182,12 @@ final class ProfessionSettingsPage extends MayorPart {
                 listH - 8, listScroll, maxScroll);
     }
 
-    private void renderMinerPage(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderMinerPage(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
         int y = top() + PAGE_Y;
         int width = innerW();
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.professions", "< Professions"), x, y, GOLD, false);
-        graphics.drawString(font, Profession.MINER.shownName(), x, y + 23, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.professions", "< Professions"), x, y, GOLD, false);
+        LegacyGui.text(graphics, font, Profession.MINER.shownName(), x, y + 23, TEXT, false);
         // Wrapped, not cut short: the card used to keep room for a button it
         // does not have, and its one line of explanation ended in "...".
         drawWrappedCard(graphics, x, y + 40, width, MINER_CARD_H, Items.IRON_PICKAXE,
@@ -193,34 +197,34 @@ final class ProfessionSettingsPage extends MayorPart {
         int controlY = y + MINER_CONTROL_Y;
         graphics.fill(x, controlY, x + width, controlY + 32, PANEL_BORDER);
         graphics.fill(x + 1, controlY + 1, x + width - 1, controlY + 31, ROW);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.longest_side_tunnel", "Longest side tunnel"), x + 9, controlY + 12, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.longest_side_tunnel", "Longest side tunnel"), x + 9, controlY + 12, TEXT, false);
         drawSegment(graphics, x + width - 116, controlY + 7, 25,
                 false, "-", mouseX, mouseY);
         String amount = value == 1 ? Tr.s("screen.dynamicvillages.mayor.miner.one_block", "1 block") : Tr.s("screen.dynamicvillages.mayor.miner.blocks", "%s blocks", value);
-        graphics.drawString(font, amount, x + width - 83, controlY + 12, GOLD, false);
+        LegacyGui.text(graphics, font, amount, x + width - 83, controlY + 12, GOLD, false);
         drawSegment(graphics, x + width - 27, controlY + 7, 25,
                 false, "+", mouseX, mouseY);
         int noteY = controlY + 40;
         for (FormattedCharSequence line : font.split(Tr.c("screen.dynamicvillages.mayor.miner.note", "0 means no side tunnels. Two mines close together split the rock between them, so their side tunnels may stop early."),
                 width - 4)) {
-            graphics.drawString(font, line, x + 2, noteY, MUTED, false);
+            LegacyGui.text(graphics, font, line, x + 2, noteY, MUTED, false);
             noteY += 10;
         }
         noteY += 4;
         for (FormattedCharSequence line : font.split(Tr.c("screen.dynamicvillages.mayor.miner.own_mine",
                         "No mine digs longer side tunnels than this. To give one mine shorter ones, right-click its token, or use Manage mine under Buildings."),
                 width - 4)) {
-            graphics.drawString(font, line, x + 2, noteY, MUTED, false);
+            LegacyGui.text(graphics, font, line, x + 2, noteY, MUTED, false);
             noteY += 10;
         }
     }
 
-    private void renderDefenderRolePage(GuiGraphics graphics, DefenderTeamRules.Role role, int mouseX, int mouseY) {
+    private void renderDefenderRolePage(GuiGraphicsExtractor graphics, DefenderTeamRules.Role role, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
         int y = top() + PAGE_Y;
         int width = innerW();
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.professions", "< Professions"), x, y, GOLD, false);
-        graphics.drawString(font, role.profession().shownName(), x, y + 23, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.professions", "< Professions"), x, y, GOLD, false);
+        LegacyGui.text(graphics, font, role.profession().shownName(), x, y + 23, TEXT, false);
         String plural = rolePlural(role);
         drawWrappedCard(graphics, x, y + 40, width, MINER_CARD_H,
                 role == DefenderTeamRules.Role.ARCHER ? Items.BOW
@@ -244,7 +248,7 @@ final class ProfessionSettingsPage extends MayorPart {
                 ? Tr.s("screen.dynamicvillages.mayor.role.note.everyone", "Defenders per monster is set to Everyone, so every defender goes to every fight.")
                 : Tr.s("screen.dynamicvillages.mayor.role.note", "A %s always fights a monster that hits it or comes close, whatever is set here.", role.profession().shownName().toLowerCase(Locale.ROOT));
         for (FormattedCharSequence line : font.split(Component.literal(note), width - 4)) {
-            graphics.drawString(font, line, x + 2, noteY, MUTED, false);
+            LegacyGui.text(graphics, font, line, x + 2, noteY, MUTED, false);
             noteY += 10;
         }
         if (inside(mouseX, mouseY, x, y + DEFENDER_ANSWER_Y, width, RULE_ROW_H)) {
@@ -255,22 +259,22 @@ final class ProfessionSettingsPage extends MayorPart {
     }
 
     /** A card whose explanation wraps onto as many lines as fit, instead of ending in "...". */
-    private void drawWrappedCard(GuiGraphics graphics, int x, int y, int width, int height, Item icon,
+    private void drawWrappedCard(GuiGraphicsExtractor graphics, int x, int y, int width, int height, Item icon,
                                  String title, String description) {
         graphics.fill(x, y, x + width, y + height, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, ROW);
-        graphics.renderFakeItem(new ItemStack(icon), x + 8, y + (height - 16) / 2);
-        graphics.drawString(font, title, x + 31, y + 6, TEXT, false);
+        graphics.fakeItem(new ItemStack(icon), x + 8, y + (height - 16) / 2);
+        LegacyGui.text(graphics, font, title, x + 31, y + 6, TEXT, false);
         int lineY = y + 17;
         for (FormattedCharSequence line : font.split(Component.literal(description), width - 39)) {
             if (lineY + 9 > y + height - 2) break;
-            graphics.drawString(font, line, x + 31, lineY, MUTED, false);
+            LegacyGui.text(graphics, font, line, x + 31, lineY, MUTED, false);
             lineY += 10;
         }
     }
 
     /** The thin bar inside the list's right edge. */
-    private static void drawScrollbar(GuiGraphics graphics, int x, int y, int height,
+    private static void drawScrollbar(GuiGraphicsExtractor graphics, int x, int y, int height,
                                       int scroll, int maxScroll) {
         graphics.fill(x, y, x + 3, y + height, 0xFF080808);
         int thumbH = Math.max(16, height / (maxScroll + 1));
@@ -342,7 +346,7 @@ final class ProfessionSettingsPage extends MayorPart {
                         MinerSettingsSchema.MAX_SIDE_BRANCH_DISTANCE, current + delta));
                 if (next != current) {
                     menu.setMinerSideBranchDistanceLocally(next);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             new MayorTradePayloads.SetMinerBranchDistance(menu.mayorId(), next));
                 }
                 return true;

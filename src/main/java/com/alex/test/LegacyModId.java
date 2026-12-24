@@ -3,7 +3,7 @@ package com.alex.test;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.Registry;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
@@ -66,22 +66,22 @@ public final class LegacyModId {
     /** villagermod:npc and dynamicvillages:npc -> towntopia:npc, and so on for items, menus and tabs. */
     private static void aliasOldNames(RegisterEvent event) {
         Registry<?> registry = event.getRegistry();
-        for (ResourceLocation id : List.copyOf(registry.keySet())) {
+        for (Identifier id : List.copyOf(registry.keySet())) {
             if (!id.getNamespace().equals(DynamicVillages.MODID)) continue;
             // A set: NeoForge throws when the same alias is added twice.
-            Set<ResourceLocation> oldIds = new LinkedHashSet<>();
+            Set<Identifier> oldIds = new LinkedHashSet<>();
             for (String namespace : OLD_NAMESPACES) {
-                oldIds.add(ResourceLocation.fromNamespaceAndPath(namespace, id.getPath()));
+                oldIds.add(Identifier.fromNamespaceAndPath(namespace, id.getPath()));
             }
             String oldPath = RENAMED_FROM.get(id.getPath());
             if (oldPath != null) {
-                oldIds.add(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, oldPath));
+                oldIds.add(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, oldPath));
                 for (String namespace : OLD_NAMESPACES) {
-                    oldIds.add(ResourceLocation.fromNamespaceAndPath(namespace, oldPath));
+                    oldIds.add(Identifier.fromNamespaceAndPath(namespace, oldPath));
                 }
             }
             oldIds.remove(id);
-            for (ResourceLocation oldId : oldIds) registry.addAlias(oldId, id);
+            for (Identifier oldId : oldIds) registry.addAlias(oldId, id);
         }
     }
 
@@ -111,8 +111,13 @@ public final class LegacyModId {
      * once, so the player's settings carry over. Call before registering that config.
      */
     static void copyOldConfig(ModConfig.Type type) {
+        copyOldConfig(type.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** {@code kind} is the file's suffix, e.g. "common" for {@code <id>-common.toml}. */
+    static void copyOldConfig(String kind) {
         Path dir = FMLPaths.CONFIGDIR.get();
-        String suffix = "-" + type.name().toLowerCase(Locale.ROOT) + ".toml";
+        String suffix = "-" + kind + ".toml";
         Path newFile = dir.resolve(DynamicVillages.MODID + suffix);
         if (Files.exists(newFile)) return;
         for (String namespace : OLD_NAMESPACES) {
@@ -135,10 +140,10 @@ public final class LegacyModId {
 
     /** Ids from our data packs (crop definitions) that old saves stored under an old namespace. */
     @Nullable
-    public static ResourceLocation parse(String raw) {
-        ResourceLocation id = ResourceLocation.tryParse(raw);
+    public static Identifier parse(String raw) {
+        Identifier id = Identifier.tryParse(raw);
         if (id == null || !OLD_NAMESPACES.contains(id.getNamespace())) return id;
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, id.getPath());
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, id.getPath());
     }
 
     /** Moves a value saved under an old key to its new key, in place. */

@@ -4,7 +4,7 @@ import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.druid.DruidMoves;
 import com.alex.test.village.villagers.lumberjack.LumberPreviewTree;
 import com.alex.test.village.villagers.teacher.TeachMoves;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.geckolib.animation.RawAnimation;
 
 import java.util.List;
 

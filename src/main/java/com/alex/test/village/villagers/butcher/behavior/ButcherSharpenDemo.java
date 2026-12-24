@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.butcher.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -92,12 +94,12 @@ public final class ButcherSharpenDemo {
                     + ". Face an open spot and try again.");
         }
 
-        NpcEntity butcher = DynamicVillages.NPC.get().create(level);
+        NpcEntity butcher = Legacy.create(DynamicVillages.NPC.get(), level);
         if (butcher == null) {
             if (placed) level.setBlockAndUpdate(grindstone, Blocks.AIR.defaultBlockState());
             return Component.literal("Could not create the demo butcher.");
         }
-        butcher.moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, looking.toYRot(), 0f);
+        butcher.snapTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, looking.toYRot(), 0f);
         butcher.setCustomName(Component.literal("sharpen demo"));
         butcher.setCustomNameVisible(true);
         butcher.setNoAi(true);

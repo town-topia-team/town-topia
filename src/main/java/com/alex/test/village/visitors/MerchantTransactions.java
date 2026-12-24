@@ -75,7 +75,7 @@ public final class MerchantTransactions {
     }
 
     public static Outcome sell(ServerPlayer player, VisitorEntity merchant, int offerIndex, boolean half) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         VillageManager village = merchant.getVillageId() == null ? null
                 : VillageManagerRegistry.get(level.getServer()).get(merchant.getVillageId());
         if (!isOpenForPlayer(level, village, merchant) || player.distanceToSqr(merchant) >= SELL_RANGE_SQ)

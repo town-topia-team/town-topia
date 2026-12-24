@@ -94,7 +94,7 @@ final class RaidTrace {
         clear();
         ways.addAll(get(tag, "ways"));
         fallen.addAll(get(tag, "fallen"));
-        pastDay = tag.contains("pastDay") ? tag.getLong("pastDay") : Long.MIN_VALUE;
+        pastDay = tag.contains("pastDay") ? tag.getLongOr("pastDay", 0L) : Long.MIN_VALUE;
         pastWays = get(tag, "pastWays");
         pastFallen = get(tag, "pastFallen");
     }
@@ -104,6 +104,6 @@ final class RaidTrace {
     }
 
     private static List<BlockPos> get(CompoundTag tag, String key) {
-        return Arrays.stream(tag.getLongArray(key)).mapToObj(BlockPos::of).toList();
+        return Arrays.stream(tag.getLongArray(key).orElse(new long[0])).mapToObj(BlockPos::of).toList();
     }
 }

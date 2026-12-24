@@ -8,7 +8,7 @@ import dev.diorama.render.MapViewport;
 import dev.diorama.waypoint.Waypoints;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
@@ -32,7 +32,7 @@ public final class DioramaOverlay {
     private DioramaOverlay() {}
 
     /** Draws borders and icons for the villages in the shown dimension, and remembers where they are for hover. */
-    public static void draw(GuiGraphics g, MapViewport.View view) {
+    public static void draw(GuiGraphicsExtractor g, MapViewport.View view) {
         icons.clear();
         areas.clear();
         if (!ClientMaps.diorama() || (ClientMaps.current().isEmpty() && ClientMaps.markers().isEmpty())) return;
@@ -104,7 +104,7 @@ public final class DioramaOverlay {
         return new float[] {l, t, r, b};
     }
 
-    private static void outline(GuiGraphics g, float[] box, int rgb, boolean round, int fillAlpha, int lineAlpha) {
+    private static void outline(GuiGraphicsExtractor g, float[] box, int rgb, boolean round, int fillAlpha, int lineAlpha) {
         int l = Math.round(box[0]), t = Math.round(box[1]), r = Math.round(box[2]), b = Math.round(box[3]);
         if (!round) g.fill(l, t, r, b, fillAlpha << 24 | rgb);
         int line = lineAlpha << 24 | rgb;
@@ -115,19 +115,19 @@ public final class DioramaOverlay {
     }
 
     /** A server marker's area: a thin outline in its colour, hover anywhere inside. */
-    private static void area(GuiGraphics g, MapViewport.View view, MapPayloads.Marker m, boolean round, List<Component> lines) {
+    private static void area(GuiGraphicsExtractor g, MapViewport.View view, MapPayloads.Marker m, boolean round, List<Component> lines) {
         float[] box = box(view, m.x1(), m.z1(), m.x2() + 1, m.z2() + 1, m.pos().getY());
         outline(g, box, m.color() & 0xFFFFFF, round, 0x18, 0xB0);
         areas.add(0, new Area(box[0], box[1], box[2], box[3], lines)); // small areas first, so a plot wins over the village around it
     }
 
-    private static void border(GuiGraphics g, MapViewport.View view, MapPayloads.Village v, boolean round) {
+    private static void border(GuiGraphicsExtractor g, MapViewport.View view, MapPayloads.Village v, boolean round) {
         float[] box = box(view, v.minCX() * 16, v.minCZ() * 16, (v.maxCX() + 1) * 16, (v.maxCZ() + 1) * 16, v.bell().getY());
         outline(g, box, ClientMaps.color(v.rank()), round, 0x22, 0xC0);
         areas.add(new Area(box[0], box[1], box[2], box[3], villageLines(v)));
     }
 
-    private static void icon(GuiGraphics g, MapViewport.View view, ItemStack stack, double x, double y, double z, float scale, List<Component> lines) {
+    private static void icon(GuiGraphicsExtractor g, MapViewport.View view, ItemStack stack, double x, double y, double z, float scale, List<Component> lines) {
         float sx = view.screenX(Projection.u(x, z)), sy = view.screenY(Projection.v(x, y, z));
         if (view.round()) {
             float cx = view.x() + view.width() / 2f, cy = view.y() + view.height() / 2f, rad = view.width() / 2f - 6;
@@ -137,19 +137,19 @@ public final class DioramaOverlay {
             return;
         }
         var pose = g.pose();
-        pose.pushPose();
-        pose.translate(sx, sy, 0);
-        pose.scale(scale, scale, 1);
-        g.renderItem(stack, -8, -8);
-        pose.popPose();
+        pose.pushMatrix();
+        pose.translate(sx, sy);
+        pose.scale(scale, scale);
+        g.item(stack, -8, -8);
+        pose.popMatrix();
         icons.add(new Icon(sx, sy, 8 * scale + 1, lines));
     }
 
     /** Hover box on Diorama's full map: an icon first, else the area under the mouse. */
-    public static void tooltip(GuiGraphics g, boolean villagerUnderMouse) {
+    public static void tooltip(GuiGraphicsExtractor g, boolean villagerUnderMouse) {
         if (villagerUnderMouse) return;
         var mc = Minecraft.getInstance();
-        if (mc.screen == null || !mc.screen.getClass().getName().equals("dev.diorama.MapScreen")) return;
+        if (mc.gui.screen() == null || !mc.gui.screen().getClass().getName().equals("dev.diorama.MapScreen")) return;
         double mx = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth();
         double my = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight();
         Icon best = null;
@@ -171,9 +171,7 @@ public final class DioramaOverlay {
             }
         }
         if (lines == null) return;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
-        g.renderComponentTooltip(mc.font, lines, (int) mx, (int) my);
-        g.pose().popPose();
+        // 26.3 draws a tooltip after everything else by itself: no lift needed.
+        g.setComponentTooltipForNextFrame(mc.font, lines, (int) mx, (int) my);
     }
 }

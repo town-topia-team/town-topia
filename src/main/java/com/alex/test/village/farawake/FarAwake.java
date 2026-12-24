@@ -82,7 +82,7 @@ public final class FarAwake {
     public static volatile boolean syncStoppedAfterErrors;
 
     /** Ticks a hold lives without renewal. */
-    static final int HOLD_LIFESPAN = 300;
+    public static final int HOLD_LIFESPAN = 300;
     static final int RENEW_EVERY = 100;
     /** A chunk nobody needs any more is let go after this long (keeps border churn down). */
     static final int RELEASE_AFTER = 1200;
@@ -344,7 +344,7 @@ public final class FarAwake {
             if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
             BlockPos pos = npc.blockPosition();
             if (sl.isPositionEntityTicking(pos)) {
-                if (nearRound) book.need(ChunkPos.asLong(pos), vs.id, FarRank.NEAR, now);
+                if (nearRound) book.need(ChunkPos.pack(pos), vs.id, FarRank.NEAR, now);
                 continue;
             }
             FarRank rank = FarRanks.of(model.brain().currentActivity(), npc);
@@ -357,7 +357,7 @@ public final class FarAwake {
             int cz0 = SectionPos.blockToSectionCoord(box.minZ - EDGE_MARGIN);
             int cz1 = SectionPos.blockToSectionCoord(box.maxZ + EDGE_MARGIN);
             for (int cx = cx0; cx <= cx1; cx++) {
-                for (int cz = cz0; cz <= cz1; cz++) book.need(ChunkPos.asLong(cx, cz), vs.id, rank, now);
+                for (int cz = cz0; cz <= cz1; cz++) book.need(ChunkPos.pack(cx, cz), vs.id, rank, now);
             }
             // Look ahead: the route's next tiles and the goal are loaded before the body gets
             // there, so it does not stop at each chunk line, nor at the field or chest it walks to.
@@ -370,7 +370,7 @@ public final class FarAwake {
                 sink.now = now;
                 move.chunksAhead(AHEAD_TILES, sink);
                 BlockPos goal = model.moveGoal();
-                if (goal != null) book.need(ChunkPos.asLong(goal), vs.id, rank, now);
+                if (goal != null) book.need(ChunkPos.pack(goal), vs.id, rank, now);
             }
         }
     }
@@ -474,7 +474,7 @@ public final class FarAwake {
             BlockPos spot = model.lastSeenSpot();
             if (spot == null || model.lastSeenDimension() != null || model.lookingForBody()) continue;
             if (spot.getX() < minX || spot.getX() > maxX || spot.getZ() < minZ || spot.getZ() > maxZ) continue;
-            members.put(model.npcId, ChunkPos.asLong(spot));
+            members.put(model.npcId, ChunkPos.pack(spot));
         }
         long[] places = new long[0];
         int placesLoading = 0;
@@ -482,10 +482,10 @@ public final class FarAwake {
             java.util.Set<Long> chunks = new java.util.HashSet<>();
             // getBellPos falls back to 0,0,0 when there is none: that chunk is not the village's.
             BlockPos bell = mgr.getBellPos();
-            if (!BlockPos.ZERO.equals(bell)) chunks.add(ChunkPos.asLong(bell));
+            if (!BlockPos.ZERO.equals(bell)) chunks.add(ChunkPos.pack(bell));
             for (com.alex.test.village.building.Building building : mgr.getBuildings()) {
                 BlockPos door = building.getDoorPos();
-                if (door != null) chunks.add(ChunkPos.asLong(door));
+                if (door != null) chunks.add(ChunkPos.pack(door));
             }
             places = chunks.stream().mapToLong(Long::longValue).toArray();
             for (long chunk : places) if (!FarHolds.ready(sl, chunk)) placesLoading++;
@@ -547,7 +547,7 @@ public final class FarAwake {
      */
     public static boolean readyFor(net.minecraft.world.level.Level level, double x, double z) {
         if (!placeGuard || !(level instanceof ServerLevel sl)) return true;
-        return FarHolds.ready(sl, ChunkPos.asLong(net.minecraft.util.Mth.floor(x) >> 4,
+        return FarHolds.ready(sl, ChunkPos.pack(net.minecraft.util.Mth.floor(x) >> 4,
                 net.minecraft.util.Mth.floor(z) >> 4));
     }
 
@@ -581,7 +581,7 @@ public final class FarAwake {
      * asking and gone {@link #HOLD_LIFESPAN} after; else the place guard would wait for a player.
      */
     public static void needSoon(ServerLevel sl, double x, double z) {
-        long chunk = ChunkPos.asLong(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
+        long chunk = ChunkPos.pack(net.minecraft.util.Mth.floor(x) >> 4, net.minecraft.util.Mth.floor(z) >> 4);
         if (!awake) {
             new FarHolds(sl).add(chunk);
             return;

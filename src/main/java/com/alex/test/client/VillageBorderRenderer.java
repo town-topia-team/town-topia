@@ -1,18 +1,23 @@
 package com.alex.test.client;
 
 import com.alex.test.ClientConfig;
-import com.mojang.blaze3d.platform.GlStateManager;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.*;
-import net.minecraft.client.Camera;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.WorldPass;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
+import org.joml.Vector4f;
 
 import java.util.List;
 
@@ -39,8 +44,8 @@ import java.util.List;
 public final class VillageBorderRenderer {
 
     // ── Texture ───────────────────────────────────────────────────────────────
-    private static final ResourceLocation FORCEFIELD =
-            ResourceLocation.withDefaultNamespace("textures/misc/forcefield.png");
+    private static final Identifier FORCEFIELD =
+            Identifier.withDefaultNamespace("textures/misc/forcefield.png");
 
     // ── Alpha / fade ──────────────────────────────────────────────────────────
     /** At this distance from a wall face the border is at full opacity. */
@@ -61,12 +66,22 @@ public final class VillageBorderRenderer {
 
     // ─────────────────────────────────────────────────────────────────────────
 
+    private static final Vector4f WHITE = new Vector4f(1F, 1F, 1F, 1F);
+    /** This frame's walls, freed at the next frame (made again each frame: camera-relative, they scroll and fade). */
+    private static GpuMesh drawn;
+
+    /**
+     * 26.3: the walls go over the finished level in their own pass ({@link WorldPass}, the AfterLevel stage; 1.21.1
+     * drew them at AFTER_TRANSLUCENT_BLOCKS), depth tested against the world and not written, both sides, with
+     * 1.21.1's blend: the same look, after water and glass as before.
+     */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+    public static void onRenderLevel(RenderLevelStageEvent.AfterLevel event) {
+        if (drawn != null) drawn.close();
+        drawn = null;
         // Turned off by this player (Mayor window > Settings > Performance > This computer).
         if (!ClientConfig.showVillageBorder()) return;
-        // This stage also runs in the shader mod's shadow pass: drawn there it lands in the wrong place.
+        // Never in the shader mod's shadow pass: drawn there it lands in the wrong place.
         if (IrisShadowPass.active()) return;
 
         List<AABB> bounds = VillageBorderData.get();
@@ -75,52 +90,35 @@ public final class VillageBorderRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) return;
 
-        Camera camera = event.getCamera();
-        double cx = camera.getPosition().x;
-        double cy = camera.getPosition().y;
-        double cz = camera.getPosition().z;
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        double cx = camera.x;
+        double cz = camera.z;
 
         // Diagonal scroll: uses raw game-tick counter to avoid partial-tick complexity.
         float scroll = (mc.level.getGameTime() % (long) SCROLL_PERIOD) / SCROLL_PERIOD;
 
-        // ── GL state ─────────────────────────────────────────────────────────
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        RenderSystem.setShaderTexture(0, FORCEFIELD);
-        RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(
-                GlStateManager.SourceFactor.SRC_ALPHA,
-                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
-                GlStateManager.SourceFactor.ZERO,
-                GlStateManager.DestFactor.ONE);
-        RenderSystem.disableCull();
-        // Sodium fires this stage with the depth test off (vanilla leaves it on),
-        // which drew the border through terrain. Turn it on explicitly.
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(GL11.GL_LEQUAL);
-        RenderSystem.depthMask(false);
-
-        // ── Translate pose to camera origin so we can use world coords ────────
-        PoseStack pose = event.getPoseStack();
-        pose.pushPose();
-        pose.translate(-cx, -cy, -cz);
-        Matrix4f m = pose.last().pose();
-
-        for (AABB aabb : bounds) {
-            drawVillageBorder(m, aabb, cx, cz, scroll);
+        // Camera-relative world coordinates, as the level draws.
+        Matrix4f m = new Matrix4f().translation((float) -camera.x, (float) -camera.y, (float) -camera.z);
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
+            BufferBuilder buf = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            for (AABB aabb : bounds) {
+                drawVillageBorder(buf, m, aabb, cx, cz, scroll);
+            }
+            drawn = GpuMesh.upload(null, buf);
         }
-
-        pose.popPose();
-
-        // ── Restore GL state ──────────────────────────────────────────────────
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
-        RenderSystem.defaultBlendFunc();
+        GpuMesh mesh = drawn;
+        if (mesh == null) return;
+        AbstractTexture texture = mc.getTextureManager().getTexture(FORCEFIELD);
+        List<PreparedRenderType.Texture> textures = List.of(
+                new PreparedRenderType.Texture("Sampler0", texture.getTextureView(), texture.getSampler()));
+        Matrix4f view = new Matrix4f(event.getModelViewMatrix());
+        WorldPass.draw("TownTopia village border",
+                pass -> mesh.draw(pass, UiRender.TEXTURED_SEE_THROUGH, view, WHITE, textures));
     }
 
     // ── Per-AABB border ───────────────────────────────────────────────────────
 
-    private static void drawVillageBorder(Matrix4f m, AABB aabb,
+    private static void drawVillageBorder(BufferBuilder buf, Matrix4f m, AABB aabb,
                                            double playerX, double playerZ,
                                            float scroll) {
         float x1 = (float) aabb.minX, x2 = (float) aabb.maxX;
@@ -134,7 +132,7 @@ public final class VillageBorderRenderer {
             float a = wallAlpha(playerX, playerZ, aabb.minX, aabb.maxX, aabb.minZ, aabb.minZ);
             if (a > 0.005f) {
                 float uLen = (x2 - x1) * UV_SCALE;
-                drawQuad(m, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1,
+                drawQuad(buf, m, x1, y1, z1, x2, y1, z1, x2, y2, z1, x1, y2, z1,
                          scroll, scroll + uLen, scroll, scroll + vLen, (int)(a * 255));
             }
         }
@@ -144,7 +142,7 @@ public final class VillageBorderRenderer {
             float a = wallAlpha(playerX, playerZ, aabb.minX, aabb.maxX, aabb.maxZ, aabb.maxZ);
             if (a > 0.005f) {
                 float uLen = (x2 - x1) * UV_SCALE;
-                drawQuad(m, x2, y1, z2, x1, y1, z2, x1, y2, z2, x2, y2, z2,
+                drawQuad(buf, m, x2, y1, z2, x1, y1, z2, x1, y2, z2, x2, y2, z2,
                          scroll, scroll + uLen, scroll, scroll + vLen, (int)(a * 255));
             }
         }
@@ -154,7 +152,7 @@ public final class VillageBorderRenderer {
             float a = wallAlpha(playerX, playerZ, aabb.minX, aabb.minX, aabb.minZ, aabb.maxZ);
             if (a > 0.005f) {
                 float uLen = (z2 - z1) * UV_SCALE;
-                drawQuad(m, x1, y1, z2, x1, y1, z1, x1, y2, z1, x1, y2, z2,
+                drawQuad(buf, m, x1, y1, z2, x1, y1, z1, x1, y2, z1, x1, y2, z2,
                          scroll, scroll + uLen, scroll, scroll + vLen, (int)(a * 255));
             }
         }
@@ -164,37 +162,30 @@ public final class VillageBorderRenderer {
             float a = wallAlpha(playerX, playerZ, aabb.maxX, aabb.maxX, aabb.minZ, aabb.maxZ);
             if (a > 0.005f) {
                 float uLen = (z2 - z1) * UV_SCALE;
-                drawQuad(m, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1,
+                drawQuad(buf, m, x2, y1, z1, x2, y1, z2, x2, y2, z2, x2, y2, z1,
                          scroll, scroll + uLen, scroll, scroll + vLen, (int)(a * 255));
             }
         }
     }
 
     /**
-     * Emit one quad (4 vertices in QUADS order) and immediately upload/draw it.
+     * Emit one quad (4 vertices in QUADS order) into this frame's walls.
      *
      * <p>Corners supplied in BL → BR → TR → TL order.
      * UV ranges: U from {@code u0} to {@code u1}, V from {@code v0} to {@code v1}.
      * The diagonal scroll is baked into the supplied uv ranges.</p>
      */
-    private static void drawQuad(Matrix4f m,
+    private static void drawQuad(BufferBuilder buf, Matrix4f m,
                                   float x0, float y0, float z0,  // BL
                                   float x1, float y1, float z1,  // BR
                                   float x2, float y2, float z2,  // TR
                                   float x3, float y3, float z3,  // TL
                                   float u0, float u1, float v0, float v1,
                                   int alpha) {
-        Tesselator tess = Tesselator.getInstance();
-        BufferBuilder buf = tess.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
         buf.addVertex(m, x0, y0, z0).setUv(u0, v1).setColor(COL_R, COL_G, COL_B, alpha);
         buf.addVertex(m, x1, y1, z1).setUv(u1, v1).setColor(COL_R, COL_G, COL_B, alpha);
         buf.addVertex(m, x2, y2, z2).setUv(u1, v0).setColor(COL_R, COL_G, COL_B, alpha);
         buf.addVertex(m, x3, y3, z3).setUv(u0, v0).setColor(COL_R, COL_G, COL_B, alpha);
-        MeshData mesh = buf.build();
-        if (mesh != null) {
-            BufferUploader.drawWithShader(mesh);
-            mesh.close();
-        }
     }
 
     /**

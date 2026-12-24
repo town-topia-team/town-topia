@@ -75,7 +75,7 @@ public final class RaidKidnap {
 
     /** A raider leading a captive away: the most important target in the village. */
     public static boolean isCaptor(Entity raider) {
-        return raider.getPersistentData().getBoolean(CAPTOR_TAG);
+        return raider.getPersistentData().getBooleanOr(CAPTOR_TAG, false);
     }
 
     /**

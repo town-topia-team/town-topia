@@ -95,8 +95,8 @@ public final class NomadArrivalSites {
         int best = Integer.MAX_VALUE;
         for (ServerPlayer player : level.players()) {
             if (player.isSpectator()) continue;
-            int dx = Math.abs(player.chunkPosition().x - chunkX);
-            int dz = Math.abs(player.chunkPosition().z - chunkZ);
+            int dx = Math.abs(player.chunkPosition().x() - chunkX);
+            int dz = Math.abs(player.chunkPosition().z() - chunkZ);
             best = Math.min(best, Math.max(dx, dz));
         }
         return best;

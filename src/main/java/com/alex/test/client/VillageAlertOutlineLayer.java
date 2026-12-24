@@ -1,97 +1,93 @@
 package com.alex.test.client;
 
 import com.alex.test.entity.NpcEntity;
+import com.geckolib.cache.model.BakedGeoModel;
+import com.geckolib.constant.dataticket.DataTicket;
+import com.geckolib.renderer.base.GeoRenderer;
+import com.geckolib.renderer.base.RenderPassInfo;
+import com.geckolib.renderer.layer.GeoRenderLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.OutlineBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import org.jetbrains.annotations.Nullable;
-import software.bernie.geckolib.cache.object.BakedGeoModel;
-import software.bernie.geckolib.renderer.GeoRenderer;
-import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.LightCoordsUtil;
+import org.jspecify.annotations.Nullable;
 
-/** Renders an alerting villager's animated GeckoLib model into the outline buffer. */
-public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRenderLayer<T> implements NpcGeoRenderer.PerBone {
+/**
+ * Draws an alerting villager's posed model in the outline colour of its alert (26.3 port).
+ *
+ * <p>26.3 has no outline buffer to colour: an outline is the model submitted once more with the outline variant of
+ * its render type and the colour in its vertices, which the world's outline pass picks up. The colour is worked out
+ * at extraction, the model drawn posed as the body is.
+ */
+public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRenderLayer<T, Void, LivingEntityRenderState> {
 
-    public VillageAlertOutlineLayer(GeoRenderer<T> renderer) {
+    /** The outline colour of this draw, 0 for none; other layers ask {@link #outlineColor}, which also knows when not to draw. */
+    static final DataTicket<Integer> COLOR = DataTicket.create("towntopia_alert_outline", Integer.class);
+
+    public VillageAlertOutlineLayer(GeoRenderer<T, Void, LivingEntityRenderState> renderer) {
         super(renderer);
     }
 
     /**
-     * Where a villager is drawn for its outline; null when it has none now. {@link GuardArmorGeoLayer} draws the armor
-     * there too (12-22), or the line runs across the helmet instead of round it: that layer comes after this one, so
-     * the colour set in {@link #render} still holds.
+     * The colour a villager's outline has at this draw (ARGB); 0 when it has none now. {@link GuardArmorGeoLayer} draws
+     * the armor in it too (12-22), or the line runs across the helmet instead of round it: on 26.3 that means its cubes
+     * submitted once more with the outline variant of their render type and this colour, as the body is below.
      */
-    @Nullable
-    static OutlineBufferSource buffers(NpcEntity villager) {
-        if (!VillageAlertOutline.isActive(villager)) return null;
+    static int outlineColor(RenderPassInfo<LivingEntityRenderState> renderPassInfo) {
+        int color = renderPassInfo.getOrDefaultGeckolibData(COLOR, 0);
         // Iris shaders draw each mob once from the sun too; that copy would glow off to one side.
-        if (IrisShadowPass.active()) return null;
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.levelRenderer.shouldShowEntityOutlines() ? minecraft.renderBuffers().outlineBufferSource() : null;
-    }
-
-    /** None: the outline redraws the whole villager from {@link #render}. */
-    @Override
-    public boolean usesBone(software.bernie.geckolib.cache.object.GeoBone bone) {
-        return false;
+        if (color == 0 || !renderPassInfo.willRender() || IrisShadowPass.active()) return 0;
+        return color;
     }
 
     @Override
-    public void render(PoseStack poseStack, T villager, BakedGeoModel model,
-                       @Nullable RenderType renderType, MultiBufferSource bufferSource,
-                       @Nullable VertexConsumer buffer, float partialTick,
-                       int packedLight, int packedOverlay) {
-        OutlineBufferSource outlineBuffers = buffers(villager);
-        if (outlineBuffers == null) return;
+    public void addRenderData(T villager, @Nullable Void relatedObject, LivingEntityRenderState renderState, float partialTick) {
+        renderState.addGeckolibData(COLOR, alertColor(villager, partialTick));
+    }
 
+    /** The outline colour, ARGB; 0 when the villager is not alerting. */
+    private static int alertColor(NpcEntity villager, float partialTick) {
+        if (!VillageAlertOutline.isActive(villager)) return 0;
         Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null) return 0;
+        double time = minecraft.level.getGameTime() + partialTick;
         if (VillageAlertOutline.isRedAlertActive(villager)) {
-            double phase = (minecraft.level.getGameTime() + partialTick) * Math.PI / 10.0;
-            double brightness = (Math.sin(phase) + 1.0) / 2.0;
-            outlineBuffers.setColor(
-                    (int) (120 + 135 * brightness),
-                    (int) (12 + 33 * brightness),
-                    (int) (8 + 17 * brightness), 255);
-        } else if (VillageAlertOutline.isGuardAlertActive(villager)) {
+            double brightness = (Math.sin(time * Math.PI / 10.0) + 1.0) / 2.0;
+            return ARGB.color(255, (int) (120 + 135 * brightness), (int) (12 + 33 * brightness), (int) (8 + 17 * brightness));
+        }
+        if (VillageAlertOutline.isGuardAlertActive(villager)) {
             // A guard in a fight: steady blue, flashing twice a second when low on health.
             if (VillageAlertOutline.isLowOnHealth(villager)) {
-                double phase = (minecraft.level.getGameTime() + partialTick) * Math.PI / 5.0;
-                double brightness = (Math.sin(phase) + 1.0) / 2.0;
-                outlineBuffers.setColor(
-                        (int) (15 + 55 * brightness),
-                        (int) (40 + 110 * brightness),
-                        (int) (90 + 165 * brightness), 255);
-            } else {
-                outlineBuffers.setColor(70, 150, 255, 255);
+                double brightness = (Math.sin(time * Math.PI / 5.0) + 1.0) / 2.0;
+                return ARGB.color(255, (int) (15 + 55 * brightness), (int) (40 + 110 * brightness), (int) (90 + 165 * brightness));
             }
-        } else if (VillageAlertOutline.isYellowAlertActive(villager)) {
-            double phase = (minecraft.level.getGameTime() + partialTick) * Math.PI / 10.0;
-            double brightness = (Math.sin(phase) + 1.0) / 2.0;
-            outlineBuffers.setColor(
-                    (int) (120 + 135 * brightness),
-                    (int) (95 + 160 * brightness),
-                    (int) (8 + 32 * brightness), 255);
-        } else {
-            outlineBuffers.setColor(45, 255, 80, 255);
+            return ARGB.color(255, 70, 150, 255);
         }
-        RenderType outlineType = RenderType.outline(getTextureResource(villager));
-        VertexConsumer outlineConsumer = outlineBuffers.getBuffer(outlineType);
-        getRenderer().reRender(
-                model,
-                poseStack,
-                outlineBuffers,
-                villager,
-                outlineType,
-                outlineConsumer,
-                partialTick,
-                LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY,
-                0xFFFFFFFF);
-        minecraft.levelRenderer.requestOutlineEffect();
+        if (VillageAlertOutline.isYellowAlertActive(villager)) {
+            double brightness = (Math.sin(time * Math.PI / 10.0) + 1.0) / 2.0;
+            return ARGB.color(255, (int) (120 + 135 * brightness), (int) (95 + 160 * brightness), (int) (8 + 32 * brightness));
+        }
+        return ARGB.color(255, 45, 255, 80);
+    }
+
+    @Override
+    public void submitRenderTask(RenderPassInfo<LivingEntityRenderState> renderPassInfo, SubmitNodeCollector renderTasks) {
+        int color = outlineColor(renderPassInfo);
+        if (color == 0) return;
+        RenderType outline = RenderTypes.outline(getTextureResource(renderPassInfo.renderState()));
+        BakedGeoModel model = renderPassInfo.model();
+        renderTasks.submitCustomGeometry(renderPassInfo.poseStack(), outline, (pose, buffer) -> {
+            PoseStack poseStack = renderPassInfo.poseStack();
+            poseStack.pushPose();
+            poseStack.last().set(pose);
+            renderPassInfo.renderPosed(() -> model.render(renderPassInfo, buffer, LightCoordsUtil.FULL_BRIGHT,
+                    OverlayTexture.NO_OVERLAY, color));
+            poseStack.popPose();
+        });
     }
 }

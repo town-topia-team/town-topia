@@ -1,5 +1,7 @@
 package com.alex.test.village.breeding;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
@@ -121,13 +123,13 @@ public final class BreedingManager {
         List<VillagerModel> willing = findWillingParents(members);
         if (willing.size() < MIN_WILLING_PARENTS) return false;
         lastAttemptGameTime = now;
-        if (level.random.nextFloat() >= BIRTH_CHANCE) return false;
+        if (level.getRandom().nextFloat() >= BIRTH_CHANCE) return false;
 
-        NpcEntity child = DynamicVillages.NPC.get().create(level);
+        NpcEntity child = Legacy.create(DynamicVillages.NPC.get(), level);
         if (child == null) return false;
 
         BlockPos spawnAt = willing.get(0).puppet().blockPosition();
-        child.moveTo(spawnAt.getX() + 0.5, spawnAt.getY(), spawnAt.getZ() + 0.5, 0, 0);
+        child.snapTo(spawnAt.getX() + 0.5, spawnAt.getY(), spawnAt.getZ() + 0.5, 0, 0);
         // Refused (another mod cancelling the spawn): no baby, so no food spent, no news and no log line.
         if (!level.addFreshEntity(child)) return false;
         village.bindVillager(child);

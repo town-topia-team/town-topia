@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
@@ -198,8 +200,8 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         this.mayor = null;
         this.frameId = buffer.readUUID();
         this.doorPos = buffer.readBlockPos();
-        this.floor = buffer.readList(buf -> buf.readBlockPos());
-        this.containers = new ArrayList<>(buffer.readList(buf -> {
+        this.floor = Legacy.readList(buffer, buf -> buf.readBlockPos());
+        this.containers = new ArrayList<>(Legacy.readList(buffer, buf -> {
             BlockPos pos = buf.readBlockPos();
             BlockPos partner = buf.readBoolean() ? buf.readBlockPos() : null;
             boolean barrel = buf.readBoolean();
@@ -219,7 +221,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         this.furnace = buffer.readBoolean() ? buffer.readBlockPos() : null;
         this.initialSelection = buffer.readBoolean() ? buffer.readBlockPos() : null;
         this.villageItems = readItems(buffer);
-        this.dishes = buffer.readList(buf -> {
+        this.dishes = Legacy.readList(buffer, buf -> {
             Item result = readItem(buf);
             int output = buf.readVarInt();
             Map<Item, Integer> inputs = new LinkedHashMap<>();
@@ -235,8 +237,8 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     public void writeOpeningData(RegistryFriendlyByteBuf buffer) {
         buffer.writeUUID(frameId);
         buffer.writeBlockPos(doorPos);
-        buffer.writeCollection(floor, (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(containers, (buf, marker) -> {
+        Legacy.writeCollection(buffer, floor, (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, containers, (buf, marker) -> {
             buf.writeBlockPos(marker.pos());
             buf.writeBoolean(marker.partner() != null);
             if (marker.partner() != null) buf.writeBlockPos(marker.partner());
@@ -256,7 +258,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         buffer.writeBoolean(initialSelection != null);
         if (initialSelection != null) buffer.writeBlockPos(initialSelection);
         writeItems(buffer, villageItems);
-        buffer.writeCollection(dishes, (buf, dish) -> {
+        Legacy.writeCollection(buffer, dishes, (buf, dish) -> {
             writeItem(buf, dish.result());
             buf.writeVarInt(dish.outputPerBatch());
             buf.writeVarInt(dish.inputsPerBatch().size());
@@ -271,19 +273,19 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     private static List<Item> readItems(FriendlyByteBuf buf) {
-        return buf.readList(StorageRoomMenu::readItem);
+        return Legacy.readList(buf, StorageRoomMenu::readItem);
     }
 
     private static void writeItems(FriendlyByteBuf buf, List<Item> items) {
-        buf.writeCollection(items, StorageRoomMenu::writeItem);
+        Legacy.writeCollection(buf, items, StorageRoomMenu::writeItem);
     }
 
     private static Item readItem(FriendlyByteBuf buf) {
-        return BuiltInRegistries.ITEM.get(buf.readResourceLocation());
+        return BuiltInRegistries.ITEM.getValue(buf.readIdentifier());
     }
 
     private static void writeItem(FriendlyByteBuf buf, Item item) {
-        buf.writeResourceLocation(BuiltInRegistries.ITEM.getKey(item));
+        buf.writeIdentifier(BuiltInRegistries.ITEM.getKey(item));
     }
 
     public UUID frameId() { return frameId; }
@@ -365,7 +367,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
     }
 
     /** The client's copy after a limit edit; the server's next status replaces it. */
-    public void setLimitLocally(net.minecraft.resources.ResourceLocation item, int limit) {
+    public void setLimitLocally(net.minecraft.resources.Identifier item, int limit) {
         List<StorageRoomPayloads.OverviewRow> rows = new ArrayList<>(overview().rows());
         boolean found = false;
         for (int i = 0; i < rows.size(); i++) {
@@ -419,7 +421,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         // Village claims round 6: a player the owner no longer trusts loses the window (it closes).
         if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
                 && !com.alex.test.village.claims.ClaimLock.mayIn(serverPlayer,
-                        StorageRoomAccess.villageOf(serverPlayer.serverLevel(), storage),
+                        StorageRoomAccess.villageOf(serverPlayer.level(), storage),
                         com.alex.test.village.claims.ClaimLock.Act.USE)) return false;
         // Opened from the Mayor: the player stands at the Mayor, not in the room.
         if (mayor != null) return mayor.isAlive() && player.distanceToSqr(mayor) < 64.0;

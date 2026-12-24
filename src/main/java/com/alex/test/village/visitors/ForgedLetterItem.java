@@ -6,8 +6,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
 
-import java.util.List;
+import java.util.function.Consumer;
 
 /** The Night Peddler's forged letter: handed to a merchant, who reads it ({@link MerchantLetter}). */
 public final class ForgedLetterItem extends Item {
@@ -17,8 +18,9 @@ public final class ForgedLetterItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        for (String line : whatItDoes().split("\n")) tooltip.add(Component.literal(line).withStyle(ChatFormatting.GRAY));
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+                                Consumer<Component> tooltip, TooltipFlag flag) {
+        for (String line : whatItDoes().split("\n")) tooltip.accept(Component.literal(line).withStyle(ChatFormatting.GRAY));
     }
 
     /** Its tooltip, also shown on the Night Peddler's screen, where a player decides whether to buy it. */

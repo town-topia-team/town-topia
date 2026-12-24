@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.butcher.lead.LeadWalk;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -16,6 +16,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import javax.annotation.Nullable;
+import net.minecraft.world.entity.EntityTypes;
 
 /**
  * The still animal of {@code /villager preview butcher}, and of the rancher's moves with the lead, one at a time,
@@ -34,10 +35,10 @@ public final class ButcherPreviewAnimal {
     @Nullable
     private static EntityType<? extends Animal> kindFor(VillagerAnimationState clip) {
         return switch (clip) {
-            case BUTCHER_BLOW_TALL, BUTCHER_CLEAN_COW, BUTCHER_LEAD_ON, BUTCHER_LEAD_PULL, BUTCHER_LEAD_WALK -> EntityType.COW;
-            case BUTCHER_BLOW_SHEEP, BUTCHER_CLEAN_SHEEP -> EntityType.SHEEP;
-            case BUTCHER_BLOW_PIG, BUTCHER_CLEAN_PIG, BUTCHER_LEAD_ON_LOW -> EntityType.PIG;
-            case BUTCHER_BLOW_CHICKEN, BUTCHER_CLEAN_CHICKEN -> EntityType.CHICKEN;
+            case BUTCHER_BLOW_TALL, BUTCHER_CLEAN_COW, BUTCHER_LEAD_ON, BUTCHER_LEAD_PULL, BUTCHER_LEAD_WALK -> EntityTypes.COW;
+            case BUTCHER_BLOW_SHEEP, BUTCHER_CLEAN_SHEEP -> EntityTypes.SHEEP;
+            case BUTCHER_BLOW_PIG, BUTCHER_CLEAN_PIG, BUTCHER_LEAD_ON_LOW -> EntityTypes.PIG;
+            case BUTCHER_BLOW_CHICKEN, BUTCHER_CLEAN_CHICKEN -> EntityTypes.CHICKEN;
             default -> null;
         };
     }
@@ -81,7 +82,7 @@ public final class ButcherPreviewAnimal {
         int into = (int) (clipTicks * speed);
         boolean roped = leading || leadOn && into >= VillagerAnimationState.BUTCHER_LEAD_ON_ROPE;
         if (roped && !animal.isLeashed()) animal.setLeashedTo(butcher, true);
-        else if (!roped && animal.isLeashed()) animal.dropLeash(true, false);
+        else if (!roped && animal.isLeashed()) animal.removeLeash();
         if (clip.isButcherBlow() && into >= VillagerAnimationState.BUTCHER_BLOW_HIT
                 && (int) ((clipTicks - 1) * speed) < VillagerAnimationState.BUTCHER_BLOW_HIT) {
             animal.level().broadcastDamageEvent(animal, butcher.damageSources().mobAttack(butcher));   // the red flash only
@@ -91,7 +92,7 @@ public final class ButcherPreviewAnimal {
 
     /** Away with it, its rope too: nothing drops. */
     public static void discard(Animal animal) {
-        if (animal.isLeashed()) animal.dropLeash(true, false);
+        if (animal.isLeashed()) animal.removeLeash();
         animal.discard();
     }
 
@@ -102,16 +103,16 @@ public final class ButcherPreviewAnimal {
 
     @Nullable
     private static Animal place(NpcEntity butcher, EntityType<? extends Animal> kind, double ahead, float yaw) {
-        Animal animal = kind.create(butcher.level());
+        Animal animal = com.alex.test.util.Legacy.create(kind, butcher.level());
         if (animal == null) return null;
         Vec3 at = spot(butcher, animal, ahead);
-        animal.moveTo(at.x, at.y, at.z, yaw, 0f);
+        animal.snapTo(at.x, at.y, at.z, yaw, 0f);
         animal.setYBodyRot(yaw);
         animal.setYHeadRot(yaw);
         animal.setNoAi(true);
         animal.setNoGravity(true);
         animal.setSilent(true);
-        animal.setInvulnerable(true);
+        animal.setPermanentlyInvulnerable(true);
         // A hen without a mind still lays.
         if (animal instanceof Chicken hen) hen.eggTime = Integer.MAX_VALUE;
         animal.addTag(TAG); // before it is there: a rancher or butcher at work must never see it without
@@ -124,7 +125,7 @@ public final class ButcherPreviewAnimal {
     /** A preview's animal that got into a save stays out of the world: a running preview makes itself a new one. */
     @SubscribeEvent
     public static void onJoin(EntityJoinLevelEvent event) {
-        if (event.loadedFromDisk() && event.getEntity() instanceof Animal animal && animal.getTags().contains(TAG))
+        if (event.loadedFromDisk() && event.getEntity() instanceof Animal animal && animal.entityTags().contains(TAG))
             event.setCanceled(true);
     }
 }

@@ -1,5 +1,13 @@
 package com.alex.test.performance;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -22,28 +30,28 @@ public final class PerformanceSettings extends SavedData {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DATA_NAME = "dynamicvillages_performance";
-    private static final SavedData.Factory<PerformanceSettings> FACTORY =
-            new SavedData.Factory<>(PerformanceSettings::new, PerformanceSettings::load, null);
+    private static final SavedDataType<PerformanceSettings> FACTORY =
+            LegacySavedData.type(DATA_NAME, PerformanceSettings::new, PerformanceSettings::load, PerformanceSettings::save);
 
     /** Option key -> on. */
     private CompoundTag options = new CompoundTag();
 
     public static PerformanceSettings get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     /** The saved choice, else the default. Not the live value: see {@link PerformanceOption#live}. */
     public boolean value(PerformanceOption option) {
-        return saved(option) ? options.getBoolean(option.key()) : option.defaultValue();
+        return saved(option) ? options.getBooleanOr(option.key(), false) : option.defaultValue();
     }
 
     public boolean saved(PerformanceOption option) {
-        return options.contains(option.key(), Tag.TAG_BYTE);
+        return LegacyNbt.contains(options, option.key(), Tag.TAG_BYTE);
     }
 
     /** Saves the choice; a choice equal to the default is kept too, so a later config change leaves it. */
     public void set(PerformanceOption option, boolean on) {
-        if (saved(option) && options.getBoolean(option.key()) == on) return;
+        if (saved(option) && options.getBooleanOr(option.key(), false) == on) return;
         options.putBoolean(option.key(), on);
         setDirty();
     }
@@ -58,7 +66,7 @@ public final class PerformanceSettings extends SavedData {
             List<String> applied = new ArrayList<>();
             for (PerformanceOption option : PerformanceOption.of(PerformanceOption.Group.SERVER)) {
                 if (!settings.saved(option)) continue;
-                boolean on = settings.options.getBoolean(option.key());
+                boolean on = settings.options.getBooleanOr(option.key(), false);
                 option.apply(on);
                 applied.add(option.key() + " " + (on ? "on" : "off"));
             }
@@ -70,7 +78,7 @@ public final class PerformanceSettings extends SavedData {
 
     /** Operators (level 2) and the single-player host, cheats on or off. */
     public static boolean mayChange(ServerPlayer player) {
-        return player.hasPermissions(2) || player.server.isSingleplayerOwner(player.getGameProfile());
+        return Legacy.hasPermission(player, 2) || player.level().getServer().isSingleplayerOwner(player.nameAndId());
     }
 
     /** For {@code /villager farawake}: saved choices told apart from live switches. */
@@ -88,7 +96,6 @@ public final class PerformanceSettings extends SavedData {
         return line.toString();
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.put("options", options.copy());
         return tag;
@@ -96,7 +103,7 @@ public final class PerformanceSettings extends SavedData {
 
     private static PerformanceSettings load(CompoundTag tag, HolderLookup.Provider registries) {
         PerformanceSettings settings = new PerformanceSettings();
-        settings.options = tag.getCompound("options").copy();
+        settings.options = tag.getCompoundOrEmpty("options").copy();
         return settings;
     }
 }

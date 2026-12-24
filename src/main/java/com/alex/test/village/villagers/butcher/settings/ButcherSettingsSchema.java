@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.butcher.settings;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.SettingsSchema;
 import net.minecraft.world.entity.EntityType;
@@ -50,12 +52,12 @@ public final class ButcherSettingsSchema {
     private static List<SettingsSchema.AllowListEntry> livestock() {
         return List.of(
                 new SettingsSchema.AllowListEntry(
-                        EntityType.getKey(EntityType.COW).toString(), "Cow", true),
+                        EntityType.getKey(EntityTypes.COW).toString(), "Cow", true),
                 new SettingsSchema.AllowListEntry(
-                        EntityType.getKey(EntityType.SHEEP).toString(), "Sheep", true),
+                        EntityType.getKey(EntityTypes.SHEEP).toString(), "Sheep", true),
                 new SettingsSchema.AllowListEntry(
-                        EntityType.getKey(EntityType.PIG).toString(), "Pig", true),
+                        EntityType.getKey(EntityTypes.PIG).toString(), "Pig", true),
                 new SettingsSchema.AllowListEntry(
-                        EntityType.getKey(EntityType.CHICKEN).toString(), "Chicken", true));
+                        EntityType.getKey(EntityTypes.CHICKEN).toString(), "Chicken", true));
     }
 }

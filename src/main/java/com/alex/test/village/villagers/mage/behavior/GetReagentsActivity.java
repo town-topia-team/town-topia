@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.mage.MageReagents;
 import com.alex.test.village.villagers.tools.GetToolActivity;
 import com.alex.test.village.villagers.tools.ProfessionToolRequirement;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -27,7 +27,7 @@ public final class GetReagentsActivity extends GetToolActivity {
 
     /** Amethyst shards and lapis lazuli ({@code data/dynamicvillages/tags/item/mage_reagents.json}). */
     public static final TagKey<Item> MAGE_REAGENTS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "mage_reagents"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "mage_reagents"));
 
     public static final ProfessionToolRequirement REAGENT_REQUIREMENT = new ProfessionToolRequirement() {
         @Override

@@ -41,7 +41,7 @@ public final class TokenFeedback {
      * puzzle a player passing by; the takeover sends its own short line instead.
      */
     public static void quiet(ServerLevel level, BoundingBox box, long ticks) {
-        QUIET_AREAS.add(new QuietArea(level.dimension().location().toString(), box,
+        QUIET_AREAS.add(new QuietArea(level.dimension().identifier().toString(), box,
                 level.getGameTime() + ticks));
     }
 
@@ -51,7 +51,7 @@ public final class TokenFeedback {
      * world opened, so one left behind could mute token chat there for hours.
      */
     public static void clearQuiet(ServerLevel level) {
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         QUIET_AREAS.removeIf(area -> area.dimension().equals(dimension));
     }
 
@@ -59,7 +59,7 @@ public final class TokenFeedback {
         if (QUIET_AREAS.isEmpty()) return false;
         long now = level.getGameTime();
         QUIET_AREAS.removeIf(area -> area.until() <= now);
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         for (QuietArea area : QUIET_AREAS) {
             if (area.dimension().equals(dimension) && area.box().isInside(pos)) return true;
         }
@@ -139,7 +139,7 @@ public final class TokenFeedback {
     /** Nearby players, or nobody when this frame already reported this outcome this tick. */
     private static List<ServerPlayer> placementAudience(ServerLevel level, BlockPos framePos,
                                                         TokenType type, boolean valid) {
-        PlacementKey key = new PlacementKey(level.dimension().location().toString(),
+        PlacementKey key = new PlacementKey(level.dimension().identifier().toString(),
                 framePos.immutable(), type, valid);
         long gameTime = level.getGameTime();
         if (LAST_PLACEMENT_MESSAGE.getOrDefault(key, Long.MIN_VALUE) == gameTime) return List.of();
@@ -159,7 +159,7 @@ public final class TokenFeedback {
     /** One plain message to everyone near {@code pos}. */
     public static void announce(ServerLevel level, BlockPos pos, Component message) {
         long gameTime = level.getGameTime();
-        ChatKey key = new ChatKey(level.dimension().location().toString(),
+        ChatKey key = new ChatKey(level.dimension().identifier().toString(),
                 pos.immutable(), message.getString());
         Long lastMessageTick = LAST_CHAT_MESSAGE.get(key);
         if (lastMessageTick != null && gameTime - lastMessageTick <= CHAT_DEDUPE_TICKS) return;

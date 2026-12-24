@@ -14,14 +14,12 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import org.slf4j.Logger;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animation.AnimatableManager;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationProcessor;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.geckolib.animatable.GeoEntity;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.RawAnimation;
 
 import javax.annotation.Nullable;
-import java.lang.reflect.Field;
 import java.util.Locale;
 
 /**
@@ -40,9 +38,6 @@ public final class AnimDebugCommands {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final double RANGE = 32;
-
-    private static final Field TICK_OFFSET = field("tickOffset");
-    private static final Field LAST_POLL_TIME = field("lastPollTime");
 
     private AnimDebugCommands() {}
 
@@ -80,9 +75,8 @@ public final class AnimDebugCommands {
 
         StringBuilder text = new StringBuilder();
         AnimatableManager<?> manager = manager(nearest);
-        text.append(String.format(Locale.ROOT, "%s (id %d) tick %d, paused %s, clock %.2f",
-                nearest.getName().getString(), nearest.getId(), nearest.tickCount, mc.isPaused(),
-                manager.getLastUpdateTime()));
+        text.append(String.format(Locale.ROOT, "%s (id %d) tick %d, paused %s",
+                nearest.getName().getString(), nearest.getId(), nearest.tickCount, mc.isPaused()));
         countStuck(nearest, text);
         text.append(String.format(Locale.ROOT, "\nNearby: %d of %d villagers have a stuck channel",
                 stuckVillagers, villagers));
@@ -92,24 +86,32 @@ public final class AnimDebugCommands {
         return 1;
     }
 
+    /** GeckoLib 4's state names for a track (every villager track is a FastController). */
+    private static com.alex.test.animation.FastController.State stateOf(AnimationController<?> controller) {
+        if (controller instanceof com.alex.test.animation.FastController<?> fast) return fast.getAnimationState();
+        return controller.getPlayState() == com.geckolib.animation.object.PlayState.STOP
+                ? com.alex.test.animation.FastController.State.STOPPED : com.alex.test.animation.FastController.State.RUNNING;
+    }
+
     /** Stuck channels on this entity; with {@code out}, one line per channel is added to it. */
     private static int countStuck(Entity entity, @Nullable StringBuilder out) {
         int stuck = 0;
         for (AnimationController<?> controller : manager(entity).getAnimationControllers().values()) {
             RawAnimation asked = controller.getCurrentRawAnimation();
-            AnimationProcessor.QueuedAnimation playing = controller.getCurrentAnimation();
+            com.geckolib.animation.state.AnimationPoint playing = controller.getCurrentAnimationPoint();
             String playingName = playing == null ? null : playing.animation().name();
-            boolean mismatch = controller.getAnimationState() != AnimationController.State.STOPPED
+            com.alex.test.animation.FastController.State state = stateOf(controller);
+            boolean mismatch = state != com.alex.test.animation.FastController.State.STOPPED
                     && asked != null && playingName != null && !asks(asked, playingName);
             if (mismatch) stuck++;
             if (out == null) continue;
-            if (controller.getAnimationState() == AnimationController.State.STOPPED && !mismatch) {
+            if (state == com.alex.test.animation.FastController.State.STOPPED && !mismatch) {
                 out.append("\n ").append(controller.getName()).append(": stopped");
                 continue;
             }
-            out.append(String.format(Locale.ROOT, "\n %s%s: %s, asked %s, playing %s, start %.2f, last switch %.2f",
-                    mismatch ? "STUCK " : "", controller.getName(), controller.getAnimationState(),
-                    names(asked), playingName, read(TICK_OFFSET, controller), read(LAST_POLL_TIME, controller)));
+            out.append(String.format(Locale.ROOT, "\n %s%s: %s, asked %s, playing %s, clip time %.2f s, timeline %.2f s",
+                    mismatch ? "STUCK " : "", controller.getName(), state,
+                    names(asked), playingName, controller.getCurrentAnimationTime(), controller.getCurrentTimelineTime()));
         }
         return stuck;
     }
@@ -133,25 +135,5 @@ public final class AnimDebugCommands {
             names.append(stage.animationName());
         }
         return names.toString();
-    }
-
-    @Nullable
-    private static Field field(String name) {
-        try {
-            Field field = AnimationController.class.getDeclaredField(name);
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
-    }
-
-    private static double read(@Nullable Field field, AnimationController<?> controller) {
-        if (field == null) return Double.NaN;
-        try {
-            return field.getDouble(controller);
-        } catch (IllegalAccessException e) {
-            return Double.NaN;
-        }
     }
 }

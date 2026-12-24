@@ -1,5 +1,9 @@
 package com.alex.test.village.economy.away;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.RanchBuilding;
@@ -18,7 +22,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ChunkPos;
@@ -84,7 +88,7 @@ public final class AwayPens {
     static final long LOVE_TICKS = 600L;
     /** The kinds a rancher tends ({@code RanchAnimals.breedFoodFor}); breeding turns that tie go in this order. */
     public static final List<EntityType<?>> KINDS =
-            List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG, EntityType.CHICKEN);
+            List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG, EntityTypes.CHICKEN);
 
     private final ServerLevel level;
     /** Game time at run tick 0. */
@@ -328,7 +332,7 @@ public final class AwayPens {
         if (!level.hasChunksAt(min.getX(), min.getZ(), max.getX(), max.getZ())) return false;
         for (int cx = min.getX() >> 4; cx <= max.getX() >> 4; cx++) {
             for (int cz = min.getZ() >> 4; cz <= max.getZ() >> 4; cz++) {
-                if (!level.areEntitiesLoaded(ChunkPos.asLong(cx, cz))) return false;
+                if (!level.areEntitiesLoaded(ChunkPos.pack(cx, cz))) return false;
             }
         }
         return true;
@@ -349,8 +353,8 @@ public final class AwayPens {
             beast.color = sheep.getColor();
             beast.sheared = beast.readSheared = sheep.isSheared();
         }
-        if (beast.type == EntityType.CHICKEN) beast.eggStamp = runStamp(RancherActivity.lastEggTick(animal));
-        if (beast.type == EntityType.COW) beast.shedStamp = runStamp(RancherActivity.lastShedTick(animal));
+        if (beast.type == EntityTypes.CHICKEN) beast.eggStamp = runStamp(RancherActivity.lastEggTick(animal));
+        if (beast.type == EntityTypes.COW) beast.shedStamp = runStamp(RancherActivity.lastShedTick(animal));
         return beast;
     }
 
@@ -605,10 +609,10 @@ public final class AwayPens {
 
         @Override
         public void apply(ServerLevel level) {
-            Entity made = beast.type.create(level);
+            Entity made = Legacy.create(beast.type, level);
             if (!(made instanceof Animal animal)) return;
             Vec3 spot = spot();
-            animal.moveTo(spot.x, spot.y, spot.z, level.random.nextFloat() * 360f, 0f);
+            animal.snapTo(spot.x, spot.y, spot.z, level.getRandom().nextFloat() * 360f, 0f);
             animal.setAge(beast.finalAge(endTicks));
             if (animal instanceof Sheep sheep) {
                 if (beast.color != null) sheep.setColor(beast.color);

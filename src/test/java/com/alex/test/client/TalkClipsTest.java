@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TalkClipsTest {
 
-    private static final Path CLIPS = Path.of("src/main/resources/assets/towntopia/animations/talk.animation.json");
+    private static final Path CLIPS = Path.of("src/main/resources/assets/towntopia/geckolib/animations/talk.animation.json");
 
     private static Map<String, Object> clips;
 
@@ -119,7 +119,7 @@ class TalkClipsTest {
     @Test
     void noLegHangsOnASizedBone() throws IOException {
         Map<String, String> parents = new HashMap<>();
-        for (Object geometry : list(object(new Json(Files.readString(Path.of("src/main/resources/assets/towntopia/geo/base_villager.json"))).value()).get("minecraft:geometry")))
+        for (Object geometry : list(object(new Json(Files.readString(Path.of("src/main/resources/assets/towntopia/geckolib/models/base_villager.json"))).value()).get("minecraft:geometry")))
             for (Object bone : list(object(geometry).get("bones"))) parents.put((String) object(bone).get("name"), (String) object(bone).get("parent"));
         for (String leg : List.of("left_leg", "right_leg")) {
             assertTrue(parents.containsKey(leg), leg);
@@ -136,7 +136,7 @@ class TalkClipsTest {
     @Test
     void handsStayOutOfTheOthersBellyWhenOneSits() throws IOException {
         Map<String, Map<String, Object>> rig = new HashMap<>();
-        for (Object geometry : list(object(new Json(Files.readString(Path.of("src/main/resources/assets/towntopia/geo/base_villager.json"))).value()).get("minecraft:geometry")))
+        for (Object geometry : list(object(new Json(Files.readString(Path.of("src/main/resources/assets/towntopia/geckolib/models/base_villager.json"))).value()).get("minecraft:geometry")))
             for (Object bone : list(object(geometry).get("bones"))) rig.put((String) object(bone).get("name"), object(bone));
         List<String> arms = List.of("left_arm", "bone", "right_arm", "bone2"), belly = List.of("hips");
         double standing = 0, seated = 0;

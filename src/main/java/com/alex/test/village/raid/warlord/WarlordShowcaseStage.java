@@ -1,5 +1,11 @@
 package com.alex.test.village.raid.warlord;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
@@ -9,7 +15,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -29,8 +35,8 @@ import java.util.List;
 final class WarlordShowcaseStage extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_warlord_showcase_stage";
-    private static final SavedData.Factory<WarlordShowcaseStage> FACTORY =
-            new SavedData.Factory<>(WarlordShowcaseStage::new, WarlordShowcaseStage::load, null);
+    private static final SavedDataType<WarlordShowcaseStage> FACTORY =
+            LegacySavedData.type(DATA_NAME, WarlordShowcaseStage::new, WarlordShowcaseStage::load, WarlordShowcaseStage::save);
     /** Stage blocks go in and come out with no neighbour updates and no drops. */
     static final int QUIET = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
@@ -40,7 +46,7 @@ final class WarlordShowcaseStage extends SavedData {
     private final List<Placed> blocks = new ArrayList<>();
 
     static WarlordShowcaseStage get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     void remember(List<Placed> placed) {
@@ -68,13 +74,12 @@ final class WarlordShowcaseStage extends SavedData {
         if (level.getBlockState(block.pos()) == block.placed()) level.setBlock(block.pos(), block.before(), QUIET);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (Placed block : blocks) {
             CompoundTag entry = new CompoundTag();
-            entry.putString("dimension", block.dimension().location().toString());
-            entry.put("pos", NbtUtils.writeBlockPos(block.pos()));
+            entry.putString("dimension", block.dimension().identifier().toString());
+            entry.put("pos", LegacyNbt.writeBlockPos(block.pos()));
             entry.put("before", NbtUtils.writeBlockState(block.before()));
             entry.put("placed", NbtUtils.writeBlockState(block.placed()));
             list.add(entry);
@@ -86,14 +91,14 @@ final class WarlordShowcaseStage extends SavedData {
     private static WarlordShowcaseStage load(CompoundTag tag, HolderLookup.Provider registries) {
         WarlordShowcaseStage stage = new WarlordShowcaseStage();
         HolderGetter<Block> blockLookup = registries.lookupOrThrow(Registries.BLOCK);
-        for (Tag raw : tag.getList("blocks", Tag.TAG_COMPOUND)) {
+        for (Tag raw : LegacyNbt.list(tag, "blocks", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
-            ResourceLocation dimension = ResourceLocation.tryParse(entry.getString("dimension"));
+            Identifier dimension = Identifier.tryParse(entry.getStringOr("dimension", ""));
             if (dimension == null) continue;
-            NbtUtils.readBlockPos(entry, "pos").ifPresent(pos -> stage.blocks.add(new Placed(
+            LegacyNbt.readBlockPos(entry, "pos").ifPresent(pos -> stage.blocks.add(new Placed(
                     ResourceKey.create(Registries.DIMENSION, dimension), pos,
-                    NbtUtils.readBlockState(blockLookup, entry.getCompound("before")),
-                    NbtUtils.readBlockState(blockLookup, entry.getCompound("placed")))));
+                    com.alex.test.util.LegacyNbt.readBlockState(blockLookup, entry.getCompoundOrEmpty("before")),
+                    com.alex.test.util.LegacyNbt.readBlockState(blockLookup, entry.getCompoundOrEmpty("placed")))));
         }
         return stage;
     }

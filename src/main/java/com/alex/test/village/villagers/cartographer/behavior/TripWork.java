@@ -56,7 +56,7 @@ final class TripWork {
         long now = ctx.level().getGameTime();
         if (trip.restsUntil() > now && trip.restsUntil() - now <= CartographerBalance.TRIP_RETRY_TICKS) return null;
         if (ctx.brain().cartographerSkillLevel() < VillageTrips.levelFor(trip.goal())) return null;
-        if (ctx.level().getDayTime() % 24_000L > CartographerBalance.TRIP_LEAVE_UNTIL || ctx.mgr().raids().inProgress()) return null;
+        if (ctx.level().getOverworldClockTime() % 24_000L > CartographerBalance.TRIP_LEAVE_UNTIL || ctx.mgr().raids().inProgress()) return null;
         if (VillageTrips.missing(ctx.mgr(), ctx.level(), ctx.npc()) != null) return null;
         TripWork work = new TripWork(trip);
         work.place = ctx.npc().getRandom().nextInt(EDGE_PLACES);

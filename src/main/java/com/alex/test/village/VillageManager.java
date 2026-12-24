@@ -1,5 +1,9 @@
 package com.alex.test.village;
 
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.entity.mayor.MayorSpawnManager;
@@ -39,7 +43,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BedBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.AABB;
@@ -2062,9 +2066,9 @@ public final class VillageManager {
     @Nullable
     public NpcEntity spawnVillager(BlockPos spawnPos) {
         if (level == null) return null;
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
+        npc.snapTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
         npc.setVillageLink(new VillagerVillageLink(villageId, dimension, getBellPos()));
         level.addFreshEntity(npc);
         bindVillager(npc);
@@ -2297,7 +2301,7 @@ public final class VillageManager {
                 model.lookForBody();
                 continue;
             }
-            if (!spotLevel.areEntitiesLoaded(ChunkPos.asLong(spot))) {
+            if (!spotLevel.areEntitiesLoaded(ChunkPos.pack(spot))) {
                 model.clearGoneChecks();
             } else if (model.addGoneCheck() >= GONE_CHECKS) {
                 model.clearGoneChecks();
@@ -2356,8 +2360,8 @@ public final class VillageManager {
 
     @Nullable
     private static NpcEntity findMember(ServerLevel sl, UUID npcId, BlockPos spot) {
-        AABB area = new AABB(spot.getX() - GONE_SEARCH_RADIUS, sl.getMinBuildHeight(), spot.getZ() - GONE_SEARCH_RADIUS,
-                spot.getX() + GONE_SEARCH_RADIUS, sl.getMaxBuildHeight(), spot.getZ() + GONE_SEARCH_RADIUS);
+        AABB area = new AABB(spot.getX() - GONE_SEARCH_RADIUS, sl.getMinY(), spot.getZ() - GONE_SEARCH_RADIUS,
+                spot.getX() + GONE_SEARCH_RADIUS, (sl.getMaxY() + 1), spot.getZ() + GONE_SEARCH_RADIUS);
         List<NpcEntity> found = sl.getEntitiesOfClass(NpcEntity.class, area,
                 npc -> npc.isAlive() && npcId.equals(npc.getNpcId()));
         return found.isEmpty() ? null : found.get(0);
@@ -2463,7 +2467,7 @@ public final class VillageManager {
 
     /** Block broken: update nav only when walkability may change; update farms and buildings regardless. */
     @SubscribeEvent
-    public void onBlockBreak(BlockEvent.BreakEvent event) {
+    public void onBlockBreak(BreakBlockEvent event) {
         if (!(event.getLevel() instanceof ServerLevel sl)) return;
         if (!isDimensionMatch(sl)) return;
 
@@ -2505,20 +2509,24 @@ public final class VillageManager {
     }
 
     /**
+     * 26.3 makes paths, tills and strips through the tool's block transformer, which fires no tool event (1.21.1's
+     * {@link #onToolModify} saw them all); the click itself is noted instead, and checked next tick the same way.
+     * Cancelled clicks never get here.
+     */
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public void onTransformClick(PlayerInteractEvent.RightClickBlock event) {
+        if (!event.getItemStack().has(net.minecraft.core.component.DataComponents.BLOCK_TRANSFORMER)) return;
+        if (!(event.getLevel() instanceof ServerLevel sl)) return;
+        if (!isDimensionMatch(sl)) return;
+        routeToolModification(event.getPos(), sl.getBlockState(event.getPos()));
+    }
+
+    /**
      * Player interacts with an entity (general INTERACT packet).
      * If the target is an ItemFrame, queue its position for building creation.
      */
     @SubscribeEvent
     public void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
-        queueFrameIfPresent(event.getLevel(), event.getTarget());
-    }
-
-    /**
-     * Player interacts with an entity at a specific point (INTERACT_AT packet).
-     * Item frames sometimes take this path instead of the general interact event.
-     */
-    @SubscribeEvent
-    public void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
         queueFrameIfPresent(event.getLevel(), event.getTarget());
     }
 
@@ -2749,7 +2757,7 @@ public final class VillageManager {
         BlockPos base = grownAt;
         while (level.getBlockState(base.below()).is(Blocks.SUGAR_CANE)) {
             base = base.below();
-            if (base.getY() <= level.getMinBuildHeight()) return;
+            if (base.getY() <= level.getMinY()) return;
         }
         if (knowledgeBase.add(Category.SUGARCANE, base)) {
             LOGGER.debug("[VillageManager {}] Cane learned at {}.", shortId(), base);
@@ -2991,13 +2999,13 @@ public final class VillageManager {
     private AABB graphBounds(ServerLevel sl) {
         if (navGraph != null) {
             return new AABB(
-                    navGraph.getBoundsMinX(), sl.getMinBuildHeight(), navGraph.getBoundsMinZ(),
-                    navGraph.getBoundsMaxX(), sl.getMaxBuildHeight(), navGraph.getBoundsMaxZ());
+                    navGraph.getBoundsMinX(), sl.getMinY(), navGraph.getBoundsMinZ(),
+                    navGraph.getBoundsMaxX(), (sl.getMaxY() + 1), navGraph.getBoundsMaxZ());
         }
         int r = (graphChunkRadius * 2 + 1) * 16;
         BlockPos o = effectiveOrigin();
-        return new AABB(o.getX() - r, sl.getMinBuildHeight(), o.getZ() - r,
-                o.getX() + r, sl.getMaxBuildHeight(), o.getZ() + r);
+        return new AABB(o.getX() - r, sl.getMinY(), o.getZ() - r,
+                o.getX() + r, (sl.getMaxY() + 1), o.getZ() + r);
     }
 
     /**
@@ -3020,8 +3028,8 @@ public final class VillageManager {
     public AABB borderBounds() {
         if (navGraph == null || navGraph.isEmpty() || level == null) return null;
         return new AABB(
-                navGraph.getBoundsMinX(), level.getMinBuildHeight(), navGraph.getBoundsMinZ(),
-                navGraph.getBoundsMaxX(), level.getMaxBuildHeight(), navGraph.getBoundsMaxZ());
+                navGraph.getBoundsMinX(), level.getMinY(), navGraph.getBoundsMinZ(),
+                navGraph.getBoundsMaxX(), (level.getMaxY() + 1), navGraph.getBoundsMaxZ());
     }
 
     /**

@@ -1,5 +1,11 @@
 package com.alex.test.village;
 
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
+
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
@@ -109,14 +115,11 @@ public final class VillageManagerRegistry extends SavedData {
     // Factory
     // =========================================================================
 
-    private static final SavedData.Factory<VillageManagerRegistry> FACTORY =
-            new SavedData.Factory<>(
-                    VillageManagerRegistry::createEmpty,
-                    VillageManagerRegistry::load,
-                    null);
+    private static final SavedDataType<VillageManagerRegistry> FACTORY =
+            LegacySavedData.type(DATA_NAME, VillageManagerRegistry::createEmpty, VillageManagerRegistry::load, VillageManagerRegistry::save);
 
     public static VillageManagerRegistry get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     // =========================================================================
@@ -270,7 +273,7 @@ public final class VillageManagerRegistry extends SavedData {
 
         VillageTokenBinding binding = VillageTokenBinding.read(frame.getItem());
         if (VillageTokenBinding.isBound(frame.getItem()) && (binding == null
-                || !binding.dimension().equals(level.dimension().location().toString()))) {
+                || !binding.dimension().equals(level.dimension().identifier().toString()))) {
             return rejectTownHall(level, frame, "this Town Hall token belongs to another dimension");
         }
         if (isReplacedTownHallToken(frame.getItem())) {
@@ -785,7 +788,7 @@ public final class VillageManagerRegistry extends SavedData {
         com.alex.test.village.tokens.Charter.Note note = com.alex.test.village.tokens.Charter.read(frame.getItem());
         if (note == null) return "this Charter cannot be read";
         if (!claimsEnabled) return "village claims are off in this world, so a Charter founds nothing";
-        if (!note.dimension().equals(level.dimension().location().toString())) {
+        if (!note.dimension().equals(level.dimension().identifier().toString())) {
             return "a Charter founds towns only in its realm's own dimension";
         }
         List<VillageManager> towns = realmTowns(note.realmId());
@@ -921,7 +924,7 @@ public final class VillageManagerRegistry extends SavedData {
     }
 
     public void sendCurrentBoundsTo(ServerPlayer player) {
-        ServerLevel playerLevel = player.serverLevel();
+        ServerLevel playerLevel = player.level();
         initializePendingVillages(playerLevel);
         PacketDistributor.sendToPlayer(player, new VillageBoundsPayload(currentBounds(playerLevel, null)));
     }
@@ -1201,7 +1204,7 @@ public final class VillageManagerRegistry extends SavedData {
         if (!sl.hasChunkAt(mgr.getBellPos())) return false;
         BlockPos framePos = mgr.getTownHallFramePos(frameId);
         BlockPos watched = framePos != null ? framePos : mgr.getBellPos();
-        return sl.hasChunkAt(watched) && sl.areEntitiesLoaded(ChunkPos.asLong(watched));
+        return sl.hasChunkAt(watched) && sl.areEntitiesLoaded(ChunkPos.pack(watched));
     }
 
     /** One Town Hall retry per village every {@link #TOWN_HALL_RETRY_INTERVAL} ticks, staggered. */
@@ -1302,7 +1305,7 @@ public final class VillageManagerRegistry extends SavedData {
             villages.put(villageId, manager);
             LOGGER.info("[Registry] Restored village {} at {} in {} from saved data.",
                     shortId(villageId), pendingVillage.bell(),
-                    level.dimension().location());
+                    level.dimension().identifier());
         }
         manager.setPersistentStateDirtyCallback(this::setDirty);
         manager.setDormancyQuery(() -> isVillageDormantOrReconciling(villageId));
@@ -1315,7 +1318,7 @@ public final class VillageManagerRegistry extends SavedData {
         manager.rules().load(pendingVillage.villageRules());
         manager.claim().load(pendingVillage.claim());
         manager.mineSettings().load(pendingVillage.mineSettings());
-        manager.digSiteBook().load(pendingVillage.mineSettings().getCompound(
+        manager.digSiteBook().load(pendingVillage.mineSettings().getCompoundOrEmpty(
                 com.alex.test.village.villagers.relichunter.DigSiteBook.TAG_ROOT));
         manager.rememberBedAssignments(memberBedClaims(pendingVillage));
         manager.nomads().restore(pendingVillage.nomadSchedule(),
@@ -1719,7 +1722,6 @@ public final class VillageManagerRegistry extends SavedData {
     // Persistence
     // =========================================================================
 
-    @Override
     public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         List<SavedVillage> entries = new ArrayList<>();
         Set<UUID> writtenVillageIds = new HashSet<>();
@@ -1821,7 +1823,7 @@ public final class VillageManagerRegistry extends SavedData {
             if (!seen.add(saved.id())) continue;
             out.add(new NameOf(saved.id(), VillageRules.savedName(saved.villageRules()),
                     VillageRules.savedGeneratedName(saved.villageRules()),
-                    saved.claim() == null ? "" : saved.claim().getString("ownerName")));
+                    saved.claim() == null ? "" : saved.claim().getStringOr("ownerName", "")));
         }
         return out;
     }
@@ -1829,7 +1831,7 @@ public final class VillageManagerRegistry extends SavedData {
     /** A player who owns or is listed in villages logged in under a new name: the villages say the new one. */
     private void refreshOwnerName(ServerPlayer player) {
         for (VillageManager mgr : villages.values()) {
-            if (mgr.claim().renamePlayer(player.getUUID(), player.getGameProfile().getName())) setDirty();
+            if (mgr.claim().renamePlayer(player.getUUID(), player.getGameProfile().name())) setDirty();
         }
     }
 
@@ -1914,8 +1916,8 @@ public final class VillageManagerRegistry extends SavedData {
         VillageManagerRegistry reg = new VillageManagerRegistry();
         VillageRegistryCodec.Loaded loaded = VillageRegistryCodec.read(tag);
         reg.pending.addAll(loaded.villages());
-        reg.dormancy.setEmptyServerTicks(tag.getLong(TAG_EMPTY_SERVER_TICKS));
-        reg.claimsEnabled = !tag.contains(TAG_CLAIMS_ENABLED) || tag.getBoolean(TAG_CLAIMS_ENABLED);
+        reg.dormancy.setEmptyServerTicks(tag.getLongOr(TAG_EMPTY_SERVER_TICKS, 0L));
+        reg.claimsEnabled = !tag.contains(TAG_CLAIMS_ENABLED) || tag.getBooleanOr(TAG_CLAIMS_ENABLED, false);
         if (loaded.migrated()) reg.setDirty();
         LOGGER.info("[Registry] Loaded persistent registry: {} village(s), {} villager id(s), "
                         + "{} pending runtime initialization.",
@@ -1965,7 +1967,7 @@ public final class VillageManagerRegistry extends SavedData {
         @SubscribeEvent
         public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
-            VillageManagerRegistry registry = VillageManagerRegistry.get(player.server);
+            VillageManagerRegistry registry = VillageManagerRegistry.get(player.level().getServer());
             registry.sendCurrentBoundsTo(player);
             registry.refreshOwnerName(player);
         }
@@ -1973,19 +1975,19 @@ public final class VillageManagerRegistry extends SavedData {
         @SubscribeEvent
         public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
-            VillageManagerRegistry.get(player.server).sendCurrentBoundsTo(player);
+            VillageManagerRegistry.get(player.level().getServer()).sendCurrentBoundsTo(player);
         }
 
         @SubscribeEvent
         public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
             if (!(event.getEntity() instanceof ServerPlayer player)) return;
-            VillageManagerRegistry.get(player.server).sendCurrentBoundsTo(player);
+            VillageManagerRegistry.get(player.level().getServer()).sendCurrentBoundsTo(player);
         }
 
         // ── Nav: break, place and tool use ────────────────────────────────────
 
         @SubscribeEvent
-        public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        public static void onBlockBreak(BreakBlockEvent event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
             VillageManagerRegistry.get(sl.getServer()).routeBreak(sl, event.getPos(), event.getState());
         }
@@ -2008,6 +2010,17 @@ public final class VillageManagerRegistry extends SavedData {
             if (event.isSimulated()) return;
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
             VillageManagerRegistry.get(sl.getServer()).routeToolModification(sl, event.getPos(), event.getState());
+        }
+
+        /**
+         * 26.3 runs shovels, hoes and axes as block transforms, with no tool event (see {@link #onToolModify}):
+         * the click is routed instead, compared on the next tick as before. Cancelled clicks never get here.
+         */
+        @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+        public static void onTransformClick(PlayerInteractEvent.RightClickBlock event) {
+            if (!event.getItemStack().has(net.minecraft.core.component.DataComponents.BLOCK_TRANSFORMER)) return;
+            if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
+            VillageManagerRegistry.get(sl.getServer()).routeToolModification(sl, event.getPos(), sl.getBlockState(event.getPos()));
         }
 
         // ── Knowledge: grow events ─────────────────────────────────────────────
@@ -2168,26 +2181,11 @@ public final class VillageManagerRegistry extends SavedData {
             routeFrameInteract(event.getLevel(), event.getTarget());
         }
 
-        /**
-         * Player right-clicks an item frame at a specific point (INTERACT_AT packet).
-         * Item frames sometimes arrive via this event instead of the general one.
-         */
-        @SubscribeEvent
-        public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-            noteTownHallHanger(event, event.getTarget());
-            if (tryOpenStorage(event, event.getTarget())) {
-                event.setCanceled(true);
-                event.setCancellationResult(InteractionResult.SUCCESS);
-                return;
-            }
-            routeFrameInteract(event.getLevel(), event.getTarget());
-        }
-
         /** A player hanging a fresh Town Hall token: remembered, so the village it founds is theirs. */
         private static void noteTownHallHanger(PlayerInteractEvent event, net.minecraft.world.entity.Entity target) {
             if (!(event.getEntity() instanceof ServerPlayer player) || !(target instanceof ItemFrame frame)) return;
-            VillageManagerRegistry.get(player.server).townHallHangers.note(
-                    player, frame, player.getItemInHand(event.getHand()), player.server.getTickCount());
+            VillageManagerRegistry.get(player.level().getServer()).townHallHangers.note(
+                    player, frame, player.getItemInHand(event.getHand()), player.level().getServer().getTickCount());
         }
 
         private static boolean tryOpenStorage(PlayerInteractEvent event,

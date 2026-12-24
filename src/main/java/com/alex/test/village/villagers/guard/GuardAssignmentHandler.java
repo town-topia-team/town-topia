@@ -43,7 +43,7 @@ public final class GuardAssignmentHandler {
      * created by future commands/NBT rather than only by the token flow.
      */
     public static boolean ensureStarterSword(NpcEntity villager) {
-        if (villager.getBrainData().getBoolean(STARTER_SWORD_GIVEN)) return true;
+        if (villager.getBrainData().getBooleanOr(STARTER_SWORD_GIVEN, false)) return true;
         if (hasWoodenSword(villager)) {
             villager.getBrainData().putBoolean(STARTER_SWORD_GIVEN, true);
             return true;

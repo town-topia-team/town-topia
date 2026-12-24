@@ -627,7 +627,7 @@ public final class ConverseActivity extends Activity {
         if (ctx.npc() != null) {
             String partnerName = partner.givenName() != null ? partner.givenName() : "";
             // Diary polish round 5: NEW for a first meeting, FRIEND for one it talks with most.
-            DiaryBook.add(ctx.npc(), ctx.level().getDayTime(), "TALKED", partnerName,
+            DiaryBook.add(ctx.npc(), ctx.level().getOverworldClockTime(), "TALKED", partnerName,
                     DiaryBook.noteChat(ctx.npc(), partnerName));
         }
         ctx.brain().diary().log(String.format("%s converse  with %s%s → happy=%.1f%s",

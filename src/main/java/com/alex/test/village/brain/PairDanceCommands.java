@@ -79,7 +79,7 @@ public final class PairDanceCommands {
             }
         }
         Vec3 to = player.position().subtract(PairDance.centre(tiles));
-        Direction facing = Direction.getNearest(to.x, 0, to.z);
+        Direction facing = Direction.getApproximateNearest(to.x, 0, to.z);
         PairDance dance = TavernDances.start(level, new PairDance.Spot(tiles, facing), a, b, loops, null);
         ctx.getSource().sendSuccess(() -> Component.literal("dance: " + name(a) + " and " + name(b)
                 + " to " + corner.toShortString() + " facing " + facing.getName() + ", " + loops

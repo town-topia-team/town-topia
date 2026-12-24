@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.LegacyModId;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -10,7 +12,7 @@ import com.alex.test.village.villagers.guard.alert.GuardThreatRules;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.DamageTypeTags;
@@ -45,8 +47,8 @@ import java.util.UUID;
 public final class GuardSkillEffects {
 
     // Saved on the guard: keeps the old prefix so a renamed id never stacks a second bonus.
-    private static final ResourceLocation HEALTH_MODIFIER_ID =
-            ResourceLocation.fromNamespaceAndPath(LegacyModId.SAVE_PREFIX, "guard_skill_health");
+    private static final Identifier HEALTH_MODIFIER_ID =
+            Identifier.fromNamespaceAndPath(LegacyModId.SAVE_PREFIX, "guard_skill_health");
     private static final String TAG_SECOND_WIND_DAY = "GuardSecondWindDay";
     private static final String TAG_SECOND_WIND_COUNT = "GuardSecondWindCount";
     private static final Set<net.minecraft.world.item.Item> SHIELDS = Set.of(Items.SHIELD);
@@ -156,7 +158,7 @@ public final class GuardSkillEffects {
                 if (source.getEntity() instanceof LivingEntity shooter) npc.setLastHurtByMob(shooter);
                 if (!npc.keepsGearWhole()) ToolSelectionHelper.wearTool(level, npc.getInventory(), slot);
                 level.playSound(null, npc.getX(), npc.getY(), npc.getZ(), SoundEvents.SHIELD_BLOCK,
-                        npc.getSoundSource(), 0.8F, 0.9F + level.random.nextFloat() * 0.2F);
+                        npc.getSoundSource(), 0.8F, 0.9F + level.getRandom().nextFloat() * 0.2F);
                 return;
             }
         }
@@ -197,7 +199,7 @@ public final class GuardSkillEffects {
         if (!npc.keepsGearWhole()) ToolSelectionHelper.wearTool(level, npc.getInventory(), slot);
 
         level.playSound(null, npc.getX(), npc.getY(), npc.getZ(), SoundEvents.SHIELD_BLOCK,
-                npc.getSoundSource(), 0.8F, 0.9F + level.random.nextFloat() * 0.2F);
+                npc.getSoundSource(), 0.8F, 0.9F + level.getRandom().nextFloat() * 0.2F);
         if (attacker != null && attacker.getMainHandItem().is(ItemTags.AXES)) {
             // As in vanilla: an axe knocks the shield out of use for a few seconds.
             stance.breakUntil(now + GuardBalance.SHIELD_DISABLED_TICKS);
@@ -222,7 +224,7 @@ public final class GuardSkillEffects {
     private static void breakOpen(ServerLevel level, NpcEntity npc, ShieldStance stance, long now) {
         stance.breakUntil(now + GuardBalance.GUARD_BROKEN_TICKS);
         npc.setShieldRaised(false);
-        npc.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,
+        npc.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,
                 GuardBalance.GUARD_BROKEN_TICKS, 2));
         level.playSound(null, npc.getX(), npc.getY(), npc.getZ(), SoundEvents.SHIELD_BREAK,
                 npc.getSoundSource(), 1.0F, 0.8F);
@@ -283,7 +285,7 @@ public final class GuardSkillEffects {
         int kills = 0;
         for (LivingEntity other : sweptBeside(level, npc, target)) {
             boolean hit = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(npc,
-                    () -> other.hurt(npc.damageSources().mobAttack(npc), damage * fraction));
+                    () -> other.hurtOrSimulate(npc.damageSources().mobAttack(npc), damage * fraction));
             if (hit && !other.isAlive()) {
                 kills++;
             }
@@ -335,9 +337,9 @@ public final class GuardSkillEffects {
     }
 
     private static void stagger(NpcEntity npc, LivingEntity target) {
-        target.knockback(GuardBalance.BASH_KNOCKBACK,
+        Legacy.knockback(target, GuardBalance.BASH_KNOCKBACK,
                 npc.getX() - target.getX(), npc.getZ() - target.getZ());
-        target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,
+        target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,
                 GuardBalance.BASH_STUN_TICKS, 3), npc);
         target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,
                 GuardBalance.BASH_STUN_TICKS, 3), npc);
@@ -353,10 +355,10 @@ public final class GuardSkillEffects {
     public static boolean trySecondWind(ServerLevel level, NpcEntity npc, CombatRank rank, int skillLevel) {
         int perDay = rank.secondWindsPerDay(skillLevel);
         if (perDay <= 0) return false;
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         CompoundTag data = npc.getBrainData();
-        int used = data.contains(TAG_SECOND_WIND_DAY) && data.getLong(TAG_SECOND_WIND_DAY) == day
-                ? data.getInt(TAG_SECOND_WIND_COUNT) : 0;
+        int used = data.contains(TAG_SECOND_WIND_DAY) && data.getLongOr(TAG_SECOND_WIND_DAY, 0L) == day
+                ? data.getIntOr(TAG_SECOND_WIND_COUNT, 0) : 0;
         if (used >= perDay) return false;
         data.putLong(TAG_SECOND_WIND_DAY, day);
         data.putInt(TAG_SECOND_WIND_COUNT, used + 1);

@@ -155,7 +155,7 @@ public final class VillageMapMenu extends AbstractContainerMenu implements NpcUi
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || !stillValid(player)) return;
-        long now = player.serverLevel().getGameTime();
+        long now = player.level().getGameTime();
         if (now >= nextLive) {
             nextLive = now + LIVE_TICKS;
             MapStatus next = MapStatus.of(player, village);
@@ -242,21 +242,21 @@ public final class VillageMapMenu extends AbstractContainerMenu implements NpcUi
     }
 
     private void sendRoads(ServerPlayer player) {
-        byte[] packed = MapPack.pack(MapRoadView.look(village, player.serverLevel(), status.draws())::write);
+        byte[] packed = MapPack.pack(MapRoadView.look(village, player.level(), status.draws())::write);
         if (Arrays.equals(packed, sentRoads)) return;
         sentRoads = packed;
         PacketDistributor.sendToPlayer(player, new VillageMapPayloads.Roads(villageId, packed));
     }
 
     private void sendBorder(ServerPlayer player) {
-        byte[] packed = MapPack.pack((status.friend() ? BorderView.of(player, village, player.serverLevel()) : BorderView.NONE)::write);
+        byte[] packed = MapPack.pack((status.friend() ? BorderView.of(player, village, player.level()) : BorderView.NONE)::write);
         if (Arrays.equals(packed, sentBorder)) return;
         sentBorder = packed;
         PacketDistributor.sendToPlayer(player, new VillageMapPayloads.Border(villageId, packed));
     }
 
     private void sendWorld(ServerPlayer player) {
-        byte[] packed = MapPack.pack((status.friend() ? WorldView.of(village, player.serverLevel(), status.draws()) : WorldView.NONE)::write);
+        byte[] packed = MapPack.pack((status.friend() ? WorldView.of(village, player.level(), status.draws()) : WorldView.NONE)::write);
         if (Arrays.equals(packed, sentWorld)) return;
         sentWorld = packed;
         PacketDistributor.sendToPlayer(player, new VillageMapPayloads.World(villageId, packed));
@@ -264,7 +264,7 @@ public final class VillageMapMenu extends AbstractContainerMenu implements NpcUi
 
     private void sendRaidsAndDays(ServerPlayer player) {
         // Where the raiders come in and where the guards stand is not for visitors.
-        MapRaids raids = status.friend() ? MapRaids.look(player.serverLevel(), village) : MapRaids.NOTHING;
+        MapRaids raids = status.friend() ? MapRaids.look(player.level(), village) : MapRaids.NOTHING;
         if (!raids.equals(sentRaids)) {
             sentRaids = raids;
             PacketDistributor.sendToPlayer(player, new VillageMapPayloads.Raids(villageId, raids));
@@ -286,7 +286,7 @@ public final class VillageMapMenu extends AbstractContainerMenu implements NpcUi
                 .thenAcceptAsync(packed -> {
                     reading = false;
                     if (player.containerMenu == this) PacketDistributor.sendToPlayer(player, new VillageMapPayloads.Page(villageId, day, packed));
-                }, player.server);
+                }, player.level().getServer());
     }
 
     private void sendDots(ServerPlayer player) {

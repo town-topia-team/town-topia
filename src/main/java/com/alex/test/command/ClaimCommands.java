@@ -1,5 +1,9 @@
 package com.alex.test.command;
 
+import net.minecraft.server.players.NameAndId;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.claims.ClaimLock;
@@ -39,7 +43,7 @@ public final class ClaimCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("claim")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> show(ctx.getSource()))
                 .then(Commands.literal("list").executes(ctx -> list(ctx.getSource())))
                 .then(Commands.literal("on").executes(ctx -> setEnabled(ctx.getSource(), true)))
@@ -75,7 +79,7 @@ public final class ClaimCommands {
         StringBuilder text = new StringBuilder(villages.size() + " village(s), claims "
                 + (registry.claimsEnabled() ? "on" : "off") + ":");
         for (VillageManager village : villages) {
-            String dimension = village.getLevel() == null ? "?" : village.getLevel().dimension().location().getPath();
+            String dimension = village.getLevel() == null ? "?" : village.getLevel().dimension().identifier().getPath();
             text.append("\n- ").append(describe(village, registry)).append(" [").append(dimension).append("]");
         }
         source.sendSuccess(() -> Component.literal(text.toString()), false);
@@ -98,7 +102,7 @@ public final class ClaimCommands {
         return on ? 1 : 0;
     }
 
-    private static int setOwner(CommandSourceStack source, Collection<GameProfile> profiles) {
+    private static int setOwner(CommandSourceStack source, Collection<NameAndId> profiles) {
         if (profiles.size() != 1) {
             source.sendFailure(Component.literal("Name exactly one player."));
             return 0;
@@ -108,16 +112,16 @@ public final class ClaimCommands {
             source.sendFailure(Component.literal("Stand in the village first (or near its Town Hall)."));
             return 0;
         }
-        GameProfile profile = profiles.iterator().next();
+        NameAndId profile = profiles.iterator().next();
         // Realms: the whole realm changes hands, so it keeps one owner (VillageClaims).
         java.util.List<VillageManager> towns =
                 com.alex.test.village.claims.VillageClaims.realmTowns(source.getServer(), village);
         for (VillageManager town : towns) {
-            town.setClaimOwner(profile.getId(), profile.getName());
+            town.setClaimOwner(profile.id(), profile.name());
             com.alex.test.village.names.VillageNames.noteFounded(town);
             town.markPersistentDataDirty();
         }
-        source.sendSuccess(() -> Component.literal(profile.getName() + " now owns village "
+        source.sendSuccess(() -> Component.literal(profile.name() + " now owns village "
                 + shortId(village) + "." + withRealm(towns)), true);
         return 1;
     }

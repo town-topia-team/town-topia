@@ -1,44 +1,40 @@
 package com.alex.test.ui.screen;
 
-import com.mojang.blaze3d.platform.Lighting;
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.client.ThoughtBubbleRenderer;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.alex.test.ui.render.GuiScene;
+import com.alex.test.ui.render.TintedCollector;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.ViewBlocks;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import com.alex.test.block.WoodenChairBlock;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.client.RenderTypeHelper;
-import net.neoforged.neoforge.client.event.RenderNameTagEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.TriState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -119,11 +115,12 @@ final class RoomSchematicView {
                        @Nullable BlockPos target, @Nullable String label, int hiddenSides, boolean visible) {}
     private record Label(String text, int x, int y) {}
     /**
-     * A world block drawn as itself; {@code target} tints it with its container or the door.
-     * {@code stand} replaces the world's block entity, to show it differently (a bed in another colour).
+     * A world block drawn as itself; {@code target} tints it with its container or the door. {@code state} may differ
+     * from the world's, to show it differently (a bed in another colour). {@code entity}: its block entity has a
+     * renderer too (chests, signs, bells), drawn live each frame.
      */
     private record BlockDraw(BlockPos pos, BlockState state, double dy, @Nullable BlockPos target,
-                             boolean entity, float cropTop, @Nullable BlockEntity stand) {}
+                             boolean entity, float cropTop) {}
     /** The client's own entity, drawn where it is each frame; {@code mark} a flat colour under it, 0 none. */
     private record EntityDraw(int entityId, @Nullable BlockPos target, int mark) {}
 
@@ -342,7 +339,8 @@ final class RoomSchematicView {
         for (BlockPos wall : walls) {
             BlockState state = world.getBlockState(wall);
             // An opening in the wall stays open; block entities are not cropped.
-            if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) continue;
+            if (state.isAir() || state.getRenderShape() != RenderShape.MODEL
+                    || ViewBlocks.hasRenderer(world.getBlockEntity(wall))) continue;
             boolean base = addDraw(world, wall.below(), 0, null);
             // Other doorways and chairs are not wall: they stand whole, a door with its top half.
             if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof WoodenChairBlock) {
@@ -353,7 +351,7 @@ final class RoomSchematicView {
                 addBlockBox(wall, base ? -1 : 0, tall ? 2 : 1, null, null);
                 continue;
             }
-            blockDraws.add(new BlockDraw(wall.immutable(), state, 0, null, false, (float) WALL_HEIGHT, null));
+            blockDraws.add(new BlockDraw(wall.immutable(), state, 0, null, false, (float) WALL_HEIGHT));
             addBlockBox(wall, base ? -1 : 0, WALL_HEIGHT, null, null);
         }
     }
@@ -402,7 +400,7 @@ final class RoomSchematicView {
         RenderShape shape = state.getRenderShape();
         if (state.isAir() || shape == RenderShape.INVISIBLE) return false;
         blockDraws.add(new BlockDraw(pos.immutable(), state, dy, target,
-                shape == RenderShape.ENTITYBLOCK_ANIMATED, 1f, null));
+                ViewBlocks.hasRenderer(world.getBlockEntity(pos)), 1f));
         return true;
     }
 
@@ -415,11 +413,11 @@ final class RoomSchematicView {
     }
 
     /**
-     * Draws {@code stand}, a block entity made up for the view, at {@code pos} through its own
-     * renderer: the world's block there, recoloured, or one that is no longer there at all.
+     * Draws {@code stand}, a block made up for the view, at {@code pos}: the world's block there, recoloured, or
+     * one that is no longer there at all. (On 1.21.1 a bed was a block entity; on 26.3 it is a plain block model.)
      */
-    void addStandIn(BlockPos pos, BlockEntity stand, @Nullable BlockPos target) {
-        blockDraws.add(new BlockDraw(pos.immutable(), stand.getBlockState(), 0, target, true, 1f, stand));
+    void addStandIn(BlockPos pos, BlockState stand, @Nullable BlockPos target) {
+        blockDraws.add(new BlockDraw(pos.immutable(), stand, 0, target, false, 1f));
     }
 
     /** An invisible full-cell box behind a drawn block: bounds, label occlusion and clicking. */
@@ -780,41 +778,78 @@ final class RoomSchematicView {
     // Rendering
     // =========================================================================
 
-    /** The framed view with the room in it. */
-    void render(GuiGraphics graphics, Font font) {
+    /**
+     * The framed view with the room in it. The room itself is a 3D picture ({@link GuiScene}) drawn after this
+     * extract pass with its own depth buffer; the labels go over it.
+     */
+    void render(GuiGraphicsExtractor graphics, Font font) {
         graphics.fill(viewLeft - 1, viewTop - 1, viewRight + 1, viewBottom + 1, PANEL_BORDER);
         graphics.fill(viewLeft, viewTop, viewRight, viewBottom, VIEW);
         updateView();
         graphics.enableScissor(viewLeft, viewTop, viewRight, viewBottom);
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.gui());
-        for (int face = 0; face < faceCount; face++) {
-            int color = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
-            int end = face * 12 + 12;
-            for (int v = face * 12; v < end; v += 3) {
-                buffer.addVertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).setColor(color);
-            }
-        }
-        renderBlocks(graphics);
-        renderEntities(graphics);
-        graphics.flush();
-        Lighting.setupFor3DItems();
-        // Contact shadows go on after the floor is down, so they blend over it.
-        if (shadowCount > 0) {
-            VertexConsumer shadow = graphics.bufferSource().getBuffer(RenderType.gui());
-            for (int i = 0; i < shadowCount * 4; i++) {
-                shadow.addVertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
-                        .setColor(0f, 0f, 0f, shadowAlphas[i]);
-            }
-            graphics.flush();
-        }
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, LABEL_Z);
+        GuiScene.draw(graphics, viewLeft, viewTop, viewRight, viewBottom, painter);
         for (Label label : labels) {
-            graphics.drawCenteredString(font, label.text(), label.x(), label.y() - 4, 0xFFFFFFFF);
+            LegacyGui.centeredText(graphics, font, label.text(), label.x(), label.y() - 4, 0xFFFFFFFF);
         }
-        graphics.pose().popPose();
         graphics.disableScissor();
+    }
+
+    /** The view's 3D drawing; one object, so a still view reuses its texture's renderer frame to frame. */
+    private final GuiScene.Painter painter = new GuiScene.Painter() {
+        @Override
+        public void submit(GuiScene.Frame frame) {
+            submitScene(frame);
+        }
+    };
+
+    private void submitScene(GuiScene.Frame frame) {
+        // The faces were projected into GUI space by updateView, as in 1.21.1.
+        int faces = faceCount;
+        int[] colors = new int[faces];
+        for (int face = 0; face < faces; face++) {
+            colors[face] = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
+        }
+        float[] vertices = faceVertices;
+        if (faces > 0) {
+            frame.collector.submitCustomGeometry(frame.pose, UiRender.FLAT, (pose, buffer) -> {
+                for (int face = 0; face < faces; face++) {
+                    int end = face * 12 + 12;
+                    for (int v = face * 12; v < end; v += 3) {
+                        buffer.addVertex(pose, vertices[v], vertices[v + 1], vertices[v + 2]).setColor(colors[face]);
+                    }
+                }
+            });
+        }
+        submitBlocks(frame);
+        submitEntities(frame);
+        // Contact shadows are blended over the floor (the blended features go after the solid ones).
+        if (shadowCount > 0) {
+            int count = shadowCount;
+            float[] shadow = shadowVertices.clone();
+            float[] alphas = shadowAlphas.clone();
+            frame.collector.submitCustomGeometry(frame.pose, UiRender.FLAT_BLENDED, (pose, buffer) -> {
+                for (int i = 0; i < count * 4; i++) {
+                    buffer.addVertex(pose, shadow[i * 3], shadow[i * 3 + 1], shadow[i * 3 + 2])
+                            .setColor(0f, 0f, 0f, alphas[i]);
+                }
+            });
+        }
+    }
+
+    /** Moves {@code pose} from GUI space into room space (blocks relative to the room's middle). */
+    private void toRoom(PoseStack pose) {
+        pose.translate(originX, originY, Z_MID);
+        pose.scale((float) viewScale, (float) viewScale, (float) zScale);
+        pose.mulPose(viewRotation);
+    }
+
+    /**
+     * Lights block entities and entities like entities, aimed the way the world's light is rather than the GUI's
+     * fixed item light, so they shade like the blocks around them as the room turns.
+     */
+    private static void worldLights(GuiScene.Frame frame, PoseStack pose) {
+        org.joml.Matrix3f normal = pose.last().normal();
+        frame.lights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(), new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
     }
 
     /**
@@ -822,79 +857,50 @@ final class RoomSchematicView {
      * one depth range. Block entities (chests, beds) go through their own renderer, which also
      * joins the halves of a double chest; everything else through its block model.
      */
-    private void renderBlocks(GuiGraphics graphics) {
+    private void submitBlocks(GuiScene.Frame frame) {
         ClientLevel world = Minecraft.getInstance().level;
         if (blockDraws.isEmpty() || world == null) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        MultiBufferSource buffers = graphics.bufferSource();
-        PoseStack pose = graphics.pose();
+        PoseStack pose = frame.pose;
         pose.pushPose();
-        pose.translate(originX, originY, Z_MID);
-        pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
-        // Block entities are lit like entities. Aim that light the way the world's is, rather
-        // than the GUI's fixed item light, so they shade like the blocks around them as the room
-        // turns. Restored by render once the batch is drawn.
-        org.joml.Matrix3f normal = pose.last().normal();
-        RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
-                new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
+        toRoom(pose);
+        worldLights(frame, pose);
         // Block models: shaded once, replayed through the current view.
         if (recordings == null) recordBlocks(world);
-        Matrix4f view = pose.last().pose();
-        org.joml.Matrix3f viewNormal = pose.last().normal();
         for (Recording recording : recordings) {
-            recording.vertices().replay(buffers.getBuffer(recording.type()), view, viewNormal,
-                    tint(recording.target()));
+            float[] tint = tint(recording.target());
+            frame.collector.submitCustomGeometry(pose, recording.type(),
+                    (at, buffer) -> recording.vertices().replay(buffer, at.pose(), at.normal(), tint));
         }
         // Block entities: live, so lids animate and a double chest joins its halves.
+        float partialTick = ViewBlocks.partialTick();
         for (BlockDraw draw : blockDraws) {
             if (!draw.entity()) continue;
             float[] tint = tint(draw.target());
-            MultiBufferSource source = type -> new ViewConsumer(buffers.getBuffer(type), tint[0], tint[1], tint[2]);
+            SubmitNodeCollector out = TintedCollector.of(frame.collector, tint[0], tint[1], tint[2]);
             pose.pushPose();
             pose.translate(draw.pos().getX() - roomX, draw.pos().getY() - roomY + draw.dy(),
                     draw.pos().getZ() - roomZ);
-            BlockEntity entity = draw.stand() != null ? draw.stand() : world.getBlockEntity(draw.pos());
-            if (entity == null || minecraft.getBlockEntityRenderDispatcher().renderItem(entity, pose, source,
-                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY)) {
-                minecraft.getBlockRenderer().renderSingleBlock(draw.state(), pose, source,
-                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, null);
-            }
+            BlockEntity entity = world.getBlockEntity(draw.pos());
+            if (entity != null) ViewBlocks.submitBlockEntity(entity, pose, out, partialTick);
             pose.popPose();
         }
         pose.popPose();
     }
 
-    private static final ResourceLocation ENTITY_SHADOW = ResourceLocation.withDefaultNamespace("textures/misc/shadow.png");
-    /** True only while {@link #renderEntities} draws: their name tags stay off (and thought bubbles). */
-    private static boolean drawingEntities;
-
-    static {
-        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, RenderNameTagEvent.class, event -> {
-            if (drawingEntities) event.setCanRender(TriState.FALSE);
-        });
-    }
+    private static final Identifier ENTITY_SHADOW = Identifier.withDefaultNamespace("textures/misc/shadow.png");
 
     /**
      * The live entities through the same projection as the blocks, each where it is this frame, lit and
-     * tinted as the block entities. Vanilla's shadow, hit boxes (F3+B) and name tags stay off; a soft
+     * tinted as the block entities. Vanilla's shadow, hit boxes (F3+B), name tags and thought bubbles stay off; a soft
      * round shadow and the mark are drawn under each here instead, so they move with it.
      */
-    private void renderEntities(GuiGraphics graphics) {
+    private void submitEntities(GuiScene.Frame frame) {
         if (entityDraws.isEmpty()) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
-        float partialTick = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
-        MultiBufferSource buffers = graphics.bufferSource();
-        PoseStack pose = graphics.pose();
+        float partialTick = ViewBlocks.partialTick();
+        PoseStack pose = frame.pose;
         pose.pushPose();
-        pose.translate(originX, originY, Z_MID);
-        pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
-        org.joml.Matrix3f normal = pose.last().normal();
-        RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
-                new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
-        Matrix4f matrix = pose.last().pose();
+        toRoom(pose);
+        worldLights(frame, pose);
         List<Entity> live = new ArrayList<>(entityDraws.size());
         List<double[]> spots = new ArrayList<>(entityDraws.size());
         for (EntityDraw draw : entityDraws) {
@@ -906,45 +912,44 @@ final class RoomSchematicView {
                     Mth.lerp(partialTick, entity.zOld, entity.getZ()) - roomZ});
         }
         // Floor first, one batch each: the shadows, then the marks.
-        VertexConsumer shadows = buffers.getBuffer(RenderType.entityShadow(ENTITY_SHADOW));
-        for (int i = 0; i < live.size(); i++) {
-            if (live.get(i) == null) continue;
-            double[] at = spots.get(i);
-            double reach = live.get(i).getBbWidth() * 0.75;
-            floorQuad(shadows, matrix, at[0] - reach, at[1] + 0.015, at[2] - reach, at[0] + reach, at[2] + reach,
-                    0x99FFFFFF, true);
-        }
-        VertexConsumer marks = buffers.getBuffer(RenderType.gui());
+        frame.collector.submitCustomGeometry(pose, RenderTypes.entityShadow(ENTITY_SHADOW), (at, shadows) -> {
+            for (int i = 0; i < live.size(); i++) {
+                if (live.get(i) == null) continue;
+                double[] spot = spots.get(i);
+                double reach = live.get(i).getBbWidth() * 0.75;
+                floorQuad(shadows, at.pose(), spot[0] - reach, spot[1] + 0.015, spot[2] - reach, spot[0] + reach,
+                        spot[2] + reach, 0x99FFFFFF, true);
+            }
+        });
+        int[] markColors = new int[live.size()];
         for (int i = 0; i < live.size(); i++) {
             EntityDraw draw = entityDraws.get(i);
-            if (live.get(i) == null || draw.mark() == 0) continue;
-            double[] at = spots.get(i);
-            double reach = live.get(i).getBbWidth() / 2 + 0.12;
-            floorQuad(marks, matrix, at[0] - reach, at[1] + 0.03, at[2] - reach, at[0] + reach, at[2] + reach,
-                    boxColor(draw.target(), draw.mark()), false);
+            markColors[i] = live.get(i) == null || draw.mark() == 0 ? 0 : boxColor(draw.target(), draw.mark());
         }
-        boolean hitBoxes = dispatcher.shouldRenderHitBoxes();
-        dispatcher.setRenderShadow(false);
-        dispatcher.setRenderHitBoxes(false);
-        drawingEntities = true;
+        frame.collector.submitCustomGeometry(pose, UiRender.FLAT_BLENDED, (at, marks) -> {
+            for (int i = 0; i < live.size(); i++) {
+                if (live.get(i) == null || entityDraws.get(i).mark() == 0) continue;
+                double[] spot = spots.get(i);
+                double reach = live.get(i).getBbWidth() / 2 + 0.12;
+                floorQuad(marks, at.pose(), spot[0] - reach, spot[1] + 0.03, spot[2] - reach, spot[0] + reach,
+                        spot[2] + reach, markColors[i], false);
+            }
+        });
+        // A villager hands in its thought bubble together with its body, so the bubbles are switched off here.
         ThoughtBubbleRenderer.off = true;
         try {
             for (int i = 0; i < live.size(); i++) {
                 Entity entity = live.get(i);
                 if (entity == null) continue;
-                double[] at = spots.get(i);
+                double[] spot = spots.get(i);
                 float[] tint = tint(entityDraws.get(i).target());
-                MultiBufferSource source = type -> new ViewConsumer(buffers.getBuffer(type), tint[0], tint[1], tint[2]);
-                dispatcher.render(entity, at[0], at[1], at[2], Mth.lerp(partialTick, entity.yRotO, entity.getYRot()),
-                        partialTick, pose, source, LightTexture.FULL_BRIGHT);
+                ViewBlocks.submitEntity(entity, spot[0], spot[1], spot[2], partialTick, pose,
+                        TintedCollector.of(frame.collector, tint[0], tint[1], tint[2]));
             }
         } finally {
-            drawingEntities = false;
             ThoughtBubbleRenderer.off = false;
-            dispatcher.setRenderShadow(true);
-            dispatcher.setRenderHitBoxes(hitBoxes);
-            pose.popPose();
         }
+        pose.popPose();
     }
 
     /**
@@ -962,39 +967,10 @@ final class RoomSchematicView {
                 VertexConsumer vertex = out.addVertex(matrix, xs[i], (float) y, zs[i]).setColor(color);
                 if (textured) {
                     vertex.setUv(us[i], vs[i]).setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(LightTexture.FULL_BRIGHT).setNormal(0, 1, 0);
+                            .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(0, 1, 0);
                 }
             }
         }
-    }
-
-    // The world's block render types without mipmaps, as inventory icons draw. Mip levels
-    // switch with the viewing angle, which made patterned textures shimmer as the room turned.
-    private static final RenderType VIEW_SOLID = viewType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_CUTOUT = viewType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_TRANSLUCENT = viewType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.TRANSLUCENT_TRANSPARENCY);
-
-    private static RenderType viewType(String name, RenderStateShard.ShaderStateShard shader,
-                                       RenderStateShard.TransparencyStateShard transparency) {
-        return RenderType.create("dynamicvillages_room_view_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
-                RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
-                        .setShaderState(shader)
-                        .setTextureState(RenderStateShard.BLOCK_SHEET)
-                        .setTransparencyState(transparency)
-                        .createCompositeState(true));
-    }
-
-    /** The un-mipmapped view type for a chunk layer; anything unusual keeps its moving-block type. */
-    static RenderType viewRenderType(RenderType chunkLayer) {
-        if (chunkLayer == RenderType.solid()) return VIEW_SOLID;
-        if (chunkLayer == RenderType.cutout() || chunkLayer == RenderType.cutoutMipped()) return VIEW_CUTOUT;
-        if (chunkLayer == RenderType.translucent()) return VIEW_TRANSLUCENT;
-        return RenderTypeHelper.getMovingBlockRenderType(chunkLayer);
     }
 
     /** One render type's worth of shaded block vertices for one tint target. */
@@ -1010,8 +986,7 @@ final class RoomSchematicView {
      * the cutaway leaves out stay.
      */
     private void recordBlocks(ClientLevel world) {
-        Minecraft minecraft = Minecraft.getInstance();
-        ModelBlockRenderer tesselator = minecraft.getBlockRenderer().getModelRenderer();
+        ModelBlockRenderer tesselator = ViewBlocks.tesselator();
         Map<RecordingKey, Recorder> byKey = new java.util.LinkedHashMap<>();
         Set<BlockPos> shown = new HashSet<>();
         Set<BlockPos> fullHeight = new HashSet<>();
@@ -1026,29 +1001,27 @@ final class RoomSchematicView {
         // full blocks are shaded against a world where the cut walls are not there.
         CutawayLevel withWalls = new CutawayLevel(world, shown);
         CutawayLevel withoutWalls = new CutawayLevel(world, fullHeight);
-        PoseStack pose = new PoseStack();
         for (BlockDraw draw : blockDraws) {
-            if (draw.entity()) continue;
-            pose.pushPose();
-            pose.translate(draw.pos().getX() - roomX, draw.pos().getY() - roomY + draw.dy(),
-                    draw.pos().getZ() - roomZ);
-            BakedModel model = minecraft.getBlockRenderer().getBlockModel(draw.state());
-            long seed = draw.state().getSeed(draw.pos());
-            for (RenderType type : model.getRenderTypes(draw.state(), RandomSource.create(seed), ModelData.EMPTY)) {
-                Recorder recorder = byKey.computeIfAbsent(new RecordingKey(viewRenderType(type), draw.target()),
-                        key -> new Recorder());
+            // A chest's own model is empty on 26.3 (its renderer draws it); a bell's or lectern's is not.
+            float x = (float) (draw.pos().getX() - roomX);
+            float y = (float) (draw.pos().getY() - roomY + draw.dy());
+            float z = (float) (draw.pos().getZ() - roomZ);
+            try {
                 if (draw.cropTop() >= 1f) {
-                    tesselator.tesselateBlock(withoutWalls, model, draw.state(), draw.pos(), pose, recorder, true,
-                            RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
+                    ViewBlocks.tesselate(tesselator, withoutWalls, draw.pos(), draw.state(), x, y, z,
+                            layer -> byKey.computeIfAbsent(new RecordingKey(UiRender.viewType(layer), draw.target()),
+                                    key -> new Recorder()));
                 } else {
-                    Recorder whole = new Recorder();
-                    tesselator.tesselateBlock(withWalls, model, draw.state(), draw.pos(), pose, whole, true,
-                            RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
-                    recorder.appendCropped(whole,
-                            (float) (draw.pos().getY() - roomY + draw.dy()) + draw.cropTop());
+                    Map<ChunkSectionLayer, Recorder> whole = new EnumMap<>(ChunkSectionLayer.class);
+                    ViewBlocks.tesselate(tesselator, withWalls, draw.pos(), draw.state(), x, y, z,
+                            layer -> whole.computeIfAbsent(layer, key -> new Recorder()));
+                    whole.forEach((layer, recorder) -> byKey.computeIfAbsent(
+                            new RecordingKey(UiRender.viewType(layer), draw.target()), key -> new Recorder())
+                            .appendCropped(recorder, y + draw.cropTop()));
                 }
+            } catch (RuntimeException e) {
+                // A modded model that needs more of a world than the cutaway has: leave that block out.
             }
-            pose.popPose();
         }
         recordings = new ArrayList<>();
         byKey.forEach((key, recorder) -> recordings.add(new Recording(key.type(), key.target(), recorder)));
@@ -1059,8 +1032,7 @@ final class RoomSchematicView {
      * the real world darkened cut-down wall tops and the floor beside them as if the hidden upper
      * walls and ceiling were still there; against this it shades only where visible blocks meet.
      */
-    private record CutawayLevel(ClientLevel world, Set<BlockPos> shown)
-            implements net.minecraft.world.level.BlockAndTintGetter {
+    private record CutawayLevel(ClientLevel world, Set<BlockPos> shown) implements BlockAndTintGetter {
         @Override public BlockState getBlockState(BlockPos pos) {
             return shown.contains(pos) ? world.getBlockState(pos)
                     : net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
@@ -1072,8 +1044,11 @@ final class RoomSchematicView {
         @Nullable @Override public BlockEntity getBlockEntity(BlockPos pos) {
             return shown.contains(pos) ? world.getBlockEntity(pos) : null;
         }
-        @Override public float getShade(Direction direction, boolean shade) {
-            return world.getShade(direction, shade);
+        @Override public net.neoforged.neoforge.model.data.ModelData getModelData(BlockPos pos) {
+            return shown.contains(pos) ? world.getModelData(pos) : net.neoforged.neoforge.model.data.ModelData.EMPTY;
+        }
+        @Override public CardinalLighting cardinalLighting() {
+            return world.cardinalLighting();
         }
         @Override public net.minecraft.world.level.lighting.LevelLightEngine getLightEngine() {
             return world.getLightEngine();
@@ -1084,14 +1059,14 @@ final class RoomSchematicView {
         @Override public int getHeight() {
             return world.getHeight();
         }
-        @Override public int getMinBuildHeight() {
-            return world.getMinBuildHeight();
+        @Override public int getMinY() {
+            return world.getMinY();
         }
     }
 
     /**
      * Stores vertices as the tesselator emits them, and replays them through a view.
-     * Also used by {@link BlueprintPreviewView} (as are viewRenderType and ViewConsumer).
+     * Also used by {@link BlueprintPreviewView}, {@link BlueprintGhost} and {@link PlanWorldGhost}.
      */
     static final class Recorder implements VertexConsumer {
         // Per vertex: x y z u v nx ny nz, and colour + overlay.
@@ -1117,6 +1092,10 @@ final class RoomSchematicView {
             ints[(size - 1) * 2] = a << 24 | r << 16 | g << 8 | b;
             return this;
         }
+        @Override public VertexConsumer setColor(int color) {
+            ints[(size - 1) * 2] = color;
+            return this;
+        }
         @Override public VertexConsumer setUv(float u, float v) {
             floats[(size - 1) * 8 + 3] = u;
             floats[(size - 1) * 8 + 4] = v;
@@ -1129,11 +1108,17 @@ final class RoomSchematicView {
         @Override public VertexConsumer setUv2(int u, int v) {
             return this; // replayed full-bright
         }
+        @Override public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
         @Override public VertexConsumer setNormal(float x, float y, float z) {
             int f = (size - 1) * 8;
             floats[f + 5] = x;
             floats[f + 6] = y;
             floats[f + 7] = z;
+            return this;
+        }
+        @Override public VertexConsumer setLineWidth(float width) {
             return this;
         }
 
@@ -1179,7 +1164,7 @@ final class RoomSchematicView {
                                 (int) ((color & 255) * tint[2]), color >>> 24)
                         .setUv(floats[f + 3], floats[f + 4])
                         .setOverlay(ints[i * 2 + 1])
-                        .setLight(LightTexture.FULL_BRIGHT)
+                        .setLight(LightCoordsUtil.FULL_BRIGHT)
                         .setNormal(direction.x, direction.y, direction.z);
             }
         }
@@ -1195,37 +1180,6 @@ final class RoomSchematicView {
 
     private int boxColor(@Nullable BlockPos target, int color) {
         return target == null ? color : styler.boxColor(target, color, target.equals(hovered));
-    }
-
-    /**
-     * Tints a real block for selection and forces full brightness: a double chest otherwise
-     * picks up the world's light and turns dark in an unlit room.
-     */
-    record ViewConsumer(VertexConsumer inner, float red, float green, float blue) implements VertexConsumer {
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            inner.addVertex(x, y, z);
-            return this;
-        }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            inner.setColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
-            return this;
-        }
-        @Override public VertexConsumer setUv(float u, float v) {
-            inner.setUv(u, v);
-            return this;
-        }
-        @Override public VertexConsumer setUv1(int u, int v) {
-            inner.setUv1(u, v);
-            return this;
-        }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
-            return this;
-        }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            inner.setNormal(x, y, z);
-            return this;
-        }
     }
 
     private static int shade(int color, double factor) {

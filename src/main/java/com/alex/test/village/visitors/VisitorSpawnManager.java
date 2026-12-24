@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.visitor.VisitorEntity;
@@ -140,7 +142,7 @@ public final class VisitorSpawnManager {
         seenDayTime = wakeDayTime;
         seenGameTime = now;
         if (pendingArrivalAt >= 0L) {
-            pendingArrivalAt = now + level.random.nextInt(
+            pendingArrivalAt = now + level.getRandom().nextInt(
                     TravelerLifecycleRules.WAKE_ARRIVAL_SPREAD_TICKS + 1);
             pendingCancelAt = TravelerLifecycleRules.arrivalCancelAt(now, wakeDayTime);
             village.markPersistentDataDirty();
@@ -235,7 +237,7 @@ public final class VisitorSpawnManager {
     public void tick(ServerLevel level) {
         if (DynamicVillages.isServerStopping()) return;
         long now = level.getGameTime();
-        followClockJump(now, level.getDayTime());
+        followClockJump(now, level.getOverworldClockTime());
         if (!arrivalsEnabled) return;
         if (!initialized) {
             // Old saves had no reliable merchant record. Starting a fresh daily
@@ -243,7 +245,7 @@ public final class VisitorSpawnManager {
             initialized = true;
             visitEndedAt = now;
             morningsSinceVisit = 0;
-            lastMorningDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+            lastMorningDay = TravelerLifecycleRules.dayIndex(level.getOverworldClockTime());
             village.markPersistentDataDirty();
             DynamicVillages.LOGGER.info("[VillageManager {}] Initialized persistent merchant schedule.",
                     shortId());
@@ -259,7 +261,7 @@ public final class VisitorSpawnManager {
         tickPending(level, now);
         // This morning's roll already sent one on the way.
         if (pendingArrivalAt >= 0L) return;
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long today = TravelerLifecycleRules.dayIndex(dayTime);
         if (today < lastMorningDay) {
             // Village days only move forward (VillageDays). A saved morning
@@ -288,12 +290,12 @@ public final class VisitorSpawnManager {
         DynamicVillages.LOGGER.debug("[VillageManager {}] Merchant morning {} check "
                         + "({} villagers, {} founding visits left): chance {}.",
                 shortId(), morningsSinceVisit, villagers, foundingVisitsLeft, chance);
-        if (chance <= 0.0D || level.random.nextDouble() >= chance) return;
+        if (chance <= 0.0D || level.getRandom().nextDouble() >= chance) return;
         // Show up at a random time this morning rather than right at sunrise.
         boolean justWoke = wokeAtGameTime >= 0L
                 && now - wokeAtGameTime <= TravelerLifecycleRules.RECENT_WAKE_TICKS;
         pendingArrivalAt = now + TravelerLifecycleRules.arrivalDelay(dayTime, justWoke,
-                level.random::nextInt);
+                level.getRandom()::nextInt);
         pendingCancelAt = TravelerLifecycleRules.arrivalCancelAt(now, dayTime);
         village.markPersistentDataDirty();
         DynamicVillages.LOGGER.info("[VillageManager {}] Merchant will arrive at {} (in {} ticks).",
@@ -324,7 +326,7 @@ public final class VisitorSpawnManager {
     public boolean stayOvernight(ServerLevel level, long now, long dayTime) {
         long morning = TravelerLifecycleRules.morningAfter(now, dayTime);
         if (activeMerchantId == null || activeDepartureAt <= now || activeDepartureAt >= morning) return false;
-        activeDepartureAt = morning + level.random.nextInt(TravelerLifecycleRules.MORNING_LEAVE_SPREAD + 1);
+        activeDepartureAt = morning + level.getRandom().nextInt(TravelerLifecycleRules.MORNING_LEAVE_SPREAD + 1);
         village.markPersistentDataDirty();
         return true;
     }
@@ -343,7 +345,7 @@ public final class VisitorSpawnManager {
         UUID merchantId = activeMerchantId;
         Entity entity = level.getEntity(merchantId);
         if (entity == null) {
-            finishMerchant(merchantId, now, level.getDayTime(), "left while out of range");
+            finishMerchant(merchantId, now, level.getOverworldClockTime(), "left while out of range");
             return;
         }
         if (entity instanceof VisitorEntity visitor && entity.isAlive()
@@ -362,7 +364,7 @@ public final class VisitorSpawnManager {
      */
     private void tickPending(ServerLevel level, long now) {
         if (pendingArrivalAt < 0L || now < pendingArrivalAt) return;
-        if (TravelerLifecycleRules.isTooLateToArrive(level.getDayTime())) {
+        if (TravelerLifecycleRules.isTooLateToArrive(level.getOverworldClockTime())) {
             // Past 2 PM nobody turns up. A first visit is not used up: the
             // next morning's merchant is still certain.
             pendingArrivalAt = -1L;
@@ -401,23 +403,23 @@ public final class VisitorSpawnManager {
         // Same far-out sites as nomads, near the edge of the nearest player's
         // simulation distance, so the merchant also walks back out there to leave.
         List<BlockPos> sites = new ArrayList<>(
-                NomadArrivalSites.candidates(level, village, level.random, Set.of()));
-        sites.addAll(VisitorArrivalSites.candidates(level, village, level.random));
+                NomadArrivalSites.candidates(level, village, level.getRandom(), Set.of()));
+        sites.addAll(VisitorArrivalSites.candidates(level, village, level.getRandom()));
         // How long it stays is picked as it arrives: later arrivals stay longer.
         TravelerLifecycleRules.StayPlan plan = village.travelerCamp().planFor(level);
         for (BlockPos site : sites) {
-            VisitorEntity visitor = DynamicVillages.VISITOR.get().create(level);
+            VisitorEntity visitor = Legacy.create(DynamicVillages.VISITOR.get(), level);
             if (visitor == null) return null;
             TravelerLifecycleRules.Departure schedule =
                     TravelerLifecycleRules.departureFor(plan,
-                    level.getGameTime(), level.getDayTime(), List.of(), level.random::nextInt);
+                    level.getGameTime(), level.getOverworldClockTime(), List.of(), level.getRandom()::nextInt);
             long departure = schedule.gameTime();
             visitor.setVillageId(village.getVillageId());
             visitor.prepareOffers(level, village);
             fillPurse(level, visitor);
-            visitor.setDepartureSchedule(departure, schedule.dayClock(), level.getDayTime());
+            visitor.setDepartureSchedule(departure, schedule.dayClock(), level.getOverworldClockTime());
             visitor.setSpawnOrigin(level, site);
-            visitor.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
+            visitor.snapTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
             visitor.setOnGround(true);
 
             // Install the record first: EntityJoinLevelEvent can run inside addFreshEntity.
@@ -451,7 +453,7 @@ public final class VisitorSpawnManager {
 
     private void announceArrival(ServerLevel level, TravelerLifecycleRules.StayPlan plan) {
         Component hint = NomadSpawnManager.stayHint(plan);
-        Component message = NomadSpawnManager.villageLine(ARRIVAL_MESSAGES[level.random.nextInt(ARRIVAL_MESSAGES.length)])
+        Component message = NomadSpawnManager.villageLine(ARRIVAL_MESSAGES[level.getRandom().nextInt(ARRIVAL_MESSAGES.length)])
                 .withStyle(ChatFormatting.AQUA);
         boolean tradesman = village.getVillagers().stream().anyMatch(model -> model.puppet() != null
                 && model.puppet().getProfession() == com.alex.test.village.villagers.core.Profession.TRADESMAN);
@@ -466,7 +468,7 @@ public final class VisitorSpawnManager {
                 player.sendSystemMessage(message);
                 if (hint != null) player.sendSystemMessage(hint);
                 if (tradesman) {
-                    int seen = player.getPersistentData().getInt(TRADESMAN_TIP_KEY);
+                    int seen = player.getPersistentData().getIntOr(TRADESMAN_TIP_KEY, 0);
                     if (seen < TRADESMAN_TIP_TIMES) {
                         player.sendSystemMessage(tradesmanLine);
                         player.getPersistentData().putInt(TRADESMAN_TIP_KEY, seen + 1);
@@ -499,20 +501,20 @@ public final class VisitorSpawnManager {
     public VisitorEntity spawnVisitor(ServerLevel level, BlockPos pos,
                                       @Nullable TravelerLifecycleRules.StayPlan plan) {
         if (activeMerchantId != null) return null;
-        VisitorEntity visitor = DynamicVillages.VISITOR.get().create(level);
+        VisitorEntity visitor = Legacy.create(DynamicVillages.VISITOR.get(), level);
         if (visitor == null) return null;
         if (plan == null) plan = village.travelerCamp().planFor(level);
         // A camp settled earlier tonight without this merchant gets another look.
         if (plan == TravelerLifecycleRules.StayPlan.NIGHT) village.travelerCamp().allowNewCampTonight();
         TravelerLifecycleRules.Departure schedule = TravelerLifecycleRules.departureFor(plan,
-                level.getGameTime(), level.getDayTime(), List.of(), level.random::nextInt);
+                level.getGameTime(), level.getOverworldClockTime(), List.of(), level.getRandom()::nextInt);
         long departure = schedule.gameTime();
         visitor.setVillageId(village.getVillageId());
         visitor.prepareOffers(level, village);
         fillPurse(level, visitor);
-        visitor.setDepartureSchedule(departure, schedule.dayClock(), level.getDayTime());
+        visitor.setDepartureSchedule(departure, schedule.dayClock(), level.getOverworldClockTime());
         visitor.setSpawnOrigin(level, pos);
-        visitor.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        visitor.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
         activeMerchantId = visitor.getUUID();
         activeDepartureAt = departure;
         initialized = true;
@@ -530,7 +532,7 @@ public final class VisitorSpawnManager {
         com.alex.test.village.building.MerchantStallBuilding stall = MerchantLogic.stallFor(village);
         boolean room = stall != null && !stall.isOpenAir();
         return com.alex.test.entity.merchant.MerchantOdds.pick(village.getVillagerIds().size(), room,
-                level.random.nextInt(100));
+                level.getRandom().nextInt(100));
     }
 
     /**

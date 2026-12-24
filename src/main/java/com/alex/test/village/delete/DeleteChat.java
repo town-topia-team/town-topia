@@ -31,17 +31,17 @@ final class DeleteChat {
 
     /** Puts {@code command} in the player's chat box; nothing happens until they send it. */
     static MutableComponent suggest(Component label, String command, Component hover) {
-        return button(label, new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, command), hover);
+        return button(label, new ClickEvent.SuggestCommand(command), hover);
     }
 
     /** Runs {@code command} at once. */
     static MutableComponent run(Component label, String command, Component hover) {
-        return button(label, new ClickEvent(ClickEvent.Action.RUN_COMMAND, command), hover);
+        return button(label, new ClickEvent.RunCommand(command), hover);
     }
 
     private static MutableComponent button(Component label, ClickEvent click, Component hover) {
         return label.copy().withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true)
                 .withClickEvent(click)
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover)));
+                .withHoverEvent(new HoverEvent.ShowText(hover)));
     }
 }

@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.MayorBuildingPayloads;
 import com.alex.test.network.MineRoomPayloads;
@@ -10,12 +16,13 @@ import com.alex.test.village.villagers.miner.MineShaftPlan;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
@@ -41,7 +48,7 @@ import java.util.Set;
  * panel shows them at once and the server's answer follows. When the window is too
  * short for them (a big GUI scale), the settings above the Pause button scroll.
  */
-public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> {
+public final class MineRoomScreen extends SizedContainerScreen<MineRoomMenu> {
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 196, CARD_H = 40;
     private static final int LINE = 10, LABEL_W = 66, TAB_GAP = 6;
     private static final int STEP_H = 14, STEP_BUTTON = 16, STEP_VALUE = 66;
@@ -68,7 +75,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
 
     // Rock behind the panels: vanilla deepslate, one texture pixel two GUI pixels wide, darkened so
     // each panel keeps its old flat colour on average (deepslate averages 80 grey).
-    private static final ResourceLocation ROCK = ResourceLocation.withDefaultNamespace("textures/block/deepslate.png");
+    private static final Identifier ROCK = Identifier.withDefaultNamespace("textures/block/deepslate.png");
     private static final int ROCK_TILE = 32;
     private static final int ROCK_SHADE = 0xCC141414;      // about StorageUi.PANEL
     private static final int ROCK_SHADE_DARK = 0xD5080808; // about StorageUi.PANEL_DARK
@@ -239,7 +246,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         MineSettings clamped = next.clamped();
         if (clamped.equals(settings().clamped())) return;
         menu.showSettings(clamped);
-        PacketDistributor.sendToServer(new MineRoomPayloads.SetSettings(menu.frameId(), clamped));
+        ClientPacketDistributor.sendToServer(new MineRoomPayloads.SetSettings(menu.frameId(), clamped));
     }
 
     private void followVillage(boolean follow) {
@@ -393,13 +400,21 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     // Rendering
     // =========================================================================
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+        // 26.3 asks for the background before extractRenderState, so what the drawing below reads is made ready
+        // here: a new snapshot's view, and the key's line count, which sets the view's bottom.
+        if (menu.version() != seenVersion) {
+            seenVersion = menu.version();
+            buildMine();
+        }
+        keyLines = layoutKey();
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         rock(graphics, x, y, x + imageWidth, y + imageHeight, ROCK_SHADE);
         raised(graphics, x, y, x + imageWidth, y + imageHeight);
-        graphics.renderFakeItem(new ItemStack(Items.IRON_PICKAXE), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, true);
+        graphics.fakeItem(new ItemStack(Items.IRON_PICKAXE), x + PAD, y + 6);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, StorageUi.TEXT, true);
         headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(),
                 StorageUi.inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20));
         if (fromMayor()) {
@@ -419,22 +434,22 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
      * Deepslate tiled over a box and darkened. Lined up with the window's corner, so the side panel
      * carries on the main panel's rock face instead of starting a new one.
      */
-    private void rock(GuiGraphics graphics, int x0, int y0, int x1, int y1, int shade) {
-        graphics.blit(ROCK, x0, y0, x0 - leftPos, y0 - topPos, x1 - x0, y1 - y0, ROCK_TILE, ROCK_TILE);
+    private void rock(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int shade) {
+        graphics.blit(RenderPipelines.GUI_TEXTURED, ROCK, x0, y0, x0 - leftPos, y0 - topPos, x1 - x0, y1 - y0, ROCK_TILE, ROCK_TILE);
         graphics.fill(x0, y0, x1, y1, shade);
     }
 
     /** A 1 px edge round a box: lit along the top and left, shaded along the bottom and right. */
-    private static void raised(GuiGraphics graphics, int x0, int y0, int x1, int y1) {
+    private static void raised(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1) {
         edges(graphics, x0, y0, x1, y1, EDGE_LIGHT, EDGE_DARK);
     }
 
     /** The other way round: the box looks set into the panel. */
-    private static void sunken(GuiGraphics graphics, int x0, int y0, int x1, int y1) {
+    private static void sunken(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1) {
         edges(graphics, x0, y0, x1, y1, EDGE_DARK, EDGE_LIGHT);
     }
 
-    private static void edges(GuiGraphics graphics, int x0, int y0, int x1, int y1, int topLeft, int bottomRight) {
+    private static void edges(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int topLeft, int bottomRight) {
         graphics.fill(x0, y0, x1, y0 + 1, topLeft);
         graphics.fill(x0, y0 + 1, x0 + 1, y1, topLeft);
         graphics.fill(x0 + 1, y1 - 1, x1, y1, bottomRight);
@@ -445,14 +460,14 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
      * Soft light and shade inside a bordered button or card. A pressed one (the chosen half of a
      * switch) only gets the shade on top, so it looks pushed in; its green bar below stays clean.
      */
-    private static void bevel(GuiGraphics graphics, int x, int y, int width, int height, boolean pressed) {
+    private static void bevel(GuiGraphicsExtractor graphics, int x, int y, int width, int height, boolean pressed) {
         graphics.fill(x + 1, y + 1, x + width - 1, y + 2, pressed ? EDGE_DARK : EDGE_LIGHT);
         if (!pressed) graphics.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, EDGE_DARK);
     }
 
     /** A section name with an engraved line running on to the panel's edge; hovering it explains the section. */
-    private void heading(GuiGraphics graphics, String label, int x, int y, int width, List<Component> tooltip) {
-        graphics.drawString(font, label, x, y, StorageUi.TEXT, false);
+    private void heading(GuiGraphicsExtractor graphics, String label, int x, int y, int width, List<Component> tooltip) {
+        LegacyGui.text(graphics, font, label, x, y, StorageUi.TEXT, false);
         hit(x, y - 1, width, 10, null, tooltip);
         int lineX = x + font.width(label) + 6;
         if (lineX >= x + width) return;
@@ -461,7 +476,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     }
 
     /** The 3D view of the mine with its colour key, or the note when the mine is too far away. */
-    private void renderView(GuiGraphics graphics) {
+    private void renderView(GuiGraphicsExtractor graphics) {
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.render(graphics, font);
         renderKey(graphics);
@@ -472,7 +487,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
             List<FormattedCharSequence> lines = font.split(Component.literal(note), width);
             int lineY = (viewTop() + viewBottom()) / 2 - lines.size() * LINE / 2;
             for (FormattedCharSequence line : lines) {
-                graphics.drawString(font, line, (viewLeft() + viewRight() - font.width(line)) / 2, lineY,
+                LegacyGui.text(graphics, font, line, (viewLeft() + viewRight() - font.width(line)) / 2, lineY,
                         StorageUi.MUTED, false);
                 lineY += LINE;
             }
@@ -533,7 +548,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
      * The colour key under the view; the camera controls after it when its last line has room
      * (the Reset view button's hover text says them too).
      */
-    private void renderKey(GuiGraphics graphics) {
+    private void renderKey(GuiGraphicsExtractor graphics) {
         if (keyLines.isEmpty()) return;
         int room = viewRight() - viewLeft(), x = viewLeft(), y = viewBottom() + 5;
         for (int i = 0; i < keyLines.size(); i++) {
@@ -545,27 +560,27 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         }
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate • Right-drag: pan • Scroll: zoom");
         if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
         }
     }
 
     /** One key entry: a bordered swatch (the dark ones vanish otherwise) and its name. */
-    private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
+    private int keyEntry(GuiGraphicsExtractor graphics, int x, int y, int color, String label) {
         graphics.fill(x, y, x + 8, y + 8, StorageUi.PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + 7, y + 7, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, x + 11, y, StorageUi.MUTED, false);
         return x + 11 + font.width(label) + 10;
     }
 
     /** Header button: bordered, icon and label centred, as the room screens. */
-    private void headerButton(GuiGraphics graphics, int x, int width, Item icon, String label, boolean hover) {
+    private void headerButton(GuiGraphicsExtractor graphics, int x, int width, Item icon, String label, boolean hover) {
         int y = headerY();
         graphics.fill(x, y, x + width, y + 20, hover ? StorageUi.BUTTON_HOVER_BORDER : StorageUi.PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + 19, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
         bevel(graphics, x, y, width, 20, false);
         int content = x + (width - 20 - font.width(label)) / 2;
-        graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + 20, y + 6, StorageUi.TEXT, false);
+        graphics.fakeItem(new ItemStack(icon), content, y + 2);
+        LegacyGui.text(graphics, font, label, content + 20, y + 6, StorageUi.TEXT, false);
     }
 
     /** Records a control; only its part inside the visible band counts, so a hidden one takes no click or hover. */
@@ -574,7 +589,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         if (bottom > top) hits.add(new Hit(x, top, width, bottom - top, action, tooltip));
     }
 
-    private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderSidePanel(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         hits.clear();
         MineRoomMenu.Snapshot mine = menu.snapshot();
         panelScroll = Mth.clamp(panelScroll, 0, panelScrollMax());
@@ -615,18 +630,18 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     }
 
     /** The status card and every setting above the Pause button, from {@code y} down. Returns the line below. */
-    private int renderSettings(GuiGraphics graphics, MineRoomMenu.Snapshot mine, int y, int mouseX, int mouseY) {
+    private int renderSettings(GuiGraphicsExtractor graphics, MineRoomMenu.Snapshot mine, int y, int mouseX, int mouseY) {
         MineSettings settings = mine.settings();
         int x = contentX(), width = contentWidth();
 
         StorageUi.row(graphics, x, y, width, CARD_H, false, false);
         bevel(graphics, x, y, width, CARD_H, false);
         graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, statusColor(mine));
-        graphics.renderFakeItem(new ItemStack(Items.IRON_PICKAXE), x + 8, y + 12);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mine.name", "Mine at Y %s", mine.shaftY()), width - 36),
+        graphics.fakeItem(new ItemStack(Items.IRON_PICKAXE), x + 8, y + 12);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mine.name", "Mine at Y %s", mine.shaftY()), width - 36),
                 x + 30, y + 6, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(statusLine(mine), width - 36), x + 30, y + 17, StorageUi.MUTED, false);
-        graphics.drawString(font, trim(progressLine(mine), width - 36), x + 30, y + 28, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(statusLine(mine), width - 36), x + 30, y + 17, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(progressLine(mine), width - 36), x + 30, y + 28, StorageUi.MUTED, false);
         y += CARD_H + 6;
 
         int top = y;
@@ -692,21 +707,21 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     }
 
     /** A "label\tvalue" line: the label muted on the left, the value wrapped beside it. */
-    private int drawRow(GuiGraphics graphics, String row, int x, int y, int width) {
+    private int drawRow(GuiGraphicsExtractor graphics, String row, int x, int y, int width) {
         int tab = row.indexOf('\t');
         String label = tab < 0 ? row : row.substring(0, tab);
         String value = tab < 0 ? "" : row.substring(tab + 1);
-        graphics.drawString(font, trim(label, LABEL_W - 4), x, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(label, LABEL_W - 4), x, y, StorageUi.MUTED, false);
         List<FormattedCharSequence> lines = font.split(Component.literal(value), width - LABEL_W);
         int lineY = y;
         for (FormattedCharSequence line : lines) {
-            graphics.drawString(font, line, x + LABEL_W, lineY, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, line, x + LABEL_W, lineY, StorageUi.TEXT, false);
             lineY += LINE;
         }
         return y + Math.max(1, lines.size()) * LINE + 1;
     }
 
-    private void segment(GuiGraphics graphics, int x, int y, int width, String label, boolean selected,
+    private void segment(GuiGraphicsExtractor graphics, int x, int y, int width, String label, boolean selected,
                          int mouseX, int mouseY, Runnable action, List<Component> tooltip) {
         boolean live = !selected && menu.rights().mayChange();
         boolean hover = live && StorageUi.inside(mouseX, mouseY, x, y, width, 16);
@@ -726,26 +741,26 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     }
 
     /** A label, a minus button, the value, a plus button. Returns the line below. */
-    private int stepper(GuiGraphics graphics, int x, int y, int width, String label, String value,
+    private int stepper(GuiGraphicsExtractor graphics, int x, int y, int width, String label, String value,
                         boolean canLower, boolean canRaise, Runnable lower, Runnable raise,
                         int mouseX, int mouseY, List<Component> tooltip) {
         int plusX = x + width - STEP_BUTTON;
         int valueX = plusX - STEP_VALUE;
         int minusX = valueX - STEP_BUTTON;
-        graphics.drawString(font, trim(label, minusX - x - 4), x, y + 3, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(label, minusX - x - 4), x, y + 3, StorageUi.MUTED, false);
         button(graphics, minusX, y, STEP_BUTTON, STEP_H, "-", canLower, mouseX, mouseY, lower, tooltip);
         // The number sits in a dark well between the buttons, like a slot.
         graphics.fill(valueX + 2, y, valueX + STEP_VALUE - 2, y + STEP_H, WELL);
         sunken(graphics, valueX + 2, y, valueX + STEP_VALUE - 2, y + STEP_H);
         String shown = trim(value, STEP_VALUE - 8);
-        graphics.drawString(font, shown, valueX + (STEP_VALUE - font.width(shown)) / 2, y + 3, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, shown, valueX + (STEP_VALUE - font.width(shown)) / 2, y + 3, StorageUi.TEXT, false);
         button(graphics, plusX, y, STEP_BUTTON, STEP_H, "+", canRaise, mouseX, mouseY, raise, tooltip);
         hit(x, y, minusX - x, STEP_H, null, tooltip);
         hit(valueX, y, STEP_VALUE, STEP_H, null, tooltip);
         return y + STEP_H + 4;
     }
 
-    private void button(GuiGraphics graphics, int x, int y, int width, int height, String label, boolean enabled,
+    private void button(GuiGraphicsExtractor graphics, int x, int y, int width, int height, String label, boolean enabled,
                         int mouseX, int mouseY, Runnable action, List<Component> tooltip) {
         enabled = enabled && menu.rights().mayChange();
         boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, height);
@@ -755,10 +770,10 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     }
 
     /** Wrapped text; returns the line below it. Stops before a line would pass {@code bottom}. */
-    private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color, int bottom) {
+    private int drawNote(GuiGraphicsExtractor graphics, String note, int x, int y, int width, int color, int bottom) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
             if (y + font.lineHeight > bottom) break;
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += LINE;
         }
         return y;
@@ -768,20 +783,14 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         return StorageUi.trim(font, value, width);
     }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildMine();
-        }
-        // Before the viewport: the key's line count sets the view's bottom.
-        keyLines = layoutKey();
-        // super.render draws the background, and with it the view, once.
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        // The background, drawn just before this, built the view and laid out the key. The hover is read
+        // after this pass, when the view is painted.
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.setHovered(view.isDragging() ? null : view.pick(mouseX, mouseY));
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (StorageUi.inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20)) {
-            graphics.renderComponentTooltip(font, Tr.lines("screen.dynamicvillages.mine.reset_view.tip",
+            graphics.setComponentTooltipForNextFrame(font, Tr.lines("screen.dynamicvillages.mine.reset_view.tip",
                     "Turns the camera back to where it started.\nDrag to turn the view, right drag to move it,\nand scroll to zoom in and out."),
                     mouseX, mouseY);
             return;
@@ -789,16 +798,16 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
         for (Hit hit : hits) {
             if (!hit.tooltip().isEmpty()
                     && StorageUi.inside(mouseX, mouseY, hit.x(), hit.y(), hit.width(), hit.height())) {
-                graphics.renderComponentTooltip(font, hit.tooltip(), mouseX, mouseY);
+                graphics.setComponentTooltipForNextFrame(font, hit.tooltip(), mouseX, mouseY);
                 return;
             }
         }
         BlockPos hovered = view.hovered();
         List<Component> tip = hovered == null ? null : viewTips.get(hovered);
-        if (tip != null) graphics.renderComponentTooltip(font, tip, mouseX, mouseY);
+        if (tip != null) graphics.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+    @Override protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         // Everything is drawn in screen coordinates by renderBg.
     }
 
@@ -806,7 +815,10 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             if (StorageUi.inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20)) {
                 view.resetCamera();
@@ -814,7 +826,7 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
             }
             if (fromMayor() && StorageUi.inside(mouseX, mouseY, mayorX(), headerY(), mayorWidth(), 20)) {
                 MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-                PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+                ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
                 return true;
             }
             if (panelScrolls() && StorageUi.inside(mouseX, mouseY, barX() - 1, barTop(), BAR_W + 2, barHeight())) {
@@ -831,26 +843,32 @@ public final class MineRoomScreen extends AbstractContainerScreen<MineRoomMenu> 
             }
         }
         if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingBar) {
             scrollToMouse(mouseY);
             return true;
         }
         if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingBar && button == 0) {
             draggingBar = false;
             return true;
         }
         // A click in the view chooses nothing: hovering names things, the panel changes them.
         view.endDrag(button);
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

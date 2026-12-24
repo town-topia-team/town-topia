@@ -5,7 +5,7 @@ import com.alex.test.compat.maps.client.HoverInfo;
 import dev.diorama.render.MapViewport;
 import dev.diorama.render.Radar;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -38,6 +38,9 @@ abstract class DioramaRadarMixin {
     @Unique private static boolean towntopia$underTakesView;
     @Unique private static boolean towntopia$underMissing;
 
+    // PORT-CHECK: javap Diorama 0.15.1 (26.3), read from 0.10.1 so far: dev.diorama.render.Radar, both static:
+    // describe(Ldev/diorama/render/Radar$Blip;Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/network/chat/Component;
+    // draw(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Ldev/diorama/render/MapViewport$View;Ljava/util/List;ZZ)V
     @Inject(method = "describe", at = @At("RETURN"), cancellable = true, remap = false, require = 0)
     private static void towntopia$describe(@Coerce Object blip, Entity entity, CallbackInfoReturnable<Component> cir) {
         try {
@@ -49,7 +52,7 @@ abstract class DioramaRadarMixin {
     }
 
     @Inject(method = "draw", at = @At("HEAD"), remap = false, require = 0)
-    private static void towntopia$drawUnder(GuiGraphics g, MapViewport.View view, List<Radar.Blip> blips, boolean a, boolean b, CallbackInfo ci) {
+    private static void towntopia$drawUnder(GuiGraphicsExtractor g, MapViewport.View view, List<Radar.Blip> blips, boolean a, boolean b, CallbackInfo ci) {
         try {
             DioramaOverlay.draw(g, view);
         } catch (RuntimeException | LinkageError ignored) {
@@ -58,7 +61,7 @@ abstract class DioramaRadarMixin {
     }
 
     @Inject(method = "draw", at = @At("TAIL"), remap = false, require = 0)
-    private static void towntopia$hover(GuiGraphics g, MapViewport.View view, List<Radar.Blip> blips, boolean a, boolean b, CallbackInfo ci) {
+    private static void towntopia$hover(GuiGraphicsExtractor g, MapViewport.View view, List<Radar.Blip> blips, boolean a, boolean b, CallbackInfo ci) {
         try {
             var mc = Minecraft.getInstance();
             double mx = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth();

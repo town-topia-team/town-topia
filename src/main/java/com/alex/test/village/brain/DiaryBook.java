@@ -86,9 +86,9 @@ public final class DiaryBook {
             data.putLong(TAG_PAGE, key);
             return key;
         }
-        long page = data.getLong(TAG_PAGE);
+        long page = data.getLongOr(TAG_PAGE, 0L);
         long timeOfDay = Math.floorMod(dayTime, 24_000L);
-        boolean awakeByDay = !data.getBoolean(TAG_ASLEEP) && timeOfDay >= 1_000L && timeOfDay < 12_000L;
+        boolean awakeByDay = !data.getBooleanOr(TAG_ASLEEP, false) && timeOfDay >= 1_000L && timeOfDay < 12_000L;
         if (page > key || key - page >= 2 || (key > page && awakeByDay)) {
             page = key;
             data.putLong(TAG_PAGE, page);
@@ -103,7 +103,7 @@ public final class DiaryBook {
         data.putBoolean(TAG_ASLEEP, false);
         data.putLong(TAG_UP, villageTime(dayTime));
         long key = diaryDay(dayTime);
-        if (data.contains(TAG_PAGE) && data.getLong(TAG_PAGE) >= key) return false;
+        if (data.contains(TAG_PAGE) && data.getLongOr(TAG_PAGE, 0L) >= key) return false;
         data.putLong(TAG_PAGE, key);
         eveningOver(npc, dayTime);
         return true;
@@ -115,10 +115,10 @@ public final class DiaryBook {
      */
     public static void fellAsleep(NpcEntity npc, long dayTime) {
         CompoundTag data = npc.getBrainData();
-        if (data.getBoolean(TAG_ASLEEP)) return;
+        if (data.getBooleanOr(TAG_ASLEEP, false)) return;
         data.putBoolean(TAG_ASLEEP, true);
         data.putBoolean(TAG_LYING, false);
-        long up = villageTime(dayTime) - data.getLong(TAG_UP);
+        long up = villageTime(dayTime) - data.getLongOr(TAG_UP, 0L);
         if (!data.contains(TAG_UP) || up < 0 || up > SAME_NIGHT) data.putString(TAG_REST, "");
     }
 
@@ -126,7 +126,7 @@ public final class DiaryBook {
     public static void lies(NpcEntity npc, boolean outside) {
         CompoundTag data = npc.getBrainData();
         String where = outside ? "OUTSIDE" : "BED";
-        if (data.getBoolean(TAG_LYING) && where.equals(data.getString(TAG_REST))) return;
+        if (data.getBooleanOr(TAG_LYING, false) && where.equals(data.getStringOr(TAG_REST, ""))) return;
         data.putBoolean(TAG_LYING, true);
         data.putString(TAG_REST, where);
     }
@@ -134,13 +134,13 @@ public final class DiaryBook {
     /** It is still going to bed, or up again on its way to another one: it does not lie anywhere now. */
     public static void gotUp(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
-        if (data.getBoolean(TAG_LYING)) data.putBoolean(TAG_LYING, false);
+        if (data.getBooleanOr(TAG_LYING, false)) data.putBoolean(TAG_LYING, false);
     }
 
     /** The rest of its night was lived without its body (nobody near): it reached its bed, or slept outside without one. */
     public static void sleptAway(NpcEntity npc, boolean inBed) {
         CompoundTag data = npc.getBrainData();
-        if (data.getBoolean(TAG_ASLEEP) && !data.getBoolean(TAG_LYING)) lies(npc, !inBed);
+        if (data.getBooleanOr(TAG_ASLEEP, false) && !data.getBooleanOr(TAG_LYING, false)) lies(npc, !inBed);
     }
 
     /** It chose where to spend the evening ({@code CHOSE}): somewhere it has to get to first, or at home. */
@@ -161,7 +161,7 @@ public final class DiaryBook {
     /** It is at {@code plan}'s kind of place now; for BARD: its music is on. */
     public static void gotThere(NpcEntity npc, EveningPlanner.Plan plan) {
         CompoundTag data = npc.getBrainData();
-        String going = data.getString(TAG_GOING);
+        String going = data.getStringOr(TAG_GOING, "");
         if (going.isEmpty()) return;
         if (plan.name().equals(going)) {
             data.remove(TAG_GOING);
@@ -177,14 +177,14 @@ public final class DiaryBook {
      */
     static void eveningOver(NpcEntity npc, long dayTime) {
         CompoundTag data = npc.getBrainData();
-        String going = data.getString(TAG_GOING);
+        String going = data.getStringOr(TAG_GOING, "");
         if (going.isEmpty()) return;
-        String instead = data.getString(TAG_INSTEAD);
+        String instead = data.getStringOr(TAG_INSTEAD, "");
         data.remove(TAG_GOING);
         data.remove(TAG_INSTEAD);
-        long page = data.getLong(TAG_GOING_PAGE), ticks = villageTime(dayTime) - 24_000L * page;
+        long page = data.getLongOr(TAG_GOING_PAGE, 0L), ticks = villageTime(dayTime) - 24_000L * page;
         // Never before its own page: the clock was set back.
-        if (page > data.getLong(TAG_PAGE) || ticks < 0L) return;
+        if (page > data.getLongOr(TAG_PAGE, 0L) || ticks < 0L) return;
         if (instead.isEmpty()) addTo(npc, page, ticks, "NOT_THERE", going);
         else addTo(npc, page, ticks, "NOT_THERE", going, instead);
     }
@@ -197,9 +197,9 @@ public final class DiaryBook {
         CompoundTag data = npc.getBrainData();
         // Asleep since before villagers kept this: nothing to say but that it woke up.
         if (!data.contains(TAG_REST)) return "BED";
-        String rest = data.getString(TAG_REST);
+        String rest = data.getStringOr(TAG_REST, "");
         if (rest.isEmpty()) return "NONE";
-        return rest.equals("BED") && !data.getBoolean(TAG_LYING) ? "BROKEN" : rest;
+        return rest.equals("BED") && !data.getBooleanOr(TAG_LYING, false) ? "BROKEN" : rest;
     }
 
     /** Memories the diary writes as feelings (polish round 5); the rest are said by other lines or too common. */
@@ -212,10 +212,10 @@ public final class DiaryBook {
         if (npc == null || !FEELINGS.contains(topic)) return;
         CompoundTag data = npc.getBrainData();
         // Polish round 13: nothing felt in its sleep (rain, a full house) is written; danger and injury still are.
-        if (data.getBoolean(TAG_ASLEEP) && !topic.equals("DANGER") && !topic.equals("INJURY")) return;
+        if (data.getBooleanOr(TAG_ASLEEP, false) && !topic.equals("DANGER") && !topic.equals("INJURY")) return;
         long page = pageOf(npc, dayTime);
-        CompoundTag seen = data.getCompound("DiaryFelt");
-        if (seen.contains(topic) && seen.getLong(topic) == page) return;
+        CompoundTag seen = data.getCompoundOrEmpty("DiaryFelt");
+        if (seen.contains(topic) && seen.getLongOr(topic, 0L) == page) return;
         seen.putLong(topic, page);
         data.put("DiaryFelt", seen);
         add(npc, dayTime, "FELT", topic);
@@ -237,13 +237,13 @@ public final class DiaryBook {
     public static String noteChat(NpcEntity npc, String name) {
         if (name == null || name.isBlank()) return "-";
         CompoundTag data = npc.getBrainData();
-        CompoundTag counts = data.getCompound("DiaryFriends");
-        int before = counts.getInt(name);
+        CompoundTag counts = data.getCompoundOrEmpty("DiaryFriends");
+        int before = counts.getIntOr(name, 0);
         counts.putInt(name, Math.min(9_999, before + 1));
         if (counts.size() > MAX_FRIENDS) {
             String least = null;
-            for (String key : counts.getAllKeys()) {
-                if (!key.equals(name) && (least == null || counts.getInt(key) < counts.getInt(least))) least = key;
+            for (String key : counts.keySet()) {
+                if (!key.equals(name) && (least == null || counts.getIntOr(key, 0) < counts.getIntOr(least, 0))) least = key;
             }
             if (least != null) counts.remove(least);
         }
@@ -255,9 +255,9 @@ public final class DiaryBook {
     /** Whether {@code npc} has talked with {@code name} at least {@link #FRIEND_AT} times and with hardly anybody more. */
     public static boolean isFriend(NpcEntity npc, @javax.annotation.Nullable String name) {
         if (name == null || name.isBlank()) return false;
-        CompoundTag counts = npc.getBrainData().getCompound("DiaryFriends");
-        int mine = counts.getInt(name), higher = 0;
-        for (String key : counts.getAllKeys()) if (counts.getInt(key) > mine) higher++;
+        CompoundTag counts = npc.getBrainData().getCompoundOrEmpty("DiaryFriends");
+        int mine = counts.getIntOr(name, 0), higher = 0;
+        for (String key : counts.keySet()) if (counts.getIntOr(key, 0) > mine) higher++;
         return mine >= FRIEND_AT && higher < 3;
     }
 
@@ -268,10 +268,10 @@ public final class DiaryBook {
     public static int noteTroubleDay(NpcEntity npc, String reason, long dayTime) {
         long page = pageOf(npc, dayTime);
         CompoundTag data = npc.getBrainData();
-        CompoundTag runs = data.getCompound("DiaryTrouble");
-        CompoundTag run = runs.getCompound(reason);
-        long last = run.contains("p") ? run.getLong("p") : Long.MIN_VALUE;
-        int streak = last == page ? Math.max(1, run.getInt("n")) : last == page - 1 ? run.getInt("n") + 1 : 1;
+        CompoundTag runs = data.getCompoundOrEmpty("DiaryTrouble");
+        CompoundTag run = runs.getCompoundOrEmpty(reason);
+        long last = run.contains("p") ? run.getLongOr("p", 0L) : Long.MIN_VALUE;
+        int streak = last == page ? Math.max(1, run.getIntOr("n", 0)) : last == page - 1 ? run.getIntOr("n", 0) + 1 : 1;
         run.putLong("p", page);
         run.putInt("n", Math.min(99, streak));
         runs.put(reason, run);
@@ -321,14 +321,14 @@ public final class DiaryBook {
         for (String arg : args) text.append('\t').append(clean(arg));
         String line = text.toString();
         CompoundTag data = npc.getBrainData();
-        data.putIntArray(TAG_MARK, DiaryRewind.markAfter(data.getIntArray(TAG_MARK), line));
+        data.putIntArray(TAG_MARK, DiaryRewind.markAfter(data.getIntArray(TAG_MARK).orElse(new int[0]), line));
         VillagerDiary.onFileThread(() -> append(file, line + "\n"));
     }
 
     /** The villager's book, or null when it keeps none (no world folder, no villager id, the stress test crowd). */
     @Nullable
     private static Path bookOf(NpcEntity npc) {
-        if (npc.getNpcId() == null || npc.getTags().contains(com.alex.test.command.StressTestCommands.TAG)) return null;
+        if (npc.getNpcId() == null || npc.entityTags().contains(com.alex.test.command.StressTestCommands.TAG)) return null;
         Path dir = VillagerDiary.folder();
         return dir == null ? null : fileOf(dir, npc.getNpcId());
     }
@@ -340,8 +340,8 @@ public final class DiaryBook {
     public static void settle(NpcEntity npc) {
         Path file = bookOf(npc);
         if (file == null || !SETTLED.add(npc.getNpcId())) return;
-        long dayTime = npc.level().getDayTime(), opened = openedAt;
-        int[] mark = npc.getBrainData().getIntArray(TAG_MARK);
+        long dayTime = npc.level().getOverworldClockTime(), opened = openedAt;
+        int[] mark = npc.getBrainData().getIntArray(TAG_MARK).orElse(new int[0]);
         if (mark.length == 0) {
             long page = pageOf(npc, dayTime);
             addTo(npc, page, (opened == Long.MAX_VALUE ? villageTime(dayTime) : opened) - 24_000L * page, DiaryRewind.KIND);

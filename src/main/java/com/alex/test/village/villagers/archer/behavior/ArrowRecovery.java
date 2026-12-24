@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.archer.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.animation.HurryGait;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
@@ -13,7 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -381,7 +383,7 @@ final class ArrowRecovery {
         float breakChance = !f.practice() ? BREAK_CHANCE
                 : landedInHay(ctx, arrow) ? 0f : PRACTICE_BREAK_CHANCE;
         arrow.discard();
-        npc.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, net.minecraft.world.InteractionHand.MAIN_HAND);
         if (npc.getRandom().nextFloat() < breakChance) return;
         if (npc.getInventory().addItem(f.stack().copy())) {
             ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL,

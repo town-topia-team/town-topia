@@ -21,7 +21,7 @@ public final class ProfessionSettingsChangeHandler {
     private ProfessionSettingsChangeHandler() {}
 
     public static void onSettingsChanged(NpcEntity villager) {
-        if (villager.level().isClientSide || !villager.isAlive()) return;
+        if (villager.level().isClientSide() || !villager.isAlive()) return;
         if (!(villager.level() instanceof ServerLevel level)) return;
 
         VillageManager manager = resolveManager(villager, level);

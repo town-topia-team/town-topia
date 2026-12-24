@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.archer.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.animation.HurryGait;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -47,7 +49,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 
 import net.minecraft.world.phys.AABB;
@@ -505,7 +507,7 @@ public final class ArcherActivity extends WorkActivity {
     private boolean isLowOnHealth(Context ctx) {
         NpcEntity npc = ctx.npc();
         if (npc.getHealth() < npc.getMaxHealth()
-                * GuardBalance.retreatHealth(ctx.model().npcId, ctx.level().getDayTime())) return true;
+                * GuardBalance.retreatHealth(ctx.model().npcId, ctx.level().getOverworldClockTime())) return true;
         long now = ctx.level().getGameTime();
         if (now < heaviestBlowAt || now - heaviestBlowAt >= BLOW_CHECK_TICKS) {
             heaviestBlowAt = now;
@@ -955,7 +957,7 @@ public final class ArcherActivity extends WorkActivity {
         float speed = ArcherBalance.arrowSpeed(level);
         AbstractArrow arrow = ArcherBowUtils.fullDrawArrow(npc, arrowStack, bow, speed);
         // A captain's rallying cry puts weight behind the archers' arrows too.
-        arrow.setBaseDamage(arrow.getBaseDamage() * com.alex.test.village.villagers.guard.GuardSkillEffects
+        arrow.setBaseDamage(com.alex.test.util.Legacy.arrowBaseDamage(arrow) * com.alex.test.village.villagers.guard.GuardSkillEffects
                 .rallyDamageMultiplier(npc, ctx.level().getGameTime()));
         int pierce = ArcherBalance.pierceLevel(level);
         if (pierce > arrow.getPierceLevel()) setPierce(arrow, pierce);
@@ -977,7 +979,7 @@ public final class ArcherActivity extends WorkActivity {
         }
         // Every shot wears the bow, as in a player's hands (Volley's free arrow does not).
         BowWear.afterShot(ctx);
-        npc.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, InteractionHand.MAIN_HAND);
     }
 
     /**
@@ -986,9 +988,9 @@ public final class ArcherActivity extends WorkActivity {
      * arrow's own saved data, which it reads back whole.
      */
     private static void setPierce(AbstractArrow arrow, int pierce) {
-        net.minecraft.nbt.CompoundTag tag = arrow.saveWithoutId(new net.minecraft.nbt.CompoundTag());
+        net.minecraft.nbt.CompoundTag tag = com.alex.test.util.LegacyNbt.saveEntity(arrow);
         tag.putByte("PierceLevel", (byte) pierce);
-        arrow.load(tag);
+        com.alex.test.util.LegacyNbt.loadEntity(arrow, tag);
     }
 
     /**

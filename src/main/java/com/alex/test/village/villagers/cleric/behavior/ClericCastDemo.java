@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.cleric.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.HealingOrbEntity;
@@ -124,10 +126,10 @@ public final class ClericCastDemo {
 
     @Nullable
     private static NpcEntity puppet(ServerLevel level, Vec3 at, String name) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
         double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Mth.floor(at.x), Mth.floor(at.z));
-        npc.moveTo(at.x, y, at.z, 0f, 0f);
+        npc.snapTo(at.x, y, at.z, 0f, 0f);
         npc.setCustomName(Component.literal(name));
         npc.setCustomNameVisible(true);
         npc.setNoAi(true);

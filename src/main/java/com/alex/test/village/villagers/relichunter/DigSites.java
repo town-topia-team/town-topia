@@ -66,7 +66,7 @@ public final class DigSites {
 
     /** The village day number now, as the Dig Site book counts days. */
     public static long today(net.minecraft.server.level.ServerLevel level) {
-        return com.alex.test.village.VillageDays.dayIndex(level.getDayTime());
+        return com.alex.test.village.VillageDays.dayIndex(level.getOverworldClockTime());
     }
 
     /** Whether any valid site exists at all (for "Needs a Dig Site"). */

@@ -1,10 +1,17 @@
 package com.alex.test.block;
 
+import java.util.function.Consumer;
+
+import net.minecraft.util.RandomSource;
+
+import net.minecraft.world.level.ScheduledTickAccess;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.block.ZalithPianoBlock.Side;
 import com.alex.test.entity.ChairSeatEntity;
 import com.alex.test.entity.NpcEntity;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -20,13 +27,13 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.AABB;
@@ -50,8 +57,7 @@ import java.util.List;
  * (toward the keys). It is not a {@link WoodenChairBlock}, so villagers never pick it as a seat.
  */
 public class ZalithPianoBenchBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<ZalithPianoBenchBlock> CODEC = simpleCodec(ZalithPianoBenchBlock::new);
-    public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+    public static final EnumProperty<Direction> FACING = HorizontalDirectionalBlock.FACING;
     public static final EnumProperty<Side> SIDE = ZalithPianoBlock.SIDE;
 
     /** Seat top at 9 px like the chairs, so the same mount height lines the sitter up. */
@@ -93,11 +99,6 @@ public class ZalithPianoBenchBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    public MapCodec<? extends ZalithPianoBenchBlock> codec() {
-        return CODEC;
-    }
-
-    @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, SIDE);
     }
@@ -121,21 +122,22 @@ public class ZalithPianoBenchBlock extends HorizontalDirectionalBlock {
 
     /** A part whose other half went missing turns to air. */
     @Override
-    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
-                                     LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+                                     Direction direction, BlockPos neighborPos, BlockState neighborState,
+                                     RandomSource random) {
         boolean right = state.getValue(SIDE) == Side.RIGHT;
         Direction facing = state.getValue(FACING);
         Direction across = right ? facing.getClockWise() : facing.getCounterClockWise();
         if (direction == across && neighborState != state.setValue(SIDE, right ? Side.LEFT : Side.RIGHT)) {
             return Blocks.AIR.defaultBlockState();
         }
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        return super.updateShape(state, level, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     /** In creative, clear the dropping part quietly first, so breaking the left half drops nothing. */
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative() && state.getValue(SIDE) == Side.LEFT) {
+        if (!level.isClientSide() && player.isCreative() && state.getValue(SIDE) == Side.LEFT) {
             BlockPos main = pos.relative(state.getValue(FACING).getCounterClockWise());
             BlockState mainState = level.getBlockState(main);
             if (mainState.is(this)) {
@@ -193,9 +195,9 @@ public class ZalithPianoBenchBlock extends HorizontalDirectionalBlock {
             seat.discard();
         }
 
-        ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(serverLevel);
+        ChairSeatEntity seat = Legacy.create(DynamicVillages.CHAIR_SEAT.get(), serverLevel);
         if (seat == null) return InteractionResult.FAIL;
-        seat.moveTo(at.x, at.y, at.z, state.getValue(FACING).getOpposite().toYRot(), 0.0F);
+        seat.snapTo(at.x, at.y, at.z, state.getValue(FACING).getOpposite().toYRot(), 0.0F);
         if (!serverLevel.addFreshEntity(seat)) return InteractionResult.FAIL;
         if (!player.startRiding(seat)) {
             seat.discard();
@@ -205,19 +207,18 @@ public class ZalithPianoBenchBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
-        if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
-            Vec3 at = seatPos(pos, state);
-            for (ChairSeatEntity seat : serverLevel.getEntitiesOfClass(ChairSeatEntity.class, AABB.ofSize(at, 0.3, 0.3, 0.3))) {
-                seat.discard();
-            }
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
+        // Only when the block changed, as 1.21.1's onRemove checked; a seat missed here leaves on its next tick.
+        Vec3 at = seatPos(pos, state);
+        for (ChairSeatEntity seat : level.getEntitiesOfClass(ChairSeatEntity.class, AABB.ofSize(at, 0.3, 0.3, 0.3))) {
+            seat.discard();
         }
-        super.onRemove(state, level, pos, newState, movedByPiston);
+        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
     }
 
-    @Override
-    public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.translatable("block.towntopia.zalith_piano_bench.tooltip").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("block.towntopia.zalith_piano_bench.tooltip.piano").withStyle(ChatFormatting.GRAY));
+    /** The item's tooltip ({@link PianoBlockItem}; blocks have no tooltip hook since 1.21.5). */
+    static void appendTooltip(Consumer<Component> tooltip) {
+        tooltip.accept(Component.translatable("block.towntopia.zalith_piano_bench.tooltip").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("block.towntopia.zalith_piano_bench.tooltip.piano").withStyle(ChatFormatting.GRAY));
     }
 }

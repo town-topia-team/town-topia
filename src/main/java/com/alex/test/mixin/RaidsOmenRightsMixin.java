@@ -26,7 +26,7 @@ public abstract class RaidsOmenRightsMixin {
 
     @Inject(method = "createOrExtendRaid", at = @At("HEAD"), cancellable = true, require = 0)
     private void towntopia$omenRights(ServerPlayer player, BlockPos pos, CallbackInfoReturnable<Raid> cir) {
-        VillageManager village = OmenRights.refusingNear(player, player.serverLevel(), pos);
+        VillageManager village = OmenRights.refusingNear(player, player.level(), pos);
         if (village == null) return;
         cir.setReturnValue(null);
         OmenRights.tellRefused(player, village);

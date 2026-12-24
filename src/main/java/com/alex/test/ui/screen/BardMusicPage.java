@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.BardTrackPreview;
 import com.alex.test.network.GenericSettingsPayloads;
@@ -9,9 +13,9 @@ import com.alex.test.village.villagers.bard.settings.BardSettingsSchema;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.SettingsSchema;
 import com.alex.test.village.villagers.settings.SettingsText;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -257,7 +261,7 @@ final class BardMusicPage {
 
     private void send(int lineIndex) {
         GenericSettingsMenu.RowLine line = menu.line(section, lineIndex);
-        PacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
+        ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
                 menu.villagerId(), line.row().settingId(), line.encodeValue()));
     }
 
@@ -272,7 +276,7 @@ final class BardMusicPage {
     // Drawing
     // -------------------------------------------------------------------------
 
-    void render(GuiGraphics graphics, Font font, int left, int top, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, Font font, int left, int top, int mouseX, int mouseY) {
         graphics.fill(left + 8, top + 55, left + WIDTH - 8, top + height() - 8, INSET);
         int instrumentAt = indexOf(BardSettingsSchema.INSTRUMENT, null);
         String leftHeading = instrumentAt < 0 ? "" : lines().get(instrumentAt).label();
@@ -311,7 +315,7 @@ final class BardMusicPage {
         if (hover != null) SettingsTooltip.render(graphics, font, hover, mouseX, mouseY);
     }
 
-    private void instrumentRow(GuiGraphics graphics, Font font, int x, int y, int choice, boolean played,
+    private void instrumentRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int choice, boolean played,
                                int mouseX, int mouseY) {
         boolean viewed = choice == viewing;
         boolean hovered = inside(mouseX, mouseY, x, y, LEFT_W, INST_H);
@@ -322,13 +326,13 @@ final class BardMusicPage {
         if (played) {
             String plays = Tr.s("screen.dynamicvillages.bard.music.plays", "plays");
             int playsX = x + LEFT_W - 4 - font.width(plays);
-            graphics.drawString(font, plays, playsX, textY, GREEN, false);
+            LegacyGui.text(graphics, font, plays, playsX, textY, GREEN, false);
             room = playsX - 3 - (x + 7);
         }
-        graphics.drawString(font, fit(font, choiceName(choice), room), x + 7, textY, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, choiceName(choice), room), x + 7, textY, TEXT, false);
     }
 
-    private void playButton(GuiGraphics graphics, Font font, int x, int y, int played, int mouseX, int mouseY) {
+    private void playButton(GuiGraphicsExtractor graphics, Font font, int x, int y, int played, int mouseX, int mouseY) {
         boolean inUse = played == viewing;
         boolean pick = isPick(viewing);
         String label = pick
@@ -339,11 +343,11 @@ final class BardMusicPage {
         boolean hovered = !inUse && inside(mouseX, mouseY, x, y, LEFT_W, BUTTON_H);
         graphics.fill(x, y, x + LEFT_W, y + BUTTON_H, inUse ? SELECTED : hovered ? BUTTON_HOVER : BUTTON);
         String shown = fit(font, label, LEFT_W - 8);
-        graphics.drawString(font, shown, x + (LEFT_W - font.width(shown)) / 2, y + (BUTTON_H - 8) / 2,
+        LegacyGui.text(graphics, font, shown, x + (LEFT_W - font.width(shown)) / 2, y + (BUTTON_H - 8) / 2,
                 inUse ? MUTED : TEXT, false);
     }
 
-    private void trackRow(GuiGraphics graphics, Font font, int x, int y, int width, GenericSettingsMenu.RowLine line,
+    private void trackRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, GenericSettingsMenu.RowLine line,
                           boolean previewing, int mouseX, int mouseY) {
         boolean hovered = inside(mouseX, mouseY, x, y, width, ROW_H);
         graphics.fill(x, y, x + width, y + ROW_H, hovered ? ROW_HOVER : ROW);
@@ -378,17 +382,17 @@ final class BardMusicPage {
         if (seconds > 0) {
             String length = seconds + "s";
             labelRight -= font.width(length);
-            graphics.drawString(font, length, labelRight, y + 5, MUTED, false);
+            LegacyGui.text(graphics, font, length, labelRight, y + 5, MUTED, false);
             labelRight -= 3;
         }
         // An OFF track's name is greyed, so the list reads at a glance without the word.
         int nameX = x + PLAY_HIT_W + 2;
-        graphics.drawString(font, fit(font, line.label(), labelRight - nameX), nameX, y + 5,
+        LegacyGui.text(graphics, font, fit(font, line.label(), labelRight - nameX), nameX, y + 5,
                 on ? TEXT : OFF_TEXT, false);
     }
 
     /** The track list's scrollbar, only while it scrolls: a dark groove the rows' height, a lighter thumb. */
-    private void trackBar(GuiGraphics graphics, int left, int top) {
+    private void trackBar(GuiGraphicsExtractor graphics, int left, int top) {
         int max = maxTrackScroll();
         if (max <= 0) return;
         int x = left + barX();
@@ -410,20 +414,20 @@ final class BardMusicPage {
         scrollTracksTo((int) Math.round(along * max));
     }
 
-    private void bardsChoiceText(GuiGraphics graphics, Font font, int x, int y) {
+    private void bardsChoiceText(GuiGraphicsExtractor graphics, Font font, int x, int y) {
         String text = Tr.s("screen.dynamicvillages.bard.music.choice_text",
                 "The bard picks a new instrument for every stop and visit, and takes a free part in the tavern band.\n"
                         + "It only plays tracks that are ON. Click an instrument to choose its tracks.");
         for (String paragraph : text.split("\n")) {
             for (FormattedCharSequence part : font.split(FormattedText.of(paragraph), RIGHT_W - 8)) {
-                graphics.drawString(font, part, x, y, MUTED, false);
+                LegacyGui.text(graphics, font, part, x, y, MUTED, false);
                 y += 10;
             }
             y += 6;
         }
     }
 
-    private void stepper(GuiGraphics graphics, Font font, int x, int y, int width, String settingId, String label,
+    private void stepper(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, String settingId, String label,
                          int mouseX, int mouseY) {
         int at = indexOf(settingId, null);
         if (at < 0) return;
@@ -434,13 +438,13 @@ final class BardMusicPage {
         int minusX = layout[0];
         int valueX = layout[1];
         int plusX = layout[2];
-        graphics.drawString(font, fit(font, label, minusX - x - 11), x + 7, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, label, minusX - x - 11), x + 7, y + 5, TEXT, false);
         graphics.fill(minusX, y + 2, minusX + 16, y + 16, BUTTON);
         graphics.fill(plusX, y + 2, plusX + 16, y + 16, BUTTON);
-        graphics.drawString(font, "-", minusX + 6, y + 5, TEXT, false);
-        graphics.drawString(font, "+", plusX + 5, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, "-", minusX + 6, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, "+", plusX + 5, y + 5, TEXT, false);
         String value = Integer.toString(line.intValue());
-        graphics.drawString(font, value, valueX + (30 - font.width(value)) / 2, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, value, valueX + (30 - font.width(value)) / 2, y + 5, TEXT, false);
     }
 
     /** {minusX, valueX, plusX}: two 16 px buttons around a 30 px value, at the row's right end. */

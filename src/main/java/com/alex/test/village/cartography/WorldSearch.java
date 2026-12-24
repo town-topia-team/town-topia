@@ -90,7 +90,7 @@ abstract class WorldSearch {
         private final long known;
 
         Visits(ServerLevel level, ChunkPos chunk) {
-            LevelChunk loaded = level.getChunkSource().getChunkNow(chunk.x, chunk.z);
+            LevelChunk loaded = level.getChunkSource().getChunkNow(chunk.x(), chunk.z());
             known = loaded == null ? 0 : loaded.getInhabitedTime();
             reading = loaded != null ? null : level.getChunkSource().chunkMap.chunkScanner().scanChunk(chunk, fields);
         }
@@ -100,7 +100,7 @@ abstract class WorldSearch {
         long ticks() {
             if (reading == null) return known;
             // A chunk that can't be read is one nobody has been to, as far as anybody can tell.
-            return !reading.isCompletedExceptionally() && fields.getResult() instanceof CompoundTag tag ? tag.getLong("InhabitedTime") : 0;
+            return !reading.isCompletedExceptionally() && fields.getResult() instanceof CompoundTag tag ? tag.getLongOr("InhabitedTime", 0L) : 0;
         }
     }
 
@@ -147,7 +147,7 @@ abstract class WorldSearch {
 
         static List<StructureSet> setsOf(ServerLevel level, MapTrip.Goal goal) {
             List<StructureSet> sets = new ArrayList<>();
-            if (!level.getServer().getWorldData().worldGenOptions().generateStructures()) return sets;
+            if (!level.getServer().getWorldGenSettings().options().generateStructures()) return sets;
             for (Holder<StructureSet> set : level.getChunkSource().getGeneratorState().possibleStructureSets()) {
                 if (!(set.value().placement() instanceof RandomSpreadStructurePlacement)) continue;
                 for (StructureSet.StructureSelectionEntry entry : set.value().structures()) {
@@ -202,10 +202,10 @@ abstract class WorldSearch {
         private boolean isBuilt(ServerLevel level, Place place) {
             ChunkGeneratorStructureState state = level.getChunkSource().getGeneratorState();
             ChunkPos chunk = place.chunk();
-            if (!place.placement().isStructureChunk(state, chunk.x, chunk.z)) return false;
+            if (!place.placement().isStructureChunk(state, chunk.x(), chunk.z())) return false;
             List<StructureSet.StructureSelectionEntry> left = new ArrayList<>(place.set().structures());
             WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
-            random.setLargeFeatureSeed(state.getLevelSeed(), chunk.x, chunk.z);
+            random.setLargeFeatureSeed(state.getLevelSeed(), chunk.x(), chunk.z());
             int weights = 0;
             for (StructureSet.StructureSelectionEntry entry : left) weights += entry.weight();
             while (!left.isEmpty()) {
@@ -274,14 +274,16 @@ abstract class WorldSearch {
             lowest = spot == 0 ? height : Math.min(lowest, height);
             highest = spot == 0 ? height : Math.max(highest, height);
             // Water counts as ground here: land at the height of the sea is the sea, or its beach.
+            // 26.3 keeps no ready climate sampler on RandomState: the world's own look-up asks this generator's biome
+            // source with this random state, as the line here did on 1.21.1.
             boolean good = height > generator.getSeaLevel() && highest - lowest < bestRange
-                    && (spot > 0 || isPleasant(generator.getBiomeSource().getNoiseBiome(x >> 2, height >> 2, z >> 2, random.sampler())));
+                    && (spot > 0 || isPleasant(level.getUncachedNoiseBiome(x >> 2, height >> 2, z >> 2)));
             if (!good) {
                 spot = SPOTS.length;
                 return;
             }
             if (++spot < SPOTS.length) return;
-            visits = new Visits(level, new ChunkPos(new BlockPos(place[0], 0, place[1])));
+            visits = new Visits(level, ChunkPos.containing(new BlockPos(place[0], 0, place[1])));
         }
 
         private void nextPlace(ServerLevel level) {

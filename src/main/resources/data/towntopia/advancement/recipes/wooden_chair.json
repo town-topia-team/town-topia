@@ -5,21 +5,28 @@
       "trigger": "minecraft:inventory_changed",
       "conditions": {
         "items": [
-          { "items": "minecraft:oak_planks" }
+          {
+            "items": "minecraft:oak_planks"
+          }
         ]
       }
     },
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "towntopia:wooden_chair"
+        "recipes": "towntopia:wooden_chair"
       }
     }
   },
   "requirements": [
-    ["has_oak_planks", "has_the_recipe"]
+    [
+      "has_oak_planks",
+      "has_the_recipe"
+    ]
   ],
   "rewards": {
-    "recipes": ["towntopia:wooden_chair"]
+    "recipes": [
+      "towntopia:wooden_chair"
+    ]
   }
 }

@@ -9,7 +9,10 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.WeakHashMap;
 
 /**
  * Keeps a set of chunks loaded in the background while a village is set up or
@@ -28,29 +31,35 @@ public final class ChunkHold {
 
     /**
      * A chunk and the hold that asks for it. Two tickets that are equal count as one, so without the hold's own number
-     * the first of two holds to finish would let the chunk go for the other as well.
+     * the first of two holds to finish would let the chunk go for the other as well. 1.21.1 gave this key to the
+     * ticket itself. A 26.3 ticket is only its type on its chunk, so the asks are kept here ({@link #ASKS}) and the
+     * game's one ticket goes when the last ask for the chunk does.
      */
     private record Key(long chunk, int hold) {}
 
     private static final Comparator<Key> ORDER = Comparator.comparingLong(Key::chunk).thenComparingInt(Key::hold);
-    /** Level 33 (full chunk, no ticking) until removed by hand. */
-    private static final TicketType<Key> TICKET = TicketType.create("dynamicvillages_wake_up", ORDER);
-    /** The same, but gone by itself after {@link #LIFESPAN} ticks without {@link #renew}. */
-    private static final TicketType<Key> SHORT_TICKET = TicketType.create("dynamicvillages_look", ORDER, ChunkHold.LIFESPAN);
-    private static final int LIFESPAN = 300;
+    /**
+     * Per world: every ask of a hold that lasts until told to let go (ModTicketTypes.WAKE_UP, radius 0: level 33, full
+     * chunk, no ticking), with the game time it runs out at (never). Weak: a world that closes takes its asks along.
+     */
+    private static final Map<ServerLevel, TreeMap<Key, Long>> ASKS = new WeakHashMap<>();
+    /** The same for the holds that run out (ModTicketTypes.LOOK: gone {@link #LIFESPAN} ticks after it was last added). */
+    private static final Map<ServerLevel, TreeMap<Key, Long>> SHORT_ASKS = new WeakHashMap<>();
+    /** How long a hold {@link #thatRunsOut} lasts without {@link #renew}; ModTicketTypes.LOOK runs out after as long. */
+    static final int LIFESPAN = 300;
     private static int holds;
 
     private final int number = holds++;
-    private final TicketType<Key> ticket;
+    private final boolean runsOut;
     private long renewedAt;
 
     /** Holds until told to let go. */
     public ChunkHold() {
-        this(TICKET);
+        this(false);
     }
 
-    private ChunkHold(TicketType<Key> ticket) {
-        this.ticket = ticket;
+    private ChunkHold(boolean runsOut) {
+        this.runsOut = runsOut;
     }
 
     /**
@@ -58,7 +67,34 @@ public final class ChunkHold {
      * {@link #renew} the chunks let themselves go.
      */
     public static ChunkHold thatRunsOut() {
-        return new ChunkHold(SHORT_TICKET);
+        return new ChunkHold(true);
+    }
+
+    /** Looked up at each use: a registered ticket type is not there yet when this class loads. */
+    private TicketType ticket() {
+        return (runsOut ? ModTicketTypes.LOOK : ModTicketTypes.WAKE_UP).get();
+    }
+
+    private TreeMap<Key, Long> asks(ServerLevel level) {
+        return (runsOut ? SHORT_ASKS : ASKS).computeIfAbsent(level, l -> new TreeMap<>(ORDER));
+    }
+
+    /** This hold asks for the chunk: the game's ticket is added, or its time starts again. */
+    private void ask(ServerLevel level, ChunkPos pos) {
+        TicketType type = ticket();
+        asks(level).put(new Key(pos.pack(), number),
+                type.hasTimeout() ? level.getGameTime() + type.timeout() : Long.MAX_VALUE);
+        level.getChunkSource().addTicketWithRadius(type, pos, 0);
+    }
+
+    /** This hold lets the chunk go: the game's ticket stays while another hold's ask for it has not run out. */
+    private void letGo(ServerLevel level, ChunkPos pos) {
+        TreeMap<Key, Long> asks = asks(level);
+        long chunk = pos.pack();
+        asks.remove(new Key(chunk, number));
+        Map<Key, Long> others = asks.subMap(new Key(chunk, Integer.MIN_VALUE), true, new Key(chunk, Integer.MAX_VALUE), true);
+        others.values().removeIf(until -> until < level.getGameTime());
+        if (others.isEmpty()) level.getChunkSource().removeTicketWithRadius(ticket(), pos, 0);
     }
 
     private final Set<ChunkPos> held = new LinkedHashSet<>();
@@ -76,8 +112,10 @@ public final class ChunkHold {
 
     /** Holds the chunks loaded, and makes them the ones {@link #loaded} waits for. */
     public void hold(ServerLevel level, List<ChunkPos> chunks) {
+        // Asks of holds that ran out and were never let go (their owner is gone) leave the book here.
+        if (runsOut) asks(level).values().removeIf(until -> until < level.getGameTime());
         for (ChunkPos pos : chunks) {
-            if (held.add(pos)) level.getChunkSource().addRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
+            if (held.add(pos)) ask(level, pos);
         }
         renewedAt = level.getGameTime();
         waitingFor = List.copyOf(chunks);
@@ -89,7 +127,7 @@ public final class ChunkHold {
         if (level.getGameTime() - renewedAt < LIFESPAN / 3) return;
         renewedAt = level.getGameTime();
         // Asking for a ticket that is there already starts its time again.
-        for (ChunkPos pos : held) level.getChunkSource().addRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
+        for (ChunkPos pos : held) ask(level, pos);
     }
 
     /** True once every chunk waited for is loaded, or {@code timeoutTicks} have passed. */
@@ -102,7 +140,7 @@ public final class ChunkHold {
     public int missing(ServerLevel level) {
         int missing = 0;
         for (ChunkPos pos : waitingFor) {
-            if (level.getChunkSource().getChunkNow(pos.x, pos.z) == null) missing++;
+            if (level.getChunkSource().getChunkNow(pos.x(), pos.z()) == null) missing++;
         }
         return missing;
     }
@@ -121,7 +159,7 @@ public final class ChunkHold {
         Iterator<ChunkPos> it = held.iterator();
         for (int i = 0; i < max && it.hasNext(); i++) {
             ChunkPos pos = it.next();
-            level.getChunkSource().removeRegionTicket(ticket, pos, 0, new Key(pos.toLong(), number));
+            letGo(level, pos);
             it.remove();
         }
         if (held.isEmpty()) waitingFor = List.of();

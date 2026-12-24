@@ -123,7 +123,7 @@ public final class RelicFinds {
     public static Component song(ItemStack stack, HolderLookup.Provider registries) {
         JukeboxPlayable playable = stack.get(DataComponents.JUKEBOX_PLAYABLE);
         return playable == null ? null
-                : playable.song().unwrap(registries).map(song -> song.value().description()).orElse(null);
+                : playable.song().value().description();
     }
 
     /** A find's name for chat, a disc with its song. */

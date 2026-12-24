@@ -5,7 +5,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.VillagerVillageLink;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 
 import javax.annotation.Nullable;
@@ -20,7 +20,7 @@ public final class LumberjackSettingsChangeHandler {
     }
 
     public static void onTreeSettingChanged(
-            NpcEntity villager, ResourceLocation treeType, boolean enabled) {
+            NpcEntity villager, Identifier treeType, boolean enabled) {
         apply(villager, LumberjackSettings.of(villager).works(),
                 enabled ? null : treeType);
     }
@@ -28,7 +28,7 @@ public final class LumberjackSettingsChangeHandler {
     private static void apply(
             NpcEntity villager,
             boolean workEnabled,
-            @Nullable ResourceLocation disabledTreeType) {
+            @Nullable Identifier disabledTreeType) {
         if (!(villager.level() instanceof ServerLevel level)) return;
 
         VillageManager manager = resolveManager(villager, level);

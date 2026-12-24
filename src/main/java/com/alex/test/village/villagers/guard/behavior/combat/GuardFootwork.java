@@ -149,7 +149,7 @@ public final class GuardFootwork {
         NavGraph graph = ctx.mgr().getGraph();
         if (graph == null) return false;
         NpcEntity npc = ctx.npc();
-        if (npc.isInWaterOrBubble() || npc.onClimbable()) return false;
+        if (npc.isInWater() || npc.onClimbable()) return false;
         // Already running straight at it, a little more room before giving that
         // up for the village route (WalkFeel.chaseMargin). With one line for both,
         // a mob hopping across the height limit, or stepping back and forth

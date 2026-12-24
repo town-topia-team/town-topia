@@ -8,7 +8,7 @@ import com.alex.test.village.villagers.lumberjack.data.TreeTypeRegistry;
 import com.alex.test.village.villagers.lumberjack.settings.LumberjackSettings;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -23,7 +23,7 @@ import java.util.List;
 /** Server menu plus opening snapshot for one Lumberjack settings screen. */
 public final class LumberjackSettingsMenu extends AbstractContainerMenu implements NpcUiMenu {
 
-    public record TreeSetting(ResourceLocation id, String name, int mode) {
+    public record TreeSetting(Identifier id, String name, int mode) {
         public boolean enabled() { return mode != 0; }
     }
 
@@ -57,7 +57,7 @@ public final class LumberjackSettingsMenu extends AbstractContainerMenu implemen
         this.trees = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             trees.add(new TreeSetting(
-                    buffer.readResourceLocation(),
+                    buffer.readIdentifier(),
                     buffer.readUtf(128),
                     buffer.readVarInt()));
         }
@@ -72,7 +72,7 @@ public final class LumberjackSettingsMenu extends AbstractContainerMenu implemen
         buffer.writeBoolean(settings.works());
         buffer.writeVarInt(trees.size());
         for (TreeSetting tree : trees) {
-            buffer.writeResourceLocation(tree.id());
+            buffer.writeIdentifier(tree.id());
             buffer.writeUtf(tree.name(), 128);
             buffer.writeVarInt(tree.mode());
         }
@@ -146,7 +146,7 @@ public final class LumberjackSettingsMenu extends AbstractContainerMenu implemen
 
     public void setWorksClient(boolean value) { works = value; }
 
-    public void setTreeClient(ResourceLocation id, int mode) {
+    public void setTreeClient(Identifier id, int mode) {
         for (int i = 0; i < trees.size(); i++) {
             TreeSetting tree = trees.get(i);
             if (tree.id().equals(id)) {

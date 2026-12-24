@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.miner;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -112,7 +114,7 @@ public record MineSettings(boolean sidesFollowVillage, int left, int right, int 
                 if (!keep.contains(entry.getKey())) continue;
                 MineSettings settings = entry.getValue();
                 CompoundTag tag = new CompoundTag();
-                tag.putUUID(TAG_ID, entry.getKey());
+                LegacyNbt.putUUID(tag, TAG_ID, entry.getKey());
                 tag.putBoolean(TAG_FOLLOW, settings.sidesFollowVillage());
                 tag.putInt(TAG_LEFT, settings.left());
                 tag.putInt(TAG_RIGHT, settings.right());
@@ -128,14 +130,14 @@ public record MineSettings(boolean sidesFollowVillage, int left, int right, int 
         /** Replaces everything with what {@link #save} wrote; an empty tag leaves every mine on default. */
         public void load(CompoundTag tag) {
             byMine.clear();
-            ListTag mines = tag.getList(TAG_MINES, Tag.TAG_COMPOUND);
+            ListTag mines = LegacyNbt.list(tag, TAG_MINES, Tag.TAG_COMPOUND);
             for (int i = 0; i < mines.size(); i++) {
-                CompoundTag entry = mines.getCompound(i);
-                if (!entry.hasUUID(TAG_ID)) continue;
-                set(entry.getUUID(TAG_ID), new MineSettings(
-                        entry.getBoolean(TAG_FOLLOW), entry.getInt(TAG_LEFT), entry.getInt(TAG_RIGHT),
-                        entry.contains(TAG_MAIN) ? entry.getInt(TAG_MAIN) : MineShaftPlan.MAX_MAIN_LENGTH,
-                        entry.getBoolean(TAG_PAUSED)));
+                CompoundTag entry = mines.getCompoundOrEmpty(i);
+                if (!LegacyNbt.hasUUID(entry, TAG_ID)) continue;
+                set(LegacyNbt.getUUID(entry, TAG_ID), new MineSettings(
+                        entry.getBooleanOr(TAG_FOLLOW, false), entry.getIntOr(TAG_LEFT, 0), entry.getIntOr(TAG_RIGHT, 0),
+                        entry.contains(TAG_MAIN) ? entry.getIntOr(TAG_MAIN, 0) : MineShaftPlan.MAX_MAIN_LENGTH,
+                        entry.getBooleanOr(TAG_PAUSED, false)));
             }
         }
     }

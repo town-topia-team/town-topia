@@ -23,7 +23,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DirtPathBlock;
+import net.minecraft.world.level.block.PathBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -502,7 +502,7 @@ public final class TalkTouches {
     private static boolean isChild(NpcEntity npc) { return npc.isBaby() || npc.getProfession() == Profession.CHILD; }
 
     private static boolean isBusy(NpcEntity npc) {
-        return !npc.isAlive() || npc.isSleeping() || npc.isEating() || npc.hurtTime > 0 || npc.isInWaterOrBubble() || !npc.onGround()
+        return !npc.isAlive() || npc.isSleeping() || npc.isEating() || npc.hurtTime > 0 || npc.isInWater() || !npc.onGround()
                 || npc.isPreviewingAnimation() || TalkActor.windowOpen(npc);
     }
 
@@ -527,7 +527,7 @@ public final class TalkTouches {
         VoxelShape shape = at.getCollisionShape(npc.level(), cell);
         double top = shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y);
         // On a path his feet are inside the path's own block.
-        boolean path = at.getBlock() instanceof DirtPathBlock;
+        boolean path = at.getBlock() instanceof PathBlock;
         if (top > 0.07 && !path || Math.abs(floor + top - feet) > 0.01 || !at.getFluidState().isEmpty() || at.getBlock() instanceof FenceGateBlock
                 || isNoPlace(at)) return false;
         for (int up = 1; up <= Mth.floor(top + npc.getBbHeight()); up++) {
@@ -568,7 +568,7 @@ public final class TalkTouches {
     public static synchronized Set<TalkTouch> shipped() {
         if (shipped != null) return shipped;
         String file = "";
-        try (InputStream in = DynamicVillages.class.getResourceAsStream("/assets/" + DynamicVillages.MODID + "/" + TalkClips.FILE)) {
+        try (InputStream in = DynamicVillages.class.getResourceAsStream("/assets/" + DynamicVillages.MODID + "/" + TalkClips.RESOURCE)) {
             if (in != null) file = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             // Read as empty: they talk without touching.

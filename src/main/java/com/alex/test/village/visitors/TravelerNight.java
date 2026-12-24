@@ -127,7 +127,7 @@ public final class TravelerNight {
     public static boolean takesOver(AbstractTravelerEntity traveler, ServerLevel level) {
         if (traveler.isReturningHome()) return false;
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long clock = Math.floorMod(dayTime, TravelerLifecycleRules.DAY_TICKS);
         long departure = traveler.getDepartureAtGameTime();
         if (clock < TravelerCamp.CAMP_FROM_CLOCK || departure < 0L) return false;
@@ -142,7 +142,7 @@ public final class TravelerNight {
             return false;
         }
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long clock = Math.floorMod(dayTime, TravelerLifecycleRules.DAY_TICKS);
         long departure = traveler.getDepartureAtGameTime();
         if (clock < TravelerCamp.CAMP_FROM_CLOCK || departure < 0L) {
@@ -300,7 +300,7 @@ public final class TravelerNight {
     /** Some visitor here tonight stays for the evening (or the night): a tavern night. */
     public static boolean hasEveningGuests(VillageManager village, ServerLevel level) {
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         UUID merchant = village.visitors().activeMerchantId();
         if (merchant != null) {
             Long departure = village.visitors().departureFor(merchant);
@@ -764,7 +764,7 @@ public final class TravelerNight {
      */
     private static boolean tickGuestBed(AbstractTravelerEntity traveler, ServerLevel level, VillageManager village,
                                         State state, BlockPos bed) {
-        long clock = Math.floorMod(level.getDayTime(), TravelerLifecycleRules.DAY_TICKS);
+        long clock = Math.floorMod(level.getOverworldClockTime(), TravelerLifecycleRules.DAY_TICKS);
         if (clock < TravelerCamp.SLEEP_FROM_CLOCK) return false;
         BlockState here = level.getBlockState(bed);
         if (!(here.getBlock() instanceof BedBlock)) return false;

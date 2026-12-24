@@ -90,7 +90,7 @@ final class MissingMemberSearch {
             if (live != null) {
                 manager.noteBodyFound(model, live.level().dimension(), live.blockPosition(), live.givenName());
                 LOGGER.info("[Registry] Missing villager {} is loaded at {} in {}; kept.",
-                        shortId, live.blockPosition().toShortString(), live.level().dimension().location());
+                        shortId, live.blockPosition().toShortString(), live.level().dimension().identifier());
                 continue;
             }
             // A saved body in a chunk that is loaded now is an old copy: the loaded world wins.
@@ -99,7 +99,7 @@ final class MissingMemberSearch {
                 manager.noteBodyFound(model, body.dimension(), body.pos(), body.name());
                 LOGGER.info("[Registry] Missing villager {} ({}) is saved at {} in {}; kept.",
                         shortId, body.name() != null ? body.name() : "no name",
-                        body.pos().toShortString(), body.dimension().location());
+                        body.pos().toShortString(), body.dimension().identifier());
                 continue;
             }
             if (!result.clean()) continue;
@@ -132,6 +132,6 @@ final class MissingMemberSearch {
 
     private static boolean entitiesLoaded(MinecraftServer server, SaveFileBodyScan.Body body) {
         ServerLevel level = server.getLevel(body.dimension());
-        return level != null && level.areEntitiesLoaded(ChunkPos.asLong(body.pos()));
+        return level != null && level.areEntitiesLoaded(ChunkPos.pack(body.pos()));
     }
 }

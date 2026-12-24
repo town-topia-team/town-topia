@@ -13,7 +13,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -31,6 +31,8 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.Legacy;
 
 /**
  * The Night Peddler's goods as real items, and players buying and selling with him
@@ -68,10 +70,10 @@ public final class PeddlerShop {
         return out;
     }
 
-    private static final List<Holder<MobEffect>> GOOD = List.of(MobEffects.DAMAGE_BOOST, MobEffects.MOVEMENT_SPEED,
+    private static final List<Holder<MobEffect>> GOOD = List.of(MobEffects.STRENGTH, MobEffects.SPEED,
             MobEffects.REGENERATION, MobEffects.INVISIBILITY);
     private static final List<Holder<MobEffect>> BAD = List.of(MobEffects.POISON, MobEffects.WEAKNESS,
-            MobEffects.MOVEMENT_SLOWDOWN, MobEffects.CONFUSION);
+            MobEffects.SLOWNESS, MobEffects.NAUSEA);
     /**
      * Strong enchantments for a cursed bargain book, with their level and whether they go on armour only. Curse of
      * Binding fits armour alone (an anvil would drop it from a sword or pickaxe book), so only armour books may carry it.
@@ -89,7 +91,7 @@ public final class PeddlerShop {
         HolderLookup.Provider regs = level.registryAccess();
         switch (id) {
             case PeddlerWares.BANNER -> {
-                return net.minecraft.world.entity.raid.Raid.getLeaderBannerInstance(regs.lookupOrThrow(Registries.BANNER_PATTERN));
+                return net.minecraft.world.entity.raid.Raid.getOminousBannerInstance(regs.lookupOrThrow(Registries.BANNER_PATTERN));
             }
             case PeddlerWares.UNMARKED_POTION -> {
                 boolean good = PeddlerWares.goodPotion(random::nextInt);
@@ -98,10 +100,12 @@ public final class PeddlerShop {
                 int ticks = good ? 20 * 90 : 20 * 30;
                 ItemStack potion = new ItemStack(Items.POTION);
                 potion.set(DataComponents.POTION_CONTENTS, new PotionContents(Optional.empty(), Optional.of(MURKY),
-                        List.of(new MobEffectInstance(effect, ticks, 0))));
+                        List.of(new MobEffectInstance(effect, ticks, 0)), Optional.empty()));
                 potion.set(DataComponents.ITEM_NAME, Component.translatableWithFallback(
                         "item.dynamicvillages.unmarked_potion", "Unmarked Potion"));
-                potion.set(DataComponents.HIDE_ADDITIONAL_TOOLTIP, net.minecraft.util.Unit.INSTANCE);
+                // 26.3: the effect lines are the potion contents' own tooltip, hidden by naming that part.
+                potion.set(DataComponents.TOOLTIP_DISPLAY, net.minecraft.world.item.component.TooltipDisplay.DEFAULT
+                        .withHidden(DataComponents.POTION_CONTENTS, true));
                 return potion;
             }
             case PeddlerWares.CURSED_BOOK -> {
@@ -131,11 +135,12 @@ public final class PeddlerShop {
                 return new ItemStack(com.alex.test.ModItems.FORGED_LETTER.get());
             }
             default -> {
-                Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+                Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
                 if (item == Items.AIR) return ItemStack.EMPTY;
                 ItemStack stack = new ItemStack(item);
                 if (item == Items.OMINOUS_BOTTLE)                 // a strong omen: level II to IV
-                    stack.set(DataComponents.OMINOUS_BOTTLE_AMPLIFIER, 1 + random.nextInt(3));
+                    stack.set(DataComponents.OMINOUS_BOTTLE_AMPLIFIER,
+                            new net.minecraft.world.item.component.OminousBottleAmplifier(1 + random.nextInt(3)));
                 return stack;
             }
         }
@@ -148,7 +153,7 @@ public final class PeddlerShop {
             for (Item item : BuiltInRegistries.ITEM) if (item instanceof RaidTrophyItem) return new ItemStack(item);
             return new ItemStack(Items.GOLD_INGOT);
         }
-        return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(b.id())), b.count());
+        return new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(b.id())), b.count());
     }
 
     private static boolean matches(PeddlerWares.Buy b, ItemStack s) {
@@ -161,7 +166,7 @@ public final class PeddlerShop {
     public static int carried(ServerPlayer player, int i) {
         PeddlerWares.Buy b = PeddlerWares.BUYS.get(i);
         int n = 0;
-        for (ItemStack s : player.getInventory().items) if (matches(b, s)) n += s.getCount();
+        for (ItemStack s : player.getInventory().getNonEquipmentItems()) if (matches(b, s)) n += s.getCount();
         return n;
     }
 
@@ -187,7 +192,7 @@ public final class PeddlerShop {
             }
         }
         ItemStack bought = w.lot.copy();
-        if (!inv.add(bought)) player.drop(bought, false);
+        if (!inv.add(bought)) Legacy.drop(player, bought, false);
         w.left--;
         player.inventoryMenu.sendAllDataToRemote();          // his screen has no slots: send the inventory itself
         return new Outcome(true, Tr.c("screen.dynamicvillages.peddler.reply.bought",
@@ -200,7 +205,7 @@ public final class PeddlerShop {
         PeddlerWares.Buy b = PeddlerWares.BUYS.get(i);
         if (purse < b.emeralds() || carried(player, i) < b.count()) return 0;
         int owed = b.count();
-        for (ItemStack s : player.getInventory().items) {
+        for (ItemStack s : player.getInventory().getNonEquipmentItems()) {
             if (owed <= 0) break;
             if (!matches(b, s)) continue;
             int take = Math.min(owed, s.getCount());
@@ -208,7 +213,7 @@ public final class PeddlerShop {
             owed -= take;
         }
         ItemStack pay = new ItemStack(Items.EMERALD, b.emeralds());
-        if (!player.getInventory().add(pay)) player.drop(pay, false);
+        if (!player.getInventory().add(pay)) Legacy.drop(player, pay, false);
         player.inventoryMenu.sendAllDataToRemote();          // his screen has no slots: send the inventory itself
         return b.emeralds();
     }
@@ -217,7 +222,7 @@ public final class PeddlerShop {
         ListTag list = new ListTag();
         for (Ware w : wares) {
             CompoundTag t = new CompoundTag();
-            t.put("Item", w.lot.save(registries));
+            t.put("Item", LegacyNbt.saveItem(w.lot, registries));
             t.putInt("Price", w.price);
             t.putInt("Left", w.left);
             list.add(t);
@@ -229,8 +234,8 @@ public final class PeddlerShop {
         List<Ware> out = new ArrayList<>();
         for (Tag tag : list) {
             CompoundTag t = (CompoundTag) tag;
-            ItemStack lot = ItemStack.parseOptional(registries, t.getCompound("Item"));
-            if (!lot.isEmpty()) out.add(new Ware(lot, t.getInt("Price"), Math.max(0, t.getInt("Left"))));
+            ItemStack lot = LegacyNbt.parseItemOptional(registries, t.getCompoundOrEmpty("Item"));
+            if (!lot.isEmpty()) out.add(new Ware(lot, t.getIntOr("Price", 0), Math.max(0, t.getIntOr("Left", 0))));
         }
         return out;
     }

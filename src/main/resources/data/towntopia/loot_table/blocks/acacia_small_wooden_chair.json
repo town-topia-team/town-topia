@@ -2,18 +2,16 @@
   "type": "minecraft:block",
   "pools": [
     {
-      "rolls": 1,
-      "conditions": [
-        {
-          "condition": "minecraft:survives_explosion"
-        }
-      ],
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
       "entries": [
         {
           "type": "minecraft:item",
           "name": "towntopia:acacia_small_wooden_chair"
         }
-      ]
+      ],
+      "rolls": 1
     }
   ],
   "random_sequence": "towntopia:blocks/acacia_small_wooden_chair"

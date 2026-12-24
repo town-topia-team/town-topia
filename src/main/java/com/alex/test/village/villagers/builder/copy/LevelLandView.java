@@ -117,7 +117,7 @@ final class LevelLandView implements LandView {
     int bareTop(int x, int z) {
         NoiseColumn column = column(x, z);
         if (column == null) return LandTrust.NONE;
-        for (int y = level.getMaxBuildHeight() - 1; y >= level.getMinBuildHeight(); y--) {
+        for (int y = (level.getMaxY() + 1) - 1; y >= level.getMinY(); y--) {
             BlockState state = column.getBlock(y);
             if (!state.isAir() && state.getFluidState().isEmpty()) return y;
         }
@@ -163,7 +163,7 @@ final class LevelLandView implements LandView {
         LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (chunk == null) return LandTrust.NONE;
         int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-        for (int y = top; y > top - SURFACE_DEPTH && y >= level.getMinBuildHeight(); y--) {
+        for (int y = top; y > top - SURFACE_DEPTH && y >= level.getMinY(); y--) {
             BlockState state = scanner.state(x, y, z);
             if (state == null || !state.getFluidState().isEmpty()) return LandTrust.NONE;
             Group group = group(state);

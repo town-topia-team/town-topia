@@ -1,24 +1,20 @@
 package com.alex.test.village.raid;
 
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.loading.math.MathValue;
+import com.alex.test.animation.FastController;
+import com.geckolib.animation.state.AnimationTest;
+import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.RawAnimation;
 
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 
 /**
  * The Raiding Thief's one animation controller, run on the client: plays the clip the server chose
  * ({@link RaidThief#clip()}), blending from the pose on screen.
+ *
+ * <p>26.3 (GeckoLib 5): GeckoLib 4's speed handler and {@code transitionLength} come from {@link FastController}.
  */
-final class ThiefAnimator extends AnimationController<RaidThief> {
+final class ThiefAnimator extends FastController<RaidThief> {
 
     private static final Map<ThiefClip, RawAnimation> CLIPS = new EnumMap<>(ThiefClip.class);
 
@@ -30,47 +26,26 @@ final class ThiefAnimator extends AnimationController<RaidThief> {
     }
 
     ThiefAnimator(RaidThief thief) {
-        super(thief, "body", 4, state -> ((ThiefAnimator) state.getController()).animate(state));
+        super(thief, "body", 4, state -> ((ThiefAnimator) state.controller()).animate(state));
         setAnimationSpeedHandler(t -> t.clip().speed());
     }
 
-    private PlayState animate(AnimationState<RaidThief> state) {
-        RaidThief thief = state.getAnimatable();
+    private PlayState animate(AnimationTest<RaidThief> state) {
+        RaidThief thief = state.animatable();
         ThiefClip clip = thief.clip();
         RawAnimation play = CLIPS.get(clip);
         if (getCurrentRawAnimation() != play) {
-            if (getCurrentRawAnimation() != null) turnShortWay(thief, clip.id());
-            // GeckoLib counts the blend at the clip's own speed.
+            // PORT-CHECK: on 1.21.1 the pose on screen was rewritten here, before the blend, as the same pose in the
+            // angles nearest the new clip's first frame (ThiefMath.nearestTurn on GeckoLib 4's kept bone poses and the
+            // clip's first rotation keys). GeckoLib blends each angle on its own in a straight line and the knife
+            // arm's angles are stored turned round (over 200 degrees), so without it the arm whirls on the way to
+            // another clip. GeckoLib 5 blends from the last clip's own keys and keeps no pose to rewrite (as with
+            // the Warlord's settle): watch the knife arm between clips in game.
+            // PORT-CHECK: GeckoLib 4 counted the blend at the clip's own speed, hence the times; should GeckoLib 5
+            // count it in plain ticks, the blends of the clips played twice as fast are twice too long.
             transitionLength((int) Math.round(clip.blendTicks() * clip.speed()));
             setAnimation(play);
         }
         return PlayState.CONTINUE;
-    }
-
-    /**
-     * GeckoLib blends each angle on its own in a straight line, and the knife arm's angles are stored turned round (over
-     * 200 degrees): left like that, the arm would whirl on the way to another clip. Each pose on screen is therefore
-     * rewritten as the same pose in the angles nearest the new clip's first frame ({@link ThiefMath#nearestTurn}).
-     */
-    private void turnShortWay(RaidThief thief, String next) {
-        Animation clip = lastModel == null ? null : lastModel.getAnimation(thief, next);
-        var manager = thief.getAnimatableInstanceCache().getManagerForId(thief.getId());
-        if (clip == null || manager == null) return;
-        Map<String, BoneSnapshot> snapshots = manager.getBoneSnapshotCollection();
-        for (BoneAnimation bone : clip.boneAnimations()) {
-            var rotation = bone.rotationKeyFrames();
-            BoneSnapshot now = snapshots.get(bone.boneName());
-            if (now == null || rotation.xKeyframes().isEmpty()) continue;
-            BoneSnapshot rest = now.getBone().getInitialSnapshot();
-            float[] turned = ThiefMath.nearestTurn(new float[] {now.getRotX(), now.getRotY(), now.getRotZ()},
-                    new float[] {rest.getRotX() + first(rotation.xKeyframes()), rest.getRotY() + first(rotation.yKeyframes()),
-                            rest.getRotZ() + first(rotation.zKeyframes())});
-            now.updateRotation(turned[0], turned[1], turned[2]);
-        }
-    }
-
-    /** A rotation channel's first value, in the radians GeckoLib bakes it to. */
-    private static float first(List<Keyframe<MathValue>> frames) {
-        return (float) frames.get(0).startValue().get();
     }
 }

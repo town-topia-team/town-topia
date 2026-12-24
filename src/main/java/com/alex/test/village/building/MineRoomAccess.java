@@ -49,7 +49,7 @@ public final class MineRoomAccess {
     /** Opens the Mine screen; {@code mayor} is the Mayor it was opened through, or null. */
     public static void open(ServerPlayer player, VillageManager village, MineBuilding mine,
                             @Nullable MayorEntity mayor) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new MineRoomMenu(id, inventory, village, mine, level, mayor),
                 Component.literal(MineRoomMenu.titleFor(mine))),

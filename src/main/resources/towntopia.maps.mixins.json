@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "com.alex.test.compat.maps.mixin",
   "plugin": "com.alex.test.compat.maps.mixin.MapMixinPlugin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "client": [
     "DioramaChildIconMixin",
     "DioramaClaimsMixin",

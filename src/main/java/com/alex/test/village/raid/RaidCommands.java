@@ -1,5 +1,7 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -114,12 +116,12 @@ public final class RaidCommands {
             return 0;
         }
         ServerLevel level = ctx.getSource().getLevel();
-        com.alex.test.village.raid.warlord.RaidWarlord warlord = com.alex.test.DynamicVillages.RAID_WARLORD.get().create(level);
+        com.alex.test.village.raid.warlord.RaidWarlord warlord = Legacy.create(com.alex.test.DynamicVillages.RAID_WARLORD.get(), level);
         if (warlord == null) return 0;
         net.minecraft.world.phys.Vec3 ahead = player.getLookAngle().multiply(1, 0, 1).normalize().scale(3);
-        warlord.moveTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180.0F, 0.0F);
+        warlord.snapTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180.0F, 0.0F);
         net.neoforged.neoforge.event.EventHooks.finalizeMobSpawn(warlord, level, level.getCurrentDifficultyAt(warlord.blockPosition()),
-                net.minecraft.world.entity.MobSpawnType.COMMAND, null);
+                net.minecraft.world.entity.EntitySpawnReason.COMMAND, null);
         warlord.setOmenLevel(omenLevel);
         warlord.setPersistenceRequired();
         level.addFreshEntity(warlord);

@@ -48,6 +48,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.Legacy;
 
 /**
  * {@code /village delete}: removes a village for good. Taking the Town Hall's token out only pauses a village, so its
@@ -104,7 +106,7 @@ public final class VillageDelete {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("village").then(Commands.literal("delete")
-                .requires(source -> source.hasPermission(PERMISSION) && Config.villageDelete())
+                .requires(source -> Legacy.hasPermission(source, PERMISSION) && Config.villageDelete())
                 .executes(ctx -> ask(ctx.getSource()))
                 .then(Commands.literal("confirm")
                         .then(Commands.argument("code", StringArgumentType.word())
@@ -139,7 +141,7 @@ public final class VillageDelete {
                                 "Stand on its land. It shows what would go and asks first.")));
         BlockPos bell = village.getBellPos();
         for (ServerPlayer player : level.players()) {
-            if (player.hasPermissions(PERMISSION) && (village.contains(player.blockPosition())
+            if (Legacy.hasPermission(player, PERMISSION) && (village.contains(player.blockPosition())
                     || bell != null && player.blockPosition().closerThan(bell, HINT_RANGE))) {
                 player.sendSystemMessage(line);
             }
@@ -168,7 +170,7 @@ public final class VillageDelete {
         boolean paused = VillageManagerRegistry.get(source.getServer()).isVillageInactive(village.getVillageId());
         List<String> inside = new ArrayList<>();
         for (ServerPlayer player : source.getLevel().players()) {
-            if (village.contains(player.blockPosition())) inside.add(player.getGameProfile().getName());
+            if (village.contains(player.blockPosition())) inside.add(player.getGameProfile().name());
         }
         DeleteChat.line(source, DeleteChat.text("WARNING: DELETING A VILLAGE", ChatFormatting.RED)
                 .withStyle(ChatFormatting.BOLD));
@@ -285,8 +287,8 @@ public final class VillageDelete {
         boolean say = left == COUNTDOWN_SECONDS || left == 10 || left <= 5;
         for (ServerPlayer player : concerned(server, village, countdown)) {
             showTitle(player, title, subtitle);
-            player.playNotifySound(SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.MASTER, 1f, left <= 5 ? 1.4f : 0.8f);
-            if (say) player.sendSystemMessage(player.hasPermissions(PERMISSION) ? lineWithCancel : line);
+            Legacy.notifySound(player, SoundEvents.NOTE_BLOCK_BASS, SoundSource.MASTER, 1f, left <= 5 ? 1.4f : 0.8f);
+            if (say) player.sendSystemMessage(Legacy.hasPermission(player, PERMISSION) ? lineWithCancel : line);
         }
         if (say && countdown.by.equals(CONSOLE)) countdown.source.sendSystemMessage(line);
     }
@@ -302,7 +304,7 @@ public final class VillageDelete {
         if (player.level() != village.getLevel() || !village.contains(player.blockPosition())) {
             return countdown.byName + " left the village";
         }
-        return player.hasPermissions(PERMISSION) ? null : countdown.byName + " isn't an operator any more";
+        return Legacy.hasPermission(player, PERMISSION) ? null : countdown.byName + " isn't an operator any more";
     }
 
     private static void stop(MinecraftServer server, String why) {
@@ -393,7 +395,7 @@ public final class VillageDelete {
         // after a chunk had already saved its villagers as gone, would bring the village back empty, and a village
         // that exists can't be restored from its backup.
         try {
-            server.overworld().getDataStorage().save();
+            server.overworld().getDataStorage().saveAndJoin();
         } catch (RuntimeException e) {
             LOGGER.warn("[Village delete] Could not save the village list right away: {}", e.toString());
         }
@@ -412,7 +414,7 @@ public final class VillageDelete {
         for (ServerPlayer player : audience) {
             showTitle(player, Component.empty(), Component.empty());
             player.sendSystemMessage(line);
-            if (player.hasPermissions(PERMISSION)) player.sendSystemMessage(undo);
+            if (Legacy.hasPermission(player, PERMISSION)) player.sendSystemMessage(undo);
         }
         if (countdown.by.equals(CONSOLE)) {
             countdown.source.sendSystemMessage(line);
@@ -451,8 +453,8 @@ public final class VillageDelete {
     /** A dormant village has no running buildings, so its saved ones count too. */
     private static int buildings(MinecraftServer server, VillageManager village) {
         CompoundTag saved = VillageManagerRegistry.get(server).saveVillage(village.getVillageId());
-        int stored = saved == null ? 0 : saved.getList("entries", Tag.TAG_COMPOUND).getCompound(0)
-                .getList("buildings", Tag.TAG_COMPOUND).size();
+        int stored = saved == null ? 0 : LegacyNbt.list(
+                LegacyNbt.list(saved, "entries", Tag.TAG_COMPOUND).getCompoundOrEmpty(0), "buildings", Tag.TAG_COMPOUND).size();
         return Math.max(stored, village.getBuildings().size());
     }
 
@@ -474,7 +476,7 @@ public final class VillageDelete {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             boolean inVillage = village != null && (belongs(village.claim(), player.getUUID())
                     || player.level() == village.getLevel() && village.contains(player.blockPosition()));
-            if (inVillage || player.getUUID().equals(countdown.by) || player.hasPermissions(PERMISSION)) out.add(player);
+            if (inVillage || player.getUUID().equals(countdown.by) || Legacy.hasPermission(player, PERMISSION)) out.add(player);
         }
         return out;
     }

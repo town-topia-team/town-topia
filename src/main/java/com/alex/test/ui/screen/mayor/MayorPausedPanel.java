@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.ModItems;
 import com.alex.test.network.MayorTradePayloads;
@@ -8,7 +12,7 @@ import com.alex.test.ui.MayorStatsMenu;
 import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -67,7 +71,7 @@ final class MayorPausedPanel {
 
     private MayorPausedPanel() {}
 
-    static void render(GuiGraphics graphics, Font font, MayorStatsMenu menu,
+    static void render(GuiGraphicsExtractor graphics, Font font, MayorStatsMenu menu,
                        int left, int top, int width, int mouseX, int mouseY) {
         int contentW = width - CONTENT_X * 2;
         int cardW = contentW - 12;
@@ -87,7 +91,7 @@ final class MayorPausedPanel {
 
         graphics.fill(left - 2, top - 2, left + width + 2, top + height + 2, OUTER);
         graphics.fill(left, top, left + width, top + height, PANEL);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.paused.title", "Mayor - Village Paused"),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.paused.title", "Mayor - Village Paused"),
                 left + CONTENT_X, top + TITLE_Y, TEXT, false);
         drawBanner(graphics, font, left + CONTENT_X, top + BANNER_Y, contentW);
         graphics.fill(left + CONTENT_X, top + BODY_Y, left + CONTENT_X + contentW,
@@ -122,7 +126,7 @@ final class MayorPausedPanel {
         int color = !answered ? mayBuy ? MUTED : DENIED : menu.statusSuccess() ? ACCENT : DENIED;
         int lineY = top + NOTE_Y;
         for (FormattedCharSequence line : noteLines) {
-            graphics.drawString(font, line, left + CARD_X, lineY, color, false);
+            LegacyGui.text(graphics, font, line, left + CARD_X, lineY, color, false);
             lineY += LINE_H;
         }
     }
@@ -134,13 +138,13 @@ final class MayorPausedPanel {
         boolean mayBuy = MayorStatsScreen.may(menu, ClaimLock.Act.SHOP);
         if (overButton(left + CARD_X, top + EMERALD_ROW_Y, cardW, mouseX, mouseY)) {
             if (mayBuy && payment.canPayEmeralds()) {
-                PacketDistributor.sendToServer(new MayorTradePayloads.BuyReplacementTownHall(menu.mayorId(), true));
+                ClientPacketDistributor.sendToServer(new MayorTradePayloads.BuyReplacementTownHall(menu.mayorId(), true));
             }
             return true;
         }
         if (overButton(left + CARD_X, top + MATERIAL_ROW_Y, cardW, mouseX, mouseY)) {
             if (mayBuy && payment.canPayMaterials()) {
-                PacketDistributor.sendToServer(new MayorTradePayloads.BuyReplacementTownHall(menu.mayorId(), false));
+                ClientPacketDistributor.sendToServer(new MayorTradePayloads.BuyReplacementTownHall(menu.mayorId(), false));
             }
             return true;
         }
@@ -148,43 +152,43 @@ final class MayorPausedPanel {
     }
 
     /** Sits where the tabs do, like a selected tab, its stripe red: the village is stopped. */
-    private static void drawBanner(GuiGraphics graphics, Font font, int x, int y, int contentW) {
+    private static void drawBanner(GuiGraphicsExtractor graphics, Font font, int x, int y, int contentW) {
         graphics.fill(x, y, x + contentW, y + BANNER_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + contentW - 1, y + BANNER_H, ROW);
         graphics.fill(x + 1, y + BANNER_H - 2, x + contentW - 1, y + BANNER_H, DENIED);
-        graphics.renderFakeItem(new ItemStack(ModItems.TOWN_HALL.get()), x + 6, y + 3);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.paused.banner", "Your village is paused"), x + 27, y + 8, TEXT, false);
+        graphics.fakeItem(new ItemStack(ModItems.TOWN_HALL.get()), x + 6, y + 3);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.paused.banner", "Your village is paused"), x + 27, y + 8, TEXT, false);
         String reason = Tr.s("screen.dynamicvillages.paused.reason", "Town Hall token missing");
-        graphics.drawString(font, reason, x + contentW - 8 - font.width(reason), y + 8, GOLD, false);
+        LegacyGui.text(graphics, font, reason, x + contentW - 8 - font.width(reason), y + 8, GOLD, false);
     }
 
     /** A bordered card whose explanation wraps, as on the Mayor's Settings pages. */
-    private static void drawCard(GuiGraphics graphics, Font font, int x, int y, int cardW, int height,
+    private static void drawCard(GuiGraphicsExtractor graphics, Font font, int x, int y, int cardW, int height,
                                  ItemStack icon, String title, String description) {
         graphics.fill(x, y, x + cardW, y + height, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + cardW - 1, y + height - 1, ROW);
-        graphics.renderFakeItem(icon, x + 8, y + (height - 16) / 2);
-        graphics.drawString(font, title, x + 31, y + 6, TEXT, false);
+        graphics.fakeItem(icon, x + 8, y + (height - 16) / 2);
+        LegacyGui.text(graphics, font, title, x + 31, y + 6, TEXT, false);
         int lineY = y + 17;
         for (FormattedCharSequence line : font.split(Component.literal(description), cardW - 39)) {
             if (lineY + 9 > y + height - 2) break;
-            graphics.drawString(font, line, x + 31, lineY, MUTED, false);
+            LegacyGui.text(graphics, font, line, x + 31, lineY, MUTED, false);
             lineY += 10;
         }
     }
 
     /** One way to pay, laid out like a village rule row with its button on the right. */
-    private static void drawBuyRow(GuiGraphics graphics, Font font, int x, int y, int cardW, ItemStack icon,
+    private static void drawBuyRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int cardW, ItemStack icon,
                                    String title, String holding, boolean affordable, boolean allowed,
                                    int mouseX, int mouseY) {
         boolean live = affordable && allowed;
         graphics.fill(x, y, x + cardW, y + ROW_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + cardW - 1, y + ROW_H - 1, ROW);
-        graphics.renderFakeItem(icon, x + 6, y + 6);
+        graphics.fakeItem(icon, x + 6, y + 6);
         int buttonX = x + cardW - BUTTON_W - 6;
         int textWidth = buttonX - (x + 28) - 6;
-        graphics.drawString(font, fit(font, title, textWidth), x + 28, y + 5, TEXT, false);
-        graphics.drawString(font, fit(font, holding, textWidth), x + 28, y + 16,
+        LegacyGui.text(graphics, font, fit(font, title, textWidth), x + 28, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, holding, textWidth), x + 28, y + 16,
                 affordable ? GOLD : DENIED, false);
 
         int buttonY = y + 5;
@@ -193,7 +197,7 @@ final class MayorPausedPanel {
         graphics.fill(buttonX + 1, buttonY + 1, buttonX + BUTTON_W - 1, buttonY + BUTTON_H - 1,
                 live ? hovered ? 0xFF4E6F53 : 0xFF3B4E3E : hovered ? ROW_HOVER : 0xFF222222);
         String buy = Tr.s("screen.dynamicvillages.paused.buy", "Buy");
-        graphics.drawString(font, buy, buttonX + (BUTTON_W - font.width(buy)) / 2, buttonY + 5,
+        LegacyGui.text(graphics, font, buy, buttonX + (BUTTON_W - font.width(buy)) / 2, buttonY + 5,
                 live ? TEXT : MUTED, false);
     }
 

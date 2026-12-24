@@ -1,6 +1,6 @@
 package com.alex.test.client;
 
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

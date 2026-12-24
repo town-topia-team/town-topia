@@ -7,7 +7,7 @@ import com.alex.test.village.cartography.MapTrip;
 import com.alex.test.village.cartography.TripWords;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -17,6 +17,7 @@ import net.minecraft.world.item.Items;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.client.gui.LegacyGui;
 
 /**
  * The World page of the village map: parchment with the village in the middle and every place a trip found where it
@@ -56,7 +57,7 @@ final class MapWorldPage {
     private double screenX(double x) { return (left + right) / 2.0 + (x - hall().getX()) * scale; }
     private double screenY(double z) { return (top + bottom) / 2.0 + (z - hall().getZ()) * scale; }
 
-    void render(GuiGraphics graphics, Font font, int left, int top, int right, int bottom, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, Font font, int left, int top, int right, int bottom, int mouseX, int mouseY) {
         this.left = left;
         this.top = top;
         this.right = right;
@@ -70,25 +71,27 @@ final class MapWorldPage {
         double reach = halfH / scale;
         paper(graphics);
         rings(graphics, font, reach);
-        for (MapTrip.Find find : menu.world().finds()) way(graphics, find);
-        graphics.flush();
+        VillageMapCanvas.Shapes ways = new VillageMapCanvas.Shapes(graphics);
+        for (MapTrip.Find find : menu.world().finds()) way(ways, find);
+        ways.draw();
         MapTrip.Find under = at(mouseX, mouseY);
-        for (MapTrip.Find find : menu.world().finds()) mark(graphics, find, find == under);
-        graphics.renderFakeItem(new ItemStack(ModItems.MAP_ROOM.get()), (left + right) / 2 - ICON / 2, (top + bottom) / 2 - ICON / 2);
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 200);
+        // Every frame before the first picture: on 1.21.1 an item's picture stood in front of a frame drawn after it,
+        // so where finds lie close together no frame ever covered a neighbour's picture.
+        for (MapTrip.Find find : menu.world().finds()) frame(graphics, find, find == under);
+        for (MapTrip.Find find : menu.world().finds()) picture(graphics, find);
+        graphics.fakeItem(new ItemStack(ModItems.MAP_ROOM.get()), (left + right) / 2 - ICON / 2, (top + bottom) / 2 - ICON / 2);
+        // Drawn last, so over the pictures.
         you(graphics);
         String north = Tr.s("screen.dynamicvillages.village_map.trip.north", "N");
-        graphics.drawString(font, north, (left + right - font.width(north)) / 2, top + 4, INK, false);
+        LegacyGui.text(graphics, font, north, (left + right - font.width(north)) / 2, top + 4, INK, false);
         if (menu.world().finds().isEmpty()) {
             String nothing = Tr.s("screen.dynamicvillages.village_map.trip.nothing_yet", "Nobody has been out there yet.");
             nothing = StorageUi.trim(font, nothing, right - left - 12);
-            graphics.drawString(font, nothing, (left + right - font.width(nothing)) / 2, bottom - 16, INK, false);
+            LegacyGui.text(graphics, font, nothing, (left + right - font.width(nothing)) / 2, bottom - 16, INK, false);
         }
-        graphics.pose().popPose();
     }
 
-    private void paper(GuiGraphics graphics) {
+    private void paper(GuiGraphicsExtractor graphics) {
         graphics.fill(left, top, right, bottom, PAPER);
         // Folded twice each way, like a map that has been in a pocket.
         for (int i = 1; i < 4; i++) {
@@ -102,43 +105,49 @@ final class MapWorldPage {
         graphics.fill(right - 2, top, right, bottom, EDGE);
     }
 
-    private void rings(GuiGraphics graphics, Font font, double reach) {
+    private void rings(GuiGraphicsExtractor graphics, Font font, double reach) {
         int step = reach <= 1_500 ? 500 : reach <= 3_500 ? 1_000 : 2_000;
         double middleX = (left + right) / 2.0, middleY = (top + bottom) / 2.0;
         for (int far = step; far * scale < Math.hypot(right - left, bottom - top) / 2; far += step) {
             double radius = far * scale;
             int dots = (int) Math.max(24, radius * Math.PI * 2 / 6);
+            VillageMapCanvas.Shapes ring = new VillageMapCanvas.Shapes(graphics);
             for (int i = 0; i < dots; i++) {
                 double x = middleX + Math.cos(i * Math.PI * 2 / dots) * radius, y = middleY + Math.sin(i * Math.PI * 2 / dots) * radius;
-                VillageMapCanvas.quad(graphics, x - 0.8, y - 0.8, x + 0.8, y + 0.8, RING);
+                ring.quad(x - 0.8, y - 0.8, x + 0.8, y + 0.8, RING);
             }
+            ring.draw();
             String label = String.valueOf(far);
             int x = (int) (middleX + radius * 0.707) + 3, y = (int) (middleY + radius * 0.707) - 4;
-            if (x + font.width(label) < right - 3 && y + 8 < bottom - 3) graphics.drawString(font, label, x, y, INK, false);
+            if (x + font.width(label) < right - 3 && y + 8 < bottom - 3) LegacyGui.text(graphics, font, label, x, y, INK, false);
         }
     }
 
     /** A dashed line from the village to a find. */
-    private void way(GuiGraphics graphics, MapTrip.Find find) {
+    private void way(VillageMapCanvas.Shapes shapes, MapTrip.Find find) {
         double x1 = (left + right) / 2.0, y1 = (top + bottom) / 2.0, x2 = screenX(find.x()), y2 = screenY(find.z());
         double length = Math.hypot(x2 - x1, y2 - y1);
         int colour = find.id() == picked ? PICKED : WAY;
         for (double at = 12; at < length - 10; at += 6) {
             double x = x1 + (x2 - x1) * at / length, y = y1 + (y2 - y1) * at / length;
-            VillageMapCanvas.quad(graphics, x - 1, y - 1, x + 1, y + 1, colour);
+            shapes.quad(x - 1, y - 1, x + 1, y + 1, colour);
         }
     }
 
-    private void mark(GuiGraphics graphics, MapTrip.Find find, boolean lit) {
+    private void frame(GuiGraphicsExtractor graphics, MapTrip.Find find, boolean lit) {
         int x = (int) Math.round(screenX(find.x())), y = (int) Math.round(screenY(find.z()));
         int half = ICON / 2 + 2, colour = find.id() == picked ? PICKED : lit ? 0xFFF3E9CF : EDGE;
         graphics.fill(x - half, y - half, x + half, y + half, colour);
         graphics.fill(x - half + 1, y - half + 1, x + half - 1, y + half - 1, PAPER);
-        graphics.renderFakeItem(icon(find.goal()), x - ICON / 2, y - ICON / 2);
+    }
+
+    private void picture(GuiGraphicsExtractor graphics, MapTrip.Find find) {
+        int x = (int) Math.round(screenX(find.x())), y = (int) Math.round(screenY(find.z()));
+        graphics.fakeItem(icon(find.goal()), x - ICON / 2, y - ICON / 2);
     }
 
     /** The player's own arrow, once it stands clear of the village's picture. */
-    private void you(GuiGraphics graphics) {
+    private void you(GuiGraphicsExtractor graphics) {
         LocalPlayer you = Minecraft.getInstance().player;
         if (you == null) return;
         double x = screenX(you.getX()), y = screenY(you.getZ());

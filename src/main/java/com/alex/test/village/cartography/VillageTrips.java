@@ -99,7 +99,7 @@ public final class VillageTrips {
         if (refused == null && trip.stage() == MapTrip.Stage.AWAY) refused = MapDrawing.Answer.no(oneAtATime());
         if (refused == null) refused = MapDrawing.tooEarly(village, levelFor(goal));
         if (refused != null) return refused;
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         if (!WorldSearch.isPossible(level, goal)) return MapDrawing.Answer.no(notHere(goal));
         Supply missing = missing(village, level, null);
         if (missing != null) return MapDrawing.Answer.no(lacks(missing));
@@ -133,7 +133,7 @@ public final class VillageTrips {
 
     public static Component lacks(Supply missing) {
         return Tr.c("screen.dynamicvillages.village_map.trip.no.supplies", "Storage has too little for the trip: %1$s x %2$s.",
-                missing.count(), missing.item().getDescription());
+                missing.count(), com.alex.test.util.Legacy.itemName(missing.item()));
     }
 
     /** The first thing the storage has too little of for a trip, with what {@code npc} carries; null when all is there. */
@@ -174,7 +174,7 @@ public final class VillageTrips {
         if (goes == null) return waits;
         if (village.raids().inProgress()) return WorldView.Waits.RAID;
         if (missing(village, level, goes) != null) return WorldView.Waits.SUPPLIES;
-        return level.getDayTime() % 24_000L > CartographerBalance.TRIP_LEAVE_UNTIL ? WorldView.Waits.MORNING : WorldView.Waits.NOTHING;
+        return level.getOverworldClockTime() % 24_000L > CartographerBalance.TRIP_LEAVE_UNTIL ? WorldView.Waits.MORNING : WorldView.Waits.NOTHING;
     }
 
     public static int carried(NpcEntity npc, Item item) {
@@ -205,7 +205,7 @@ public final class VillageTrips {
     // =========================================================================
 
     public static long now(ServerLevel level) {
-        return VillageDays.villageTime(level.getServer().overworld().getDayTime());
+        return VillageDays.villageTime(level.getServer().overworld().getOverworldClockTime());
     }
 
     /** Every tick of a village that is awake. */
@@ -263,9 +263,9 @@ public final class VillageTrips {
         NpcEntity npc = model == null ? null : model.puppet();
         if (npc == null || !npc.isAlive() || trip.goal() == null || village.raids().inProgress()) return;
         long now = now(level);
-        int days = 2 + level.random.nextInt(2);
+        int days = 2 + level.getRandom().nextInt(2);
         // Any time of day he may be seen walking in, evenings left out.
-        long due = MapTrip.dueAt(now, days, MapTrip.BACK_FROM + 500 + level.random.nextInt(MapTrip.BACK_TO - MapTrip.BACK_FROM - 2_000));
+        long due = MapTrip.dueAt(now, days, MapTrip.BACK_FROM + 500 + level.getRandom().nextInt(MapTrip.BACK_TO - MapTrip.BACK_FROM - 2_000));
         BlockPos edge = NavGraph.feetCell(npc);
         Component name = npc.getName();
         model.brain().onLeftForTrip();
@@ -276,7 +276,7 @@ public final class VillageTrips {
         SEARCHES.remove(village.getVillageId());
         trip.leave(who, npc.getUUID(), name.getString(), edge.asLong(), waits.asLong(), now, due);
         npc.setOnTrip(true);
-        npc.moveTo(waits.getX() + 0.5, waits.getY(), waits.getZ() + 0.5, npc.getYRot(), 0f);
+        npc.snapTo(waits.getX() + 0.5, waits.getY(), waits.getZ() + 0.5, npc.getYRot(), 0f);
         npc.waitBelowWorld();
         model.noteBodyAt(null, npc.blockPosition());
         village.markPersistentDataDirty();
@@ -296,7 +296,7 @@ public final class VillageTrips {
             return;
         }
         BlockPos place = wayIn(village, level, trip, npc);
-        npc.moveTo(place.getX() + 0.5, place.getY(), place.getZ() + 0.5, npc.getYRot(), 0f);
+        npc.snapTo(place.getX() + 0.5, place.getY(), place.getZ() + 0.5, npc.getYRot(), 0f);
         trip.arrived(level.getGameTime());
     }
 
@@ -304,9 +304,9 @@ public final class VillageTrips {
     private static void fetch(VillageManager village, ServerLevel level, MapTrip trip) {
         BlockPos waits = BlockPos.of(trip.waits());
         Fetch fetch = FETCHES.computeIfAbsent(village.getVillageId(), id -> new Fetch());
-        if (fetch.hold.isEmpty()) fetch.hold.hold(level, List.of(new ChunkPos(waits)));
+        if (fetch.hold.isEmpty()) fetch.hold.hold(level, List.of(ChunkPos.containing(waits)));
         fetch.hold.renew(level);
-        if (!level.areEntitiesLoaded(ChunkPos.asLong(waits))) return;
+        if (!level.areEntitiesLoaded(ChunkPos.pack(waits))) return;
         if (++fetch.misses < GONE_LOOKS) return;
         LOGGER.warn("[Trips] {} of village {} did not come back: no body waits under {}.", trip.whoName(),
                 village.getVillageId().toString().substring(0, 8), waits.toShortString());
@@ -437,7 +437,7 @@ public final class VillageTrips {
         }
         BlockPos up = above(village, level, npc);
         LOGGER.info("[Trips] {} waited for a trip nobody knows of; it is up again at {}.", npc.getName().getString(), up.toShortString());
-        npc.moveTo(up.getX() + 0.5, up.getY(), up.getZ() + 0.5, npc.getYRot(), 0f);
+        npc.snapTo(up.getX() + 0.5, up.getY(), up.getZ() + 0.5, npc.getYRot(), 0f);
         npc.setOnTrip(false);
         if (village != null) village.bindVillager(npc);
     }

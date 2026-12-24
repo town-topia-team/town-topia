@@ -1,31 +1,28 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.ui.render.GuiScene;
+import com.alex.test.ui.render.TintedCollector;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.ViewBlocks;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
-import org.lwjgl.opengl.GL11;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -37,7 +34,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -243,7 +239,7 @@ final class BlueprintPreviewView {
     private static byte fullSides(BlockState state) {
         if (!state.canOcclude()) return 0;
         try {
-            VoxelShape shape = state.getOcclusionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            VoxelShape shape = state.getOcclusionShape();
             int bits = 0;
             for (int d = 0; d < 6; d++) {
                 if (Block.isFaceFull(shape, SIDES[d])) bits |= 1 << d;
@@ -518,7 +514,7 @@ final class BlueprintPreviewView {
     }
 
     /** The Layers column, drawn over the view; nothing while no building is shown. */
-    void renderLayers(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+    void renderLayers(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
         if (shown == null) return;
         int x = layerX(), layers = shown.blueprint().sizeY();
         boolean cut = layerCut();
@@ -539,7 +535,7 @@ final class BlueprintPreviewView {
     }
 
     /** A 7 by 4 pixel triangle in the middle of a column button; drawn, so up and down mirror exactly. */
-    private static void arrow(GuiGraphics graphics, int x, int y, boolean up, boolean enabled) {
+    private static void arrow(GuiGraphicsExtractor graphics, int x, int y, boolean up, boolean enabled) {
         int color = enabled ? StorageUi.TEXT : StorageUi.MUTED;
         int cx = x + LAYER_W / 2, top = y + (LAYER_H - 4) / 2;
         for (int row = 0; row < 4; row++) {
@@ -582,8 +578,8 @@ final class BlueprintPreviewView {
     // Rendering
     // =========================================================================
 
-    /** The framed view with the blueprint in it. */
-    void render(GuiGraphics graphics) {
+    /** The framed view with the blueprint in it: a 3D picture with its own depth ({@link GuiScene}). */
+    void render(GuiGraphicsExtractor graphics) {
         graphics.fill(viewLeft - 1, viewTop - 1, viewRight + 1, viewBottom + 1, PANEL_BORDER);
         graphics.fill(viewLeft, viewTop, viewRight, viewBottom, VIEW);
         if (shown == null) return;
@@ -594,17 +590,21 @@ final class BlueprintPreviewView {
         pollCut();
         if (recordings == null) record(minecraft, world);
         graphics.enableScissor(viewLeft, viewTop, viewRight, viewBottom);
-        // No leftover depth from icons drawn before (see VillageModelView.render).
-        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        drawPlate(graphics);
-        renderBlocks(graphics, minecraft);
-        graphics.flush();
-        Lighting.setupFor3DItems();
+        GuiScene.draw(graphics, viewLeft, viewTop, viewRight, viewBottom, painter);
         graphics.disableScissor();
     }
 
+    /** One object, so a still view keeps its texture's renderer frame to frame. */
+    private final GuiScene.Painter painter = new GuiScene.Painter() {
+        @Override
+        public void submit(GuiScene.Frame frame) {
+            submitPlate(frame);
+            submitBlocks(frame);
+        }
+    };
+
     /** A dark ground plate under the footprint, so the model has something to stand on. */
-    private void drawPlate(GuiGraphics graphics) {
+    private void submitPlate(GuiScene.Frame frame) {
         double y = -0.02;
         double[] xs = {-centerX, centerX, centerX, -centerX};
         double[] zs = {-centerZ, -centerZ, centerZ, centerZ};
@@ -618,29 +618,32 @@ final class BlueprintPreviewView {
         }
         double area = 0;
         for (int i = 0; i < 4; i++) area += px[i] * py[(i + 1) % 4] - px[(i + 1) % 4] * py[i];
-        // GUI quads are back-face culled; front faces wind with negative screen area.
+        // Front faces wind with negative screen area (kept from 1.21.1's culled GUI quads).
         int[] order = area > 0 ? new int[] {0, 3, 2, 1} : new int[] {0, 1, 2, 3};
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.gui());
-        for (int i : order) buffer.addVertex(pose, px[i], py[i], pz[i]).setColor(PLATE);
+        frame.collector.submitCustomGeometry(frame.pose, UiRender.FLAT, (pose, buffer) -> {
+            for (int i : order) buffer.addVertex(pose, px[i], py[i], pz[i]).setColor(PLATE);
+        });
     }
 
-    private void renderBlocks(GuiGraphics graphics, Minecraft minecraft) {
-        MultiBufferSource.BufferSource buffers = graphics.bufferSource();
-        PoseStack pose = graphics.pose();
+    private void submitBlocks(GuiScene.Frame frame) {
+        PoseStack pose = frame.pose;
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
         pose.mulPose(viewRotation);
         Matrix3f normal = pose.last().normal();
         // Light the stand-ins the way the world lights entities, turning with the model.
-        RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
+        frame.lights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
                 new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
-        Matrix4f view = pose.last().pose();
-        for (Recording recording : recordings) {
-            recording.vertices().replay(buffers.getBuffer(recording.type()), view, normal, NO_TINT);
+        List<Recording> shownRecordings = recordings;
+        if (shownRecordings != null) {
+            for (Recording recording : shownRecordings) {
+                frame.collector.submitCustomGeometry(pose, recording.type(),
+                        (at, buffer) -> recording.vertices().replay(buffer, at.pose(), at.normal(), NO_TINT));
+            }
         }
-        MultiBufferSource source = type -> new RoomSchematicView.ViewConsumer(buffers.getBuffer(type), 1f, 1f, 1f);
+        SubmitNodeCollector out = TintedCollector.of(frame.collector, 1f, 1f, 1f);
+        float partialTick = ViewBlocks.partialTick();
         Iterator<BlockEntity> it = standIns.iterator();
         while (it.hasNext()) {
             BlockEntity entity = it.next();
@@ -648,8 +651,7 @@ final class BlueprintPreviewView {
             pose.pushPose();
             pose.translate(pos.getX() - centerX, pos.getY(), pos.getZ() - centerZ);
             try {
-                minecraft.getBlockEntityRenderDispatcher().renderItem(entity, pose, source,
-                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY);
+                ViewBlocks.submitBlockEntity(entity, pose, out, partialTick);
             } catch (RuntimeException e) {
                 // A renderer that can't cope with a block entity outside the world: leave it out
                 // rather than crash the game, and stop trying.
@@ -673,38 +675,30 @@ final class BlueprintPreviewView {
         Blueprint blueprint = prepared.blueprint();
         BlockPos anchor = minecraft.player != null ? minecraft.player.blockPosition() : BlockPos.ZERO;
         PreviewLevel level = new PreviewLevel(blueprint, world, anchor, prepared.topLayer());
-        ModelBlockRenderer tesselator = minecraft.getBlockRenderer().getModelRenderer();
+        ModelBlockRenderer tesselator = ViewBlocks.tesselator();
         Map<RenderType, RoomSchematicView.Recorder> byType = new LinkedHashMap<>();
-        PoseStack pose = new PoseStack();
         for (int i : prepared.cells()) {
             int x = blueprint.xOf(i), y = blueprint.yOf(i), z = blueprint.zOf(i);
             BlockState state = blueprint.palette().get(blueprint.paletteIndex(i));
             BlockPos pos = new BlockPos(x, y, z);
-            RenderShape shape = state.getRenderShape();
-            if (shape == RenderShape.MODEL) {
-                pose.pushPose();
-                pose.translate(x - centerX, y, z - centerZ);
+            if (state.getRenderShape() == RenderShape.MODEL) {
                 try {
-                    BakedModel model = minecraft.getBlockRenderer().getBlockModel(state);
-                    long seed = state.getSeed(pos);
-                    for (RenderType type : model.getRenderTypes(state, RandomSource.create(seed), ModelData.EMPTY)) {
-                        RoomSchematicView.Recorder recorder = byType.computeIfAbsent(
-                                RoomSchematicView.viewRenderType(type), key -> new RoomSchematicView.Recorder());
-                        tesselator.tesselateBlock(level, model, state, pos, pose, recorder, true,
-                                RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
-                    }
+                    ViewBlocks.tesselate(tesselator, level, pos, state, (float) (x - centerX), y, (float) (z - centerZ),
+                            layer -> byType.computeIfAbsent(UiRender.viewType(layer),
+                                    key -> new RoomSchematicView.Recorder()));
                 } catch (RuntimeException e) {
                     // A modded model that needs a real world: skip that one block.
                 }
-                pose.popPose();
-            } else if (state.getBlock() instanceof EntityBlock entityBlock && standIns.size() < MAX_STAND_INS) {
+            }
+            // Chests, signs and banners: their own renderer draws them (their block model is empty on 26.3).
+            if (state.getBlock() instanceof EntityBlock entityBlock && standIns.size() < MAX_STAND_INS) {
                 try {
                     BlockEntity entity = entityBlock.newBlockEntity(pos, state);
                     if (entity != null) {
-                        // In a level, so chests and beds draw by their own state (facing,
-                        // halves); without one they fall back to a single south-facing look.
+                        // In a level, so chests draw by their own state (facing, halves); without one
+                        // they fall back to a single south-facing look.
                         entity.setLevel(world);
-                        standIns.add(entity);
+                        if (ViewBlocks.hasRenderer(entity)) standIns.add(entity);
                     }
                 } catch (RuntimeException e) {
                     // Skip a block entity that can't be made outside the world.
@@ -737,8 +731,8 @@ final class BlueprintPreviewView {
         @Nullable @Override public BlockEntity getBlockEntity(BlockPos pos) {
             return null;
         }
-        @Override public float getShade(Direction direction, boolean shade) {
-            return world.getShade(direction, shade);
+        @Override public CardinalLighting cardinalLighting() {
+            return world.cardinalLighting();
         }
         @Override public LevelLightEngine getLightEngine() {
             return world.getLightEngine();
@@ -749,8 +743,8 @@ final class BlueprintPreviewView {
         @Override public int getHeight() {
             return world.getHeight();
         }
-        @Override public int getMinBuildHeight() {
-            return world.getMinBuildHeight();
+        @Override public int getMinY() {
+            return world.getMinY();
         }
     }
 }

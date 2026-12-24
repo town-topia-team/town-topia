@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * What stands on the village map besides the ground: buildings, fields and trees as they are right now.
@@ -202,11 +203,11 @@ public record MapLayers(List<MapPage.Mark> buildings, List<Field> fields, int[] 
             buf.writeInt(field.maxX());
             buf.writeInt(field.maxZ());
             buf.writeByteArray(field.cells());
-            buf.writeCollection(field.workers(), FriendlyByteBuf::writeUtf);
-            buf.writeCollection(field.mains(), (b, id) -> b.writeUUID(id));
+            Legacy.writeCollection(buf, field.workers(), FriendlyByteBuf::writeUtf);
+            Legacy.writeCollection(buf, field.mains(), (b, id) -> b.writeUUID(id));
         }
         buf.writeVarIntArray(trees);
-        buf.writeCollection(farmers, (b, worker) -> {
+        Legacy.writeCollection(buf, farmers, (b, worker) -> {
             b.writeUUID(worker.id());
             b.writeUtf(worker.name());
         });
@@ -218,10 +219,10 @@ public record MapLayers(List<MapPage.Mark> buildings, List<Field> fields, int[] 
         List<Field> fields = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             fields.add(new Field(buf.readUUID(), buf.readUtf(), buf.readInt(), buf.readInt(), buf.readInt(), buf.readInt(),
-                    buf.readByteArray(), buf.readList(FriendlyByteBuf::readUtf), buf.readList(b -> b.readUUID())));
+                    buf.readByteArray(), Legacy.readList(buf, FriendlyByteBuf::readUtf), Legacy.readList(buf, b -> b.readUUID())));
         }
         return new MapLayers(buildings, List.copyOf(fields), buf.readVarIntArray(),
-                buf.readList(b -> new Worker(b.readUUID(), b.readUtf())));
+                Legacy.readList(buf, b -> new Worker(b.readUUID(), b.readUtf())));
     }
 
     public static void writeMarks(FriendlyByteBuf buf, List<MapPage.Mark> marks) {

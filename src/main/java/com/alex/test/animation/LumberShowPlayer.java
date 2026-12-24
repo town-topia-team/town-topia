@@ -3,7 +3,7 @@ package com.alex.test.animation;
 import com.alex.test.entity.NpcEntity;
 import java.util.Arrays;
 import java.util.List;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.geckolib.animation.RawAnimation;
 
 /**
  * Client: plays one lumberjack's {@link LumberShow} on the work track. It keeps its own clock, which follows the

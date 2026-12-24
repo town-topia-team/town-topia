@@ -1,5 +1,9 @@
 package com.alex.test.village.building;
 
+import com.alex.test.util.LegacyNbt;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.block.DiscardBinBlock;
@@ -24,7 +28,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
-import net.minecraft.world.item.ArmorItem;
 import net.neoforged.neoforge.common.Tags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -1440,13 +1443,13 @@ public final class StorageBuilding extends Building {
          * concrete, sandstone, stairs, slabs and walls, and earth (dirt, sand, gravel, clay, mud).
          */
         private static boolean isBuildingBlock(ItemStack stack) {
-            return stack.is(ItemTags.STAIRS) || stack.is(ItemTags.SLABS) || stack.is(ItemTags.WALLS)
+            return stack.is(net.minecraft.tags.BlockItemTags.STAIRS.item()) || stack.is(net.minecraft.tags.BlockItemTags.SLABS.item()) || stack.is(ItemTags.WALLS)
                     || stack.is(ItemTags.STONE_BRICKS) || stack.is(ItemTags.TERRACOTTA)
                     || stack.is(Tags.Items.GLAZED_TERRACOTTAS) || stack.is(Tags.Items.CONCRETES)
                     || stack.is(Tags.Items.CONCRETE_POWDERS) || stack.is(Tags.Items.GLASS_BLOCKS)
                     || stack.is(Tags.Items.GLASS_PANES) || stack.is(Tags.Items.SANDSTONE_BLOCKS)
                     || stack.is(Tags.Items.OBSIDIANS) || stack.is(Tags.Items.BRICKS) || stack.is(Items.BRICKS)
-                    || stack.is(ItemTags.DIRT) || stack.is(Tags.Items.GRAVELS) || stack.is(Tags.Items.SANDS)
+                    || Legacy.isDirt(stack) || stack.is(Tags.Items.GRAVELS) || stack.is(Tags.Items.SANDS)
                     || stack.is(Items.CLAY) || stack.is(Items.MUD) || stack.is(Items.PACKED_MUD)
                     || stack.is(Items.MUD_BRICKS);
         }
@@ -1458,7 +1461,7 @@ public final class StorageBuilding extends Building {
         }
 
         private static boolean isArmor(ItemStack stack) {
-            return stack.getItem() instanceof ArmorItem || stack.is(Tags.Items.ARMORS)
+            return Legacy.isArmor(stack) || stack.is(Tags.Items.ARMORS)
                     || stack.is(Tags.Items.TOOLS_SHIELD) || stack.is(Items.SHIELD);
         }
     }
@@ -1503,7 +1506,7 @@ public final class StorageBuilding extends Building {
     /** This mod's keys only; other mods' data on the block entity is not ours to copy. */
     private static CompoundTag ownSettings(CompoundTag data) {
         CompoundTag own = new CompoundTag();
-        for (String key : data.getAllKeys()) {
+        for (String key : data.keySet()) {
             if (key.startsWith(LegacyModId.SAVE_PREFIX + ":") || key.startsWith(LegacyModId.OLD + ":")) {
                 own.put(key, data.get(key).copy());
             }
@@ -1524,7 +1527,7 @@ public final class StorageBuilding extends Building {
         var entity = settingsEntity(level, pos);
         if (entity == null) return EnumSet.of(DepositFilter.ANY);
         EnumSet<DepositFilter> filters = EnumSet.noneOf(DepositFilter.class);
-        for (String value : entity.getPersistentData().getString(FILTER_KEY).split(",")) {
+        for (String value : entity.getPersistentData().getStringOr(FILTER_KEY, "").split(",")) {
             switch (value) {
                 case "" -> { }
                 // Saved before the categories were reworked.
@@ -1544,7 +1547,7 @@ public final class StorageBuilding extends Building {
         var entity = settingsEntity(level, pos);
         EnumSet<DepositFilter> keptOut = EnumSet.noneOf(DepositFilter.class);
         if (entity == null) return keptOut;
-        for (String value : entity.getPersistentData().getString(KEPT_OUT_KEY).split(",")) {
+        for (String value : entity.getPersistentData().getStringOr(KEPT_OUT_KEY, "").split(",")) {
             if (value.isEmpty()) continue;
             try { keptOut.add(DepositFilter.valueOf(value)); }
             catch (IllegalArgumentException ignored) { }
@@ -1688,13 +1691,12 @@ public final class StorageBuilding extends Building {
     public List<Item> chosenItems(ServerLevel level, BlockPos pos) {
         var entity = settingsEntity(level, pos);
         if (entity == null) return List.of();
-        net.minecraft.nbt.ListTag list = entity.getPersistentData()
-                .getList(ITEMS_KEY, net.minecraft.nbt.Tag.TAG_STRING);
+        net.minecraft.nbt.ListTag list = LegacyNbt.list(entity.getPersistentData(), ITEMS_KEY, net.minecraft.nbt.Tag.TAG_STRING);
         List<Item> items = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
-            net.minecraft.resources.ResourceLocation id =
-                    net.minecraft.resources.ResourceLocation.tryParse(list.getString(i));
-            Item item = id == null ? Items.AIR : net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+            net.minecraft.resources.Identifier id =
+                    net.minecraft.resources.Identifier.tryParse(list.getStringOr(i, ""));
+            Item item = id == null ? Items.AIR : net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id);
             if (item != Items.AIR && !items.contains(item)) items.add(item);
         }
         return items;
@@ -1702,7 +1704,7 @@ public final class StorageBuilding extends Building {
 
     public boolean isLocked(ServerLevel level, BlockPos pos) {
         var entity = settingsEntity(level, pos);
-        return entity != null && entity.getPersistentData().getBoolean(LOCK_KEY);
+        return entity != null && entity.getPersistentData().getBooleanOr(LOCK_KEY, false);
     }
 
     public boolean setChosenItems(ServerLevel level, BlockPos pos, List<Item> items) {
@@ -2172,10 +2174,9 @@ public final class StorageBuilding extends Building {
         for (BlockPos half : halves(level, pos)) {
             var entity = settingsEntity(level, half);
             if (entity == null) continue;
-            net.minecraft.nbt.ListTag list = entity.getPersistentData()
-                    .getList(key, net.minecraft.nbt.Tag.TAG_STRING);
+            net.minecraft.nbt.ListTag list = LegacyNbt.list(entity.getPersistentData(), key, net.minecraft.nbt.Tag.TAG_STRING);
             for (int i = 0; i < list.size(); i++) {
-                try { categories.add(AutoCategory.valueOf(list.getString(i))); }
+                try { categories.add(AutoCategory.valueOf(list.getStringOr(i, ""))); }
                 catch (IllegalArgumentException ignored) { }
             }
         }

@@ -95,12 +95,12 @@ public final class PlayerGoodsTooltip {
      * inventory below it.
      */
     private static boolean inVillageView() {
-        Screen screen = Minecraft.getInstance().screen;
+        Screen screen = Minecraft.getInstance().gui.screen();
         if (screen instanceof VillagerScreen) return true;
         if (!(screen instanceof AbstractContainerScreen<?> container)
                 || !(screen instanceof com.alex.test.ui.screen.StorageRoomScreen
                         || StorageChestButton.isStorageRoomScreen(screen))) return false;
-        Slot hovered = container.getSlotUnderMouse();
+        Slot hovered = container.getHoveredSlot();
         return hovered != null && !(hovered.container instanceof Inventory);
     }
 }

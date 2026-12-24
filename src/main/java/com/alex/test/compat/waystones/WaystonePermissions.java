@@ -7,7 +7,6 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.ClaimRank;
 import com.alex.test.village.names.VillageNames;
-import net.blay09.mods.balm.api.Balm;
 import net.blay09.mods.waystones.api.Waystone;
 import net.blay09.mods.waystones.api.WaystonesAPI;
 import net.blay09.mods.waystones.api.event.WaystoneTeleportEvent;
@@ -37,7 +36,8 @@ final class WaystonePermissions {
     private WaystonePermissions() {}
 
     static void init() {
-        Balm.getEvents().onEvent(WaystoneTeleportEvent.Pre.class, WaystonePermissions::onTeleport);
+        // Waystones for 26.3: the event before a teleport is "Before" (1.21.1: "Pre") and each event keeps its own list.
+        WaystoneTeleportEvent.Before.EVENT.register(WaystonePermissions::onTeleport);
     }
 
     /**
@@ -64,15 +64,15 @@ final class WaystonePermissions {
     }
 
     /** Teleporting to a waystone on a village's land: refused for players the village does not let use it. */
-    private static void onTeleport(WaystoneTeleportEvent.Pre event) {
+    private static void onTeleport(WaystoneTeleportEvent.Before event) {
         try {
             if (!Config.villageWaystones()) return;
             if (!(event.getContext().getEntity() instanceof ServerPlayer player) || player instanceof FakePlayer) return;
             Waystone target = event.getContext().getTargetWaystone();
             if (target == null) return;
-            ServerLevel level = player.server.getLevel(target.getDimension());
+            ServerLevel level = player.level().getServer().getLevel(target.getDimension());
             if (level == null) return;
-            VillageManagerRegistry registry = VillageManagerRegistry.get(player.server);
+            VillageManagerRegistry registry = VillageManagerRegistry.get(player.level().getServer());
             if (!registry.claimsEnabled()) return;
             VillageManager village = ClaimLock.ownedLandAt(registry, level, target.getPos());
             if (village == null) return;

@@ -238,7 +238,7 @@ public final class ArcherCombatRules {
      */
     public static boolean isOutOfReachAbove(NpcEntity npc, LivingEntity mob) {
         return npc.getY() - mob.getY() >= OUT_OF_REACH_HEIGHT
-                && !(mob instanceof net.minecraft.world.entity.monster.Spider)
+                && !(mob instanceof net.minecraft.world.entity.monster.spider.Spider)
                 && !mob.isNoGravity();
     }
 

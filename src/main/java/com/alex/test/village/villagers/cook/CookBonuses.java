@@ -6,7 +6,7 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 
 import javax.annotation.Nullable;
@@ -34,24 +34,24 @@ public final class CookBonuses {
 
     /** Counts one more batch of {@code dish} in this cook's lifetime totals. */
     public static void recordDish(CompoundTag data, Item dish) {
-        CompoundTag totals = data.getCompound(TAG_TOTALS);
+        CompoundTag totals = data.getCompoundOrEmpty(TAG_TOTALS);
         String key = key(dish);
-        totals.putInt(key, totals.getInt(key) + 1);
+        totals.putInt(key, totals.getIntOr(key, 0) + 1);
         data.put(TAG_TOTALS, totals);
     }
 
     /** The dish this cook has made most, or null before it has made any. */
     @Nullable
     public static Item signature(CompoundTag data) {
-        CompoundTag totals = data.getCompound(TAG_TOTALS);
+        CompoundTag totals = data.getCompoundOrEmpty(TAG_TOTALS);
         Item best = null;
         int bestCount = 0;
-        for (String key : totals.getAllKeys()) {
-            int count = totals.getInt(key);
+        for (String key : totals.keySet()) {
+            int count = totals.getIntOr(key, 0);
             if (count <= bestCount) continue;
-            ResourceLocation id = ResourceLocation.tryParse(key);
+            Identifier id = Identifier.tryParse(key);
             if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
-            best = BuiltInRegistries.ITEM.get(id);
+            best = BuiltInRegistries.ITEM.getValue(id);
             bestCount = count;
         }
         return best;

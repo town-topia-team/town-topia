@@ -1,5 +1,11 @@
 package com.alex.test.entity;
 
+import com.alex.test.util.LegacyNbt;
+
+import net.minecraft.world.level.storage.ValueInput;
+
+import net.minecraft.world.level.storage.ValueOutput;
+
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.block.ZalithPianoBenchBlock;
 import com.alex.test.village.villagers.core.Profession;
@@ -44,13 +50,13 @@ public class ChairSeatEntity extends Entity {
     public ChairSeatEntity(EntityType<? extends ChairSeatEntity> type, Level level) {
         super(type, level);
         noPhysics = true;
-        setInvulnerable(true);
+        setPermanentlyInvulnerable(true);
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (!level().isClientSide && (!isVehicle() || !isSeatBlock(level().getBlockState(chairPos())))) {
+        if (!level().isClientSide() && (!isVehicle() || !isSeatBlock(level().getBlockState(chairPos())))) {
             discard();
         }
     }
@@ -144,15 +150,33 @@ public class ChairSeatEntity extends Entity {
         return Vec3.atBottomCenterOf(chair.above());
     }
 
+    /** Never hurt: 1.21.1's Entity.hurt answered false for an invulnerable entity, and the seat is one. */
+    @Override
+    public boolean hurtServer(net.minecraft.server.level.ServerLevel level, net.minecraft.world.damagesource.DamageSource source,
+                              float amount) {
+        return false;
+    }
+
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
     }
 
-    @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {
+    public void loadLegacy(CompoundTag tag) {
     }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {
+    protected void addAdditionalSaveData(ValueOutput output) {
+        CompoundTag tag = new CompoundTag();
+        saveLegacy(tag);
+        output.store(LegacyNbt.ROOT, tag);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        loadLegacy(input.read(LegacyNbt.ROOT).orElseGet(CompoundTag::new));
+    }
+
+
+    public void saveLegacy(CompoundTag tag) {
     }
 }

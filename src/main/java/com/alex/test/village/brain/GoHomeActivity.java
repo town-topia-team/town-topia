@@ -786,7 +786,7 @@ public final class GoHomeActivity extends Activity {
                 : findWallDir(ctx, ctx.npc().blockPosition());
 
         if (wallDir != null) {
-            Vec3 away = Vec3.atLowerCornerOf(wallDir.getOpposite().getNormal());
+            Vec3 away = Vec3.atLowerCornerOf(wallDir.getOpposite().getUnitVec3i());
             sleepYaw = (float) Math.toDegrees(Math.atan2(-away.x, away.z));
         } else {
             sleepYaw = ctx.npc().getYRot();

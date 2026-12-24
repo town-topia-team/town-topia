@@ -2,12 +2,11 @@ package com.alex.test.animation;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.brain.LibraryMoves;
-import net.minecraft.resources.ResourceLocation;
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.cache.GeckoLibCache;
-import software.bernie.geckolib.loading.object.BakedAnimations;
+import net.minecraft.resources.Identifier;
+import com.geckolib.cache.animation.Animation;
+import com.geckolib.animation.RawAnimation;
+import com.geckolib.cache.GeckoLibResources;
+import com.geckolib.cache.animation.BakedAnimations;
 
 import javax.annotation.Nullable;
 import java.util.EnumMap;
@@ -16,8 +15,9 @@ import java.util.Map;
 /** Client: the clips of a reader's moves ({@link LibraryMoves}, tools/library), standing and on a chair, as far as the file has them. */
 public final class LibraryClips {
 
-    public static final String FILE = "animations/library.animation.json";
-    private static final ResourceLocation LOCATION = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, FILE);
+    /** The animation file (geckolib/animations/library.animation.json) as GeckoLib 5 names it: no folder, no ending. */
+    public static final String FILE = "library";
+    private static final Identifier LOCATION = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, FILE);
 
     private static final Map<VillagerAnimationState, RawAnimation> STANDING = new EnumMap<>(VillagerAnimationState.class);
     private static final Map<VillagerAnimationState, RawAnimation> SEATED = new EnumMap<>(VillagerAnimationState.class);
@@ -30,8 +30,8 @@ public final class LibraryClips {
     @Nullable
     public static RawAnimation clip(VillagerAnimationState state, boolean seated) {
         if (!state.isLibraryMove() && state != VillagerAnimationState.READ) return null;
-        var cache = GeckoLibCache.getBakedAnimations();
-        BakedAnimations baked = cache == null ? null : cache.get(LOCATION);
+        var cache = GeckoLibResources.getBakedAnimations();
+        BakedAnimations baked = cache == null ? null : cache.cache().get(LOCATION);
         if (baked != from) read(baked);
         return (seated ? SEATED : STANDING).get(LibraryMoves.shown(state));
     }
@@ -59,10 +59,12 @@ public final class LibraryClips {
      * left out like one that is missing: the arms would move on while the book hangs in its first picture.
      */
     private static boolean hasClock(Animation clip, VillagerAnimationState state) {
-        for (BoneAnimation bone : clip.boneAnimations()) {
+        for (var bone : clip.boneAnimations()) {
             if (!bone.boneName().equals("pick_item_r")) continue;
+            // GeckoLib 5 keeps a bone's keys as arrays (names read in its 5.5.7 jar).
             var mark = bone.positionKeyFrames().zKeyframes();
-            return !mark.isEmpty() && Math.abs(mark.get(mark.size() - 1).endValue().get() - state.getId() * 10) < 0.01;
+            return mark.length > 0
+                    && Math.abs(FastController.plain(mark[mark.length - 1].endValue()) - state.getId() * 10) < 0.01;
         }
         return false;
     }

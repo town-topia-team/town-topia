@@ -12,7 +12,7 @@ import com.alex.test.village.cartography.MapRoadView;
 import com.alex.test.village.cartography.MapRoads;
 import com.alex.test.village.cartography.PatrolRoutes;
 import com.alex.test.village.villagers.cartographer.CartographerBalance;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -20,6 +20,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The tool in the player's hand on the village map: what a drag with it draws, what it is about to do in words, and
@@ -147,9 +148,9 @@ final class MapTools {
             MapPatrols.Drawn patrol = patrolAt(mouseX, mouseY);
             MapRoadView.Drawn road = roadAt(mouseX, mouseY);
             MapAreas.Area area = VillageMapScreen.Layer.AREAS.on ? areaAt(mouseX, mouseY) : null;
-            if (patrol != null) PacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.PATROL, patrol.route().id()));
-            else if (road != null) PacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.ROAD, road.id()));
-            else if (area != null) PacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.AREA, area.id()));
+            if (patrol != null) ClientPacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.PATROL, patrol.route().id()));
+            else if (road != null) ClientPacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.ROAD, road.id()));
+            else if (area != null) ClientPacketDistributor.sendToServer(new VillageMapPayloads.Erase(menu.villageId(), MapDrawing.Thing.AREA, area.id()));
             return true;
         }
         dragging = true;
@@ -187,13 +188,13 @@ final class MapTools {
             dragging = false;
             if (tool == Tool.ROAD) {
                 // A click, not a line: the path under it is meant.
-                if (line == null || line.length(false) < 2) PacketDistributor.sendToServer(new VillageMapPayloads.TakePath(menu.villageId(), fromX, fromZ));
+                if (line == null || line.length(false) < 2) ClientPacketDistributor.sendToServer(new VillageMapPayloads.TakePath(menu.villageId(), fromX, fromZ));
                 else if (line.length(false) < MapRoads.SHORTEST) menu.applyAnswer(false, MapDrawing.lineTooShort());
-                else PacketDistributor.sendToServer(new VillageMapPayloads.DrawRoad(menu.villageId(), roadKind, roadWide, line.places()));
+                else ClientPacketDistributor.sendToServer(new VillageMapPayloads.DrawRoad(menu.villageId(), roadKind, roadWide, line.places()));
                 return;
             }
             if (line == null || line.length(false) < PatrolRoutes.SHORTEST) menu.applyAnswer(false, MapDrawing.lineTooShort());
-            else PacketDistributor.sendToServer(new VillageMapPayloads.DrawPatrol(menu.villageId(), line.places()));
+            else ClientPacketDistributor.sendToServer(new VillageMapPayloads.DrawPatrol(menu.villageId(), line.places()));
             return;
         }
         dragging = false;
@@ -201,7 +202,7 @@ final class MapTools {
         if (kind == null) return;
         MapAreas.Area box = box(kind);
         if (box.width() < MapAreas.SMALLEST || box.depth() < MapAreas.SMALLEST) menu.applyAnswer(false, MapDrawing.tooSmall());
-        else PacketDistributor.sendToServer(new VillageMapPayloads.DrawArea(menu.villageId(), kind, box.minX(), box.minZ(), box.maxX(), box.maxZ()));
+        else ClientPacketDistributor.sendToServer(new VillageMapPayloads.DrawArea(menu.villageId(), kind, box.minX(), box.minZ(), box.maxX(), box.maxZ()));
     }
 
     private int blockX(double mouseX) {
@@ -220,14 +221,14 @@ final class MapTools {
     // Drawing
     // =========================================================================
 
-    void renderAreas(GuiGraphics graphics, double mouseX, double mouseY) {
+    void renderAreas(GuiGraphicsExtractor graphics, double mouseX, double mouseY) {
         // The eraser takes a line before the area under it.
         MapAreas.Area under = tool == Tool.ERASE && canvas.holds(mouseX, mouseY)
                 && patrolAt(mouseX, mouseY) == null && roadAt(mouseX, mouseY) == null ? areaAt(mouseX, mouseY) : null;
         for (MapAreas.Area area : menu.areas()) renderArea(graphics, area, area == under);
     }
 
-    void renderDrag(GuiGraphics graphics) {
+    void renderDrag(GuiGraphicsExtractor graphics) {
         MapAreas.Kind kind = dragging ? tool.area() : null;
         if (kind != null) renderArea(graphics, box(kind), true);
         MapLine line = drawnLine();
@@ -243,7 +244,7 @@ final class MapTools {
         }
     }
 
-    private void renderArea(GuiGraphics graphics, MapAreas.Area area, boolean lit) {
+    private void renderArea(GuiGraphicsExtractor graphics, MapAreas.Area area, boolean lit) {
         int colour = colour(area.kind());
         canvas.box(graphics, area.minX(), area.minZ(), area.maxX() + 1, area.maxZ() + 1, colour & 0xFFFFFF | (lit ? 0x66000000 : 0x38000000));
         canvas.frame(graphics, area.minX(), area.minZ(), area.maxX() + 1, area.maxZ() + 1, lit ? 2 : 1, lit ? 0xFFFFFFFF : colour);

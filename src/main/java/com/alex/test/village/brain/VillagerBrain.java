@@ -1,5 +1,7 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.supplies.StorageSupplyRestocker;
@@ -57,7 +59,7 @@ import com.alex.test.village.stats.WellbeingSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -436,7 +438,7 @@ public final class VillagerBrain {
         // The stress test crowd (hundreds of guards) keeps no diary files.
         this.diary       = new VillagerDiary(model.npcId, () -> {
             com.alex.test.entity.NpcEntity body = model.puppet();
-            return body != null && body.getTags().contains(com.alex.test.command.StressTestCommands.TAG);
+            return body != null && body.entityTags().contains(com.alex.test.command.StressTestCommands.TAG);
         });
         this.eveningSchedule = EveningSchedule.forVillager(model.npcId);
         // Every brain in a village is built on the same tick at world load, so
@@ -488,7 +490,7 @@ public final class VillagerBrain {
         boolean fresh = memory.record(topic, level.getGameTime());
         // Diary polish round 5: a new memory is a feeling in the diary book (the screen picks which it shows).
         NpcEntity npc = model.puppet();
-        if (fresh && npc != null && npc.isAlive()) DiaryBook.felt(npc, level.getDayTime(), topic.name());
+        if (fresh && npc != null && npc.isAlive()) DiaryBook.felt(npc, level.getOverworldClockTime(), topic.name());
     }
 
     /**
@@ -715,7 +717,7 @@ public final class VillagerBrain {
             ServerLevel level,
             NpcEntity npc,
             boolean workEnabled,
-            ResourceLocation disabledTreeType) {
+            Identifier disabledTreeType) {
         if (npc == null || !npc.isAlive() || profession() != Profession.LUMBERJACK) return;
 
         TreeStructure claimedTree = mgr.getClaimedTreeJob(model.npcId);
@@ -967,7 +969,7 @@ public final class VillagerBrain {
             restingLastTick = resting;
             needs.tick(personality, status, sleptInBedTonight);
             if (status == StatActivityStatus.AT_TAVERN) {
-                long night = EveningSchedule.dayIndex(level.getDayTime());
+                long night = EveningSchedule.dayIndex(level.getOverworldClockTime());
                 if (night != tavernTicksNight) { tavernTicksNight = night; tavernTicksTonight = 0; }
                 tavernTicksTonight++;
             }
@@ -1004,7 +1006,7 @@ public final class VillagerBrain {
                         thought, current instanceof WorkActivity);
                 npc.setWorkReason(whyNow);
                 npc.setWorkItem(WorkTrouble.itemFor(npc, whyNow));
-                if (lastWhy != null && whyNow != lastWhy) WorkJournal.add(npc, level.getDayTime(), whyNow);
+                if (lastWhy != null && whyNow != lastWhy) WorkJournal.add(npc, level.getOverworldClockTime(), whyNow);
                 lastWhy = whyNow;
                 lastThought = thought;
             }
@@ -1329,7 +1331,7 @@ public final class VillagerBrain {
             if (isDefender()
                     && com.alex.test.village.villagers.guard.settings.GuardMobPolicy
                             .isHostileCreature(attacker)) {
-                if (!attacker.isInWaterOrBubble()) {
+                if (!attacker.isInWater()) {
                     if (GuardThreatRules.isHostileMonsterForGuard(npc, attacker)) {
                         GuardAlertSystem.reportThreat(ctx, npc, attacker);
                     }
@@ -1340,7 +1342,7 @@ public final class VillagerBrain {
                             return guardWork;
                         }
                     }
-                } else if (attacker.isInWaterOrBubble() && !(current instanceof FleeActivity)) {
+                } else if (attacker.isInWater() && !(current instanceof FleeActivity)) {
                     if (attacker instanceof net.minecraft.world.entity.Mob mob
                             && mob.getTarget() == npc) {
                         mob.setTarget(null);
@@ -1419,7 +1421,7 @@ public final class VillagerBrain {
                         com.alex.test.village.claims.HostileWatch.nearestTo(ctx.mgr(), npc.position());
                 if (hostile != null) {
                     diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → flee to shelter (hostile player "
-                            + hostile.getGameProfile().getName() + " near)");
+                            + hostile.getGameProfile().name() + " near)");
                     return FleeActivity.toShelter(hostile);
                 }
             }
@@ -1833,7 +1835,7 @@ public final class VillagerBrain {
 
     /** Where this villager is in its own evening right now. */
     public EveningSchedule.Phase eveningPhase(Activity.Context ctx) {
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         EveningSchedule.Night night = tonight(dayTime);
         EveningSchedule.Phase phase = night.phaseAt(dayTime, earlySleeper(dayTime));
         if (!bardTavernTonight || bardNightDay != EveningSchedule.dayIndex(dayTime)) return phase;
@@ -1897,7 +1899,7 @@ public final class VillagerBrain {
     /** A choice fixed for this villager for today; see {@link EveningSchedule#dailyRoll}. */
     int eveningRoll(long salt, int bound) {
         NpcEntity npc = model.puppet();
-        long day = npc != null ? EveningSchedule.dayIndex(npc.level().getDayTime()) : 0L;
+        long day = npc != null ? EveningSchedule.dayIndex(npc.level().getOverworldClockTime()) : 0L;
         return eveningSchedule.dailyRoll(day, salt, bound);
     }
 
@@ -1915,7 +1917,7 @@ public final class VillagerBrain {
      * current activity alone. Defers the rules to {@link EveningPlanner}.
      */
     private Activity eveningOverride(Activity.Context ctx) {
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         prepareBardNight(ctx, dayTime);
         EveningSchedule.Phase raw = eveningPhase(ctx);
         // Daytime again: last night's outcome becomes tonight's habit.
@@ -2495,7 +2497,7 @@ public final class VillagerBrain {
     void onChatWith(java.util.UUID partner) {
         NpcEntity npc = model.puppet();
         if (npc == null) return;
-        long day = EveningSchedule.dayIndex(npc.level().getDayTime());
+        long day = EveningSchedule.dayIndex(npc.level().getOverworldClockTime());
         if (day != chatPartnersDay) {
             chatPartnersTonight.clear();
             chatPartnersDay = day;
@@ -2541,7 +2543,7 @@ public final class VillagerBrain {
                     : venue instanceof com.alex.test.village.building.LibraryBuilding ? EveningPlanner.Plan.LIBRARY
                     : EveningPlanner.Plan.VISIT);
         }
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         EveningSchedule.Night night = tonight(dayTime);
         long tod = EveningSchedule.timeOfDay(dayTime);
         long personalLeave = now + Math.max(0L, night.leave() - tod);
@@ -2587,7 +2589,7 @@ public final class VillagerBrain {
         EveningSchedule.Phase phase = eveningPhase(ctx);
         if (phase == EveningSchedule.Phase.DAY) return true;
         long now = ctx.level().getGameTime();
-        EveningSchedule.Night night = tonight(ctx.level().getDayTime());
+        EveningSchedule.Night night = tonight(ctx.level().getOverworldClockTime());
         long arrival = evening.arrivalAt(venue.getItemFrameId());
         return switch (mode) {
             case HOME   -> phase == EveningSchedule.Phase.NIGHT;
@@ -2609,7 +2611,7 @@ public final class VillagerBrain {
         if (phase != EveningSchedule.Phase.NIGHT) return false;
         return EveningSchedule.stayUsedUp(ctx.level().getGameTime(),
                 evening.arrivalAt(library.getItemFrameId()),
-                tonight(ctx.level().getDayTime()).libraryStay());
+                tonight(ctx.level().getOverworldClockTime()).libraryStay());
     }
 
     /** Has been to tonight's library, left it, and hardly any of the stay is left: the book is back on its shelf. */
@@ -2622,7 +2624,7 @@ public final class VillagerBrain {
 
     /** Ticks until {@link #libraryVisitOver} says so: a reader shuts its book and takes it back before that. */
     long libraryTicksLeft(Activity.Context ctx, com.alex.test.village.building.LibraryBuilding library) {
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         EveningSchedule.Night night = tonight(dayTime);
         long untilLeave = night.leaveFor(earlySleeper(dayTime)) - EveningSchedule.timeOfDay(dayTime);
         long arrival = evening.arrivalAt(library.getItemFrameId());
@@ -2635,7 +2637,7 @@ public final class VillagerBrain {
      * moment (stay included) at a venue, the end of a visit.
      */
     long ticksUntilEveningMove(NpcEntity npc, EveningActivity e) {
-        long dayTime = npc.level().getDayTime();
+        long dayTime = npc.level().getOverworldClockTime();
         long now = npc.level().getGameTime();
         long tod = EveningSchedule.timeOfDay(dayTime);
         EveningSchedule.Night night = tonight(dayTime);
@@ -2753,7 +2755,7 @@ public final class VillagerBrain {
 
     /** One settled reading tick: pays intelligence through the daily ledger. */
     void onLibraryReadingTick(Activity.Context ctx) {
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         float gain = readingLedger.onReadingTicks(day, 1);
         if (gain <= 0f) return;
         skills.addIntelligence(gain);
@@ -2767,10 +2769,10 @@ public final class VillagerBrain {
 
     /** It has got into the book it reads tonight: a line for its diary, once a night (the diary page looks after a second one). */
     void onLibraryBook(Activity.Context ctx, LibraryMoves.Kind kind) {
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
         if (libraryBookDay == day) return;
         libraryBookDay = day;
-        DiaryBook.add(ctx.npc(), ctx.level().getDayTime(), "READ", kind.name());
+        DiaryBook.add(ctx.npc(), ctx.level().getOverworldClockTime(), "READ", kind.name());
     }
 
     /** Game time from which it may burst out laughing over a book again ({@link LibraryActivity}); kept here, for a visit may begin anew. */
@@ -2824,7 +2826,7 @@ public final class VillagerBrain {
             eveningVisitHostId = null;
         }
         if (phase != EveningSchedule.Phase.GATHER) return;
-        if (EveningSchedule.timeOfDay(ctx.level().getDayTime()) < tonight(ctx.level().getDayTime()).headOut()) return;
+        if (EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime()) < tonight(ctx.level().getOverworldClockTime()).headOut()) return;
         Building host = findVisitHost(ctx, eveningHome(ctx));
         if (host == null) {
             // One visit on the way to (or after) the tavern: no host, no waiting.
@@ -2885,7 +2887,7 @@ public final class VillagerBrain {
         if (!inHouse) return -1L;
         Building theirs = ctx.mgr().getAssignedBedBuilding(other.npcId);
         if (theirs == null || !theirs.getItemFrameId().equals(house.getItemFrameId())) return -1L;
-        return other.brain().hostTicksLeft(ctx.level().getDayTime());
+        return other.brain().hostTicksLeft(ctx.level().getOverworldClockTime());
     }
 
     /** Whether {@code house} has an awake resident hosting with at least {@code minTicks} before bed. */
@@ -2947,7 +2949,7 @@ public final class VillagerBrain {
         }
 
         BlockPos here = ctx.npc().blockPosition();
-        int visitLength = tonight(ctx.level().getDayTime()).visitLength(evening.visitsDone());
+        int visitLength = tonight(ctx.level().getOverworldClockTime()).visitLength(evening.visitsDone());
         int nHouses = 0, nAsleep = 0, nShort = 0, nOut = 0, nFull = 0, nVisited = 0;
         List<Building> candidates = new ArrayList<>();
         for (Building house : houses.values()) {
@@ -3214,7 +3216,7 @@ public final class VillagerBrain {
         if (bardGuestsCheckedAt != Long.MIN_VALUE && now >= bardGuestsCheckedAt
                 && now - bardGuestsCheckedAt < EVENING_FACTS_TICKS) return;
         bardGuestsCheckedAt = now;
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         Building playing = eveningTavernId != null ? ctx.mgr().getBuilding(eveningTavernId) : null;
         bardGuestsPresent = playing instanceof TavernBuilding tavern
                 && tonight(dayTime).phaseAt(dayTime, false) == EveningSchedule.Phase.NIGHT
@@ -3373,7 +3375,7 @@ public final class VillagerBrain {
         data.putInt(TAG_EVENING_FLAGS, evening.packFlags());
         data.putInt(TAG_EVENING_PLAN, evening.packPlan());
         if (evening.arrivalVenue() != null) {
-            data.putUUID(TAG_EVENING_VENUE, evening.arrivalVenue());
+            LegacyNbt.putUUID(data, TAG_EVENING_VENUE, evening.arrivalVenue());
             data.putLong(TAG_EVENING_ARRIVAL, evening.arrivalTick());
         } else {
             data.remove(TAG_EVENING_VENUE);
@@ -3386,7 +3388,7 @@ public final class VillagerBrain {
             hosts.append(h);
         }
         data.putString(TAG_EVENING_HOSTS, hosts.toString());
-        if (eveningVisitHostId != null) data.putUUID(TAG_EVENING_HOST_NOW, eveningVisitHostId);
+        if (eveningVisitHostId != null) LegacyNbt.putUUID(data, TAG_EVENING_HOST_NOW, eveningVisitHostId);
         else data.remove(TAG_EVENING_HOST_NOW);
         data.putLong(TAG_EVENING_HOMEBODY, evening.homebodyUntil());
         data.putInt(TAG_EVENING_HABIT, (evening.habitPlan() == null ? 0 : evening.habitPlan().ordinal() + 1)
@@ -3398,26 +3400,26 @@ public final class VillagerBrain {
     private void loadEvening(NpcEntity npc) {
         net.minecraft.nbt.CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_EVENING_DAY)) return;
-        evening.unpack(data.getLong(TAG_EVENING_DAY), data.getInt(TAG_EVENING_FLAGS));
-        if (data.contains(TAG_EVENING_PLAN)) evening.unpackPlan(data.getInt(TAG_EVENING_PLAN));
-        java.util.UUID venue = data.hasUUID(TAG_EVENING_VENUE) ? data.getUUID(TAG_EVENING_VENUE) : null;
+        evening.unpack(data.getLongOr(TAG_EVENING_DAY, 0L), data.getIntOr(TAG_EVENING_FLAGS, 0));
+        if (data.contains(TAG_EVENING_PLAN)) evening.unpackPlan(data.getIntOr(TAG_EVENING_PLAN, 0));
+        java.util.UUID venue = LegacyNbt.hasUUID(data, TAG_EVENING_VENUE) ? LegacyNbt.getUUID(data, TAG_EVENING_VENUE) : null;
         evening.restoreArrival(venue,
-                data.contains(TAG_EVENING_ARRIVAL) ? data.getLong(TAG_EVENING_ARRIVAL) : Long.MIN_VALUE,
-                data.contains(TAG_EVENING_LEAVE_AT) ? data.getLong(TAG_EVENING_LEAVE_AT) : Long.MIN_VALUE);
+                data.contains(TAG_EVENING_ARRIVAL) ? data.getLongOr(TAG_EVENING_ARRIVAL, 0L) : Long.MIN_VALUE,
+                data.contains(TAG_EVENING_LEAVE_AT) ? data.getLongOr(TAG_EVENING_LEAVE_AT, 0L) : Long.MIN_VALUE);
         List<java.util.UUID> hosts = new ArrayList<>();
-        for (String s : data.getString(TAG_EVENING_HOSTS).split(",")) {
+        for (String s : data.getStringOr(TAG_EVENING_HOSTS, "").split(",")) {
             if (s.isBlank()) continue;
             try { hosts.add(java.util.UUID.fromString(s.trim())); } catch (IllegalArgumentException ignored) { }
         }
         evening.restoreHosts(hosts);
-        if (data.hasUUID(TAG_EVENING_HOST_NOW)) eveningVisitHostId = data.getUUID(TAG_EVENING_HOST_NOW);
-        if (data.contains(TAG_EVENING_HOMEBODY)) evening.startHomebodyStreak(data.getLong(TAG_EVENING_HOMEBODY));
+        if (LegacyNbt.hasUUID(data, TAG_EVENING_HOST_NOW)) eveningVisitHostId = LegacyNbt.getUUID(data, TAG_EVENING_HOST_NOW);
+        if (data.contains(TAG_EVENING_HOMEBODY)) evening.startHomebodyStreak(data.getLongOr(TAG_EVENING_HOMEBODY, 0L));
         if (data.contains(TAG_EVENING_HABIT) && data.contains(TAG_EVENING_HABIT_DAY)) {
-            int packed = data.getInt(TAG_EVENING_HABIT);
+            int packed = data.getIntOr(TAG_EVENING_HABIT, 0);
             int p = packed & 0xFF;
             EveningPlanner.Plan[] plans = EveningPlanner.Plan.values();
             evening.setHabit(p >= 1 && p <= plans.length ? plans[p - 1] : null,
-                    ((packed >> 8) & 0xFF) - 128, data.getLong(TAG_EVENING_HABIT_DAY));
+                    ((packed >> 8) & 0xFF) - 128, data.getLongOr(TAG_EVENING_HABIT_DAY, 0L));
         }
         // Which library a guest was at: its arrival venue, if that is one.
         if (evening.plan() == EveningPlanner.Plan.LIBRARY && venue != null) eveningLibraryId = venue;
@@ -3469,7 +3471,7 @@ public final class VillagerBrain {
         double  storageDist = nearestStorageDistanceSqr(ctx);
 
         float eat = needs.hungerRules().eatScore(needs, hasFood, personality,
-                HungerSystem.isMealTime(ctx.level().getDayTime()));
+                HungerSystem.isMealTime(ctx.level().getOverworldClockTime()));
 
         // Nothing in any storage room (no food, no wheat to bake): picking the
         // trip anyway failed the same tick every 850 ticks while hunger hit 0.
@@ -3563,7 +3565,7 @@ public final class VillagerBrain {
     private void switchTo(Activity next, Activity.Context ctx) {
         // Diary polish round 10: asleep = the villager's own asleep mark. Sleep ends with no activity for a tick
         // (current = null), so the old activity cannot tell whether it just woke up.
-        boolean wasAsleep = ctx.npc() != null && ctx.npc().getBrainData().getBoolean(DiaryBook.TAG_ASLEEP);
+        boolean wasAsleep = ctx.npc() != null && ctx.npc().getBrainData().getBooleanOr(DiaryBook.TAG_ASLEEP, false);
         if (current != null) current.stop(ctx);
         current = next;
         LOGGER.debug("[Brain {}] -> {}", shortId(), next.name());
@@ -3583,9 +3585,9 @@ public final class VillagerBrain {
             // The diary book's timeline (daily life round 1): one line when the kind of thing changes.
             // Book round 1: a kind is written only once it lasted 30 s (kept waiting until the next change);
             // sleep, shelter and flight are written at once.
-            long nowTime = ctx.level() != null ? ctx.level().getDayTime() : 0L;
+            long nowTime = ctx.level() != null ? ctx.level().getOverworldClockTime() : 0L;
             // Polish round 1: the last kind is kept on the villager, so a reload writes nothing again.
-            if (lastDayKind == null) lastDayKind = npc.getBrainData().getString("DiaryLastKind");
+            if (lastDayKind == null) lastDayKind = npc.getBrainData().getStringOr("DiaryLastKind", "");
             if (pendingDayKind != null && ctx.level() != null && !pendingDayKind.equals(kind)
                     && nowTime - pendingDaySince >= 600L && !pendingDayKind.equals(lastDayKind)) {
                 noteDayKind(npc, pendingDayKind);
@@ -3620,16 +3622,16 @@ public final class VillagerBrain {
                 if (kind.equals("SLEEP")) {
                     String feel = needs.hunger < 30f ? "HUNGRY" : needs.wellbeing < 35f ? "LOW"
                             : needs.wellbeing >= 65f ? "GOOD" : "OK";
-                    DiaryBook.add(npc, ctx.level().getDayTime(), "FEEL", feel);
+                    DiaryBook.add(npc, ctx.level().getOverworldClockTime(), "FEEL", feel);
                 }
             }
             // Daily life round 3: tonight's plans, once a day (the evening rolls it already made).
             if (ctx.level() != null) {
-                long dayTime = ctx.level().getDayTime();
+                long dayTime = ctx.level().getOverworldClockTime();
                 // Once a page (polish round 1), not once a game day.
                 long dayNow = DiaryBook.pageOf(npc, dayTime);
                 // Book round 1: the day is also kept on the villager, so a relaunch does not write it twice.
-                if (lastPlanDay == Long.MIN_VALUE) lastPlanDay = npc.getBrainData().getLong("DiaryPlanDay");
+                if (lastPlanDay == Long.MIN_VALUE) lastPlanDay = npc.getBrainData().getLongOr("DiaryPlanDay", 0L);
                 if (dayNow != lastPlanDay) {
                     lastPlanDay = dayNow;
                     npc.getBrainData().putLong("DiaryPlanDay", dayNow);
@@ -3786,7 +3788,7 @@ public final class VillagerBrain {
      * and still once a day with the clock stopped (see VillageDays).
      */
     private void handleDayRollover(ServerLevel level, VillageManager mgr, NpcEntity npc) {
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         boolean livedAway = nightsLivedAway;
         boolean livedAwayInBed = nightsLivedAwayInBed;
         nightsLivedAway = false;
@@ -4019,7 +4021,7 @@ public final class VillagerBrain {
             defenderXpToday = 0f;
             diary.log(String.format("%s DAY_START             hunger=%.1f wellbeing=%.1f endWork=%d",
                     VillagerDiary.ts(level),
-                    needs.hunger, needs.wellbeing, tonight(level.getDayTime()).endWork()));
+                    needs.hunger, needs.wellbeing, tonight(level.getOverworldClockTime()).endWork()));
             // No flush here: every villager rolls over on the same tick, and
             // one OS write each made that tick slow. The phased periodic save
             // in tick() flushes the diary within 5 s anyway.
@@ -4245,7 +4247,7 @@ public final class VillagerBrain {
 
     /** World night, the same for everyone. Use {@link #isNight(Activity.Context)} for schedule decisions. */
     public static boolean isNight(ServerLevel level) {
-        return isNightAt(level.getDayTime());
+        return isNightAt(level.getOverworldClockTime());
     }
 
     /**
@@ -4278,7 +4280,7 @@ public final class VillagerBrain {
 
     public static boolean isNight(ServerLevel level, UUID villagerId) {
         int delay = Math.floorMod(villagerId.hashCode(), SCHEDULE_SPREAD_TICKS);
-        return isNightAt(level.getDayTime() - delay);
+        return isNightAt(level.getOverworldClockTime() - delay);
     }
 
     private static boolean isNightAt(long dayTime) {
@@ -4453,7 +4455,7 @@ public final class VillagerBrain {
      * diary when the day changes, so the numbers can be tuned by playing.
      */
     private void tickExertion(ServerLevel level, NpcEntity npc) {
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         if (day != exertionDay) {
             if (exertionDay >= 0 && workExertionToday + walkExertionToday > 0f) {
                 diary.log(String.format("%s EXERTION day %d: work %.1f + walking %.1f = %.1f hunger (%s)",
@@ -4510,7 +4512,7 @@ public final class VillagerBrain {
      */
     public void onMinerBlockMined(Activity.Context ctx, boolean ore, int blockTicks) {
         float amount = MINER_TICKS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()),
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()),
                 MinerBalance.payTicksForBlock(blockTicks, ore));
         float before = skills.experience(Profession.MINER);
         boolean levelled = skills.addWorkExperience(Profession.MINER, amount);
@@ -4595,7 +4597,7 @@ public final class VillagerBrain {
     public void onTeacherUnit(Activity.Context ctx, float weight) {
         if (profession() != Profession.TEACHER || weight <= 0f) return;
         float raw = TEACHER_UNITS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), weight);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), weight);
         float before = skills.experience(Profession.TEACHER);
         boolean levelled = skills.addWorkExperience(Profession.TEACHER, raw);
         teacherUnitsToday += weight;
@@ -4655,7 +4657,7 @@ public final class VillagerBrain {
     private void payButcher(Activity.Context ctx, float kills) {
         if (profession() != Profession.BUTCHER) return;
         float raw = BUTCHER_KILLS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), kills);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), kills);
         float before = skills.experience(Profession.BUTCHER);
         boolean levelled = skills.addWorkExperience(Profession.BUTCHER, raw);
         butcherXpToday += skills.experience(Profession.BUTCHER) - before;
@@ -4698,7 +4700,7 @@ public final class VillagerBrain {
         };
         if (done != null) DiaryWork.count(ctx, done, 1);
         float raw = RANCHER_JOBS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), jobs);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), jobs);
         float before = skills.experience(Profession.RANCHER);
         boolean levelled = skills.addWorkExperience(Profession.RANCHER, raw);
         rancherXpToday += skills.experience(Profession.RANCHER) - before;
@@ -4727,7 +4729,7 @@ public final class VillagerBrain {
         if (profession() != Profession.CARTOGRAPHER || points <= 0f) return;
         cartographerPointsToday += points;
         float raw = CARTOGRAPHER_POINTS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), points);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), points);
         float before = skills.experience(Profession.CARTOGRAPHER);
         boolean levelled = skills.addWorkExperience(Profession.CARTOGRAPHER, raw);
         cartographerXpToday += skills.experience(Profession.CARTOGRAPHER) - before;
@@ -4762,7 +4764,7 @@ public final class VillagerBrain {
         DiaryWork.count(ctx, "FINDS", finds);
         DiaryWork.count(ctx, "MADE", made);
         float raw = RELIC_HUNTER_BLOCKS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), jobs);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), jobs);
         float before = skills.experience(Profession.RELIC_HUNTER);
         boolean levelled = skills.addWorkExperience(Profession.RELIC_HUNTER, raw);
         relicXpToday += skills.experience(Profession.RELIC_HUNTER) - before;
@@ -4789,7 +4791,7 @@ public final class VillagerBrain {
     public void onClericCare(Activity.Context ctx, float points, String what) {
         if (profession() != Profession.CLERIC || points <= 0f) return;
         float raw = CLERIC_POINTS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), points);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), points);
         float before = skills.experience(Profession.CLERIC);
         boolean levelled = skills.addWorkExperience(Profession.CLERIC, raw);
         clericPointsToday += points;
@@ -5072,7 +5074,7 @@ public final class VillagerBrain {
         if (profession() != Profession.BLACKSMITH) return;
         blacksmithPointsToday += points;
         float raw = BLACKSMITH_POINTS.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), points);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), points);
         float before = skills.experience(Profession.BLACKSMITH);
         boolean levelled = skills.addWorkExperience(Profession.BLACKSMITH, raw);
         blacksmithXpToday += skills.experience(Profession.BLACKSMITH) - before;
@@ -5145,7 +5147,7 @@ public final class VillagerBrain {
             default -> GUARD_PRACTICE;
         };
         float raw = rule.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), amount);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), amount);
         float before = skills.experience(track);
         boolean levelled = skills.addWorkExperience(track, raw);
         defenderXpToday += skills.experience(track) - before;
@@ -5227,21 +5229,21 @@ public final class VillagerBrain {
      */
     public void onCookBatchCompleted(Activity.Context ctx, net.minecraft.world.item.Item result) {
         net.minecraft.nbt.CompoundTag data = ctx.npc().getBrainData();
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        if (data.getLong(TAG_COOK_DISH_DAY) != day || !data.contains(TAG_COOK_DISH_DAY)) {
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
+        if (data.getLongOr(TAG_COOK_DISH_DAY, 0L) != day || !data.contains(TAG_COOK_DISH_DAY)) {
             data.putLong(TAG_COOK_DISH_DAY, day);
             data.put(TAG_COOK_DISH_COUNTS, new net.minecraft.nbt.CompoundTag());
         }
         String key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(result).toString();
-        net.minecraft.nbt.CompoundTag counts = data.getCompound(TAG_COOK_DISH_COUNTS);
-        int madeToday = counts.getInt(key);
+        net.minecraft.nbt.CompoundTag counts = data.getCompoundOrEmpty(TAG_COOK_DISH_COUNTS);
+        int madeToday = counts.getIntOr(key, 0);
         counts.putInt(key, madeToday + 1);
         data.put(TAG_COOK_DISH_COUNTS, counts);
         double lessons = com.alex.test.village.villagers.cook.CookPlanner.lessons(result)
                 * (madeToday < CookBalance.REPEAT_FULL_BATCHES ? 1.0 : CookBalance.REPEAT_SHARE);
 
         boolean dish = com.alex.test.village.tokens.VillageFood.isDish(result);
-        net.minecraft.nbt.CompoundTag learned = data.getCompound(TAG_COOK_DISHES_LEARNED);
+        net.minecraft.nbt.CompoundTag learned = data.getCompoundOrEmpty(TAG_COOK_DISHES_LEARNED);
         boolean newDish = dish && !learned.contains(key);
         if (newDish) {
             learned.putBoolean(key, true);
@@ -5280,7 +5282,7 @@ public final class VillagerBrain {
     public void onCookPraised(NpcEntity npc) {
         if (!(npc.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
         net.minecraft.nbt.CompoundTag data = npc.getBrainData();
-        float raw = COOK_BATCHES.claim(data, EveningSchedule.dayIndex(level.getDayTime()),
+        float raw = COOK_BATCHES.claim(data, EveningSchedule.dayIndex(level.getOverworldClockTime()),
                 CookBalance.PRAISE_LESSONS);
         float before = skills.experience(Profession.COOK);
         boolean levelled = skills.addWorkExperience(Profession.COOK, raw);
@@ -5304,7 +5306,7 @@ public final class VillagerBrain {
     public void onDruidDances(Activity.Context ctx, int dances) {
         if (dances <= 0) return;
         float raw = DRUID_DANCES.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), dances);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), dances);
         float before = skills.experience(Profession.DRUID);
         boolean levelled = skills.addWorkExperience(Profession.DRUID, raw);
         druidDancesToday += dances;
@@ -5329,7 +5331,7 @@ public final class VillagerBrain {
     public void onFarmerJob(Activity.Context ctx) {
         farmerJobsToday++;
         float raw = com.alex.test.village.villagers.farmer.FarmerExperience.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), 1);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), 1);
         if (raw <= 0f) return;
         float before = skills.experience(Profession.FARMER);
         boolean levelled = skills.addWorkExperience(Profession.FARMER, raw);
@@ -5355,7 +5357,7 @@ public final class VillagerBrain {
         DiaryWork.count(ctx, "TREES", 1);
         lumberjackLogsToday += Math.max(0, logs);
         float raw = LUMBERJACK_TREES.claim(ctx.npc().getBrainData(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), 1);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), 1);
         float before = skills.experience(Profession.LUMBERJACK);
         boolean levelled = skills.addWorkExperience(Profession.LUMBERJACK, raw);
         lumberjackXpToday += skills.experience(Profession.LUMBERJACK) - before;
@@ -5560,7 +5562,7 @@ public final class VillagerBrain {
                             / VillagerSkills.MAX_LEVEL));
             // Set straight onto the current curve: nothing left to convert.
             npc.getBrainData().putInt(TAG_LUMBERJACK_SKILL_VERSION, LUMBERJACK_SKILL_VERSION);
-        } else if (npc.getBrainData().getInt(TAG_LUMBERJACK_SKILL_VERSION) < LUMBERJACK_SKILL_VERSION) {
+        } else if (npc.getBrainData().getIntOr(TAG_LUMBERJACK_SKILL_VERSION, 0) < LUMBERJACK_SKILL_VERSION) {
             // The 10-03 curve: same level and progress, numbers on the new scale.
             skills.setLumberjackExperience(LumberjackBalance.convertLegacyExperience(
                     skills.experience(Profession.LUMBERJACK)));
@@ -5582,7 +5584,7 @@ public final class VillagerBrain {
                     oldLevel * FarmerBalance.MAX_LEVEL / VillagerSkills.MAX_LEVEL));
             // Set straight onto the current curve: nothing left to convert.
             npc.getBrainData().putInt(TAG_FARMER_SKILL_VERSION, FARMER_SKILL_VERSION);
-        } else if (npc.getBrainData().getInt(TAG_FARMER_SKILL_VERSION) < FARMER_SKILL_VERSION) {
+        } else if (npc.getBrainData().getIntOr(TAG_FARMER_SKILL_VERSION, 0) < FARMER_SKILL_VERSION) {
             // The 10-03 curve: same level and progress, numbers on the new scale.
             skills.setFarmerExperience(FarmerBalance.convertLegacyExperience(
                     skills.experience(Profession.FARMER)));
@@ -5754,11 +5756,11 @@ public final class VillagerBrain {
         syncTeacherSkill(npc);
         syncClericSkill(npc);
         memory.load(npc.getBrainData());
-        restoredActivityName = npc.getBrainData().getString(TAG_CURRENT_ACTIVITY);
+        restoredActivityName = npc.getBrainData().getStringOr(TAG_CURRENT_ACTIVITY, "");
         loadEvening(npc);
         if (npc.getBrainData().contains(TAG_READING_DAY)) {
-            readingLedger.load(npc.getBrainData().getLong(TAG_READING_DAY),
-                    npc.getBrainData().getInt(TAG_READING_AWARDS));
+            readingLedger.load(npc.getBrainData().getLongOr(TAG_READING_DAY, 0L),
+                    npc.getBrainData().getIntOr(TAG_READING_AWARDS, 0));
         }
     }
 

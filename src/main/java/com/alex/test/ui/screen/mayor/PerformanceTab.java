@@ -1,12 +1,15 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import com.alex.test.performance.PerformanceOption.Group;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.Items;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * Settings > Performance (a tab of its own before): Server | This computer, under the Settings tab's own buttons. Server is
@@ -46,7 +49,7 @@ final class PerformanceTab extends MayorPart {
         return section == Group.SERVER ? PAGE_Y + MayorPerformancePage.height() : PAGE_Y + BORDER_ROW_Y + RULE_ROW_H;
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
         int y = top();
         int width = innerW();
@@ -60,10 +63,10 @@ final class PerformanceTab extends MayorPart {
     }
 
     /** Settings saved on this computer: they change only this player's game, at once, and need no server. */
-    private void renderThisComputer(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_text",
+    private void renderThisComputer(GuiGraphicsExtractor graphics, int x, int y, int width, int mouseX, int mouseY) {
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_text",
                 "These change only your own game, on this computer."), width - 4), x + 2, y, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_others",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_others",
                 "Other players pick their own."), width - 4), x + 2, y + 11, DIM, false);
         int rowY = y + CLIENT_ROWS_Y;
         ClientConfig.LimbStyle limbs = ClientConfig.limbStyle();
@@ -76,7 +79,7 @@ final class PerformanceTab extends MayorPart {
         }
         int borderY = y + BORDER_ROW_Y;
         boolean border = ClientConfig.showVillageBorder();
-        drawRuleRow(graphics, x, borderY, width, Items.LIGHT_BLUE_STAINED_GLASS_PANE,
+        drawRuleRow(graphics, x, borderY, width, Items.STAINED_GLASS_PANE.pick(DyeColor.LIGHT_BLUE),
                 Tr.s("screen.dynamicvillages.mayor.rule.border", "Village border"),
                 border ? Tr.s("screen.dynamicvillages.mayor.rule.border.on", "Blue wall at the village edge")
                         : Tr.s("screen.dynamicvillages.mayor.rule.border.off", "Hidden"),

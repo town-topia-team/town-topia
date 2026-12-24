@@ -1,5 +1,9 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.Legacy;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.visitor.NomadEntity;
@@ -133,18 +137,18 @@ public final class NomadSpawnManager {
 
         static PendingGroup load(CompoundTag tag) {
             PendingGroup group = new PendingGroup();
-            group.atGameTime = tag.getLong("at");
-            group.cancelAt = tag.contains("cancelAt") ? tag.getLong("cancelAt") : -1L;
-            group.size = Math.max(1, tag.getInt("size"));
-            group.spawned = Math.max(0, tag.getInt("spawned"));
-            group.attempts = Math.max(0, tag.getInt("attempts"));
-            group.founding = tag.getBoolean("founding");
-            group.scripted = tag.getBoolean("scripted");
-            group.bigGroup = tag.getBoolean("big");
-            group.quietRoll = tag.getBoolean("quiet");
-            group.stayNight = tag.getBoolean("stayNight");
-            group.plan = tag.contains("plan") ? tag.getInt("plan") : -1;
-            group.anchor = tag.contains("anchor") ? BlockPos.of(tag.getLong("anchor")) : null;
+            group.atGameTime = tag.getLongOr("at", 0L);
+            group.cancelAt = tag.contains("cancelAt") ? tag.getLongOr("cancelAt", 0L) : -1L;
+            group.size = Math.max(1, tag.getIntOr("size", 0));
+            group.spawned = Math.max(0, tag.getIntOr("spawned", 0));
+            group.attempts = Math.max(0, tag.getIntOr("attempts", 0));
+            group.founding = tag.getBooleanOr("founding", false);
+            group.scripted = tag.getBooleanOr("scripted", false);
+            group.bigGroup = tag.getBooleanOr("big", false);
+            group.quietRoll = tag.getBooleanOr("quiet", false);
+            group.stayNight = tag.getBooleanOr("stayNight", false);
+            group.plan = tag.contains("plan") ? tag.getIntOr("plan", 0) : -1;
+            group.anchor = tag.contains("anchor") ? BlockPos.of(tag.getLongOr("anchor", 0L)) : null;
             return group;
         }
     }
@@ -187,7 +191,7 @@ public final class NomadSpawnManager {
 
     public void scheduleFoundingNomads(ServerLevel level) {
         pending.clear();
-        foundingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+        foundingDay = TravelerLifecycleRules.dayIndex(level.getOverworldClockTime());
         // The founding day is scripted: no roll on it.
         lastMorningDay = foundingDay;
         morningsSinceFounding = 0;
@@ -243,7 +247,7 @@ public final class NomadSpawnManager {
         for (PendingGroup group : pending) groups.add(group.save());
         tag.put("pending", groups);
         ListTag upset = new ListTag();
-        for (UUID id : offended) upset.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (UUID id : offended) upset.add(com.alex.test.util.LegacyNbt.createUUID(id));
         tag.put("offended", upset);
         // The village's camp rides along here so the village record keeps its format.
         tag.put("camp", village.travelerCamp().save());
@@ -258,10 +262,10 @@ public final class NomadSpawnManager {
                         @Nullable Map<UUID, Long> active) {
         pending.clear();
         CompoundTag tag = schedule != null ? schedule : new CompoundTag();
-        foundingDay = tag.contains("foundingDay") ? tag.getLong("foundingDay") : NO_DAY;
-        lastMorningDay = tag.contains("lastMorningDay") ? tag.getLong("lastMorningDay") : NO_DAY;
+        foundingDay = tag.contains("foundingDay") ? tag.getLongOr("foundingDay", 0L) : NO_DAY;
+        lastMorningDay = tag.contains("lastMorningDay") ? tag.getLongOr("lastMorningDay", 0L) : NO_DAY;
         if (tag.contains("morningsSinceFounding")) {
-            morningsSinceFounding = Math.max(NO_MORNINGS, tag.getInt("morningsSinceFounding"));
+            morningsSinceFounding = Math.max(NO_MORNINGS, tag.getIntOr("morningsSinceFounding", 0));
         } else if (foundingDay == NO_DAY || lastMorningDay == NO_DAY) {
             morningsSinceFounding = NO_MORNINGS;
         } else {
@@ -273,16 +277,16 @@ public final class NomadSpawnManager {
             morningsSinceFounding = handled < 0L ? NO_MORNINGS
                     : (int) Math.min(MORNINGS_COUNT_CAP, handled);
         }
-        failedMornings = Math.max(0, tag.getInt("failedMornings"));
-        quietMorning = tag.getBoolean("quietMorning");
-        quietBonus = tag.getBoolean("quietBonus");
-        ListTag groups = tag.getList("pending", Tag.TAG_COMPOUND);
-        for (int i = 0; i < groups.size(); i++) pending.add(PendingGroup.load(groups.getCompound(i)));
+        failedMornings = Math.max(0, tag.getIntOr("failedMornings", 0));
+        quietMorning = tag.getBooleanOr("quietMorning", false);
+        quietBonus = tag.getBooleanOr("quietBonus", false);
+        ListTag groups = LegacyNbt.list(tag, "pending", Tag.TAG_COMPOUND);
+        for (int i = 0; i < groups.size(); i++) pending.add(PendingGroup.load(groups.getCompoundOrEmpty(i)));
         offended.clear();
-        for (Tag id : tag.getList("offended", Tag.TAG_INT_ARRAY)) {
-            offended.add(net.minecraft.nbt.NbtUtils.loadUUID(id));
+        for (Tag id : LegacyNbt.list(tag, "offended", Tag.TAG_INT_ARRAY)) {
+            offended.add(com.alex.test.util.LegacyNbt.loadUUID(id));
         }
-        village.travelerCamp().load(tag.getCompound("camp"));
+        village.travelerCamp().load(tag.getCompoundOrEmpty("camp"));
         if (pending.isEmpty() && legacyWelcome != null && !legacyWelcome.isEmpty()) {
             // Old saves queued founding nomads one by one; they now arrive as one group.
             PendingGroup group = new PendingGroup();
@@ -348,7 +352,7 @@ public final class NomadSpawnManager {
         seenGameTime = now;
         for (PendingGroup group : pending) {
             if (group.started() || group.founding) continue;
-            group.atGameTime = now + level.random.nextInt(
+            group.atGameTime = now + level.getRandom().nextInt(
                     TravelerLifecycleRules.WAKE_ARRIVAL_SPREAD_TICKS + 1);
             group.cancelAt = TravelerLifecycleRules.arrivalCancelAt(now, wakeDayTime);
         }
@@ -397,7 +401,7 @@ public final class NomadSpawnManager {
         for (Map.Entry<UUID, Long> entry : activeDepartures.entrySet()) {
             long departure = entry.getValue();
             if (departure > now && departure < morning) {
-                entry.setValue(morning + level.random.nextInt(TravelerLifecycleRules.MORNING_LEAVE_SPREAD + 1));
+                entry.setValue(morning + level.getRandom().nextInt(TravelerLifecycleRules.MORNING_LEAVE_SPREAD + 1));
                 kept++;
             }
         }
@@ -461,7 +465,7 @@ public final class NomadSpawnManager {
     public void tick(ServerLevel level) {
         if (DynamicVillages.isServerStopping()) return;
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         followClockJump(now, dayTime);
         if (!arrivalsEnabled) return;
         checkStaleNomads(level, now);
@@ -522,7 +526,7 @@ public final class NomadSpawnManager {
                 quietBonus);
         // A village famous for beating raids draws more people (RaidManager fame).
         chance = Math.min(1.0, chance + village.raids().fameNomadBonus());
-        if (level.random.nextDouble() >= chance) {
+        if (level.getRandom().nextDouble() >= chance) {
             failedMorning(quietRoll);
             DynamicVillages.LOGGER.debug("[VillageManager {}] No nomads this morning "
                     + "(chance {}, {} failed mornings).", shortId(), chance, failedMornings);
@@ -531,7 +535,7 @@ public final class NomadSpawnManager {
         int max = NomadSpawnRules.maxGroup(population) + village.raids().fameGroupBonus();
         int size = NomadSpawnRules.rollGroupSize(
                 NomadSpawnRules.groupChance(population, failedMornings), max,
-                level.random::nextDouble);
+                level.getRandom()::nextDouble);
         scheduleGroup(level, size, false, size >= max, quietRoll, justWoke);
     }
 
@@ -544,10 +548,10 @@ public final class NomadSpawnManager {
     private PendingGroup scheduleGroup(ServerLevel level, int size, boolean scripted, boolean bigGroup,
                                        boolean quietRoll, boolean justWoke) {
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         PendingGroup group = new PendingGroup();
         group.atGameTime = now + TravelerLifecycleRules.arrivalDelay(dayTime, justWoke,
-                level.random::nextInt);
+                level.getRandom()::nextInt);
         group.cancelAt = TravelerLifecycleRules.arrivalCancelAt(now, dayTime);
         group.size = size;
         group.scripted = scripted;
@@ -569,7 +573,7 @@ public final class NomadSpawnManager {
                                  String why) {
         if (group.scripted) {
             long sunrise = TravelerLifecycleRules.nextSunrise(now, dayTime);
-            group.atGameTime = sunrise + level.random.nextInt(
+            group.atGameTime = sunrise + level.getRandom().nextInt(
                     TravelerLifecycleRules.ARRIVAL_LATEST_CLOCK + 1);
             group.cancelAt = sunrise + TravelerLifecycleRules.ARRIVAL_CANCEL_CLOCK;
         } else {
@@ -618,7 +622,7 @@ public final class NomadSpawnManager {
             if (group.spawned == 1) onGroupArrived(level, group);
             if (group.spawned >= group.size) pending.remove(0);
             else group.atGameTime = now + MEMBER_SPACING_MIN_TICKS
-                    + level.random.nextInt(MEMBER_SPACING_JITTER_TICKS);
+                    + level.getRandom().nextInt(MEMBER_SPACING_JITTER_TICKS);
             village.markPersistentDataDirty();
             return;
         }
@@ -659,7 +663,7 @@ public final class NomadSpawnManager {
         }
         Set<BlockPos> excluded = new HashSet<>();
         if (lastSpawnPosition != null) excluded.add(lastSpawnPosition);
-        for (BlockPos site : NomadArrivalSites.candidates(level, village, level.random, excluded)) {
+        for (BlockPos site : NomadArrivalSites.candidates(level, village, level.getRandom(), excluded)) {
             NomadEntity nomad = spawnAt(level, site, planOf(group));
             if (nomad != null) {
                 group.anchor = site;
@@ -679,7 +683,7 @@ public final class NomadSpawnManager {
                 if (nomad != null) return nomad;
             }
         }
-        for (BlockPos site : NomadArrivalSites.candidates(level, village, level.random, Set.of())) {
+        for (BlockPos site : NomadArrivalSites.candidates(level, village, level.getRandom(), Set.of())) {
             NomadEntity nomad = spawnAt(level, site, planOf(group));
             if (nomad != null) {
                 group.anchor = site;
@@ -696,8 +700,8 @@ public final class NomadSpawnManager {
         BlockPos gate = village.getVisitorGatheringSpot();
         int span = GROUP_RADIUS * 2 + 1;
         for (int attempt = 0; attempt < 16; attempt++) {
-            BlockPos probe = anchor.offset(level.random.nextInt(span) - GROUP_RADIUS, 0,
-                    level.random.nextInt(span) - GROUP_RADIUS);
+            BlockPos probe = anchor.offset(level.getRandom().nextInt(span) - GROUP_RADIUS, 0,
+                    level.getRandom().nextInt(span) - GROUP_RADIUS);
             var node = graph.nearestRoutable(probe, 1, 3);
             if (!NomadArrivalSites.usable(level, village, graph, node, gate)) continue;
             BlockPos feet = node.feetPos();
@@ -713,15 +717,15 @@ public final class NomadSpawnManager {
      */
     @Nullable
     private NomadEntity spawnAt(ServerLevel level, BlockPos site, TravelerLifecycleRules.StayPlan plan) {
-        NomadEntity nomad = DynamicVillages.NOMAD.get().create(level);
+        NomadEntity nomad = Legacy.create(DynamicVillages.NOMAD.get(), level);
         if (nomad == null) return null;
         TravelerLifecycleRules.Departure schedule = TravelerLifecycleRules.departureFor(plan,
-                level.getGameTime(), level.getDayTime(), activeDepartures.values(), level.random::nextInt);
+                level.getGameTime(), level.getOverworldClockTime(), activeDepartures.values(), level.getRandom()::nextInt);
         long departure = schedule.gameTime();
-        nomad.setDepartureSchedule(departure, schedule.dayClock(), level.getDayTime());
+        nomad.setDepartureSchedule(departure, schedule.dayClock(), level.getOverworldClockTime());
         nomad.setSpawnOrigin(level, site);
         nomad.setVillageId(village.getVillageId());
-        nomad.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
+        nomad.snapTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
         nomad.setOnGround(true);
         if (!level.noCollision(nomad) || !level.addFreshEntity(nomad)) return null;
         // Every site already has a graph route to the gate (NomadArrivalSites.usable),
@@ -745,8 +749,8 @@ public final class NomadSpawnManager {
         var graph = village.getGraph();
         if (graph == null || graph.isEmpty()) return null;
         for (int attempt = 0; attempt < 96; attempt++) {
-            double angle = level.random.nextDouble() * Math.PI * 2.0;
-            int radius = 48 + level.random.nextInt(5);
+            double angle = level.getRandom().nextDouble() * Math.PI * 2.0;
+            int radius = 48 + level.getRandom().nextInt(5);
             BlockPos probe = new BlockPos(hall.getX() + (int) Math.round(Math.cos(angle) * radius),
                     gate.getY(), hall.getZ() + (int) Math.round(Math.sin(angle) * radius));
             var node = graph.nearestRoutable(probe, 3, 8);
@@ -769,14 +773,14 @@ public final class NomadSpawnManager {
 
     @Nullable
     public NomadEntity spawnNomad(ServerLevel level, BlockPos pos) {
-        NomadEntity nomad = DynamicVillages.NOMAD.get().create(level);
+        NomadEntity nomad = Legacy.create(DynamicVillages.NOMAD.get(), level);
         if (nomad == null) return null;
         TravelerLifecycleRules.Departure schedule = allocateDepartureSchedule(level);
         long departure = schedule.gameTime();
-        nomad.setDepartureSchedule(departure, schedule.dayClock(), level.getDayTime());
+        nomad.setDepartureSchedule(departure, schedule.dayClock(), level.getOverworldClockTime());
         nomad.setSpawnOrigin(level, pos);
         nomad.setVillageId(village.getVillageId());
-        nomad.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        nomad.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
         if (!level.addFreshEntity(nomad)) return null;
         activeDepartures.put(nomad.getUUID(), departure);
         village.markPersistentDataDirty();
@@ -788,7 +792,7 @@ public final class NomadSpawnManager {
 
     private void announceArrival(ServerLevel level, int groupSize, TravelerLifecycleRules.StayPlan plan) {
         Component[] pool = ARRIVAL_MESSAGES[Math.max(1, Math.min(groupSize, ARRIVAL_MESSAGES.length)) - 1];
-        Component message = villageLine(pool[level.random.nextInt(pool.length)]).withStyle(ChatFormatting.AQUA);
+        Component message = villageLine(pool[level.getRandom().nextInt(pool.length)]).withStyle(ChatFormatting.AQUA);
         Component hint = stayHint(plan);
         double radiusSq = ANNOUNCE_RADIUS * ANNOUNCE_RADIUS;
         BlockPos bell = village.getBellPos();
@@ -826,8 +830,8 @@ public final class NomadSpawnManager {
 
     private TravelerLifecycleRules.Departure allocateDepartureSchedule(ServerLevel level) {
         return TravelerLifecycleRules.staggeredDepartureSchedule(
-                level.getGameTime(), level.getDayTime(), activeDepartures.values(),
-                level.random::nextInt);
+                level.getGameTime(), level.getOverworldClockTime(), activeDepartures.values(),
+                level.getRandom()::nextInt);
     }
 
     private String shortId() { return village.getVillageId().toString().substring(0, 8); }

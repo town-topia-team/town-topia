@@ -9,7 +9,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
+import com.geckolib.cache.model.GeoBone;
+import com.geckolib.renderer.base.BoneSnapshots;
 
 import javax.annotation.Nullable;
 import java.util.Map;
@@ -125,8 +126,12 @@ final class BuilderThrow {
         out.y += high * 4f * t * (1f - t);
     }
 
-    /** After his bones are posed: his head follows what he threw, and the right arm goes up to catch the tool. */
-    static void pose(NpcEntity builder, Function<String, GeoBone> bones, float partialTick) {
+    /**
+     * After his bones are posed: his head follows what he threw, and the right arm goes up to catch the tool. The pose of this
+     * draw is in {@code snapshots} (26.3: the bones themselves never change); a snapshot holds what is added to the bone's own
+     * rest turn, so the whole turn is blended and the added part written back. It is this draw's alone: nothing to take back.
+     */
+    static void pose(NpcEntity builder, Function<String, GeoBone> bones, BoneSnapshots snapshots, float partialTick) {
         if (builder.getBuildCell() == null) return;
         Now now = of(builder, partialTick);
         if (now == null || now.inHands()) return;
@@ -137,17 +142,21 @@ final class BuilderThrow {
             Vector3f at = new Vector3f();
             at(builder, now, new Vec3(0.5, 0.5, 0.5), partialTick, at);
             float up = (float) Math.atan2(at.y - 26f / 16, Math.max(0.3, Math.hypot(at.x, at.z)));
-            head.setRotX(Mth.lerp(look, head.getRotX(), Mth.clamp(up, -0.9f, 1.05f)));
-            head.resetStateChanges();
+            // PORT-CHECK: taken that the snapshots already hold the clips' turns when the renderer asks for changes
+            // (adjustModelBonesForRender); the 26.3 code so far only wrote to them there and never read them.
+            var headPose = snapshots.get(head);
+            headPose.setRotX(Mth.lerp(look, head.baseRotX() + headPose.getRotX(), Mth.clamp(up, -0.9f, 1.05f))
+                    - head.baseRotX());
         }
         if (!now.tool() || now.back() < 0) return;
         float arm = smooth((now.time() - now.caught() + 5f) / 4.5f) * smooth((now.caught() + 6f - now.time()) / 4.5f);
         GeoBone right = bones.apply("right_arm");
         if (right == null || arm <= 0.001f) return;
-        right.setRotX(Mth.lerp(arm, right.getRotX(), ARM_UP));
-        right.setRotY(Mth.lerp(arm, right.getRotY(), 0f));
-        right.setRotZ(Mth.lerp(arm, right.getRotZ(), 0f));
-        right.resetStateChanges();
+        var armPose = snapshots.get(right);
+        armPose.setRotX(Mth.lerp(arm, right.baseRotX() + armPose.getRotX(), ARM_UP) - right.baseRotX())
+                .setRotY(Mth.lerp(arm, right.baseRotY() + armPose.getRotY(), 0f) - right.baseRotY());
+        // PORT-CHECK: setRotZ is taken to exist beside setRotX and setRotY; only those two, and getRotZ, were seen in use.
+        armPose.setRotZ(Mth.lerp(arm, right.baseRotZ() + armPose.getRotZ(), 0f) - right.baseRotZ());
     }
 
     private static float smooth(float x) {

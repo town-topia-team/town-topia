@@ -1,6 +1,5 @@
 package com.alex.test.block;
 
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -11,7 +10,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Compact chair variant with a taller back, sharing the original chair's seating behavior. */
 public class TallWoodenChairBlock extends WoodenChairBlock {
-    public static final MapCodec<TallWoodenChairBlock> CODEC = simpleCodec(TallWoodenChairBlock::new);
 
     private static final VoxelShape NORTH_SHAPE = Shapes.or(
             Block.box(3, 5.5, 3, 13, 7.5, 13),
@@ -25,11 +23,6 @@ public class TallWoodenChairBlock extends WoodenChairBlock {
 
     public TallWoodenChairBlock(Properties properties) {
         super(properties);
-    }
-
-    @Override
-    public MapCodec<TallWoodenChairBlock> codec() {
-        return CODEC;
     }
 
     @Override

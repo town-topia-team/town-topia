@@ -94,7 +94,7 @@ public final class EnchanterAway implements AwayJob {
         int already = EnchanterActivity.booksWrittenOn(npc, day);
         int perDay = EnchanterBalance.booksPerDay(levelBefore);
         double share = FULL_WORK_TICKS <= 0 ? 1.0 : Math.min(1.0, ctx.day.workTicks() / (double) FULL_WORK_TICKS);
-        double allowance = data.getDouble(TAG_BOOK_SHARE) + perDay * share * AwayClock.AWAY_PACE;
+        double allowance = data.getDoubleOr(TAG_BOOK_SHARE, 0d) + perDay * share * AwayClock.AWAY_PACE;
         int allowed = (int) Math.min(Math.floor(allowance), Math.max(0, perDay - already));
         double left = allowance - Math.floor(allowance);
         if (left > 0.0) data.putDouble(TAG_BOOK_SHARE, left);

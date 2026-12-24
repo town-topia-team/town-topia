@@ -141,13 +141,13 @@ public final class ArcherBowUtils {
      * zombie in a shot or two); its damage is scaled back to the old speed's.
      * Power adds on top as on a player's bow.
      */
-    public static net.minecraft.world.entity.projectile.AbstractArrow fullDrawArrow(
+    public static net.minecraft.world.entity.projectile.arrow.AbstractArrow fullDrawArrow(
             NpcEntity archer, ItemStack arrowStack, ItemStack bow, float speed) {
-        net.minecraft.world.entity.projectile.AbstractArrow arrow =
+        net.minecraft.world.entity.projectile.arrow.AbstractArrow arrow =
                 net.minecraft.world.entity.projectile.ProjectileUtil.getMobArrow(
                         archer, arrowStack, DAMAGE_SPEED, bow.isEmpty() ? null
                                 : com.alex.test.village.tokens.PlayerGear.effective(bow, archer.getRandom()));
-        arrow.setBaseDamage(arrow.getBaseDamage() * DAMAGE_SPEED / speed);
+        arrow.setBaseDamage(com.alex.test.util.Legacy.arrowBaseDamage(arrow) * DAMAGE_SPEED / speed);
         return arrow;
     }
 
@@ -158,7 +158,7 @@ public final class ArcherBowUtils {
     public static boolean isInfiniteShot(net.minecraft.server.level.ServerLevel level, ItemStack bow, ItemStack arrow) {
         return !bow.isEmpty() && arrow.is(Items.ARROW)
                 && net.minecraft.world.item.enchantment.EnchantmentHelper.processAmmoUse(level,
-                        com.alex.test.village.tokens.PlayerGear.effective(bow, level.random), arrow, 1) == 0;
+                        com.alex.test.village.tokens.PlayerGear.effective(bow, level.getRandom()), arrow, 1) == 0;
     }
 
     /** Arrows this archer fills its quiver to: its "Arrows to carry" setting. */

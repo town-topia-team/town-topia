@@ -1,10 +1,12 @@
 package com.alex.test.village.villagers.guard.settings;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
@@ -25,16 +27,16 @@ public final class GuardSettings {
 
         public final String displayName;
         public final Item swordItem;
-        public final ResourceLocation settingId;
+        public final Identifier settingId;
 
         SwordTier(String displayName, Item swordItem) {
             this.displayName = displayName;
             this.swordItem = swordItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = Identifier.fromNamespaceAndPath(
                     DynamicVillages.MODID, "sword_" + name().toLowerCase(Locale.ROOT));
         }
 
-        public static SwordTier bySettingId(ResourceLocation id) {
+        public static SwordTier bySettingId(Identifier id) {
             for (SwordTier tier : values()) if (tier.settingId.equals(id)) return tier;
             return null;
         }
@@ -79,7 +81,7 @@ public final class GuardSettings {
 
     private static boolean isSwordTierAllowed(CompoundTag tag, SwordTier tier) {
         String key = SWORD_TIER_KEYS[tier.ordinal()];
-        return !tag.contains(key) || tag.getBoolean(key);
+        return !tag.contains(key) || tag.getBooleanOr(key, false);
     }
 
     private static final String[] SWORD_TIER_KEYS = new String[SwordTier.values().length];
@@ -123,18 +125,18 @@ public final class GuardSettings {
     }
 
     /** Whether this guard may attack the given hostile mob type. Defaults come from {@link GuardMobPolicy}. */
-    public boolean isMobAllowed(ResourceLocation mobId) {
+    public boolean isMobAllowed(Identifier mobId) {
         if (!GuardMobPolicy.isKnownConfigurableMonster(mobId)) return false;
         CompoundTag tag = readTag();
         String key = MOB_PREFIX + mobId;
-        return tag.contains(key) ? tag.getBoolean(key) : GuardMobPolicy.defaultAllowed(mobId);
+        return tag.contains(key) ? tag.getBooleanOr(key, false) : GuardMobPolicy.defaultAllowed(mobId);
     }
 
     /** Settings key per mob type, made once (asked for every mob in every danger check). */
     private static final java.util.Map<net.minecraft.world.entity.EntityType<?>, String> MOB_KEYS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** {@link #isMobAllowed(ResourceLocation)} for a mob type, without building its key each time. */
+    /** {@link #isMobAllowed(Identifier)} for a mob type, without building its key each time. */
     public boolean isMobAllowed(net.minecraft.world.entity.EntityType<?> type) {
         if (!GuardMobPolicy.isKnownConfigurableMonster(type)) return false;
         String key = MOB_KEYS.get(type);
@@ -143,10 +145,10 @@ public final class GuardSettings {
             MOB_KEYS.put(type, key);
         }
         CompoundTag tag = readTag();
-        return tag.contains(key) ? tag.getBoolean(key) : GuardMobPolicy.defaultAllowed(type);
+        return tag.contains(key) ? tag.getBooleanOr(key, false) : GuardMobPolicy.defaultAllowed(type);
     }
 
-    public void setMobAllowed(ResourceLocation mobId, boolean allowed) {
+    public void setMobAllowed(Identifier mobId, boolean allowed) {
         if (!GuardMobPolicy.isKnownConfigurableMonster(mobId)) return;
         writeTag().putBoolean(MOB_PREFIX + mobId, allowed);
     }
@@ -197,7 +199,7 @@ public final class GuardSettings {
     public int guardPostStaySeconds() {
         CompoundTag tag = readTag();
         int seconds = tag.contains(GUARD_POST_STAY_SECONDS)
-                ? tag.getInt(GUARD_POST_STAY_SECONDS)
+                ? tag.getIntOr(GUARD_POST_STAY_SECONDS, 0)
                 : DEFAULT_GUARD_POST_STAY_SECONDS;
         return clampGuardPostStaySeconds(seconds);
     }
@@ -217,7 +219,7 @@ public final class GuardSettings {
 
     /** Cooldown guard so missing crafting resources do not cause every-tick retries. */
     public boolean canAttemptSwordAcquire(long gameTime) {
-        return gameTime >= readTag().getLong(NEXT_SWORD_ATTEMPT_AT);
+        return gameTime >= readTag().getLongOr(NEXT_SWORD_ATTEMPT_AT, 0L);
     }
 
     public void markSwordAcquireAttempt(long gameTime, int cooldownTicks) {
@@ -245,19 +247,19 @@ public final class GuardSettings {
     }
 
     private CompoundTag readTag() {
-        return villager.getBrainData().getCompound(SETTINGS);
+        return villager.getBrainData().getCompoundOrEmpty(SETTINGS);
     }
 
     private boolean readBoolean(String key, boolean defaultValue) {
         CompoundTag tag = readTag();
-        return tag.contains(key) ? tag.getBoolean(key) : defaultValue;
+        return tag.contains(key) ? tag.getBooleanOr(key, false) : defaultValue;
     }
 
     private CompoundTag writeTag() {
         CompoundTag brainData = villager.getBrainData();
-        if (!brainData.contains(SETTINGS, Tag.TAG_COMPOUND)) {
+        if (!LegacyNbt.contains(brainData, SETTINGS, Tag.TAG_COMPOUND)) {
             brainData.put(SETTINGS, new CompoundTag());
         }
-        return brainData.getCompound(SETTINGS);
+        return brainData.getCompoundOrEmpty(SETTINGS);
     }
 }

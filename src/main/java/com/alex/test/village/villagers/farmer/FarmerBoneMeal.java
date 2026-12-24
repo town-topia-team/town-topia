@@ -82,7 +82,7 @@ public final class FarmerBoneMeal {
                 || state.getBlock() instanceof BeetrootBlock) return false;
         CropDefinition definition = CropDefinitionRegistry.byCropBlock(state.getBlock());
         if (definition == null || CropDefinitionRegistry.isMature(level, pos, state, definition)) return false;
-        return bonemealable.isValidBonemealTarget(level, pos, state);
+        return bonemealable.isValidBonemealTarget(level, pos, state, net.minecraft.world.level.block.BonemealSource.MOB);
     }
 
     /** Growth stages still to go; the target with most left gains the most. */

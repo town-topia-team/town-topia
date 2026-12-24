@@ -23,12 +23,12 @@ import com.alex.test.village.cartography.VillageTrips;
 import com.alex.test.village.cartography.WorldView;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -39,13 +39,19 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.client.gui.LegacyGui;
+import com.alex.test.util.Legacy;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The village's map: flat, seen from above, as its Cartographer last drew it, with what is there right now on top.
  * Scroll zooms toward the mouse, the right button moves the map. The left button belongs to the tool in hand
  * ({@link MapTools}); with the Look tool it moves the map too.
  */
-public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMenu> {
+public final class VillageMapScreen extends SizedContainerScreen<VillageMapMenu> {
 
     static final int PAD = 8, HEADER_H = 28, TOOLS_H = 20, SIDE_W = 142, FOOTER_H = 14, GAP = 6;
     private static final int CARD_H = 40, ROW_H = 13;
@@ -175,7 +181,24 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     // Drawing
     // =========================================================================
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        if (movingWith >= 0 || tools.isDragging() || slider.isSliding()) return;
+        Hit hit = hitAt(mouseX, mouseY);
+        List<Component> lines = hit != null ? hit.tooltip() : world ? findTip(mouseX, mouseY)
+                : canvas.holds(mouseX, mouseY) ? whatIsAt(mouseX, mouseY) : List.of();
+        if (!lines.isEmpty()) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
+    }
+
+    @Override protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        // Everything is drawn in screen coordinates by extractBackground.
+    }
+
+    /**
+     * Makes the frame ready before anything of it is drawn. On 1.21.1 this stood at the top of render(); 26.3 draws
+     * the background before extractRenderState runs, so the background starts with it.
+     */
+    private void getReady() {
         hits.clear();
         // What lies out there is for those who may use the village.
         if (world && !status().friend()) world = false;
@@ -214,20 +237,11 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             canvas.paintCover(Layer.TRAILS.on ? menu.trails()::get : null, Layer.FIELDS.on ? menu.layers() : null,
                     Layer.TREES.on ? menu.layers().trees() : null);
         }
-        super.render(graphics, mouseX, mouseY, partialTick);
-        renderTooltip(graphics, mouseX, mouseY);
-        if (movingWith >= 0 || tools.isDragging() || slider.isSliding()) return;
-        Hit hit = hitAt(mouseX, mouseY);
-        List<Component> lines = hit != null ? hit.tooltip() : world ? findTip(mouseX, mouseY)
-                : canvas.holds(mouseX, mouseY) ? whatIsAt(mouseX, mouseY) : List.of();
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
-    }
-
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+        getReady();
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
@@ -240,7 +254,6 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (world) worldPage.render(graphics, font, mapLeft(), mapTop(), mapRight(), mapBottom(), mouseX, mouseY);
             else renderMap(graphics, mouseX, mouseY);
         } finally {
-            graphics.flush();
             graphics.disableScissor();
         }
         renderFooter(graphics, mouseX, mouseY);
@@ -249,7 +262,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         else renderSide(graphics, mouseX, mouseY);
     }
 
-    private void renderHeader(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int right = leftPos + imageWidth - PAD;
         if (fromMayor()) {
             right = headerButton(graphics, right, Items.WRITABLE_BOOK, Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"),
@@ -272,19 +285,19 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             right = headerButton(graphics, right, Items.MAP, Tr.s("screen.dynamicvillages.village_map.copy", "Copy"),
                     Tr.lines("screen.dynamicvillages.village_map.copy.tip",
                             "A map of the village to hold or hang up.\nTakes one empty map: yours, or one from storage."),
-                    mouseX, mouseY, () -> PacketDistributor.sendToServer(new VillageMapPayloads.Copy(menu.villageId())));
+                    mouseX, mouseY, () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.Copy(menu.villageId())));
         }
         if (!world) {
             right = headerButton(graphics, right, null, Tr.s("screen.dynamicvillages.village_map.whole", "Whole map"), List.of(),
                     mouseX, mouseY, canvas::fit);
         }
-        graphics.renderFakeItem(new ItemStack(ModItems.MAP_ROOM.get()), leftPos + PAD, topPos + 6);
+        graphics.fakeItem(new ItemStack(ModItems.MAP_ROOM.get()), leftPos + PAD, topPos + 6);
         int titleX = leftPos + PAD + 20;
-        graphics.drawString(font, StorageUi.trim(font, title.getString(), right - titleX), titleX, topPos + 10, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, title.getString(), right - titleX), titleX, topPos + 10, StorageUi.TEXT, false);
     }
 
     /** Every tool in one row; each is as wide as its word, the space left over goes to all of them alike. */
-    private void renderTools(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderTools(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         MapTools.Tool[] all = MapTools.Tool.values();
         int gap = 3, room = imageWidth - PAD * 2 - gap * (all.length - 1), words = 0;
         for (MapTools.Tool tool : all) words += font.width(tool.label());
@@ -324,7 +337,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** A button ending at {@code right}; answers where the next one to its left has to end. */
-    private int headerButton(GuiGraphics graphics, int right, @Nullable Item icon, String label, List<Component> tip,
+    private int headerButton(GuiGraphicsExtractor graphics, int right, @Nullable Item icon, String label, List<Component> tip,
                              int mouseX, int mouseY, Runnable action) {
         // In a small window the pictures do without their words, which the mouse still gets to read.
         boolean small = icon != null && imageWidth < SMALL;
@@ -335,15 +348,15 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         int width = small ? 24 : font.width(label) + (icon == null ? 12 : 28);
         int x = right - width, y = topPos + 4;
         StorageUi.button(graphics, font, x, y, width, 20, "", StorageUi.inside(mouseX, mouseY, x, y, width, 20), true);
-        if (icon != null) graphics.renderFakeItem(new ItemStack(icon), x + 4, y + 2);
-        if (!small) graphics.drawString(font, label, x + (icon == null ? 6 : 23), y + 6, StorageUi.TEXT, false);
+        if (icon != null) graphics.fakeItem(new ItemStack(icon), x + 4, y + 2);
+        if (!small) LegacyGui.text(graphics, font, label, x + (icon == null ? 6 : 23), y + 6, StorageUi.TEXT, false);
         hit(x, y, width, 20, action, tip);
         return x - 4;
     }
 
     private List<MapPage.Mark> buildings() { return painted == null ? menu.layers().buildings() : painted.marks(); }
 
-    private void renderMap(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderMap(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         canvas.drawGround(graphics);
         // An old map shows the ground and the buildings of its day; everything else is about now.
         boolean now = painted == null;
@@ -356,9 +369,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             MapRoadMarks.render(graphics, canvas, menu.roads(), pickedRoad, points ? roadAt(mouseX, mouseY) : null);
         }
         if (Layer.BUILDINGS.on) renderBuildings(graphics, buildings(), under);
-        // Item pictures stand 150 in front of the paper: what follows goes over them.
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 200);
+        // What follows goes over the buildings' item pictures: it is drawn after them.
         canvas.frame(graphics, canvas.minX(), canvas.minZ(), canvas.minX() + canvas.width(), canvas.minZ() + canvas.depth(), 1, LAND_EDGE);
         if (now && (tools.tool() == MapTools.Tool.BORDER || menu.border().stage() != BorderOrder.Stage.NONE)) {
             int next = nextBorder();
@@ -371,15 +382,16 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (Layer.PATROLS.on && status().friend()) {
                 boolean points = canvas.holds(mouseX, mouseY) && !tools.isDragging();
                 MapPatrolMarks.render(graphics, font, canvas, menu.patrols(), pickedPatrol, points ? patrolAt(mouseX, mouseY) : null);
-                graphics.pose().translate(0, 0, 1);
             }
             tools.renderDrag(graphics);
             if (Layer.RAIDS.on && status().friend()) MapRaidMarks.render(graphics, canvas, menu.raids());
         }
-        // Item pictures again: the dots and the arrow go over them, but stay under a tooltip (400).
-        graphics.pose().translate(0, 0, 180);
-        if (now && Layer.VILLAGERS.on) for (VillageMapMenu.Dot dot : menu.dots()) renderDot(graphics, dot);
-        graphics.flush();
+        // Item pictures again: the dots and the arrow go over them, but stay under a tooltip, which the game draws last.
+        if (now && Layer.VILLAGERS.on) {
+            VillageMapCanvas.Shapes dots = new VillageMapCanvas.Shapes(graphics);
+            for (VillageMapMenu.Dot dot : menu.dots()) renderDot(dots, dot);
+            dots.draw();
+        }
         renderYou(graphics);
         if (now && status().drawn() == 0) {
             String nothing = status().noted() > 0
@@ -392,17 +404,17 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             for (net.minecraft.util.FormattedCharSequence line : lines) w = Math.max(w, font.width(line));
             int cx = (mapLeft() + mapRight()) / 2, y = (mapTop() + mapBottom()) / 2 - lines.size() * 5;
             graphics.fill(cx - w / 2 - 6, y - 5, cx + w / 2 + 6, y + lines.size() * 10 + 4, 0xE0202020);
-            for (int i = 0; i < lines.size(); i++) graphics.drawCenteredString(font, lines.get(i), cx, y + i * 10, StorageUi.TEXT);
+            for (int i = 0; i < lines.size(); i++) LegacyGui.centeredText(graphics, font, lines.get(i), cx, y + i * 10, StorageUi.TEXT);
         }
-        graphics.pose().popPose();
     }
 
-    private void renderBuildings(GuiGraphics graphics, List<MapPage.Mark> marks, @Nullable MapPage.Mark under) {
+    private void renderBuildings(GuiGraphicsExtractor graphics, List<MapPage.Mark> marks, @Nullable MapPage.Mark under) {
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
         for (MapPage.Mark mark : marks) {
-            canvas.box(graphics, mark.minX(), mark.minZ(), mark.maxX() + 1, mark.maxZ() + 1, BUILDING_FILL);
-            canvas.frame(graphics, mark.minX(), mark.minZ(), mark.maxX() + 1, mark.maxZ() + 1, 1, mark == under ? BUILDING_LIT : BUILDING_EDGE);
+            canvas.box(shapes, mark.minX(), mark.minZ(), mark.maxX() + 1, mark.maxZ() + 1, BUILDING_FILL);
+            canvas.frame(shapes, mark.minX(), mark.minZ(), mark.maxX() + 1, mark.maxZ() + 1, 1, mark == under ? BUILDING_LIT : BUILDING_EDGE);
         }
-        graphics.flush();
+        shapes.draw();
         for (MapPage.Mark mark : marks) {
             Item icon = itemOf(mark.icon());
             double across = (Math.min(mark.maxX() - mark.minX(), mark.maxZ() - mark.minZ()) + 1) * canvas.scale();
@@ -410,20 +422,20 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             float size = (float) Math.min(16, across * 0.8);
             if (icon == null || size < 7) continue;
             double x = canvas.screenX((mark.minX() + mark.maxX() + 1) / 2.0), y = canvas.screenY((mark.minZ() + mark.maxZ() + 1) / 2.0);
-            graphics.pose().pushPose();
-            graphics.pose().translate(x - size / 2, y - size / 2, 0);
-            graphics.pose().scale(size / 16f, size / 16f, 1f);
-            graphics.renderFakeItem(new ItemStack(icon), 0, 0);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate((float) (x - size / 2), (float) (y - size / 2));
+            graphics.pose().scale(size / 16f, size / 16f);
+            graphics.fakeItem(new ItemStack(icon), 0, 0);
+            graphics.pose().popMatrix();
         }
     }
 
-    private void renderDot(GuiGraphics graphics, VillageMapMenu.Dot dot) {
+    private void renderDot(VillageMapCanvas.Shapes shapes, VillageMapMenu.Dot dot) {
         double[] spot = menu.dotSpot(dot);
         double x = canvas.screenX(spot[0]), y = canvas.screenY(spot[1]);
         double half = dot.job() == Profession.CHILD ? 1.5 : 2.5;
-        VillageMapCanvas.quad(graphics, x - half, y - half, x + half, y + half, 0xFF101010);
-        VillageMapCanvas.quad(graphics, x - half + 1, y - half + 1, x + half - 1, y + half - 1, dotColour(dot.job()));
+        shapes.quad(x - half, y - half, x + half, y + half, 0xFF101010);
+        shapes.quad(x - half + 1, y - half + 1, x + half - 1, y + half - 1, dotColour(dot.job()));
     }
 
     /** Defenders red, farmers and lumberjacks green, the Cartographer gold, everyone else white. */
@@ -437,7 +449,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** The player's own arrow; past the edge of what is shown it sits at the edge, smaller. */
-    private void renderYou(GuiGraphics graphics) {
+    private void renderYou(GuiGraphicsExtractor graphics) {
         LocalPlayer you = Minecraft.getInstance().player;
         if (you == null) return;
         double x = canvas.screenX(you.getX()), y = canvas.screenY(you.getZ());
@@ -446,19 +458,20 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         arrow(graphics, atX, atY, you.getYRot(), off ? 0.65f : 1f, off ? 0xFFBBBBBB : 0xFFFFFFFF);
     }
 
-    static void arrow(GuiGraphics graphics, double x, double y, float yaw, float size, int colour) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().mulPose(com.mojang.math.Axis.ZP.rotationDegrees(yaw + 180));
-        graphics.pose().scale(size, size, 1f);
+    static void arrow(GuiGraphicsExtractor graphics, double x, double y, float yaw, float size, int colour) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) x, (float) y);
+        graphics.pose().rotate((yaw + 180) * Mth.DEG_TO_RAD);
+        graphics.pose().scale(size, size);
         // Pointing up: a dark shape one pixel larger all round, then the light one.
-        for (int row = 0; row < 9; row++) VillageMapCanvas.quad(graphics, -(row / 2.0) - 1.2, row - 6, row / 2.0 + 1.2, row - 5 + 0.2, 0xFF101010);
-        for (int row = 1; row < 8; row++) VillageMapCanvas.quad(graphics, -(row / 2.0) + 0.2, row - 5.4, row / 2.0 - 0.2, row - 4.4, colour);
-        graphics.pose().popPose();
-        graphics.flush();
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
+        for (int row = 0; row < 9; row++) shapes.quad(-(row / 2.0) - 1.2, row - 6, row / 2.0 + 1.2, row - 5 + 0.2, 0xFF101010);
+        for (int row = 1; row < 8; row++) shapes.quad(-(row / 2.0) + 0.2, row - 5.4, row / 2.0 - 0.2, row - 4.4, colour);
+        shapes.draw();
+        graphics.pose().popMatrix();
     }
 
-    private void renderFooter(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderFooter(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (showsSlider()) slider.render(graphics, font, mapLeft(), mapBottom() + 3, mapRight() - mapLeft(), mouseX, mouseY);
         int y = mapBottom() + 5 + (showsSlider() ? MapSlider.HEIGHT : 0);
         Component answer = tools.isDragging() ? null : menu.answer();
@@ -476,29 +489,25 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                     (int) Math.floor(canvas.blockX(mouseX)), (int) Math.floor(canvas.blockZ(mouseY)));
         }
         int placeW = place.isEmpty() ? 0 : font.width(place) + 8;
-        if (placeW > 0) graphics.drawString(font, place, mapRight() - placeW + 8, y, StorageUi.MUTED, false);
+        if (placeW > 0) LegacyGui.text(graphics, font, place, mapRight() - placeW + 8, y, StorageUi.MUTED, false);
         String say = answer != null ? answer.getString() : world ? worldHint() : slider.isPast() ? slider.say() : tools.say();
-        graphics.drawString(font, StorageUi.trim(font, say, width - placeW), mapLeft(), y, colour, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, say, width - placeW), mapLeft(), y, colour, false);
         if (font.width(say) > width - placeW) hit(mapLeft(), y - 1, width, 10, null, List.of(Component.literal(say)));
     }
 
-    /** Over the pictures on the map and the dots, under a tooltip. */
-    private void renderLongAnswer(GuiGraphics graphics, Component answer, int colour) {
+    /** Over the pictures on the map and the dots, under a tooltip: drawn after the map, and the game draws a tooltip last. */
+    private void renderLongAnswer(GuiGraphicsExtractor graphics, Component answer, int colour) {
         List<net.minecraft.util.FormattedCharSequence> lines = font.split(answer, mapRight() - mapLeft() - 12);
         int top = mapBottom() - lines.size() * 10 - 5;
-        graphics.flush();
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 390);
         graphics.fill(mapLeft(), top, mapRight(), mapBottom(), 0xF0202020);
-        for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), mapLeft() + 6, top + 4 + i * 10, colour, false);
-        graphics.pose().popPose();
+        for (int i = 0; i < lines.size(); i++) LegacyGui.text(graphics, font, lines.get(i), mapLeft() + 6, top + 4 + i * 10, colour, false);
     }
 
     // =========================================================================
     // The side
     // =========================================================================
 
-    private void renderSide(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderSide(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = sideLeft() + 6, y = sideTop() + 6, width = SIDE_W - 12;
         y = renderCard(graphics, x, y, width) + 8;
         for (MapPatrols.Drawn drawn : menu.patrols().patrols()) {
@@ -527,7 +536,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             return;
         }
         fieldSpot = null;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.layers", "Show"), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.layers", "Show"), x, y, StorageUi.GOLD, false);
         y += 11;
         // In a small window the rows move together, so the last ones don't fall off the side.
         int rowH = Mth.clamp((sideBottom() - 4 - y) / Layer.values().length, 10, ROW_H);
@@ -565,7 +574,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         return find == null ? List.of() : worldPage.about(find, daysAgo(find.day()));
     }
 
-    private void renderWorldSide(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderWorldSide(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = sideLeft() + 6, width = SIDE_W - 12;
         int y = renderCard(graphics, x, sideTop() + 6, width) + 8;
         WorldView view = menu.world();
@@ -574,9 +583,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             y = renderAbout(graphics, worldPage.about(find, daysAgo(find.day())), x, y, width, mouseX, mouseY, () -> worldPage.picked = 0) + 6;
             boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 20);
             StorageUi.button(graphics, font, x, y, width, 20, "", hover, true);
-            graphics.renderFakeItem(new ItemStack(Items.FILLED_MAP), x + 4, y + 2);
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.take_map", "Take a map"), width - 28), x + 24, y + 6, StorageUi.TEXT, false);
-            hit(x, y, width, 20, () -> PacketDistributor.sendToServer(new VillageMapPayloads.TakeFindMap(menu.villageId(), find.id())),
+            graphics.fakeItem(new ItemStack(Items.FILLED_MAP), x + 4, y + 2);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.take_map", "Take a map"), width - 28), x + 24, y + 6, StorageUi.TEXT, false);
+            hit(x, y, width, 20, () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.TakeFindMap(menu.villageId(), find.id())),
                     find.mapTaken() ? Tr.lines("screen.dynamicvillages.village_map.trip.take_map.again.tip",
                             "A map with this place marked on it.\nTakes one empty map: yours, or one from storage.")
                     : Tr.lines("screen.dynamicvillages.village_map.trip.take_map.tip",
@@ -591,8 +600,8 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         }
     }
 
-    private void renderAway(GuiGraphics graphics, WorldView view, int x, int y, int width) {
-        graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.away", "%s is away",
+    private void renderAway(GuiGraphicsExtractor graphics, WorldView view, int x, int y, int width) {
+        LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.away", "%s is away",
                 view.who().isBlank() ? Profession.CARTOGRAPHER.shownName() : view.who()), width), x, y, StorageUi.GOLD, false);
         y = lookingFor(graphics, view, x, y + 13, width);
         String back = view.days() <= 0 ? Tr.s("screen.dynamicvillages.village_map.trip.back_today", "Back today")
@@ -603,15 +612,15 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                 "Nothing can happen to the Cartographer out there. Days while the village rests don't count."), x, y, width, StorageUi.MUTED);
     }
 
-    private int lookingFor(GuiGraphics graphics, WorldView view, int x, int y, int width) {
+    private int lookingFor(GuiGraphicsExtractor graphics, WorldView view, int x, int y, int width) {
         if (view.goal() == null) return y;
-        graphics.renderFakeItem(MapWorldPage.icon(view.goal()), x, y);
-        graphics.drawString(font, StorageUi.trim(font, TripWords.name(view.goal()).getString(), width - 21), x + 21, y + 4, StorageUi.TEXT, false);
+        graphics.fakeItem(MapWorldPage.icon(view.goal()), x, y);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, TripWords.name(view.goal()).getString(), width - 21), x + 21, y + 4, StorageUi.TEXT, false);
         return y + 21;
     }
 
-    private void renderPacking(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.packing", "Leaves soon"), width), x, y, StorageUi.GOLD, false);
+    private void renderPacking(GuiGraphicsExtractor graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
+        LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.trip.packing", "Leaves soon"), width), x, y, StorageUi.GOLD, false);
         y = lookingFor(graphics, view, x, y + 13, width);
         String waits = switch (view.waits()) {
             case NOTHING -> Tr.s("screen.dynamicvillages.village_map.trip.wait.nothing", "Finishes the work at hand, then packs and goes.");
@@ -629,13 +638,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         if (!mayDraw() || view.goal() == null) return;
         boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 16);
         StorageUi.button(graphics, font, x, y, width, 16, Tr.s("screen.dynamicvillages.village_map.border.cancel", "Call it off"), hover, true);
-        hit(x, y, width, 16, () -> PacketDistributor.sendToServer(new VillageMapPayloads.OrderTrip(menu.villageId(), view.goal(), false)),
+        hit(x, y, width, 16, () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.OrderTrip(menu.villageId(), view.goal(), false)),
                 Tr.lines("screen.dynamicvillages.village_map.trip.cancel.tip", "The Cartographer stays home."));
     }
 
     /** What a trip can look for: a click sends the Cartographer off. */
-    private void renderTripChoice(GuiGraphics graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.trip.send", "Send on a trip"), x, y, StorageUi.GOLD, false);
+    private void renderTripChoice(GuiGraphicsExtractor graphics, WorldView view, int x, int y, int width, int mouseX, int mouseY) {
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.trip.send", "Send on a trip"), x, y, StorageUi.GOLD, false);
         hit(x, y - 1, width, 10, null, Tr.lines("screen.dynamicvillages.village_map.trip.send.tip",
                 "The Cartographer is gone for 2 to 3 days\nand comes back with one place of the kind you pick.\nNothing can happen to anyone on a trip."));
         y += 12;
@@ -646,15 +655,15 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, rowH - 1);
             StorageUi.row(graphics, x, y, width, rowH - 1, false, hover && ready);
             float size = Math.min(16, rowH - 2);
-            graphics.pose().pushPose();
-            graphics.pose().translate(x + 3, y + (rowH - 1 - size) / 2, 0);
-            graphics.pose().scale(size / 16f, size / 16f, 1f);
-            graphics.renderFakeItem(MapWorldPage.icon(goal), 0, 0);
-            graphics.pose().popPose();
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(x + 3, y + (rowH - 1 - size) / 2);
+            graphics.pose().scale(size / 16f, size / 16f);
+            graphics.fakeItem(MapWorldPage.icon(goal), 0, 0);
+            graphics.pose().popMatrix();
             String right = open ? "" : Tr.s("screen.dynamicvillages.village_map.border.level", "Level %s", needs);
-            graphics.drawString(font, StorageUi.trim(font, TripWords.name(goal).getString(), width - 28 - font.width(right)), x + 22, y + (rowH - 8) / 2,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, TripWords.name(goal).getString(), width - 28 - font.width(right)), x + 22, y + (rowH - 8) / 2,
                     ready ? StorageUi.TEXT : StorageUi.MUTED, false);
-            graphics.drawString(font, right, x + width - 4 - font.width(right), y + (rowH - 8) / 2, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, right, x + width - 4 - font.width(right), y + (rowH - 8) / 2, StorageUi.MUTED, false);
             List<Component> tip = new ArrayList<>();
             tip.add(TripWords.name(goal));
             for (Component line : goalTip(goal)) tip.add(line.copy().withColor(StorageUi.MUTED));
@@ -662,7 +671,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (why != null) tip.add(why.copy().withColor(StorageUi.DENIED));
             hit(x, y, width, rowH - 1, !mayDraw() ? null : () -> {
                 if (why != null) menu.applyAnswer(false, why);
-                else PacketDistributor.sendToServer(new VillageMapPayloads.OrderTrip(menu.villageId(), goal, true));
+                else ClientPacketDistributor.sendToServer(new VillageMapPayloads.OrderTrip(menu.villageId(), goal, true));
             }, tip);
             y += rowH;
         }
@@ -682,15 +691,15 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** What a trip takes from storage; red where there is too little. */
-    private int renderSupplies(GuiGraphics graphics, WorldView view, int x, int y, int width) {
+    private int renderSupplies(GuiGraphicsExtractor graphics, WorldView view, int x, int y, int width) {
         if (y + 16 > sideBottom()) return y;
         int each = width / VillageTrips.SUPPLIES.size();
         for (int i = 0; i < VillageTrips.SUPPLIES.size(); i++) {
             VillageTrips.Supply supply = VillageTrips.SUPPLIES.get(i);
             boolean enough = view.stock()[i] >= supply.count();
             int at = x + i * each;
-            graphics.renderFakeItem(new ItemStack(supply.item()), at, y);
-            graphics.drawString(font, "x" + supply.count(), at + 18, y + 5, enough ? StorageUi.MUTED : StorageUi.DENIED, false);
+            graphics.fakeItem(new ItemStack(supply.item()), at, y);
+            LegacyGui.text(graphics, font, "x" + supply.count(), at + 18, y + 5, enough ? StorageUi.MUTED : StorageUi.DENIED, false);
         }
         hit(x, y, width, 16, null, Tr.lines("screen.dynamicvillages.village_map.trip.supplies.tip",
                 "Taken from storage for a trip.\nThe compass comes back, and all of it does\nwhen nothing was found."));
@@ -698,17 +707,17 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** The clicked field: how it does, and which farmer works it first. */
-    private void renderField(GuiGraphics graphics, MapLayers.Field field, int x, int y, int width, int mouseX, int mouseY) {
+    private void renderField(GuiGraphicsExtractor graphics, MapLayers.Field field, int x, int y, int width, int mouseX, int mouseY) {
         y = renderAbout(graphics, fieldTip(field), x, y, width, mouseX, mouseY, () -> fieldSpot = null);
         if (!status().friend()) return;
         y += 5;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.main_farmer", "Works it first"), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.main_farmer", "Works it first"), x, y, StorageUi.GOLD, false);
         hit(x, y - 1, width, 10, null, Tr.lines("screen.dynamicvillages.village_map.main_farmer.tip",
                 "A farmer picked here looks after this field\nbefore any other. The others still help out,\nand it helps them once its own field is done."));
         y += 12;
         List<MapLayers.Worker> farmers = menu.layers().farmers();
         if (farmers.isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.no_farmers", "No farmers here"), x, y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.no_farmers", "No farmers here"), x, y, StorageUi.MUTED, false);
             return;
         }
         List<Person> rows = new ArrayList<>();
@@ -716,14 +725,14 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         for (MapLayers.Worker farmer : farmers) {
             boolean first = field.mains().contains(farmer.id());
             rows.add(new Person(farmer.name().isBlank() ? Profession.FARMER.shownName() : farmer.name(), "", first,
-                    () -> PacketDistributor.sendToServer(new VillageMapPayloads.MainFarmer(
+                    () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.MainFarmer(
                             menu.villageId(), field.id(), farmer.id(), !first, spot[0], spot[1]))));
         }
         renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
     }
 
     /** The clicked patrol: how long it is, and which guards walk it. */
-    private void renderPatrol(GuiGraphics graphics, MapPatrols.Drawn drawn, int x, int y, int width, int mouseX, int mouseY) {
+    private void renderPatrol(GuiGraphicsExtractor graphics, MapPatrols.Drawn drawn, int x, int y, int width, int mouseX, int mouseY) {
         int patrol = drawn.route().id();
         List<Component> about = new ArrayList<>(MapPatrolMarks.about(drawn));
         // The side is narrow: the length gets a line for each part of it.
@@ -733,7 +742,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         about.add(2, Component.literal(drawn.route().loop() ? Tr.s("screen.dynamicvillages.village_map.patrol.is_round", "Walked round and round")
                 : Tr.s("screen.dynamicvillages.village_map.patrol.is_line", "Walked there and back")).withColor(StorageUi.MUTED));
         y = renderAbout(graphics, about, x, y, width, mouseX, mouseY, () -> pickedPatrol = 0) + 5;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.patrol.guards", "Walk it"), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.patrol.guards", "Walk it"), x, y, StorageUi.GOLD, false);
         hit(x, y - 1, width, 10, null, Tr.lines("screen.dynamicvillages.village_map.patrol.guards.tip",
                 "Click a guard to put them on this patrol, or take them off it.\nGuards go in pairs, and pairs keep apart.\nThey walk it during their shift. Fights always come first."));
         y += 12;
@@ -744,28 +753,28 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
                     : guard.posts() ? Tr.s("screen.dynamicvillages.village_map.patrol.posts", "Posts")
                     : Tr.s("screen.dynamicvillages.village_map.patrol.free", "Free");
             rows.add(new Person(guard.name().isBlank() ? Profession.GUARD.shownName() : guard.name(), now, walks,
-                    () -> PacketDistributor.sendToServer(new VillageMapPayloads.Walker(menu.villageId(), guard.id(), patrol, !walks))));
+                    () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.Walker(menu.villageId(), guard.id(), patrol, !walks))));
         }
         if (rows.isEmpty()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.no_guards", "No guards here"), x, y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.no_guards", "No guards here"), x, y, StorageUi.MUTED, false);
             return;
         }
         renderPeople(graphics, rows, x, y, width, mouseX, mouseY);
     }
 
     /** With the Road tool in hand: what the next road is made of, and how wide it is. */
-    private void renderRoadChoice(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.road.made_of", "Made of"), x, y, StorageUi.GOLD, false);
+    private void renderRoadChoice(GuiGraphicsExtractor graphics, int x, int y, int width, int mouseX, int mouseY) {
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.road.made_of", "Made of"), x, y, StorageUi.GOLD, false);
         y += 12;
         for (MapRoads.Kind kind : MapRoads.Kind.values()) {
             boolean picked = tools.roadKind == kind, hover = StorageUi.inside(mouseX, mouseY, x, y, width, 17);
             StorageUi.row(graphics, x, y, width, 17, picked, hover);
-            graphics.renderFakeItem(MapRoadMarks.icon(kind), x + 2, y);
+            graphics.fakeItem(MapRoadMarks.icon(kind), x + 2, y);
             int stock = menu.roads().stock()[kind.ordinal()];
             String has = kind.dug() ? "" : String.valueOf(stock);
-            graphics.drawString(font, StorageUi.trim(font, MapRoadMarks.kindName(kind), width - 28 - font.width(has)), x + 21, y + 5,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, MapRoadMarks.kindName(kind), width - 28 - font.width(has)), x + 21, y + 5,
                     picked ? StorageUi.TEXT : StorageUi.MUTED, false);
-            graphics.drawString(font, has, x + width - 4 - font.width(has), y + 5, stock > 0 ? StorageUi.MUTED : StorageUi.DENIED, false);
+            LegacyGui.text(graphics, font, has, x + width - 4 - font.width(has), y + 5, stock > 0 ? StorageUi.MUTED : StorageUi.DENIED, false);
             hit(x, y, width, 17, () -> tools.roadKind = kind, kind.dug()
                     ? Tr.lines("screen.dynamicvillages.village_map.road.kind.path.tip",
                             "Dug with a shovel, needs no blocks.\nOnly on grass and dirt.")
@@ -774,7 +783,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             y += 18;
         }
         y += 4;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.road.width", "How wide"), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.road.width", "How wide"), x, y, StorageUi.GOLD, false);
         y += 12;
         int half = (width - 4) / 2;
         for (int wide = MapRoads.NARROW; wide <= MapRoads.WIDE; wide++) {
@@ -787,7 +796,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
         for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(Tr.s("screen.dynamicvillages.village_map.road.note",
                 "Water, rooms, fields and placed stone are left out.")), width)) {
             if (y + 9 > sideBottom() - 2) break;
-            graphics.drawString(font, line, x, y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, line, x, y, StorageUi.MUTED, false);
             y += 10;
         }
     }
@@ -806,9 +815,9 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** With the Border tool in hand: how big the village is, what the next step costs, and how far an order is. */
-    private void renderBorder(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
+    private void renderBorder(GuiGraphicsExtractor graphics, int x, int y, int width, int mouseX, int mouseY) {
         BorderView border = menu.border();
-        graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.border.now", "Border: %s chunks", border.chunks()), width), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.border.now", "Border: %s chunks", border.chunks()), width), x, y, StorageUi.GOLD, false);
         y += 11;
         int across = VillageBorder.blocks(border.chunks());
         y = lines(graphics, Tr.s("screen.dynamicvillages.village_map.area.size", "%1$s by %2$s blocks", across, across), x, y, width, StorageUi.MUTED) + 5;
@@ -824,7 +833,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (!status().owner()) return;
             boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 16);
             StorageUi.button(graphics, font, x, y, width, 16, Tr.s("screen.dynamicvillages.village_map.border.cancel", "Call it off"), hover, true);
-            hit(x, y, width, 16, () -> PacketDistributor.sendToServer(new VillageMapPayloads.OrderBorder(menu.villageId(), 0)),
+            hit(x, y, width, 16, () -> ClientPacketDistributor.sendToServer(new VillageMapPayloads.OrderBorder(menu.villageId(), 0)),
                     Tr.lines("screen.dynamicvillages.village_map.border.cancel.tip", "The village stays as it is\nand the emeralds come back."));
             return;
         }
@@ -837,15 +846,15 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             boolean ready = next && open && status().owner() && border.emeralds() >= offer.price();
             boolean hover = StorageUi.inside(mouseX, mouseY, x, y, width, 18);
             StorageUi.row(graphics, x, y, width, 18, false, hover && ready);
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.village_map.border.size", "%s chunks", offer.size()), x + 5, y + 5, ready ? StorageUi.TEXT : StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.village_map.border.size", "%s chunks", offer.size()), x + 5, y + 5, ready ? StorageUi.TEXT : StorageUi.MUTED, false);
             String right = !open ? Tr.s("screen.dynamicvillages.village_map.border.level", "Level %s", offer.level())
                     : offer.price() == 0 ? Tr.s("screen.dynamicvillages.village_map.border.free", "Free") : String.valueOf(offer.price());
             int rightX = x + width - 5 - font.width(right);
             if (open && offer.price() > 0) {
                 rightX -= 14;
-                graphics.renderFakeItem(new ItemStack(Items.EMERALD), x + width - 18, y + 1);
+                graphics.fakeItem(new ItemStack(Items.EMERALD), x + width - 18, y + 1);
             }
-            graphics.drawString(font, right, rightX, y + 5, next && open && border.emeralds() < offer.price() ? StorageUi.DENIED : ready ? StorageUi.TEXT : StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, right, rightX, y + 5, next && open && border.emeralds() < offer.price() ? StorageUi.DENIED : ready ? StorageUi.TEXT : StorageUi.MUTED, false);
             List<Component> tip = new ArrayList<>(Tr.lines("screen.dynamicvillages.village_map.border.offer.tip",
                     "Makes the village one chunk bigger on every side.\nThe Cartographer marks the edge first, then it grows."));
             Component why = !next ? Tr.c("screen.dynamicvillages.village_map.border.no.step", "The border grows one step at a time.")
@@ -856,7 +865,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (why != null) tip.add(why.copy().withColor(StorageUi.DENIED));
             hit(x, y, width, 18, () -> {
                 if (why != null) menu.applyAnswer(false, why);
-                else PacketDistributor.sendToServer(new VillageMapPayloads.OrderBorder(menu.villageId(), offer.size()));
+                else ClientPacketDistributor.sendToServer(new VillageMapPayloads.OrderBorder(menu.villageId(), offer.size()));
             }, tip);
             y += 19;
         }
@@ -868,26 +877,26 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     /** Words over as many lines as they need, as far as the side goes; answers where they end. */
-    private int lines(GuiGraphics graphics, String text, int x, int y, int width, int colour) {
+    private int lines(GuiGraphicsExtractor graphics, String text, int x, int y, int width, int colour) {
         for (net.minecraft.util.FormattedCharSequence line : font.split(Component.literal(text), width)) {
             if (y + 9 > sideBottom() - 2) break;
-            graphics.drawString(font, line, x, y, colour, false);
+            LegacyGui.text(graphics, font, line, x, y, colour, false);
             y += 10;
         }
         return y;
     }
 
     /** What was clicked, its name first, with a button back to the list of what to show; answers where it ends. */
-    private int renderAbout(GuiGraphics graphics, List<Component> about, int x, int y, int width, int mouseX, int mouseY, Runnable leave) {
+    private int renderAbout(GuiGraphicsExtractor graphics, List<Component> about, int x, int y, int width, int mouseX, int mouseY, Runnable leave) {
         String back = Tr.s("screen.dynamicvillages.village_map.field.back", "Back");
         int backW = font.width(back) + 8;
         StorageUi.button(graphics, font, x + width - backW, y - 3, backW, 13, back,
                 StorageUi.inside(mouseX, mouseY, x + width - backW, y - 3, backW, 13), true);
         hit(x + width - backW, y - 3, backW, 13, leave, List.of());
-        graphics.drawString(font, StorageUi.trim(font, about.get(0).getString(), width - backW - 4), x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, about.get(0).getString(), width - backW - 4), x, y, StorageUi.GOLD, false);
         y += 13;
         for (int i = 1; i < about.size(); i++, y += 10) {
-            graphics.drawString(font, StorageUi.trim(font, about.get(i).getString(), width), x, y,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, about.get(i).getString(), width), x, y,
                     about.get(i).getStyle().getColor() == null ? StorageUi.MUTED : 0xFF000000 | about.get(i).getStyle().getColor().getValue(), false);
         }
         return y;
@@ -896,7 +905,7 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     /** One villager in the side's list: the name, what it does now, and what a click does. */
     private record Person(String name, String now, boolean picked, Runnable click) {}
 
-    private void renderPeople(GuiGraphics graphics, List<Person> people, int x, int y, int width, int mouseX, int mouseY) {
+    private void renderPeople(GuiGraphicsExtractor graphics, List<Person> people, int x, int y, int width, int mouseX, int mouseY) {
         int rows = Math.max(1, (sideBottom() - 6 - y) / 14);
         listMaxScroll = Math.max(0, people.size() - rows);
         listScroll = Mth.clamp(listScroll, 0, listMaxScroll);
@@ -907,32 +916,32 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             boolean hover = StorageUi.inside(mouseX, mouseY, x, rowY, rowW, 13);
             StorageUi.row(graphics, x, rowY, rowW, 13, person.picked(), hover && mayDraw());
             int nowW = person.now().isEmpty() ? 0 : font.width(person.now()) + 4;
-            graphics.drawString(font, StorageUi.trim(font, person.name(), rowW - 8 - nowW), x + 4, rowY + 3, person.picked() ? StorageUi.TEXT : StorageUi.MUTED, false);
-            if (nowW > 0) graphics.drawString(font, person.now(), x + rowW - nowW, rowY + 3, 0xFF808080, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, person.name(), rowW - 8 - nowW), x + 4, rowY + 3, person.picked() ? StorageUi.TEXT : StorageUi.MUTED, false);
+            if (nowW > 0) LegacyGui.text(graphics, font, person.now(), x + rowW - nowW, rowY + 3, 0xFF808080, false);
             hit(x, rowY, rowW, 13, mayDraw() ? person.click() : null, List.of());
         }
         if (listMaxScroll > 0) StorageUi.scrollbar(graphics, x + width - 4, y, rows * 14 - 1, listScroll, listMaxScroll, rows);
     }
 
     /** Who draws the map, and how far it is. */
-    private int renderCard(GuiGraphics graphics, int x, int y, int width) {
+    private int renderCard(GuiGraphicsExtractor graphics, int x, int y, int width) {
         MapStatus status = status();
         boolean somebody = status.level() > 0;
         StorageUi.row(graphics, x, y, width, CARD_H, false, false);
         graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, somebody ? StorageUi.ACCENT : StorageUi.DENIED);
-        graphics.renderFakeItem(new ItemStack(ModItems.CARTOGRAPHER_TOKEN.get()), x + 7, y + 12);
+        graphics.fakeItem(new ItemStack(ModItems.CARTOGRAPHER_TOKEN.get()), x + 7, y + 12);
         int textX = x + 27, textW = width - 30;
         String who = somebody ? status.mapmaker().isBlank() ? Profession.CARTOGRAPHER.shownName() : status.mapmaker()
                 : Tr.s("screen.dynamicvillages.village_map.nobody", "No Cartographer");
-        graphics.drawString(font, StorageUi.trim(font, who, textW), textX, y + 6, somebody ? StorageUi.TEXT : StorageUi.DENIED, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, who, textW), textX, y + 6, somebody ? StorageUi.TEXT : StorageUi.DENIED, false);
         if (somebody) {
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.level", "Level %s", status.level()), textW),
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("screen.dynamicvillages.village_map.level", "Level %s", status.level()), textW),
                     textX, y + 17, StorageUi.MUTED, false);
         }
         int percent = status.drawn() >= status.chunks() ? 100 : Math.min(99, status.drawn() * 100 / Math.max(1, status.chunks()));
         String far = percent < 100 ? Tr.s("screen.dynamicvillages.village_map.percent", "Drawn: %s%%", percent)
                 : Tr.s("screen.dynamicvillages.village_map.newest", "Latest: %s", daysAgo(status.newest()));
-        graphics.drawString(font, StorageUi.trim(font, far, textW), textX, y + 28, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, far, textW), textX, y + 28, StorageUi.MUTED, false);
         hit(x, y, width, CARD_H, null, somebody
                 ? Tr.lines("screen.dynamicvillages.village_map.card.tip",
                         "Every day the Cartographer walks to the oldest parts of the map,\nlooks round and draws them again at the map table.\nBuildings, fields, trees and villagers are always shown as they are now.")
@@ -1032,19 +1041,19 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     }
 
     static String fieldName(MapLayers.Field field) {
-        ResourceLocation id = field.crop().isBlank() ? null : ResourceLocation.tryParse(field.crop());
+        Identifier id = field.crop().isBlank() ? null : Identifier.tryParse(field.crop());
         if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) return Tr.s("screen.dynamicvillages.village_map.field", "Field");
-        return Tr.s("screen.dynamicvillages.village_map.field.of", "Field: %s", BuiltInRegistries.BLOCK.get(id).getName().getString());
+        return Tr.s("screen.dynamicvillages.village_map.field.of", "Field: %s", BuiltInRegistries.BLOCK.getValue(id).getName().getString());
     }
 
     static String nameOf(MapPage.Mark mark) {
         Item icon = itemOf(mark.icon());
-        return icon == null ? mark.name() : icon.getDescription().getString();
+        return icon == null ? mark.name() : Legacy.itemName(icon).getString();
     }
 
     @Nullable static Item itemOf(String id) {
-        ResourceLocation key = id.isBlank() ? null : ResourceLocation.tryParse(id);
-        return key == null || !BuiltInRegistries.ITEM.containsKey(key) ? null : BuiltInRegistries.ITEM.get(key);
+        Identifier key = id.isBlank() ? null : Identifier.tryParse(id);
+        return key == null || !BuiltInRegistries.ITEM.containsKey(key) ? null : BuiltInRegistries.ITEM.getValue(key);
     }
 
     @Nullable private VillageMapMenu.Dot dotAt(double mouseX, double mouseY) {
@@ -1152,10 +1161,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
     private void backToMayor() {
         if (menu.roomId() != null) MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.roomId());
         else MayorStatsScreen.returnToLand(menu.mayorId());
-        PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+        ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
     }
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             Hit hit = hitAt(mouseX, mouseY);
             if (hit != null && hit.action() != null) {
@@ -1182,10 +1194,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             wentX = wentY = 0;
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && slider.isSliding()) {
             slider.slide(mouseX);
             return true;
@@ -1200,10 +1215,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             wentY += Math.abs(dragY);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && slider.isSliding()) {
             slider.release();
             return true;
@@ -1218,13 +1236,13 @@ public final class VillageMapScreen extends AbstractContainerScreen<VillageMapMe
             if (button == 0 && wentX + wentY < 3 && tools.tool() == MapTools.Tool.LOOK) click(mouseX, mouseY);
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+    @Override public boolean keyPressed(KeyEvent event) {
         // Escape first lets go of what is being drawn, then closes the map.
-        if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && tools.cancel()) return true;
-        return super.keyPressed(key, scan, modifiers);
+        if (event.key() == InputConstants.KEY_ESCAPE && tools.cancel()) return true;
+        return super.keyPressed(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

@@ -572,7 +572,7 @@ final class LadderLeg extends MoveToCommand {
      * the target's face, never on the approach.
      */
     private void stepUpJumpAssist(PathfinderMob npc, BlockPos target) {
-        if (stepUpJumpCooldown > 0 || !npc.onGround() || npc.isInWaterOrBubble()) return;
+        if (stepUpJumpCooldown > 0 || !npc.onGround() || npc.isInWater()) return;
         double dy = standHeight(npc, target) - npc.getY();
         if (dy < STEP_UP_MIN_Y || dy > STEP_UP_MAX_Y) return;
         if (!npc.horizontalCollision) return;

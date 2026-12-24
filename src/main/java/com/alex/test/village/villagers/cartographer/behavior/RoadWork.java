@@ -97,7 +97,7 @@ final class RoadWork {
     static RoadWork find(Activity.Context ctx) {
         MapRoads roads = ctx.mgr().mapOrders().roads();
         if (roads.isEmpty() || !CartographerActivity.settings(ctx).getBool(CartographerSettingsSchema.ROADS)) return null;
-        roads.newDay(EveningSchedule.dayIndex(ctx.level().getDayTime()));
+        roads.newDay(EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()));
         RoadGround ground = new RoadGround(ctx.mgr(), ctx.level());
         Boolean[] shovel = new Boolean[1];
         for (MapRoads.Road road : List.copyOf(roads.all())) {
@@ -327,7 +327,7 @@ final class RoadWork {
                 roads.left(task.tile());
             } else {
                 skipped.add(task.tile());
-                if (road.leaving()) roads.noWay(task.tile(), EveningSchedule.dayIndex(ctx.level().getDayTime()));
+                if (road.leaving()) roads.noWay(task.tile(), EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()));
             }
             ctx.mgr().markPersistentDataDirty();
             task = null;
@@ -430,7 +430,7 @@ final class RoadWork {
         PlacedLand.notePlaced(level, pos, laid);
         ctx.mgr().noteBlockChanged(pos);
         if (road.kind().dug()) {
-            level.playSound(null, pos, SoundEvents.SHOVEL_FLATTEN, SoundSource.BLOCKS, 1.0f, 1.0f);
+            level.playSound(null, pos, SoundEvents.SHOVEL_FLATTEN.value(), SoundSource.BLOCKS, 1.0f, 1.0f);
             ToolSelectionHelper.wearTool(level, ctx.npc().getInventory(), GetShovelActivity.slot(ctx));
         } else {
             placeSound(level, pos, laid);

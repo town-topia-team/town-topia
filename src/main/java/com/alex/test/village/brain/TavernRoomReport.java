@@ -85,7 +85,7 @@ public final class TavernRoomReport {
      * are known, from each villager's own saved plan.
      */
     public static Tonight tonight(VillageManager village, ServerLevel level, TavernBuilding tavern, List<Person> people) {
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         Set<Integer> here = new HashSet<>();
         for (Person person : people) here.add(person.entityId());
         List<Guest> coming = new ArrayList<>(), away = new ArrayList<>();

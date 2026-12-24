@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
@@ -34,7 +36,7 @@ public final class BlueprintFixer {
     public static final int FIRST_SUPPORTED_VERSION = 1519;
 
     public static int currentVersion() {
-        return SharedConstants.getCurrentVersion().getDataVersion().getVersion();
+        return SharedConstants.getCurrentVersion().dataVersion().version();
     }
 
     /** Refuses files from before 1.13; their numeric block ids are a different world. */
@@ -85,21 +87,21 @@ public final class BlueprintFixer {
             throw new BlueprintException("This blueprint could not be updated to this Minecraft version.", e);
         }
 
-        ListTag fixedPalette = fixed.getList("palette", Tag.TAG_COMPOUND);
+        ListTag fixedPalette = LegacyNbt.list(fixed, "palette", Tag.TAG_COMPOUND);
         if (fixedPalette.size() != raw.palette.size()) {
             throw new BlueprintException("This blueprint could not be updated to this Minecraft version.");
         }
         List<CompoundTag> newPalette = new ArrayList<>(fixedPalette.size());
         for (int i = 0; i < fixedPalette.size(); i++) {
-            newPalette.add(fixedPalette.getCompound(i));
+            newPalette.add(fixedPalette.getCompoundOrEmpty(i));
         }
         Map<Integer, CompoundTag> newBlockEntities = new HashMap<>();
-        ListTag fixedBlocks = fixed.getList("blocks", Tag.TAG_COMPOUND);
+        ListTag fixedBlocks = LegacyNbt.list(fixed, "blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < fixedBlocks.size(); i++) {
-            CompoundTag block = fixedBlocks.getCompound(i);
-            ListTag pos = block.getList("pos", Tag.TAG_INT);
-            if (pos.size() == 3 && block.contains("nbt", Tag.TAG_COMPOUND)) {
-                newBlockEntities.put(pos.getInt(0), block.getCompound("nbt"));
+            CompoundTag block = fixedBlocks.getCompoundOrEmpty(i);
+            ListTag pos = LegacyNbt.list(block, "pos", Tag.TAG_INT);
+            if (pos.size() == 3 && LegacyNbt.contains(block, "nbt", Tag.TAG_COMPOUND)) {
+                newBlockEntities.put(pos.getIntOr(0, 0), block.getCompoundOrEmpty("nbt"));
             }
         }
         raw.palette = newPalette;

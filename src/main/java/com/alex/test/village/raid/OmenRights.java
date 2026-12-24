@@ -77,7 +77,7 @@ public final class OmenRights {
 
     /** Says why the omen did nothing, at most once a minute per player. */
     public static void tellRefused(ServerPlayer player, VillageManager village) {
-        int now = player.server.getTickCount();
+        int now = player.level().getServer().getTickCount();
         Integer last = lastTold.get(player.getUUID());
         if (last != null && now >= last && now - last < TELL_EVERY) return;
         lastTold.put(player.getUUID(), now);
@@ -92,7 +92,7 @@ public final class OmenRights {
      * tick, as this can be asked while the player's effects are being ticked.
      */
     public static void giveBack(ServerPlayer player, int omenLevel) {
-        player.server.tell(new TickTask(player.server.getTickCount() + 1, () -> {
+        player.level().getServer().schedule(new TickTask(player.level().getServer().getTickCount() + 1, () -> {
             if (player.isRemoved()) return;
             player.removeEffect(MobEffects.RAID_OMEN);
             player.clearRaidOmenPosition();

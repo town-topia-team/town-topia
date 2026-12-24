@@ -1,5 +1,7 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.GuideBookItem;
 import com.alex.test.village.building.StorageContainers;
 import com.alex.test.village.tokens.VillageItemOwnership;
@@ -52,7 +54,7 @@ public final class RaidLoot {
                 || stack.getItem() instanceof com.alex.test.village.raid.warlord.WarlordHelmItem) return false;
         // Never a box or bag with things inside: its whole contents would be lost with it.
         net.minecraft.world.item.component.ItemContainerContents contents = stack.get(DataComponents.CONTAINER);
-        if (contents != null && contents.nonEmptyStream().findAny().isPresent()) return false;
+        if (contents != null && contents.nonEmptyItemCopyStream().findAny().isPresent()) return false;
         net.minecraft.world.item.component.BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
         if (bundle != null && !bundle.isEmpty()) return false;
         return MerchantPricing.fullStackPrice(stack.getItem()) > 0;
@@ -168,11 +170,11 @@ public final class RaidLoot {
         if (taken.isEmpty()) return false;
         robbed.add(pile(inventory, pos, best));
         CompoundTag data = thief.getPersistentData();
-        CompoundTag tag = data.contains(TAG, Tag.TAG_COMPOUND) ? data.getCompound(TAG) : new CompoundTag();
-        ListTag items = tag.getList(TAG_ITEMS, Tag.TAG_COMPOUND);
-        long[] sources = java.util.Arrays.copyOf(tag.getLongArray(TAG_SOURCES), items.size() + 1);
+        CompoundTag tag = LegacyNbt.contains(data, TAG, Tag.TAG_COMPOUND) ? data.getCompoundOrEmpty(TAG) : new CompoundTag();
+        ListTag items = LegacyNbt.list(tag, TAG_ITEMS, Tag.TAG_COMPOUND);
+        long[] sources = java.util.Arrays.copyOf(tag.getLongArray(TAG_SOURCES).orElse(new long[0]), items.size() + 1);
         sources[items.size()] = pos.asLong();
-        items.add(taken.save(level.registryAccess()));
+        items.add(LegacyNbt.saveItem(taken, level.registryAccess()));
         tag.put(TAG_ITEMS, items);
         tag.putLongArray(TAG_SOURCES, sources);
         tag.putLong(TAG_SOURCE, pos.asLong());
@@ -183,17 +185,18 @@ public final class RaidLoot {
     /** How many stacks a looter carries. */
     static int stacks(Mob looter) {
         CompoundTag data = looter.getPersistentData();
-        return data.contains(TAG, Tag.TAG_COMPOUND) ? data.getCompound(TAG).getList(TAG_ITEMS, Tag.TAG_COMPOUND).size() : 0;
+        return LegacyNbt.contains(data, TAG, Tag.TAG_COMPOUND)
+                ? LegacyNbt.list(data.getCompoundOrEmpty(TAG), TAG_ITEMS, Tag.TAG_COMPOUND).size() : 0;
     }
 
     /** The stacks a looter carries (copies). */
     public static List<ItemStack> carried(Mob looter, ServerLevel level) {
         List<ItemStack> stacks = new ArrayList<>();
         CompoundTag data = looter.getPersistentData();
-        if (!data.contains(TAG, Tag.TAG_COMPOUND)) return stacks;
-        ListTag items = data.getCompound(TAG).getList(TAG_ITEMS, Tag.TAG_COMPOUND);
+        if (!LegacyNbt.contains(data, TAG, Tag.TAG_COMPOUND)) return stacks;
+        ListTag items = LegacyNbt.list(data.getCompoundOrEmpty(TAG), TAG_ITEMS, Tag.TAG_COMPOUND);
         for (int i = 0; i < items.size(); i++) {
-            ItemStack stack = ItemStack.parseOptional(level.registryAccess(), items.getCompound(i));
+            ItemStack stack = LegacyNbt.parseItemOptional(level.registryAccess(), items.getCompoundOrEmpty(i));
             if (!stack.isEmpty()) stacks.add(stack);
         }
         return stacks;
@@ -201,7 +204,7 @@ public final class RaidLoot {
 
     public static boolean isCarrying(Mob looter) {
         CompoundTag data = looter.getPersistentData();
-        return data.contains(TAG, Tag.TAG_COMPOUND) && !data.getCompound(TAG).getList(TAG_ITEMS, Tag.TAG_COMPOUND).isEmpty();
+        return LegacyNbt.contains(data, TAG, Tag.TAG_COMPOUND) && !LegacyNbt.list(data.getCompoundOrEmpty(TAG), TAG_ITEMS, Tag.TAG_COMPOUND).isEmpty();
     }
 
     /** "64 iron ingots and 2 more": what a looter carries, for a chat line. */
@@ -222,16 +225,16 @@ public final class RaidLoot {
      * Returns the stacks given back.
      */
     public static int giveBack(ServerLevel level, Mob looter) {
-        CompoundTag tag = looter.getPersistentData().getCompound(TAG);
-        if (tag.contains(TAG_SOURCES, Tag.TAG_LONG_ARRAY)) return emptyBagBack(level, looter, tag);
+        CompoundTag tag = looter.getPersistentData().getCompoundOrEmpty(TAG);
+        if (LegacyNbt.contains(tag, TAG_SOURCES, Tag.TAG_LONG_ARRAY)) return emptyBagBack(level, looter, tag);
         List<ItemStack> stacks = carried(looter, level);
         if (stacks.isEmpty()) return 0;
-        BlockPos source = BlockPos.of(tag.getLong(TAG_SOURCE));
+        BlockPos source = BlockPos.of(tag.getLongOr(TAG_SOURCE, 0L));
         StorageInventory inventory = level.hasChunk(source.getX() >> 4, source.getZ() >> 4)
                 ? StorageContainers.inventory(level, source) : null;
         for (ItemStack stack : stacks) {
             ItemStack left = inventory != null ? inventory.insert(stack, false) : stack;
-            if (!left.isEmpty()) looter.spawnAtLocation(left, 0.5F);
+            if (!left.isEmpty()) looter.spawnAtLocation((net.minecraft.server.level.ServerLevel) looter.level(), left, 0.5F);
         }
         if (inventory != null) {
             level.sendParticles(ParticleTypes.HAPPY_VILLAGER, source.getX() + 0.5, source.getY() + 1.1,
@@ -243,19 +246,19 @@ public final class RaidLoot {
 
     /** {@link #giveBack} for the Raiding Thief's bag: each stack into the container it came from. */
     private static int emptyBagBack(ServerLevel level, Mob thief, CompoundTag tag) {
-        ListTag items = tag.getList(TAG_ITEMS, Tag.TAG_COMPOUND);
-        long[] sources = tag.getLongArray(TAG_SOURCES);
+        ListTag items = LegacyNbt.list(tag, TAG_ITEMS, Tag.TAG_COMPOUND);
+        long[] sources = tag.getLongArray(TAG_SOURCES).orElse(new long[0]);
         java.util.Set<BlockPos> filled = new java.util.LinkedHashSet<>();
         int back = 0;
         for (int i = 0; i < items.size(); i++) {
-            ItemStack stack = ItemStack.parseOptional(level.registryAccess(), items.getCompound(i));
+            ItemStack stack = LegacyNbt.parseItemOptional(level.registryAccess(), items.getCompoundOrEmpty(i));
             if (stack.isEmpty()) continue;
             back++;
             BlockPos source = i < sources.length ? BlockPos.of(sources[i]) : null;
             StorageInventory inventory = source != null && level.hasChunk(source.getX() >> 4, source.getZ() >> 4)
                     ? StorageContainers.inventory(level, source) : null;
             ItemStack left = inventory != null ? inventory.insert(stack, false) : stack;
-            if (!left.isEmpty()) thief.spawnAtLocation(left, 0.5F);
+            if (!left.isEmpty()) thief.spawnAtLocation((net.minecraft.server.level.ServerLevel) thief.level(), left, 0.5F);
             if (inventory != null) filled.add(source);
         }
         for (BlockPos source : filled) {
@@ -277,7 +280,7 @@ public final class RaidLoot {
         StorageInventory inventory = chest != null ? StorageContainers.inventory(level, chest) : null;
         for (ItemStack stack : stacks) {
             ItemStack left = inventory != null ? inventory.insert(stack, false) : stack;
-            if (!left.isEmpty()) looter.spawnAtLocation(left, 0.5F);
+            if (!left.isEmpty()) looter.spawnAtLocation((net.minecraft.server.level.ServerLevel) looter.level(), left, 0.5F);
         }
         clear(looter);
         return stacks.size();
@@ -291,7 +294,7 @@ public final class RaidLoot {
 
     private static void save(ServerLevel level, Mob looter, BlockPos source, List<ItemStack> stacks) {
         ListTag items = new ListTag();
-        for (ItemStack stack : stacks) items.add(stack.save(level.registryAccess()));
+        for (ItemStack stack : stacks) items.add(LegacyNbt.saveItem(stack, level.registryAccess()));
         CompoundTag tag = new CompoundTag();
         tag.putLong(TAG_SOURCE, source.asLong());
         tag.put(TAG_ITEMS, items);

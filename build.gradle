@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.115'
+    id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
 }
 
@@ -27,7 +27,7 @@ repositories {
             includeGroup('info.journeymap')
         }
     }
-    // The Diorama Claims add-on is only published as a GitHub release.
+    // The Diorama Claims add-on is only published as a GitHub release (newest: claims-v0.3.0, built for 1.21.1).
     ivy {
         name = 'Diorama Addons releases'
         url 'https://github.com/lorspi/diorama-addons/releases/download/'
@@ -39,11 +39,12 @@ repositories {
             includeGroup('lorspi')
         }
     }
+    // GeckoLib's own maven has no 26.x builds; Modrinth's maven serves the released jars.
     maven {
-        name = 'GeckoLib'
-        url 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        name = 'Modrinth'
+        url 'https://api.modrinth.com/maven'
         content {
-            includeGroup("software.bernie.geckolib")
+            includeGroup("maven.modrinth")
         }
     }
     // Optional mods, compile only (com.alex.test.compat): Waystones, Balm, Jade, Xaero's maps and Diorama from Modrinth, WTHIT and The One Probe from their own mavens.
@@ -79,16 +80,18 @@ base {
     archivesName = mod_id
 }
 
-// Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+// Mojang ships Java 25 to end users in 26.3, so mods should target Java 25.
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
 neoForge {
     // Specify the version of NeoForge to use.
     version = project.neo_version
 
-    parchment {
-        mappingsVersion = project.parchment_mappings_version
-        minecraftVersion = project.parchment_minecraft_version
+    // GeckoLib 5 makes Minecraft's EntityRenderState a GeoRenderState by interface injection. Its jar comes from
+    // Modrinth's maven, which carries no Gradle metadata, so the injection is applied here from a copy of the
+    // jar's META-INF/interface_injections.json (update it with GeckoLib).
+    interfaceInjectionData {
+        from(file('gradle/geckolib-interface-injections.json'))
     }
 
     // This line is optional. Access Transformers are automatically detected
@@ -148,6 +151,8 @@ neoForge {
                 programArguments.addAll '--quickPlayMultiplayer', address.contains(':') ? address : '127.0.0.1:25565'
             }
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // client/TestShots: mctest's client_smoke takes screenshots through chat (26.3's SDL input ignores a posted F2).
+            systemProperty 'towntopia.testkit.shots', 'true'
         }
 
         // CurseForge screenshot pair, driven by tools/shots/take_shots.py. Own folders so
@@ -197,7 +202,7 @@ neoForge {
         }
 
         data {
-            data()
+            clientData()
 
             // example of overriding the workingDirectory set in configureEach above, uncomment if you want to use it
             // gameDirectory = project.file('run-data')
@@ -283,6 +288,8 @@ tasks.named('compileJava').configure { dependsOn checkVillagerFood }
 // "optional", meaning it will not be pulled by dependents of this mod.
 configurations {
     runtimeClasspath.extendsFrom localRuntime
+    // Shogi keeps its API in a jar inside its jar; this holds the outer one so the inner one can be taken out (see dependencies).
+    shogiOuter { transitive = false }
 }
 
 dependencies {
@@ -308,20 +315,28 @@ dependencies {
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html
 
-    implementation "software.bernie.geckolib:geckolib-neoforge-1.21.1:4.8.4"
+    // geckolib-neoforge-26.3-${geckolibVersion}.jar; a Modrinth version id is unique per loader
+    implementation "maven.modrinth:geckolib:${geckolibModrinthId}"
     // Optional: a waystone for each village when Waystones is installed (com.alex.test.compat.waystones)
-    compileOnly "maven.modrinth:waystones:21.1.46+neoforge-1.21.1"
-    compileOnly "maven.modrinth:balm:21.0.67+neoforge-1.21.1"
+    compileOnly "maven.modrinth:waystones:26.3.0.4+neoforge-26.3"
+    compileOnly "maven.modrinth:balm:26.3.0.4+neoforge-26.3"
+    // Waystones for 26.3 builds its teleport events on Shogi (a library mod it needs). Compile only, as the two above;
+    // the classes are in a jar inside Shogi's jar, so that inner jar is what goes on the compile path.
+    shogiOuter "maven.modrinth:shogi:26.3.0.3+neoforge-26.3"
+    compileOnly files({ zipTree(configurations.shogiOuter.singleFile).matching { include 'META-INF/jarjar/*.jar' }.files })
     // Optional look-at tooltips: compiled against, never shipped or required (mods.toml type="optional").
-    compileOnly "maven.modrinth:jade:15.10.6+neoforge"
-    compileOnly "mcp.mobius.waila:wthit-api:neo-12.10.1"
-    compileOnly("mcjty.theoneprobe:theoneprobe:1.21_neo-12.0.8-10") { transitive = false }
+    compileOnly "maven.modrinth:jade:26.3.5+neoforge"
+    compileOnly "maven.modrinth:wthit:neo-21.1.0"
+    compileOnly("mcjty.theoneprobe:theoneprobe:26.3_neo-16.0.2-3") { transitive = false }
     // Map mods (com.alex.test.compat.maps). Compile only: TownTopia runs without any of them.
-    compileOnly "maven.modrinth:xaeros-minimap:neoforge-1.21.1-26.6.0"
-    compileOnly "maven.modrinth:xaeros-world-map:neoforge-1.21.1-1.47.0"
-    compileOnly "maven.modrinth:diorama-map:0.10.1+neoforge-1.21.1"
+    compileOnly "maven.modrinth:xaeros-minimap:neoforge-26.3-26.6.3"
+    compileOnly "maven.modrinth:xaeros-world-map:neoforge-26.3-1.47.3"
+    compileOnly "maven.modrinth:diorama-map:0.15.1+neoforge-26.3"
+    // The Diorama Claims add-on has no 26.3 build yet. Its hook (compat.maps ClaimsMapHook, DioramaClaimsMixin) is compiled
+    // against the 1.21.1 jar and only wakes up when the add-on is installed, so it is ready the day a 26.3 build appears.
     compileOnly "lorspi:diorama-addons-claims:0.3.0"
-    compileOnly "info.journeymap:journeymap-api-neoforge:2.0.0-1.21.1-SNAPSHOT"
+    // JourneyMap's API has no 26.3 build on its maven yet; the 26.2 one is the newest.
+    compileOnly "info.journeymap:journeymap-api-neoforge:26.2-2.0.0-SNAPSHOT"
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -340,7 +355,6 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
             neo_version            : neo_version,
-            loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,
@@ -382,5 +396,20 @@ idea {
     module {
         downloadSources = true
         downloadJavadoc = true
+    }
+}
+
+// Porting aid: show every compile error, not javac's default first 100.
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-Xmaxerrs', '100000', '-Xmaxwarns', '0', '-XDshould-stop.ifError=FLOW']
+}
+
+// Porting aid: write the compile classpath to build/port-classpath.txt (one jar per line).
+tasks.register('printCompileClasspath') {
+    def cp = configurations.compileClasspath
+    def out = layout.buildDirectory.file('port-classpath.txt')
+    outputs.file(out)
+    doLast {
+        out.get().asFile.text = cp.files.collect { it.absolutePath }.join('\n')
     }
 }

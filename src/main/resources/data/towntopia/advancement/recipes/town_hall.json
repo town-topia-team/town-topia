@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "towntopia:town_hall"
+        "recipes": "towntopia:town_hall"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

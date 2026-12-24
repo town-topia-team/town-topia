@@ -167,7 +167,7 @@ public final class FarmerDirt {
 
     /** Ground that turns to mud in the rain: farmland, and anything tagged dirt (grass, podzol, mud...). */
     private static boolean isSoil(BlockState state) {
-        return state.is(Blocks.FARMLAND) || state.is(BlockTags.DIRT);
+        return state.is(Blocks.FARMLAND) || state.is(BlockTags.SUBSTRATE_OVERWORLD);
     }
 
     private static String trim(float value) {

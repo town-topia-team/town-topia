@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.ui.FarmerSettingsMenu;
 import com.alex.test.network.FarmerSettingsPayloads;
@@ -7,7 +13,7 @@ import com.alex.test.village.villagers.farmer.crops.HarvestTool;
 import com.alex.test.village.villagers.farmer.settings.FarmerSettings;
 import com.alex.test.village.villagers.lumberjack.AxeUtils;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -19,7 +25,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.List;
 
 /** Compact Farmer-only settings screen matching the Lumberjack tab layout. */
-public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSettingsMenu> {
+public final class FarmerSettingsScreen extends SizedContainerScreen<FarmerSettingsMenu> {
 
     private static final int WIDTH = 302;
     private static final int HEIGHT = 205;
@@ -71,7 +77,8 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
         panel(graphics, leftPos, topPos, WIDTH, HEIGHT);
         tab(graphics, leftPos + CONTENT_X, topPos + TAB_Y, TAB_W, Tr.s("screen.dynamicvillages.farmer_settings.tab.plants", "Plants"),
                 Items.WHEAT_SEEDS, activeTab == 0, mouseX, mouseY);
@@ -110,38 +117,38 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
         drawScrollbar(graphics, scroll);
     }
 
-    private void tab(GuiGraphics graphics, int x, int y, int width, String label, Item icon,
+    private void tab(GuiGraphicsExtractor graphics, int x, int y, int width, String label, Item icon,
                      boolean selected, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + TAB_H;
         int color = selected ? TAB_SELECTED : hovered ? ROW_HOVER : ROW;
         graphics.fill(x, y, x + width, y + TAB_H, TAB_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + TAB_H, color);
         if (selected) graphics.fill(x + 1, y + TAB_H - 2, x + width - 1, y + TAB_H, ACCENT);
-        graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 3);
-        graphics.drawString(font, label, x + 27, y + 8, TEXT, false);
+        graphics.fakeItem(new ItemStack(icon), x + 6, y + 3);
+        LegacyGui.text(graphics, font, label, x + 27, y + 8, TEXT, false);
     }
 
-    private void row(GuiGraphics graphics, int x, int y, int width, String label,
+    private void row(GuiGraphicsExtractor graphics, int x, int y, int width, String label,
                      boolean enabled, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 20;
         graphics.fill(x, y, x + width, y + 20, hovered ? 0xFF303030 : 0xFF282828);
-        graphics.drawString(font, fit(label, width - 78), x + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(label, width - 78), x + 7, y + 6, TEXT, false);
         int switchX = x + width - 43;
         graphics.fill(switchX, y + 4, switchX + 34, y + 16, enabled ? GREEN : 0xFF71312E);
         int knobX = enabled ? switchX + 22 : switchX + 2;
         graphics.fill(knobX, y + 5, knobX + 10, y + 15, 0xFFFFFFFF);
-        graphics.drawString(font, enabled ? SettingNames.on() : SettingNames.off(), switchX - 24, y + 6,
+        LegacyGui.text(graphics, font, enabled ? SettingNames.on() : SettingNames.off(), switchX - 24, y + 6,
                 enabled ? GREEN : RED, false);
     }
 
-    private void plantRow(GuiGraphics graphics, int x, int y, int width, String label,
+    private void plantRow(GuiGraphicsExtractor graphics, int x, int y, int width, String label,
                           int mode, FarmerSettingsMenu.PlantInfo info, int mouseX, int mouseY) {
         boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 20;
         graphics.fill(x, y, x + width, y + 20, hovered ? 0xFF303030 : 0xFF282828);
-        graphics.drawString(font, fit(label, width - 128), x + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(label, width - 128), x + 7, y + 6, TEXT, false);
         Item toolIcon = toolIcon(info.harvestTool());
         // The harvest tool, always on show beside the mode button.
-        if (toolIcon != null) graphics.renderFakeItem(new ItemStack(toolIcon), x + width - 116, y + 2);
+        if (toolIcon != null) graphics.fakeItem(new ItemStack(toolIcon), x + width - 116, y + 2);
 
         String action = switch (mode) {
             case FarmerSettings.PLANT_REPLANT -> Tr.s("screen.dynamicvillages.settings.replant", "Replant");
@@ -158,12 +165,12 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
         graphics.fill(actionX + 1, y + 2, actionX + 87, y + 18,
                 hovered ? ROW_HOVER : ROW);
         graphics.fill(actionX + 1, y + 16, actionX + 87, y + 18, accentColor);
-        graphics.drawString(font, action,
+        LegacyGui.text(graphics, font, action,
                 actionX + (88 - font.width(action)) / 2, y + 6,
                 mode == FarmerSettings.PLANT_LEAVE ? 0xFFCCCCCC : TEXT, false);
     }
 
-    private void drawScrollbar(GuiGraphics graphics, int scroll) {
+    private void drawScrollbar(GuiGraphicsExtractor graphics, int scroll) {
         int maxScroll = maxScroll();
         if (maxScroll <= 0) return;
         int x = leftPos + WIDTH - 14;
@@ -175,7 +182,10 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && maxScroll() > 0 && insideScrollbar(mouseX, mouseY)) {
             draggingScrollbar = true;
             updateScrollFromMouse(mouseY);
@@ -221,31 +231,36 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
             }
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    private void send(net.minecraft.resources.ResourceLocation id, int mode) {
-        PacketDistributor.sendToServer(new FarmerSettingsPayloads.Update(
+    private void send(net.minecraft.resources.Identifier id, int mode) {
+        ClientPacketDistributor.sendToServer(new FarmerSettingsPayloads.Update(
                 menu.villagerId(), id, mode));
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button,
-                                double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             updateScrollFromMouse(mouseY);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             draggingScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -260,8 +275,8 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         List<Component> tooltip = hoveredTooltip(mouseX, mouseY);
         SettingsTooltip.render(graphics, font, tooltip, mouseX, mouseY);
     }
@@ -307,7 +322,7 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
         return lines;
     }
 
-    private static List<Component> equipmentTooltip(net.minecraft.resources.ResourceLocation id) {
+    private static List<Component> equipmentTooltip(net.minecraft.resources.Identifier id) {
         if (FarmerSettings.SHEARS_SETTING_ID.equals(id)) {
             return Tr.lines("setting.dynamicvillages.farmer_shears.desc",
                     "Needed to harvest sweet berries,\ncocoa and glow berries");
@@ -324,7 +339,7 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     /** Explains the Behaviour switches whose name alone does not say enough. */
-    private static List<Component> behaviorTooltip(net.minecraft.resources.ResourceLocation id) {
+    private static List<Component> behaviorTooltip(net.minecraft.resources.Identifier id) {
         if (FarmerSettings.TURN_OFF_PLANTING_SETTING_ID.equals(id)) {
             return Tr.lines("setting.dynamicvillages.farmer_turn_off_planting.desc",
                     "ON: plants seeds after each harvest,\nso the fields keep growing.\n"
@@ -370,8 +385,8 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
     }
 
     @Override
-    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, title, titleLabelX, titleLabelY, TEXT, false);
+    protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        LegacyGui.text(graphics, font, title, titleLabelX, titleLabelY, TEXT, false);
     }
 
     private FarmerSettingsMenu.PlantInfo plantInfo(int rowIndex) {
@@ -436,7 +451,7 @@ public final class FarmerSettingsScreen extends AbstractContainerScreen<FarmerSe
         return font.plainSubstrByWidth(text, Math.max(0, width - font.width("..."))) + "...";
     }
 
-    private void panel(GuiGraphics graphics, int x, int y, int width, int height) {
+    private void panel(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, BORDER);
         graphics.fill(x, y, x + width, y + height, BODY);
     }

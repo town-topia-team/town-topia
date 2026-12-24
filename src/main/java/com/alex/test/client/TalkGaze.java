@@ -7,7 +7,8 @@ import net.minecraft.util.Mth;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
+import com.geckolib.cache.model.GeoBone;
+import com.geckolib.renderer.base.BoneSnapshots;
 
 import java.util.function.Function;
 
@@ -40,14 +41,17 @@ public final class TalkGaze {
         npc.gazePitch = HeadTurn.ease(npc.gazePitch, pitch);
     }
 
-    /** After the clips have posed the bones ({@link VillagerGeoModel}). Yaw to his right, pitch up. */
-    static void apply(NpcEntity npc, Function<String, GeoBone> bones, float partialTick) {
+    /**
+     * After the clips have posed the bones ({@link VillagerGeoModel}). Yaw to his right, pitch up. The pose of this draw is in
+     * {@code snapshots} (26.3: the bones themselves never change): read from there, and the head's new turn goes there.
+     */
+    static void apply(NpcEntity npc, Function<String, GeoBone> bones, BoneSnapshots snapshots, float partialTick) {
         if (npc.gazeYaw == 0f && npc.gazePitch == 0f && npc.gazeYawBefore == 0f && npc.gazePitchBefore == 0f) return;
         GeoBone head = bones.apply("head");
         if (head == null) return;
         Quaternionf chest = new Quaternionf();
-        for (GeoBone bone = head.getParent(); bone != null; bone = bone.getParent()) chest.premul(turnOf(bone));
-        Quaternionf inRoom = new Quaternionf(chest).mul(turnOf(head));
+        for (GeoBone bone = head.parent(); bone != null; bone = bone.parent()) chest.premul(turnOf(bone, snapshots));
+        Quaternionf inRoom = new Quaternionf(chest).mul(turnOf(head, snapshots));
         // Where the clip alone has his face: the model looks along -z.
         Vector3f face = inRoom.transform(new Vector3f(0f, 0f, -1f));
         float clipYaw = (float) Math.toDegrees(Math.atan2(face.x, -face.z));
@@ -64,15 +68,22 @@ public final class TalkGaze {
                 .mul(inRoom);
         // Through a matrix: joml reads these angles wrongly from a quaternion.
         Vector3f angles = new Matrix3f().set(turned).getEulerAnglesZYX(new Vector3f());
-        head.setRotX(angles.x);
-        head.setRotY(angles.y);
-        head.setRotZ(angles.z);
-        // Not the clip's doing: left marked, the next villager posed on this bone would keep the turn (StandIn).
-        head.resetStateChanges();
+        // A snapshot holds what is added to the bone's own rest turn. It is this draw's alone: nothing to take back after.
+        var pose = snapshots.get(head);
+        pose.setRotX(angles.x - head.baseRotX()).setRotY(angles.y - head.baseRotY());
+        // PORT-CHECK: setRotZ is taken to exist beside setRotX and setRotY; only those two, and getRotZ, were seen in use.
+        pose.setRotZ(angles.z - head.baseRotZ());
     }
 
-    /** How a bone is turned within the one it hangs on, the way GeckoLib turns it. */
-    private static Quaternionf turnOf(GeoBone bone) {
-        return new Quaternionf().rotationZYX(bone.getRotZ(), bone.getRotY(), bone.getRotX());
+    /**
+     * How a bone is turned within the one it hangs on in this draw, the way GeckoLib turns it: its rest turn plus what the
+     * clips (and whoever posed by hand before) added.
+     */
+    private static Quaternionf turnOf(GeoBone bone, BoneSnapshots snapshots) {
+        // PORT-CHECK: taken that the snapshots already hold the clips' turns when the renderer asks for changes
+        // (adjustModelBonesForRender); the 26.3 code so far only wrote to them there and never read them.
+        var pose = snapshots.get(bone);
+        return new Quaternionf().rotationZYX(bone.baseRotZ() + pose.getRotZ(), bone.baseRotY() + pose.getRotY(),
+                bone.baseRotX() + pose.getRotX());
     }
 }

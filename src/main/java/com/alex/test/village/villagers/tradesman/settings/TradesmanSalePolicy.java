@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.tradesman.settings;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -13,7 +15,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
@@ -56,7 +58,7 @@ public final class TradesmanSalePolicy {
     public static boolean isAllowed(NpcEntity tradesman, Item item) {
         CompoundTag choices = choices(tradesman, SALE_ITEMS);
         String id = BuiltInRegistries.ITEM.getKey(item).toString();
-        return !choices.contains(id) || choices.getBoolean(id);
+        return !choices.contains(id) || choices.getBooleanOr(id, false);
     }
 
     public static void setAllowed(NpcEntity tradesman, Item item, boolean allowed) {
@@ -77,7 +79,7 @@ public final class TradesmanSalePolicy {
     public static int keepAmount(NpcEntity tradesman, Item item) {
         CompoundTag keeps = choices(tradesman, SALE_KEEP);
         String id = BuiltInRegistries.ITEM.getKey(item).toString();
-        return keeps.contains(id) ? keeps.getInt(id) : AUTO;
+        return keeps.contains(id) ? keeps.getIntOr(id, 0) : AUTO;
     }
 
     /** Sets the item's own keep number; {@link #AUTO} goes back to the Behaviour tab's. */
@@ -107,7 +109,7 @@ public final class TradesmanSalePolicy {
             return section.equals(SALE_ITEMS)
                     ? store.allowed(village.getVillageId()) : store.keeps(village.getVillageId());
         }
-        return tradesman.getBrainData().getCompound(TradesmanSettingsSchema.SCHEMA.tagName()).getCompound(section);
+        return tradesman.getBrainData().getCompoundOrEmpty(TradesmanSettingsSchema.SCHEMA.tagName()).getCompoundOrEmpty(section);
     }
 
     /**
@@ -117,24 +119,24 @@ public final class TradesmanSalePolicy {
      * for a tradesman that loses its village.
      */
     private static void movedToVillage(NpcEntity tradesman, VillageManager village, ServerLevel level) {
-        CompoundTag own = tradesman.getBrainData().getCompound(TradesmanSettingsSchema.SCHEMA.tagName());
-        if (own.getBoolean(MOVED_TO_VILLAGE)) return;
+        CompoundTag own = tradesman.getBrainData().getCompoundOrEmpty(TradesmanSettingsSchema.SCHEMA.tagName());
+        if (own.getBooleanOr(MOVED_TO_VILLAGE, false)) return;
         TradesmanSaleChoices.get(level.getServer())
-                .merge(village.getVillageId(), own.getCompound(SALE_ITEMS), own.getCompound(SALE_KEEP));
+                .merge(village.getVillageId(), own.getCompoundOrEmpty(SALE_ITEMS), own.getCompoundOrEmpty(SALE_KEEP));
         ownSettings(tradesman).putBoolean(MOVED_TO_VILLAGE, true);
     }
 
     private static CompoundTag ownSettings(NpcEntity tradesman) {
         CompoundTag brain = tradesman.getBrainData();
         String key = TradesmanSettingsSchema.SCHEMA.tagName();
-        if (!brain.contains(key, Tag.TAG_COMPOUND)) brain.put(key, new CompoundTag());
-        return brain.getCompound(key);
+        if (!LegacyNbt.contains(brain, key, Tag.TAG_COMPOUND)) brain.put(key, new CompoundTag());
+        return brain.getCompoundOrEmpty(key);
     }
 
     private static CompoundTag ownSection(NpcEntity tradesman, String section) {
         CompoundTag settings = ownSettings(tradesman);
-        if (!settings.contains(section, Tag.TAG_COMPOUND)) settings.put(section, new CompoundTag());
-        return settings.getCompound(section);
+        if (!LegacyNbt.contains(settings, section, Tag.TAG_COMPOUND)) settings.put(section, new CompoundTag());
+        return settings.getCompoundOrEmpty(section);
     }
 
     /**
@@ -210,7 +212,7 @@ public final class TradesmanSalePolicy {
      * might ask for, the same rows the tab lists. Anything else is never sold,
      * so a switch for it would do nothing.
      */
-    public static boolean isListable(NpcEntity tradesman, ResourceLocation id) {
+    public static boolean isListable(NpcEntity tradesman, Identifier id) {
         Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         return item != null && item != Items.AIR && canSell(item) && MerchantCatalog.mightAskFor(item);
     }

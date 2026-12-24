@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.butcher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
@@ -104,7 +106,7 @@ public final class ButcheryChecks {
 
     /** Herds in this order, the rest after by id. */
     private static final List<EntityType<?>> KIND_ORDER =
-            List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG, EntityType.CHICKEN);
+            List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG, EntityTypes.CHICKEN);
 
     private ButcheryChecks() {}
 
@@ -154,7 +156,7 @@ public final class ButcheryChecks {
         }
 
         List<Butcher> butchers = new ArrayList<>();
-        long today = VillageDays.dayIndex(level.getDayTime());
+        long today = VillageDays.dayIndex(level.getOverworldClockTime());
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc == null || !npc.isAlive() || npc.getProfession() != Profession.BUTCHER) continue;

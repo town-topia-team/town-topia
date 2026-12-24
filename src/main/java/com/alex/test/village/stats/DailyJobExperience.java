@@ -34,7 +34,7 @@ public final class DailyJobExperience {
 
     /** Full-pay experience already used on {@code day}. */
     public float earned(CompoundTag data, long day) {
-        return data.contains(tagDay) && data.getLong(tagDay) == day ? data.getFloat(tagEarned) : 0f;
+        return data.contains(tagDay) && data.getLongOr(tagDay, 0L) == day ? data.getFloatOr(tagEarned, 0f) : 0f;
     }
 
     /**

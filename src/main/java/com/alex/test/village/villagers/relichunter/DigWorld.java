@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The Minecraft side of the dig rules: what a block in the pit is to
@@ -125,7 +126,7 @@ public final class DigWorld implements DigGrid {
     /** Blocks a Relic Hunter brushes: earth, sand, gravel, clay and mud. Never stone or anything built. */
     public static boolean isSoil(BlockState state) {
         Block block = state.getBlock();
-        return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || block == Blocks.GRAVEL
+        return state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(BlockTags.SAND) || block == Blocks.GRAVEL
                 || block == Blocks.SUSPICIOUS_GRAVEL || block == Blocks.CLAY
                 || block == Blocks.MUDDY_MANGROVE_ROOTS;
     }
@@ -145,9 +146,13 @@ public final class DigWorld implements DigGrid {
     }
 
     /** The terracotta the badlands' hills are striped with; anywhere else somebody built with it. */
-    private static final Set<Block> BADLANDS_BANDS = Set.of(Blocks.TERRACOTTA, Blocks.WHITE_TERRACOTTA,
-            Blocks.ORANGE_TERRACOTTA, Blocks.YELLOW_TERRACOTTA, Blocks.BROWN_TERRACOTTA, Blocks.RED_TERRACOTTA,
-            Blocks.LIGHT_GRAY_TERRACOTTA);
+    private static final Set<Block> BADLANDS_BANDS = Set.of(Blocks.TERRACOTTA, dyed(DyeColor.WHITE), dyed(DyeColor.ORANGE),
+            dyed(DyeColor.YELLOW), dyed(DyeColor.BROWN), dyed(DyeColor.RED), dyed(DyeColor.LIGHT_GRAY));
+
+    /** 26.3 keeps the sixteen dyed terracottas as one set, picked by colour. */
+    private static Block dyed(DyeColor colour) {
+        return Blocks.DYED_TERRACOTTA.pick(colour);
+    }
 
     /**
      * What one brushed block gives on its own, before any find: the plain
@@ -378,6 +383,6 @@ public final class DigWorld implements DigGrid {
         int depth = RelicHunterBalance.depth(pos.getY(), site.rimY());
         SoilMix.Land land = landAt(level, pos);
         if (stoneCut && depth >= SoilMix.STONE_DEPTH) return soilBlock(SoilMix.stone(land, pos.getY() < 0));
-        return soilBlock(openBelow ? SoilMix.Soil.DIRT : SoilMix.pick(land, depth, level.random.nextDouble()));
+        return soilBlock(openBelow ? SoilMix.Soil.DIRT : SoilMix.pick(land, depth, level.getRandom().nextDouble()));
     }
 }

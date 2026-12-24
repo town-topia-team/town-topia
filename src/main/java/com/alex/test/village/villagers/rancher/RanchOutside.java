@@ -21,7 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -97,7 +97,7 @@ public final class RanchOutside {
         }
 
         // Which are out and ours to list; the reasons only for those listed (a big farm nearby has many).
-        Vec3 gate = ranch.getGatePos().getCenter();
+        Vec3 gate = net.minecraft.world.phys.Vec3.atCenterOf(ranch.getGatePos());
         List<Animal> out = new ArrayList<>();
         for (Animal animal : found.values()) {
             if (ranch.isPenTile(level, PenSide.of(animal)) || inButchery(village, animal)) continue;
@@ -167,7 +167,7 @@ public final class RanchOutside {
         if (RanchStrays.isSaddled(animal)) return Why.of(Reason.SADDLED);
         if (animal.isLeashed() || LedAnimals.isLed(animal)) return Why.of(Reason.ON_LEAD);
         double range = ranch.wasLetGo(animal.getUUID()) ? RanchStrays.LET_GO_RANGE : RanchStrays.RANGE;
-        double dist = Math.sqrt(animal.distanceToSqr(ranch.getGatePos().getCenter()));
+        double dist = Math.sqrt(animal.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(ranch.getGatePos())));
         if (dist > range) return new Why(Reason.FAR_STRAY, (int) Math.round(dist), (int) range);
         UUID me = ctx.npc().getUUID();
         if (RanchClaims.isClaimedByOther(animal.getUUID(), me, now)) return Why.of(Reason.CLAIMED);

@@ -255,7 +255,7 @@ public final class HeldItemTransform implements Tunable {
      */
     public void setBone(String bone) {
         this.bone = bone;
-        NpcGeoRenderer.boneUseChanged();             // HeldItemGeoLayer now draws on another bone
+        // 26.3: GeckoLib 5 asks HeldItemGeoLayer for its bone each draw, so nothing to tell.
     }
 
     /** Offset from the fist along the limb, in model units (1/16 of a block). */

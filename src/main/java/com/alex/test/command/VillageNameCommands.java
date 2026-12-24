@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 
 import javax.annotation.Nullable;
+import com.alex.test.util.Legacy;
 
 /**
  * {@code /village rename <new name>} names the village whose border you stand in; {@code /village rename} on its
@@ -34,7 +35,7 @@ public final class VillageNameCommands {
                 .then(Commands.literal("founded")
                         .executes(ctx -> founded(ctx.getSource()))
                         .then(Commands.argument("date", StringArgumentType.greedyString())
-                                .requires(source -> source.hasPermission(2))
+                                .requires(source -> Legacy.hasPermission(source, 2))
                                 .executes(ctx -> setFounded(ctx.getSource(), StringArgumentType.getString(ctx, "date"))))));
     }
 

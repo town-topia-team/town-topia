@@ -53,7 +53,7 @@ public final class LumberjackBigTrees {
     public static boolean waitingForAxe(NpcEntity npc, long gameTime) {
         CompoundTag data = npc.getBrainData();
         if (!data.contains(SKIPPED_AT_KEY)) return false;
-        long at = data.getLong(SKIPPED_AT_KEY);
+        long at = data.getLongOr(SKIPPED_AT_KEY, 0L);
         return gameTime >= at && gameTime - at <= RECENT_TICKS && !AxeUtils.hasBigTreeAxe(npc);
     }
 

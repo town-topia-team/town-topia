@@ -39,7 +39,7 @@ public abstract class DoorBlockLedAnimalMixin extends Block {
         if (state.getValue(DoorBlock.OPEN)
                 && context instanceof EntityCollisionContext entityContext
                 && entityContext.getEntity() instanceof Animal animal
-                && !animal.level().isClientSide
+                && !animal.level().isClientSide()
                 && LedAnimals.isLed(animal)) {
             return Shapes.empty();
         }

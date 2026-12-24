@@ -1,10 +1,12 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.Tr;
 import com.alex.test.client.VillagerTheme;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -148,7 +150,7 @@ final class ThemeSets {
     }
 
     /** "In use": a solid green badge. "Use": a button, greyed for a set with nothing painted. */
-    static void drawButton(GuiGraphics graphics, VillagerTheme set, int x, int y, int w, int mouseX, int mouseY) {
+    static void drawButton(GuiGraphicsExtractor graphics, VillagerTheme set, int x, int y, int w, int mouseX, int mouseY) {
         if (!inUse(set)) {
             drawPlainButton(graphics, buttonLabel(set), x, y, w, usable(set), PANEL_BORDER, mouseX, mouseY);
             return;
@@ -156,19 +158,19 @@ final class ThemeSets {
         Font font = font();
         String label = trim(buttonLabel(set), w - 4);
         graphics.fill(x, y, x + w, y + BUTTON_H, ACCENT);
-        graphics.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, PANEL_DARK, false);
+        LegacyGui.text(graphics, font, label, x + (w - font.width(label)) / 2, y + 5, PANEL_DARK, false);
     }
 
     /** A button in a {@code border} frame, its word in the middle; greyed and never lit when it can't be clicked. */
-    static void drawPlainButton(GuiGraphics graphics, String text, int x, int y, int w, boolean usable, int border,
+    static void drawPlainButton(GuiGraphicsExtractor graphics, String text, int x, int y, int w, boolean usable, int border,
                                 int mouseX, int mouseY) {
         Font font = font();
         String label = trim(text, w - 4);
         boolean hovered = usable && inside(mouseX, mouseY, x, y, w, BUTTON_H);
         graphics.fill(x, y, x + w, y + BUTTON_H, PANEL_BORDER);
-        if (border != PANEL_BORDER && usable) graphics.renderOutline(x, y, w, BUTTON_H, border);
+        if (border != PANEL_BORDER && usable) graphics.outline(x, y, w, BUTTON_H, border);
         graphics.fill(x + 1, y + 1, x + w - 1, y + BUTTON_H - 1, !usable ? 0xFF1A1A1A : hovered ? ROW_HOVER : 0xFF222222);
-        graphics.drawString(font, label, x + (w - font.width(label)) / 2, y + 5, usable ? TEXT : DIM, false);
+        LegacyGui.text(graphics, font, label, x + (w - font.width(label)) / 2, y + 5, usable ? TEXT : DIM, false);
     }
 
     /** "3 changes": how many skins and armors the player changed for the set in use. */

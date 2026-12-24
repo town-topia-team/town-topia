@@ -9,7 +9,7 @@ import com.alex.test.ui.screen.GuidePages.Block;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
@@ -25,6 +25,8 @@ import static com.alex.test.ui.screen.StorageUi.GOLD;
 import static com.alex.test.ui.screen.StorageUi.MUTED;
 import static com.alex.test.ui.screen.StorageUi.PANEL_BORDER;
 import static com.alex.test.ui.screen.StorageUi.TEXT;
+import com.alex.test.client.gui.LegacyGui;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The first page of the Mayor's Book's Guide tab: the village's first steps ({@link FirstStep}, ticked by the server
@@ -66,7 +68,7 @@ public final class FirstStepsPage {
         return all;
     }
 
-    public void render(GuiGraphics graphics, int left, int top, int right, int bottom, int mouseX, int mouseY) {
+    public void render(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom, int mouseX, int mouseY) {
         List<Block> blocks = new ArrayList<>();
         blocks.add(new Head());
         for (FirstStep step : FirstStep.values()) {
@@ -95,7 +97,7 @@ public final class FirstStepsPage {
     private static ItemStack icon(FirstStep step) {
         return new ItemStack(switch (step) {
             case STORAGE -> ModItems.STORAGE_ROOM.get();
-            case BEDS -> Items.RED_BED;
+            case BEDS -> Items.BED.pick(DyeColor.RED);
             case FARMER -> ModItems.FARMER_TOKEN.get();
             case COOK -> ModItems.COOK_TOKEN.get();
             case GUARD -> ModItems.GUARD_TOKEN.get();
@@ -189,7 +191,7 @@ public final class FirstStepsPage {
         @Override int height(int width) { return BUTTON_H + 8; }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             int hideW = button(graphics, Tr.s("guide.dynamicvillages.steps.hide", "Hide"), x + width, y,
                     mouseX, mouseY, Tr.s("guide.dynamicvillages.steps.hide.tip",
                             "Hides these first steps.\nThe + button above brings them back."), hide);
@@ -202,11 +204,11 @@ public final class FirstStepsPage {
             int room = width - hideW - allW - 12;
             String heading = Tr.s("guide.dynamicvillages.steps.title", "First steps");
             Component bold = Component.literal(heading).withStyle(ChatFormatting.BOLD);
-            graphics.drawString(font, bold, x, y + 3, GOLD, false);
+            LegacyGui.text(graphics, font, bold, x, y + 3, GOLD, false);
             int count = Integer.bitCount(done & listed);
             int total = Integer.bitCount(listed);
             int countX = font.width(bold) + 8;
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.count", "%1$s of %2$s done",
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.count", "%1$s of %2$s done",
                     count, total), room - countX), x + countX, y + 3, MUTED, false);
             for (int i = 0; i < total; i++) {
                 int from = x + width * i / total;
@@ -216,7 +218,7 @@ public final class FirstStepsPage {
         }
 
         /** A small button ending at {@code right}; gives its width. */
-        private int button(GuiGraphics graphics, String label, int right, int y, int mouseX, int mouseY,
+        private int button(GuiGraphicsExtractor graphics, String label, int right, int y, int mouseX, int mouseY,
                            String tip, Runnable action) {
             int w = font.width(label) + 12;
             int x = right - w;
@@ -245,17 +247,17 @@ public final class FirstStepsPage {
         }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             StorageUi.row(graphics, x, y, width, h, false, false);
-            graphics.renderFakeItem(icon(step), x + IN, y + h / 2 - 8);
+            graphics.fakeItem(icon(step), x + IN, y + h / 2 - 8);
             int tx = x + TEXT_X;
             int ty = y + IN;
             String link = Tr.s("guide.dynamicvillages.steps.wiki", "Wiki >");
             int linkW = font.width(link);
             int linkX = x + width - IN - linkW;
             boolean onLink = pages.hovered(mouseX, mouseY, linkX - 3, ty - 3, linkW + 6, 13);
-            graphics.drawString(font, StorageUi.trim(font, title(step), linkX - tx - 6), tx, ty, GOLD, false);
-            graphics.drawString(font, link, linkX, ty, onLink ? TEXT : LINK, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, title(step), linkX - tx - 6), tx, ty, GOLD, false);
+            LegacyGui.text(graphics, font, link, linkX, ty, onLink ? TEXT : LINK, false);
             pages.addLink(linkX - 3, ty - 3, linkW + 6, 13, wiki(step));
             if (onLink) pages.linkTooltip(wiki(step));
             ty += 11;
@@ -275,12 +277,12 @@ public final class FirstStepsPage {
         @Override int height(int width) { return 16; }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             StorageUi.row(graphics, x, y, width, h, false, false);
             // The tick: three pixels down, five up.
             for (int i = 0; i < 3; i++) graphics.fill(x + 9 + i, y + 7 + i, x + 10 + i, y + 9 + i, ACCENT);
             for (int i = 0; i < 5; i++) graphics.fill(x + 12 + i, y + 8 - i, x + 13 + i, y + 10 - i, ACCENT);
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.done", "Done: %s",
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.done", "Done: %s",
                     title(step)), width - 36), x + 30, y + 4, LINK, false);
         }
     }
@@ -293,7 +295,7 @@ public final class FirstStepsPage {
         @Override int height(int width) { return GuidePages.linesHeight(pages.wrap(text, width).size()) + 4; }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             pages.drawLines(graphics, pages.wrap(text, width), x, y + 2, TEXT);
         }
     }
@@ -310,14 +312,14 @@ public final class FirstStepsPage {
         }
 
         @Override
-        void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
+        void draw(GuiGraphicsExtractor graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             StorageUi.row(graphics, x, y, width, h, false, false);
-            graphics.drawString(font, Tr.s("guide.dynamicvillages.steps.tip", "Tip"), x + IN, y + IN, GOLD, false);
+            LegacyGui.text(graphics, font, Tr.s("guide.dynamicvillages.steps.tip", "Tip"), x + IN, y + IN, GOLD, false);
             String next = Tr.s("guide.dynamicvillages.steps.next_tip", "Another tip >");
             int nextW = font.width(next);
             int nextX = x + width - IN - nextW;
             boolean hover = pages.hovered(mouseX, mouseY, nextX - 3, y + 3, nextW + 6, 13);
-            graphics.drawString(font, next, nextX, y + IN, hover ? TEXT : LINK, false);
+            LegacyGui.text(graphics, font, next, nextX, y + IN, hover ? TEXT : LINK, false);
             pages.addButton(nextX - 3, y + 3, nextW + 6, 13, () -> click(JoinTips::nextTip));
             pages.drawLines(graphics, pages.wrap(JoinTips.tip(), textW(width)), x + IN, y + IN + 11, MUTED);
         }

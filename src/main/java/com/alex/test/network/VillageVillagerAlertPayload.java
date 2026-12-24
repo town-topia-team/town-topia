@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.UUID;
 
@@ -23,7 +23,7 @@ public record VillageVillagerAlertPayload(UUID entityUuid, int durationTicks, bo
     }
 
     public static final Type<VillageVillagerAlertPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "village_villager_alert"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "village_villager_alert"));
 
     public static final StreamCodec<FriendlyByteBuf, VillageVillagerAlertPayload> STREAM_CODEC =
             new StreamCodec<>() {

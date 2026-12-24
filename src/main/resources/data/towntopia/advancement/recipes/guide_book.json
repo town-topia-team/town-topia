@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "towntopia:guide_book"
+        "recipes": "towntopia:guide_book"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

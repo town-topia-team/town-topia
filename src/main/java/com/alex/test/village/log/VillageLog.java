@@ -1,5 +1,7 @@
 package com.alex.test.village.log;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.VillageManager;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.DataResult;
@@ -76,7 +78,7 @@ public final class VillageLog {
         // its log would show another world's deaths.
         if (manager == VillageManager.INSTANCE) return;
         MutableComponent words = plain(line);
-        manager.rules().log().add(new Entry(level.getDayTime(), kind, words,
+        manager.rules().log().add(new Entry(level.getOverworldClockTime(), kind, words,
                 detail == null ? null : plain(detail), pos.immutable()));
         manager.markPersistentDataDirty();
         // The villagers who were there write it in their diary books (daily-life plan round 5).
@@ -122,10 +124,10 @@ public final class VillageLog {
     /** The entries of a saved (or sent) log, oldest first. Never throws. */
     public static List<Entry> readEntries(@Nullable CompoundTag tag) {
         List<Entry> out = new ArrayList<>();
-        if (tag == null || !tag.contains(TAG_ENTRIES, Tag.TAG_LIST)) return out;
-        ListTag list = tag.getList(TAG_ENTRIES, Tag.TAG_COMPOUND);
+        if (tag == null || !LegacyNbt.contains(tag, TAG_ENTRIES, Tag.TAG_LIST)) return out;
+        ListTag list = LegacyNbt.list(tag, TAG_ENTRIES, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            Entry entry = loadEntry(list.getCompound(i));
+            Entry entry = loadEntry(list.getCompoundOrEmpty(i));
             if (entry != null) out.add(entry);
         }
         while (out.size() > MAX_ENTRIES) out.remove(0);
@@ -149,11 +151,11 @@ public final class VillageLog {
     private static Entry loadEntry(CompoundTag tag) {
         try {
             // A kind from a newer version of the mod: left out rather than shown wrong.
-            Kind kind = Kind.valueOf(tag.getString(TAG_KIND));
+            Kind kind = Kind.valueOf(tag.getStringOr(TAG_KIND, ""));
             Component line = decode(tag.get(TAG_LINE));
             if (line == null) return null;
-            return new Entry(tag.getLong(TAG_DAY_TIME), kind, line, decode(tag.get(TAG_DETAIL)),
-                    BlockPos.of(tag.getLong(TAG_POS)));
+            return new Entry(tag.getLongOr(TAG_DAY_TIME, 0L), kind, line, decode(tag.get(TAG_DETAIL)),
+                    BlockPos.of(tag.getLongOr(TAG_POS, 0L)));
         } catch (RuntimeException damaged) {
             return null;
         }

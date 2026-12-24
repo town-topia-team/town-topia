@@ -13,6 +13,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import com.alex.test.util.Legacy;
 
 /**
  * A forged letter handed to a merchant (docs/features/visitors/2026-12-21-night-peddler-wares-crow-letter.md): he stands and
@@ -38,23 +39,23 @@ public final class MerchantLetter {
             return;
         }
         if (merchant.hasLetter()) {
-            player.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.letter.again",
+            Legacy.message(player, Tr.c("chat.dynamicvillages.merchant.letter.again",
                     "\"One letter is enough for me, friend.\""), true);
             return;
         }
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         merchant.holdDisplayItem(held, level.getGameTime() + READ_TICKS + 20);
         held.consume(1, player);
         merchant.takeLetter(PeddlerWares.letterBelieved(merchant.getRandom()::nextInt) ? Verdict.BELIEVED : Verdict.SPOTTED,
                 READ_TICKS);
         pageTurn(level, merchant);
-        player.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.letter.reading",
+        Legacy.message(player, Tr.c("chat.dynamicvillages.merchant.letter.reading",
                 "The merchant breaks the seal and reads slowly..."), true);
     }
 
     /** He will not trade or take another letter until he is done. */
     public static void stillReading(ServerPlayer player) {
-        player.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.letter.busy", "He is still reading."), true);
+        Legacy.message(player, Tr.c("chat.dynamicvillages.merchant.letter.busy", "He is still reading."), true);
     }
 
     /** Each tick he reads, {@code left} ticks to go: eyes down on the page. */

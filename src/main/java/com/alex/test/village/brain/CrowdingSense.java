@@ -67,7 +67,7 @@ final class CrowdingSense {
         if (wanted <= 0f) return;
         felt = true;
 
-        long today = EveningSchedule.dayIndex(level.getDayTime());
+        long today = EveningSchedule.dayIndex(level.getOverworldClockTime());
         if (day != today) {
             day = today;
             takenToday = 0f;
@@ -85,7 +85,7 @@ final class CrowdingSense {
 
     /** Wellbeing crowding has already cost today, for the debug dump. */
     float takenToday(ServerLevel level) {
-        return day == EveningSchedule.dayIndex(level.getDayTime()) ? takenToday : 0f;
+        return day == EveningSchedule.dayIndex(level.getOverworldClockTime()) ? takenToday : 0f;
     }
 
     void save(CompoundTag tag) {
@@ -95,7 +95,7 @@ final class CrowdingSense {
 
     void load(CompoundTag tag) {
         if (!tag.contains(TAG_DAY)) return;
-        day = tag.getLong(TAG_DAY);
-        takenToday = tag.getFloat(TAG_TAKEN);
+        day = tag.getLongOr(TAG_DAY, 0L);
+        takenToday = tag.getFloatOr(TAG_TAKEN, 0f);
     }
 }

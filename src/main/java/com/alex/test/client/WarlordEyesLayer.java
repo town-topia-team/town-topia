@@ -2,8 +2,9 @@ package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.warlord.RaidWarlord;
-import net.minecraft.resources.ResourceLocation;
-import software.bernie.geckolib.renderer.GeoRenderer;
+import com.geckolib.renderer.base.GeoRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.resources.Identifier;
 
 /**
  * The Warlord's glowing eyes, from {@code raid_warlord_glowmask.png}; enraged,
@@ -13,15 +14,16 @@ import software.bernie.geckolib.renderer.GeoRenderer;
  */
 public final class WarlordEyesLayer extends SafeGlowLayer<RaidWarlord> {
 
-    private static final ResourceLocation ENRAGED = ResourceLocation.fromNamespaceAndPath(
+    private static final Identifier ENRAGED = Identifier.fromNamespaceAndPath(
             DynamicVillages.MODID, "textures/entity/raid_warlord_enraged.png");
 
-    public WarlordEyesLayer(GeoRenderer<RaidWarlord> renderer) {
+    public WarlordEyesLayer(GeoRenderer<RaidWarlord, Void, LivingEntityRenderState> renderer) {
         super(renderer);
     }
 
     @Override
-    protected ResourceLocation getTextureResource(RaidWarlord animatable) {
-        return animatable.isEnraged() ? ENRAGED : super.getTextureResource(animatable);
+    protected Identifier getTextureResource(LivingEntityRenderState renderState) {
+        return Boolean.TRUE.equals(renderState.getGeckolibData(RaidWarlordRenderer.ENRAGED))
+                ? ENRAGED : super.getTextureResource(renderState);
     }
 }

@@ -187,7 +187,7 @@ public final class AwayRun implements CatchUp {
     static AwayRun previewAll(ServerLevel level, VillageManager mgr, int dayCount) {
         long counted = dayCount * EveningSchedule.DAY_TICKS;
         AwayRun run = new AwayRun(mgr.getVillageId(), counted, counted, counted,
-                VillageDays.villageTime(level.getDayTime()), true);
+                VillageDays.villageTime(level.getOverworldClockTime()), true);
         run.read(level, mgr);
         while (run.phase == Phase.DAYS) {
             if (!run.dayStep(level, mgr)) run.phase = Phase.DONE;
@@ -627,9 +627,9 @@ public final class AwayRun implements CatchUp {
     }
 
     public static AwayRun load(UUID villageId, CompoundTag tag) {
-        return new AwayRun(villageId, tag.getLong(TAG_AWAY), tag.getLong(TAG_COUNTED),
-                tag.getLong(TAG_VILLAGE_ELAPSED), tag.getLong(TAG_START)).watchedFromOutside(tag.getLong(TAG_WATCHED))
-                .ownerOffline(tag.getLong(TAG_OWNER_OFFLINE));
+        return new AwayRun(villageId, tag.getLongOr(TAG_AWAY, 0L), tag.getLongOr(TAG_COUNTED, 0L),
+                tag.getLongOr(TAG_VILLAGE_ELAPSED, 0L), tag.getLongOr(TAG_START, 0L)).watchedFromOutside(tag.getLongOr(TAG_WATCHED, 0L))
+                .ownerOffline(tag.getLongOr(TAG_OWNER_OFFLINE, 0L));
     }
 
     /** Real time: "40 s", "12 min", "3.5 h". */

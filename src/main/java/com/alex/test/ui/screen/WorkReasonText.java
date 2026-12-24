@@ -6,6 +6,7 @@ import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The words for each {@link WorkReason}: a short title beside the job that says what it is for,
@@ -26,7 +27,7 @@ final class WorkReasonText {
 
     /** The hover line that names the one item a reason is about (round E): "Needed: Carrot". */
     static Component needed(net.minecraft.world.item.Item item) {
-        return Component.literal(Tr.s("screen.dynamicvillages.why.needed", "Needed: %s", item.getDescription().getString()))
+        return Component.literal(Tr.s("screen.dynamicvillages.why.needed", "Needed: %s", Legacy.itemName(item).getString()))
                 .withColor(COL_WAITING);
     }
 

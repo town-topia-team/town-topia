@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "xaero.map.highlight.HighlighterRegistry", remap = false)
 abstract class XaeroWorldMapHighlightsMixin {
 
+    // PORT-CHECK: javap Xaero's World Map 1.47.3 (26.3), read from 1.47.0 for 1.21.1 so far:
+    // xaero.map.highlight.HighlighterRegistry end()V (not static).
     @Inject(method = "end", at = @At("HEAD"), remap = false)
     private void towntopia$addVillageBorders(CallbackInfo ci) {
         XaeroHooks.worldMap(this);

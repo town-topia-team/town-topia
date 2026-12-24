@@ -256,7 +256,7 @@ final class TownHallSetups {
         setups.remove(setup.frameId);
         releaseLater(setup);
         // A frame unloaded with its chunk starts a new setup as it loads again.
-        boolean unloaded = !level.areEntitiesLoaded(ChunkPos.asLong(setup.framePos));
+        boolean unloaded = !level.areEntitiesLoaded(ChunkPos.pack(setup.framePos));
         if (!unloaded) TokenFeedback.announceTownHallSetupStopped(level, setup.framePos);
         LOGGER.info("[TownHallSetup] Town Hall at {}: setup stopped, {}.", setup.framePos,
                 unloaded ? "its frame unloaded" : "its token left the frame");

@@ -3,7 +3,7 @@ package com.alex.test.village.raid;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.visitors.NomadArrivalSites;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -89,7 +89,7 @@ final class RaidSpots {
                     near == null ? 0 : near.distSqr(feet)));
         }
         // Shuffled, then sorted (which keeps the order of equals): any of the equally good places.
-        Util.shuffle(ranked, level.random);
+        Util.shuffle(ranked, level.getRandom());
         ranked.sort(Comparator.comparingInt((Ranked r) -> -r.rank()).thenComparingDouble(Ranked::toNear));
 
         VillageManagerRegistry villages = VillageManagerRegistry.get(level.getServer());

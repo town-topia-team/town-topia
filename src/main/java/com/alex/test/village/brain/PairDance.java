@@ -298,7 +298,7 @@ public final class PairDance {
         Vec3 c = centre(sq);
         if (aim != null) {
             Vec3 d = Vec3.atBottomCenterOf(aim).subtract(c);
-            return Direction.getNearest(d.x, 0, d.z);
+            return Direction.getApproximateNearest(d.x, 0, d.z);
         }
         Direction best = Direction.NORTH;
         int bestOpen = -1;

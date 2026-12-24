@@ -51,7 +51,7 @@ public final class MayorBookMarks {
         // Still being built after a world load: it has no buildings or villagers yet, so nothing can be told.
         // Without a working Town Hall the window cannot open, so a mark could never be looked at and cleared.
         if (village.isAwaitingInitialize() || !MayorBook.hasWorkingHall(village)) return MayorBookPayloads.Mark.NONE;
-        MayorBookData data = MayorBookData.get(player.server);
+        MayorBookData data = MayorBookData.get(player.level().getServer());
         // Asked even while the list is hidden: it also notes what the village had done when the player first came.
         boolean step = data.newSteps(player, village, data.tickSteps(village)) != 0;
         return new MayorBookPayloads.Mark(!data.hasSeen(player, village.getVillageId(), problems),
@@ -62,7 +62,7 @@ public final class MayorBookMarks {
     private static void refresh(ServerPlayer player) {
         VillageManager village = player.isSpectator() ? null : MayorBook.villageAround(player);
         tell(player, village == null ? MayorBookPayloads.Mark.NONE : markFor(player, village,
-                VillageProblems.lasting(village, player.server.overworld().getGameTime())));
+                VillageProblems.lasting(village, player.level().getServer().overworld().getGameTime())));
     }
 
     private static void tell(ServerPlayer player, MayorBookPayloads.Mark mark) {
@@ -77,8 +77,8 @@ public final class MayorBookMarks {
         MayorEntity mayor = MayorBook.looking(mayorId, player);
         VillageManager village = mayor == null ? null : mayor.resolveManager();
         if (!MayorBook.belongs(player, village) || !(player.containerMenu instanceof MayorStatsMenu menu)) return;
-        MayorBookData data = MayorBookData.get(player.server);
-        Set<String> problems = VillageProblems.lasting(village, player.server.overworld().getGameTime());
+        MayorBookData data = MayorBookData.get(player.level().getServer());
+        Set<String> problems = VillageProblems.lasting(village, player.level().getServer().overworld().getGameTime());
         Set<String> unlisted = new java.util.HashSet<>(problems);
         unlisted.removeAll(menu.problemsListed());
         if (!data.hasSeen(player, village.getVillageId(), unlisted)) {
@@ -87,7 +87,7 @@ public final class MayorBookMarks {
             return;
         }
         data.markSeen(player, village.getVillageId(), menu.problemsListed());
-        data.looked(player, village.getVillageId(), player.serverLevel().getDayTime());
+        data.looked(player, village.getVillageId(), player.level().getOverworldClockTime());
         refresh(player);
     }
 
@@ -97,7 +97,7 @@ public final class MayorBookMarks {
         VillageManager village = mayor == null ? null : mayor.resolveManager();
         if (!MayorBook.belongs(player, village) || !(player.containerMenu instanceof MayorStatsMenu menu)
                 || !menu.byBook()) return;
-        MayorBookData data = MayorBookData.get(player.server);
+        MayorBookData data = MayorBookData.get(player.level().getServer());
         int done = data.tickSteps(village);
         if ((done & ~menu.stepsDone()) != 0) {
             // Finished while the window stood open: the page in front of them gets it too.
@@ -110,7 +110,7 @@ public final class MayorBookMarks {
 
     /** "Hide" on the first steps, or bringing them back: this player's own choice, no Mayor needed. */
     public static void hideSteps(ServerPlayer player, boolean hidden) {
-        MayorBookData.get(player.server).setStepsHidden(player, hidden);
+        MayorBookData.get(player.level().getServer()).setStepsHidden(player, hidden);
         refresh(player);
     }
 

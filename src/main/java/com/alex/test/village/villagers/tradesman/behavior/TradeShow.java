@@ -87,15 +87,15 @@ public final class TradeShow {
      */
     public static int start(ServerPlayer player, MerchantKind kind, @Nullable Item good) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         Direction ahead = Direction.fromYRot(player.getYRot()), right = ahead.getClockWise();
         BlockPos middle = room(level, player.blockPosition(), ahead, right);
-        NpcEntity seller = DynamicVillages.NPC.get().create(level);
-        MiniMerchantPreview merchant = (switch (kind) {
+        NpcEntity seller = com.alex.test.util.Legacy.create(DynamicVillages.NPC.get(), level);
+        MiniMerchantPreview merchant = com.alex.test.util.Legacy.create((switch (kind) {
             case MINI -> DynamicVillages.MINI_MERCHANT_PREVIEW;
             case MID -> DynamicVillages.MID_MERCHANT_PREVIEW;
             case LARGE -> DynamicVillages.LARGE_MERCHANT_PREVIEW;
-        }).get().create(level);
+        }).get(), level);
         if (middle == null || seller == null || merchant == null) return 0;
         // Side on, two blocks apart, his good hand and the merchant's free one towards the player.
         seller.setProfession(Profession.TRADESMAN);
@@ -124,9 +124,9 @@ public final class TradeShow {
     }
 
     private static void place(LivingEntity figure, BlockPos at, Direction facing) {
-        figure.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
+        figure.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
         if (figure instanceof net.minecraft.world.entity.Mob mob) mob.setNoAi(true);
-        figure.setInvulnerable(true);
+        figure.setPermanentlyInvulnerable(true);
         face(figure, facing);
         figure.yRotO = figure.yBodyRotO = figure.yHeadRotO = facing.toYRot();
     }
@@ -179,7 +179,7 @@ public final class TradeShow {
     /** They are only to be looked at: no window, no name tag, no job token. */
     @SubscribeEvent
     public static void onInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel().isClientSide) return;           // another thread in single player: the shows are the server's
+        if (event.getLevel().isClientSide()) return;           // another thread in single player: the shows are the server's
         if (SHOWS.isEmpty() || SHOWS.values().stream().noneMatch(show -> show.has(event.getTarget()))) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -192,7 +192,7 @@ public final class TradeShow {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onHurt(LivingIncomingDamageEvent event) {
         LivingEntity figure = event.getEntity();
-        if (figure.level().isClientSide || SHOWS.isEmpty() || SHOWS.values().stream().noneMatch(show -> show.has(figure))) return;
+        if (figure.level().isClientSide() || SHOWS.isEmpty() || SHOWS.values().stream().noneMatch(show -> show.has(figure))) return;
         event.setCanceled(true);
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) figure.discard();
     }

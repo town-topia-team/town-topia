@@ -104,7 +104,7 @@ public final class BardTrackPreview {
 
     private static void start(SoundEvent event, float volume, float pitch) {
         // No position and relative: heard the same wherever the player stands, by this player only.
-        SoundInstance sound = new SimpleSoundInstance(event.getLocation(), SoundSource.RECORDS,
+        SoundInstance sound = new SimpleSoundInstance(event.location(), SoundSource.RECORDS,
                 Math.min(1f, volume), pitch, SoundInstance.createUnseededRandom(), false, 0,
                 SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true);
         STARTED.add(sound);

@@ -1,19 +1,22 @@
 package com.alex.test.ui.screen;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.network.BuilderDeskPayloads;
 import com.alex.test.network.BuilderPlanPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
 import com.alex.test.village.villagers.builder.copy.BuildingCopier;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -24,6 +27,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -62,7 +66,7 @@ final class PlanCopyTool {
     private final BlueprintGhost ghost = new BlueprintGhost();
     @Nullable private CompletableFuture<Blueprint> parsing;
     private boolean boxesBuilt;
-    @Nullable private VertexBuffer boxes, frame;
+    @Nullable private GpuMesh boxes, frame;
     private boolean frameDirty;
     private int frameSide = -2;
 
@@ -155,7 +159,7 @@ final class PlanCopyTool {
         }
         pendingRequest = ++requestCounter;
         sendWait = SEND_GAP;
-        PacketDistributor.sendToServer(new BuilderPlanPayloads.PlanCopyScan(pendingRequest, pick, grow.clone(), boxEnd));
+        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.PlanCopyScan(pendingRequest, pick, grow.clone(), boxEnd));
     }
 
     @Nullable
@@ -310,8 +314,13 @@ final class PlanCopyTool {
     // Drawing
     // =========================================================================
 
-    void render(Minecraft minecraft, Vec3 cameraPos) {
-        if (corner != null) drawCornerBox(minecraft, cameraPos);
+    /** The box from the first corner to the look, made again each frame (where it stands relative to the camera). */
+    @Nullable private GpuMesh cornerBox;
+
+    /** Builds and uploads what changed. Render thread, outside any render pass (before {@link #draw}). */
+    void prepare(Minecraft minecraft, Vec3 cameraPos) {
+        if (cornerBox != null) cornerBox.close();
+        cornerBox = corner != null ? buildCornerBox(minecraft, cameraPos) : null;
         BuilderDeskPayloads.CopyResult shown = header;
         if (shown == null) return;
         BlueprintGhost.Shape shape = ghost.shape();
@@ -320,28 +329,26 @@ final class PlanCopyTool {
             boxes = BlueprintGhost.buildBoxes(shape);
         }
         if (frameDirty || frameSide != lookSide) buildFrame(shown);
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(
-                (float) (shown.origin().getX() - cameraPos.x), (float) (shown.origin().getY() - cameraPos.y),
-                (float) (shown.origin().getZ() - cameraPos.z));
-        Matrix4f projection = RenderSystem.getProjectionMatrix();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        VillageModelView.drawBuffer(boxes, modelView, projection);
-        // The box and its picked side show through walls.
-        RenderSystem.disableDepthTest();
-        VillageModelView.drawBuffer(sideFace, modelView, projection);
-        VillageModelView.drawBuffer(frame, modelView, projection);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
     }
 
-    /** The box from the first corner to the block looked at, through walls. */
-    private void drawCornerBox(Minecraft minecraft, Vec3 cameraPos) {
+    /** Draws over the finished world; {@code viewRotation} is the level's model-view. */
+    void draw(RenderPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
+        // The box from the first corner shows through walls; it is already camera-relative.
+        GpuMesh.draw(cornerBox, pass, UiRender.LINES_ON_TOP, viewRotation);
+        BuilderDeskPayloads.CopyResult shown = header;
+        if (shown == null) return;
+        Matrix4f modelView = new Matrix4f(viewRotation).translate(
+                (float) (shown.origin().getX() - cameraPos.x), (float) (shown.origin().getY() - cameraPos.y),
+                (float) (shown.origin().getZ() - cameraPos.z));
+        GpuMesh.draw(boxes, pass, UiRender.QUADS_SEE_THROUGH, modelView);
+        // The box and its picked side show through walls.
+        GpuMesh.draw(sideFace, pass, UiRender.QUADS_ON_TOP, modelView);
+        GpuMesh.draw(frame, pass, UiRender.LINES_ON_TOP, modelView);
+    }
+
+    /** The box from the first corner to the block looked at, camera-relative. */
+    @Nullable
+    private GpuMesh buildCornerBox(Minecraft minecraft, Vec3 cameraPos) {
         BlockHitResult hit = look(minecraft);
         BlockPos other = hit != null ? hit.getBlockPos() : corner;
         BlockPos lo = new BlockPos(Math.min(corner.getX(), other.getX()), Math.min(corner.getY(), other.getY()),
@@ -350,21 +357,13 @@ final class PlanCopyTool {
                 Math.max(corner.getZ(), other.getZ()));
         int max = com.alex.test.village.villagers.builder.copy.BuildingCopier.MAX_BOX_AXIS;
         boolean fits = hi.getX() - lo.getX() < max && hi.getY() - lo.getY() < max && hi.getZ() - lo.getZ() < max;
-        com.mojang.blaze3d.vertex.BufferBuilder out = com.mojang.blaze3d.vertex.Tesselator.getInstance().begin(
-                com.mojang.blaze3d.vertex.VertexFormat.Mode.DEBUG_LINES,
-                com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
-        float ox = (float) (lo.getX() - cameraPos.x), oy = (float) (lo.getY() - cameraPos.y), oz = (float) (lo.getZ() - cameraPos.z);
-        VillageModelView.outline(out, ox, oy, oz, ox + hi.getX() - lo.getX() + 1, oy + hi.getY() - lo.getY() + 1,
-                oz + hi.getZ() - lo.getZ() + 1, fits ? LINE : 0xFFE05A4E);
-        com.mojang.blaze3d.vertex.MeshData mesh = out.build();
-        if (mesh == null) return;
-        RenderSystem.setShader(net.minecraft.client.renderer.GameRenderer::getPositionColorShader);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        com.mojang.blaze3d.vertex.BufferUploader.drawWithShader(mesh);
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
+            BufferBuilder out = new BufferBuilder(bytes, PrimitiveTopology.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+            float ox = (float) (lo.getX() - cameraPos.x), oy = (float) (lo.getY() - cameraPos.y), oz = (float) (lo.getZ() - cameraPos.z);
+            VillageModelView.outline(out, ox, oy, oz, ox + hi.getX() - lo.getX() + 1, oy + hi.getY() - lo.getY() + 1,
+                    oz + hi.getZ() - lo.getZ() + 1, fits ? LINE : 0xFFE05A4E);
+            return GpuMesh.upload(null, out);
+        }
     }
 
     private void buildFrame(BuilderDeskPayloads.CopyResult shown) {
@@ -372,7 +371,7 @@ final class PlanCopyTool {
         frameSide = lookSide;
         float x1 = shown.sizeX(), y1 = shown.sizeY(), z1 = shown.sizeZ();
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder out = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
             switch (lookSide) {
                 case 0 -> face(out, 0, 0, 0, 0, y1, z1);
                 case 1 -> face(out, x1, 0, 0, x1, y1, z1);
@@ -382,13 +381,13 @@ final class PlanCopyTool {
                 case 5 -> face(out, 0, 0, z1, x1, y1, z1);
                 default -> { }
             }
-            VertexBuffer faces = VillageModelView.upload(null, out, VertexBuffer.Usage.DYNAMIC);
+            GpuMesh faces = GpuMesh.upload(null, out);
             try (ByteBufferBuilder lineBytes = new ByteBufferBuilder(1024)) {
-                BufferBuilder lines = new BufferBuilder(lineBytes, VertexFormat.Mode.DEBUG_LINES,
+                BufferBuilder lines = new BufferBuilder(lineBytes, PrimitiveTopology.DEBUG_LINES,
                         DefaultVertexFormat.POSITION_COLOR);
                 VillageModelView.outline(lines, 0, 0, 0, x1, y1, z1, LINE);
                 if (frame != null) frame.close();
-                frame = VillageModelView.upload(null, lines, VertexBuffer.Usage.DYNAMIC);
+                frame = GpuMesh.upload(null, lines);
             }
             // The tinted side goes with the frame: one buffer of lines, one of the side.
             if (sideFace != null) sideFace.close();
@@ -396,7 +395,7 @@ final class PlanCopyTool {
         }
     }
 
-    @Nullable private VertexBuffer sideFace;
+    @Nullable private GpuMesh sideFace;
 
     /** A flat quad between two corners that share one coordinate. */
     private static void face(BufferBuilder out, float x0, float y0, float z0, float x1, float y1, float z1) {
@@ -436,6 +435,7 @@ final class PlanCopyTool {
         ghost.close();
         if (frame != null) frame.close();
         if (sideFace != null) sideFace.close();
-        frame = sideFace = null;
+        if (cornerBox != null) cornerBox.close();
+        frame = sideFace = cornerBox = null;
     }
 }

@@ -98,7 +98,7 @@ public final class TavernLife {
         if (playing != null) {
             long t = now - playStart;
             if (playing == VillagerAnimationState.TAVERN_SIP && t == SIP_SWALLOW_TICK)
-                sound(ctx, SoundEvents.GENERIC_DRINK, SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
+                sound(ctx, SoundEvents.GENERIC_DRINK.value(), SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
             if (playing == VillagerAnimationState.TAVERN_LAUGH && t == LAUGH_SOUND_TICK) {
                 sound(ctx, SoundEvents.VILLAGER_CELEBRATE, LAUGH_VOLUME, LAUGH_PITCH + npc.getRandom().nextFloat() * 0.15f);
                 if (!reacting) TavernReactions.laughed(ctx.level(), npc, now);   // R3: laughter spreads (a reaction's does not)
@@ -108,17 +108,17 @@ public final class TavernLife {
             if (playing == VillagerAnimationState.TAVERN_DICE_WIN && t == DICE_CHEER_TICK)
                 TavernReactions.diceWin(ctx.level(), npc, now);
             if (playing == VillagerAnimationState.TAVERN_TOAST && t == TOAST_SWALLOW_TICK)
-                sound(ctx, SoundEvents.GENERIC_DRINK, SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
+                sound(ctx, SoundEvents.GENERIC_DRINK.value(), SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
             if (playing == VillagerAnimationState.TAVERN_TOAST && t == TOAST_RAISE_TICK && ctx.brain() != null
                     && ctx.brain().personality().sociability >= TOAST_CHEER_SOCIABILITY && npc.getRandom().nextInt(TOAST_CHEER_CHANCE) == 0)
                 sound(ctx, SoundEvents.VILLAGER_CELEBRATE, TOAST_CHEER_VOLUME, 1.0f + npc.getRandom().nextFloat() * 0.15f);   // a cheer out loud
             if (isCheers(playing) && t == CHEERS_SWALLOW_TICK)
-                sound(ctx, SoundEvents.GENERIC_DRINK, SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
+                sound(ctx, SoundEvents.GENERIC_DRINK.value(), SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
             if (playing == VillagerAnimationState.TAVERN_CHEERS_STAND && t == CHEERS_CLINK_TICK) TavernMoments.clink(ctx.level(), npc,
                     CLINK_VOLUME * (EveningActivity.sleeperNear(ctx, npc.blockPosition(), EveningActivity.SLEEPER_QUIET_RADIUS) ? NEAR_SLEEPER_VOLUME : 1f));
             if (playing == VillagerAnimationState.TAVERN_COUNTER_LEAN && t >= COUNTER_LOOP_START_TICKS
                     && (t - COUNTER_LOOP_START_TICKS) % COUNTER_LOOP_TICKS == COUNTER_SWALLOW_TICK)
-                sound(ctx, SoundEvents.GENERIC_DRINK, SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
+                sound(ctx, SoundEvents.GENERIC_DRINK.value(), SIP_VOLUME, 0.9f + npc.getRandom().nextFloat() * 0.2f);
             if (playing == VillagerAnimationState.TAVERN_WRESTLE_WIN && t == WRESTLE_SLAM_TICK) {   // R7: the loser's hand hits the table
                 sound(ctx, SoundEvents.WOOD_HIT, WRESTLE_SLAM_VOLUME, 0.7f + npc.getRandom().nextFloat() * 0.1f);
                 TavernReactions.slam(ctx.level(), npc, now);   // R3: the onlookers clap or raise
@@ -320,7 +320,7 @@ public final class TavernLife {
 
     /** Tonight's number on the village calendar: one evening keeps one number, and /time set never brings an old one back. */
     static long night(net.minecraft.world.level.Level level) {
-        return EveningSchedule.dayIndex(level.getDayTime());
+        return EveningSchedule.dayIndex(level.getOverworldClockTime());
     }
 
     /** Server stopping: nothing of this world is kept for the next one. */
@@ -466,7 +466,7 @@ public final class TavernLife {
 
     /** Puts a tankard in the main hand until {@code untilGameTime}, or keeps the one there that long. Server side. */
     public static void holdTankard(NpcEntity npc, long untilGameTime) {
-        if (npc.level().isClientSide || !mayHoldTankard(npc)) return;
+        if (npc.level().isClientSide() || !mayHoldTankard(npc)) return;
         if (isTankard(npc.getMainHandItem())) npc.extendDisplayItem(untilGameTime);
         else npc.holdDisplayItem(new ItemStack(ModItems.TANKARD.get()), untilGameTime);
     }

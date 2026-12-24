@@ -124,7 +124,7 @@ public final class SocialCoordinator {
      */
     static void startVisitChat(VillagerModel g, EveningActivity guest, VillagerModel h, ServerLevel level) {
         NpcEntity ng = g.puppet(), nh = h.puppet();
-        boolean long_ = h.brain().hostTicksLeft(level.getDayTime()) >= VisitRules.VISIT_CHAT_TICKS;
+        boolean long_ = h.brain().hostTicksLeft(level.getOverworldClockTime()) >= VisitRules.VISIT_CHAT_TICKS;
         boolean greet = g.brain().visitChats() == 0 && !guest.greetedAtDoor();
         ConversationScript script = long_
                 ? ConversationScripts.visit(g.brain().memory(), ng.getProfession(),
@@ -143,7 +143,7 @@ public final class SocialCoordinator {
     }
 
     private static boolean chattedToday(VillagerModel a, VillagerModel b, ServerLevel level) {
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         return a.brain().chattedTodayWith(b.npcId, day) || b.brain().chattedTodayWith(a.npcId, day);
     }
 

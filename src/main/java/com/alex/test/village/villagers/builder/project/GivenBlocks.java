@@ -1,11 +1,17 @@
 package com.alex.test.village.villagers.builder.project;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -23,8 +29,8 @@ import java.util.UUID;
  */
 public final class GivenBlocks extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_given_blocks";
-    private static final SavedData.Factory<GivenBlocks> FACTORY =
-            new SavedData.Factory<>(GivenBlocks::new, GivenBlocks::load, null);
+    private static final SavedDataType<GivenBlocks> FACTORY =
+            LegacySavedData.type(DATA_NAME, GivenBlocks::new, GivenBlocks::load, GivenBlocks::save);
 
     /** One giver's blocks of one item for one village. */
     public static final class Pile {
@@ -43,7 +49,7 @@ public final class GivenBlocks extends SavedData {
     private final List<Pile> piles = new ArrayList<>();
 
     public static GivenBlocks get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     /** Everyone's given {@code item} for this village. */
@@ -131,13 +137,12 @@ public final class GivenBlocks extends SavedData {
         return null;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (Pile pile : piles) {
             CompoundTag entry = new CompoundTag();
-            entry.putUUID("village", pile.village);
-            entry.putUUID("giver", pile.giver);
+            LegacyNbt.putUUID(entry, "village", pile.village);
+            LegacyNbt.putUUID(entry, "giver", pile.giver);
             entry.putString("item", BuiltInRegistries.ITEM.getKey(pile.item).toString());
             entry.putInt("count", pile.count);
             list.add(entry);
@@ -148,14 +153,14 @@ public final class GivenBlocks extends SavedData {
 
     private static GivenBlocks load(CompoundTag tag, HolderLookup.Provider registries) {
         GivenBlocks data = new GivenBlocks();
-        ListTag list = tag.getList("piles", Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, "piles", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            ResourceLocation key = ResourceLocation.tryParse(entry.getString("item"));
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            Identifier key = Identifier.tryParse(entry.getStringOr("item", ""));
             // An item from a mod that is gone is left out (the save keeps nothing else of it either).
             Item item = key == null ? null : BuiltInRegistries.ITEM.getOptional(key).orElse(null);
-            if (item == null || !entry.hasUUID("village") || !entry.hasUUID("giver") || entry.getInt("count") <= 0) continue;
-            data.piles.add(new Pile(entry.getUUID("village"), entry.getUUID("giver"), item, entry.getInt("count")));
+            if (item == null || !LegacyNbt.hasUUID(entry, "village") || !LegacyNbt.hasUUID(entry, "giver") || entry.getIntOr("count", 0) <= 0) continue;
+            data.piles.add(new Pile(LegacyNbt.getUUID(entry, "village"), LegacyNbt.getUUID(entry, "giver"), item, entry.getIntOr("count", 0)));
         }
         return data;
     }

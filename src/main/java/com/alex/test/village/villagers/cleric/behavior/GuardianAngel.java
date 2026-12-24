@@ -59,7 +59,7 @@ public final class GuardianAngel {
 
         NpcEntity angel = null;
         VillagerBrain angelBrain = null;
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         double best = Double.MAX_VALUE;
         for (VillagerModel model : manager.getVillagers()) {
             NpcEntity cleric = model.puppet();
@@ -92,7 +92,7 @@ public final class GuardianAngel {
         }
         for (MobEffectInstance effect : harmful) dying.removeEffect(effect.getEffect());
         dying.addEffect(new MobEffectInstance(MobEffects.REGENERATION, ClericBalance.GUARDIAN_REGEN_TICKS, 1));
-        dying.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 60, 3));
+        dying.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, 60, 3));
         level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, dying.getX(), dying.getY(1.0), dying.getZ(),
                 40, 0.4, 0.6, 0.4, 0.4);
         level.playSound(null, dying.getX(), dying.getY(), dying.getZ(), SoundEvents.TOTEM_USE,
@@ -108,7 +108,7 @@ public final class GuardianAngel {
     }
 
     private static int savesUsed(CompoundTag data, long day) {
-        return data.contains(TAG_DAY) && data.getLong(TAG_DAY) == day ? data.getInt(TAG_COUNT) : 0;
+        return data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == day ? data.getIntOr(TAG_COUNT, 0) : 0;
     }
 
     @Nullable

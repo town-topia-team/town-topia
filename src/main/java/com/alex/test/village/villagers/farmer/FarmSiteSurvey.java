@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer;
 
+import net.minecraft.world.level.block.FarmlandBlock;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.farmer.crops.CropDefinition;
@@ -122,7 +124,7 @@ final class FarmSiteSurvey {
                 && Math.abs(first.getX() - second.getX()) + Math.abs(first.getZ() - second.getZ()) == 1;
     }
 
-    /** Uses the exact mapped FarmBlock search volume and NeoForge hydration hook. */
+    /** Uses the exact mapped FarmlandBlock search volume and NeoForge hydration hook. */
     static boolean isActuallyHydrated(ServerLevel level, BlockPos farmlandPos) {
         return isActuallyHydrated(level, farmlandPos, null);
     }
@@ -138,7 +140,7 @@ final class FarmSiteSurvey {
                     FluidState fluid = fluids == null ? level.getFluidState(water) : fluids.get(level, water);
                     // An empty fluid can never hydrate; skip the hook's call chain for it.
                     if (fluid.isEmpty()) continue;
-                    if (farmland.canBeHydrated(level, farmlandPos, fluid, water)) return true;
+                    if (farmland.canBeHydrated(level, farmlandPos, fluid)) return true; // 26.3 drops the fluid's position
                 }
             }
         }

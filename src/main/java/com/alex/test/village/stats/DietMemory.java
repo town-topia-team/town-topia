@@ -1,11 +1,13 @@
 package com.alex.test.village.stats;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -114,15 +116,15 @@ public final class DietMemory {
         recent.clear();
         favourite = null;
         disliked = null;
-        if (!parent.contains(TAG, Tag.TAG_COMPOUND)) return;
-        CompoundTag tag = parent.getCompound(TAG);
-        ListTag list = tag.getList(TAG_RECENT, Tag.TAG_STRING);
+        if (!LegacyNbt.contains(parent, TAG, Tag.TAG_COMPOUND)) return;
+        CompoundTag tag = parent.getCompoundOrEmpty(TAG);
+        ListTag list = LegacyNbt.list(tag, TAG_RECENT, Tag.TAG_STRING);
         for (int i = 0; i < list.size(); i++) {
-            Item item = item(list.getString(i));
+            Item item = item(list.getStringOr(i, ""));
             if (item != null) record(item);
         }
-        favourite = item(tag.getString(TAG_FAVOURITE));
-        disliked = item(tag.getString(TAG_DISLIKED));
+        favourite = item(tag.getStringOr(TAG_FAVOURITE, ""));
+        disliked = item(tag.getStringOr(TAG_DISLIKED, ""));
         if (favourite == null || disliked == null) {
             favourite = null;
             disliked = null;
@@ -135,9 +137,9 @@ public final class DietMemory {
 
     @Nullable
     private static Item item(String id) {
-        ResourceLocation key = ResourceLocation.tryParse(id);
+        Identifier key = Identifier.tryParse(id);
         if (key == null) return null;
-        Item item = BuiltInRegistries.ITEM.get(key);
+        Item item = BuiltInRegistries.ITEM.getValue(key);
         return item == Items.AIR ? null : item;
     }
 }

@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:jungle_planks" },
-    "L": [ { "item": "minecraft:stripped_jungle_log" }, { "item": "minecraft:stripped_jungle_wood" } ]
+    "P": "minecraft:jungle_planks",
+    "L": [
+      "minecraft:stripped_jungle_log",
+      "minecraft:stripped_jungle_wood"
+    ]
   },
   "pattern": [
     "PPP",

@@ -114,7 +114,7 @@ final class FarBodyTicker {
         int cz1 = SectionPos.blockToSectionCoord(box.maxZ + FarAwake.EDGE_MARGIN);
         for (int cx = cx0; cx <= cx1; cx++) {
             for (int cz = cz0; cz <= cz1; cz++) {
-                long chunk = ChunkPos.asLong(cx, cz);
+                long chunk = ChunkPos.pack(cx, cz);
                 if (!FarHolds.ready(sl, chunk)) return chunk;
             }
         }
@@ -139,7 +139,7 @@ final class FarBodyTicker {
             LOGGER.error("[FarAwake] switched off: {} errors in a minute while moving far villagers (last: {} {}).",
                     FarAwake.BREAKER_ERRORS, id.toString().substring(0, 8), e.toString());
             // Logged first: the chat line it sends the server owners says "see the log".
-            FarAwake.stopAfterErrors(npc.getServer());
+            FarAwake.stopAfterErrors(npc.level().getServer());
         }
     }
 

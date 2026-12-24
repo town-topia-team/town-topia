@@ -52,12 +52,12 @@ public final class MageSpells {
 
     // --- colours ---------------------------------------------------------------
 
-    private static final DustParticleOptions ARCANE = new DustParticleOptions(new Vector3f(0.62f, 0.32f, 1.0f), 1.1f);
-    private static final DustParticleOptions ARCANE_PALE = new DustParticleOptions(new Vector3f(0.85f, 0.7f, 1.0f), 0.7f);
-    private static final DustParticleOptions FROST = new DustParticleOptions(new Vector3f(0.65f, 0.92f, 1.0f), 1.2f);
-    private static final DustParticleOptions SPARK = new DustParticleOptions(new Vector3f(0.75f, 0.88f, 1.0f), 0.8f);
-    private static final DustParticleOptions WARD = new DustParticleOptions(new Vector3f(0.45f, 0.7f, 1.0f), 0.9f);
-    private static final DustParticleOptions STAR = new DustParticleOptions(new Vector3f(1.0f, 0.88f, 0.45f), 1.6f);
+    private static final DustParticleOptions ARCANE = com.alex.test.util.Legacy.dust(new Vector3f(0.62f, 0.32f, 1.0f), 1.1f);
+    private static final DustParticleOptions ARCANE_PALE = com.alex.test.util.Legacy.dust(new Vector3f(0.85f, 0.7f, 1.0f), 0.7f);
+    private static final DustParticleOptions FROST = com.alex.test.util.Legacy.dust(new Vector3f(0.65f, 0.92f, 1.0f), 1.2f);
+    private static final DustParticleOptions SPARK = com.alex.test.util.Legacy.dust(new Vector3f(0.75f, 0.88f, 1.0f), 0.8f);
+    private static final DustParticleOptions WARD = com.alex.test.util.Legacy.dust(new Vector3f(0.45f, 0.7f, 1.0f), 0.9f);
+    private static final DustParticleOptions STAR = com.alex.test.util.Legacy.dust(new Vector3f(1.0f, 0.88f, 0.45f), 1.6f);
 
     /** Recent attacker memory for self-defence hits, as the archer's. */
     private static final int SELF_DEFENCE_MEMORY_TICKS = 200;
@@ -100,7 +100,7 @@ public final class MageSpells {
     /** Hurts {@code victim} if it is a foe; counts the hit (and the kill) for the mage's skill. */
     static boolean hurtFoe(ServerLevel level, NpcEntity mage, LivingEntity victim, float damage) {
         if (damage <= 0f || !isFoe(mage, victim)) return false;
-        boolean landed = victim.hurt(sourceFor(level, mage), damage);
+        boolean landed = victim.hurtOrSimulate(sourceFor(level, mage), damage);
         if (landed) {
             int[] tally = PENDING_COMBAT.computeIfAbsent(mage.getNpcId(), id -> new int[2]);
             tally[0]++;
@@ -228,7 +228,7 @@ public final class MageSpells {
         for (LivingEntity mob : foesNear(level, mage, centre, radius)) {
             if (Math.abs(mob.getY() - centre.y) > 2.5) continue;
             caught++;
-            mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, slow,
+            mob.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, slow,
                     MageBalance.NOVA_SLOW_AMPLIFIER), mage);
             hurtFoe(level, mage, mob, damage);
             // Frost clinging to each one caught.
@@ -347,7 +347,7 @@ public final class MageSpells {
             // Stars land closer together than a mob's hurt cooldown, and each
             // hits as hard as the last: without this a mob in the middle of
             // the pack would shrug off every other one.
-            mob.invulnerableTime = 0;
+            mob.setInvulnerableTime(0);
             hurtFoe(level, star.mage, mob, MageBalance.STAR_DAMAGE);
         }
         return false;

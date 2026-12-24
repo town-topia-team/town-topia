@@ -20,6 +20,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.alex.test.util.Legacy;
 
 /**
  * One merchant's visit to a stall, run on the server (docs/features/visitors/2026-12-07-merchant-stall-layouts.plan.md):
@@ -278,7 +279,7 @@ public final class StallVisit {
         switch (to) {
             case SIGN_UP, SIGN_DOWN -> {
                 if (signStand != null && flatDistance(signStand) > 1.0) {    // a long walk timed out: he hangs it from where it hangs
-                    mob().moveTo(signStand.x, signStand.y, signStand.z, mob().getYRot(), 0f);
+                    mob().snapTo(signStand.x, signStand.y, signStand.z, mob().getYRot(), 0f);
                     mob().getNavigation().stop();
                 }
                 // up now but unseen: the client shows it when his hand reaches the wall in the clip it plays
@@ -287,7 +288,7 @@ public final class StallVisit {
             }
             case UNPACK -> {
                 if (flatDistance(standPoint) > 0.3) {                 // he could not get there in time: put him there
-                    mob().moveTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
+                    mob().snapTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
                     mob().getNavigation().stop();
                 }
                 holdStill();                                         // no slide on from his walk while he lays them out
@@ -316,7 +317,7 @@ public final class StallVisit {
             case PACK_UP -> {
                 display = null;
                 if (flatDistance(standPoint) > 0.01) {                // timed out before he settled: put him on it
-                    mob().moveTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
+                    mob().snapTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
                 }
                 holdStill();
             }
@@ -489,7 +490,7 @@ public final class StallVisit {
             return false;
         }
         if (settleTicks == 0) {
-            mob().moveTo(standPoint.x, standPoint.y, standPoint.z, mob().getYRot(), 0f);
+            mob().snapTo(standPoint.x, standPoint.y, standPoint.z, mob().getYRot(), 0f);
             holdStill();
         }
         // turned back from the door before the goods are handed back to him (they are laid out on his stall's facing)
@@ -515,21 +516,21 @@ public final class StallVisit {
 
     private void setUpDisplay() {
         if (plan.layout() == StallLayouts.FALLBACK) return;          // his pack stays on him: nothing is laid out
-        StallDisplayEntity d = DynamicVillages.STALL_DISPLAY.get().create(mob().level());
+        StallDisplayEntity d = Legacy.create(DynamicVillages.STALL_DISPLAY.get(), mob().level());
         if (d == null) return;
-        d.moveTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
+        d.snapTo(standPoint.x, standPoint.y, standPoint.z, stallYaw, 0f);
         d.setOwner(mob(), body.kind());
         d.setLayout(plan.layout(), plan.variant());
         if (mob().level().addFreshEntity(d)) display = d;
     }
 
     private void hangSign() {
-        StallSignEntity s = DynamicVillages.STALL_SIGN.get().create(mob().level());
+        StallSignEntity s = Legacy.create(DynamicVillages.STALL_SIGN.get(), mob().level());
         if (s == null) return;
         Tile w = sign.wall();
         Dir out = sign.facing();
         float yaw = yawOf(out);
-        s.moveTo(w.x() + 0.5 + out.dx() * 0.52, doorY + 0.5, w.z() + 0.5 + out.dz() * 0.52, yaw, 0f);
+        s.snapTo(w.x() + 0.5 + out.dx() * 0.52, doorY + 0.5, w.z() + 0.5 + out.dz() * 0.52, yaw, 0f);
         s.setOwner(mob(), body.kind());
         if (mob().level().addFreshEntity(s)) signEntity = s;
     }

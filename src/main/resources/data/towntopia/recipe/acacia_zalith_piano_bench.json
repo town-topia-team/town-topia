@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:acacia_planks" },
-    "L": [ { "item": "minecraft:stripped_acacia_log" }, { "item": "minecraft:stripped_acacia_wood" } ]
+    "P": "minecraft:acacia_planks",
+    "L": [
+      "minecraft:stripped_acacia_log",
+      "minecraft:stripped_acacia_wood"
+    ]
   },
   "pattern": [
     "PPP",

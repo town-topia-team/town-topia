@@ -232,7 +232,7 @@ public final class GuardPatrolPlanner {
      */
     @Nullable
     private static BlockPos eveningWatchPoint(Activity.Context ctx) {
-        long t = EveningSchedule.timeOfDay(ctx.level().getDayTime());
+        long t = EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime());
         if (t < EVENING_WATCH_START || t > EVENING_WATCH_END) return null;
         if (ctx.npc().getRandom().nextFloat() >= EVENING_WATCH_CHANCE) return null;
 

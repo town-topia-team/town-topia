@@ -78,7 +78,7 @@ public final class VillageFounding {
                                  BlockPos doorPos, Direction interiorDirection) {
         if (suppressed) return;
         long foundedAt = level.getGameTime();
-        village.visitors().scheduleFoundingMerchants(foundedAt, level.getDayTime());
+        village.visitors().scheduleFoundingMerchants(foundedAt, level.getOverworldClockTime());
 
         // A brand-new generated village founding itself marks its houses, takes
         // in its settlers and leaves its own gift, instead of the usual ones.

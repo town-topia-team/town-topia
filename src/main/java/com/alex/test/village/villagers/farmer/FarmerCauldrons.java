@@ -120,7 +120,7 @@ public final class FarmerCauldrons {
         BlockPos here = ctx.npc().blockPosition();
         Building home = ctx.mgr().getAssignedBedBuilding(me);
         UUID homeId = home != null ? home.getItemFrameId() : null;
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
 
         WashChoice ownFree = null, ownBusy = null, ownEmpty = null, otherFree = null, otherBusy = null;
         WashChoice otherEmpty = null;
@@ -239,7 +239,7 @@ public final class FarmerCauldrons {
                 reason = UNREACHABLE;
             } else if (water == 0 && !refillUnderway(level, pos)) {
                 long now = level.getGameTime();
-                if (ctx.mgr().cauldrons().refilledOn(pos, EveningSchedule.dayIndex(level.getDayTime()))) {
+                if (ctx.mgr().cauldrons().refilledOn(pos, EveningSchedule.dayIndex(level.getOverworldClockTime()))) {
                     reason = REFILLED_TODAY;
                 } else if (ctx.mgr().cauldrons().onRefillCooldown(pos, me, now)) {
                     reason = GAVE_UP;
@@ -311,7 +311,7 @@ public final class FarmerCauldrons {
         long now = level.getGameTime();
         Long until = MORNING_WASH_UNTIL.get(farmer);
         if (until != null && now < until) return false;
-        long timeOfDay = Math.floorMod(level.getDayTime(), 24000L);
+        long timeOfDay = Math.floorMod(level.getOverworldClockTime(), 24000L);
         long toNoon = NOON - timeOfDay;
         if (toNoon <= 0) toNoon += 24000L;
         MORNING_WASH_UNTIL.put(farmer, now + toNoon);
@@ -491,7 +491,7 @@ public final class FarmerCauldrons {
         ItemStack empty = water.transmuteCopy(Items.BUCKET, 1);
         water.shrink(1);
         if (water.isEmpty()) inv.setSlot(slot, empty);
-        else if (!inv.addItem(empty)) npc.spawnAtLocation(empty);
+        else if (!inv.addItem(empty)) npc.spawnAtLocation((net.minecraft.server.level.ServerLevel) npc.level(), empty);
         return true;
     }
 
@@ -504,7 +504,7 @@ public final class FarmerCauldrons {
         ItemStack water = empty.transmuteCopy(Items.WATER_BUCKET, 1);
         empty.shrink(1);
         if (empty.isEmpty()) inv.setSlot(slot, water);
-        else if (!inv.addItem(water)) npc.spawnAtLocation(water);
+        else if (!inv.addItem(water)) npc.spawnAtLocation((net.minecraft.server.level.ServerLevel) npc.level(), water);
         return true;
     }
 

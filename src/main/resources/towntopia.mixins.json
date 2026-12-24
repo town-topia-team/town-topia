@@ -3,33 +3,31 @@
   "minVersion": "0.8",
   "package": "com.alex.test.mixin",
   "plugin": "com.alex.test.mixin.DynamicVillagesMixinPlugin",
-  "compatibilityLevel": "JAVA_21",
+  "compatibilityLevel": "JAVA_25",
   "mixins": [
     "ChunkMapAccessor",
     "DoorBlockLedAnimalMixin",
+    "EntityLeashTickMixin",
+    "ExperienceOrbAccessor",
     "FireBlockClaimMixin",
     "ItemFrameMixin",
     "LivingEntityPushCostMixin",
     "MobLeashSaveMixin",
     "PathFinderCostMixin",
-    "PathfinderMobLeashMixin",
     "VillagerLeadNoDropMixin",
     "PlayerSpectateNpcMixin",
     "RaidsOmenRightsMixin",
     "ServerChunkCacheStallMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerPlaceRecipeMixin",
+    "SimpleRegionStorageEntityFixMixin",
     "TrackedEntityAccessor",
     "TrapDoorBlockAccessor"
   ],
   "client": [
-    "BufferSourceAccessor",
     "CatLieAccessor",
     "EntityDangerGlowMixin",
-    "FoxSleepInvoker",
-    "LevelRendererAccessor",
-    "LevelRendererEntityMixin",
-    "RenderTypeDrawMixin"
+    "FoxSleepInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

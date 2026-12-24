@@ -1,24 +1,28 @@
 package com.alex.test.client;
 
+import net.minecraft.world.item.DyeColor;
+
 import com.alex.test.network.BuildOrderPayloads;
-import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,9 +30,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
-
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -65,10 +67,8 @@ public final class ConstructionSiteOutline {
     private static List<BuildOrderPayloads.SiteRow> sites = List.of();
     /** Per site: where its posts stand, and when the ground and light there were read. */
     private static final Map<UUID, Posts> POSTS = new HashMap<>();
-    /** The tape's own vertex memory, kept for the game: it never draws through the shared buffers. */
-    @Nullable private static ByteBufferBuilder bytes;
     /** The fence post's quads, made again when the model changes (a resource reload). */
-    @Nullable private static BakedModel postModel;
+    @Nullable private static BlockStateModel postModel;
     private static List<BakedQuad> postQuads = List.of();
 
     /** Posts in order round the site: cell x and z, the height each stands at, and the light there. */
@@ -85,34 +85,34 @@ public final class ConstructionSiteOutline {
         POSTS.clear();
     }
 
+    /**
+     * 26.3: both go in as features of the level (1.21.1 drew them itself at two stages). The tape is cutout
+     * geometry on the entity shader, so it is drawn with the mobs, before water and glass, which are then drawn over
+     * it (1.21.1's AFTER_ENTITIES); the names are see-through text, drawn after the translucent things (1.21.1's
+     * AFTER_TRANSLUCENT_BLOCKS).
+     */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        RenderLevelStageEvent.Stage stage = event.getStage();
-        // The tape with the mobs, before water and glass, which are then drawn over it; the names last.
-        boolean tape = stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES;
-        if (!tape && stage != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || sites.isEmpty()) return;
-        // Iris's shadow pass may run these stages too; the names go to the shared buffer.
+    public static void onSubmit(SubmitCustomGeometryEvent event) {
+        if (sites.isEmpty()) return;
+        // Iris's shadow pass may run this too; the tape and the names belong to the main view only.
         if (IrisShadowPass.active()) return;
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
-        if (level == null || minecraft.options.hideGui) return;
-        Vec3 camera = event.getCamera().getPosition();
-        if (tape) drawTape(minecraft, level, event, camera);
-        else drawNames(minecraft, event.getCamera(), camera);
+        if (level == null || minecraft.gui.hud.isHidden()) return;
+        CameraRenderState camera = event.getLevelRenderState().cameraRenderState;
+        submitTape(level, event, camera);
+        submitNames(minecraft, event.getSubmitNodeCollector(), event.getPoseStack(), camera);
     }
 
     // =========================================================================
     // Posts and tape
     // =========================================================================
 
-    private static void drawTape(Minecraft minecraft, ClientLevel level, RenderLevelStageEvent event, Vec3 camera) {
+    private static void submitTape(ClientLevel level, SubmitCustomGeometryEvent event, CameraRenderState cameraState) {
         long now = level.getGameTime();
+        Vec3 camera = cameraState.pos;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        PoseStack pose = event.getPoseStack();
-        MultiBufferSource.BufferSource buffers = null;
-        VertexConsumer out = null;
-        List<BakedQuad> post = List.of();
-        TextureAtlasSprite yellow = null, black = null;
+        List<Posts> shown = new ArrayList<>();
         for (BuildOrderPayloads.SiteRow site : sites) {
             BlockPos origin = site.origin();
             double x0 = origin.getX() - 1 - camera.x, z0 = origin.getZ() - 1 - camera.z;
@@ -122,19 +122,20 @@ public final class ConstructionSiteOutline {
             if (dx * dx + dz * dz > RANGE * RANGE) continue;
             AABB box = new AABB(origin.getX() - 1, origin.getY() - SEARCH_DOWN, origin.getZ() - 1,
                     origin.getX() + site.sizeX() + 1, origin.getY() + SEARCH_UP + 2, origin.getZ() + site.sizeZ() + 1);
-            if (!event.getFrustum().isVisible(box)) continue;
-            if (out == null) {
-                if (bytes == null) bytes = new ByteBufferBuilder(1 << 16);
-                buffers = MultiBufferSource.immediate(bytes);
-                // Block textures on the entity shader: lit by the light map and the sun's angle, like a falling block.
-                out = buffers.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-                post = postQuads(minecraft);
-                yellow = sprite(minecraft, Blocks.YELLOW_CONCRETE.defaultBlockState());
-                black = sprite(minecraft, Blocks.BLACK_CONCRETE.defaultBlockState());
-            }
-            draw(out, pose, posts(level, site, now, at), camera, post, yellow, black);
+            if (!cameraState.cullFrustum.isVisible(box)) continue;
+            shown.add(posts(level, site, now, at));
         }
-        if (buffers != null) buffers.endBatch();
+        if (shown.isEmpty()) return;
+        List<BakedQuad> post = postQuads();
+        TextureAtlasSprite yellow = sprite(Blocks.CONCRETE.pick(DyeColor.YELLOW).defaultBlockState());
+        TextureAtlasSprite black = sprite(Blocks.CONCRETE.pick(DyeColor.BLACK).defaultBlockState());
+        // Block textures on the entity shader: lit by the light map and the sun's angle, like a falling block.
+        event.getSubmitNodeCollector().submitCustomGeometry(event.getPoseStack(),
+                RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS), (pose, out) -> {
+                    PoseStack stack = new PoseStack();
+                    stack.last().set(pose);
+                    for (Posts posts : shown) draw(out, stack, posts, camera, post, yellow, black);
+                });
     }
 
     /** Each post, then the band from it to the next post round the site. */
@@ -148,8 +149,11 @@ public final class ConstructionSiteOutline {
             pose.pushPose();
             pose.translate(cx, cy, cz);
             PoseStack.Pose here = pose.last();
+            QuadInstance instance = new QuadInstance();
+            instance.setLightCoords(posts.light()[i]);
+            instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
             for (BakedQuad quad : post) {
-                out.putBulkData(here, quad, 1F, 1F, 1F, 1F, posts.light()[i], OverlayTexture.NO_OVERLAY);
+                out.putBakedQuad(here, quad, instance);
             }
             pose.popPose();
             // From the middle of this post to the middle of the next.
@@ -212,18 +216,17 @@ public final class ConstructionSiteOutline {
     }
 
     /** An unconnected oak fence: just its post, as the game's model draws it. */
-    private static List<BakedQuad> postQuads(Minecraft minecraft) {
+    private static List<BakedQuad> postQuads() {
         BlockState fence = Blocks.OAK_FENCE.defaultBlockState();
-        BakedModel model = minecraft.getBlockRenderer().getBlockModel(fence);
+        BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(fence);
         if (model != postModel) {
+            List<BlockStateModelPart> parts = new ArrayList<>();
+            model.collectParts(RandomSource.create(42L), parts);
             List<BakedQuad> quads = new ArrayList<>();
-            RandomSource random = RandomSource.create();
-            for (Direction side : Direction.values()) {
-                random.setSeed(42L);
-                quads.addAll(model.getQuads(fence, side, random, ModelData.EMPTY, null));
+            for (BlockStateModelPart part : parts) {
+                for (Direction side : Direction.values()) quads.addAll(part.getQuads(side));
+                quads.addAll(part.getQuads(null));
             }
-            random.setSeed(42L);
-            quads.addAll(model.getQuads(fence, null, random, ModelData.EMPTY, null));
             postModel = model;
             postQuads = List.copyOf(quads);
         }
@@ -231,8 +234,8 @@ public final class ConstructionSiteOutline {
     }
 
     /** A block's picture as its model has it (a resource pack's own included). */
-    private static TextureAtlasSprite sprite(Minecraft minecraft, BlockState state) {
-        return minecraft.getBlockRenderer().getBlockModel(state).getParticleIcon(ModelData.EMPTY);
+    private static TextureAtlasSprite sprite(BlockState state) {
+        return Minecraft.getInstance().getModelManager().getBlockStateModelSet().getParticleMaterial(state).sprite();
     }
 
     // =========================================================================
@@ -288,10 +291,10 @@ public final class ConstructionSiteOutline {
 
     /** The world's light at a post: its own cell's, or the cell above's where brighter (a post stuck in a wall). */
     private static int light(ClientLevel level, BlockPos.MutableBlockPos at, int x, int y, int z) {
-        int here = LevelRenderer.getLightColor(level, at.set(x, y, z));
-        int above = LevelRenderer.getLightColor(level, at.set(x, y + 1, z));
-        return LightTexture.pack(Math.max(LightTexture.block(here), LightTexture.block(above)),
-                Math.max(LightTexture.sky(here), LightTexture.sky(above)));
+        int here = LightCoordsUtil.getLightCoords(level, at.set(x, y, z));
+        int above = LightCoordsUtil.getLightCoords(level, at.set(x, y + 1, z));
+        return LightCoordsUtil.pack(Math.max(LightCoordsUtil.block(here), LightCoordsUtil.block(above)),
+                Math.max(LightCoordsUtil.sky(here), LightCoordsUtil.sky(above)));
     }
 
     // =========================================================================
@@ -299,10 +302,9 @@ public final class ConstructionSiteOutline {
     // =========================================================================
 
     /** Each order's name over its site, facing the camera, readable from afar; within {@link #NAME_RANGE}. */
-    private static void drawNames(Minecraft minecraft, net.minecraft.client.Camera camera, Vec3 at) {
+    private static void submitNames(Minecraft minecraft, SubmitNodeCollector out, PoseStack pose, CameraRenderState camera) {
         net.minecraft.client.gui.Font font = minecraft.font;
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        PoseStack pose = new PoseStack();
+        Vec3 at = camera.pos;
         for (BuildOrderPayloads.SiteRow site : sites) {
             double x = site.origin().getX() + site.sizeX() / 2.0 - at.x;
             double y = site.origin().getY() + site.sizeY() + 0.6 - at.y;
@@ -312,14 +314,13 @@ public final class ConstructionSiteOutline {
             float scale = 0.025F * (float) Math.max(1.0, distance / 12.0);
             pose.pushPose();
             pose.translate(x, y, z);
-            pose.mulPose(camera.rotation());
+            pose.rotate(camera.orientation);
             pose.scale(scale, -scale, scale);
             String text = site.name();
-            font.drawInBatch(text, -font.width(text) / 2.0F, 0, 0xFFE8B040, false, pose.last().pose(), buffers,
-                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0x50000000,
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+            out.submitText(pose, -font.width(text) / 2.0F, 0, Component.literal(text).getVisualOrderText(), false,
+                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, LightCoordsUtil.FULL_BRIGHT, 0xFFE8B040,
+                    0x50000000, 0);
             pose.popPose();
         }
-        buffers.endBatch();
     }
 }

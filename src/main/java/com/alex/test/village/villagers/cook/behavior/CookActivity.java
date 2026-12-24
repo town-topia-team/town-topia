@@ -1136,11 +1136,14 @@ public final class CookActivity extends WorkActivity {
         // 3 Milk Buckets give back 3 empty Buckets. Without this the Blacksmith forged 3 new
         // buckets (9 iron) for every cake.
         for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
-            ItemStack left = new ItemStack(entry.getKey()).getCraftingRemainingItem();
+            // 26.3 hands out the leftover as a template, or nothing: the stack is made from it as the crafting table does.
+            net.minecraft.world.item.ItemStackTemplate remainder = new ItemStack(entry.getKey()).getCraftingRemainder();
+            if (remainder == null) continue;
+            ItemStack left = remainder.create();
             if (left.isEmpty()) continue;
             ItemStack back = com.alex.test.village.tokens.VillageItemOwnership.produce(
                     left.copyWithCount(left.getCount() * entry.getValue()), ctx.mgr());
-            if (!back.isEmpty() && !ctx.npc().getInventory().addItem(back)) ctx.npc().spawnAtLocation(back);
+            if (!back.isEmpty() && !ctx.npc().getInventory().addItem(back)) ctx.npc().spawnAtLocation(ctx.level(), back);
         }
         return true;
     }
@@ -1368,7 +1371,7 @@ public final class CookActivity extends WorkActivity {
     private static Pantry pantry(Context ctx) {
         Map<Item, Integer> storage = storageCounts(ctx);
         CookDemand.observe(ctx.npc().getBrainData(), ctx.level().getGameTime(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), storage);
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()), storage);
         Pantry pantry = new Pantry(storage).forVillage(ctx.mgr())
                 .withDemand(CookDemand.perDay(ctx.npc().getBrainData()))
                 .withWarmth(kitchenWarmth(ctx))

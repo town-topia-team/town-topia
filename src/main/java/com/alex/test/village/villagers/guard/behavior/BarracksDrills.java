@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
@@ -520,7 +522,7 @@ public final class BarracksDrills {
      * at its post for the handover starts when it is let go.
      */
     private static Window window(Activity.Context ctx) {
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         int change = GuardShift.shiftChange(ctx.brain().eveningSchedule(), EveningSchedule.dayIndex(dayTime));
         if (GuardSettings.of(ctx.npc()).patrolAtNightOnly()) {
             int stagger = EveningSchedule.sharedRoll(ctx.model().npcId, 0L, SALT_STAGGER, WINDOW_STAGGER_TICKS + 1);
@@ -532,7 +534,7 @@ public final class BarracksDrills {
     /** Whether it is this defender's drill window (see {@link #window}). */
     public static boolean inWindow(Activity.Context ctx) {
         Window window = window(ctx);
-        long time = EveningSchedule.timeOfDay(ctx.level().getDayTime());
+        long time = EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime());
         return time >= window.start() && time < window.end();
     }
 
@@ -543,14 +545,14 @@ public final class BarracksDrills {
 
     /** Game time this defender's drill window closes: now, if it already has. */
     static long drillEndsAt(Activity.Context ctx) {
-        long left = windowEnd(ctx) - EveningSchedule.timeOfDay(ctx.level().getDayTime());
+        long left = windowEnd(ctx) - EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime());
         return ctx.level().getGameTime() + Math.max(0L, left);
     }
 
     /** How far through its window this defender is, 0 to 1. */
     static double windowProgress(Activity.Context ctx) {
         Window window = window(ctx);
-        long time = EveningSchedule.timeOfDay(ctx.level().getDayTime());
+        long time = EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime());
         return Math.clamp((time - window.start()) / (double) Math.max(1, window.end() - window.start()), 0.0, 1.0);
     }
 
@@ -583,7 +585,7 @@ public final class BarracksDrills {
     public static Activity inspectionFor(Activity.Context ctx) {
         NpcEntity npc = ctx.npc();
         if (npc.getProfession() != Profession.CAPTAIN) return null;
-        if (DrillActivity.visitedOn(npc, EveningSchedule.dayIndex(ctx.level().getDayTime()))) return null;
+        if (DrillActivity.visitedOn(npc, EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()))) return null;
         boolean nightShift = GuardSettings.of(npc).patrolAtNightOnly();
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity puppet = model.puppet();
@@ -626,7 +628,7 @@ public final class BarracksDrills {
     /** No free spot, or no way to it: this defender stops trying until its window has closed. */
     static void giveUpForWindow(Activity.Context ctx) {
         long now = ctx.level().getGameTime();
-        long left = Math.max(0L, windowEnd(ctx) - EveningSchedule.timeOfDay(ctx.level().getDayTime()));
+        long left = Math.max(0L, windowEnd(ctx) - EveningSchedule.timeOfDay(ctx.level().getOverworldClockTime()));
         GAVE_UP_UNTIL.put(ctx.model().npcId, now + left);
         if (GAVE_UP_UNTIL.size() > 256) GAVE_UP_UNTIL.values().removeIf(until -> until < now);
     }
@@ -685,7 +687,7 @@ public final class BarracksDrills {
         long now = ctx.level().getGameTime();
         pruneHalls(hall, now);
         UUID self = ctx.model().npcId;
-        RandomSource random = ctx.level().random;
+        RandomSource random = ctx.level().getRandom();
         List<BarracksBuilding.Post> posts = barracks.getPosts();
 
         if (!wantShadow && !posts.isEmpty()) {
@@ -702,7 +704,7 @@ public final class BarracksDrills {
                 BlockPos cell = standingCell(barracks, graph, hall, post, self, now);
                 if (cell == null) continue;
                 hall.claim(cell, self, now, post.standId(), Set.of());
-                if (captain) ctx.npc().getBrainData().putUUID(TAG_CAPTAIN_STAND, post.standId());
+                if (captain) LegacyNbt.putUUID(ctx.npc().getBrainData(), TAG_CAPTAIN_STAND, post.standId());
                 return new Spot(cell, post, Vec3.atCenterOf(post.standPos()).add(0.0, 0.5, 0.0), null, Set.of());
             }
         }
@@ -746,7 +748,7 @@ public final class BarracksDrills {
     @Nullable
     private static UUID ownStand(NpcEntity captain) {
         CompoundTag data = captain.getBrainData();
-        return data.hasUUID(TAG_CAPTAIN_STAND) ? data.getUUID(TAG_CAPTAIN_STAND) : null;
+        return LegacyNbt.hasUUID(data, TAG_CAPTAIN_STAND) ? LegacyNbt.getUUID(data, TAG_CAPTAIN_STAND) : null;
     }
 
     /**

@@ -1,9 +1,13 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.LocateVillagerPayload;
 import com.alex.test.town.VillagerStatsEntry;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -146,13 +150,13 @@ final class VillagersPage extends MayorPart {
     }
 
     /** The list, or the open villager's card. */
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (selected >= menu.snapshot().villagers().size()) selected = -1;
         if (selected >= 0) renderDetails(graphics, mouseX, mouseY);
         else renderList(graphics, mouseX, mouseY);
     }
 
-    private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + CONTENT_X + 6;
         int y = top() + VILLAGER_LIST_Y;
         List<VillagerStatsEntry> entries = menu.snapshot().villagers();
@@ -164,7 +168,7 @@ final class VillagersPage extends MayorPart {
                 badgeY + 18, PANEL_BORDER);
         graphics.fill(badgeX + 1, badgeY + 1, badgeX + WELLBEING_BADGE_W - 1,
                 badgeY + 17, ROW_SELECTED);
-        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.mayor.happiness_badge", "Happiness %s", averageWellbeingValue()),
+        LegacyGui.centeredText(graphics, font, Tr.s("screen.dynamicvillages.mayor.happiness_badge", "Happiness %s", averageWellbeingValue()),
                 badgeX + WELLBEING_BADGE_W / 2, badgeY + 5, ACCENT);
 
         int maxScroll = Math.max(0, gridRows(ordered.size()) - visibleRows());
@@ -186,13 +190,13 @@ final class VillagersPage extends MayorPart {
                         cardW, cardH);
                 graphics.fill(cardX, cardY, cardX + cardW,
                         cardY + cardH, hovered ? ROW_HOVER : ROW);
-                graphics.renderFakeItem(icon(entry.iconItemId()), cardX + 4, cardY + 4);
-                graphics.drawString(font, trim(entry.name(), cardW - 28),
+                graphics.fakeItem(icon(entry.iconItemId()), cardX + 4, cardY + 4);
+                LegacyGui.text(graphics, font, trim(entry.name(), cardW - 28),
                         cardX + 24, cardY + 3, TEXT, false);
                 boolean matchesSearch = !searchText.isBlank()
                         && entry.profession().toLowerCase(Locale.ROOT).contains(
                         searchText.trim().toLowerCase(Locale.ROOT));
-                graphics.drawString(font, trim(entry.profession(), cardW - 28),
+                LegacyGui.text(graphics, font, trim(entry.profession(), cardW - 28),
                         cardX + 24, cardY + 14, matchesSearch ? ACCENT : MUTED, false);
             }
         }
@@ -221,11 +225,11 @@ final class VillagersPage extends MayorPart {
     }
 
     /** Hover on the happiness badge: what the number is. */
-    void renderBadgeTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
+    void renderBadgeTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (inside(mouseX, mouseY,
                 left() + CONTENT_X + 6 + searchW() + 4,
                 top() + INFO_LIST_Y, WELLBEING_BADGE_W, 18)) {
-            graphics.renderTooltip(font, Tr.c("screen.dynamicvillages.mayor.average_happiness", "Average happiness of this village: %s", averageWellbeingValue()),
+            graphics.setTooltipForNextFrame(font, Tr.c("screen.dynamicvillages.mayor.average_happiness", "Average happiness of this village: %s", averageWellbeingValue()),
                     mouseX, mouseY);
         }
     }
@@ -234,7 +238,7 @@ final class VillagersPage extends MayorPart {
     // One villager's card
     // ---------------------------------------------------------------------
 
-    private void renderDetails(GuiGraphics graphics, int mouseX, int mouseY) {
+    private void renderDetails(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<VillagerStatsEntry> entries = menu.snapshot().villagers();
         if (selected < 0 || selected >= entries.size()) {
             selected = -1;
@@ -250,38 +254,38 @@ final class VillagersPage extends MayorPart {
         graphics.fill(x, y, x + 66, y + SUBNAV_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + 65, y + SUBNAV_H - 1,
                 backHovered ? ROW_HOVER : ROW);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
 
         int locateX = x + width - 72;
         boolean locateHovered = inside(mouseX, mouseY, locateX, y, 72, SUBNAV_H);
         graphics.fill(locateX, y, locateX + 72, y + SUBNAV_H, PANEL_BORDER);
         graphics.fill(locateX + 1, y + 1, locateX + 71, y + SUBNAV_H - 1,
                 locateHovered ? ROW_HOVER : ROW_SELECTED);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2,
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2,
                 y + 5, TEXT, false);
 
         int cardY = y + 24;
         drawListFrame(graphics, x, cardY, width, cardH());
         int textX = x + 9;
         int textW = width - 18;
-        graphics.renderFakeItem(icon(entry.iconItemId()), textX, cardY + 7);
-        graphics.drawString(font, trim(entry.name(), textW - 24), textX + 24, cardY + 7, TEXT, false);
+        graphics.fakeItem(icon(entry.iconItemId()), textX, cardY + 7);
+        LegacyGui.text(graphics, font, trim(entry.name(), textW - 24), textX + 24, cardY + 7, TEXT, false);
         String role = entry.profession() + " - " + entry.status();
-        graphics.drawString(font, trim(role, textW - 24), textX + 24, cardY + 19,
+        LegacyGui.text(graphics, font, trim(role, textW - 24), textX + 24, cardY + 19,
                 "Active".equals(entry.status()) ? ACCENT : MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.task", "Task: %s", entry.activity()), textW), textX, cardY + 39, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.work", "Work: %s", entry.workplace()), textW), textX, cardY + 51, MUTED, false);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.task", "Task: %s", entry.activity()), textW), textX, cardY + 39, MUTED, false);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.work", "Work: %s", entry.workplace()), textW), textX, cardY + 51, MUTED, false);
         if (infoTab.buildings().homeOf(entry.id()) >= 0) {
             // Links to the house's own card in the Buildings list.
             boolean homeHovered = inside(mouseX, mouseY, textX - 2, cardY + 61, textW + 2, 11);
             if (homeHovered) graphics.fill(textX - 2, cardY + 61, textX + textW, cardY + 72, ROW_HOVER);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()) + " >", textW), textX, cardY + 63,
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()) + " >", textW), textX, cardY + 63,
                     homeHovered ? TEXT : ACCENT, false);
         } else {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()), textW), textX, cardY + 63, MUTED, false);
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()), textW), textX, cardY + 63, MUTED, false);
         }
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.bed", "Claimed bed: %s", entry.bed()), textW), textX, cardY + 75, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.diet", "Diet: %s", entry.diet()), textW), textX, cardY + 87, MUTED, false);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.bed", "Claimed bed: %s", entry.bed()), textW), textX, cardY + 75, MUTED, false);
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.card.diet", "Diet: %s", entry.diet()), textW), textX, cardY + 87, MUTED, false);
         if (compactCard()) {
             // Small screen: the four bars two by two, two rows shorter.
             int columnW = (textW - 10) / 2;
@@ -298,11 +302,11 @@ final class VillagersPage extends MayorPart {
         }
     }
 
-    private void drawMiniStat(GuiGraphics graphics, int x, int y, int width,
+    private void drawMiniStat(GuiGraphicsExtractor graphics, int x, int y, int width,
                               String label, int value, int color) {
         String valueText = value < 0 ? "?" : value + "%";
-        graphics.drawString(font, label, x, y, MUTED, false);
-        graphics.drawString(font, valueText, x + width - font.width(valueText), y, TEXT, false);
+        LegacyGui.text(graphics, font, label, x, y, MUTED, false);
+        LegacyGui.text(graphics, font, valueText, x + width - font.width(valueText), y, TEXT, false);
         int barX = x + 62;
         int barW = Math.max(12, width - 92);
         graphics.fill(barX, y + 2, barX + barW, y + 6, 0xFF090909);
@@ -327,7 +331,7 @@ final class VillagersPage extends MayorPart {
                 y + INFO_LIST_Y, 72, SUBNAV_H)) {
             List<VillagerStatsEntry> villagers = menu.snapshot().villagers();
             if (selected < villagers.size()) {
-                PacketDistributor.sendToServer(new LocateVillagerPayload(
+                ClientPacketDistributor.sendToServer(new LocateVillagerPayload(
                         menu.mayorId(), villagers.get(selected).id()));
             }
             return true;

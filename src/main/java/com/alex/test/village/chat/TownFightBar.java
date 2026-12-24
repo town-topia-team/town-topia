@@ -64,7 +64,7 @@ public final class TownFightBar {
     private TownFightBar() {}
 
     private static final class Fight {
-        private final ServerBossEvent bar = new ServerBossEvent(Component.empty(),
+        private final ServerBossEvent bar = new ServerBossEvent(java.util.UUID.randomUUID(), Component.empty(),
                 BossEvent.BossBarColor.YELLOW, BossEvent.BossBarOverlay.PROGRESS);
         /** Every monster counted in this fight. */
         private final Set<UUID> monsters = new HashSet<>();

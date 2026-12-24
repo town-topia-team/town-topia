@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.tokens.VillageItemOwnership;
@@ -35,7 +37,7 @@ public final class RancherFeedReserve {
     public static final int KEEP = 8;
 
     private static final List<EntityType<?>> KINDS =
-            List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG, EntityType.CHICKEN);
+            List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG, EntityTypes.CHICKEN);
 
     /** The breeding foods this villager feeds: none unless it is a rancher at work with breeding on. */
     public static Set<Item> feeds(NpcEntity npc) {

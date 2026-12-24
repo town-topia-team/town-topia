@@ -1,8 +1,10 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
@@ -24,24 +26,24 @@ final class SettingNames {
     private SettingNames() {}
 
     /** One of our own switches ("Planting", "Defending You"). */
-    static String own(ResourceLocation id, String sent) {
+    static String own(Identifier id, String sent) {
         // Our language keys keep the old name whatever the id says (LegacyModId).
         return Tr.sOr("setting.dynamicvillages." + id.getPath(), sent);
     }
 
     /** A tool tier row: the tool's own name ("Wooden Hoe"). */
-    static String tool(@Nullable Item tool, ResourceLocation id, String sent) {
-        return tool != null ? tool.getDescription().getString() : own(id, sent);
+    static String tool(@Nullable Item tool, Identifier id, String sent) {
+        return tool != null ? Legacy.itemName(tool).getString() : own(id, sent);
     }
 
     /** A row whose id is an item id (the farmer's crops). */
-    static String item(ResourceLocation id, String sent) {
-        Item item = BuiltInRegistries.ITEM.get(id);
-        return item == Items.AIR ? sent : item.getDescription().getString();
+    static String item(Identifier id, String sent) {
+        Item item = BuiltInRegistries.ITEM.getValue(id);
+        return item == Items.AIR ? sent : Legacy.itemName(item).getString();
     }
 
     /** A row whose id is a mob's id (the guard's targets). */
-    static String mob(ResourceLocation id, String sent) {
+    static String mob(Identifier id, String sent) {
         return BuiltInRegistries.ENTITY_TYPE.getOptional(id)
                 .map(type -> type.getDescription().getString())
                 .orElse(sent);

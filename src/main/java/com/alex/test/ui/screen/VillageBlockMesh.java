@@ -1,30 +1,26 @@
 package com.alex.test.ui.screen;
 
 import com.alex.test.ui.BuilderDeskMenu;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.ViewBlocks;
 import com.mojang.logging.LogUtils;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.Minecraft;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.ItemBlockRenderTypes;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -37,8 +33,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -100,38 +96,19 @@ final class VillageBlockMesh {
     private static final int UNSET = Integer.MIN_VALUE + 1;
     private static final int MISSING = Integer.MIN_VALUE;
 
-    private static final RenderType SOLID = mapType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.BLOCK_SHEET_MIPPED, RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType CUTOUT_MIPPED = mapType("cutout_mipped",
-            RenderStateShard.RENDERTYPE_CUTOUT_MIPPED_SHADER, RenderStateShard.BLOCK_SHEET_MIPPED,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType CUTOUT = mapType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.BLOCK_SHEET, RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType TRANSLUCENT = mapType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.BLOCK_SHEET_MIPPED,
-            RenderStateShard.TRANSLUCENT_TRANSPARENCY);
-    /** Drawn in this order; translucent last. */
-    private static final RenderType[] LAYERS = {SOLID, CUTOUT_MIPPED, CUTOUT, TRANSLUCENT};
-
-    /** The chunk layers' look, without culling: the view's camera matrix mirrors, so winding flips. */
-    private static RenderType mapType(String name, RenderStateShard.ShaderStateShard shader,
-                                      RenderStateShard.TextureStateShard texture,
-                                      RenderStateShard.TransparencyStateShard transparency) {
-        return RenderType.create("dynamicvillages_village_map_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
-                RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
-                        .setShaderState(shader)
-                        .setTextureState(texture)
-                        .setTransparencyState(transparency)
-                        .setCullState(RenderStateShard.NO_CULL)
-                        .createCompositeState(false));
-    }
+    /**
+     * The chunk layers in draw order (translucent last), as ChunkSectionLayer ordinals: 26.3 has no separate
+     * mipped/unmipped cutout layer any more (mipmapping is per texture), so 1.21.1's four layers are three.
+     * Drawn without culling: the view's camera matrix mirrors, so winding flips.
+     */
+    private static final ChunkSectionLayer[] LAYERS = ChunkSectionLayer.values();
+    private static final RenderPipeline[] PIPELINES = {UiRender.MAP_SOLID, UiRender.MAP_CUTOUT, UiRender.MAP_TRANSLUCENT};
+    private static final Vector4f WHITE = new Vector4f(1F, 1F, 1F, 1F);
 
     /** One square of the map (inclusive world columns) and its GPU buffers once built. */
     private static final class Piece {
         final int x0, z0, x1, z1;
-        final VertexBuffer[] buffers = new VertexBuffer[LAYERS.length];
+        final GpuMesh[] buffers = new GpuMesh[LAYERS.length];
         long bytes;
 
         Piece(int x0, int z0, int x1, int z1) {
@@ -168,11 +145,10 @@ final class VillageBlockMesh {
     private long startNanos;
     private int frames;
     @Nullable private AreaLevel area;
-    private final PoseStack pose = new PoseStack();
+    @Nullable private ModelBlockRenderer tesselator;
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos near = new BlockPos.MutableBlockPos();
     private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
-    private final RandomSource random = RandomSource.create();
 
     /** The terrain's area and middle, so both meshes line up; it must be {@link #fits fit}. */
     VillageBlockMesh(VillageTerrainMesh terrain, List<BuilderDeskMenu.BuildingRow> buildings, int cut) {
@@ -332,7 +308,7 @@ final class VillageBlockMesh {
             y = Integer.MIN_VALUE;
             for (int i = 0; i < LAYERS.length; i++) {
                 bytes[i] = new ByteBufferBuilder(i == 0 ? 256 << 10 : 32 << 10);
-                builders[i] = new BufferBuilder(bytes[i], VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
+                builders[i] = new BufferBuilder(bytes[i], PrimitiveTopology.QUADS, DefaultVertexFormat.BLOCK);
                 consumers[i] = new MapConsumer(builders[i]);
             }
             return true;
@@ -353,8 +329,7 @@ final class VillageBlockMesh {
     private boolean buildSome(ClientLevel level, long deadline) {
         Piece piece = current;
         if (piece == null) return false;
-        BlockRenderDispatcher dispatcher = Minecraft.getInstance().getBlockRenderer();
-        ModelBlockRenderer tesselator = dispatcher.getModelRenderer();
+        if (tesselator == null) tesselator = ViewBlocks.tesselator();
         int pieceWidth = piece.x1 - piece.x0 + 1;
         int pieceColumns = pieceWidth * (piece.z1 - piece.z0 + 1);
         int checks = 0;
@@ -365,7 +340,7 @@ final class VillageBlockMesh {
                 y = columnTop == MISSING ? Integer.MAX_VALUE : bottomOf(level, x, z);
             }
             for (; y <= columnTop; y++) {
-                drawBlock(dispatcher, tesselator, x, y, z);
+                drawBlock(tesselator, x, y, z);
                 if ((++checks & 255) == 0 && System.nanoTime() > deadline) {
                     y++;
                     if (y > columnTop) nextColumn();
@@ -391,7 +366,7 @@ final class VillageBlockMesh {
         for (int i = 0; i < LAYERS.length; i++) {
             vertices += consumers[i].vertices;
             try {
-                piece.buffers[i] = VillageModelView.upload(null, builders[i], VertexBuffer.Usage.STATIC);
+                piece.buffers[i] = GpuMesh.upload(null, builders[i]);
             } finally {
                 bytes[i].close();
                 bytes[i] = null;
@@ -449,7 +424,7 @@ final class VillageBlockMesh {
         // The client holds only these two heights; "without leaves" is server only.
         int motion = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1;
         int surface = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) + 1;
-        int minBuild = level.getMinBuildHeight();
+        int minBuild = level.getMinY();
         // The top block: the highest one, or under a cut the first one below it (through cave air).
         int top = Math.min(Math.max(motion, surface) - 1, cut);
         int searchEnd = Math.max(minBuild, top - CUT_SEARCH);
@@ -460,7 +435,7 @@ final class VillageBlockMesh {
         while (g > bottom) {
             BlockState state = chunk.getBlockState(probe.set(x, g, z));
             if (!(state.getBlock() instanceof LeavesBlock) && state.getFluidState().isEmpty()
-                    && state.isSolidRender(level, probe)) {
+                    && state.isSolidRender()) {
                 break;
             }
             g--;
@@ -495,7 +470,7 @@ final class VillageBlockMesh {
     // Blocks
     // =========================================================================
 
-    private void drawBlock(BlockRenderDispatcher dispatcher, ModelBlockRenderer tesselator, int x, int y, int z) {
+    private void drawBlock(ModelBlockRenderer tesselator, int x, int y, int z) {
         AreaLevel level = area;
         if (level == null) return;
         pos.set(x, y, z);
@@ -503,22 +478,18 @@ final class VillageBlockMesh {
         if (state.isAir()) return;
         FluidState fluid = state.getFluidState();
         if (!fluid.isEmpty()) {
-            MapConsumer out = consumers[layerFor(ItemBlockRenderTypes.getRenderLayer(fluid))];
             // The liquid renderer writes positions inside the chunk section.
-            out.offset((x & ~15) - centerX, (y & ~15) - centerY, (z & ~15) - centerZ);
-            dispatcher.renderLiquid(pos, level, out, state, fluid);
-            out.offset(0, 0, 0);
+            float ox = (x & ~15) - centerX, oy = (y & ~15) - centerY, oz = (z & ~15) - centerZ;
+            ViewBlocks.tesselateFluid(level, pos, state, fluid, layer -> {
+                MapConsumer out = consumers[layer.ordinal()];
+                out.offset(ox, oy, oz);
+                return out;
+            });
+            for (MapConsumer out : consumers) out.offset(0, 0, 0);
         }
         if (state.getRenderShape() != RenderShape.MODEL || buried(level, state)) return;
-        BakedModel model = dispatcher.getBlockModel(state);
-        long seed = state.getSeed(pos);
-        pose.pushPose();
-        pose.translate(x - centerX, y - centerY, z - centerZ);
-        for (RenderType type : model.getRenderTypes(state, random, ModelData.EMPTY)) {
-            tesselator.tesselateBlock(level, model, state, pos, pose, consumers[layerFor(type)], true, random, seed,
-                    OverlayTexture.NO_OVERLAY, ModelData.EMPTY, type);
-        }
-        pose.popPose();
+        ViewBlocks.tesselate(tesselator, level, pos, state, x - centerX, y - centerY, z - centerZ,
+                layer -> consumers[layer.ordinal()]);
     }
 
     /**
@@ -528,46 +499,28 @@ final class VillageBlockMesh {
      */
     private boolean buried(AreaLevel level, BlockState state) {
         boolean leaves = state.getBlock() instanceof LeavesBlock;
-        if (!leaves && !state.isSolidRender(level, pos)) return false;
+        if (!leaves && !state.isSolidRender()) return false;
         for (Direction direction : Direction.values()) {
             near.setWithOffset(pos, direction);
             BlockState next = level.getBlockState(near);
-            if (!next.isSolidRender(level, near) && !(leaves && next.getBlock() instanceof LeavesBlock)) return false;
+            if (!next.isSolidRender() && !(leaves && next.getBlock() instanceof LeavesBlock)) return false;
         }
         return true;
-    }
-
-    private static int layerFor(RenderType chunkLayer) {
-        if (chunkLayer == RenderType.solid()) return 0;
-        if (chunkLayer == RenderType.cutoutMipped()) return 1;
-        if (chunkLayer == RenderType.translucent() || chunkLayer == RenderType.tripwire()) return 3;
-        return 2;
     }
 
     // =========================================================================
     // Drawing
     // =========================================================================
 
-    /** Draws every built piece, layer by layer; leaves culling off and depth on, as the view expects. */
-    void draw(Matrix4f modelView, Matrix4f projection) {
+    /** Draws every built piece, layer by layer, in the desk view's pass (no culling, depth on, as the view expects). */
+    void draw(RenderPass pass, Matrix4f modelView) {
+        List<PreparedRenderType.Texture> textures = UiRender.blockTextures(true);
         for (int i = 0; i < LAYERS.length; i++) {
-            LAYERS[i].setupRenderState();
-            ShaderInstance shader = RenderSystem.getShader();
-            if (shader != null) {
-                // The chunk shaders add a section offset; ours are already in place.
-                if (shader.CHUNK_OFFSET != null) shader.CHUNK_OFFSET.set(0f, 0f, 0f);
-                for (Piece piece : pieces) {
-                    VertexBuffer buffer = piece.buffers[i];
-                    if (buffer == null || buffer.isInvalid() || buffer.getFormat() == null) continue;
-                    buffer.bind();
-                    buffer.drawWithShader(modelView, projection, shader);
-                }
-                VertexBuffer.unbind();
+            for (Piece piece : pieces) {
+                GpuMesh buffer = piece.buffers[i];
+                if (buffer != null) buffer.draw(pass, PIPELINES[i], modelView, WHITE, textures);
             }
-            LAYERS[i].clearRenderState();
         }
-        RenderSystem.disableCull();
-        RenderSystem.enableDepthTest();
     }
 
     /** Frees the GPU buffers and any half-written native buffers. Safe to call twice. */
@@ -610,6 +563,10 @@ final class VillageBlockMesh {
             inner.setColor(r, g, b, a);
             return this;
         }
+        @Override public VertexConsumer setColor(int color) {
+            inner.setColor(color);
+            return this;
+        }
         @Override public VertexConsumer setUv(float u, float v) {
             inner.setUv(u, v);
             return this;
@@ -618,7 +575,13 @@ final class VillageBlockMesh {
             return this; // the block format has no overlay
         }
         @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
+            inner.setLight(LightCoordsUtil.FULL_BRIGHT);
+            return this;
+        }
+        @Override public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
+        @Override public VertexConsumer setLineWidth(float width) {
             return this;
         }
         @Override public VertexConsumer setNormal(float x, float y, float z) {
@@ -647,8 +610,8 @@ final class VillageBlockMesh {
         @Nullable @Override public BlockEntity getBlockEntity(BlockPos pos) {
             return inside(pos) ? world.getBlockEntity(pos) : null;
         }
-        @Override public float getShade(Direction direction, boolean shade) {
-            return world.getShade(direction, shade);
+        @Override public CardinalLighting cardinalLighting() {
+            return world.cardinalLighting();
         }
         @Override public LevelLightEngine getLightEngine() {
             return world.getLightEngine();
@@ -659,8 +622,8 @@ final class VillageBlockMesh {
         @Override public int getHeight() {
             return world.getHeight();
         }
-        @Override public int getMinBuildHeight() {
-            return world.getMinBuildHeight();
+        @Override public int getMinY() {
+            return world.getMinY();
         }
     }
 }

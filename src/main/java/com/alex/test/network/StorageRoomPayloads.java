@@ -1,11 +1,13 @@
 package com.alex.test.network;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,7 +18,7 @@ public final class StorageRoomPayloads {
     private StorageRoomPayloads() {}
 
     public record Probe(BlockPos pos) implements CustomPacketPayload {
-        public static final Type<Probe> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Probe> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_room_probe"));
         public static final StreamCodec<FriendlyByteBuf, Probe> CODEC = new StreamCodec<>() {
             @Override public Probe decode(FriendlyByteBuf buf) { return new Probe(buf.readBlockPos()); }
@@ -26,7 +28,7 @@ public final class StorageRoomPayloads {
     }
 
     public record Available(BlockPos pos) implements CustomPacketPayload {
-        public static final Type<Available> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Available> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_room_available"));
         public static final StreamCodec<FriendlyByteBuf, Available> CODEC = new StreamCodec<>() {
             @Override public Available decode(FriendlyByteBuf buf) { return new Available(buf.readBlockPos()); }
@@ -36,7 +38,7 @@ public final class StorageRoomPayloads {
     }
 
     public record OpenContainer(BlockPos pos) implements CustomPacketPayload {
-        public static final Type<OpenContainer> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenContainer> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "open_storage_room_container"));
         public static final StreamCodec<FriendlyByteBuf, OpenContainer> CODEC = new StreamCodec<>() {
             @Override public OpenContainer decode(FriendlyByteBuf buf) { return new OpenContainer(buf.readBlockPos()); }
@@ -51,7 +53,7 @@ public final class StorageRoomPayloads {
      */
     public record SetFilter(UUID frameId, List<BlockPos> positions, int filter, int state)
             implements CustomPacketPayload {
-        public static final Type<SetFilter> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetFilter> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "set_storage_container_filter"));
         public static final StreamCodec<FriendlyByteBuf, SetFilter> CODEC = new StreamCodec<>() {
             @Override public SetFilter decode(FriendlyByteBuf buf) {
@@ -68,24 +70,24 @@ public final class StorageRoomPayloads {
     }
 
     /** The exact items one or more containers take; empty clears the pick. */
-    public record SetItems(UUID frameId, List<BlockPos> positions, List<ResourceLocation> items)
+    public record SetItems(UUID frameId, List<BlockPos> positions, List<Identifier> items)
             implements CustomPacketPayload {
-        public static final Type<SetItems> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetItems> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "set_storage_container_items"));
         public static final StreamCodec<FriendlyByteBuf, SetItems> CODEC = new StreamCodec<>() {
             @Override public SetItems decode(FriendlyByteBuf buf) {
                 UUID frameId = buf.readUUID();
                 List<BlockPos> positions = readPositions(buf);
                 int count = Math.min(buf.readVarInt(), 256);
-                List<ResourceLocation> items = new ArrayList<>();
-                for (int i = 0; i < count; i++) items.add(buf.readResourceLocation());
+                List<Identifier> items = new ArrayList<>();
+                for (int i = 0; i < count; i++) items.add(buf.readIdentifier());
                 return new SetItems(frameId, positions, items);
             }
             @Override public void encode(FriendlyByteBuf buf, SetItems payload) {
                 buf.writeUUID(payload.frameId());
                 writePositions(buf, payload.positions());
                 buf.writeVarInt(payload.items().size());
-                for (ResourceLocation item : payload.items()) buf.writeResourceLocation(item);
+                for (Identifier item : payload.items()) buf.writeIdentifier(item);
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -93,7 +95,7 @@ public final class StorageRoomPayloads {
 
     /** Locks or unlocks one or more containers' settings. */
     public record SetLocked(UUID frameId, List<BlockPos> positions, boolean locked) implements CustomPacketPayload {
-        public static final Type<SetLocked> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetLocked> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "set_storage_container_locked"));
         public static final StreamCodec<FriendlyByteBuf, SetLocked> CODEC = new StreamCodec<>() {
             @Override public SetLocked decode(FriendlyByteBuf buf) {
@@ -109,18 +111,18 @@ public final class StorageRoomPayloads {
     }
 
     /** Stock tab: a new row for {@code item}. */
-    public record StockAdd(UUID frameId, ResourceLocation item, boolean once, boolean forPlayer, int count)
+    public record StockAdd(UUID frameId, Identifier item, boolean once, boolean forPlayer, int count)
             implements CustomPacketPayload {
-        public static final Type<StockAdd> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<StockAdd> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_stock_add"));
         public static final StreamCodec<FriendlyByteBuf, StockAdd> CODEC = new StreamCodec<>() {
             @Override public StockAdd decode(FriendlyByteBuf buf) {
-                return new StockAdd(buf.readUUID(), buf.readResourceLocation(), buf.readBoolean(),
+                return new StockAdd(buf.readUUID(), buf.readIdentifier(), buf.readBoolean(),
                         buf.readBoolean(), buf.readVarInt());
             }
             @Override public void encode(FriendlyByteBuf buf, StockAdd payload) {
                 buf.writeUUID(payload.frameId());
-                buf.writeResourceLocation(payload.item());
+                buf.writeIdentifier(payload.item());
                 buf.writeBoolean(payload.once());
                 buf.writeBoolean(payload.forPlayer());
                 buf.writeVarInt(payload.count());
@@ -132,7 +134,7 @@ public final class StorageRoomPayloads {
     /** Stock tab: a row's count and switches. */
     public record StockEdit(UUID frameId, UUID row, int count, boolean once, boolean forPlayer)
             implements CustomPacketPayload {
-        public static final Type<StockEdit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<StockEdit> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_stock_edit"));
         public static final StreamCodec<FriendlyByteBuf, StockEdit> CODEC = new StreamCodec<>() {
             @Override public StockEdit decode(FriendlyByteBuf buf) {
@@ -152,7 +154,7 @@ public final class StorageRoomPayloads {
 
     /** Stock tab: removes a row; an order under way is cancelled. */
     public record StockRemove(UUID frameId, UUID row) implements CustomPacketPayload {
-        public static final Type<StockRemove> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<StockRemove> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_stock_remove"));
         public static final StreamCodec<FriendlyByteBuf, StockRemove> CODEC = new StreamCodec<>() {
             @Override public StockRemove decode(FriendlyByteBuf buf) {
@@ -168,7 +170,7 @@ public final class StorageRoomPayloads {
 
     /** Stock tab open: asks for a fresh {@link StockStatus}. */
     public record StockRequest(UUID frameId) implements CustomPacketPayload {
-        public static final Type<StockRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<StockRequest> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_stock_request"));
         public static final StreamCodec<FriendlyByteBuf, StockRequest> CODEC = new StreamCodec<>() {
             @Override public StockRequest decode(FriendlyByteBuf buf) {
@@ -185,7 +187,7 @@ public final class StorageRoomPayloads {
      * One Stock tab row as the screen shows it. {@code tone}: 0 fine, 1 waiting, 2 blocked,
      * 3 quiet. {@code have}: what storage holds of the item.
      */
-    public record StockRowView(UUID id, ResourceLocation item, int count, boolean once, boolean forPlayer,
+    public record StockRowView(UUID id, Identifier item, int count, boolean once, boolean forPlayer,
                                int made, int delivered, int ready, int have, String status, int tone,
                                String by) {
         /** The screen's copy after a local edit, until the server's next status arrives. */
@@ -196,7 +198,7 @@ public final class StorageRoomPayloads {
     }
 
     /** One finished order. {@code outcome}: StockReserves.Outcome ordinal. */
-    public record StockDoneView(ResourceLocation item, int count, int delivered, int outcome, boolean forPlayer,
+    public record StockDoneView(Identifier item, int count, int delivered, int outcome, boolean forPlayer,
                                 String by, int day) {}
 
     /**
@@ -204,32 +206,32 @@ public final class StorageRoomPayloads {
      * right now, and what storage holds of every ingredient and material.
      */
     public record StockStatus(UUID frameId, List<StockRowView> rows, List<StockDoneView> history,
-                              java.util.Map<ResourceLocation, String> blocked,
-                              java.util.Map<ResourceLocation, Integer> totals) implements CustomPacketPayload {
-        public static final Type<StockStatus> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                              java.util.Map<Identifier, String> blocked,
+                              java.util.Map<Identifier, Integer> totals) implements CustomPacketPayload {
+        public static final Type<StockStatus> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_stock_status"));
         public static final StreamCodec<FriendlyByteBuf, StockStatus> CODEC = new StreamCodec<>() {
             @Override public StockStatus decode(FriendlyByteBuf buf) {
                 UUID frameId = buf.readUUID();
-                List<StockRowView> rows = buf.readList(b -> new StockRowView(b.readUUID(), b.readResourceLocation(),
+                List<StockRowView> rows = Legacy.readList(buf, b -> new StockRowView(b.readUUID(), b.readIdentifier(),
                         b.readVarInt(), b.readBoolean(), b.readBoolean(), b.readVarInt(), b.readVarInt(),
                         b.readVarInt(), b.readVarInt(), b.readUtf(256), b.readVarInt(), b.readUtf(64)));
-                List<StockDoneView> history = buf.readList(b -> new StockDoneView(b.readResourceLocation(),
+                List<StockDoneView> history = Legacy.readList(buf, b -> new StockDoneView(b.readIdentifier(),
                         b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readBoolean(), b.readUtf(64),
                         b.readVarInt()));
-                java.util.Map<ResourceLocation, String> blocked = new java.util.LinkedHashMap<>();
+                java.util.Map<Identifier, String> blocked = new java.util.LinkedHashMap<>();
                 int n = buf.readVarInt();
-                for (int i = 0; i < n; i++) blocked.put(buf.readResourceLocation(), buf.readUtf(256));
-                java.util.Map<ResourceLocation, Integer> totals = new java.util.LinkedHashMap<>();
+                for (int i = 0; i < n; i++) blocked.put(buf.readIdentifier(), buf.readUtf(256));
+                java.util.Map<Identifier, Integer> totals = new java.util.LinkedHashMap<>();
                 n = buf.readVarInt();
-                for (int i = 0; i < n; i++) totals.put(buf.readResourceLocation(), buf.readVarInt());
+                for (int i = 0; i < n; i++) totals.put(buf.readIdentifier(), buf.readVarInt());
                 return new StockStatus(frameId, rows, history, blocked, totals);
             }
             @Override public void encode(FriendlyByteBuf buf, StockStatus payload) {
                 buf.writeUUID(payload.frameId());
-                buf.writeCollection(payload.rows(), (b, row) -> {
+                Legacy.writeCollection(buf, payload.rows(), (b, row) -> {
                     b.writeUUID(row.id());
-                    b.writeResourceLocation(row.item());
+                    b.writeIdentifier(row.item());
                     b.writeVarInt(row.count());
                     b.writeBoolean(row.once());
                     b.writeBoolean(row.forPlayer());
@@ -241,8 +243,8 @@ public final class StorageRoomPayloads {
                     b.writeVarInt(row.tone());
                     b.writeUtf(row.by(), 64);
                 });
-                buf.writeCollection(payload.history(), (b, done) -> {
-                    b.writeResourceLocation(done.item());
+                Legacy.writeCollection(buf, payload.history(), (b, done) -> {
+                    b.writeIdentifier(done.item());
                     b.writeVarInt(done.count());
                     b.writeVarInt(done.delivered());
                     b.writeVarInt(done.outcome());
@@ -252,12 +254,12 @@ public final class StorageRoomPayloads {
                 });
                 buf.writeVarInt(payload.blocked().size());
                 payload.blocked().forEach((item, reason) -> {
-                    buf.writeResourceLocation(item);
+                    buf.writeIdentifier(item);
                     buf.writeUtf(reason, 256);
                 });
                 buf.writeVarInt(payload.totals().size());
                 payload.totals().forEach((item, count) -> {
-                    buf.writeResourceLocation(item);
+                    buf.writeIdentifier(item);
                     buf.writeVarInt(count);
                 });
             }
@@ -267,7 +269,7 @@ public final class StorageRoomPayloads {
 
     /** Overview tab open: asks for a fresh {@link OverviewStatus}. */
     public record OverviewRequest(UUID frameId) implements CustomPacketPayload {
-        public static final Type<OverviewRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OverviewRequest> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_overview_request"));
         public static final StreamCodec<FriendlyByteBuf, OverviewRequest> CODEC = new StreamCodec<>() {
             @Override public OverviewRequest decode(FriendlyByteBuf buf) { return new OverviewRequest(buf.readUUID()); }
@@ -280,7 +282,7 @@ public final class StorageRoomPayloads {
      * One item of the Overview tab: what the village's storage rooms hold of it ({@code village}),
      * what this room holds ({@code room}), and its keep-at-most limit, or -1 for none.
      */
-    public record OverviewRow(ResourceLocation item, int village, int room, int limit) {}
+    public record OverviewRow(Identifier item, int village, int room, int limit) {}
 
     /**
      * The Overview tab's state: slots used and slots in all of this room's containers and in the
@@ -289,7 +291,7 @@ public final class StorageRoomPayloads {
     public record OverviewStatus(UUID frameId, int roomUsed, int roomSlots, int villageUsed, int villageSlots,
                                  int rooms, int bins, int binItems, List<OverviewRow> rows)
             implements CustomPacketPayload {
-        public static final Type<OverviewStatus> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OverviewStatus> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_overview_status"));
         /** No status yet: the screen shows "Counting..." until the first one comes. */
         public static OverviewStatus empty(UUID frameId) {
@@ -304,7 +306,7 @@ public final class StorageRoomPayloads {
                 int count = Math.min(buf.readVarInt(), 4096);
                 List<OverviewRow> rows = new ArrayList<>();
                 for (int i = 0; i < count; i++) {
-                    rows.add(new OverviewRow(buf.readResourceLocation(), buf.readVarInt(), buf.readVarInt(),
+                    rows.add(new OverviewRow(buf.readIdentifier(), buf.readVarInt(), buf.readVarInt(),
                             buf.readVarInt() - 1));
                 }
                 return new OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots, rooms, bins,
@@ -321,7 +323,7 @@ public final class StorageRoomPayloads {
                 buf.writeVarInt(payload.binItems());
                 buf.writeVarInt(payload.rows().size());
                 for (OverviewRow row : payload.rows()) {
-                    buf.writeResourceLocation(row.item());
+                    buf.writeIdentifier(row.item());
                     buf.writeVarInt(row.village());
                     buf.writeVarInt(row.room());
                     // Shifted by one: a VarInt is cheapest for small positive numbers, and -1 means none.
@@ -333,16 +335,16 @@ public final class StorageRoomPayloads {
     }
 
     /** Overview tab: sets the village's keep-at-most limit for {@code item}; -1 removes it. */
-    public record SetLimit(UUID frameId, ResourceLocation item, int limit) implements CustomPacketPayload {
-        public static final Type<SetLimit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+    public record SetLimit(UUID frameId, Identifier item, int limit) implements CustomPacketPayload {
+        public static final Type<SetLimit> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_set_limit"));
         public static final StreamCodec<FriendlyByteBuf, SetLimit> CODEC = new StreamCodec<>() {
             @Override public SetLimit decode(FriendlyByteBuf buf) {
-                return new SetLimit(buf.readUUID(), buf.readResourceLocation(), buf.readInt());
+                return new SetLimit(buf.readUUID(), buf.readIdentifier(), buf.readInt());
             }
             @Override public void encode(FriendlyByteBuf buf, SetLimit payload) {
                 buf.writeUUID(payload.frameId());
-                buf.writeResourceLocation(payload.item());
+                buf.writeIdentifier(payload.item());
                 buf.writeInt(payload.limit());
             }
         };
@@ -366,7 +368,7 @@ public final class StorageRoomPayloads {
      * {@code filters} is a bit mask of category ordinals.
      */
     public record SetRoomFilter(UUID frameId, int filters) implements CustomPacketPayload {
-        public static final Type<SetRoomFilter> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetRoomFilter> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "set_storage_room_filter"));
         public static final StreamCodec<FriendlyByteBuf, SetRoomFilter> CODEC = new StreamCodec<>() {
             @Override public SetRoomFilter decode(FriendlyByteBuf buf) {

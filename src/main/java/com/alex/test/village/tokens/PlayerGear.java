@@ -142,9 +142,9 @@ public final class PlayerGear {
      * a half on gold, bows and shields).
      */
     public static int wear(ServerLevel level, ItemStack stack, int amount) {
-        int damage = EnchantmentHelper.processDurabilityChange(level, effective(stack, level.random), amount);
+        int damage = EnchantmentHelper.processDurabilityChange(level, effective(stack, level.getRandom()), amount);
         Penalty penalty = penalty(stack);
-        return penalty == Penalty.NONE ? damage : roll(damage * penalty.wearFactor, level.random);
+        return penalty == Penalty.NONE ? damage : roll(damage * penalty.wearFactor, level.getRandom());
     }
 
     /**

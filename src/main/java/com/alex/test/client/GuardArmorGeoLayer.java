@@ -1,27 +1,33 @@
 package com.alex.test.client;
 
+
+import com.geckolib.renderer.base.PerBoneRender;
+import com.geckolib.renderer.base.RenderPassInfo;
+import java.util.function.BiConsumer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.equipment.Equippable;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.OutlineBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.DyedItemColor;
-import software.bernie.geckolib.cache.GeckoLibCache;
-import software.bernie.geckolib.cache.object.BakedGeoModel;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.cache.object.GeoCube;
-import software.bernie.geckolib.renderer.GeoRenderer;
-import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-import software.bernie.geckolib.util.RenderUtil;
+import com.geckolib.cache.model.BakedGeoModel;
+import com.geckolib.cache.model.GeoBone;
+import com.geckolib.cache.model.cuboid.GeoCube;
+import com.geckolib.renderer.base.GeoRenderer;
+import com.geckolib.renderer.layer.GeoRenderLayer;
+import com.geckolib.util.RenderUtil;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -38,7 +44,7 @@ import java.util.Set;
  *
  * <p>Every skin set has its own, and a captain's differs from a guard's ({@link Look});
  * which set's a villager wears is {@link VillagerTheme#armorFor}. Models are
- * {@code geo/armor/<look>_<piece>.geo.json} and textures
+ * {@code geckolib/models/armor/<look>_<piece>.geo.json} and textures
  * {@code textures/entity/armor/<look>/<material>_<piece>.png}, all made by
  * {@code tools/armor/GuardArmor.java}. Each armor bone is drawn when the renderer reaches
  * the villager bone it rides on, in that bone's frame. Arm and leg pieces go
@@ -56,7 +62,7 @@ import java.util.Set;
  * ({@link ArmorFarModel}) that still bends with the limb; smaller still, those pieces are
  * drawn stiff ({@link BentLimb#renderWorn}).
  */
-public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> implements NpcGeoRenderer.PerBone {
+public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T, Void, LivingEntityRenderState> {
 
     private enum Piece {
         HELMET(EquipmentSlot.HEAD, "helmet"),
@@ -95,9 +101,9 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
 
         /** Per piece ({@link Piece#ordinal}): the look whose files it uses, and its model. */
         private final Look[] from = new Look[Piece.values().length];
-        private final ResourceLocation[] models = new ResourceLocation[Piece.values().length];
+        private final Identifier[] models = new Identifier[Piece.values().length];
         /** Per material, its textures by piece: plate at {@code 2 * ordinal}, leather's overlay after it. */
-        private final Map<String, ResourceLocation[]> textures = new HashMap<>();
+        private final Map<String, Identifier[]> textures = new HashMap<>();
         private final String folder = name().toLowerCase(Locale.ROOT);
 
         Look(@Nullable Look legs) {
@@ -105,8 +111,9 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 boolean top = piece == Piece.HELMET || piece == Piece.CHESTPLATE;
                 Look look = legs == null || top ? this : legs;
                 from[piece.ordinal()] = look;
-                models[piece.ordinal()] = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
-                        "geo/armor/" + look.folder + "_" + piece.name + ".geo.json");
+                // 26.3: a GeckoLib 5 model id has no folder and no extension (geckolib/models/armor/<look>_<piece>.geo.json).
+                models[piece.ordinal()] = Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
+                        "armor/" + look.folder + "_" + piece.name);
             }
         }
 
@@ -119,19 +126,19 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             };
         }
 
-        ResourceLocation model(Piece piece) {
+        Identifier model(Piece piece) {
             return models[piece.ordinal()];
         }
 
         /** No text built per call: each material's textures are named once and kept. */
-        ResourceLocation texture(String material, Piece piece, boolean overlay) {
+        Identifier texture(String material, Piece piece, boolean overlay) {
             Look look = from[piece.ordinal()];
-            ResourceLocation[] named = look.textures.get(material);
-            if (named == null) look.textures.put(material, named = new ResourceLocation[Piece.values().length * 2]);
+            Identifier[] named = look.textures.get(material);
+            if (named == null) look.textures.put(material, named = new Identifier[Piece.values().length * 2]);
             int slot = piece.ordinal() * 2 + (overlay ? 1 : 0);
-            ResourceLocation texture = named[slot];
+            Identifier texture = named[slot];
             if (texture == null) {
-                texture = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/armor/"
+                texture = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/armor/"
                         + look.folder + "/" + material + "_" + piece.name + (overlay ? "_overlay" : "") + ".png");
                 named[slot] = texture;
             }
@@ -188,54 +195,55 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     /** A cube this thin across its middle size, in model pixels, is a trim ({@link #isTrim}). */
     private static final double TRIM_SIZE = 1.05;
 
-    /** Drawing order of the noted pieces: every plate first, leather's studs over them, the shimmer last. */
-    private static final int PASS_BASE = 0;
-    private static final int PASS_OVERLAY = 1;
-    private static final int PASS_GLINT = 2;
-
-    /**
-     * An armor piece met while the body was drawn, to draw after it; see
-     * {@link DrawBatching}. {@code texture} is null for the enchantment shimmer.
-     */
-    private record Pending(PoseStack.Pose pose, GeoBone bone, Part part, List<GeoCube> cubes,
-                           ResourceLocation texture, int pass, int colour, int light) {}
-
-    private final List<Pending> pending = new ArrayList<>();
-    /** The villager {@link #pending} belongs to; anything left from another is dropped. */
-    private T pendingFor;
-    private final List<ResourceLocation> groupTextures = new ArrayList<>();
-    private final PoseStack replay = new PoseStack();
     /** The villager counted as armored this frame ({@link VillagerFrameStats}), and the frame. */
     private T countedFor;
     private int countedFrame = -1;
 
-    public GuardArmorGeoLayer(GeoRenderer<T> renderer) {
+    public GuardArmorGeoLayer(GeoRenderer<T, Void, LivingEntityRenderState> renderer) {
         super(renderer);
     }
 
+    /**
+     * 26.3 (GeckoLib 5): one per-bone draw on each armored bone (head, torso, the limbs' upper bones), stepped back
+     * from the pivot to GeckoLib 4's model-origin frame. Limb pieces are swept along the bend the body walk just
+     * worked out ({@link BentLimb#renderWorn}), so they are written right away and the frame gets a copy.
+     */
     @Override
-    public void renderForBone(PoseStack poseStack, T entity, GeoBone bone,
-                              RenderType renderType, MultiBufferSource bufferSource,
-                              VertexConsumer buffer, float partialTick,
-                              int packedLight, int packedOverlay) {
-        if (entity.isInvisible() || bone.isHidden()) return;
-        List<Part> parts = PARTS.get(isTorso(bone) ? TORSO : bone.getName());
+    public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
+                                 BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
+        if (!renderPassInfo.willRender()) return;
+        T entity = VillagerRenderData.entity(renderPassInfo.renderState());
+        if (entity == null || entity.isInvisible()) return;
+        LivingEntityRenderState renderState = renderPassInfo.renderState();
+        // The alert outline goes round the armor too (12-22), or its line runs across the helmet instead of round it.
+        // PORT-CHECK: see an alerting guard in game: the outline must run round the helmet and plates, not across them.
+        int outline = VillageAlertOutlineLayer.outlineColor(renderPassInfo);
+        for (String name : new String[]{"head", "hips", "body", "left_arm", "right_arm", "left_leg", "right_leg"}) {
+            GeoBone bone = GeoCompat.bone(renderPassInfo.model(), name);
+            if (bone == null) continue;
+            if (PARTS.get(isTorso(bone) ? TORSO : bone.name()) == null) continue;
+            consumer.accept(bone, (pass, posed, renderTasks) -> {
+                PoseStack poseStack = pass.poseStack();
+                posed.translateAwayFromPivotPoint(poseStack);
+                renderForBone(poseStack, entity, posed, renderTasks, pass.packedLight(), renderState, outline);
+            });
+        }
+    }
+
+    private void renderForBone(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector renderTasks,
+                               int packedLight, LivingEntityRenderState renderState, int outline) {
+        if (entity.isInvisible() || GeoCompat.isHidden(bone)) return;
+        List<Part> parts = PARTS.get(isTorso(bone) ? TORSO : bone.name());
         if (parts == null) return;
 
-        boolean later = DrawBatching.afterBody;
-        if (later && pendingFor != entity) {
-            pending.clear();
-            pendingFor = entity;
-        }
         boolean trimsOff = DetailCull.dropsArmorTrims();
-        PoseStack.Pose kept = null;
         Look look = null;
         for (Part part : parts) {
             ItemStack stack = entity.getItemBySlot(part.piece().slot);
-            if (stack.isEmpty() || !(stack.getItem() instanceof ArmorItem armor)) continue;
+            if (stack.isEmpty() || !com.alex.test.util.Legacy.isArmor(stack)) continue;
             if (look == null) {
                 boolean captain = entity.getProfession() == Profession.CAPTAIN;
-                look = Look.of(VillagerTheme.armorFor(getTextureResource(entity), captain), captain);
+                look = Look.of(VillagerTheme.armorFor(getTextureResource(renderState), captain), captain);
             }
             ArmorBone armorBone = armorBone(look.model(part.piece()), part.bone());
             if (armorBone == null) continue;
@@ -245,92 +253,52 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 VillagerFrameStats.armored(trimsOff, DetailCull.stiffArmor());
             }
 
-            List<GeoCube> cubes = trimsOff ? armorBone.withoutTrims() : armorBone.bone().getCubes();
+            List<GeoCube> cubes = trimsOff ? armorBone.withoutTrims() : GeoCompat.cubes(armorBone.bone());
             // Arm and leg pieces as one plain box: once stiff, and from mid range (plan P3), where
             // the box is still swept along the bent limb like the panels were.
             if (part.on() != null && DetailCull.armorFarModel && (DetailCull.stiffArmor() || DetailCull.boxArmor()))
                 cubes = trimsOff ? armorBone.far() : armorBone.farWithTrims();
             // A crowd stand-in wears its helmet and chestplate as a few plain boxes too.
-            else if (part.on() == null && StandIn.drawing())
+            else if (false)  // 1.21.1 crowd stand-ins (StandIn): not on 26.3
+
                 cubes = armorBone.standIn();
             if (cubes.isEmpty()) continue;
-            String material = materialOf(armor);
+            String material = materialOf(stack);
             boolean leather = material.equals("leather");
             int colour = leather
                     ? 0xFF000000 | DyedItemColor.getOrDefault(stack, DyedItemColor.LEATHER_COLOR)
                     : 0xFFFFFFFF;
-            ResourceLocation plate = look.texture(material, part.piece(), false);
-            ResourceLocation studs = leather ? look.texture(material, part.piece(), true) : null;
+            Identifier plate = look.texture(material, part.piece(), false);
+            Identifier studs = leather ? look.texture(material, part.piece(), true) : null;
             boolean shimmer = stack.hasFoil();
 
-            if (later) {
-                // Every piece on this bone shares its frame: one copy.
-                if (kept == null) kept = DrawBatching.keep(poseStack);
-                pending.add(new Pending(kept, bone, part, cubes, plate, PASS_BASE, colour, packedLight));
-                if (studs != null)
-                    pending.add(new Pending(kept, bone, part, cubes, studs, PASS_OVERLAY, 0xFFFFFFFF, packedLight));
-                if (shimmer)
-                    pending.add(new Pending(kept, bone, part, cubes, null, PASS_GLINT, 0xFFFFFFFF, packedLight));
-                continue;
-            }
-
-            draw(poseStack, entity, bone, part, cubes,
-                    bufferSource.getBuffer(RenderType.armorCutoutNoCull(plate)), packedLight, colour);
+            // 26.3 draws an enchantment's shimmer in the plate's own pass.
+            submit(renderTasks, poseStack, entity, bone, part, cubes,
+                    shimmer ? RenderTypes.armorCutoutNoCullGlint(plate) : RenderTypes.armorCutoutNoCull(plate),
+                    packedLight, colour);
             if (studs != null)
-                draw(poseStack, entity, bone, part, cubes,
-                        bufferSource.getBuffer(RenderType.armorCutoutNoCull(studs)), packedLight, 0xFFFFFFFF);
-            if (shimmer)
-                draw(poseStack, entity, bone, part, cubes,
-                        bufferSource.getBuffer(RenderType.armorEntityGlint()), packedLight, 0xFFFFFFFF);
+                submit(renderTasks, poseStack, entity, bone, part, cubes, RenderTypes.armorCutoutNoCull(studs),
+                        packedLight, 0xFFFFFFFF);
+            // The plates once more in the alert's colour, as the body is drawn for its outline (VillageAlertOutlineLayer).
+            if (outline != 0)
+                submit(renderTasks, poseStack, entity, bone, part, cubes, RenderTypes.outline(plate),
+                        LightCoordsUtil.FULL_BRIGHT, outline);
         }
     }
 
-    /**
-     * Draws the pieces noted while the body was drawn, one texture at a time:
-     * each texture is asked for once, so the graphics card gets one batch per
-     * texture instead of two per armored bone. GeckoLib calls this once the body
-     * is done, for the same villager, so its bones and {@link BentLimb}'s limb
-     * shapes still hold this villager's pose.
-     */
-    @Override
-    public void render(PoseStack poseStack, T entity, BakedGeoModel bakedModel, @Nullable RenderType renderType,
-                       MultiBufferSource bufferSource, @Nullable VertexConsumer buffer, float partialTick,
-                       int packedLight, int packedOverlay) {
-        if (pending.isEmpty()) return;
-        if (pendingFor != entity) {
-            pending.clear();
-            pendingFor = null;
-            return;
-        }
-        OutlineBufferSource outline = VillageAlertOutlineLayer.buffers(entity);
-        for (int pass = PASS_BASE; pass <= PASS_GLINT; pass++) {
-            groupTextures.clear();
-            for (Pending piece : pending) {
-                if (piece.pass() == pass && !groupTextures.contains(piece.texture())) groupTextures.add(piece.texture());
-            }
-            for (ResourceLocation texture : groupTextures) {
-                drawPending(entity, pass, texture, bufferSource.getBuffer(texture == null
-                        ? RenderType.armorEntityGlint() : RenderType.armorCutoutNoCull(texture)));
-                if (outline != null && pass == PASS_BASE)
-                    drawPending(entity, pass, texture, outline.getBuffer(RenderType.outline(texture)));
-            }
-        }
-        pending.clear();
-        pendingFor = null;
-    }
-
-    private void drawPending(T entity, int pass, @Nullable ResourceLocation texture, VertexConsumer out) {
-        for (Pending piece : pending) {
-            if (piece.pass() != pass || !Objects.equals(piece.texture(), texture)) continue;
-            DrawBatching.moveTo(replay, piece.pose());
-            draw(replay, entity, piece.bone(), piece.part(), piece.cubes(), out, piece.light(), piece.colour());
-        }
+    /** Writes a piece now (it may follow the bend) and hands the frame a copy. */
+    private void submit(SubmitNodeCollector renderTasks, PoseStack poseStack, T entity, GeoBone bone, Part part,
+                        List<GeoCube> cubes, RenderType renderType, int packedLight, int colour) {
+        RecordedVertices out = new RecordedVertices();
+        draw(poseStack, entity, bone, part, cubes, out, packedLight, colour);
+        if (out.size() > 0)
+            renderTasks.submitCustomGeometry(poseStack, renderType, (pose, buffer) -> out.replay(buffer));
     }
 
     private void draw(PoseStack poseStack, T entity, GeoBone bone, Part part, List<GeoCube> cubes,
                       VertexConsumer buffer, int packedLight, int colour) {
         int overlay = OverlayTexture.NO_OVERLAY;
-        GeoRenderer<T> renderer = getRenderer();
+        Object renderer = this;
         if (part.on() == null) {
             drawPlain(renderer, poseStack, cubes, buffer, packedLight, overlay, colour);
             return;
@@ -349,21 +317,15 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 buffer, packedLight, overlay, colour);
     }
 
-    /** Only the bones in {@link #PARTS}: the head, the torso and the four limbs' upper bones. */
-    @Override
-    public boolean usesBone(GeoBone bone) {
-        return PARTS.containsKey(isTorso(bone) ? TORSO : bone.getName());
-    }
-
-    private static void drawPlain(GeoRenderer<?> renderer, PoseStack poseStack, List<GeoCube> cubes,
+    private static void drawPlain(Object renderer, PoseStack poseStack, List<GeoCube> cubes,
                                   VertexConsumer buffer, int packedLight, int overlay, int colour) {
         VillagerFrameStats.armorQuads(ArmorFarModel.quads(cubes));
         for (GeoCube cube : cubes)
             CubeWriter.draw(renderer, poseStack, cube, buffer, packedLight, overlay, colour);
     }
 
-    private static ArmorBone armorBone(ResourceLocation file, String name) {
-        BakedGeoModel model = GeckoLibCache.getBakedModels().get(file);
+    private static ArmorBone armorBone(Identifier file, String name) {
+        BakedGeoModel model = GeoCompat.model(file);
         if (model == null) return null;
         Map<String, ArmorBone> bones = BONES.get(model);
         if (bones == null) {
@@ -373,15 +335,15 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             for (GeoBone b : model.topLevelBones()) {
                 List<GeoCube> withoutTrims = new ArrayList<>();
                 List<GeoCube> trims = new ArrayList<>();
-                for (GeoCube cube : b.getCubes())
+                for (GeoCube cube : GeoCompat.cubes(b))
                     (isTrim(cube) ? trims : withoutTrims).add(cube);
                 List<GeoCube> box = ArmorFarModel.merge(withoutTrims);
                 List<GeoCube> far = box == null ? List.copyOf(withoutTrims) : box;
-                List<GeoCube> farWithTrims = box == null ? b.getCubes() : new ArrayList<>(far);
+                List<GeoCube> farWithTrims = box == null ? GeoCompat.cubes(b) : new ArrayList<>(far);
                 if (box != null) farWithTrims.addAll(ArmorFarModel.outside(trims, box.get(0)));
-                List<GeoCube> standIn = b.getName().equals("armor_head")
+                List<GeoCube> standIn = b.name().equals("armor_head")
                         ? ArmorFarModel.standInHelmet(withoutTrims) : ArmorFarModel.standIn(withoutTrims);
-                bones.put(b.getName(), new ArmorBone(b, List.copyOf(withoutTrims), far, List.copyOf(farWithTrims),
+                bones.put(b.name(), new ArmorBone(b, List.copyOf(withoutTrims), far, List.copyOf(farWithTrims),
                         standIn == null ? List.copyOf(withoutTrims) : standIn));
             }
             BONES.put(model, bones);
@@ -395,24 +357,27 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
      * the other two, and stays: leaving it out would open a hole onto the villager.
      */
     private static boolean isTrim(GeoCube cube) {
-        double grow = 2 * cube.inflate();
+        double grow = 0;   // 26.3: GeckoLib 5 cubes keep no inflate (none of the armor rigs inflate a cube)
         double x = cube.size().x + grow, y = cube.size().y + grow, z = cube.size().z + grow;
         double middle = Math.max(Math.min(x, y), Math.min(Math.max(x, y), z));
         return middle <= TRIM_SIZE;
     }
 
-    private static String materialOf(ArmorItem armor) {
-        String known = MATERIAL_OF.get(armor);
+    /** The armor's material: 26.3 names it by the piece's equipment asset ({@code minecraft:iron}, ...). */
+    private static String materialOf(ItemStack stack) {
+        String known = MATERIAL_OF.get(stack.getItem());
         if (known != null) return known;
-        String name = armor.getMaterial().unwrapKey().map(k -> k.location().getPath()).orElse("iron");
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        String name = equippable == null ? "iron"
+                : equippable.assetId().map(k -> k.identifier().getPath()).orElse("iron");
         String material = MATERIALS.contains(name) ? name : "iron";
-        MATERIAL_OF.put(armor, material);
+        MATERIAL_OF.put(stack.getItem(), material);
         return material;
     }
 
     /** Same torso rule as {@link CapeGeoLayer}: {@code hips} on base_villager, {@code body} on the old rig. */
     private static boolean isTorso(GeoBone bone) {
-        return "hips".equals(bone.getName())
-                || ("body".equals(bone.getName()) && !bone.getCubes().isEmpty());
+        return "hips".equals(bone.name())
+                || ("body".equals(bone.name()) && !GeoCompat.cubes(bone).isEmpty());
     }
 }

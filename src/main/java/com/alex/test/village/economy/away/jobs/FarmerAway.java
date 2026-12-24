@@ -159,8 +159,8 @@ public final class FarmerAway implements AwayJob {
             this.farm = ctx.farm();
             this.ticksLeft = ctx.day.workTicks() * AwayClock.AWAY_PACE;
             CompoundTag data = npc.getBrainData();
-            this.carry = data.getCompound(TAG_CARRY).copy();
-            this.soilCarry = data.getDouble(TAG_SOIL);
+            this.carry = data.getCompoundOrEmpty(TAG_CARRY).copy();
+            this.soilCarry = data.getDoubleOr(TAG_SOIL, 0d);
         }
 
         void run() {
@@ -516,7 +516,7 @@ public final class FarmerAway implements AwayJob {
 
         private void add(Item item, double amount) {
             String key = BuiltInRegistries.ITEM.getKey(item).toString();
-            double total = carry.getDouble(key) + amount;
+            double total = carry.getDoubleOr(key, 0d) + amount;
             int whole = (int) Math.floor(total + 1e-9);
             if (whole <= 0) {
                 carry.putDouble(key, total);
@@ -580,7 +580,7 @@ public final class FarmerAway implements AwayJob {
         private void finish() {
             depositSurplus();
             CompoundTag data = npc.getBrainData();
-            carry.getAllKeys().removeIf(key -> carry.getDouble(key) < 1e-6);
+            carry.keySet().removeIf(key -> carry.getDoubleOr(key, 0d) < 1e-6);
             data.put(TAG_CARRY, carry);
             data.putDouble(TAG_SOIL, soilCarry);
             Set<Item> items = new HashSet<>(gross.keySet());

@@ -6,7 +6,7 @@ import com.alex.test.village.VillageManager;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -21,7 +21,7 @@ public final class DigSiteRoomPayloads {
 
     /** Let the Relic Hunters brush down to this depth (blocks below the rim's ground). */
     public record SetDepth(UUID frameId, int depth) implements CustomPacketPayload {
-        public static final Type<SetDepth> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetDepth> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "dig_site_set_depth"));
         public static final StreamCodec<FriendlyByteBuf, SetDepth> CODEC = new StreamCodec<>() {
             @Override public SetDepth decode(FriendlyByteBuf buf) {
@@ -38,7 +38,7 @@ public final class DigSiteRoomPayloads {
     /** The site as the server sees it after a change; {@code refusal} is empty when it went through. */
     public record Sync(UUID frameId, DigSiteRoomMenu.Snapshot snapshot, String refusal)
             implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "dig_site_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {
@@ -78,7 +78,7 @@ public final class DigSiteRoomPayloads {
     }
 
     private static void sync(ServerPlayer player, DigSiteRoomMenu menu, String refusal) {
-        DigSiteRoomMenu.Snapshot snapshot = DigSiteRoomMenu.snapshot(player.serverLevel(),
+        DigSiteRoomMenu.Snapshot snapshot = DigSiteRoomMenu.snapshot(player.level(),
                 menu.serverVillage(), menu.serverSite());
         menu.applySnapshot(snapshot, refusal);
         PacketDistributor.sendToPlayer(player, new Sync(menu.frameId(), snapshot, refusal));

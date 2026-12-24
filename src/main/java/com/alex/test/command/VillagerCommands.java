@@ -1,5 +1,9 @@
 package com.alex.test.command;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.block.WoodenChairBlock;
@@ -31,7 +35,7 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -68,11 +72,11 @@ import java.util.*;
 public class VillagerCommands {
 
     private static final DustParticleOptions RED_DUST =
-            new DustParticleOptions(new Vector3f(1f, 0f, 0f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(1f, 0f, 0f), 1.5f);
     private static final DustParticleOptions YELLOW_DUST =
-            new DustParticleOptions(new Vector3f(1f, 0.85f, 0f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(1f, 0.85f, 0f), 1.5f);
     private static final DustParticleOptions GREEN_DUST =
-            new DustParticleOptions(new Vector3f(0.2f, 1f, 0.2f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(0.2f, 1f, 0.2f), 1.5f);
 
 
     /**
@@ -80,16 +84,16 @@ public class VillagerCommands {
      * Cycles if there are more buildings than palette entries.
      */
     private static final Block[] BUILDING_WOOL_PALETTE = {
-        Blocks.LIME_WOOL,       // 0
-        Blocks.CYAN_WOOL,       // 1
-        Blocks.LIGHT_BLUE_WOOL, // 2
-        Blocks.BLUE_WOOL,       // 3
-        Blocks.PURPLE_WOOL,     // 4
-        Blocks.MAGENTA_WOOL,    // 5
-        Blocks.PINK_WOOL,       // 6
-        Blocks.ORANGE_WOOL,     // 7
-        Blocks.GREEN_WOOL,      // 8
-        Blocks.BROWN_WOOL       // 9
+        Blocks.WOOL.pick(DyeColor.LIME),       // 0
+        Blocks.WOOL.pick(DyeColor.CYAN),       // 1
+        Blocks.WOOL.pick(DyeColor.LIGHT_BLUE), // 2
+        Blocks.WOOL.pick(DyeColor.BLUE),       // 3
+        Blocks.WOOL.pick(DyeColor.PURPLE),     // 4
+        Blocks.WOOL.pick(DyeColor.MAGENTA),    // 5
+        Blocks.WOOL.pick(DyeColor.PINK),       // 6
+        Blocks.WOOL.pick(DyeColor.ORANGE),     // 7
+        Blocks.WOOL.pick(DyeColor.GREEN),      // 8
+        Blocks.WOOL.pick(DyeColor.BROWN)       // 9
     };
 
 
@@ -99,7 +103,7 @@ public class VillagerCommands {
         // Every subcommand is a debug or spawning tool (stress, maze, graph scan can
         // stall the server), so the whole tree is op-only on a multiplayer server.
         dispatcher.register(Commands.literal("villager")
-                .requires(src -> src.hasPermission(2))
+                .requires(src -> Legacy.hasPermission(src, 2))
                 .then(VillageOwnershipRecoveryCommands.commandTree())
                 .then(ClaimCommands.commandTree())
                 .then(WalkFeelCommands.commandTree())
@@ -219,7 +223,7 @@ public class VillagerCommands {
                         .then(Commands.argument("profession", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         NpcPreviewCommands.professionPreviewNames(), b))
-                                .then(Commands.argument("item", ResourceLocationArgument.id())
+                                .then(Commands.argument("item", IdentifierArgument.id())
                                         .suggests(NpcPreviewCommands::suggestPreviewItems)
                                         .then(Commands.argument("speed", FloatArgumentType.floatArg(
                                                 com.alex.test.animation.ProfessionAnimationPreview.MIN_SPEED,
@@ -387,7 +391,7 @@ public class VillagerCommands {
                         .then(Commands.literal("wool").executes(VillagerCommands::debugWool))
                         .then(Commands.literal("clear").executes(VillagerCommands::debugClear))
                         .then(Commands.literal("console")
-                                .requires(src -> src.hasPermission(2))
+                                .requires(src -> Legacy.hasPermission(src, 2))
                                 .executes(VillagerCommands::consoleStatus)
                                 .then(Commands.literal("off").executes(VillagerCommands::consoleOff))
                                 .then(Commands.literal("on")
@@ -600,7 +604,7 @@ public class VillagerCommands {
             return 0;
         }
 
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos pos = hit.getBlockPos();
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof WoodenChairBlock chair)) {
@@ -617,8 +621,8 @@ public class VillagerCommands {
             existing.discard();
         }
 
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
-        ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
+        ChairSeatEntity seat = Legacy.create(DynamicVillages.CHAIR_SEAT.get(), level);
         if (npc == null || seat == null) {
             source.sendFailure(Component.literal("Could not create the seated villager."));
             return 0;
@@ -629,13 +633,13 @@ public class VillagerCommands {
         double x = pos.getX() + 0.5;
         double y = pos.getY() + chair.seatMountHeight();
         double z = pos.getZ() + 0.5;
-        seat.moveTo(x, y, z, yaw, 0.0F);
-        npc.moveTo(x, y, z, yaw, 0.0F);
+        seat.snapTo(x, y, z, yaw, 0.0F);
+        npc.snapTo(x, y, z, yaw, 0.0F);
         npc.setYBodyRot(yaw);
         npc.setYHeadRot(yaw);
         npc.addTag(NpcEntity.CHAIR_PREVIEW_TAG);
         npc.setNoAi(true);
-        npc.setInvulnerable(true);
+        npc.setPermanentlyInvulnerable(true);
         npc.setPersistenceRequired();
         npc.setAnimation(VillagerAnimationState.CHAIR_SIT);
 
@@ -693,7 +697,7 @@ public class VillagerCommands {
             return 0;
         }
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long leaves = merchant.getDepartureAtGameTime();
         String stays = com.alex.test.village.visitors.TravelerLifecycleRules.staysPastSunrise(leaves, now, dayTime)
                 ? "stays the night and leaves tomorrow morning"
@@ -730,7 +734,7 @@ public class VillagerCommands {
     private static int showDay(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long now = level.getGameTime();
         long villageDay = com.alex.test.village.VillageDays.dayIndex(dayTime);
         long minecraftDay = Math.floorDiv(dayTime, 24_000L);
@@ -811,7 +815,7 @@ public class VillagerCommands {
         List<com.alex.test.village.building.CauldronIndex.Spot> spots = index.spots(village, level);
         source.sendSuccess(() -> Component.literal("── Cauldrons (" + spots.size() + ") ──")
                 .withStyle(ChatFormatting.GOLD), false);
-        long today = com.alex.test.village.brain.EveningSchedule.dayIndex(level.getDayTime());
+        long today = com.alex.test.village.brain.EveningSchedule.dayIndex(level.getOverworldClockTime());
         for (com.alex.test.village.building.CauldronIndex.Spot spot : spots) {
             BlockPos at = spot.pos();
             int water = com.alex.test.village.building.CauldronIndex.waterLevel(level, at);
@@ -1100,7 +1104,7 @@ public class VillagerCommands {
         double[] ox = {0.2, 0.8, 0.2, 0.8}, oz = {0.2, 0.2, 0.8, 0.8};
         for (BlockPos tile : tiles) {
             for (int i = 0; i < 4; i++) {
-                level.sendParticles(player, dust, true,
+                level.sendParticles(player, dust, true, false,
                         tile.getX() + ox[i], tile.getY() + 0.1, tile.getZ() + oz[i], 1, 0, 0, 0, 0);
             }
         }
@@ -1110,7 +1114,7 @@ public class VillagerCommands {
     private static void flashColumn(ServerLevel level, ServerPlayer player,
                                     BlockPos pos, DustParticleOptions dust) {
         for (int i = 0; i < 4; i++) {
-            level.sendParticles(player, dust, true,
+            level.sendParticles(player, dust, true, false,
                     pos.getX() + 0.5, pos.getY() + 1.1 + i * 0.4, pos.getZ() + 0.5, 1, 0, 0, 0, 0);
         }
     }
@@ -1184,9 +1188,9 @@ public class VillagerCommands {
             int ox = (i % gridW) * 2 - gridW;
             int oz = (i / gridW) * 2 - gridW;
             BlockPos spawnPos = caller.blockPosition().offset(ox, 0, oz).above();
-            NpcEntity npc = DynamicVillages.NPC.get().create(sl);
+            NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), sl);
             if (npc == null) continue;
-            npc.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
+            npc.snapTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
             sl.addFreshEntity(npc);
             VillagerModel model = VillageManager.INSTANCE.getOrCreateModel(npc.getNpcId());
             model.bind(npc);
@@ -1318,7 +1322,7 @@ public class VillagerCommands {
             double py = node.surfaceY + 0.97;
             DustParticleOptions dust = node.isTransient() ? YELLOW_DUST : RED_DUST;
             for (int i = 0; i < 4; i++)
-                level.sendParticles(player, dust, true, node.x+ox[i], py, node.z+oz[i], 1, 0, 0, 0, 0);
+                level.sendParticles(player, dust, true, false, node.x+ox[i], py, node.z+oz[i], 1, 0, 0, 0, 0);
             count++;
         }
         int fc = count;
@@ -1338,7 +1342,7 @@ public class VillagerCommands {
         for (NavNode node : graph.allNodes()) {
             BlockPos sp = new BlockPos(node.x, node.surfaceY, node.z);
             rememberOriginal(level, wool.nodes, wool.buildings, sp);
-            level.setBlock(sp, (node.isTransient() ? Blocks.YELLOW_WOOL : Blocks.RED_WOOL).defaultBlockState(), 3);
+            level.setBlock(sp, (node.isTransient() ? Blocks.WOOL.pick(DyeColor.YELLOW) : Blocks.WOOL.pick(DyeColor.RED)).defaultBlockState(), 3);
             placed++;
         }
         wool.setDirty();
@@ -1678,7 +1682,7 @@ public class VillagerCommands {
             Building b   = buildings.get(i);
             Block floorWool = BUILDING_WOOL_PALETTE[i % BUILDING_WOOL_PALETTE.length];
             // Invalid buildings swap to a contrasting dark/gray variant
-            Block actualWool = b.isValid() ? floorWool : Blocks.GRAY_WOOL;
+            Block actualWool = b.isValid() ? floorWool : Blocks.WOOL.pick(DyeColor.GRAY);
 
             // Nav-mesh floor tiles (feetY − 1 = surface block)
             for (BlockPos feetPos : b.getNavMeshBlocks()) {
@@ -1691,7 +1695,7 @@ public class VillagerCommands {
             // Door base marker — WHITE for valid, RED for invalid
             BlockPos door = b.getDoorPos().below(); // block under the door
             rememberOriginal(level, wool.buildings, wool.nodes, door);
-            level.setBlock(door, (b.isValid() ? Blocks.WHITE_WOOL : Blocks.RED_WOOL)
+            level.setBlock(door, (b.isValid() ? Blocks.WOOL.pick(DyeColor.WHITE) : Blocks.WOOL.pick(DyeColor.RED))
                     .defaultBlockState(), 3);
             totalPlaced++;
 
@@ -1699,7 +1703,7 @@ public class VillagerCommands {
             BlockPos frameMarker = b.getItemFramePos()
                     .relative(b.getInteriorDirection()); // block behind the frame
             rememberOriginal(level, wool.buildings, wool.nodes, frameMarker);
-            level.setBlock(frameMarker, Blocks.LIME_WOOL.defaultBlockState(), 3);
+            level.setBlock(frameMarker, Blocks.WOOL.pick(DyeColor.LIME).defaultBlockState(), 3);
             totalPlaced++;
         }
 
@@ -1761,16 +1765,16 @@ public class VillagerCommands {
 
     /** Maps a wool block to an RGB int for use in chat component colour. */
     private static int woolToRgb(Block wool) {
-        if (wool == Blocks.LIME_WOOL)        return 0x5aad00;
-        if (wool == Blocks.CYAN_WOOL)        return 0x009999;
-        if (wool == Blocks.LIGHT_BLUE_WOOL)  return 0x3ab3da;
-        if (wool == Blocks.BLUE_WOOL)        return 0x3c44aa;
-        if (wool == Blocks.PURPLE_WOOL)      return 0x8932b8;
-        if (wool == Blocks.MAGENTA_WOOL)     return 0xc74ebd;
-        if (wool == Blocks.PINK_WOOL)        return 0xf38baa;
-        if (wool == Blocks.ORANGE_WOOL)      return 0xf9801d;
-        if (wool == Blocks.GREEN_WOOL)       return 0x5e7c16;
-        if (wool == Blocks.BROWN_WOOL)       return 0x835432;
+        if (wool == Blocks.WOOL.pick(DyeColor.LIME))        return 0x5aad00;
+        if (wool == Blocks.WOOL.pick(DyeColor.CYAN))        return 0x009999;
+        if (wool == Blocks.WOOL.pick(DyeColor.LIGHT_BLUE))  return 0x3ab3da;
+        if (wool == Blocks.WOOL.pick(DyeColor.BLUE))        return 0x3c44aa;
+        if (wool == Blocks.WOOL.pick(DyeColor.PURPLE))      return 0x8932b8;
+        if (wool == Blocks.WOOL.pick(DyeColor.MAGENTA))     return 0xc74ebd;
+        if (wool == Blocks.WOOL.pick(DyeColor.PINK))        return 0xf38baa;
+        if (wool == Blocks.WOOL.pick(DyeColor.ORANGE))      return 0xf9801d;
+        if (wool == Blocks.WOOL.pick(DyeColor.GREEN))       return 0x5e7c16;
+        if (wool == Blocks.WOOL.pick(DyeColor.BROWN))       return 0x835432;
         return 0xffffff;
     }
 }

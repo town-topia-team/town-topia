@@ -161,23 +161,22 @@ public final class BuildSite {
             BlockStateProperties.STAIRS_SHAPE, BlockStateProperties.RAIL_SHAPE, BlockStateProperties.RAIL_SHAPE_STRAIGHT,
             BlockStateProperties.HAS_BOTTLE_0, BlockStateProperties.HAS_BOTTLE_1, BlockStateProperties.HAS_BOTTLE_2,
             BlockStateProperties.HAS_BOOK, BlockStateProperties.HAS_RECORD,
-            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_0_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_1_OCCUPIED,
-            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_2_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_3_OCCUPIED,
-            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_4_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_5_OCCUPIED,
+            BlockStateProperties.SLOT_0_OCCUPIED, BlockStateProperties.SLOT_1_OCCUPIED,
+            BlockStateProperties.SLOT_2_OCCUPIED, BlockStateProperties.SLOT_3_OCCUPIED,
+            BlockStateProperties.SLOT_4_OCCUPIED, BlockStateProperties.SLOT_5_OCCUPIED,
             BlockStateProperties.LEVEL_COMPOSTER, BlockStateProperties.LEVEL_CAULDRON, BlockStateProperties.LEVEL_HONEY,
             BlockStateProperties.BITES, BlockStateProperties.NOTE, BlockStateProperties.NOTEBLOCK_INSTRUMENT,
             BlockStateProperties.DISTANCE, BlockStateProperties.STABILITY_DISTANCE, BlockStateProperties.BOTTOM,
             BlockStateProperties.AGE_1, BlockStateProperties.AGE_2, BlockStateProperties.AGE_3, BlockStateProperties.AGE_4,
             BlockStateProperties.AGE_5, BlockStateProperties.AGE_7, BlockStateProperties.AGE_15, BlockStateProperties.AGE_25,
             BlockStateProperties.STAGE, BlockStateProperties.BAMBOO_LEAVES, BlockStateProperties.BERRIES,
-            BlockStateProperties.HATCH, BlockStateProperties.DRIPSTONE_THICKNESS));
+            BlockStateProperties.HATCH, BlockStateProperties.SPELEOTHEM_THICKNESS));
 
     /** Same block as the blueprint's, every difference one of the {@link #LIVE} details. */
     private static boolean builtAsWanted(BlockState world, BlockState wanted) {
         if (!world.is(wanted.getBlock())) return false;
-        Map<Property<?>, Comparable<?>> there = world.getValues();
-        for (Map.Entry<Property<?>, Comparable<?>> entry : wanted.getValues().entrySet()) {
-            if (!LIVE.contains(entry.getKey()) && !entry.getValue().equals(there.get(entry.getKey()))) return false;
+        for (Property<?> property : wanted.getProperties()) {
+            if (!LIVE.contains(property) && !wanted.getValue(property).equals(world.getValue(property))) return false;
         }
         return true;
     }
@@ -189,7 +188,7 @@ public final class BuildSite {
     }
 
     private static boolean isDirtLike(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
+        return state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
     }
 
     /** Upper door halves and bed heads come with their other half. */

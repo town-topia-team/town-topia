@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Client-to-server messages for the generic, schema-driven profession
@@ -23,7 +23,7 @@ public final class GenericSettingsPayloads {
     private GenericSettingsPayloads() {}
 
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "open_profession_settings"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -41,7 +41,7 @@ public final class GenericSettingsPayloads {
             String settingId,
             String encodedValue) implements CustomPacketPayload {
 
-        public static final Type<Update> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Update> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "update_profession_settings"));
         public static final StreamCodec<FriendlyByteBuf, Update> CODEC = new StreamCodec<>() {
             @Override public Update decode(FriendlyByteBuf buffer) {
@@ -60,17 +60,17 @@ public final class GenericSettingsPayloads {
     }
 
     /** Changes one tradesman's choice for an item currently present in village storage. */
-    public record SaleItemUpdate(int villagerId, ResourceLocation itemId, boolean allowed)
+    public record SaleItemUpdate(int villagerId, Identifier itemId, boolean allowed)
             implements CustomPacketPayload {
-        public static final Type<SaleItemUpdate> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SaleItemUpdate> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "update_tradesman_sale_item"));
         public static final StreamCodec<FriendlyByteBuf, SaleItemUpdate> CODEC = new StreamCodec<>() {
             @Override public SaleItemUpdate decode(FriendlyByteBuf buffer) {
-                return new SaleItemUpdate(buffer.readVarInt(), buffer.readResourceLocation(), buffer.readBoolean());
+                return new SaleItemUpdate(buffer.readVarInt(), buffer.readIdentifier(), buffer.readBoolean());
             }
             @Override public void encode(FriendlyByteBuf buffer, SaleItemUpdate payload) {
                 buffer.writeVarInt(payload.villagerId());
-                buffer.writeResourceLocation(payload.itemId());
+                buffer.writeIdentifier(payload.itemId());
                 buffer.writeBoolean(payload.allowed());
             }
         };
@@ -81,17 +81,17 @@ public final class GenericSettingsPayloads {
      * Sets one tradesman's own keep number for an item in village storage;
      * {@code keep} of {@code TradesmanSalePolicy.AUTO} goes back to the Behaviour tab's.
      */
-    public record SaleKeepUpdate(int villagerId, ResourceLocation itemId, int keep)
+    public record SaleKeepUpdate(int villagerId, Identifier itemId, int keep)
             implements CustomPacketPayload {
-        public static final Type<SaleKeepUpdate> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SaleKeepUpdate> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "update_tradesman_sale_keep"));
         public static final StreamCodec<FriendlyByteBuf, SaleKeepUpdate> CODEC = new StreamCodec<>() {
             @Override public SaleKeepUpdate decode(FriendlyByteBuf buffer) {
-                return new SaleKeepUpdate(buffer.readVarInt(), buffer.readResourceLocation(), buffer.readInt());
+                return new SaleKeepUpdate(buffer.readVarInt(), buffer.readIdentifier(), buffer.readInt());
             }
             @Override public void encode(FriendlyByteBuf buffer, SaleKeepUpdate payload) {
                 buffer.writeVarInt(payload.villagerId());
-                buffer.writeResourceLocation(payload.itemId());
+                buffer.writeIdentifier(payload.itemId());
                 buffer.writeInt(payload.keep());
             }
         };

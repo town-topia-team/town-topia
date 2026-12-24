@@ -1,13 +1,14 @@
 package com.alex.test.village.golem;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.animal.IronGolem;
-
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import javax.annotation.Nullable;
 import java.util.UUID;
 
@@ -36,10 +37,10 @@ final class GolemHome {
         this.golem = golem;
         // Spread the checks so golems loaded together do not all look on the same tick.
         this.nextCheck = golem.tickCount + golem.getId() % CHECK_TICKS;
-        CompoundTag saved = golem.getPersistentData().getCompound(TAG);
-        if (saved.hasUUID("Village")) {
-            villageId = saved.getUUID("Village");
-            lastInside = NbtUtils.readBlockPos(saved, "LastInside").orElse(null);
+        CompoundTag saved = golem.getPersistentData().getCompoundOrEmpty(TAG);
+        if (LegacyNbt.hasUUID(saved, "Village")) {
+            villageId = LegacyNbt.getUUID(saved, "Village");
+            lastInside = LegacyNbt.readBlockPos(saved, "LastInside").orElse(null);
             if (lastInside == null) villageId = null;
         }
     }
@@ -97,8 +98,8 @@ final class GolemHome {
 
     private void save() {
         CompoundTag tag = new CompoundTag();
-        tag.putUUID("Village", villageId);
-        tag.put("LastInside", NbtUtils.writeBlockPos(lastInside));
+        LegacyNbt.putUUID(tag, "Village", villageId);
+        tag.put("LastInside", LegacyNbt.writeBlockPos(lastInside));
         golem.getPersistentData().put(TAG, tag);
     }
 }

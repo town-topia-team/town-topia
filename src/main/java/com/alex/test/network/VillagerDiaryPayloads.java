@@ -9,7 +9,7 @@ import com.alex.test.village.brain.EveningSchedule;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -48,7 +48,7 @@ public final class VillagerDiaryPayloads {
         if (!(entity instanceof NpcEntity npc) || npc.getNpcId() == null || !(player.level() instanceof ServerLevel level)) return;
         DiaryBook.settle(npc);
         // Today is the page the villager writes on now (polish round 1), not the game's day.
-        long today = DiaryBook.pageOf(npc, level.getDayTime());
+        long today = DiaryBook.pageOf(npc, level.getOverworldClockTime());
         long day = request.day() < 0 || request.day() > today ? -1 : request.day();
         MinecraftServer server = level.getServer();
         DiaryBook.readDay(npc.getNpcId(), day, today, page -> server.execute(() -> {
@@ -73,7 +73,7 @@ public final class VillagerDiaryPayloads {
 
     /** "Send me this day of this villager's diary book" (entity id; day -1 = today). */
     public record Request(int villagerId, long day) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Request> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "villager_diary_request"));
         public static final StreamCodec<FriendlyByteBuf, Request> CODEC = new StreamCodec<>() {
             @Override public Request decode(FriendlyByteBuf buffer) {
@@ -90,7 +90,7 @@ public final class VillagerDiaryPayloads {
     /** One day: its entries ("time TAB KIND TAB args"), oldest first, plus today and the book's first day. */
     public record Page(int villagerId, long day, long today, long firstDay, List<String> entries)
             implements CustomPacketPayload {
-        public static final Type<Page> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Page> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "villager_diary_page"));
         public static final StreamCodec<FriendlyByteBuf, Page> CODEC = new StreamCodec<>() {
             @Override public Page decode(FriendlyByteBuf buffer) {

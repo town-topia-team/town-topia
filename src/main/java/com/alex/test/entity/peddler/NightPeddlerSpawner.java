@@ -2,6 +2,7 @@ package com.alex.test.entity.peddler;
 
 import com.alex.test.Config;
 import com.alex.test.DynamicVillages;
+import com.alex.test.util.Legacy;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.visitors.NightPeddlerState;
@@ -48,9 +49,9 @@ public final class NightPeddlerSpawner {
     public static void onLevelTick(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimensionType().hasFixedTime()) return;
         if (level.getGameTime() % EVERY != 0 || !Config.nightPeddler()) return;
-        long t = Math.floorMod(level.getDayTime(), 24000L);
+        long t = Math.floorMod(level.getOverworldClockTime(), 24000L);
         if (t < NightPeddlerEntity.DUSK || t >= LAST_ROLL) return;
-        long day = level.getDayTime() / 24000L;
+        long day = level.getOverworldClockTime() / 24000L;
         NightPeddlerState state = NightPeddlerState.get(level.getServer());
         for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
             if (village.getLevel() != level || village.isDormantOrReconciling()) continue;
@@ -80,11 +81,11 @@ public final class NightPeddlerSpawner {
         if (spot == null) return null;
         // from further out, so he walks in out of the dark; else he appears at his spot and stands a moment first
         BlockPos from = fromSpot(level, gate, spot);
-        NightPeddlerEntity p = DynamicVillages.NIGHT_PEDDLER.get().create(level);
+        NightPeddlerEntity p = Legacy.create(DynamicVillages.NIGHT_PEDDLER.get(), level);
         if (p == null) return null;
         float yaw = from.equals(spot) ? level.getRandom().nextFloat() * 360f
                 : (float) (Mth.atan2(spot.getZ() - from.getZ(), spot.getX() - from.getX()) * Mth.RAD_TO_DEG) - 90f;
-        p.moveTo(from.getX() + 0.5, from.getY(), from.getZ() + 0.5, yaw, 0f);
+        p.snapTo(from.getX() + 0.5, from.getY(), from.getZ() + 0.5, yaw, 0f);
         p.setYHeadRot(yaw);
         p.yBodyRot = yaw;
         p.begin(level, village, spot);
@@ -125,7 +126,9 @@ public final class NightPeddlerSpawner {
     }
 
     private static boolean naturalGround(BlockState s) {
-        return s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.TERRACOTTA)
+        // 26.3 left only the three dirts in the dirt tag: grass, podzol, mycelium, moss and mud, which 1.21.1 had in it,
+        // are in the tag for ground that plants grow on.
+        return s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.is(BlockTags.SAND) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.TERRACOTTA)
                 || s.is(Blocks.GRAVEL) || s.is(Blocks.DIRT_PATH) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.CLAY)
                 || s.is(Blocks.SANDSTONE) || s.is(Blocks.RED_SANDSTONE);
     }

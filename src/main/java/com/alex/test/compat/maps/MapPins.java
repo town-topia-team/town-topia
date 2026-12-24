@@ -34,7 +34,7 @@ final class MapPins {
     private static void raidStarted(MinecraftServer server, VillageManager village) {
         if (!Config.mapVillages() || !Config.mapRaidPins() || village.getLevel() == null) return;
         var pin = new MapPayloads.Pin(MapPayloads.PIN_RAID, Tr.s("map.dynamicvillages.pin.raid", "Raid: %s", MapSync.name(village)),
-                village.getLevel().dimension().location().toString(), village.getBellPos());
+                village.getLevel().dimension().identifier().toString(), village.getBellPos());
         for (ServerPlayer p : MapSync.members(server, village)) MapPayloads.send(p, pin);
     }
 

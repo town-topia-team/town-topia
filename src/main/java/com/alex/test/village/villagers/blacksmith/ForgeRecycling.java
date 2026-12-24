@@ -127,10 +127,10 @@ public final class ForgeRecycling {
         if (stack.isEmpty() || stack.isEnchanted() || salvageOf(stack.getItem()) == null) return false;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return false;
-        CompoundTag tag = data.getUnsafe();
+        CompoundTag tag = data.copyTag();
         if (!tag.contains(KEY_TIME)) return false;
-        if (tag.getInt(KEY_DAMAGE) != stack.getDamageValue()) return false;
-        return gameTime - tag.getLong(KEY_TIME) >= WAIT_TICKS;
+        if (tag.getIntOr(KEY_DAMAGE, 0) != stack.getDamageValue()) return false;
+        return gameTime - tag.getLongOr(KEY_TIME, 0L) >= WAIT_TICKS;
     }
 
     /** Share of its durability the item still has, 0..1; 1 for undamageable items. */

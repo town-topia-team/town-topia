@@ -1,10 +1,12 @@
 package com.alex.test.village.villagers.lumberjack.data;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
@@ -35,17 +37,17 @@ public final class LevelTreeView implements TreeView {
 
     /** Blocks only builds have (planks, glass, cobblestone, torches...): {@code tree_build_marks}. */
     public static final TagKey<Block> BUILD_MARKS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_build_marks"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "tree_build_marks"));
     /** Blocks trees grow on (dirt kinds, mangrove roots): {@code tree_soil}. Modpacks add theirs. */
     public static final TagKey<Block> SOIL = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_soil"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "tree_soil"));
 
     /**
      * Blocks that grow on a tree without being part of it (bee nests): {@code tree_growths}. They never
      * count as ground, so a branch resting on one still belongs to its tree. Modpacks add theirs.
      */
     public static final TagKey<Block> GROWTHS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "tree_growths"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "tree_growths"));
 
     /** One number per wood: logs that share a tree type's log set share the number. */
     private static final Map<Set<Block>, Integer> FAMILY_IDS = new ConcurrentHashMap<>();
@@ -119,7 +121,7 @@ public final class LevelTreeView implements TreeView {
     }
 
     private static Cell cellFor(BlockState state) {
-        boolean solid = state.blocksMotion() && !hangs(state);
+        boolean solid = Legacy.blocksMotion(state) && !hangs(state);
         if (state.isAir()) return new Cell(Kind.AIR, -1, false, false);
         Block block = state.getBlock();
         if (state.is(BlockTags.LOGS)) {

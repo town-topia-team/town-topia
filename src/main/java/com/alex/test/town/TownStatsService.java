@@ -1,5 +1,7 @@
 package com.alex.test.town;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
@@ -96,7 +98,7 @@ public final class TownStatsService {
                         BuildingRequirements.acceptedFeatures(TokenType.GUARD_POST)));
                 List<BuildingInstanceEntry> postEntries = new ArrayList<>();
                 for (BlockPos post : posts) {
-                    postEntries.add(new BuildingInstanceEntry(net.minecraft.Util.NIL_UUID, "Guard Post",
+                    postEntries.add(new BuildingInstanceEntry(net.minecraft.util.Util.NIL_UUID, "Guard Post",
                             DynamicVillages.MODID + ":guard_post", BuildingInstanceEntry.Category.OTHER, post,
                             BuildingInstanceEntry.Status.OPERATIONAL,
                             0, 0, 0, 0, false, 0, 0, List.of(), -1, false, "", List.of()));
@@ -554,12 +556,12 @@ public final class TownStatsService {
     private static String dietSummary(DietMemory diet) {
         if (diet.favourite() == null) return "No meals yet";
         StringBuilder line = new StringBuilder("loves ")
-                .append(diet.favourite().getDescription().getString())
+                .append(Legacy.itemName(diet.favourite()).getString())
                 .append(", dislikes ")
-                .append(diet.disliked().getDescription().getString());
+                .append(Legacy.itemName(diet.disliked()).getString());
         for (Item item : new java.util.LinkedHashSet<>(diet.recent())) {
             if (item != diet.favourite() && diet.timesEaten(item) >= 3) {
-                line.append(", tired of ").append(item.getDescription().getString());
+                line.append(", tired of ").append(Legacy.itemName(item).getString());
                 break;
             }
         }

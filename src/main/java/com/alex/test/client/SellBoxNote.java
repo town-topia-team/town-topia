@@ -1,9 +1,11 @@
 package com.alex.test.client;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.network.SellBoxNotePayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -42,7 +44,7 @@ public final class SellBoxNote {
         containerId = payload.containerId();
         lines = payload.lines();
         receivedAt = System.currentTimeMillis();
-        Screen current = Minecraft.getInstance().screen;
+        Screen current = Minecraft.getInstance().gui.screen();
         screen = matches(current) ? current : null;
     }
 
@@ -78,18 +80,18 @@ public final class SellBoxNote {
                 && minecraft.player.containerMenu == container.getMenu();
     }
 
-    private static void draw(GuiGraphics graphics, AbstractContainerScreen<?> container) {
+    private static void draw(GuiGraphicsExtractor graphics, AbstractContainerScreen<?> container) {
         Font font = Minecraft.getInstance().font;
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
-        int top = container.getGuiTop();
-        int bottom = top + container.getYSize();
-        int centre = container.getGuiLeft() + container.getXSize() / 2;
+        int top = container.getTopPos();
+        int bottom = top + container.getImageHeight();
+        int centre = container.getLeftPos() + container.getImageWidth() / 2;
         int maxWidth = screenWidth - 8;
 
         // Narrowest card that fits above the window, then below it; wider cards wrap into
         // fewer lines. With no room either side it sits at the top, over the window.
-        int[] widths = {container.getXSize(), 240, 320, maxWidth};
+        int[] widths = {container.getImageWidth(), 240, 320, maxWidth};
         List<FormattedCharSequence> rows = null;
         int width = 0;
         int y = -1;
@@ -117,21 +119,21 @@ public final class SellBoxNote {
         int height = cardHeight(rows.size());
         int x = Math.max(4, Math.min(centre - width / 2, screenWidth - 4 - width));
 
-        graphics.pose().pushPose();
+        graphics.pose().pushMatrix();
         // In front of the window's slots and items when it has to sit over them.
-        if (overWindow) graphics.pose().translate(0, 0, 400);
+        if (overWindow) graphics.nextStratum();
         // Same card as the storage token hint: dark border, grey rim, green rule.
         graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, 0xFF080808);
         graphics.fill(x, y, x + width, y + height, 0xFF454545);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xF0202020);
         graphics.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, 0xFF6BAF72);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), x + PAD - 1, y + 3);
-        graphics.drawString(font, rows.get(0), x + PAD + ICON, y + 7, 0xFFE8B84A, false);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), x + PAD - 1, y + 3);
+        LegacyGui.text(graphics, font, rows.get(0), x + PAD + ICON, y + 7, 0xFFE8B84A, false);
         for (int i = 1; i < rows.size(); i++) {
-            graphics.drawString(font, rows.get(i), x + PAD, y + ICON + 3 + (i - 1) * LINE_HEIGHT,
+            LegacyGui.text(graphics, font, rows.get(i), x + PAD, y + ICON + 3 + (i - 1) * LINE_HEIGHT,
                     0xFFF3F3F3, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** The heading on its own row beside the emerald, then each line wrapped to {@code inner}. */

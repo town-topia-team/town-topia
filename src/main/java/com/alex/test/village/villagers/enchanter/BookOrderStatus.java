@@ -39,7 +39,7 @@ public final class BookOrderStatus {
 
     public static BookOrderPayloads.Status build(ServerLevel level, @Nullable VillageManager village, UUID frameId) {
         if (village == null) return BookOrderPayloads.Status.empty(frameId);
-        Writer writer = writer(village, level.getDayTime());
+        Writer writer = writer(village, level.getOverworldClockTime());
         BookOrders orders = BookOrders.get(level.getServer());
         UUID id = village.getVillageId();
 

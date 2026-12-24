@@ -5,7 +5,7 @@ import com.alex.test.network.VillageMapPayloads;
 import com.alex.test.ui.VillageMapMenu;
 import com.alex.test.village.cartography.MapPage;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The village's history under the map: a slider over the days there is an old map of, today at its right end, and Play
@@ -72,7 +74,7 @@ final class MapSlider {
             if (!waiting) {
                 askedDay = picked;
                 askedAt = now;
-                PacketDistributor.sendToServer(new VillageMapPayloads.AskPage(menu.villageId(), picked));
+                ClientPacketDistributor.sendToServer(new VillageMapPayloads.AskPage(menu.villageId(), picked));
             }
             return;
         }
@@ -110,14 +112,14 @@ final class MapSlider {
     // Drawing and the mouse
     // =========================================================================
 
-    void render(GuiGraphics graphics, Font font, int x, int y, int fullWidth, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, Font font, int x, int y, int fullWidth, int mouseX, int mouseY) {
         List<Long> days = menu.days();
         left = x + DAY_W;
         top = y;
         width = fullWidth - DAY_W - PLAY_W - 6;
         String day = picked == null ? Tr.s("screen.dynamicvillages.village_map.history.today", "Today")
                 : Tr.s("screen.dynamicvillages.diary.day_short", "Day %s", picked + 1);
-        graphics.drawString(font, StorageUi.trim(font, day, DAY_W - 4), x, y + 3, picked == null ? StorageUi.MUTED : StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, day, DAY_W - 4), x, y + 3, picked == null ? StorageUi.MUTED : StorageUi.GOLD, false);
         graphics.fill(left, y + 6, left + width, y + 8, StorageUi.PANEL_BORDER);
         for (int slot = 0; slot <= days.size(); slot++) {
             int at = spot(slot, days.size());

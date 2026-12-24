@@ -3,14 +3,13 @@ package com.alex.test.client;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.ParticleStatus;
+import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.particle.ParticleRenderType;
-import net.minecraft.client.particle.TextureSheetParticle;
-import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.particle.SingleQuadParticle;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -35,7 +34,7 @@ public final class SmithBlows {
     private static final int SPARKS = 10;
     /** As far as Minecraft draws particles from (LevelRenderer: 32 blocks). */
     private static final double SPARK_RANGE_SQR = 32 * 32;
-    private static final ResourceLocation DOT = ResourceLocation.withDefaultNamespace("glow");
+    private static final Identifier DOT = Identifier.withDefaultNamespace("glow");
 
     /** Per smith hammering: blows heard, and the clip start they were counted from. */
     private static final Map<NpcEntity, int[]> HEARD = new WeakHashMap<>();
@@ -110,7 +109,7 @@ public final class SmithBlows {
                     smith.level().playLocalSound(x, y, z, SoundEvents.NETHER_ORE_PLACE, SoundSource.BLOCKS, 0.7f * power, 1.2f + pitch, false);
             case SMITH_TEND -> {     // the shovel goes in and the fire flares up; raked back it only scrapes
                 boolean in = power >= 0.5f;
-                smith.level().playLocalSound(x, y, z, SoundEvents.SHOVEL_FLATTEN, SoundSource.BLOCKS,
+                smith.level().playLocalSound(x, y, z, SoundEvents.SHOVEL_FLATTEN.value(), SoundSource.BLOCKS,
                         in ? 0.6f + 0.4f * power : 0.5f, (in ? 0.95f : 0.8f) + pitch, false);
                 if (in) smith.level().playLocalSound(x, y, z, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 0.2f * power, 0.65f + pitch, false);
             }
@@ -126,7 +125,7 @@ public final class SmithBlows {
         Minecraft mc = Minecraft.getInstance();
         ParticleStatus status = mc.options.particles().get();
         if (status == ParticleStatus.MINIMAL || mc.level == null
-                || mc.gameRenderer.getMainCamera().getPosition().distanceToSqr(x, y, z) > SPARK_RANGE_SQR) return;
+                || mc.gameRenderer.mainCamera().position().distanceToSqr(x, y, z) > SPARK_RANGE_SQR) return;
         if (!(mc.getTextureManager().getTexture(TextureAtlas.LOCATION_PARTICLES) instanceof TextureAtlas atlas)) return;
         TextureAtlasSprite dot = atlas.getSprite(DOT);
         int count = Math.round((status == ParticleStatus.DECREASED ? SPARKS / 3 : SPARKS) * power);
@@ -141,13 +140,12 @@ public final class SmithBlows {
      * One spark: flies off the bar, falls (and stops on the anvil top), cools from yellow or orange toward red
      * and shrinks, gone within half a second. Always drawn at full light, like the bar.
      */
-    private static final class Spark extends TextureSheetParticle {
+    private static final class Spark extends SingleQuadParticle {
         private final float green;
 
         Spark(ClientLevel level, double x, double y, double z, double dx, double dy, double dz,
               TextureAtlasSprite dot, boolean yellow) {
-            super(level, x, y, z);
-            setSprite(dot);
+            super(level, x, y, z, dot);
             xd = dx;
             yd = dy;
             zd = dz;
@@ -171,13 +169,14 @@ public final class SmithBlows {
         }
 
         @Override
-        protected int getLightColor(float partialTick) {
-            return LightTexture.FULL_BRIGHT;
+        protected int getLightCoords(float partialTick) {
+            return LightCoordsUtil.FULL_BRIGHT;
         }
 
+        /** 1.21.1's opaque particle sheet. */
         @Override
-        public ParticleRenderType getRenderType() {
-            return ParticleRenderType.PARTICLE_SHEET_OPAQUE;
+        protected SingleQuadParticle.Layer getLayer() {
+            return SingleQuadParticle.Layer.OPAQUE;
         }
     }
 }

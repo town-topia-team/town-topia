@@ -167,7 +167,7 @@ public final class MineRegrowth {
         ServerLevel level = ctx.level();
         BlockState state = level.getBlockState(pos);
         int kept = isTorch(state) && DruidBalance.keepsTorches(skillLevel) ? 1 : 0;
-        BlockState grown = DruidBalance.regrownRock(skillLevel, pos.getY(), wallRock(level, pos), level.random);
+        BlockState grown = DruidBalance.regrownRock(skillLevel, pos.getY(), wallRock(level, pos), level.getRandom());
         level.setBlock(pos, grown, 3);
         // Regrown rock, ore or not, is the mine's own again (a player's ore dug here before is forgotten).
         com.alex.test.village.villagers.miner.PlacedOre.noteRemoved(level, pos);
@@ -195,7 +195,7 @@ public final class MineRegrowth {
             if (state.is(BlockTags.BASE_STONE_OVERWORLD)) around.add(state.getBlock());
         }
         if (around.isEmpty()) return (pos.getY() < 0 ? Blocks.DEEPSLATE : Blocks.STONE).defaultBlockState();
-        return around.get(level.random.nextInt(around.size())).defaultBlockState();
+        return around.get(level.getRandom().nextInt(around.size())).defaultBlockState();
     }
 
     /**

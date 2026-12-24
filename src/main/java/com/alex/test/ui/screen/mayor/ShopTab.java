@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.town.MayorShop;
@@ -7,7 +11,7 @@ import com.alex.test.town.ShopTokenDescriptions;
 import com.alex.test.town.TradeOfferEntry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -143,7 +147,7 @@ final class ShopTab extends MayorPart {
                 ? 0 : MayorShop.villageEmeralds(minecraft.player.getInventory(), menu.realmId());
     }
 
-    void render(GuiGraphics graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         int x = left() + SHOP_X;
         int y = top();
         int held = emeralds();
@@ -156,8 +160,8 @@ final class ShopTab extends MayorPart {
                 balanceY + INFO_SELECTOR_H, PANEL_BORDER);
         graphics.fill(balanceX + 1, balanceY + 1, balanceX + balanceW() - 1,
                 balanceY + INFO_SELECTOR_H - 1, ROW);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), balanceContentX, balanceY + 4);
-        graphics.drawString(font, balance, balanceContentX + 20, balanceY + 8, GOLD, false);
+        graphics.fakeItem(new ItemStack(Items.EMERALD), balanceContentX, balanceY + 4);
+        LegacyGui.text(graphics, font, balance, balanceContentX + 20, balanceY + 8, GOLD, false);
 
         for (Section target : Section.values()) {
             drawSectionButton(graphics, target, x + sectionX(target), y + SHOP_NAV_Y, mouseX, mouseY);
@@ -209,7 +213,7 @@ final class ShopTab extends MayorPart {
                 lines.addAll(font.split(Tr.c("screen.dynamicvillages.mayor.shop.by_book",
                         "Visit the Mayor to buy.").withStyle(ChatFormatting.GOLD), SHOP_TOOLTIP_W));
             }
-            graphics.renderTooltip(font, lines, mouseX, mouseY);
+            graphics.setTooltipForNextFrame(font, lines, mouseX, mouseY);
         } else if (mouseX >= balanceX && mouseX < balanceX + balanceW()
                 && mouseY >= balanceY && mouseY < balanceY + INFO_SELECTOR_H) {
             // Only this village's emeralds pay: say which ones, and how many others are ignored.
@@ -224,7 +228,7 @@ final class ShopTab extends MayorPart {
                 lines.add(Tr.c("screen.dynamicvillages.mayor.balance.other", "You carry %s other emeralds.", other).withStyle(ChatFormatting.RED));
                 lines.add(Tr.c("screen.dynamicvillages.mayor.the_mayor_will_not_take_those", "The Mayor will not take those.").withStyle(ChatFormatting.RED));
             }
-            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
         }
     }
 
@@ -253,7 +257,7 @@ final class ShopTab extends MayorPart {
      * A section button, styled like the Info tab's cards, but with its icon and name centred: three buttons
      * leave about 58 px beside a left icon, and "Professions" needs 61. A name too long even so is cut.
      */
-    private void drawSectionButton(GuiGraphics graphics, Section target, int x, int y, int mouseX, int mouseY) {
+    private void drawSectionButton(GuiGraphicsExtractor graphics, Section target, int x, int y, int mouseX, int mouseY) {
         boolean selected = section == target;
         boolean hovered = inside(mouseX, mouseY, x, y, navW(), INFO_SELECTOR_H);
         graphics.fill(x, y, x + navW(), y + INFO_SELECTOR_H, PANEL_BORDER);
@@ -263,8 +267,8 @@ final class ShopTab extends MayorPart {
         // Icon, a 4 px gap, the name; at least 2 px free inside each side (87 px in a 356 window: "Professions" leaves 3).
         String label = trim(sectionLabel(target), navW() - 4 - 16 - 4);
         int contentX = x + (navW() - (16 + 4 + font.width(label))) / 2;
-        graphics.renderFakeItem(new ItemStack(sectionIcon(target)), contentX, y + 4);
-        graphics.drawString(font, label, contentX + 16 + 4, y + 8, selected ? TEXT : MUTED, false);
+        graphics.fakeItem(new ItemStack(sectionIcon(target)), contentX, y + 4);
+        LegacyGui.text(graphics, font, label, contentX + 16 + 4, y + 8, selected ? TEXT : MUTED, false);
     }
 
     private static int rowCount(int offerCount) {
@@ -295,7 +299,7 @@ final class ShopTab extends MayorPart {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
-    private void renderCard(GuiGraphics graphics, TradeOfferEntry offer, int x, int y, int cardW,
+    private void renderCard(GuiGraphicsExtractor graphics, TradeOfferEntry offer, int x, int y, int cardW,
                             int held, int mouseX, int mouseY) {
         boolean affordable = held >= offer.price();
         // By book the shop is to look at: you buy from the Mayor in person.
@@ -303,20 +307,20 @@ final class ShopTab extends MayorPart {
         boolean hovered = inside(mouseX, mouseY, x, y, cardW, SHOP_CARD_H);
         graphics.fill(x, y, x + cardW, y + SHOP_CARD_H, hovered ? ROW_HOVER : ROW);
         if (hovered && buyable) graphics.fill(x, y, x + 2, y + SHOP_CARD_H, ACCENT);
-        graphics.renderFakeItem(icon(offer.itemId()), x + 4, y + 6);
+        graphics.fakeItem(icon(offer.itemId()), x + 4, y + 6);
 
         int buttonX = x + cardW - SHOP_BUY_W - 5;
-        graphics.drawString(font, trim(offer.displayName(), buttonX - x - 30),
+        LegacyGui.text(graphics, font, trim(offer.displayName(), buttonX - x - 30),
                 x + 25, y + 4, TEXT, false);
-        graphics.renderFakeItem(new ItemStack(Items.EMERALD), x + 24, y + 10);
-        graphics.drawString(font, Integer.toString(offer.price()), x + 41, y + 15,
+        graphics.fakeItem(new ItemStack(Items.EMERALD), x + 24, y + 10);
+        LegacyGui.text(graphics, font, Integer.toString(offer.price()), x + 41, y + 15,
                 affordable ? GOLD : MUTED, false);
 
         boolean buttonHover = buyable && inside(mouseX, mouseY,
                 buttonX, y + 6, SHOP_BUY_W, SHOP_BUY_H);
         graphics.fill(buttonX, y + 6, buttonX + SHOP_BUY_W, y + 6 + SHOP_BUY_H,
                 !buyable ? 0xFF242824 : buttonHover ? 0xFF4E6F53 : 0xFF3B4E3E);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.buy", "Buy"), buttonX + (SHOP_BUY_W - font.width(Tr.s("screen.dynamicvillages.mayor.buy", "Buy"))) / 2,
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.buy", "Buy"), buttonX + (SHOP_BUY_W - font.width(Tr.s("screen.dynamicvillages.mayor.buy", "Buy"))) / 2,
                 y + 10, buyable ? TEXT : MUTED, false);
     }
 
@@ -356,7 +360,7 @@ final class ShopTab extends MayorPart {
                             SHOP_BUY_W, SHOP_BUY_H)) {
                         TradeOfferEntry offer = entries.get(index);
                         if (!menu.byBook() && emeralds() >= offer.price()) {
-                            PacketDistributor.sendToServer(new MayorTradePayloads.Buy(menu.mayorId(), offer.itemId()));
+                            ClientPacketDistributor.sendToServer(new MayorTradePayloads.Buy(menu.mayorId(), offer.itemId()));
                         }
                         return true;
                     }

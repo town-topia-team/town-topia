@@ -574,7 +574,7 @@ public final class FollowWalk extends MoveToCommand {
             note = "following the line";
             return tickLine(npc, level);
         }
-        boolean inWater = npc.isInWaterOrBubble();
+        boolean inWater = npc.isInWater();
         double rise = first.stand() - npc.getY();
         if (inWater) {
             if (rise > -0.1) npc.getJumpControl().jump();
@@ -650,7 +650,7 @@ public final class FollowWalk extends MoveToCommand {
         doorHandler.tick(npc, doorTiles.length > 0 ? routeDoorTest : NO_DOORS, hatchesAhead);
         if (hopCooldown > 0) hopCooldown--;
         boolean onGround = npc.onGround();
-        boolean inWater = npc.isInWaterOrBubble();
+        boolean inWater = npc.isInWater();
         // Stands where it is a few tiles short of a hatch someone stands on, rather than walking
         // up the steps into its shut plate (and jumping at it).
         if (onGround && !inWater && hopPushTicks == 0 && waitingForHatch()) return holdForHatch(npc);
@@ -895,7 +895,7 @@ public final class FollowWalk extends MoveToCommand {
             lastHopResult = "no landing";
             return;
         }
-        if (!hopVanilla && !npc.onGround() && !npc.isInWaterOrBubble()) pushToward(npc, far, hopPush);
+        if (!hopVanilla && !npc.onGround() && !npc.isInWater()) pushToward(npc, far, hopPush);
     }
 
     private static void pushToward(PathfinderMob npc, RouteTile far, double push) {
@@ -1554,7 +1554,7 @@ public final class FollowWalk extends MoveToCommand {
         long last = Long.MAX_VALUE;
         for (int i = from; i <= to; i++) {
             RouteTile tile = tiles.get(i);
-            long chunk = net.minecraft.world.level.ChunkPos.asLong(tile.x() >> 4, tile.z() >> 4);
+            long chunk = net.minecraft.world.level.ChunkPos.pack(tile.x() >> 4, tile.z() >> 4);
             if (chunk != last) {
                 out.accept(chunk);
                 last = chunk;

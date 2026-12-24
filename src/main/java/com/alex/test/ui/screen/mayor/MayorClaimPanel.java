@@ -1,12 +1,16 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.ui.MayorStatsMenu;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
@@ -56,7 +60,7 @@ final class MayorClaimPanel {
 
     private MayorClaimPanel() {}
 
-    static void render(GuiGraphics graphics, Font font, MayorStatsMenu menu,
+    static void render(GuiGraphicsExtractor graphics, Font font, MayorStatsMenu menu,
                        int left, int top, int width, int mouseX, int mouseY) {
         int contentW = width - CONTENT_X * 2;
         int cardW = contentW - GAP * 2;
@@ -68,21 +72,21 @@ final class MayorClaimPanel {
 
         graphics.fill(left - 2, top - 2, left + width + 2, top + height + 2, OUTER);
         graphics.fill(left, top, left + width, top + height, PANEL);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.claim.title", "Mayor - Unclaimed Village"),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.claim.title", "Mayor - Unclaimed Village"),
                 left + CONTENT_X, top + TITLE_Y, TEXT, false);
         graphics.fill(left + CONTENT_X, top + BODY_Y, left + CONTENT_X + contentW, top + bodyBottom, PANEL_DARK);
         drawBanner(graphics, font, left + CARD_X, top + BANNER_Y, cardW);
 
         // Each thing said once: the title says it is unclaimed, the banner the rule, this row what the button does.
         var player = Minecraft.getInstance().player;
-        String name = player != null ? player.getGameProfile().getName() : "";
+        String name = player != null ? player.getGameProfile().name() : "";
         drawClaimRow(graphics, font, left + CARD_X, top + CLAIM_ROW_Y, cardW, name,
                 Tr.s("screen.dynamicvillages.claim.row.becomes", "Becomes the owner"),
                 !menu.claimSent(), mouseX, mouseY);
 
         int lineY = top + NOTE_Y;
         for (FormattedCharSequence line : noteLines) {
-            graphics.drawString(font, line, left + (width - font.width(line)) / 2, lineY, MUTED, false);
+            LegacyGui.text(graphics, font, line, left + (width - font.width(line)) / 2, lineY, MUTED, false);
             lineY += LINE_H;
         }
     }
@@ -93,31 +97,31 @@ final class MayorClaimPanel {
         if (!overButton(left + CARD_X, top + CLAIM_ROW_Y, cardW, mouseX, mouseY)) return false;
         if (!menu.claimSent()) {
             menu.markClaimSent();
-            PacketDistributor.sendToServer(new MayorTradePayloads.ClaimVillage(menu.mayorId()));
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.ClaimVillage(menu.mayorId()));
         }
         return true;
     }
 
     /** The Claim row's twin, its bottom edge a gold stripe: the village waits for an owner. */
-    private static void drawBanner(GuiGraphics graphics, Font font, int x, int y, int cardW) {
+    private static void drawBanner(GuiGraphicsExtractor graphics, Font font, int x, int y, int cardW) {
         graphics.fill(x, y, x + cardW, y + ROW_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + cardW - 1, y + ROW_H, ROW);
         graphics.fill(x + 1, y + ROW_H - 2, x + cardW - 1, y + ROW_H, GOLD);
-        graphics.renderFakeItem(new ItemStack(ModItems.TOWN_HALL.get()), x + ICON_X, y + 5);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.claim.banner", "The first player to claim it owns it"),
+        graphics.fakeItem(new ItemStack(ModItems.TOWN_HALL.get()), x + ICON_X, y + 5);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.claim.banner", "The first player to claim it owns it"),
                 x + TEXT_X, y + 9, TEXT, false);
     }
 
     /** The Claim row, laid out like the paused page's Buy rows; the button greys out once pressed. */
-    private static void drawClaimRow(GuiGraphics graphics, Font font, int x, int y, int cardW,
+    private static void drawClaimRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int cardW,
                                      String name, String result, boolean ready, int mouseX, int mouseY) {
         graphics.fill(x, y, x + cardW, y + ROW_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + cardW - 1, y + ROW_H - 1, ROW);
-        graphics.renderFakeItem(new ItemStack(Items.PLAYER_HEAD), x + ICON_X, y + 6);
+        graphics.fakeItem(new ItemStack(Items.PLAYER_HEAD), x + ICON_X, y + 6);
         int buttonX = x + cardW - BUTTON_W - 6;
         int textWidth = buttonX - (x + TEXT_X) - 6;
-        graphics.drawString(font, fit(font, name, textWidth), x + TEXT_X, y + 5, TEXT, false);
-        graphics.drawString(font, fit(font, result, textWidth), x + TEXT_X, y + 16, GOLD, false);
+        LegacyGui.text(graphics, font, fit(font, name, textWidth), x + TEXT_X, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, result, textWidth), x + TEXT_X, y + 16, GOLD, false);
 
         int buttonY = y + 5;
         boolean hovered = overButton(x, y, cardW, mouseX, mouseY);
@@ -125,7 +129,7 @@ final class MayorClaimPanel {
         graphics.fill(buttonX + 1, buttonY + 1, buttonX + BUTTON_W - 1, buttonY + BUTTON_H - 1,
                 ready ? hovered ? 0xFF4E6F53 : 0xFF3B4E3E : hovered ? ROW_HOVER : 0xFF222222);
         String label = Tr.s("screen.dynamicvillages.claim.button", "Claim");
-        graphics.drawString(font, label, buttonX + (BUTTON_W - font.width(label)) / 2, buttonY + 5,
+        LegacyGui.text(graphics, font, label, buttonX + (BUTTON_W - font.width(label)) / 2, buttonY + 5,
                 ready ? TEXT : MUTED, false);
     }
 

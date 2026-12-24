@@ -1,10 +1,12 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -44,7 +46,7 @@ public final class BlueprintPalette {
             CompoundTag tag = entries.get(i);
             BlockState state = stateOf(tag);
             if (state == null) {
-                String written = tag.getString("Name");
+                String written = LegacyNbt.modernBlockState(tag).getStringOr("id", "");
                 unknown[i] = written.isBlank() ? "(no block id)" : written;
             } else if (!isVoidMarker(state)) {
                 states[i] = state;
@@ -56,19 +58,21 @@ public final class BlueprintPalette {
     /** The state for one entry, or null when the id is missing or not in this game. */
     @Nullable
     public static BlockState stateOf(CompoundTag tag) {
-        if (!tag.contains("Name", Tag.TAG_STRING)) {
+        // 26.3 palettes say {id, properties}; files and saves from 1.21.1 (and Litematica, Sponge) say {Name, Properties}.
+        tag = LegacyNbt.modernBlockState(tag);
+        if (!LegacyNbt.contains(tag, "id", Tag.TAG_STRING)) {
             return null;
         }
-        ResourceLocation id = ResourceLocation.tryParse(tag.getString("Name").trim());
+        Identifier id = Identifier.tryParse(tag.getStringOr("id", "").trim());
         if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) {
             return null;
         }
-        if (!id.toString().equals(tag.getString("Name"))) {
+        if (!id.toString().equals(tag.getStringOr("id", ""))) {
             // readBlockState parses the name again; hand it the clean one.
             tag = tag.copy();
-            tag.putString("Name", id.toString());
+            tag.putString("id", id.toString());
         }
-        return NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), tag);
+        return NbtUtils.readBlockState(BuiltInRegistries.BLOCK, tag);
     }
 
     /**

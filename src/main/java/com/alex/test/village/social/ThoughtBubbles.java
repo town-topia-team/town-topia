@@ -199,7 +199,7 @@ public final class ThoughtBubbles {
     /** Remembers {@code topic}; a new one also goes in the diary book as a feeling (diary polish round 5). */
     private static void note(NpcEntity npc, ServerLevel level, VillagerMemory memory, MemoryTopic topic, long gameTime) {
         if (memory.record(topic, gameTime) && npc != null && npc.isAlive()) {
-            com.alex.test.village.brain.DiaryBook.felt(npc, level.getDayTime(), topic.name());
+            com.alex.test.village.brain.DiaryBook.felt(npc, level.getOverworldClockTime(), topic.name());
         }
     }
 
@@ -207,7 +207,7 @@ public final class ThoughtBubbles {
     private static void recordWeather(NpcEntity npc, ServerLevel level, VillagerMemory memory, long gameTime) {
         if (level.isThundering())      note(npc, level, memory, MemoryTopic.STORM, gameTime);
         else if (level.isRaining())    note(npc, level, memory, MemoryTopic.RAIN, gameTime);
-        else if (level.isDay())        memory.record(MemoryTopic.FINE_WEATHER, gameTime);
+        else if (level.isBrightOutside())        memory.record(MemoryTopic.FINE_WEATHER, gameTime);
     }
 
     /** What a contented villager thinks about when nothing is wrong. */

@@ -11,11 +11,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The saplings a lumberjack still owes a tree he has felled. He plants them a few seconds after the fall, so between the
@@ -40,22 +41,22 @@ public final class PendingSaplings {
         owed.putString("Sapling", BuiltInRegistries.BLOCK.getKey(sapling).toString());
         owed.put("Spots", list);
         owed.putLong("After", npc.level().getGameTime() + LATE_AFTER);
-        ListTag all = npc.getBrainData().getList(TAG, Tag.TAG_COMPOUND);
+        ListTag all = LegacyNbt.list(npc.getBrainData(), TAG, Tag.TAG_COMPOUND);
         all.add(owed);
         npc.getBrainData().put(TAG, all);
     }
 
     /** The tree noted last is planted, or there is nothing to plant there any more. */
     public static void settle(NpcEntity npc) {
-        ListTag all = npc.getBrainData().getList(TAG, Tag.TAG_COMPOUND);
+        ListTag all = LegacyNbt.list(npc.getBrainData(), TAG, Tag.TAG_COMPOUND);
         if (!all.isEmpty()) all.remove(all.size() - 1);
         if (all.isEmpty()) npc.getBrainData().remove(TAG);
     }
 
     /** Server, now and then: plants what he should have planted long ago. */
     public static void check(NpcEntity npc) {
-        if (!npc.getBrainData().contains(TAG, Tag.TAG_LIST)) return;
-        ListTag all = npc.getBrainData().getList(TAG, Tag.TAG_COMPOUND);
+        if (!LegacyNbt.contains(npc.getBrainData(), TAG, Tag.TAG_LIST)) return;
+        ListTag all = LegacyNbt.list(npc.getBrainData(), TAG, Tag.TAG_COMPOUND);
         VillageManager village = npc.level() instanceof ServerLevel level ? npc.resolveVillageManager(level) : null;
         all.removeIf(owed -> plantLate(npc.level(), village, (CompoundTag) owed));
         if (all.isEmpty()) npc.getBrainData().remove(TAG);
@@ -63,13 +64,13 @@ public final class PendingSaplings {
 
     /** One felled tree's saplings, if their time has come: true once there is nothing more to do for it. */
     private static boolean plantLate(Level level, @Nullable VillageManager village, CompoundTag owed) {
-        long now = level.getGameTime(), after = owed.getLong("After");
+        long now = level.getGameTime(), after = owed.getLongOr("After", 0L);
         if (now < after && after - now <= LATE_AFTER) return false;
-        ListTag spots = owed.getList("Spots", Tag.TAG_LONG_ARRAY);
+        ListTag spots = LegacyNbt.list(owed, "Spots", Tag.TAG_LONG_ARRAY);
         List<List<BlockPos>> places = spots.stream()
                 .map(t -> java.util.Arrays.stream(((LongArrayTag) t).getAsLongArray()).mapToObj(BlockPos::of).toList()).toList();
         for (List<BlockPos> spot : places) for (BlockPos pos : spot) if (!level.isLoaded(pos)) return false;   // later
-        ResourceLocation id = ResourceLocation.tryParse(owed.getString("Sapling"));
+        Identifier id = Identifier.tryParse(owed.getStringOr("Sapling", ""));
         Block sapling = id == null ? null : BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
         if (sapling != null) for (List<BlockPos> spot : places) {
             // "Keep clear" drawn on the village map since then: nothing grows back there.

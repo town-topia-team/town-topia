@@ -1,5 +1,9 @@
 package com.alex.test.village.raid;
 
+import java.util.function.Consumer;
+
+import net.minecraft.world.item.component.TooltipDisplay;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -32,11 +36,12 @@ public final class RaidTrophyItem extends Item {
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+                                Consumer<Component> tooltip, TooltipFlag flag) {
+        tooltip.accept(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Hang it in an item frame inside").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("the Town Hall: +2 fame, once").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("for each kind of trophy.").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.literal("Hang it in an item frame inside").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.literal("the Town Hall: +2 fame, once").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.literal("for each kind of trophy.").withStyle(ChatFormatting.GRAY));
     }
 }

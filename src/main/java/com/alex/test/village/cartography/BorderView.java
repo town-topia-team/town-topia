@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The border as the map window shows it.
@@ -67,7 +68,7 @@ public record BorderView(int chunks, int locked, int emeralds, List<Offer> offer
         buf.writeVarInt(chunks);
         buf.writeVarInt(locked);
         buf.writeVarInt(emeralds);
-        buf.writeCollection(offers, (b, offer) -> {
+        Legacy.writeCollection(buf, offers, (b, offer) -> {
             b.writeVarInt(offer.size());
             b.writeVarInt(offer.price());
             b.writeVarInt(offer.level());
@@ -75,7 +76,7 @@ public record BorderView(int chunks, int locked, int emeralds, List<Offer> offer
         buf.writeEnum(stage);
         buf.writeVarInt(to);
         buf.writeVarInt(hours);
-        buf.writeCollection(spots, (b, place) -> {
+        Legacy.writeCollection(buf, spots, (b, place) -> {
             b.writeInt(place.x());
             b.writeInt(place.z());
             b.writeEnum(place.mark());
@@ -86,10 +87,10 @@ public record BorderView(int chunks, int locked, int emeralds, List<Offer> offer
 
     public static BorderView read(FriendlyByteBuf buf) {
         int chunks = buf.readVarInt(), locked = buf.readVarInt(), emeralds = buf.readVarInt();
-        List<Offer> offers = buf.readList(b -> new Offer(b.readVarInt(), b.readVarInt(), b.readVarInt()));
+        List<Offer> offers = Legacy.readList(buf, b -> new Offer(b.readVarInt(), b.readVarInt(), b.readVarInt()));
         BorderOrder.Stage stage = buf.readEnum(BorderOrder.Stage.class);
         int to = buf.readVarInt(), hours = buf.readVarInt();
-        List<Place> spots = buf.readList(b -> new Place(b.readInt(), b.readInt(), b.readEnum(BorderOrder.Mark.class)));
+        List<Place> spots = Legacy.readList(buf, b -> new Place(b.readInt(), b.readInt(), b.readEnum(BorderOrder.Mark.class)));
         int[] posts = new int[Math.min(buf.readVarInt(), 64)];
         for (int i = 0; i < posts.length; i++) posts[i] = buf.readInt();
         return new BorderView(chunks, locked, emeralds, offers, stage, to, hours, spots, posts);

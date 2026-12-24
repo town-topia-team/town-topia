@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.village.building.RanchBuilding;
 import net.minecraft.world.entity.EntityType;
 
@@ -24,7 +26,7 @@ public final class RanchBreedTurns {
 
     /** Ties nothing else settles go in this order. */
     private static final List<EntityType<?>> KINDS =
-            List.of(EntityType.COW, EntityType.SHEEP, EntityType.PIG, EntityType.CHICKEN);
+            List.of(EntityTypes.COW, EntityTypes.SHEEP, EntityTypes.PIG, EntityTypes.CHICKEN);
 
     /** Server thread only; a pen that is gone takes its turns with it. */
     private static final Map<RanchBuilding, Map<EntityType<?>, Long>> LAST_PICKED = new WeakHashMap<>();

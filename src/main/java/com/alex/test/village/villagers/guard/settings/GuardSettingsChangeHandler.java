@@ -16,7 +16,7 @@ public final class GuardSettingsChangeHandler {
     private GuardSettingsChangeHandler() {}
 
     public static void onSwordSettingChanged(NpcEntity villager) {
-        if (villager.level().isClientSide || !villager.isAlive()) return;
+        if (villager.level().isClientSide() || !villager.isAlive()) return;
         if (!(villager.level() instanceof ServerLevel level)) return;
 
         VillageManager manager = resolveManager(villager, level);
@@ -28,7 +28,7 @@ public final class GuardSettingsChangeHandler {
     }
 
     public static void onBehaviorSettingChanged(NpcEntity villager) {
-        if (villager.level().isClientSide || !villager.isAlive()) return;
+        if (villager.level().isClientSide() || !villager.isAlive()) return;
         // "Attack hostile mobs" decides whether this defender's creeper tick counts village-wide.
         com.alex.test.village.villagers.guard.alert.GuardThreatRules.invalidateVillagePolicies();
         if (!(villager.level() instanceof ServerLevel level)) return;

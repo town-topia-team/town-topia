@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.miner.MineSettings;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -22,7 +22,7 @@ public final class MineRoomPayloads {
 
     /** Give the mine these settings: side and main tunnel lengths, paused or not. */
     public record SetSettings(UUID frameId, MineSettings settings) implements CustomPacketPayload {
-        public static final Type<SetSettings> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetSettings> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mine_set_settings"));
         public static final StreamCodec<FriendlyByteBuf, SetSettings> CODEC = new StreamCodec<>() {
             @Override public SetSettings decode(FriendlyByteBuf buf) {
@@ -39,7 +39,7 @@ public final class MineRoomPayloads {
     /** The mine as the server sees it after a change; {@code refusal} is empty when it went through. */
     public record Sync(UUID frameId, MineRoomMenu.Snapshot snapshot, String refusal)
             implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mine_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {
@@ -86,7 +86,7 @@ public final class MineRoomPayloads {
     }
 
     private static void sync(ServerPlayer player, MineRoomMenu menu, String refusal) {
-        MineRoomMenu.Snapshot snapshot = MineRoomMenu.snapshot(player.serverLevel(),
+        MineRoomMenu.Snapshot snapshot = MineRoomMenu.snapshot(player.level(),
                 menu.serverVillage(), menu.serverMine());
         menu.applySnapshot(snapshot, refusal);
         PacketDistributor.sendToPlayer(player, new Sync(menu.frameId(), snapshot, refusal));

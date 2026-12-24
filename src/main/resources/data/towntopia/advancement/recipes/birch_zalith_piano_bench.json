@@ -12,7 +12,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "towntopia:birch_zalith_piano_bench"
+        "recipes": "towntopia:birch_zalith_piano_bench"
       }
     }
   },

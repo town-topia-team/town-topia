@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.LegacyModId;
 import com.alex.test.ModBlocks;
@@ -184,12 +186,12 @@ public final class TravelerCamp {
      * likely (in one tavern or several); too few count as none.
      */
     public TravelerLifecycleRules.StayPlan planFor(ServerLevel level, int bedsNeeded) {
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         if (TravelerLifecycleRules.dayIndex(dayTime) == scriptedStayDay) {
             return TravelerLifecycleRules.StayPlan.NIGHT;
         }
         boolean beds = !bedsFor(freeBeds(level), Math.max(1, bedsNeeded)).isEmpty();
-        return TravelerLifecycleRules.rollStayPlan(dayTime, beds, level.random.nextDouble());
+        return TravelerLifecycleRules.rollStayPlan(dayTime, beds, level.getRandom().nextDouble());
     }
 
     // =========================================================================
@@ -296,7 +298,7 @@ public final class TravelerCamp {
             List<BlockPos> beds = bedsFor(freeBeds(level), 1);
             if (!beds.isEmpty()) {
                 bookings.put(beds.get(0).immutable(), new Booking(merchantId, true));
-                bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+                bookingDay = TravelerLifecycleRules.dayIndex(level.getOverworldClockTime());
                 merchantBooked = true;
             }
         }
@@ -309,7 +311,7 @@ public final class TravelerCamp {
             List<BlockPos> beds = bedsFor(freeBeds(level), nomads.size());
             if (!beds.isEmpty()) {
                 for (int i = 0; i < nomads.size(); i++) bookings.put(beds.get(i).immutable(), new Booking(nomads.get(i), false));
-                bookingDay = TravelerLifecycleRules.dayIndex(level.getDayTime());
+                bookingDay = TravelerLifecycleRules.dayIndex(level.getOverworldClockTime());
                 nomadsBooked = true;
             }
         }
@@ -376,10 +378,10 @@ public final class TravelerCamp {
                 gifts.add(payment);
                 merchantPaid = true;
             } else {
-                net.minecraft.world.item.Item food = NOMAD_GIFTS[level.random.nextInt(NOMAD_GIFTS.length)];
+                net.minecraft.world.item.Item food = NOMAD_GIFTS[level.getRandom().nextInt(NOMAD_GIFTS.length)];
                 // Given to the village: its green name and ID, so villagers may
                 // eat it. Bread and baked potato are Poor Man's: no cook made them.
-                ItemStack gift = new ItemStack(food, 1 + level.random.nextInt(2));
+                ItemStack gift = new ItemStack(food, 1 + level.getRandom().nextInt(2));
                 com.alex.test.village.tokens.VillageFood.markVillagerMade(gift);
                 com.alex.test.village.tokens.VillageTokenBinding.bind(gift, village);
                 gifts.add(gift);
@@ -547,7 +549,7 @@ public final class TravelerCamp {
      */
     private void upsetOverBed(ServerLevel level, Player player, Booking booking) {
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         snubDay = TravelerLifecycleRules.dayIndex(dayTime) + 1;
         if (booking.merchant()) {
             village.visitors().leaveNow(now);
@@ -605,7 +607,7 @@ public final class TravelerCamp {
         if (DynamicVillages.isServerStopping() || ++tickTimer < TICK_INTERVAL) return;
         tickTimer = 0;
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         long clock = Math.floorMod(dayTime, TravelerLifecycleRules.DAY_TICKS);
         long today = TravelerLifecycleRules.dayIndex(dayTime);
 
@@ -721,7 +723,7 @@ public final class TravelerCamp {
         noSpotTonight = false;
         BlockState here = level.getBlockState(spot);
         if (!here.isAir()) level.destroyBlock(spot, false);
-        Direction facing = Direction.Plane.HORIZONTAL.getRandomDirection(level.random);
+        Direction facing = Direction.Plane.HORIZONTAL.getRandomDirection(level.getRandom());
         level.setBlock(spot, ModBlocks.TRAVELER_CAMPFIRE.get().defaultBlockState()
                 .setValue(CampfireBlock.LIT, true)
                 .setValue(CampfireBlock.SIGNAL_FIRE, false)
@@ -859,7 +861,7 @@ public final class TravelerCamp {
 
     /** Ground the travellers may camp on: what a world grows, never what a player paves. */
     private static boolean isNaturalGround(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND)
+        return state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(BlockTags.SAND)
                 || state.is(Blocks.GRAVEL) || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY);
     }
 
@@ -983,7 +985,7 @@ public final class TravelerCamp {
 
     private boolean playerBreaksFire(ServerLevel level, Player player) {
         long now = level.getGameTime();
-        Map<UUID, Long> staying = stayingVisitors(now, level.getDayTime());
+        Map<UUID, Long> staying = stayingVisitors(now, level.getOverworldClockTime());
         if (campers.stream().noneMatch(staying::containsKey)) {
             fire = null;
             campers.clear();
@@ -1007,7 +1009,7 @@ public final class TravelerCamp {
 
     private void upset(ServerLevel level, Player player, Map<UUID, Long> staying) {
         long now = level.getGameTime();
-        long dayTime = level.getDayTime();
+        long dayTime = level.getOverworldClockTime();
         snubDay = TravelerLifecycleRules.dayIndex(dayTime) + 1;
         boolean merchantLeft = false;
         boolean nomadsLeft = false;
@@ -1062,14 +1064,14 @@ public final class TravelerCamp {
      * through death), then never again: every night was annoying.
      */
     public void welcomeAtTavern(ServerLevel level, TavernBuilding tavern) {
-        long today = TravelerLifecycleRules.dayIndex(level.getDayTime());
+        long today = TravelerLifecycleRules.dayIndex(level.getOverworldClockTime());
         if (welcomedDay == today) return;
         welcomedDay = today;
         Component line = null;
         for (ServerPlayer player : level.players()) {
             if (!isInAnnounceRange(player)) continue;
-            CompoundTag kept = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-            int seen = kept.getInt(TAVERN_LINE_KEY);
+            CompoundTag kept = player.getPersistentData().getCompoundOrEmpty(Player.PERSISTED_NBT_TAG);
+            int seen = kept.getIntOr(TAVERN_LINE_KEY, 0);
             if (seen >= TAVERN_LINE_TIMES) continue;
             kept.putInt(TAVERN_LINE_KEY, seen + 1);
             player.getPersistentData().put(Player.PERSISTED_NBT_TAG, kept);
@@ -1122,11 +1124,11 @@ public final class TravelerCamp {
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        if (fire != null) tag.put("fire", NbtUtils.writeBlockPos(fire));
+        if (fire != null) tag.put("fire", LegacyNbt.writeBlockPos(fire));
         tag.putLong("nightDay", nightDay);
         tag.putBoolean("noSpot", noSpotTonight);
         ListTag list = new ListTag();
-        for (UUID id : campers) list.add(NbtUtils.createUUID(id));
+        for (UUID id : campers) list.add(LegacyNbt.createUUID(id));
         tag.put("campers", list);
         tag.putLong("snubDay", snubDay);
         tag.putLong("scriptedStayDay", scriptedStayDay);
@@ -1134,8 +1136,8 @@ public final class TravelerCamp {
         ListTag beds = new ListTag();
         for (Map.Entry<BlockPos, Booking> entry : bookings.entrySet()) {
             CompoundTag bed = new CompoundTag();
-            bed.put("bed", NbtUtils.writeBlockPos(entry.getKey()));
-            bed.putUUID("visitor", entry.getValue().visitor());
+            bed.put("bed", LegacyNbt.writeBlockPos(entry.getKey()));
+            LegacyNbt.putUUID(bed, "visitor", entry.getValue().visitor());
             bed.putBoolean("merchant", entry.getValue().merchant());
             bed.putBoolean("slept", sleptInBed.contains(entry.getValue().visitor()));
             beds.add(bed);
@@ -1146,23 +1148,23 @@ public final class TravelerCamp {
     }
 
     public void load(CompoundTag tag) {
-        fire = NbtUtils.readBlockPos(tag, "fire").orElse(null);
-        nightDay = tag.contains("nightDay") ? tag.getLong("nightDay") : Long.MIN_VALUE;
-        noSpotTonight = tag.getBoolean("noSpot");
+        fire = LegacyNbt.readBlockPos(tag, "fire").orElse(null);
+        nightDay = tag.contains("nightDay") ? tag.getLongOr("nightDay", 0L) : Long.MIN_VALUE;
+        noSpotTonight = tag.getBooleanOr("noSpot", false);
         campers.clear();
-        for (Tag id : tag.getList("campers", Tag.TAG_INT_ARRAY)) campers.add(NbtUtils.loadUUID(id));
-        snubDay = tag.contains("snubDay") ? tag.getLong("snubDay") : Long.MIN_VALUE;
-        scriptedStayDay = tag.contains("scriptedStayDay") ? tag.getLong("scriptedStayDay") : Long.MIN_VALUE;
-        stormCheckedDay = tag.contains("stormCheckedDay") ? tag.getLong("stormCheckedDay") : Long.MIN_VALUE;
+        for (Tag id : LegacyNbt.list(tag, "campers", Tag.TAG_INT_ARRAY)) campers.add(LegacyNbt.loadUUID(id));
+        snubDay = tag.contains("snubDay") ? tag.getLongOr("snubDay", 0L) : Long.MIN_VALUE;
+        scriptedStayDay = tag.contains("scriptedStayDay") ? tag.getLongOr("scriptedStayDay", 0L) : Long.MIN_VALUE;
+        stormCheckedDay = tag.contains("stormCheckedDay") ? tag.getLongOr("stormCheckedDay", 0L) : Long.MIN_VALUE;
         bookings.clear();
         sleptInBed.clear();
-        bookingDay = tag.contains("bookingDay") ? tag.getLong("bookingDay") : nightDay;
-        for (Tag entry : tag.getList("guestBeds", Tag.TAG_COMPOUND)) {
+        bookingDay = tag.contains("bookingDay") ? tag.getLongOr("bookingDay", 0L) : nightDay;
+        for (Tag entry : LegacyNbt.list(tag, "guestBeds", Tag.TAG_COMPOUND)) {
             CompoundTag bed = (CompoundTag) entry;
-            BlockPos pos = NbtUtils.readBlockPos(bed, "bed").orElse(null);
-            if (pos == null || !bed.hasUUID("visitor")) continue;
-            bookings.put(pos, new Booking(bed.getUUID("visitor"), bed.getBoolean("merchant")));
-            if (bed.getBoolean("slept")) sleptInBed.add(bed.getUUID("visitor"));
+            BlockPos pos = LegacyNbt.readBlockPos(bed, "bed").orElse(null);
+            if (pos == null || !LegacyNbt.hasUUID(bed, "visitor")) continue;
+            bookings.put(pos, new Booking(LegacyNbt.getUUID(bed, "visitor"), bed.getBooleanOr("merchant", false)));
+            if (bed.getBooleanOr("slept", false)) sleptInBed.add(LegacyNbt.getUUID(bed, "visitor"));
         }
     }
 }

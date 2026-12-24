@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.builder.craft;
 
+import net.minecraft.util.context.ContextMap;
+
+import com.alex.test.util.LegacyRecipes;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
@@ -18,7 +22,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
@@ -65,7 +69,7 @@ public final class RecipeBook {
         RecipeManager manager = server.getRecipeManager();
         if (book == null || builtFor != manager) {
             long started = System.nanoTime();
-            book = build(manager, server.registryAccess());
+            book = build(server);
             noSmelting = null;
             builtFor = manager;
             DynamicVillages.LOGGER.debug("[BuilderCraft] recipe book: {} results, {} fuels in {} ms",
@@ -81,18 +85,20 @@ public final class RecipeBook {
         return noSmelting;
     }
 
-    private static MaterialPlanner.Book build(RecipeManager manager, RegistryAccess access) {
+    private static MaterialPlanner.Book build(MinecraftServer server) {
+        RecipeManager manager = server.getRecipeManager();
+        ContextMap shown = LegacyRecipes.displayContext(server.registryAccess());
         Map<String, List<MaterialPlanner.Recipe>> recipes = new HashMap<>();
-        for (RecipeHolder<CraftingRecipe> holder : manager.getAllRecipesFor(RecipeType.CRAFTING)) {
+        for (RecipeHolder<CraftingRecipe> holder : manager.recipeMap().byType(RecipeType.CRAFTING)) {
             CraftingRecipe recipe = holder.value();
             if (recipe.isSpecial() || !(recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe)) continue;
-            add(recipes, Kind.CRAFT, recipe.getIngredients(), recipe.getResultItem(access));
+            add(recipes, Kind.CRAFT, LegacyRecipes.ingredients(recipe), LegacyRecipes.result(recipe, shown));
         }
-        for (RecipeHolder<StonecutterRecipe> holder : manager.getAllRecipesFor(RecipeType.STONECUTTING)) {
-            add(recipes, Kind.CUT, holder.value().getIngredients(), holder.value().getResultItem(access));
+        for (RecipeHolder<StonecutterRecipe> holder : manager.recipeMap().byType(RecipeType.STONECUTTING)) {
+            add(recipes, Kind.CUT, LegacyRecipes.ingredients(holder.value()), LegacyRecipes.result(holder.value(), shown));
         }
-        for (RecipeHolder<SmeltingRecipe> holder : manager.getAllRecipesFor(RecipeType.SMELTING)) {
-            add(recipes, Kind.SMELT, holder.value().getIngredients(), holder.value().getResultItem(access));
+        for (RecipeHolder<SmeltingRecipe> holder : manager.recipeMap().byType(RecipeType.SMELTING)) {
+            add(recipes, Kind.SMELT, LegacyRecipes.ingredients(holder.value()), LegacyRecipes.result(holder.value(), shown));
         }
         Map<String, List<MaterialPlanner.Recipe>> frozen = new HashMap<>();
         recipes.forEach((item, list) -> frozen.put(item, List.copyOf(list)));
@@ -103,8 +109,8 @@ public final class RecipeBook {
             if (stack.isEmpty()) continue;
             if (stack.getMaxStackSize() != MaterialPlanner.STACK) stacks.put(id(item), stack.getMaxStackSize());
             // Burn time in ticks; a furnace smelts one item in 200.
-            int burn = stack.getBurnTime(RecipeType.SMELTING);
-            if (burn > 0 && !stack.isDamageableItem() && !item.hasCraftingRemainingItem()) fuel.put(id(item), burn / 200.0);
+            int burn = LegacyRecipes.furnaceBurnTime(server.overworld(), stack);
+            if (burn > 0 && !stack.isDamageableItem() && item.getCraftingRemainder() == null) fuel.put(id(item), burn / 200.0);
         }
         return new MaterialPlanner.Book(Map.copyOf(frozen), Map.copyOf(fuel), Map.copyOf(stacks));
     }
@@ -116,9 +122,9 @@ public final class RecipeBook {
         for (Ingredient ingredient : ingredients) {
             if (ingredient.isEmpty()) continue;
             List<String> fits = new ArrayList<>();
-            for (ItemStack option : ingredient.getItems()) {
+            for (ItemStack option : LegacyRecipes.items(ingredient)) {
                 if (option.isEmpty() || !option.getComponentsPatch().isEmpty() || option.isDamageableItem()
-                        || option.getItem().hasCraftingRemainingItem()) continue;
+                        || option.getItem().getCraftingRemainder() != null) continue;
                 String key = id(option.getItem());
                 if (!fits.contains(key)) fits.add(key);
             }
@@ -136,7 +142,7 @@ public final class RecipeBook {
     }
 
     public static Item item(String id) {
-        return BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        return BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
     }
 
     // =========================================================================
@@ -176,9 +182,8 @@ public final class RecipeBook {
      * failed this since binding started naming them, so the Builder had nothing to make blocks from.
      */
     public static boolean plainGood(ItemStack stack) {
-        for (Map.Entry<net.minecraft.core.component.DataComponentType<?>, java.util.Optional<?>> part
-                : stack.getComponentsPatch().entrySet()) {
-            if (part.getKey() != DataComponents.CUSTOM_DATA && part.getKey() != DataComponents.ITEM_NAME) return false;
+        for (net.minecraft.core.component.DataComponentType<?> part : stack.getComponentsPatch().keySet()) {
+            if (part != DataComponents.CUSTOM_DATA && part != DataComponents.ITEM_NAME) return false;
         }
         return true;
     }

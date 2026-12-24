@@ -1,5 +1,7 @@
 package com.alex.test.village.building;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
@@ -938,7 +940,7 @@ public final class  RoomScanner {
             // Primary: blocksMotion covers most solid blocks.
             // Fallback: non-empty collision shape covers logs and other directed blocks
             // that might report blocksMotion=false due to property caching.
-            if (state.blocksMotion()
+            if (Legacy.blocksMotion(state)
                     || (!state.isAir() && !state.getCollisionShape(level, ceilPos).isEmpty())) {
                 return ceilPos.getY();
             }

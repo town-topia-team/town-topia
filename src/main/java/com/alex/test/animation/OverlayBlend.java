@@ -1,8 +1,7 @@
 package com.alex.test.animation;
 
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
+import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.RawAnimation;
 
 import javax.annotation.Nullable;
 import java.util.function.Supplier;
@@ -32,6 +31,15 @@ public final class OverlayBlend {
 
     private enum Phase { NONE, PLAYING, OUT }
 
+    /**
+     * 26.3 port: off. GeckoLib 4.8.4 blended a clip in from the bone states the earlier controllers wrote that frame,
+     * so the base controllers had to sit the blend out (see the class notes). GeckoLib 5 blends a controller's new clip
+     * from that controller's own previous clip, so the base can keep playing underneath; sitting out would leave the
+     * bones only the base keys without a pose for the blend. Not yet looked at in game: if ends of work clips pop,
+     * try true here first.
+     */
+    public static final boolean BASE_SITS_OUT = false;
+
     private final AnimationBlend.Group group;
     private Phase phase = Phase.NONE;
     private int outUntil;
@@ -47,7 +55,7 @@ public final class OverlayBlend {
      * blend out.
      */
     public boolean ownsBase(int tick, boolean wantedNow) {
-        if (!AnimationBlend.enabled(group)) return false;
+        if (!BASE_SITS_OUT || !AnimationBlend.enabled(group)) return false;
         return switch (phase) {
             case PLAYING -> !wantedNow;
             case OUT -> tick < outUntil;
@@ -73,8 +81,8 @@ public final class OverlayBlend {
      * @param canBlendOut false where easing out makes no sense (asleep in bed, in water)
      * @param base        the clip the pose underneath would show this frame
      */
-    public <T extends software.bernie.geckolib.animatable.GeoAnimatable> PlayState handle(
-            AnimationController<T> controller, @Nullable RawAnimation clip, int inTicks, int tick,
+    public <T extends com.geckolib.animatable.GeoAnimatable> PlayState handle(
+            FastController<T> controller, @Nullable RawAnimation clip, int inTicks, int tick,
             boolean canBlendOut, Supplier<RawAnimation> base) {
         if (clip != null) {
             phase = Phase.PLAYING;

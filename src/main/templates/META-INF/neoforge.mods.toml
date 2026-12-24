@@ -1,5 +1,4 @@
 modLoader="javafml"
-loaderVersion="${loader_version_range}"
 license="${mod_license}"
 
 [[mods]]
@@ -11,10 +10,6 @@ description='''${mod_description}'''
 
 [[mixins]]
 config="${mod_id}.mixins.json"
-
-# GeckoLib mixins: optional (required=false in the file), so a GeckoLib that renamed a field cannot stop the game.
-[[mixins]]
-config="${mod_id}.geckolib.mixins.json"
 
 # Map mod mixins (Diorama, its Claims add-on, Xaero's Minimap and World Map): optional, and each one only applies when its map mod is installed.
 [[mixins]]
@@ -40,7 +35,7 @@ config="${mod_id}.maps.mixins.json"
 [[dependencies.${mod_id}]]
     modId="geckolib"
     type="required"
-    versionRange="[4.8,5)"
+    versionRange="[5.5,6)"
     ordering="AFTER"
     side="BOTH"
 

@@ -1,20 +1,24 @@
 package com.alex.test.entity.merchant;
 
+import com.alex.test.animation.FastController;
 import com.alex.test.entity.MiniMerchantPreview;
 import com.alex.test.entity.merchant.stall.StallLayout;
 import com.alex.test.entity.merchant.stall.StallLayouts;
 import net.minecraft.world.entity.LivingEntity;
-import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.model.GeoModel;
+import com.geckolib.animatable.GeoEntity;
+import com.geckolib.animatable.manager.AnimatableManager;
+import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.state.AnimationPoint;
+import com.geckolib.animation.state.AnimationTest;
+import com.geckolib.animation.object.PlayState;
+import com.geckolib.animation.RawAnimation;
+import com.geckolib.model.GeoModel;
+import com.geckolib.renderer.base.GeoRenderState;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * A merchant's body controller: standing, walking (the clip sped to his real ground speed, so the feet stay
@@ -25,8 +29,11 @@ import java.util.Map;
  * on it: the beats where he stops and the trading beats. The walking beats that play over the walk (they key only
  * arms, head and cane) run on a second controller, {@link #overlay}. Any {@link MerchantFigure}: the test figures and,
  * since project 2 R3, the real merchant.
+ *
+ * <p>26.3 (GeckoLib 5): GeckoLib 4's speed handler, {@code transitionLength} and {@code forceAnimationReset} come from
+ * {@link FastController}, which both tracks are.
  */
-public final class MerchantAnimator<T extends LivingEntity & GeoEntity & MerchantFigure> extends AnimationController<T> {
+public final class MerchantAnimator<T extends LivingEntity & GeoEntity & MerchantFigure> extends FastController<T> {
 
     public static final String BODY = "body", BEAT = "beat";
 
@@ -72,14 +79,16 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
     private boolean sat;
     /** How far his answer is drawn ({@link #talkSeconds}). */
     private float talkSeconds = -1f;
+    /** The clips the server can trigger on his body, as GeckoLib is handed them ({@link #playsTriggered}). */
+    private final Set<RawAnimation> triggered = new HashSet<>();
 
     @SuppressWarnings("unchecked")
     public MerchantAnimator(T merchant) {
-        super(merchant, BODY, BLEND_TICKS, state -> ((MerchantAnimator<T>) state.getController()).animate(state));
+        super(merchant, BODY, BLEND_TICKS, state -> ((MerchantAnimator<T>) state.controller()).animate(state));
         MerchantKind kind = merchant.kind();
         for (String beat : kind.walkBeats())
-            if (MiniMerchantPreview.STOP_BEATS.containsKey(beat)) triggerableAnim(beat, RawAnimation.begin().thenPlay(beat));
-        for (String beat : kind.tradeBeats()) triggerableAnim(beat, RawAnimation.begin().thenPlay(beat));
+            if (MiniMerchantPreview.STOP_BEATS.containsKey(beat)) triggerable(beat);
+        for (String beat : kind.tradeBeats()) triggerable(beat);
         // tidying (any layout's nudge), the coin flip and the auction calls: played on his body like a trading beat
         java.util.List<String> more = new java.util.ArrayList<>(kind.tidyBeats());
         for (var l : StallLayouts.of(kind)) {
@@ -91,21 +100,28 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
         }
         more.addAll(kind.coinClips());
         more.addAll(kind.auctionClips());
-        for (String clip : more) triggerableAnim(clip, RawAnimation.begin().thenPlay(clip));
+        for (String clip : more) triggerable(clip);
         setAnimationSpeedHandler(m -> getCurrentRawAnimation() == WALK || getCurrentRawAnimation() == WALK_FREE
                 ? m.kind().animSpeed(groundSpeed) : 1.0);
     }
 
+    /** A clip the server can trigger on his body, played once. */
+    private void triggerable(String clip) {
+        RawAnimation play = RawAnimation.begin().thenPlay(clip);
+        triggered.add(play);
+        triggerableAnim(clip, play);
+    }
+
     /** The walking beats, over the walk; nothing plays on it between beats. */
     public static <T extends LivingEntity & GeoEntity & MerchantFigure> AnimationController<T> overlay(T merchant) {
-        AnimationController<T> c = new AnimationController<>(merchant, BEAT, BLEND_TICKS, state -> PlayState.STOP);
+        FastController<T> c = new FastController<>(merchant, BEAT, BLEND_TICKS, state -> PlayState.STOP);
         for (String beat : merchant.kind().walkBeats())
             if (MiniMerchantPreview.OVERLAY_BEATS.contains(beat)) c.triggerableAnim(beat, RawAnimation.begin().thenPlay(beat));
         return c;
     }
 
-    private PlayState animate(AnimationState<T> state) {
-        T m = state.getAnimatable();
+    private PlayState animate(AnimationTest<T> state) {
+        T m = state.animatable();
         if (m.phase() != StallRoutine.Phase.TRADING) sat = false;
         else if (getCurrentRawAnimation() == SIT_TRADE && getCurrentAnimation() != null
                 && getCurrentAnimation().animation().name().equals(clipName(TRADE))) sat = true;
@@ -199,13 +215,21 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
         return clip != null && clip.startsWith(MerchantTalk.CLIP_PREFIX);
     }
 
-    /** After the clips are worked out: notes how far his answer is, for what he has in his hand ({@link DealHand}). */
+    /**
+     * After the clips are worked out: notes how far his answer is, for what he has in his hand ({@link DealHand}).
+     * GeckoLib 5 has no posing step of a track's own to hang this on; the frame's check of the track is where its clip
+     * moves on, and it keeps the clip's time in seconds.
+     */
     @Override
-    public void process(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
-                        Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
-        super.process(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
-        talkSeconds = saying != null && getCurrentRawAnimation() == saying && animationState == State.RUNNING
-                ? (float) ((seekTime - tickOffset) / 20) : -1f;
+    protected boolean checkControllerState(T animatable, GeoRenderState renderState, AnimatableManager<T> manager, GeoModel<T> geoModel) {
+        boolean animating = super.checkControllerState(animatable, renderState, manager, geoModel);
+        AnimationPoint point = getCurrentAnimation();
+        boolean runs = saying != null && getCurrentRawAnimation() == saying && point != null && getAnimationState() == State.RUNNING;
+        // PORT-CHECK: GeckoLib 4 paused a held clip at its end, which ended the answer here. GeckoLib 5 is taken to
+        // stop the clip's time at the clip's length instead (or to pause, which reads as not running): check that
+        // the good leaves his hand when an answer is over and he holds its last frame.
+        talkSeconds = runs && point.animTime() < point.animation().length() ? (float) point.animTime() : -1f;
+        return animating;
     }
 
     /** The answer whose clip runs in this frame; null while none does, and while one blends in or holds its end. */
@@ -216,7 +240,20 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
 
     /** The beat a controller is playing, or null. */
     public static String playingBeat(AnimationController<?> c) {
-        if (c == null || c.getCurrentAnimation() == null || !c.isPlayingTriggeredAnimation()) return null;
-        return c.getCurrentAnimation().animation().name();
+        if (c == null || c.getCurrentAnimationPoint() == null || !playsTriggered(c)) return null;
+        return clipName(c.getCurrentRawAnimation());        // a beat is one clip, so this is the clip on screen
+    }
+
+    /**
+     * Whether the clip on one of a merchant's two tracks is one the server triggered, and not over. His body knows
+     * its triggered clips ({@link #triggered}) and gets another clip from {@link #animate} as soon as one ends; on
+     * the beat track every clip is a triggered one, and that track stops when it ends.
+     */
+    // PORT-CHECK: stands in for GeckoLib 4's isPlayingTriggeredAnimation(), which was not seen in GeckoLib 5. Check
+    // in game that what a beat shows and hides (coin, cane, auction calls) comes and goes with the beat.
+    private static boolean playsTriggered(AnimationController<?> c) {
+        RawAnimation raw = c.getCurrentRawAnimation();
+        if (raw == null || c.getPlayState() == PlayState.STOP) return false;
+        return !(c instanceof MerchantAnimator<?> body) || body.triggered.contains(raw);
     }
 }

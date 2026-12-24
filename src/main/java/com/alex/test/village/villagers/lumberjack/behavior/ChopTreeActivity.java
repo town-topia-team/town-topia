@@ -348,7 +348,7 @@ public final class ChopTreeActivity extends Activity {
 
         ctx.level().playSound(
                 null, activeLog, SoundEvents.WOOD_BREAK, SoundSource.BLOCKS,
-                0.9f, 0.9f + ctx.level().random.nextFloat() * 0.15f);
+                0.9f, 0.9f + ctx.level().getRandom().nextFloat() * 0.15f);
         if (!prepareCleanup(ctx)) return failInvalidCleanup(ctx);
         // Felled: off the village's tree list now (treekeep kept it on while it stood).
         if (WalkFeel.treeKeep) ctx.mgr().getKnowledge().remove(KnowledgeBase.Category.TREE, treeBase);
@@ -526,7 +526,7 @@ public final class ChopTreeActivity extends Activity {
      * instead of into the pack.
      */
     private void takeLog(Context ctx, BlockPos pos, BlockState state, @Nullable List<ItemStack> footPile) {
-        if (!guaranteedLogAwarded || ctx.level().random.nextDouble() < logChance) {
+        if (!guaranteedLogAwarded || ctx.level().getRandom().nextDouble() < logChance) {
             guaranteedLogAwarded = true;
             ItemStack logItem = new ItemStack(state.getBlock().asItem());
             if (!logItem.isEmpty()) logItem = com.alex.test.village.tokens.VillageItemOwnership.produce(logItem, ctx.mgr());
@@ -614,8 +614,8 @@ public final class ChopTreeActivity extends Activity {
         if (!AxeUtils.damageAxeForLog(ctx.level(), inventory, axeSlot)) {
             activeAxe = ItemStack.EMPTY;
             ctx.level().playSound(null, ctx.npc().blockPosition(),
-                    SoundEvents.ITEM_BREAK, SoundSource.NEUTRAL, 0.8f,
-                    0.8f + ctx.level().random.nextFloat() * 0.4f);
+                    SoundEvents.ITEM_BREAK.value(), SoundSource.NEUTRAL, 0.8f,
+                    0.8f + ctx.level().getRandom().nextFloat() * 0.4f);
         }
     }
 

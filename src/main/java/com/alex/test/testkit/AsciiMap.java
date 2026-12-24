@@ -71,8 +71,8 @@ public final class AsciiMap {
                                                       int radius) {
         Map<Long, Character> marks = new HashMap<>();
         AABB box = new AABB(
-                center.getX() - radius, level.getMinBuildHeight(), center.getZ() - radius,
-                center.getX() + radius + 1, level.getMaxBuildHeight(), center.getZ() + radius + 1);
+                center.getX() - radius, level.getMinY(), center.getZ() - radius,
+                center.getX() + radius + 1, (level.getMaxY() + 1), center.getZ() + radius + 1);
         for (NpcEntity npc : level.getEntitiesOfClass(NpcEntity.class, box)) {
             BlockPos p = npc.blockPosition();
             char mark = switch (npc.getProfession()) {

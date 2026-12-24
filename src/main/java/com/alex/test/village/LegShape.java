@@ -46,7 +46,7 @@ public final class LegShape {
 
     /** {@code PathNavigation#canCutCorner}: doors and fire are walked to their middle. */
     public static boolean cutsCorners(PathType type) {
-        return type != PathType.DANGER_FIRE && type != PathType.DANGER_OTHER
+        return type != PathType.FIRE_IN_NEIGHBOR && type != PathType.DAMAGING_IN_NEIGHBOR
                 && type != PathType.WALKABLE_DOOR;
     }
 }

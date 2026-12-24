@@ -1141,8 +1141,8 @@ public final class FarmerPerennials {
 
     void restore(CompoundTag tag) {
         clear();
-        long[] positions = tag.getLongArray(TAG_POD_POS);
-        byte[] facings = tag.getByteArray(TAG_POD_FACING);
+        long[] positions = tag.getLongArray(TAG_POD_POS).orElse(new long[0]);
+        byte[] facings = tag.getByteArray(TAG_POD_FACING).orElse(new byte[0]);
         for (int i = 0; i < Math.min(positions.length, facings.length); i++) {
             Direction facing = Direction.from3DDataValue(facings[i]);
             if (facing.getAxis().isHorizontal()) podSpots.put(BlockPos.of(positions[i]), facing);

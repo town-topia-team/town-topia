@@ -3,25 +3,24 @@ package com.alex.test.client;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
+import com.geckolib.cache.model.GeoBone;
+import com.geckolib.renderer.base.GeoRenderer;
+import com.geckolib.renderer.base.PerBoneRender;
+import com.geckolib.renderer.base.RenderPassInfo;
+import com.geckolib.renderer.layer.GeoRenderLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import java.util.function.BiConsumer;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import software.bernie.geckolib.cache.object.BakedGeoModel;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.renderer.GeoRenderer;
-import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
-
-import javax.annotation.Nullable;
 
 /**
  * A captain's cape: the player's cape, hung from the villager's shoulders.
@@ -32,14 +31,14 @@ import javax.annotation.Nullable;
  * trailing behind the villager (NpcEntity.moveCloak) tilts it back when
  * walking and lifts it on a fall, and the walk cycle makes it bob.
  *
- * <p>Drawn when the renderer reaches the torso bone, in that bone's animated
- * frame, so it stays on the back through every animation that leans or
- * twists the body.
+ * <p>Drawn at the torso bone, in that bone's animated frame, so it stays on the back through every animation that
+ * leans or twists the body. 26.3: a GeckoLib 5 per-bone render, stepped back from the pivot to the model-origin frame
+ * the measurements below were taken in.
  */
-public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> implements NpcGeoRenderer.PerBone {
+public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T, Void, LivingEntityRenderState> {
 
-    private static final ResourceLocation TEXTURE =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/captain_cape.png");
+    private static final Identifier TEXTURE =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/captain_cape.png");
 
     /** Top of the villager's body (model pixels): where the cape hangs from. */
     private static final float SHOULDER_Y = 24f / 16f;
@@ -51,12 +50,8 @@ public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> impleme
     private static final float BACK_Z = 3f / 16f;
 
     private final ModelPart cape;
-    /** Where this villager's cape goes, noted while its body was drawn; null when none is waiting. */
-    @Nullable private PoseStack.Pose capePose;
-    @Nullable private T capeFor;
-    private int capeLight;
 
-    public CapeGeoLayer(GeoRenderer<T> renderer) {
+    public CapeGeoLayer(GeoRenderer<T, Void, LivingEntityRenderState> renderer) {
         super(renderer);
         MeshDefinition mesh = new MeshDefinition();
         mesh.getRoot().addOrReplaceChild("cape",
@@ -65,64 +60,40 @@ public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> impleme
         this.cape = LayerDefinition.create(mesh, 64, 32).bakeRoot().getChild("cape");
     }
 
-    /** Only the torso. */
     @Override
-    public boolean usesBone(GeoBone bone) {
-        return isTorso(bone);
-    }
-
-    @Override
-    public void renderForBone(PoseStack poseStack, T entity, GeoBone bone,
-                              RenderType renderType, MultiBufferSource bufferSource,
-                              VertexConsumer buffer, float partialTick,
-                              int packedLight, int packedOverlay) {
-        if (!isTorso(bone)) return;
-        if (entity.getProfession() != Profession.CAPTAIN || entity.isInvisible()) return;
+    public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
+                                 BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
+        if (!renderPassInfo.willRender()) return;
+        NpcEntity entity = VillagerRenderData.entity(renderPassInfo.renderState());
+        if (entity == null || entity.getProfession() != Profession.CAPTAIN || entity.isInvisible()) return;
         // A set's own captain skin dresses its shoulders itself (pauldrons, plume): no cape over it.
         if (VillagerGeoModel.ownCaptainSkin()) return;
-        if (DetailCull.hidesProps()) {                 // too small on screen for a cape
-            VillagerFrameStats.detailExtra();
-            return;
-        }
+        GeoBone torso = torso(renderPassInfo);
+        if (torso == null) return;
+        float partialTick = renderPassInfo.renderState().partialTick;
+        consumer.accept(torso, (pass, bone, renderTasks) -> {
+            PoseStack poseStack = pass.poseStack();
+            bone.translateAwayFromPivotPoint(poseStack);
+            poseStack.translate(0f, SHOULDER_Y, BACK_Z);
+            // Into vanilla's model frame (y down), where its cape maths is written.
+            poseStack.scale(-1f, -1f, 1f);
 
-        poseStack.pushPose();
-        poseStack.translate(0f, SHOULDER_Y, BACK_Z);
-        // Into vanilla's model frame (y down), where its cape maths is written.
-        poseStack.scale(-1f, -1f, 1f);
+            // The swing is worked out once a tick (NpcEntity.moveCloak); blend the last two.
+            float back = Mth.lerp(partialTick, entity.capeBackO, entity.capeBack);
+            float side = Mth.lerp(partialTick, entity.capeSideO, entity.capeSide);
+            float lift = Mth.lerp(partialTick, entity.capeLiftO, entity.capeLift);
 
-        // The swing is worked out once a tick (NpcEntity.moveCloak); blend the last two.
-        float back = Mth.lerp(partialTick, entity.capeBackO, entity.capeBack);
-        float side = Mth.lerp(partialTick, entity.capeSideO, entity.capeSide);
-        float lift = Mth.lerp(partialTick, entity.capeLiftO, entity.capeLift);
+            poseStack.rotate(Axis.XP.rotationDegrees(6f + back / 2f + lift));
+            poseStack.rotate(Axis.ZP.rotationDegrees(side / 2f));
+            poseStack.rotate(Axis.YP.rotationDegrees(180f - side / 2f));
 
-        poseStack.mulPose(Axis.XP.rotationDegrees(6f + back / 2f + lift));
-        poseStack.mulPose(Axis.ZP.rotationDegrees(side / 2f));
-        poseStack.mulPose(Axis.YP.rotationDegrees(180f - side / 2f));
-
-        if (DrawBatching.afterBody) {
-            // Drawn once the body is done; see DrawBatching.
-            capePose = DrawBatching.keep(poseStack);
-            capeFor = entity;
-            capeLight = packedLight;
-        } else {
-            VertexConsumer capeBuffer = bufferSource.getBuffer(RenderType.entitySolid(TEXTURE));
-            cape.render(poseStack, capeBuffer, packedLight, OverlayTexture.NO_OVERLAY);
-        }
-        poseStack.popPose();
-    }
-
-    /** Draws the cape noted while the body was drawn, now that the body is done ({@link DrawBatching}). */
-    @Override
-    public void render(PoseStack poseStack, T entity, BakedGeoModel bakedModel, @Nullable RenderType renderType,
-                       MultiBufferSource bufferSource, @Nullable VertexConsumer buffer, float partialTick,
-                       int packedLight, int packedOverlay) {
-        if (capePose == null) return;
-        if (capeFor == entity) {
-            cape.render(DrawBatching.at(capePose), bufferSource.getBuffer(RenderType.entitySolid(TEXTURE)),
-                    capeLight, OverlayTexture.NO_OVERLAY);
-        }
-        capePose = null;
-        capeFor = null;
+            int light = pass.packedLight();
+            renderTasks.submitCustomGeometry(poseStack, RenderTypes.entitySolid(TEXTURE), (pose, buffer) -> {
+                PoseStack at = new PoseStack();
+                at.last().set(pose);
+                cape.render(at, buffer, light, OverlayTexture.NO_OVERLAY);
+            });
+        });
     }
 
     /**
@@ -131,8 +102,10 @@ public class CapeGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> impleme
      * never bobs or sways with the walk. The original rig puts the cube on
      * {@code body} itself.
      */
-    private static boolean isTorso(GeoBone bone) {
-        return "hips".equals(bone.getName())
-                || ("body".equals(bone.getName()) && !bone.getCubes().isEmpty());
+    private static GeoBone torso(RenderPassInfo<LivingEntityRenderState> renderPassInfo) {
+        GeoBone hips = GeoCompat.bone(renderPassInfo.model(), "hips");
+        if (hips != null) return hips;
+        GeoBone body = GeoCompat.bone(renderPassInfo.model(), "body");
+        return body != null && !GeoCompat.cubes(body).isEmpty() ? body : null;
     }
 }

@@ -6,7 +6,7 @@ import com.alex.test.village.VillageManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -401,9 +401,9 @@ final class VanillaHouses {
             }
         }
         if (most == null) return Blocks.OAK_DOOR;
-        ResourceLocation id = BuiltInRegistries.BLOCK.getKey(most);
+        Identifier id = BuiltInRegistries.BLOCK.getKey(most);
         if (!id.getPath().endsWith("_planks")) return Blocks.OAK_DOOR;
-        Block door = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath(
+        Block door = BuiltInRegistries.BLOCK.getValue(Identifier.fromNamespaceAndPath(
                 id.getNamespace(), id.getPath().replace("_planks", "_door")));
         return door instanceof DoorBlock ? door : Blocks.OAK_DOOR;
     }

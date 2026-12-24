@@ -65,7 +65,7 @@ final class TalkCommands {
     private static int touch(CommandContext<CommandSourceStack> ctx, @Nullable TalkTouch wanted) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) return playerOnly(ctx);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         List<NpcEntity> near = level.getEntitiesOfClass(NpcEntity.class, player.getBoundingBox().inflate(24.0), npc -> {
             if (!npc.isAlive() || npc.isPreviewPuppet() || npc.getNpcId() == null) return false;
             VillagerModel model = npc.resolveVillageModel(level);

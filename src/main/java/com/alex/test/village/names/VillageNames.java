@@ -21,6 +21,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.alex.test.util.Legacy;
 
 /**
  * Village names. Every village is given a name when it is founded ("Village of Evergreen", made up from two
@@ -290,7 +291,7 @@ public final class VillageNames {
 
     /** The owner, or an operator (permission level 2). Null player: the server console. */
     public static boolean mayRename(@Nullable ServerPlayer player, VillageManager village) {
-        if (player == null || player.hasPermissions(2)) return true;
+        if (player == null || Legacy.hasPermission(player, 2)) return true;
         return village.claim().hasOwner() && village.claim().isOwner(player.getUUID());
     }
 
@@ -337,7 +338,7 @@ public final class VillageNames {
         NeoForge.EVENT_BUS.post(new VillageRenamedEvent(village, old, name, by));
         VillageNameSync.markChanged();
 
-        String who = by == null ? "The server" : by.getGameProfile().getName();
+        String who = by == null ? "The server" : by.getGameProfile().name();
         LOGGER.info("[Village names] {} {} village {} at {}: \"{}\" -> \"{}\"", who, reset ? "reset" : "renamed",
                 village.getVillageId(), village.getBellPos(), old, name);
         Component line = reset

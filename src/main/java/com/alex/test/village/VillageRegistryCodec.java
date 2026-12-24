@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager.SavedBedAssignment;
 import com.alex.test.village.VillageManager.SavedBuilding;
@@ -12,7 +14,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
@@ -242,27 +244,27 @@ final class VillageRegistryCodec {
         VisitorSpawnManager.SavedState merchantState = village.merchantState();
 
         CompoundTag entry = new CompoundTag();
-        entry.putUUID(TAG_UUID, villageId);
+        LegacyNbt.putUUID(entry, TAG_UUID, villageId);
         entry.putInt(TAG_BELL_X, bell.getX());
         entry.putInt(TAG_BELL_Y, bell.getY());
         entry.putInt(TAG_BELL_Z, bell.getZ());
         entry.putInt(TAG_RADIUS, radius);
         entry.putInt(TAG_RESERVED_RADIUS, village.reservedRadius());
-        entry.putString(TAG_DIMENSION, dimension.location().toString());
+        entry.putString(TAG_DIMENSION, dimension.identifier().toString());
         entry.putBoolean(TAG_FRAME_VILLAGE, frameVillage);
-        if (townHallFrameId != null) entry.putUUID(TAG_TOWN_HALL_FRAME, townHallFrameId);
+        if (townHallFrameId != null) LegacyNbt.putUUID(entry, TAG_TOWN_HALL_FRAME, townHallFrameId);
         entry.putBoolean(TAG_INACTIVE, inactive);
         if (removedAt >= 0L) entry.putLong(TAG_MISSING_SINCE, removedAt);
         entry.putBoolean(TAG_DORMANT, dormant);
         entry.putBoolean(TAG_RECONCILING, reconciling);
         if (dormantSince >= 0L) entry.putLong(TAG_DORMANT_SINCE, dormantSince);
         if (!village.dormancyExtra().isEmpty()) entry.put(TAG_DORMANCY_EXTRA, village.dormancyExtra());
-        if (mayorId != null) entry.putUUID(TAG_MAYOR, mayorId);
+        if (mayorId != null) LegacyNbt.putUUID(entry, TAG_MAYOR, mayorId);
 
         ListTag villagersTag = new ListTag();
         for (UUID villagerId : villagerIds) {
             CompoundTag villagerTag = new CompoundTag();
-            villagerTag.putUUID(TAG_UUID, villagerId);
+            LegacyNbt.putUUID(villagerTag, TAG_UUID, villagerId);
             if (village.captainIds().contains(villagerId)) villagerTag.putBoolean(TAG_CAPTAIN, true);
             String name = village.knownNames().get(villagerId);
             if (name != null) villagerTag.putString(TAG_NAME, name);
@@ -270,7 +272,7 @@ final class VillageRegistryCodec {
             if (lastSeen != null) villagerTag.putLong(TAG_LAST_SEEN, lastSeen.asLong());
             ResourceKey<Level> lastSeenDimension = village.lastSeenDimensions().get(villagerId);
             if (lastSeen != null && lastSeenDimension != null)
-                villagerTag.putString(TAG_LAST_SEEN_DIMENSION, lastSeenDimension.location().toString());
+                villagerTag.putString(TAG_LAST_SEEN_DIMENSION, lastSeenDimension.identifier().toString());
             villagersTag.add(villagerTag);
         }
         entry.put(TAG_VILLAGERS, villagersTag);
@@ -279,7 +281,7 @@ final class VillageRegistryCodec {
         for (SavedBuilding building : buildings) {
             if (building == null || "unknown".equals(building.type())) continue;
             CompoundTag buildingTag = new CompoundTag();
-            buildingTag.putUUID(TAG_UUID, building.itemFrameId());
+            LegacyNbt.putUUID(buildingTag, TAG_UUID, building.itemFrameId());
             buildingTag.putString(TAG_TYPE, building.type());
             if (building.housingCapacity() > 0) {
                 buildingTag.putInt(TAG_HOUSING_CAPACITY, building.housingCapacity());
@@ -318,8 +320,8 @@ final class VillageRegistryCodec {
                 continue;
             }
             CompoundTag assignmentTag = new CompoundTag();
-            assignmentTag.putUUID(TAG_UUID, assignment.villagerId());
-            assignmentTag.putUUID(TAG_BUILDING, assignment.buildingId());
+            LegacyNbt.putUUID(assignmentTag, TAG_UUID, assignment.villagerId());
+            LegacyNbt.putUUID(assignmentTag, TAG_BUILDING, assignment.buildingId());
             assignmentTag.putInt(TAG_BED_X, assignment.bedPos().getX());
             assignmentTag.putInt(TAG_BED_Y, assignment.bedPos().getY());
             assignmentTag.putInt(TAG_BED_Z, assignment.bedPos().getZ());
@@ -332,14 +334,14 @@ final class VillageRegistryCodec {
         ListTag activeNomadsTag = new ListTag();
         for (Map.Entry<UUID, Long> active : activeNomads.entrySet()) {
             CompoundTag activeTag = new CompoundTag();
-            activeTag.putUUID(TAG_UUID, active.getKey());
+            LegacyNbt.putUUID(activeTag, TAG_UUID, active.getKey());
             activeTag.putLong(TAG_DEPARTURE_AT, active.getValue());
             activeNomadsTag.add(activeTag);
         }
         entry.put(TAG_ACTIVE_NOMADS, activeNomadsTag);
         entry.putBoolean(TAG_MERCHANT_INITIALIZED, merchantState.initialized());
         if (merchantState.activeMerchantId() != null) {
-            entry.putUUID(TAG_ACTIVE_MERCHANT, merchantState.activeMerchantId());
+            LegacyNbt.putUUID(entry, TAG_ACTIVE_MERCHANT, merchantState.activeMerchantId());
         }
         entry.putLong(TAG_MERCHANT_DEPARTURE, merchantState.departureAt());
         entry.putLong(TAG_MERCHANT_ENDED, merchantState.visitEndedAt());
@@ -368,121 +370,121 @@ final class VillageRegistryCodec {
      */
     static Loaded read(CompoundTag tag, boolean growOldGenerated) {
         List<SavedVillage> villages = new ArrayList<>();
-        ListTag list = tag.getList(TAG_ENTRIES, Tag.TAG_COMPOUND);
-        int loadedDataVersion = tag.contains(TAG_DATA_VERSION) ? tag.getInt(TAG_DATA_VERSION) : 0;
+        ListTag list = LegacyNbt.list(tag, TAG_ENTRIES, Tag.TAG_COMPOUND);
+        int loadedDataVersion = tag.contains(TAG_DATA_VERSION) ? tag.getIntOr(TAG_DATA_VERSION, 0) : 0;
         boolean migrated = loadedDataVersion < DATA_VERSION;
         Set<UUID> loadedIds = new HashSet<>();
         int loadedVillagers = 0;
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            if (!entry.hasUUID(TAG_UUID)) {
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, TAG_UUID)) {
                 continue;
             }
-            UUID     id   = entry.getUUID(TAG_UUID);
+            UUID     id   = LegacyNbt.getUUID(entry, TAG_UUID);
             if (!loadedIds.add(id)) {
                 migrated = true;
                 continue;
             }
             BlockPos bell = new BlockPos(
-                    entry.getInt(TAG_BELL_X),
-                    entry.getInt(TAG_BELL_Y),
-                    entry.getInt(TAG_BELL_Z));
+                    entry.getIntOr(TAG_BELL_X, 0),
+                    entry.getIntOr(TAG_BELL_Y, 0),
+                    entry.getIntOr(TAG_BELL_Z, 0));
             int radius = entry.contains(TAG_RADIUS)
-                    ? entry.getInt(TAG_RADIUS) : VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS;
+                    ? entry.getIntOr(TAG_RADIUS, 0) : VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS;
             if (loadedDataVersion < 4 && radius < VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS) {
                 radius = VillageManagerRegistry.DEFAULT_VILLAGE_RADIUS;
             }
-            boolean frameVillage = entry.getBoolean(TAG_FRAME_VILLAGE);
-            UUID townHallFrameId = entry.hasUUID(TAG_TOWN_HALL_FRAME)
-                    ? entry.getUUID(TAG_TOWN_HALL_FRAME) : id;
-            boolean inactive = entry.getBoolean(TAG_INACTIVE);
+            boolean frameVillage = entry.getBooleanOr(TAG_FRAME_VILLAGE, false);
+            UUID townHallFrameId = LegacyNbt.hasUUID(entry, TAG_TOWN_HALL_FRAME)
+                    ? LegacyNbt.getUUID(entry, TAG_TOWN_HALL_FRAME) : id;
+            boolean inactive = entry.getBooleanOr(TAG_INACTIVE, false);
             long removedAt = entry.contains(TAG_MISSING_SINCE)
-                    ? entry.getLong(TAG_MISSING_SINCE) : -1L;
-            boolean dormant = entry.getBoolean(TAG_DORMANT);
-            boolean reconciling = entry.getBoolean(TAG_RECONCILING);
+                    ? entry.getLongOr(TAG_MISSING_SINCE, 0L) : -1L;
+            boolean dormant = entry.getBooleanOr(TAG_DORMANT, false);
+            boolean reconciling = entry.getBooleanOr(TAG_RECONCILING, false);
             long dormantSince = entry.contains(TAG_DORMANT_SINCE)
-                    ? entry.getLong(TAG_DORMANT_SINCE) : -1L;
-            UUID mayorId = entry.hasUUID(TAG_MAYOR) ? entry.getUUID(TAG_MAYOR) : null;
+                    ? entry.getLongOr(TAG_DORMANT_SINCE, 0L) : -1L;
+            UUID mayorId = LegacyNbt.hasUUID(entry, TAG_MAYOR) ? LegacyNbt.getUUID(entry, TAG_MAYOR) : null;
             Set<UUID> villagerIds = new LinkedHashSet<>();
             Set<UUID> captainIds = new LinkedHashSet<>();
             Map<UUID, String> knownNames = new LinkedHashMap<>();
             Map<UUID, BlockPos> lastSeenSpots = new LinkedHashMap<>();
             Map<UUID, ResourceKey<Level>> lastSeenDimensions = new LinkedHashMap<>();
-            ListTag villagersTag = entry.getList(TAG_VILLAGERS, Tag.TAG_COMPOUND);
+            ListTag villagersTag = LegacyNbt.list(entry, TAG_VILLAGERS, Tag.TAG_COMPOUND);
             for (int j = 0; j < villagersTag.size(); j++) {
-                CompoundTag villagerTag = villagersTag.getCompound(j);
-                if (villagerTag.hasUUID(TAG_UUID)) {
-                    villagerIds.add(villagerTag.getUUID(TAG_UUID));
-                    if (villagerTag.getBoolean(TAG_CAPTAIN)) captainIds.add(villagerTag.getUUID(TAG_UUID));
+                CompoundTag villagerTag = villagersTag.getCompoundOrEmpty(j);
+                if (LegacyNbt.hasUUID(villagerTag, TAG_UUID)) {
+                    villagerIds.add(LegacyNbt.getUUID(villagerTag, TAG_UUID));
+                    if (villagerTag.getBooleanOr(TAG_CAPTAIN, false)) captainIds.add(LegacyNbt.getUUID(villagerTag, TAG_UUID));
                     // Older saves have none: names fill in as villagers load.
-                    String name = villagerTag.getString(TAG_NAME);
-                    if (!name.isEmpty()) knownNames.put(villagerTag.getUUID(TAG_UUID), name);
-                    if (villagerTag.contains(TAG_LAST_SEEN, Tag.TAG_LONG))
-                        lastSeenSpots.put(villagerTag.getUUID(TAG_UUID), BlockPos.of(villagerTag.getLong(TAG_LAST_SEEN)));
-                    ResourceLocation lastSeenDimension = ResourceLocation.tryParse(villagerTag.getString(TAG_LAST_SEEN_DIMENSION));
-                    if (villagerTag.contains(TAG_LAST_SEEN_DIMENSION, Tag.TAG_STRING) && lastSeenDimension != null)
-                        lastSeenDimensions.put(villagerTag.getUUID(TAG_UUID),
+                    String name = villagerTag.getStringOr(TAG_NAME, "");
+                    if (!name.isEmpty()) knownNames.put(LegacyNbt.getUUID(villagerTag, TAG_UUID), name);
+                    if (LegacyNbt.contains(villagerTag, TAG_LAST_SEEN, Tag.TAG_LONG))
+                        lastSeenSpots.put(LegacyNbt.getUUID(villagerTag, TAG_UUID), BlockPos.of(villagerTag.getLongOr(TAG_LAST_SEEN, 0L)));
+                    Identifier lastSeenDimension = Identifier.tryParse(villagerTag.getStringOr(TAG_LAST_SEEN_DIMENSION, ""));
+                    if (LegacyNbt.contains(villagerTag, TAG_LAST_SEEN_DIMENSION, Tag.TAG_STRING) && lastSeenDimension != null)
+                        lastSeenDimensions.put(LegacyNbt.getUUID(villagerTag, TAG_UUID),
                                 ResourceKey.create(Registries.DIMENSION, lastSeenDimension));
                 }
             }
             loadedVillagers += villagerIds.size();
             List<SavedBuilding> buildings = new ArrayList<>();
-            ListTag buildingsTag = entry.getList(TAG_BUILDINGS, Tag.TAG_COMPOUND);
+            ListTag buildingsTag = LegacyNbt.list(entry, TAG_BUILDINGS, Tag.TAG_COMPOUND);
             for (int j = 0; j < buildingsTag.size(); j++) {
-                SavedBuilding building = loadSavedBuilding(buildingsTag.getCompound(j));
+                SavedBuilding building = loadSavedBuilding(buildingsTag.getCompoundOrEmpty(j));
                 if (building != null) buildings.add(building);
                 else migrated = true;
             }
             List<SavedBedAssignment> bedAssignments = new ArrayList<>();
-            ListTag bedAssignmentsTag = entry.getList(TAG_BED_ASSIGNMENTS, Tag.TAG_COMPOUND);
+            ListTag bedAssignmentsTag = LegacyNbt.list(entry, TAG_BED_ASSIGNMENTS, Tag.TAG_COMPOUND);
             for (int j = 0; j < bedAssignmentsTag.size(); j++) {
                 SavedBedAssignment assignment =
-                        loadSavedBedAssignment(bedAssignmentsTag.getCompound(j));
+                        loadSavedBedAssignment(bedAssignmentsTag.getCompoundOrEmpty(j));
                 if (assignment != null) bedAssignments.add(assignment);
                 else migrated = true;
             }
-            CompoundTag nomadSchedule = entry.contains(TAG_NOMAD_SCHEDULE, Tag.TAG_COMPOUND)
-                    ? entry.getCompound(TAG_NOMAD_SCHEDULE) : new CompoundTag();
+            CompoundTag nomadSchedule = LegacyNbt.contains(entry, TAG_NOMAD_SCHEDULE, Tag.TAG_COMPOUND)
+                    ? entry.getCompoundOrEmpty(TAG_NOMAD_SCHEDULE) : new CompoundTag();
             List<NomadSpawnManager.SavedArrival> nomadWelcome = new ArrayList<>();
-            ListTag welcomeTag = entry.getList(TAG_NOMAD_WELCOME, Tag.TAG_COMPOUND);
+            ListTag welcomeTag = LegacyNbt.list(entry, TAG_NOMAD_WELCOME, Tag.TAG_COMPOUND);
             for (int j = 0; j < welcomeTag.size(); j++) {
-                CompoundTag pendingTag = welcomeTag.getCompound(j);
+                CompoundTag pendingTag = welcomeTag.getCompoundOrEmpty(j);
                 if (!pendingTag.contains(TAG_AT_GAME_TIME)) {
                     migrated = true;
                     continue;
                 }
                 nomadWelcome.add(new NomadSpawnManager.SavedArrival(
-                        pendingTag.getLong(TAG_AT_GAME_TIME), pendingTag.getInt(TAG_ATTEMPTS)));
+                        pendingTag.getLongOr(TAG_AT_GAME_TIME, 0L), pendingTag.getIntOr(TAG_ATTEMPTS, 0)));
             }
             Map<UUID, Long> activeNomads = new LinkedHashMap<>();
-            ListTag activeNomadsTag = entry.getList(TAG_ACTIVE_NOMADS, Tag.TAG_COMPOUND);
+            ListTag activeNomadsTag = LegacyNbt.list(entry, TAG_ACTIVE_NOMADS, Tag.TAG_COMPOUND);
             for (int j = 0; j < activeNomadsTag.size(); j++) {
-                CompoundTag activeTag = activeNomadsTag.getCompound(j);
-                if (!activeTag.hasUUID(TAG_UUID) || !activeTag.contains(TAG_DEPARTURE_AT)) {
+                CompoundTag activeTag = activeNomadsTag.getCompoundOrEmpty(j);
+                if (!LegacyNbt.hasUUID(activeTag, TAG_UUID) || !activeTag.contains(TAG_DEPARTURE_AT)) {
                     migrated = true;
                     continue;
                 }
-                activeNomads.put(activeTag.getUUID(TAG_UUID), activeTag.getLong(TAG_DEPARTURE_AT));
+                activeNomads.put(LegacyNbt.getUUID(activeTag, TAG_UUID), activeTag.getLongOr(TAG_DEPARTURE_AT, 0L));
             }
             VisitorSpawnManager.SavedState merchantState = new VisitorSpawnManager.SavedState(
-                    entry.getBoolean(TAG_MERCHANT_INITIALIZED),
-                    entry.hasUUID(TAG_ACTIVE_MERCHANT) ? entry.getUUID(TAG_ACTIVE_MERCHANT) : null,
+                    entry.getBooleanOr(TAG_MERCHANT_INITIALIZED, false),
+                    LegacyNbt.hasUUID(entry, TAG_ACTIVE_MERCHANT) ? LegacyNbt.getUUID(entry, TAG_ACTIVE_MERCHANT) : null,
                     entry.contains(TAG_MERCHANT_DEPARTURE)
-                            ? entry.getLong(TAG_MERCHANT_DEPARTURE) : -1L,
-                    entry.contains(TAG_MERCHANT_ENDED) ? entry.getLong(TAG_MERCHANT_ENDED) : -1L,
-                    entry.getInt(TAG_MERCHANT_MORNINGS),
+                            ? entry.getLongOr(TAG_MERCHANT_DEPARTURE, 0L) : -1L,
+                    entry.contains(TAG_MERCHANT_ENDED) ? entry.getLongOr(TAG_MERCHANT_ENDED, 0L) : -1L,
+                    entry.getIntOr(TAG_MERCHANT_MORNINGS, 0),
                     entry.contains(TAG_MERCHANT_LAST_MORNING)
-                            ? entry.getLong(TAG_MERCHANT_LAST_MORNING) : -1L,
-                    entry.getInt(TAG_MERCHANT_FOUNDING_LEFT),
+                            ? entry.getLongOr(TAG_MERCHANT_LAST_MORNING, 0L) : -1L,
+                    entry.getIntOr(TAG_MERCHANT_FOUNDING_LEFT, 0),
                     entry.contains(TAG_MERCHANT_PENDING_AT)
-                            ? entry.getLong(TAG_MERCHANT_PENDING_AT) : -1L,
+                            ? entry.getLongOr(TAG_MERCHANT_PENDING_AT, 0L) : -1L,
                     entry.contains(TAG_MERCHANT_PENDING_CANCEL)
-                            ? entry.getLong(TAG_MERCHANT_PENDING_CANCEL) : -1L,
-                    entry.getString("merchantWishes").isEmpty() ? List.of()
-                            : List.of(entry.getString("merchantWishes").split(",")));
-            ResourceLocation dimensionId = entry.contains(TAG_DIMENSION)
-                    ? ResourceLocation.tryParse(entry.getString(TAG_DIMENSION))
-                    : Level.OVERWORLD.location();
+                            ? entry.getLongOr(TAG_MERCHANT_PENDING_CANCEL, 0L) : -1L,
+                    entry.getStringOr("merchantWishes", "").isEmpty() ? List.of()
+                            : List.of(entry.getStringOr("merchantWishes", "").split(",")));
+            Identifier dimensionId = entry.contains(TAG_DIMENSION)
+                    ? Identifier.tryParse(entry.getStringOr(TAG_DIMENSION, ""))
+                    : Level.OVERWORLD.identifier();
             if (!entry.contains(TAG_DIMENSION) || !entry.contains(TAG_RADIUS)
                     || !entry.contains(TAG_BUILDINGS)
                     || !entry.contains(TAG_BED_ASSIGNMENTS)
@@ -491,38 +493,38 @@ final class VillageRegistryCodec {
                     || !entry.contains(TAG_ACTIVE_NOMADS)
                     || !entry.contains(TAG_MERCHANT_INITIALIZED)
                     || !entry.contains(TAG_MINER_SIDE_BRANCH_DISTANCE)) migrated = true;
-            if (dimensionId == null) dimensionId = Level.OVERWORLD.location();
+            if (dimensionId == null) dimensionId = Level.OVERWORLD.identifier();
             ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, dimensionId);
             villages.add(new SavedVillage(
                     id, dimension, bell, radius, frameVillage, townHallFrameId,
                     inactive, removedAt, dormant, reconciling, dormantSince,
                     mayorId, villagerIds, buildings, bedAssignments,
                     nomadSchedule, nomadWelcome, activeNomads, merchantState,
-                    entry.contains(TAG_FARMS, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_FARMS) : new CompoundTag(),
+                    LegacyNbt.contains(entry, TAG_FARMS, Tag.TAG_COMPOUND)
+                            ? entry.getCompoundOrEmpty(TAG_FARMS) : new CompoundTag(),
                     entry.contains(TAG_MINER_SIDE_BRANCH_DISTANCE)
-                            ? entry.getInt(TAG_MINER_SIDE_BRANCH_DISTANCE)
+                            ? entry.getIntOr(TAG_MINER_SIDE_BRANCH_DISTANCE, 0)
                             : com.alex.test.village.villagers.miner.settings.MinerSettingsSchema
                                     .DEFAULT_SIDE_BRANCH_DISTANCE,
                     // Older saves have none: the rules keep their defaults.
-                    entry.contains(TAG_VILLAGE_RULES, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_VILLAGE_RULES) : new CompoundTag(),
+                    LegacyNbt.contains(entry, TAG_VILLAGE_RULES, Tag.TAG_COMPOUND)
+                            ? entry.getCompoundOrEmpty(TAG_VILLAGE_RULES) : new CompoundTag(),
                     // Older saves have none: every mine on its defaults.
-                    entry.contains(TAG_MINE_SETTINGS, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_MINE_SETTINGS) : new CompoundTag(),
+                    LegacyNbt.contains(entry, TAG_MINE_SETTINGS, Tag.TAG_COMPOUND)
+                            ? entry.getCompoundOrEmpty(TAG_MINE_SETTINGS) : new CompoundTag(),
                     // Older saves never replaced a Town Hall token: generation 0.
-                    entry.getInt(TAG_TOWN_HALL_TOKEN_GENERATION),
+                    entry.getIntOr(TAG_TOWN_HALL_TOKEN_GENERATION, 0),
                     captainIds,
                     knownNames,
                     lastSeenSpots,
                     lastSeenDimensions,
-                    entry.contains(TAG_DORMANCY_EXTRA, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_DORMANCY_EXTRA) : new CompoundTag(),
+                    LegacyNbt.contains(entry, TAG_DORMANCY_EXTRA, Tag.TAG_COMPOUND)
+                            ? entry.getCompoundOrEmpty(TAG_DORMANCY_EXTRA) : new CompoundTag(),
                     // Older saves have none: the village has no owner until someone claims it.
-                    entry.contains(TAG_CLAIM, Tag.TAG_COMPOUND)
-                            ? entry.getCompound(TAG_CLAIM) : new CompoundTag(),
+                    LegacyNbt.contains(entry, TAG_CLAIM, Tag.TAG_COMPOUND)
+                            ? entry.getCompoundOrEmpty(TAG_CLAIM) : new CompoundTag(),
                     // Older saves have none: the border they were saved with is what they hold.
-                    entry.contains(TAG_RESERVED_RADIUS) ? entry.getInt(TAG_RESERVED_RADIUS) : radius));
+                    entry.contains(TAG_RESERVED_RADIUS) ? entry.getIntOr(TAG_RESERVED_RADIUS, 0) : radius));
         }
         if (growOldGenerated && growOldGeneratedVillages(villages)) migrated = true;
         return new Loaded(villages, migrated, loadedVillagers);
@@ -576,17 +578,17 @@ final class VillageRegistryCodec {
 
     @Nullable
     private static SavedBuilding loadSavedBuilding(CompoundTag tag) {
-        if (!tag.hasUUID(TAG_UUID) || !tag.contains(TAG_TYPE)
+        if (!LegacyNbt.hasUUID(tag, TAG_UUID) || !tag.contains(TAG_TYPE)
                 || !tag.contains(TAG_INTERIOR_DIRECTION)) return null;
-        Direction direction = Direction.byName(tag.getString(TAG_INTERIOR_DIRECTION));
+        Direction direction = Direction.byName(tag.getStringOr(TAG_INTERIOR_DIRECTION, ""));
         if (direction == null) return null;
-        String type = tag.getString(TAG_TYPE);
+        String type = tag.getStringOr(TAG_TYPE, "");
         if (!KNOWN_BUILDING_TYPES.contains(type)) {
             return null;
         }
         int expectedHousingCapacity = housingCapacityForType(type);
-        int savedHousingCapacity = tag.contains(TAG_HOUSING_CAPACITY, Tag.TAG_INT)
-                ? tag.getInt(TAG_HOUSING_CAPACITY)
+        int savedHousingCapacity = LegacyNbt.contains(tag, TAG_HOUSING_CAPACITY, Tag.TAG_INT)
+                ? tag.getIntOr(TAG_HOUSING_CAPACITY, 0)
                 : expectedHousingCapacity;
         // The tier encoded by the token/type is authoritative. This repairs a
         // missing or inconsistent capacity rather than restoring a house with
@@ -594,21 +596,21 @@ final class VillageRegistryCodec {
         int housingCapacity = savedHousingCapacity == expectedHousingCapacity
                 ? savedHousingCapacity : expectedHousingCapacity;
         return new SavedBuilding(
-                tag.getUUID(TAG_UUID),
+                LegacyNbt.getUUID(tag, TAG_UUID),
                 type,
                 new BlockPos(
-                        tag.getInt(TAG_DOOR_X),
-                        tag.getInt(TAG_DOOR_Y),
-                        tag.getInt(TAG_DOOR_Z)),
+                        tag.getIntOr(TAG_DOOR_X, 0),
+                        tag.getIntOr(TAG_DOOR_Y, 0),
+                        tag.getIntOr(TAG_DOOR_Z, 0)),
                 new BlockPos(
-                        tag.getInt(TAG_FRAME_X),
-                        tag.getInt(TAG_FRAME_Y),
-                        tag.getInt(TAG_FRAME_Z)),
+                        tag.getIntOr(TAG_FRAME_X, 0),
+                        tag.getIntOr(TAG_FRAME_Y, 0),
+                        tag.getIntOr(TAG_FRAME_Z, 0)),
                 direction,
                 housingCapacity,
-                tag.contains(TAG_WORK_SPOT_X, Tag.TAG_INT) && tag.contains(TAG_WORK_SPOT_Y, Tag.TAG_INT)
-                        && tag.contains(TAG_WORK_SPOT_Z, Tag.TAG_INT)
-                        ? new BlockPos(tag.getInt(TAG_WORK_SPOT_X), tag.getInt(TAG_WORK_SPOT_Y), tag.getInt(TAG_WORK_SPOT_Z))
+                LegacyNbt.contains(tag, TAG_WORK_SPOT_X, Tag.TAG_INT) && LegacyNbt.contains(tag, TAG_WORK_SPOT_Y, Tag.TAG_INT)
+                        && LegacyNbt.contains(tag, TAG_WORK_SPOT_Z, Tag.TAG_INT)
+                        ? new BlockPos(tag.getIntOr(TAG_WORK_SPOT_X, 0), tag.getIntOr(TAG_WORK_SPOT_Y, 0), tag.getIntOr(TAG_WORK_SPOT_Z, 0))
                         : null,
                 loadShell(tag));
     }
@@ -616,8 +618,8 @@ final class VillageRegistryCodec {
     /** A saved building's box; null in older saves, or a broken one. */
     @Nullable
     private static VillageManager.Shell loadShell(CompoundTag tag) {
-        if (!tag.contains(TAG_SHELL, Tag.TAG_INT_ARRAY)) return null;
-        int[] box = tag.getIntArray(TAG_SHELL);
+        if (!LegacyNbt.contains(tag, TAG_SHELL, Tag.TAG_INT_ARRAY)) return null;
+        int[] box = tag.getIntArray(TAG_SHELL).orElse(new int[0]);
         if (box.length != 4 || box[0] > box[2] || box[1] > box[3]) return null;
         return new VillageManager.Shell(box[0], box[1], box[2], box[3]);
     }
@@ -633,14 +635,14 @@ final class VillageRegistryCodec {
 
     @Nullable
     private static SavedBedAssignment loadSavedBedAssignment(CompoundTag tag) {
-        if (!tag.hasUUID(TAG_UUID) || !tag.hasUUID(TAG_BUILDING)) return null;
+        if (!LegacyNbt.hasUUID(tag, TAG_UUID) || !LegacyNbt.hasUUID(tag, TAG_BUILDING)) return null;
         return new SavedBedAssignment(
-                tag.getUUID(TAG_UUID),
-                tag.getUUID(TAG_BUILDING),
+                LegacyNbt.getUUID(tag, TAG_UUID),
+                LegacyNbt.getUUID(tag, TAG_BUILDING),
                 new BlockPos(
-                        tag.getInt(TAG_BED_X),
-                        tag.getInt(TAG_BED_Y),
-                        tag.getInt(TAG_BED_Z)),
-                tag.getBoolean("barracksCaptain"));
+                        tag.getIntOr(TAG_BED_X, 0),
+                        tag.getIntOr(TAG_BED_Y, 0),
+                        tag.getIntOr(TAG_BED_Z, 0)),
+                tag.getBooleanOr("barracksCaptain", false));
     }
 }

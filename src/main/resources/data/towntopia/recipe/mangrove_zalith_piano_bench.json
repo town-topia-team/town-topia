@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:mangrove_planks" },
-    "L": [ { "item": "minecraft:stripped_mangrove_log" }, { "item": "minecraft:stripped_mangrove_wood" } ]
+    "P": "minecraft:mangrove_planks",
+    "L": [
+      "minecraft:stripped_mangrove_log",
+      "minecraft:stripped_mangrove_wood"
+    ]
   },
   "pattern": [
     "PPP",

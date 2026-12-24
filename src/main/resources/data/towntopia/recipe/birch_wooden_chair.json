@@ -2,9 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": {
-      "item": "minecraft:birch_planks"
-    }
+    "P": "minecraft:birch_planks"
   },
   "pattern": [
     "P P",

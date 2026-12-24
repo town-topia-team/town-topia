@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.village.villagers.builder.plan.BuilderPlanItem;
 import com.alex.test.ModItems;
 import com.alex.test.client.BlueprintFiles;
@@ -25,8 +27,6 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.util.List;
 
@@ -61,32 +61,37 @@ public final class BuilderPlanClient {
         }
     }
 
-    private static final String CATEGORY = "key.categories.dynamicvillages";
+    /**
+     * The mod's controls category. 26.3 keys categories by id (label key {@code key.category.towntopia.main}) and
+     * each must be registered once ({@link #registerKeys}); the mod's other keys should use this one too.
+     */
+    public static final KeyMapping.Category CATEGORY = new KeyMapping.Category(
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(com.alex.test.DynamicVillages.MODID, "main"));
     static final KeyMapping TURN = new KeyMapping("key.dynamicvillages.plan_turn", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_R, CATEGORY);
     static final KeyMapping MIRROR = new KeyMapping("key.dynamicvillages.plan_mirror", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_M, CATEGORY);
     static final KeyMapping UP = new KeyMapping("key.dynamicvillages.plan_up", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_UP, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_PAGEUP, CATEGORY);
     static final KeyMapping DOWN = new KeyMapping("key.dynamicvillages.plan_down", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_DOWN, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_PAGEDOWN, CATEGORY);
 
     static final KeyMapping FORWARD = new KeyMapping("key.dynamicvillages.plan_forward", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_UP, CATEGORY);
     static final KeyMapping BACK = new KeyMapping("key.dynamicvillages.plan_back", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_DOWN, CATEGORY);
     static final KeyMapping LEFT_KEY = new KeyMapping("key.dynamicvillages.plan_left", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_LEFT, CATEGORY);
     static final KeyMapping RIGHT_KEY = new KeyMapping("key.dynamicvillages.plan_right", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_RIGHT, CATEGORY);
     static final KeyMapping LAYERS = new KeyMapping("key.dynamicvillages.plan_layers", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_L, CATEGORY);
     static final KeyMapping BIGGER = new KeyMapping("key.dynamicvillages.plan_bigger", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_EQUALS, CATEGORY);
     static final KeyMapping SMALLER = new KeyMapping("key.dynamicvillages.plan_smaller", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_MINUS, CATEGORY);
     static final KeyMapping HELP = new KeyMapping("key.dynamicvillages.plan_help", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, CATEGORY);
+            InputConstants.Type.KEYBOARD, InputConstants.KEY_H, CATEGORY);
 
     @Nullable private static Carried active;
     @Nullable private static PlanWorldGhost ghost;
@@ -103,6 +108,7 @@ public final class BuilderPlanClient {
     private static long flashUntil;
 
     public static void registerKeys(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
         event.register(TURN);
         event.register(MIRROR);
         event.register(UP);
@@ -144,7 +150,7 @@ public final class BuilderPlanClient {
     static void finishCopy(java.nio.file.Path path) {
         if (copyTool != null) copied = new CopiedBack(copyTool.villagerId, path);
         String file = path.getFileName().toString();
-        Minecraft.getInstance().gui.setOverlayMessage(Component.literal("Saved as " + file + " in Copied")
+        Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal("Saved as " + file + " in Copied")
                 .withStyle(ChatFormatting.GREEN), false);
         send(BuilderPlanPayloads.BACK_TO_DESK, BlockPos.ZERO, 0, 0);
     }
@@ -162,7 +168,7 @@ public final class BuilderPlanClient {
     public static void ended() {
         clearGhost();
         active = null;
-        if (Minecraft.getInstance().screen instanceof BuilderPlanScreen) Minecraft.getInstance().setScreen(null);
+        if (Minecraft.getInstance().gui.screen() instanceof BuilderPlanScreen) Minecraft.getInstance().gui.setScreen(null);
     }
 
     /** For a desk that just opened: the blueprint and spot a plan came back with, once. */
@@ -225,14 +231,14 @@ public final class BuilderPlanClient {
         if (!shown.valid() || shown.shape() == null || origin == null) return;
         BuildOrderClient.order(carried.villagerId(), carried.blueprint(), origin, shown.rotation(), shown.mirror(), give,
                 (ok, message) -> {
-                    Minecraft.getInstance().gui.setOverlayMessage(Component.literal(message)
+                    Minecraft.getInstance().gui.hud.setOverlayMessage(Component.literal(message)
                             .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
                     if (!ok) flash(message);
                 });
     }
 
     private static void send(int action, BlockPos origin, int sizeX, int sizeZ) {
-        PacketDistributor.sendToServer(new BuilderPlanPayloads.PlanAction(action, origin, sizeX, sizeZ));
+        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.PlanAction(action, origin, sizeX, sizeZ));
     }
 
     @Nullable
@@ -275,7 +281,7 @@ public final class BuilderPlanClient {
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        boolean holding = holding(minecraft) && minecraft.screen == null && (active != null || copyTool != null);
+        boolean holding = holding(minecraft) && minecraft.gui.screen() == null && (active != null || copyTool != null);
         // Pressed keys queue up; with no plan in hand they do nothing, and are dropped.
         // Rotate, flip, help and layers act once per press; holding them does nothing more.
         if (pressedOnce(TURN) && holding && ghost != null) ghost.turn(false);
@@ -299,13 +305,26 @@ public final class BuilderPlanClient {
         if (copyTool != null && holding(minecraft)) copyTool.tick(minecraft);
     }
 
+    /**
+     * The ghost and the copy box over the finished world. 1.21.1 drew them after the translucent blocks; on 26.3 that
+     * stage has a render pass of its own (and none at all with improved transparency), so they get their own pass
+     * after the level, before the hand: the same look, the world's depth still there to test against.
+     */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+    public static void onRenderLevel(RenderLevelStageEvent.AfterLevel event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (!holding(minecraft)) return;
-        if (ghost != null) ghost.render(minecraft, event.getCamera().getPosition());
-        if (copyTool != null) copyTool.render(minecraft, event.getCamera().getPosition());
+        if (!holding(minecraft) || ghost == null && copyTool == null) return;
+        net.minecraft.world.phys.Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        PlanWorldGhost shownGhost = ghost;
+        PlanCopyTool shownTool = copyTool;
+        // Uploads first: none may happen inside the pass.
+        if (shownGhost != null) shownGhost.prepare(minecraft);
+        if (shownTool != null) shownTool.prepare(minecraft, camera);
+        org.joml.Matrix4fc view = event.getModelViewMatrix();
+        com.alex.test.ui.render.WorldPass.draw("TownTopia Builder's plan", pass -> {
+            if (shownGhost != null) shownGhost.draw(pass, view, camera);
+            if (shownTool != null) shownTool.draw(pass, view, camera);
+        });
     }
 
     /** Right and left clicks with the plan in the main hand are the plan's, not the world's. */
@@ -340,7 +359,7 @@ public final class BuilderPlanClient {
                 tool.pickLooked(minecraft);
             } else if (tool.bytes() != null) {
                 String label = tool.label();
-                minecraft.setScreen(new BuilderPlanSaveScreen(label == null ? "Copied building" : label, tool.bytes()));
+                minecraft.gui.setScreen(new BuilderPlanSaveScreen(label == null ? "Copied building" : label, tool.bytes()));
             }
             return;
         }
@@ -348,7 +367,7 @@ public final class BuilderPlanClient {
         if (shown == null) return;
         if (sneaking && shown.pinned()) {
             if (shown.valid()) {
-                minecraft.setScreen(new BuilderPlanScreen(shown));
+                minecraft.gui.setScreen(new BuilderPlanScreen(shown));
             } else {
                 String reason = shown.reason();
                 flash(reason == null ? "It can't go here" : reason);
@@ -382,7 +401,7 @@ public final class BuilderPlanClient {
     @SubscribeEvent
     public static void onScroll(InputEvent.MouseScrollingEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (ghost == null || copyTool != null || minecraft.screen != null || !holding(minecraft)
+        if (ghost == null || copyTool != null || minecraft.gui.screen() != null || !holding(minecraft)
                 || !minecraft.player.isShiftKeyDown() || event.getScrollDeltaY() == 0) return;
         event.setCanceled(true);
         if (ghost.layer() >= 0) {
@@ -407,7 +426,7 @@ public final class BuilderPlanClient {
     @SubscribeEvent
     public static void onRenderGui(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.options.hideGui || minecraft.screen != null || !holding(minecraft)) return;
+        if (minecraft.gui.hud.isHidden() || minecraft.gui.screen() != null || !holding(minecraft)) return;
         if (active == null && copyTool == null) return;
         PlanHud.render(event.getGuiGraphics(), copyTool != null ? copyTool.hud(helpOpen) : hud());
     }

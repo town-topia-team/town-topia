@@ -5,26 +5,29 @@ import com.alex.test.entity.HealingOrbEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
  * Draws the cleric's healing orb the way vanilla draws a thrown snowball or an
  * experience orb: one 16x16 pixel-art sprite that always faces the camera,
  * crisp (cut out, not blended) and fully lit. The same drawing is used for the
- * orb resting on the cleric's palm ({@link #drawAt}), so the orb in the hand
- * and the one in the air are the same thing.
+ * orb resting on the cleric's palm ({@link #submitAt}), so the orb in the hand
+ * and the one in the air are the same thing. 26.3: extracted, then submitted.
  */
-public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
+public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity, HealingOrbRenderer.State> {
 
-    public static final ResourceLocation CORE = ResourceLocation.fromNamespaceAndPath(
+    public static final Identifier CORE = Identifier.fromNamespaceAndPath(
             DynamicVillages.MODID, "textures/entity/healing_orb.png");
 
     /**
@@ -33,20 +36,34 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
      */
     private static final float SPRITE_RADIUS = 0.25f;
 
+    public static class State extends EntityRenderState {
+        float time;
+    }
+
     public HealingOrbRenderer(EntityRendererProvider.Context context) {
         super(context);
     }
 
     @Override
-    public void render(HealingOrbEntity orb, float yaw, float partialTick,
-                       PoseStack poseStack, MultiBufferSource buffers, int packedLight) {
+    public State createRenderState() {
+        return new State();
+    }
+
+    @Override
+    public void extractRenderState(HealingOrbEntity orb, State state, float partialTick) {
+        super.extractRenderState(orb, state, partialTick);
+        state.time = orb.tickCount + partialTick;
+    }
+
+    @Override
+    public void submit(State state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
         poseStack.pushPose();
         // Centred on the orb's own position, not its hitbox's middle: it leaves
         // from exactly where the palm orb was, and lands where it is aimed.
-        poseStack.mulPose(entityRenderDispatcher.cameraOrientation());
-        draw(poseStack, buffers, orb.tickCount + partialTick, 1f);
+        poseStack.rotate(camera.orientation);
+        draw(poseStack, collector, state.time, 1f);
         poseStack.popPose();
-        super.render(orb, yaw, partialTick, poseStack, buffers, packedLight);
+        super.submit(state, poseStack, collector, camera);
     }
 
     /**
@@ -54,19 +71,20 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
      * turned to face the camera. For drawing inside another renderer, whose
      * pose carries rotations and scales of its own: only the position is kept.
      */
-    public static void drawAt(PoseStack poseStack, MultiBufferSource buffers, float time, float size) {
+    public static void submitAt(PoseStack poseStack, SubmitNodeCollector collector, float time, float size) {
         Vector3f centre = poseStack.last().pose().transformPosition(new Vector3f());
+        Quaternionf facing = Minecraft.getInstance().gameRenderer.mainCamera().rotation();
         poseStack.pushPose();
         PoseStack.Pose pose = poseStack.last();
-        pose.pose().identity().translate(centre)
-                .rotate(Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
+        pose.pose().identity().translate(centre).rotate(facing);
         pose.normal().identity();
-        draw(poseStack, buffers, time, size);
+        draw(poseStack, collector, time, size);
         poseStack.popPose();
     }
 
-    private static void draw(PoseStack poseStack, MultiBufferSource buffers, float time, float size) {
-        quad(poseStack.last(), buffers.getBuffer(RenderType.entityCutoutNoCull(CORE)), SPRITE_RADIUS * size, 255);
+    private static void draw(PoseStack poseStack, SubmitNodeCollector collector, float time, float size) {
+        float r = SPRITE_RADIUS * size;
+        collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(CORE), (pose, buffer) -> quad(pose, buffer, r, 255));
     }
 
     private static void quad(PoseStack.Pose pose, VertexConsumer buffer, float r, int alpha) {
@@ -83,12 +101,7 @@ public class HealingOrbRenderer extends EntityRenderer<HealingOrbEntity> {
                 .setColor(255, 255, 255, alpha)
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(LightTexture.FULL_BRIGHT)
+                .setLight(LightCoordsUtil.FULL_BRIGHT)
                 .setNormal(pose, 0f, 1f, 0f);
-    }
-
-    @Override
-    public ResourceLocation getTextureLocation(HealingOrbEntity orb) {
-        return CORE;
     }
 }

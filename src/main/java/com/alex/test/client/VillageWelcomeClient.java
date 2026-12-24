@@ -14,6 +14,6 @@ public final class VillageWelcomeClient {
 
     public static void show(VillageWelcome.Shown shown) {
         if (!ClientConfig.showVillageWelcome()) return;
-        Minecraft.getInstance().gui.setOverlayMessage(shown.line(), false);
+        Minecraft.getInstance().gui.hud.setOverlayMessage(shown.line(), false);
     }
 }

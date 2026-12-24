@@ -21,8 +21,8 @@ public final class CreativeItemBinding {
         if (!player.isCreative() || stack.isEmpty() || VillageTokenBinding.isBound(stack)) return;
         // A fresh Town Hall founds a new village; bound to a neighbour it would be a rejected copy.
         if (ItemFrameTokenRegistry.tokenType(stack) == ItemFrameTokenRegistry.TokenType.TOWN_HALL) return;
-        VillageManager village = VillageManagerRegistry.get(player.server)
-                .findNearestVillage(player.serverLevel(), player.blockPosition(), NEARBY_BLOCKS);
+        VillageManager village = VillageManagerRegistry.get(player.level().getServer())
+                .findNearestVillage(player.level(), player.blockPosition(), NEARBY_BLOCKS);
         if (village != null) VillageTokenBinding.bind(stack, village);
     }
 }

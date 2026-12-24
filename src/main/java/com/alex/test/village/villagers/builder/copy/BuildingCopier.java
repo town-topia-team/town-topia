@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.copy;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.block.ZalithPianoBlock;
 import com.alex.test.village.VillageManager;
@@ -241,7 +243,7 @@ public final class BuildingCopier {
                     if (state.hasBlockEntity()) {
                         BlockEntity entity = level.getBlockEntity(pos.set(x, y, z));
                         if (entity != null) {
-                            CompoundTag nbt = entity.saveWithId(level.registryAccess());
+                            CompoundTag nbt = LegacyNbt.saveBlockEntity(entity, level.registryAccess());
                             nbt.remove("x");
                             nbt.remove("y");
                             nbt.remove("z");
@@ -385,7 +387,7 @@ public final class BuildingCopier {
         if (sx > MAX_BOX_AXIS || sy > MAX_BOX_AXIS || sz > MAX_BOX_AXIS) {
             return Result.failed("The box is too big: at most " + MAX_BOX_AXIS + " blocks each way.");
         }
-        if (y0 < level.getMinBuildHeight() || y1 >= level.getMaxBuildHeight()) {
+        if (y0 < level.getMinY() || y1 >= (level.getMaxY() + 1)) {
             return Result.failed("The box goes out of the world.");
         }
         AABB border = village.borderBounds();
@@ -422,7 +424,7 @@ public final class BuildingCopier {
                     if (state.hasBlockEntity()) {
                         BlockEntity entity = level.getBlockEntity(pos);
                         if (entity != null) {
-                            CompoundTag nbt = entity.saveWithId(level.registryAccess());
+                            CompoundTag nbt = LegacyNbt.saveBlockEntity(entity, level.registryAccess());
                             nbt.remove("x");
                             nbt.remove("y");
                             nbt.remove("z");
@@ -479,8 +481,8 @@ public final class BuildingCopier {
             maxX = Math.min(maxX, borderBox[2]);
             maxZ = Math.min(maxZ, borderBox[3]);
         }
-        int minY = Math.max(level.getMinBuildHeight(), centre.getY() - reach);
-        int maxY = Math.min(level.getMaxBuildHeight() - 1, centre.getY() + reach);
+        int minY = Math.max(level.getMinY(), centre.getY() - reach);
+        int maxY = Math.min((level.getMaxY() + 1) - 1, centre.getY() + reach);
         if (building != null) {
             // A known building stays near its rooms, so nothing it touches can drag the search away.
             BlockPos lo = building.shellMin(), hi = building.shellMax();

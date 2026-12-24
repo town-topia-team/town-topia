@@ -5,7 +5,7 @@ import com.alex.test.village.claims.ClaimLock;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,18 +15,18 @@ import java.util.List;
  * refused there (village claims rounds 5-6; since round 9 a mask from the village's grid), so the game refuses the
  * same clicks the server does (no cracks, no ghost blocks, no door flicking open). The whole list each time.
  */
-public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked> squares) implements CustomPacketPayload {
+public record ClaimLandPayload(Identifier dimension, List<ClaimLock.Locked> squares) implements CustomPacketPayload {
 
     /** Villages, plus each one's own buildings past its protected square: more is not expected; the rest are left to the server. */
     private static final int MAX_SQUARES = 1024;
 
     public static final Type<ClaimLandPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "claim_land"));
+            new Type<>(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "claim_land"));
 
     public static final StreamCodec<FriendlyByteBuf, ClaimLandPayload> STREAM_CODEC = new StreamCodec<>() {
         @Override
         public ClaimLandPayload decode(FriendlyByteBuf buf) {
-            ResourceLocation dimension = buf.readResourceLocation();
+            Identifier dimension = buf.readIdentifier();
             int count = Math.min(buf.readVarInt(), MAX_SQUARES);
             List<ClaimLock.Locked> squares = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
@@ -38,7 +38,7 @@ public record ClaimLandPayload(ResourceLocation dimension, List<ClaimLock.Locked
 
         @Override
         public void encode(FriendlyByteBuf buf, ClaimLandPayload payload) {
-            buf.writeResourceLocation(payload.dimension());
+            buf.writeIdentifier(payload.dimension());
             int count = Math.min(payload.squares().size(), MAX_SQUARES);
             buf.writeVarInt(count);
             for (int i = 0; i < count; i++) {

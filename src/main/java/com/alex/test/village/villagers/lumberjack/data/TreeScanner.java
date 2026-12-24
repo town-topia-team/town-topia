@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.lumberjack.data;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.knowledge.SectionPalettes;
@@ -83,8 +85,8 @@ public final class TreeScanner {
         private Sweep(ServerLevel level, NavGraph graph, Predicate<BlockPos> protectedPosition) {
             this.level = level;
             this.protectedPosition = protectedPosition;
-            int levelMinY = level.getMinBuildHeight();
-            levelMaxY = level.getMaxBuildHeight() - 1;
+            int levelMinY = level.getMinY();
+            levelMaxY = (level.getMaxY() + 1) - 1;
             // The nav graph only contains terrain connected to the village.  Its
             // highest node can therefore be far below the outdoor surface for an
             // underground town hall; a fixed offset from that node misses trees.
@@ -149,7 +151,7 @@ public final class TreeScanner {
                 if (!TreeStructure.isUpright(state)) continue; // laid on its side: a build
 
                 BlockState below = level.getBlockState(candidate.below());
-                if (!below.blocksMotion())    continue; // not solid ground
+                if (!Legacy.blocksMotion(below))    continue; // not solid ground
                 if (below.is(BlockTags.LOGS)) continue; // mid-trunk, not base
 
                 TreeStructure tree = TreeStructure.inspect(level, candidate, protectedPosition);
@@ -185,7 +187,7 @@ public final class TreeScanner {
                     BlockState state = level.getBlockState(check);
                     if (!state.is(BlockTags.LOGS) || !TreeStructure.isUpright(state)) continue;
                     BlockState below = level.getBlockState(check.below());
-                    if (below.blocksMotion() && !below.is(BlockTags.LOGS)) return check;
+                    if (Legacy.blocksMotion(below) && !below.is(BlockTags.LOGS)) return check;
                 }
             }
         }

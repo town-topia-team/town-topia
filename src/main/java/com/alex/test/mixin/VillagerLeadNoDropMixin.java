@@ -1,6 +1,8 @@
 package com.alex.test.mixin;
 
 import com.alex.test.entity.NpcEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.Mob;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,13 +15,21 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * already take the leash off without an item; this covers the ways vanilla
  * and other mods end a leash themselves (the animal dies on the lead, the
  * villager dies or is removed, a pet teleports back to its owner).
+ *
+ * <p>26.3: {@code Mob.dropLeash(boolean, boolean)} is gone. Every leash that comes
+ * off, with an item ({@code dropLeash()}) or without ({@code removeLeash()}), ends in
+ * the private static {@code Leashable.dropLeash(entity, sendPacket, dropLead)}, so the
+ * "drop the item" flag is switched off there. That method sits in an interface, hence
+ * the interface mixin and the static handler. Mobs only, as in 1.21.1.
  */
-@Mixin(Mob.class)
-public abstract class VillagerLeadNoDropMixin {
+// PORT-CHECK: the mod's first hook into an interface (Mixin allows it from Java 9 on, handler private static).
+// Confirm at game start that it applies, and in game that a led animal dying leaves no lead item.
+@Mixin(Leashable.class)
+public interface VillagerLeadNoDropMixin {
 
-    @ModifyVariable(method = "dropLeash(ZZ)V", at = @At("HEAD"), ordinal = 1, argsOnly = true)
-    private boolean dynamicvillages$keepVillagerLead(boolean dropItem) {
-        if (dropItem && ((Mob) (Object) this).getLeashHolder() instanceof NpcEntity) return false;
-        return dropItem;
+    @ModifyVariable(method = "dropLeash(Lnet/minecraft/world/entity/Entity;ZZ)V", at = @At("HEAD"), ordinal = 1, argsOnly = true)
+    private static boolean dynamicvillages$keepVillagerLead(boolean dropLead, Entity entity) {
+        if (dropLead && entity instanceof Mob mob && mob.getLeashHolder() instanceof NpcEntity) return false;
+        return dropLead;
     }
 }

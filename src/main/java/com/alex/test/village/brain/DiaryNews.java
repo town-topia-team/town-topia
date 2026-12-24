@@ -70,7 +70,7 @@ public final class DiaryNews {
     /** A merchant opened its stall near {@code at}. */
     public static void onMerchant(VillageManager village, ServerLevel level, BlockPos at) {
         try {
-            long day = EveningSchedule.dayIndex(level.getDayTime());
+            long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
             Long last = MERCHANT_DAY.put(village.getVillageId(), day);
             if (last != null && last == day) return;
             for (VillagerModel member : List.copyOf(village.getVillagers())) {
@@ -146,7 +146,7 @@ public final class DiaryNews {
         args[0] = code;
         args[1] = who;
         for (int i = 0; i < names.size(); i++) args[2 + i] = json(names.get(i));
-        DiaryBook.add(npc, level.getDayTime(), "EVENT", args);
+        DiaryBook.add(npc, level.getOverworldClockTime(), "EVENT", args);
     }
 
     private static String json(Component name) {

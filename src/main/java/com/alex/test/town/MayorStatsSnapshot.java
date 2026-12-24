@@ -1,5 +1,7 @@
 package com.alex.test.town;
 
+import com.alex.test.util.Legacy;
+
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
 
@@ -56,12 +58,12 @@ public record MayorStatsSnapshot(
 
     public void write(RegistryFriendlyByteBuf buffer) {
         buffer.writeVarInt(buildingCount);
-        buffer.writeCollection(buildings, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
-        buffer.writeCollection(buildingInstances, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        Legacy.writeCollection(buffer, buildings, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        Legacy.writeCollection(buffer, buildingInstances, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
         buffer.writeVarInt(villagerCount);
-        buffer.writeCollection(villagers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        Legacy.writeCollection(buffer, villagers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
         buffer.writeVarInt(villageSize);
-        buffer.writeCollection(offers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
+        Legacy.writeCollection(buffer, offers, (buf, entry) -> entry.write((RegistryFriendlyByteBuf) buf));
         buffer.writeBoolean(birthsEnabled);
         buffer.writeVarInt(minerSideBranchDistance);
         buffer.writeVarInt(playerHurtBell);
@@ -73,15 +75,15 @@ public record MayorStatsSnapshot(
     public static MayorStatsSnapshot read(RegistryFriendlyByteBuf buffer) {
         int buildingCount = buffer.readVarInt();
         List<BuildingStatsEntry> buildings =
-                buffer.readList(buf -> BuildingStatsEntry.read((RegistryFriendlyByteBuf) buf));
+                Legacy.readList(buffer, buf -> BuildingStatsEntry.read((RegistryFriendlyByteBuf) buf));
         List<BuildingInstanceEntry> buildingInstances =
-                buffer.readList(buf -> BuildingInstanceEntry.read((RegistryFriendlyByteBuf) buf));
+                Legacy.readList(buffer, buf -> BuildingInstanceEntry.read((RegistryFriendlyByteBuf) buf));
         int villagerCount = buffer.readVarInt();
         List<VillagerStatsEntry> villagers =
-                buffer.readList(buf -> VillagerStatsEntry.read((RegistryFriendlyByteBuf) buf));
+                Legacy.readList(buffer, buf -> VillagerStatsEntry.read((RegistryFriendlyByteBuf) buf));
         int villageSize = buffer.readVarInt();
         List<TradeOfferEntry> offers =
-                buffer.readList(buf -> TradeOfferEntry.read((RegistryFriendlyByteBuf) buf));
+                Legacy.readList(buffer, buf -> TradeOfferEntry.read((RegistryFriendlyByteBuf) buf));
         boolean birthsEnabled = buffer.readBoolean();
         int minerSideBranchDistance = buffer.readVarInt();
         int playerHurtBell = buffer.readVarInt();

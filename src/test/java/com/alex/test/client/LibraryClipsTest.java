@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class LibraryClipsTest {
 
     private static final Path ASSETS = Path.of("src/main/resources/assets/towntopia");
-    private static final Path CLIPS = ASSETS.resolve("animations/library.animation.json");
+    private static final Path CLIPS = ASSETS.resolve("geckolib/animations/library.animation.json");
     /** A reader wants every one of these; the walk's clip is only an arm. */
     private static final Set<String> SEATED_BONES = Set.of("left_arm", "right_arm", "left_leg", "right_leg", "hips", "head", "body");
 
@@ -162,7 +162,7 @@ class LibraryClipsTest {
     /** Read as text: these classes need GeckoLib and Minecraft, which are not here. */
     @Test
     void theGameKnowsTheFile() throws IOException {
-        assertTrue(Files.readString(Path.of("src/main/java/com/alex/test/animation/LibraryClips.java")).contains("\"animations/library.animation.json\""));
+        assertTrue(Files.readString(Path.of("src/main/java/com/alex/test/animation/LibraryClips.java")).contains("FILE = \"library\""));
         assertTrue(Files.readString(Path.of("src/main/java/com/alex/test/client/VillagerGeoModel.java")).contains("LibraryClips.FILE"));
     }
 

@@ -1,6 +1,6 @@
 package com.alex.test.client;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -74,7 +74,7 @@ public final class VillageOverviewParts {
         /** How tall the section is at this width. */
         int height(UUID villageId, int width);
 
-        void render(GuiGraphics graphics, UUID villageId, int x, int y, int width, int mouseX, int mouseY);
+        void render(GuiGraphicsExtractor graphics, UUID villageId, int x, int y, int width, int mouseX, int mouseY);
 
         /** True when the click was yours. */
         default boolean mouseClicked(UUID villageId, double mouseX, double mouseY, int x, int y, int width) {
@@ -86,10 +86,15 @@ public final class VillageOverviewParts {
             return false;
         }
 
+        /**
+         * {@code keyCode} is one of {@code InputConstants.KEY_*} (never a GLFW number), {@code scanCode} the game's
+         * {@code KeyEvent.keycode()}; {@code modifiers} are bits: Shift 1, Ctrl 2, Alt 4.
+         */
         default boolean keyPressed(int keyCode, int scanCode, int modifiers) {
             return false;
         }
 
+        /** One char at a time (a rare wide symbol comes as two calls); {@code modifiers} as in {@link #keyPressed}. */
         default boolean charTyped(char typed, int modifiers) {
             return false;
         }

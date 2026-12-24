@@ -6,10 +6,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.Item;
@@ -126,10 +126,10 @@ public final class BlueprintThemes {
     }
 
     private static void loadShipped(ResourceManager resources, List<Theme> out) {
-        Map<ResourceLocation, Resource> found = resources.listResources(ROOT,
+        Map<Identifier, Resource> found = resources.listResources(ROOT,
                 location -> location.getPath().endsWith("/theme.json"));
-        for (Map.Entry<ResourceLocation, Resource> each : found.entrySet()) {
-            ResourceLocation json = each.getKey();
+        for (Map.Entry<Identifier, Resource> each : found.entrySet()) {
+            Identifier json = each.getKey();
             String folder = json.getPath().substring(0, json.getPath().lastIndexOf('/'));
             String folderName = folder.substring(folder.lastIndexOf('/') + 1);
             JsonObject root;
@@ -141,7 +141,7 @@ public final class BlueprintThemes {
                 problem = "Its theme.json can't be read.";
             }
             // Every building file in the folder, by file name, for the list below.
-            Map<String, ResourceLocation> files = new LinkedHashMap<>();
+            Map<String, Identifier> files = new LinkedHashMap<>();
             resources.listResources(folder, location -> BlueprintFiles.hasBlueprintExtension(fileName(location.getPath())))
                     .keySet().stream().sorted()
                     .forEach(location -> files.put(fileName(location.getPath()), location));
@@ -149,7 +149,7 @@ public final class BlueprintThemes {
             List<Building> buildings = new ArrayList<>();
             int missing = 0;
             for (Wanted wanted : wanted(root, files.keySet())) {
-                ResourceLocation location = files.get(wanted.file());
+                Identifier location = files.get(wanted.file());
                 if (location == null) {
                     missing++;
                     continue;
@@ -232,8 +232,8 @@ public final class BlueprintThemes {
 
     private static Header header(JsonObject root, String folderName) {
         Item icon = Items.BRICKS;
-        ResourceLocation iconId = ResourceLocation.tryParse(string(root, "icon", ""));
-        if (iconId != null && BuiltInRegistries.ITEM.containsKey(iconId)) icon = BuiltInRegistries.ITEM.get(iconId);
+        Identifier iconId = Identifier.tryParse(string(root, "icon", ""));
+        if (iconId != null && BuiltInRegistries.ITEM.containsKey(iconId)) icon = BuiltInRegistries.ITEM.getValue(iconId);
         return new Header(string(root, "name", pretty(folderName)), string(root, "author", ""),
                 string(root, "description", ""), icon);
     }

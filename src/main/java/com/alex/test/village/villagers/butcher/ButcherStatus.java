@@ -37,7 +37,7 @@ public final class ButcherStatus {
     private ButcherStatus() {}
 
     public static String get(NpcEntity npc) {
-        return npc.getBrainData().getString(TAG_STATUS);
+        return npc.getBrainData().getStringOr(TAG_STATUS, "");
     }
 
     /**

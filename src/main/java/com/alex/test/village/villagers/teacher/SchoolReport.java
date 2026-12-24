@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.teacher;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
@@ -35,8 +37,8 @@ public final class SchoolReport {
                             : " (Lv " + model.brain().teacherSkillLevel() + ")"));
                 }
             } else if (npc != null && profession == Profession.CHILD
-                    && school.getItemFrameId().equals(npc.getBrainData().hasUUID(SchoolClasses.TAG_PUPIL_SCHOOL)
-                    ? npc.getBrainData().getUUID(SchoolClasses.TAG_PUPIL_SCHOOL) : null)) {
+                    && school.getItemFrameId().equals(LegacyNbt.hasUUID(npc.getBrainData(), SchoolClasses.TAG_PUPIL_SCHOOL)
+                    ? LegacyNbt.getUUID(npc.getBrainData(), SchoolClasses.TAG_PUPIL_SCHOOL) : null)) {
                 enrolled++;
             }
         }
@@ -71,7 +73,7 @@ public final class SchoolReport {
         }
         rows.add("Classes\t" + lecterns.size() + " (" + desks + " desks, " + places + " places)");
         rows.add("Now\t" + now);
-        rows.add("Next bell\t" + SchoolDay.nextBell(level.getDayTime(), true));
+        rows.add("Next bell\t" + SchoolDay.nextBell(level.getOverworldClockTime(), true));
         return rows;
     }
 }

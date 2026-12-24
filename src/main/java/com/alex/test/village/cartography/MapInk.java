@@ -39,7 +39,7 @@ public final class MapInk {
     }
 
     private static byte ink(ServerLevel level, LevelChunk chunk, int x, int y, int z, int northY, BlockPos.MutableBlockPos pos) {
-        int bottom = level.getMinBuildHeight();
+        int bottom = level.getMinY();
         if (y < bottom) return MapColor.NONE.getPackedId(MapColor.Brightness.NORMAL);
         at(chunk, x, y, z, pos);
         BlockState state = chunk.getBlockState(pos);
@@ -71,7 +71,7 @@ public final class MapInk {
 
     /** The highest block with a colour of its own (glass has none), or below the world when there is none. */
     private static int top(ServerLevel level, LevelChunk chunk, int x, int z, int townHallY, BlockPos.MutableBlockPos pos) {
-        int bottom = level.getMinBuildHeight();
+        int bottom = level.getMinY();
         int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
         if (level.dimensionType().hasCeiling()) {
             y = Math.min(y, townHallY + UNDER_ROOF);

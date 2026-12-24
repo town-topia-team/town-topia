@@ -50,7 +50,7 @@ public final class MayorBook {
      */
     public static boolean belongs(ServerPlayer player, @Nullable VillageManager village) {
         if (village == null) return false;
-        if (!VillageManagerRegistry.get(player.server).claimsEnabled()) return true;
+        if (!VillageManagerRegistry.get(player.level().getServer()).claimsEnabled()) return true;
         if (!village.claim().hasOwner()) return false;
         ClaimRank rank = village.claim().rankOf(player.getUUID());
         return rank == ClaimRank.OWNER || rank == ClaimRank.OFFICER || rank == ClaimRank.FRIEND;
@@ -59,8 +59,8 @@ public final class MayorBook {
     /** The running village this player stands in and belongs to, or null. */
     @Nullable
     public static VillageManager villageAround(ServerPlayer player) {
-        VillageManager village = VillageManagerRegistry.get(player.server)
-                .findVillageAt(player.serverLevel(), player.blockPosition());
+        VillageManager village = VillageManagerRegistry.get(player.level().getServer())
+                .findVillageAt(player.level(), player.blockPosition());
         return belongs(player, village) ? village : null;
     }
 
@@ -68,10 +68,10 @@ public final class MayorBook {
     public static void open(ServerPlayer player) {
         // Only from the open world: a button held down on a slow server must not build one window after another.
         if (player.isSpectator() || !carries(player) || player.containerMenu != player.inventoryMenu) return;
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         VillageManager village = villageAround(player);
         if (village == null) {
-            VillageManager paused = VillageManagerRegistry.get(player.server)
+            VillageManager paused = VillageManagerRegistry.get(player.level().getServer())
                     .findPausedVillageAt(level, player.blockPosition());
             openGuide(player, belongs(player, paused) ? MayorBookPayloads.PAUSED : MayorBookPayloads.OUTSIDE);
             return;
@@ -129,7 +129,7 @@ public final class MayorBook {
     /** What the window is told about this player and the book. */
     public static MayorBookInfo infoFor(Player player, @Nullable VillageManager village, boolean byBook) {
         if (!(player instanceof ServerPlayer serverPlayer)) return new MayorBookInfo(byBook, true, -1L, 0, 0, 0, false);
-        MayorBookData data = MayorBookData.get(serverPlayer.server);
+        MayorBookData data = MayorBookData.get(serverPlayer.level().getServer());
         boolean steps = byBook && village != null;
         int done = steps ? data.tickSteps(village) : 0;
         return new MayorBookInfo(byBook, data.hasTaken(serverPlayer),
@@ -201,6 +201,6 @@ public final class MayorBook {
         // The Mayor's menu has no slots, so the inventory must be sent by hand while it is open.
         player.inventoryMenu.broadcastFullState();
         player.level().playSound(null, player.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4F, 1.0F);
-        MayorBookData.get(player.server).markTaken(player);
+        MayorBookData.get(player.level().getServer()).markTaken(player);
     }
 }

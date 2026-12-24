@@ -1,6 +1,6 @@
 package com.alex.test.village.villagers.farmer.crops;
 
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 
@@ -14,7 +14,7 @@ import java.util.Optional;
  * not from Java source.
  */
 public record CropDefinition(
-        ResourceLocation id,
+        Identifier id,
         ItemMatcher plantingItem,
         BlockMatcher cropBlock,
         CropMaturity maturity,

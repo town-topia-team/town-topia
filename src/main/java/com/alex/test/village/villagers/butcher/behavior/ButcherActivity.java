@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.butcher.behavior;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityTypes;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageDays;
@@ -44,9 +48,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Saddleable;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -925,7 +928,7 @@ public final class ButcherActivity extends WorkActivity {
     /** One blow at the animal, the blade landing {@link #STRIKE_TICKS} in. */
     private void startSwing(Context ctx) {
         equipSword(ctx);
-        ctx.npc().swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(ctx.npc(), InteractionHand.MAIN_HAND);
         // Level 50's one clean stroke is the last one: a weaker sword's blows before it are ordinary ones.
         boolean clean = ButcherBalance.alwaysCrit(skillLevel(ctx)) && target.getHealth() <= blowDamage(ctx, swordInPack(ctx));
         ctx.npc().startWorkAnimation(ButcherMoves.blow(target, clean), 1f);
@@ -997,7 +1000,7 @@ public final class ButcherActivity extends WorkActivity {
         // A player's sword: Looting on the kill at its share (PlayerGear).
         Vec3 stood = animal.getDeltaMovement();
         boolean landed = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(ctx.npc(),
-                () -> animal.hurt(ctx.npc().damageSources().mobAttack(ctx.npc()), damage));
+                () -> animal.hurtOrSimulate(ctx.npc().damageSources().mobAttack(ctx.npc()), damage));
         animal.setDeltaMovement(stood);   // on the lead and held: a blow does not throw it across the room
         if (landed) {
             ctx.level().playSound(null, animal.blockPosition(),
@@ -1166,8 +1169,8 @@ public final class ButcherActivity extends WorkActivity {
     private BlockPos leftBehind(Context ctx) {
         var data = ctx.npc().getBrainData();
         if (!data.contains(TAG_DROPS_AT)) return null;
-        BlockPos at = BlockPos.of(data.getLong(TAG_DROPS_AT));
-        long lain = ctx.level().getGameTime() - data.getLong(TAG_DROPS_SINCE);
+        BlockPos at = BlockPos.of(data.getLongOr(TAG_DROPS_AT, 0L));
+        long lain = ctx.level().getGameTime() - data.getLongOr(TAG_DROPS_SINCE, 0L);
         UUID me = ctx.npc().getUUID();
         if (lain >= 0 && lain <= DROPS_LAST_TICKS && at.closerThan(ctx.npc().blockPosition(), DROPS_BACK_RANGE) && ctx.level().isLoaded(at)
                 && !ctx.level().getEntitiesOfClass(ItemEntity.class, new AABB(at).inflate(COLLECT_RADIUS),
@@ -1739,7 +1742,7 @@ public final class ButcherActivity extends WorkActivity {
 
     /** A player's animal, never culled: named (a pet) or saddled (a ride, its saddle the player's). */
     public static boolean isPlayersAnimal(Animal animal) {
-        return animal.hasCustomName() || animal instanceof Saddleable ride && ride.isSaddled();
+        return animal.hasCustomName() || animal.isSaddled();
     }
 
     private static String whyPlayers(Animal animal) {
@@ -1933,8 +1936,8 @@ public final class ButcherActivity extends WorkActivity {
         Map<Item, Integer> yield = new LinkedHashMap<>();
         Item meat = RanchAnimals.meatFor(type);
         if (meat == null) return yield;
-        int meatCount = type == EntityType.CHICKEN ? 1
-                : type == EntityType.SHEEP ? 1 + random.nextInt(2) : 1 + random.nextInt(3);
+        int meatCount = type == EntityTypes.CHICKEN ? 1
+                : type == EntityTypes.SHEEP ? 1 + random.nextInt(2) : 1 + random.nextInt(3);
         yield.put(meat, meatCount + ButcherDrops.extraMeat(level, random));
         if (wool != null) yield.merge(wool, 1, Integer::sum);
         Item hide = ButcherDrops.hideFor(type);
@@ -1978,16 +1981,16 @@ public final class ButcherActivity extends WorkActivity {
     }
 
     private static long today(Context ctx) {
-        return VillageDays.dayIndex(ctx.level().getDayTime());
+        return VillageDays.dayIndex(ctx.level().getOverworldClockTime());
     }
 
     private static boolean sharpenedToday(Context ctx) {
         CompoundTag data = ctx.npc().getBrainData();
-        return data.contains(TAG_SHARPEN_DAY) && data.getLong(TAG_SHARPEN_DAY) == today(ctx);
+        return data.contains(TAG_SHARPEN_DAY) && data.getLongOr(TAG_SHARPEN_DAY, 0L) == today(ctx);
     }
 
     private void sharpen(Context ctx) {
-        int repair = sharpenSword(ctx.npc(), ctx.level().random);
+        int repair = sharpenSword(ctx.npc(), ctx.level().getRandom());
         if (repair >= 0) diary(ctx, "BUTCHER sharpened the sword (+" + repair + ")");
     }
 
@@ -2028,7 +2031,7 @@ public final class ButcherActivity extends WorkActivity {
 
     /** Whether the butcher with {@code data} went to the grindstone on village day {@code day} (the away catch-up). */
     public static boolean sharpenedOn(CompoundTag data, long day) {
-        return data.contains(TAG_SHARPEN_DAY) && data.getLong(TAG_SHARPEN_DAY) == day;
+        return data.contains(TAG_SHARPEN_DAY) && data.getLongOr(TAG_SHARPEN_DAY, 0L) == day;
     }
 
     /**
@@ -2036,7 +2039,7 @@ public final class ButcherActivity extends WorkActivity {
      * (the Butchery window). Set when it sets off, so an unreachable grindstone still counts.
      */
     public static long sharpenDay(CompoundTag data) {
-        return data.contains(TAG_SHARPEN_DAY) ? data.getLong(TAG_SHARPEN_DAY) : Long.MIN_VALUE;
+        return data.contains(TAG_SHARPEN_DAY) ? data.getLongOr(TAG_SHARPEN_DAY, 0L) : Long.MIN_VALUE;
     }
 
     /** Marks village day {@code day}'s grindstone visit as done, as {@link #afterKill} does. */

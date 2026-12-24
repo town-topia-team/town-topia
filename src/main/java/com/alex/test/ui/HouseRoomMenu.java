@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
@@ -22,7 +24,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -259,7 +261,7 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
             Profession profession = npc != null ? npc.getProfession() : null;
             // Only mages may be given a Mage Tower bed, so only mages are offered.
             if (tower && profession != Profession.MAGE) continue;
-            Item icon = BuiltInRegistries.ITEM.get(ResourceLocation.parse(TownStatsService.professionIcon(profession)));
+            Item icon = BuiltInRegistries.ITEM.getValue(Identifier.parse(TownStatsService.professionIcon(profession)));
             var claim = village.bedClaimOf(model.npcId);
             HomeKind home = claim == null ? HomeKind.NONE
                     : houseId.equals(claim.buildingId()) ? HomeKind.HERE : HomeKind.ELSEWHERE;
@@ -347,12 +349,12 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     public static void writeSnapshot(FriendlyByteBuf buffer, Snapshot snapshot) {
         buffer.writeBoolean(snapshot.houseValid());
-        buffer.writeCollection(snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeFloat(snapshot.space());
         buffer.writeVarInt(snapshot.lowCeilingTiles());
         buffer.writeVarInt(snapshot.recognisedBeds());
         buffer.writeBoolean(snapshot.captainSlotReserved());
-        buffer.writeCollection(snapshot.beds(), (buf, bed) -> {
+        Legacy.writeCollection(buffer, snapshot.beds(), (buf, bed) -> {
             buf.writeBlockPos(bed.head());
             buf.writeBoolean(bed.foot() != null);
             if (bed.foot() != null) buf.writeBlockPos(bed.foot());
@@ -361,22 +363,22 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
             if (bed.owner() != null) buf.writeUUID(bed.owner());
             buf.writeUtf(bed.ownerName(), 64);
         });
-        buffer.writeCollection(snapshot.residents(), (buf, resident) -> {
+        Legacy.writeCollection(buffer, snapshot.residents(), (buf, resident) -> {
             buf.writeUUID(resident.id());
             buf.writeUtf(resident.name(), 64);
             buf.writeUtf(resident.profession(), 64);
-            buf.writeResourceLocation(BuiltInRegistries.ITEM.getKey(resident.icon()));
+            buf.writeIdentifier(BuiltInRegistries.ITEM.getKey(resident.icon()));
             buf.writeVarInt(resident.home().ordinal());
             buf.writeBoolean(resident.bed() != null);
             if (resident.bed() != null) buf.writeBlockPos(resident.bed());
         });
         TowerInfo tower = snapshot.tower();
-        buffer.writeCollection(tower.spots(), (buf, spot) -> {
+        Legacy.writeCollection(buffer, tower.spots(), (buf, spot) -> {
             buf.writeBlockPos(spot.pos());
             buf.writeBoolean(spot.lectern());
             buf.writeUtf(spot.user(), 64);
         });
-        buffer.writeCollection(tower.crystals(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, tower.crystals(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeVarInt(tower.bookshelves());
         buffer.writeVarInt(tower.studyPercent());
         buffer.writeUtf(snapshot.hall().mayorName(), 64);
@@ -387,29 +389,29 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     public static Snapshot readSnapshot(FriendlyByteBuf buffer) {
         boolean valid = buffer.readBoolean();
-        List<BlockPos> floor = buffer.readList(buf -> buf.readBlockPos());
+        List<BlockPos> floor = Legacy.readList(buffer, buf -> buf.readBlockPos());
         float space = buffer.readFloat();
         int lowCeilingTiles = buffer.readVarInt();
         int recognisedBeds = buffer.readVarInt();
         boolean captainReserved = buffer.readBoolean();
-        List<BedMarker> beds = buffer.readList(buf -> {
+        List<BedMarker> beds = Legacy.readList(buffer, buf -> {
             BlockPos head = buf.readBlockPos();
             BlockPos foot = buf.readBoolean() ? buf.readBlockPos() : null;
             BedStatus status = enumAt(BedStatus.values(), buf.readVarInt(), BedStatus.FREE);
             UUID owner = buf.readBoolean() ? buf.readUUID() : null;
             return new BedMarker(head, foot, status, owner, buf.readUtf(64));
         });
-        List<Resident> residents = buffer.readList(buf -> {
+        List<Resident> residents = Legacy.readList(buffer, buf -> {
             UUID id = buf.readUUID();
             String name = buf.readUtf(64);
             String profession = buf.readUtf(64);
-            Item icon = BuiltInRegistries.ITEM.get(buf.readResourceLocation());
+            Item icon = BuiltInRegistries.ITEM.getValue(buf.readIdentifier());
             HomeKind home = enumAt(HomeKind.values(), buf.readVarInt(), HomeKind.NONE);
             BlockPos bed = buf.readBoolean() ? buf.readBlockPos() : null;
             return new Resident(id, name, profession, icon, home, bed);
         });
-        List<StudySpot> spots = buffer.readList(buf -> new StudySpot(buf.readBlockPos(), buf.readBoolean(), buf.readUtf(64)));
-        List<BlockPos> crystals = buffer.readList(buf -> buf.readBlockPos());
+        List<StudySpot> spots = Legacy.readList(buffer, buf -> new StudySpot(buf.readBlockPos(), buf.readBoolean(), buf.readUtf(64)));
+        List<BlockPos> crystals = Legacy.readList(buffer, buf -> buf.readBlockPos());
         int bookshelves = buffer.readVarInt();
         int studyPercent = buffer.readVarInt();
         TowerInfo tower = spots.isEmpty() && crystals.isEmpty() && bookshelves == 0 && studyPercent == 0
@@ -474,9 +476,9 @@ public final class HouseRoomMenu extends AbstractContainerMenu implements NpcUiM
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || building == null
-                || !stillValid(player) || player.serverLevel().getGameTime() < nextRefresh) return;
-        nextRefresh = player.serverLevel().getGameTime() + 20;
-        Snapshot next = snapshot(player.serverLevel(), village, building);
+                || !stillValid(player) || player.level().getGameTime() < nextRefresh) return;
+        nextRefresh = player.level().getGameTime() + 20;
+        Snapshot next = snapshot(player.level(), village, building);
         if (next.equals(snapshot)) return;
         snapshot = next;
         PacketDistributor.sendToPlayer(player, new HouseRoomPayloads.Sync(frameId, next, message));

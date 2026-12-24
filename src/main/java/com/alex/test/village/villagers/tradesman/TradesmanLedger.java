@@ -1,12 +1,14 @@
 package com.alex.test.village.villagers.tradesman;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;
@@ -34,13 +36,13 @@ public final class TradesmanLedger {
     /** One sale: when (village day number and clock, see VillageDays), what, how many,
      * for how much, whether it came from the stall's sell box, and the price it went at
      * as a share of normal (100 = the base price, less after recent sales). */
-    public record Entry(long dayTime, ResourceLocation item, int count, int emeralds, boolean sellBox,
+    public record Entry(long dayTime, Identifier item, int count, int emeralds, boolean sellBox,
                         int percent) {
         public long day() { return dayTime / 24_000L + 1; }
 
         void write(RegistryFriendlyByteBuf buffer) {
             buffer.writeVarLong(dayTime);
-            buffer.writeResourceLocation(item);
+            buffer.writeIdentifier(item);
             buffer.writeVarInt(count);
             buffer.writeVarInt(emeralds);
             buffer.writeBoolean(sellBox);
@@ -48,7 +50,7 @@ public final class TradesmanLedger {
         }
 
         static Entry read(RegistryFriendlyByteBuf buffer) {
-            return new Entry(buffer.readVarLong(), buffer.readResourceLocation(),
+            return new Entry(buffer.readVarLong(), buffer.readIdentifier(),
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readVarInt());
         }
     }
@@ -77,7 +79,7 @@ public final class TradesmanLedger {
     public static void record(NpcEntity tradesman, long dayTime, Item item, int count, int emeralds,
                               boolean sellBox, int percent) {
         CompoundTag ledger = ledger(tradesman);
-        ListTag entries = ledger.getList(ENTRIES, Tag.TAG_COMPOUND);
+        ListTag entries = LegacyNbt.list(ledger, ENTRIES, Tag.TAG_COMPOUND);
         CompoundTag entry = new CompoundTag();
         // On the village calendar, so the screen's "day N" keeps counting when
         // nights are skipped with /time set day.
@@ -90,27 +92,27 @@ public final class TradesmanLedger {
         entries.add(entry);
         while (entries.size() > MAX_ENTRIES) entries.remove(0);
         ledger.put(ENTRIES, entries);
-        ledger.putInt(TOTAL_EMERALDS, ledger.getInt(TOTAL_EMERALDS) + emeralds);
-        ledger.putInt(TOTAL_ITEMS, ledger.getInt(TOTAL_ITEMS) + count);
+        ledger.putInt(TOTAL_EMERALDS, ledger.getIntOr(TOTAL_EMERALDS, 0) + emeralds);
+        ledger.putInt(TOTAL_ITEMS, ledger.getIntOr(TOTAL_ITEMS, 0) + count);
     }
 
     public static Snapshot snapshot(NpcEntity tradesman) {
-        CompoundTag ledger = tradesman.getBrainData().getCompound(TAG);
-        ListTag entries = ledger.getList(ENTRIES, Tag.TAG_COMPOUND);
+        CompoundTag ledger = tradesman.getBrainData().getCompoundOrEmpty(TAG);
+        ListTag entries = LegacyNbt.list(ledger, ENTRIES, Tag.TAG_COMPOUND);
         List<Entry> newestFirst = new ArrayList<>();
         for (int i = entries.size() - 1; i >= 0 && newestFirst.size() < MAX_SENT; i--) {
-            CompoundTag entry = entries.getCompound(i);
-            ResourceLocation id = ResourceLocation.tryParse(entry.getString("i"));
+            CompoundTag entry = entries.getCompoundOrEmpty(i);
+            Identifier id = Identifier.tryParse(entry.getStringOr("i", ""));
             if (id == null) continue;
-            newestFirst.add(new Entry(entry.getLong("t"), id, entry.getInt("c"), entry.getInt("e"),
-                    entry.getBoolean("b"), entry.contains("p") ? entry.getInt("p") : 100));
+            newestFirst.add(new Entry(entry.getLongOr("t", 0L), id, entry.getIntOr("c", 0), entry.getIntOr("e", 0),
+                    entry.getBooleanOr("b", false), entry.contains("p") ? entry.getIntOr("p", 0) : 100));
         }
-        return new Snapshot(newestFirst, ledger.getInt(TOTAL_EMERALDS), ledger.getInt(TOTAL_ITEMS));
+        return new Snapshot(newestFirst, ledger.getIntOr(TOTAL_EMERALDS, 0), ledger.getIntOr(TOTAL_ITEMS, 0));
     }
 
     private static CompoundTag ledger(NpcEntity tradesman) {
         CompoundTag brain = tradesman.getBrainData();
-        if (!brain.contains(TAG, Tag.TAG_COMPOUND)) brain.put(TAG, new CompoundTag());
-        return brain.getCompound(TAG);
+        if (!LegacyNbt.contains(brain, TAG, Tag.TAG_COMPOUND)) brain.put(TAG, new CompoundTag());
+        return brain.getCompoundOrEmpty(TAG);
     }
 }

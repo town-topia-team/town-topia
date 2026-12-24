@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
@@ -122,7 +124,7 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         List<BlockPos> floor = butchery.getNavMeshBlocks().stream().sorted().toList();
         List<BlockPos> blocks = butchery.getChoppingBlocks().stream().sorted().toList();
         BlockPos entry = butchery.entryTile();
-        boolean paused = butchery.isPaused(VillageDays.dayIndex(village.getLevel().getDayTime()));
+        boolean paused = butchery.isPaused(VillageDays.dayIndex(village.getLevel().getOverworldClockTime()));
         return new Snapshot(butchery.isValid(), floor, blocks, butchery.getGrindstone(), butchery.killSpot(),
                 butchery.animalSpot(), butchery.getNavMeshBlocks().contains(entry) ? entry : null,
                 butchery.getWorkSpots().size(), butchery.recentTroubles(), paused,
@@ -133,14 +135,14 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
 
     public static void writeSnapshot(FriendlyByteBuf buffer, Snapshot snapshot) {
         buffer.writeBoolean(snapshot.valid());
-        buffer.writeCollection(snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(snapshot.choppingBlocks(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.choppingBlocks(), (buf, pos) -> buf.writeBlockPos(pos));
         writeMaybe(buffer, snapshot.grindstone());
         writeMaybe(buffer, snapshot.killSpot());
         writeMaybe(buffer, snapshot.animalSpot());
         writeMaybe(buffer, snapshot.entry());
         buffer.writeVarInt(snapshot.workSpots());
-        buffer.writeCollection(snapshot.troubles(), (buf, trouble) -> {
+        Legacy.writeCollection(buffer, snapshot.troubles(), (buf, trouble) -> {
             buf.writeEnum(trouble.kind());
             buf.writeUtf(trouble.animal());
             buf.writeBlockPos(trouble.where());
@@ -149,26 +151,26 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
         });
         buffer.writeBoolean(snapshot.paused());
         ButcheryChecks.Checks checks = snapshot.checks();
-        buffer.writeCollection(checks.usableBlocks(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(checks.outside(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, checks.usableBlocks(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, checks.outside(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeEnum(checks.ranch());
         buffer.writeVarInt(checks.distance());
         buffer.writeVarInt(checks.ranchesUsing());
         buffer.writeEnum(checks.path());
-        buffer.writeCollection(checks.butchers(), (buf, butcher) -> {
+        Legacy.writeCollection(buffer, checks.butchers(), (buf, butcher) -> {
             buf.writeUtf(butcher.name());
             buf.writeVarInt(butcher.status().ordinal());
             buf.writeBoolean(butcher.workOn());
             buf.writeVarInt(butcher.keep());
-            buf.writeCollection(butcher.allowed(), FriendlyByteBuf::writeUtf);
+            Legacy.writeCollection(buf, butcher.allowed(), FriendlyByteBuf::writeUtf);
             buf.writeVarInt(butcher.kills());
             buf.writeVarInt(butcher.strays());
             buf.writeVarInt(butcher.sword());
             buf.writeVarInt(butcher.sharpened());
         });
-        buffer.writeCollection(checks.pens(), (buf, pen) -> {
+        Legacy.writeCollection(buffer, checks.pens(), (buf, pen) -> {
             buf.writeVarInt(pen.distance());
-            buf.writeCollection(pen.herds(), (b, herd) -> {
+            Legacy.writeCollection(buf, pen.herds(), (b, herd) -> {
                 b.writeUtf(herd.type());
                 b.writeVarInt(herd.adults());
                 b.writeVarInt(herd.busy());
@@ -177,37 +179,37 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
             buf.writeVarInt(pen.neverCulled());
         });
         buffer.writeVarInt(checks.defaultKeep());
-        buffer.writeCollection(snapshot.standSpots(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.standSpots(), (buf, pos) -> buf.writeBlockPos(pos));
         writeMaybe(buffer, snapshot.chosen());
         buffer.writeEnum(snapshot.choiceTrouble());
     }
 
     public static Snapshot readSnapshot(FriendlyByteBuf buffer) {
         boolean valid = buffer.readBoolean();
-        List<BlockPos> floor = buffer.readList(buf -> buf.readBlockPos());
-        List<BlockPos> blocks = buffer.readList(buf -> buf.readBlockPos());
+        List<BlockPos> floor = Legacy.readList(buffer, buf -> buf.readBlockPos());
+        List<BlockPos> blocks = Legacy.readList(buffer, buf -> buf.readBlockPos());
         BlockPos grindstone = readMaybe(buffer);
         BlockPos killSpot = readMaybe(buffer);
         BlockPos animalSpot = readMaybe(buffer);
         BlockPos entry = readMaybe(buffer);
         int workSpots = buffer.readVarInt();
-        List<ButcheryTrouble> troubles = buffer.readList(buf -> new ButcheryTrouble(
+        List<ButcheryTrouble> troubles = Legacy.readList(buffer, buf -> new ButcheryTrouble(
                 buf.readEnum(ButcheryTrouble.Kind.class), buf.readUtf(), buf.readBlockPos(),
                 buf.readEnum(ButcheryTrouble.Place.class), buf.readLong()));
         boolean paused = buffer.readBoolean();
         ButcheryChecks.Checks checks = new ButcheryChecks.Checks(
-                buffer.readList(buf -> buf.readBlockPos()), buffer.readList(buf -> buf.readBlockPos()),
+                Legacy.readList(buffer, buf -> buf.readBlockPos()), Legacy.readList(buffer, buf -> buf.readBlockPos()),
                 buffer.readEnum(ButcheryChecks.RanchLink.class), buffer.readVarInt(), buffer.readVarInt(),
                 buffer.readEnum(ButcheryChecks.Path.class),
-                buffer.readList(buf -> new ButcheryChecks.Butcher(buf.readUtf(),
+                Legacy.readList(buffer, buf -> new ButcheryChecks.Butcher(buf.readUtf(),
                         com.alex.test.village.brain.WorkReason.byId(buf.readVarInt()), buf.readBoolean(),
-                        buf.readVarInt(), buf.readList(FriendlyByteBuf::readUtf), buf.readVarInt(), buf.readVarInt(),
+                        buf.readVarInt(), Legacy.readList(buf, FriendlyByteBuf::readUtf), buf.readVarInt(), buf.readVarInt(),
                         buf.readVarInt(), buf.readVarInt())),
-                buffer.readList(buf -> new ButcheryChecks.Pen(buf.readVarInt(),
-                        buf.readList(b -> new ButcheryChecks.Herd(b.readUtf(), b.readVarInt(), b.readVarInt(), b.readVarInt())),
+                Legacy.readList(buffer, buf -> new ButcheryChecks.Pen(buf.readVarInt(),
+                        Legacy.readList(buf, b -> new ButcheryChecks.Herd(b.readUtf(), b.readVarInt(), b.readVarInt(), b.readVarInt())),
                         buf.readVarInt())),
                 buffer.readVarInt());
-        List<BlockPos> standSpots = buffer.readList(buf -> buf.readBlockPos());
+        List<BlockPos> standSpots = Legacy.readList(buffer, buf -> buf.readBlockPos());
         BlockPos chosen = readMaybe(buffer);
         ButcheryBuilding.ChoiceTrouble choiceTrouble = buffer.readEnum(ButcheryBuilding.ChoiceTrouble.class);
         return new Snapshot(valid, floor, blocks, grindstone, killSpot, animalSpot, entry, workSpots, troubles,
@@ -253,8 +255,8 @@ public final class ButcheryRoomMenu extends AbstractContainerMenu implements Npc
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || butchery == null
-                || !stillValid(player) || player.serverLevel().getGameTime() < nextRefresh) return;
-        nextRefresh = player.serverLevel().getGameTime() + 20;
+                || !stillValid(player) || player.level().getGameTime() < nextRefresh) return;
+        nextRefresh = player.level().getGameTime() + 20;
         Snapshot next = snapshot(village, butchery);
         if (next.equals(snapshot)) return;
         snapshot = next;

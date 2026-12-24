@@ -61,6 +61,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * The Relic Hunter's working day at its Dig Site.
@@ -650,8 +651,8 @@ public final class RelicHunterActivity extends WorkActivity {
             if (!item.isEmpty()) give(ctx, item);
         }
         for (int i = 0; i < rolls; i++) {
-            FindTable.Kind kind = FindTable.roll(depth, skill, ctx.level().random.nextDouble());
-            ItemStack find = RelicFinds.item(kind, ctx.level().random, cutting);
+            FindTable.Kind kind = FindTable.roll(depth, skill, ctx.level().getRandom().nextDouble());
+            ItemStack find = RelicFinds.item(kind, ctx.level().getRandom(), cutting);
             if (find.isEmpty()) continue;
             finds++;
             give(ctx, find.copy());
@@ -669,7 +670,7 @@ public final class RelicHunterActivity extends WorkActivity {
             }
         }
         ItemStack brush = cutting ? null : BrushSupply.brush(npc);
-        if (brush != null && ctx.level().random.nextDouble() >= RelicHunterBalance.noWearChance(skill)) {
+        if (brush != null && ctx.level().getRandom().nextDouble() >= RelicHunterBalance.noWearChance(skill)) {
             brush.hurtAndBreak(1, ctx.level(), npc, item -> { });
         }
         ctx.brain().onRelicHunterWork(ctx, 1, finds, 0, 1f);
@@ -683,7 +684,7 @@ public final class RelicHunterActivity extends WorkActivity {
         int slot = PickaxeSupply.slot(npc);
         if (slot < 0 || block == null) return List.of();
         ItemStack pickaxe = npc.getInventory().getSlot(slot);
-        ItemStack working = PlayerGear.effective(pickaxe, ctx.level().random);
+        ItemStack working = PlayerGear.effective(pickaxe, ctx.level().getRandom());
         boolean placedOre = com.alex.test.village.villagers.miner.PlacedOre.givesNothing(ctx.level(), block);
         int experience = MinerActivity.isOre(state) && !placedOre ? EnchantmentHelper.processBlockExperience(ctx.level(), working,
                 state.getBlock().getExpDrop(state, ctx.level(), block, null, npc, working)) : 0;
@@ -821,7 +822,7 @@ public final class RelicHunterActivity extends WorkActivity {
             case POT -> {
                 ItemStack pot = new ItemStack(Items.DECORATED_POT);
                 List<Item> f = job.faces();
-                pot.set(DataComponents.POT_DECORATIONS, new PotDecorations(f.get(0), f.get(1), f.get(2), f.get(3)));
+                pot.set(DataComponents.POT_DECORATIONS, Legacy.potDecorations(f.get(0), f.get(1), f.get(2), f.get(3)));
                 yield pot;
             }
             case FLOWER_POT -> new ItemStack(Items.FLOWER_POT);
@@ -885,7 +886,7 @@ public final class RelicHunterActivity extends WorkActivity {
         GrindWork.made(ctx, grind);
         StringBuilder found = new StringBuilder();
         // Sifter and Deep Seams: anything else the grinding turned up.
-        for (ItemStack extra : GrindWork.extras(grind, level(ctx), ctx.level().random)) {
+        for (ItemStack extra : GrindWork.extras(grind, level(ctx), ctx.level().getRandom())) {
             found.append(", found ").append(extra.getCount()).append(' ').append(extra.getHoverName().getString());
             give(ctx, extra);
         }

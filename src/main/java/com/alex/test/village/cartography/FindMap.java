@@ -12,6 +12,7 @@ import net.minecraft.world.item.MapItem;
 import net.minecraft.world.level.saveddata.maps.MapDecorationType;
 import net.minecraft.world.level.saveddata.maps.MapDecorationTypes;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import com.alex.test.util.Legacy;
 
 /** The map of the way to a find: drawn like the ones Minecraft's cartographers sell, with the place marked on it. */
 public final class FindMap {
@@ -29,9 +30,9 @@ public final class FindMap {
         MapTrip trip = village.mapOrders().trip();
         MapTrip.Find find = trip.find(id);
         if (find == null) return MapDrawing.Answer.no(Tr.c("screen.dynamicvillages.village_map.trip.no.find", "That place is not on the map any more."));
-        if (find.mapTaken() && !HeldMap.takeEmptyMap(player, village, player.serverLevel())) return MapDrawing.Answer.no(HeldMap.noPaper());
-        ItemStack map = draw(player.serverLevel(), find);
-        if (!player.getInventory().add(map)) player.drop(map, false);
+        if (find.mapTaken() && !HeldMap.takeEmptyMap(player, village, player.level())) return MapDrawing.Answer.no(HeldMap.noPaper());
+        ItemStack map = draw(player.level(), find);
+        if (!player.getInventory().add(map)) Legacy.drop(player, map, false);
         trip.mapTaken(id);
         village.markPersistentDataDirty();
         return MapDrawing.Answer.yes(Tr.c("screen.dynamicvillages.village_map.trip.map_done", "Here is the map to %s.", TripWords.one(find.goal())));

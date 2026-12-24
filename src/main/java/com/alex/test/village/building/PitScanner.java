@@ -190,7 +190,7 @@ public final class PitScanner {
     /** The y of the first block below the rim with a collision box or a fluid. */
     public static int groundY(ServerLevel level, int x, int z, int rimY) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x, rimY - 1, z);
-        int lowest = Math.max(level.getMinBuildHeight(), rimY - 1 - MAX_SEARCH_DEPTH);
+        int lowest = Math.max(level.getMinY(), rimY - 1 - MAX_SEARCH_DEPTH);
         for (int y = rimY - 1; y >= lowest; y--) {
             pos.setY(y);
             if (!isClearGround(level, pos)) return y;

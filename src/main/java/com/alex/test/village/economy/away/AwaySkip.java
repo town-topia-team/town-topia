@@ -62,7 +62,7 @@ public final class AwaySkip {
         ChildProfession.skipUncountedAway(npc, ticks);
         if (npc.getProfession() == Profession.COOK) {
             CookDemand.skipUncountedDays(npc.getBrainData(), Math.round(ticks / (double) EveningSchedule.DAY_TICKS),
-                    EveningSchedule.dayIndex(npc.level().getDayTime()));
+                    EveningSchedule.dayIndex(npc.level().getOverworldClockTime()));
         }
     }
 

@@ -3,7 +3,7 @@ package com.alex.test.ui.screen;
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.village.cartography.MapRaids;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
@@ -19,27 +19,27 @@ final class MapRaidMarks {
 
     private MapRaidMarks() {}
 
-    static void render(GuiGraphics graphics, VillageMapCanvas canvas, MapRaids raids) {
-        for (MapRaids.Spot post : raids.posts()) item(graphics, canvas, post, ModItems.GUARD_POST.get(), 10, false);
-        for (MapRaids.Spot fallen : raids.fallen()) cross(graphics, x(canvas, fallen), y(canvas, fallen));
+    static void render(GuiGraphicsExtractor graphics, VillageMapCanvas canvas, MapRaids raids) {
+        // The crosses and the arrows first: on 1.21.1 an item's picture stood in front of them whenever it was
+        // drawn, and the guard posts' were. Here what is drawn later covers what was drawn before.
+        VillageMapCanvas.Shapes crosses = new VillageMapCanvas.Shapes(graphics);
+        for (MapRaids.Spot fallen : raids.fallen()) cross(crosses, x(canvas, fallen), y(canvas, fallen));
+        crosses.draw();
         double middleX = canvas.minX() + canvas.width() / 2.0, middleZ = canvas.minZ() + canvas.depth() / 2.0;
         for (MapRaids.Spot way : raids.ways()) {
             // Pointing to the middle of the village, the way they went.
             float yaw = (float) (Mth.atan2(middleZ - way.z(), middleX - way.x()) * Mth.RAD_TO_DEG) - 90;
             VillageMapScreen.arrow(graphics, x(canvas, way), y(canvas, way), yaw, 0.9f, RED);
         }
-        graphics.flush();
+        for (MapRaids.Spot post : raids.posts()) item(graphics, canvas, post, ModItems.GUARD_POST.get(), 10, false);
         for (MapRaids.Spot camp : raids.camp()) item(graphics, canvas, camp, Items.CAMPFIRE, 16, true);
         if (raids.from() < 0) return;
-        // Over the camp's picture.
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 170);
+        // Over the camp's picture: drawn after it.
         renderSide(graphics, canvas, raids.from());
-        graphics.pose().popPose();
     }
 
     /** A big arrow at the edge the raiders will come over, moving a little toward the village. */
-    private static void renderSide(GuiGraphics graphics, VillageMapCanvas canvas, int from) {
+    private static void renderSide(GuiGraphicsExtractor graphics, VillageMapCanvas canvas, int from) {
         double angle = Math.toRadians(from * 45.0);
         double outX = Math.sin(angle), outZ = -Math.cos(angle);
         double sway = 3 * Math.sin(System.currentTimeMillis() / 250.0);
@@ -53,24 +53,24 @@ final class MapRaidMarks {
     private static double y(VillageMapCanvas canvas, MapRaids.Spot spot) { return canvas.screenY(spot.z() + 0.5); }
 
     /** An item's picture on a place; {@code keep} holds it at the edge when the place is out of sight. */
-    private static void item(GuiGraphics graphics, VillageMapCanvas canvas, MapRaids.Spot spot, Item item, int size, boolean keep) {
+    private static void item(GuiGraphicsExtractor graphics, VillageMapCanvas canvas, MapRaids.Spot spot, Item item, int size, boolean keep) {
         double x = x(canvas, spot), y = y(canvas, spot);
         if (keep) {
             x = Mth.clamp(x, canvas.left() + size / 2.0 + 2, canvas.right() - size / 2.0 - 2);
             y = Mth.clamp(y, canvas.top() + size / 2.0 + 2, canvas.bottom() - size / 2.0 - 2);
         }
-        graphics.pose().pushPose();
-        graphics.pose().translate(x - size / 2.0, y - size / 2.0, 0);
-        graphics.pose().scale(size / 16f, size / 16f, 1f);
-        graphics.renderFakeItem(new ItemStack(item), 0, 0);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) (x - size / 2.0), (float) (y - size / 2.0));
+        graphics.pose().scale(size / 16f, size / 16f);
+        graphics.fakeItem(new ItemStack(item), 0, 0);
+        graphics.pose().popMatrix();
     }
 
-    private static void cross(GuiGraphics graphics, double x, double y) {
-        VillageMapCanvas.quad(graphics, x - 2, y - 5, x + 2, y + 5, DARK);
-        VillageMapCanvas.quad(graphics, x - 4, y - 3, x + 4, y + 1, DARK);
-        VillageMapCanvas.quad(graphics, x - 1, y - 4, x + 1, y + 4, BONE);
-        VillageMapCanvas.quad(graphics, x - 3, y - 2, x + 3, y, BONE);
+    private static void cross(VillageMapCanvas.Shapes shapes, double x, double y) {
+        shapes.quad(x - 2, y - 5, x + 2, y + 5, DARK);
+        shapes.quad(x - 4, y - 3, x + 4, y + 1, DARK);
+        shapes.quad(x - 1, y - 4, x + 1, y + 4, BONE);
+        shapes.quad(x - 3, y - 2, x + 3, y, BONE);
     }
 
     /** What a mark under the mouse means; empty for none. */

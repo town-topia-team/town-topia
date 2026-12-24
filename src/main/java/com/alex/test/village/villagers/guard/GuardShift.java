@@ -67,7 +67,7 @@ public final class GuardShift {
     /** Night shift on this defender's own clock. */
     public static boolean isShiftNight(Activity.Context ctx) {
         if (VillagerBrain.heldAsleepAfterSkip(ctx)) return true;
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         int change = shiftChange(ctx.brain().eveningSchedule(), EveningSchedule.dayIndex(dayTime));
         return shiftNightAt(dayTime, change, VillagerBrain.scheduleDelay(ctx.model().npcId));
     }
@@ -102,7 +102,7 @@ public final class GuardShift {
     private static boolean reportedEarly(Activity.Context ctx) {
         net.minecraft.nbt.CompoundTag data = ctx.npc().getBrainData();
         if (!data.contains(TAG_EARLY_UNTIL)) return false;
-        long left = data.getLong(TAG_EARLY_UNTIL) - ctx.level().getGameTime();
+        long left = data.getLongOr(TAG_EARLY_UNTIL, 0L) - ctx.level().getGameTime();
         if (left > 0 && left <= EARLY_MAX_TICKS) return true;
         data.remove(TAG_EARLY_UNTIL);
         return false;
@@ -123,7 +123,7 @@ public final class GuardShift {
     }
 
     private static boolean computeHold(Activity.Context ctx) {
-        long dayTime = ctx.level().getDayTime();
+        long dayTime = ctx.level().getOverworldClockTime();
         long t = EveningSchedule.timeOfDay(dayTime);
         int change = shiftChange(ctx.brain().eveningSchedule(), EveningSchedule.dayIndex(dayTime));
         if (!withinHandover(t, change)) return false;

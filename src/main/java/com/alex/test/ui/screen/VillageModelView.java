@@ -1,30 +1,30 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintPlacement;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.GuiScene;
+import com.alex.test.ui.render.UiRender;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL11;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -96,7 +96,7 @@ final class VillageModelView {
 
     // Static GPU buffers: building shells once, the placement's red boxes when it moves.
     private boolean shellsBuilt;
-    @Nullable private VertexBuffer shellFaces, shellLines, placeFaces, placeLines;
+    @Nullable private GpuMesh shellFaces, shellLines, placeFaces, placeLines;
 
     // Placement: the column the footprint is centred on, and the height of its lowest layer.
     @Nullable private Blueprint source;
@@ -117,7 +117,7 @@ final class VillageModelView {
     @Nullable private BlockPos copyMin, copyMax;
     private int copySide = -1;
     private boolean copyDirty;
-    @Nullable private VertexBuffer copyFaces, copyLines;
+    @Nullable private GpuMesh copyFaces, copyLines;
     // Real blocks, built after the coloured land and drawn in its place once done.
     @Nullable private VillageBlockMesh blocks;
     private boolean blocksChecked;
@@ -288,7 +288,7 @@ final class VillageModelView {
             if (next == Integer.MIN_VALUE || next == Integer.MAX_VALUE) next = current + 4 * direction;
         }
         ClientLevel world = Minecraft.getInstance().level;
-        if (world != null) next = Math.max(next, world.getMinBuildHeight() + 1);
+        if (world != null) next = Math.max(next, world.getMinY() + 1);
         setCut(next >= surfaceTop ? NO_CUT : next);
     }
 
@@ -431,7 +431,7 @@ final class VillageModelView {
         float x0 = copyMin.getX() - cx, y0 = copyMin.getY() - cy, z0 = copyMin.getZ() - cz;
         float x1 = copyMax.getX() + 1 - cx, y1 = copyMax.getY() + 1 - cy, z1 = copyMax.getZ() + 1 - cz;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(256)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder faces = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
             switch (copySide) {
                 case 0 -> quad(faces, x0, z0, x0, z1, y0, y1, COPY_SIDE);
                 case 1 -> quad(faces, x1, z0, x1, z1, y0, y1, COPY_SIDE);
@@ -446,13 +446,13 @@ final class VillageModelView {
                 case 5 -> quad(faces, x0, z1, x1, z1, y0, y1, COPY_SIDE);
                 default -> { }
             }
-            copyFaces = upload(copyFaces, faces, VertexBuffer.Usage.DYNAMIC);
+            copyFaces = upload(copyFaces, faces);
         }
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
+            BufferBuilder lines = new BufferBuilder(bytes, PrimitiveTopology.DEBUG_LINES,
                     DefaultVertexFormat.POSITION_COLOR);
             outline(lines, x0, y0, z0, x1, y1, z1, COPY_LINE);
-            copyLines = upload(copyLines, lines, VertexBuffer.Usage.DYNAMIC);
+            copyLines = upload(copyLines, lines);
         }
     }
 
@@ -541,7 +541,7 @@ final class VillageModelView {
         boolean inside = true, path = false;
         String clash = null;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder faces = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
             float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
             for (int z = 0; z < sz; z++) {
                 int runStart = -1, runLo = 0, runHi = 0;
@@ -580,16 +580,16 @@ final class VillageModelView {
                     }
                 }
             }
-            placeFaces = upload(placeFaces, faces, VertexBuffer.Usage.DYNAMIC);
+            placeFaces = upload(placeFaces, faces);
         }
         boolean valid = inside && clash == null;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
+            BufferBuilder lines = new BufferBuilder(bytes, PrimitiveTopology.DEBUG_LINES,
                     DefaultVertexFormat.POSITION_COLOR);
             float x0 = (float) (ox - terrain.centerX()), y0 = (float) (oy - terrain.centerY()),
                     z0 = (float) (oz - terrain.centerZ());
             outline(lines, x0, y0, z0, x0 + sx, y0 + shape.sizeY(), z0 + sz, valid ? GHOST_LINE : BAD_LINE);
-            placeLines = upload(placeLines, lines, VertexBuffer.Usage.DYNAMIC);
+            placeLines = upload(placeLines, lines);
         }
         check = new Check(inside, clash, path);
         String reason = !inside ? "Part of it is outside the village border"
@@ -608,23 +608,23 @@ final class VillageModelView {
         if (buildings.isEmpty()) return;
         float cx = (float) terrain.centerX(), cy = (float) terrain.centerY(), cz = (float) terrain.centerZ();
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(buildings.size() * 24 * 16 + 64)) {
-            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            BufferBuilder faces = new BufferBuilder(bytes, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
             for (BuilderDeskMenu.BuildingRow row : buildings) {
                 box(faces, row.shellMin().getX() - cx, row.shellMin().getY() - cy, row.shellMin().getZ() - cz,
                         row.shellMax().getX() + 1 - cx, row.shellMax().getY() + 1 - cy, row.shellMax().getZ() + 1 - cz,
                         SHELL_FILL);
             }
-            shellFaces = upload(null, faces, VertexBuffer.Usage.STATIC);
+            shellFaces = upload(null, faces);
         }
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(buildings.size() * 24 * 16 + 64)) {
-            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
+            BufferBuilder lines = new BufferBuilder(bytes, PrimitiveTopology.DEBUG_LINES,
                     DefaultVertexFormat.POSITION_COLOR);
             for (BuilderDeskMenu.BuildingRow row : buildings) {
                 outline(lines, row.shellMin().getX() - cx, row.shellMin().getY() - cy, row.shellMin().getZ() - cz,
                         row.shellMax().getX() + 1 - cx, row.shellMax().getY() + 1 - cy,
                         row.shellMax().getZ() + 1 - cz, SHELL_LINE);
             }
-            shellLines = upload(null, lines, VertexBuffer.Usage.STATIC);
+            shellLines = upload(null, lines);
         }
     }
 
@@ -632,28 +632,10 @@ final class VillageModelView {
     // GPU helpers (shared with the terrain and the ghost)
     // =========================================================================
 
-    /** Uploads what {@code builder} holds into {@code reuse} (or a new buffer); null when it was empty. */
+    /** Uploads what {@code builder} holds, freeing {@code reuse}; null when it was empty. Never inside a pass. */
     @Nullable
-    static VertexBuffer upload(@Nullable VertexBuffer reuse, BufferBuilder builder, VertexBuffer.Usage usage) {
-        MeshData mesh = builder.build();
-        if (mesh == null) {
-            if (reuse != null) reuse.close();
-            return null;
-        }
-        VertexBuffer buffer = reuse != null && !reuse.isInvalid() ? reuse : new VertexBuffer(usage);
-        buffer.bind();
-        buffer.upload(mesh);
-        VertexBuffer.unbind();
-        return buffer;
-    }
-
-    static void drawBuffer(@Nullable VertexBuffer buffer, Matrix4f modelView, Matrix4f projection) {
-        if (buffer == null || buffer.isInvalid() || buffer.getFormat() == null) return;
-        ShaderInstance shader = GameRenderer.getPositionColorShader();
-        if (shader == null) return;
-        buffer.bind();
-        buffer.drawWithShader(modelView, projection, shader);
-        VertexBuffer.unbind();
+    static GpuMesh upload(@Nullable GpuMesh reuse, BufferBuilder builder) {
+        return GpuMesh.upload(reuse, builder);
     }
 
     /** A box without its bottom (the camera never looks from below). Culling is off when drawn. */
@@ -886,7 +868,7 @@ final class VillageModelView {
     // =========================================================================
 
     /** The framed view; while the land is still being read it shows only the frame. */
-    void render(GuiGraphics graphics) {
+    void render(GuiGraphicsExtractor graphics) {
         graphics.fill(viewLeft - 1, viewTop - 1, viewRight + 1, viewBottom + 1, PANEL_BORDER);
         graphics.fill(viewLeft, viewTop, viewRight, viewBottom, VIEW);
         Minecraft minecraft = Minecraft.getInstance();
@@ -925,74 +907,84 @@ final class VillageModelView {
         if (placementDirty) rebuildPlacement();
         if (copyDirty) rebuildCopyBox();
         updateView();
-
-        // The frame above must be drawn before the model, which goes straight to the GPU.
-        graphics.flush();
+        // Every upload is done by now (this extract pass); the 3D picture is drawn from them after it, in its own
+        // pass with its own depth, so neither the frame above nor earlier item icons can cut into it.
         graphics.enableScissor(viewLeft, viewTop, viewRight, viewBottom);
-        // Item icons drawn earlier (tab icons, list icons) leave depth that cut holes in the
-        // model as it turned past them. The scissor limits the clear to the view.
-        RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
-        PoseStack pose = graphics.pose();
-        pose.pushPose();
-        pose.translate(originX, originY, Z_MID);
-        pose.scale((float) viewScale, (float) viewScale, (float) zScale);
-        pose.mulPose(viewRotation);
-        modelView.set(RenderSystem.getModelViewMatrix()).mul(pose.last().pose());
-        Matrix4f projection = RenderSystem.getProjectionMatrix();
-
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthFunc(GL11.GL_LEQUAL);
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
-        // The view matrix is a mirror (see updateView), so winding flips; the boxes are simple
-        // enough to draw both sides.
-        RenderSystem.disableCull();
-        if (blocks != null && blocks.shown()) {
-            blocks.draw(modelView, projection);
-            RenderSystem.depthFunc(GL11.GL_LEQUAL);
-            RenderSystem.depthMask(true);
-            RenderSystem.disableBlend();
-        } else {
-            terrain.draw(modelView, projection);
-        }
-
-        BlueprintGhost.Shape shape = ghost.shape();
-        BlockPos origin = placed && shape != null ? origin(shape) : null;
-        if (origin != null && ghost.hasRecording()) {
-            pose.pushPose();
-            pose.translate(origin.getX() - terrain.centerX(), origin.getY() - terrain.centerY(),
-                    origin.getZ() - terrain.centerZ());
-            ghost.replay(graphics.bufferSource(), pose);
-            pose.popPose();
-            graphics.flush();
-            RenderSystem.disableCull();
-        }
-
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.depthMask(false);
-        // Under a cut the shells would float over the opened rooms; their names stay.
-        if (appliedCut == NO_CUT) drawBuffer(shellFaces, modelView, projection);
-        if (origin != null) {
-            ghostModelView.set(modelView).translate((float) (origin.getX() - terrain.centerX()),
-                    (float) (origin.getY() - terrain.centerY()), (float) (origin.getZ() - terrain.centerZ()));
-            ghost.drawBoxes(ghostModelView, projection);
-            drawBuffer(placeFaces, modelView, projection);
-            drawBuffer(placeLines, modelView, projection);
-        }
-        if (appliedCut == NO_CUT) drawBuffer(shellLines, modelView, projection);
-        drawBuffer(copyFaces, modelView, projection);
-        drawBuffer(copyLines, modelView, projection);
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
-        RenderSystem.enableCull();
-        pose.popPose();
+        GuiScene.draw(graphics, viewLeft, viewTop, viewRight, viewBottom, painter);
         graphics.disableScissor();
     }
 
+    /** The view's 3D drawing; one object, so a still view keeps its texture's renderer frame to frame. */
+    private final GuiScene.Painter painter = new GuiScene.Painter() {
+        @Override
+        public void submit(GuiScene.Frame frame) {
+            BlockPos origin = ghostOrigin();
+            if (origin == null || !ghost.hasRecording()) return;
+            PoseStack pose = frame.pose;
+            pose.pushPose();
+            toModel(pose);
+            pose.translate(origin.getX() - terrain.centerX(), origin.getY() - terrain.centerY(),
+                    origin.getZ() - terrain.centerZ());
+            ghost.submit(frame.collector, pose);
+            pose.popPose();
+        }
+
+        @Override
+        public void drawBefore(GuiScene.Frame frame, RenderPass pass) {
+            Matrix4f modelView = modelView(frame);
+            // The view matrix is a mirror (see updateView), so winding flips: these draw both sides.
+            if (blocks != null && blocks.shown()) {
+                blocks.draw(pass, modelView);
+            } else {
+                terrain.draw(pass, modelView);
+            }
+        }
+
+        @Override
+        public void drawAfter(GuiScene.Frame frame, RenderPass pass) {
+            Matrix4f modelView = modelView(frame);
+            // See-through: depth tested, not written, blended.
+            // Under a cut the shells would float over the opened rooms; their names stay.
+            if (appliedCut == NO_CUT) GpuMesh.draw(shellFaces, pass, UiRender.QUADS_SEE_THROUGH, modelView);
+            BlockPos origin = ghostOrigin();
+            if (origin != null) {
+                ghostModelView.set(modelView).translate((float) (origin.getX() - terrain.centerX()),
+                        (float) (origin.getY() - terrain.centerY()), (float) (origin.getZ() - terrain.centerZ()));
+                ghost.drawBoxes(pass, ghostModelView);
+                GpuMesh.draw(placeFaces, pass, UiRender.QUADS_SEE_THROUGH, modelView);
+                GpuMesh.draw(placeLines, pass, UiRender.LINES, modelView);
+            }
+            if (appliedCut == NO_CUT) GpuMesh.draw(shellLines, pass, UiRender.LINES, modelView);
+            GpuMesh.draw(copyFaces, pass, UiRender.QUADS_SEE_THROUGH, modelView);
+            GpuMesh.draw(copyLines, pass, UiRender.LINES, modelView);
+        }
+    };
+
+    /** The ghost's lowest corner, or null while it has no spot or shape. */
+    @Nullable
+    private BlockPos ghostOrigin() {
+        BlueprintGhost.Shape shape = ghost.shape();
+        return placed && shape != null ? origin(shape) : null;
+    }
+
+    /** GUI space to the model's (blocks relative to the land's middle), as 1.21.1's pose did. */
+    private void toModel(PoseStack pose) {
+        pose.translate(originX, originY, Z_MID);
+        pose.scale((float) viewScale, (float) viewScale, (float) zScale);
+        pose.mulPose(viewRotation);
+    }
+
+    private Matrix4f modelView(GuiScene.Frame frame) {
+        PoseStack pose = frame.pose;
+        pose.pushPose();
+        toModel(pose);
+        modelView.set(frame.modelView(pose.last()));
+        pose.popPose();
+        return modelView;
+    }
+
     /** Building names over their shells, when they are big enough on screen to read. Overlay pass. */
-    void renderLabels(GuiGraphics graphics, Font font) {
+    void renderLabels(GuiGraphicsExtractor graphics, Font font) {
         if (!terrain.ready()) return;
         updateView();
         for (BuilderDeskMenu.BuildingRow row : buildings) {
@@ -1009,7 +1001,7 @@ final class VillageModelView {
             int lx = sx - w / 2, ly = sy - 12;
             if (lx < viewLeft + 2 || lx + w > viewRight - 2 || ly < viewTop + 2 || ly + 9 > viewBottom - 2) continue;
             graphics.fill(lx - 2, ly - 1, lx + w + 2, ly + 9, LABEL_BACK);
-            graphics.drawString(font, name, lx, ly, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, name, lx, ly, StorageUi.TEXT, false);
         }
     }
 

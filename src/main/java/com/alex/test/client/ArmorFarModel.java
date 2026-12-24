@@ -3,10 +3,9 @@ package com.alex.test.client;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoCube;
-import software.bernie.geckolib.cache.object.GeoQuad;
-import software.bernie.geckolib.cache.object.GeoVertex;
-
+import com.geckolib.cache.model.cuboid.GeoCube;
+import com.geckolib.cache.model.GeoQuad;
+import com.geckolib.cache.model.GeoVertex;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -90,7 +89,7 @@ final class ArmorFarModel {
         for (int i = 0; i < rims.size(); i++) quads[sides + i] = rims.get(i);
         Vec3 size = new Vec3((max[0] - min[0]) * 16, (max[1] - min[1]) * 16, (max[2] - min[2]) * 16);
         List<GeoCube> out = new ArrayList<>();
-        out.add(new GeoCube(quads, Vec3.ZERO, Vec3.ZERO, size, 0, false));
+        out.add(new GeoCube(quads, Vec3.ZERO, Vec3.ZERO, size));
         out.addAll(studs);
         return List.copyOf(out);
     }
@@ -146,7 +145,7 @@ final class ArmorFarModel {
         for (GeoCube cube : cubes)
             for (GeoQuad quad : cube.quads()) {
                 if (quad == null) continue;
-                for (GeoVertex v : quad.vertices()) grow(min, max, v.position());
+                for (GeoVertex v : quad.vertices()) grow(min, max, pos(v));
             }
         return min[0] <= max[0];
     }
@@ -224,7 +223,7 @@ final class ArmorFarModel {
             for (GeoQuad quad : trim.quads()) {
                 if (poking || quad == null) continue;
                 for (GeoVertex v : quad.vertices()) {
-                    Vector3f p = v.position();
+                    Vector3f p = pos(v);
                     for (int a = 0; a < 3; a++) {
                         if (p.get(a) < min[a] - EPS || p.get(a) > max[a] + EPS) poking = true;
                     }
@@ -238,7 +237,7 @@ final class ArmorFarModel {
                 covered(inside, side, min, max, null, rims);
         // The box's size, so it counts as solid for the crowd's back faces and no normal is flipped.
         if (!rims.isEmpty())
-            out.add(new GeoCube(rims.toArray(new GeoQuad[0]), Vec3.ZERO, Vec3.ZERO, box.size(), 0, false));
+            out.add(new GeoCube(rims.toArray(new GeoQuad[0]), Vec3.ZERO, Vec3.ZERO, box.size()));
         return out;
     }
 
@@ -271,19 +270,19 @@ final class ArmorFarModel {
         GeoVertex[] from = best.vertices();
         double fromMinB = Double.MAX_VALUE, fromMinC = Double.MAX_VALUE;
         for (GeoVertex v : from) {
-            fromMinB = Math.min(fromMinB, v.position().get(b));
-            fromMinC = Math.min(fromMinC, v.position().get(c));
+            fromMinB = Math.min(fromMinB, pos(v).get(b));
+            fromMinC = Math.min(fromMinC, pos(v).get(c));
         }
         GeoVertex[] corners = new GeoVertex[from.length];
         for (int i = 0; i < from.length; i++) {
-            Vector3f p = from[i].position();
+            Vector3f p = pos(from[i]);
             Vector3f moved = new Vector3f();
             moved.setComponent(a, (float) at);
             moved.setComponent(b, (float) (Math.abs(p.get(b) - fromMinB) <= EPS ? min[b] : max[b]));
             moved.setComponent(c, (float) (Math.abs(p.get(c) - fromMinC) <= EPS ? min[c] : max[c]));
-            corners[i] = new GeoVertex(moved, from[i].texU(), from[i].texV());
+            corners[i] = new GeoVertex(moved.x, moved.y, moved.z, from[i].texU(), from[i].texV());
         }
-        return new GeoQuad(corners, new Vector3f(best.normal()), best.direction());
+        return new GeoQuad(corners, best.normalX(), best.normalY(), best.normalZ(), best.direction());
     }
 
     /** The share of the box's {@code side} that panel faces lying there cover. */
@@ -310,18 +309,18 @@ final class ArmorFarModel {
             for (GeoQuad quad : cube.quads()) {
                 if (quad == null) continue;
                 for (GeoVertex v : quad.vertices()) {
-                    cubeMin = Math.min(cubeMin, v.position().get(a));
-                    cubeMax = Math.max(cubeMax, v.position().get(a));
+                    cubeMin = Math.min(cubeMin, pos(v).get(a));
+                    cubeMax = Math.max(cubeMax, pos(v).get(a));
                 }
             }
             for (GeoQuad quad : cube.quads()) {
                 if (quad == null) continue;
                 GeoVertex[] v = quad.vertices();
-                double here = v[0].position().get(a);
+                double here = pos(v[0]).get(a);
                 double depth = Math.abs(here - at);
                 if (depth > (lying == null ? SAME_WALL : BEHIND_WALL) + EPS || !flatAlong(v, a)) continue;
                 // Which way it faces: the cube's far end on that axis is its outer face.
-                boolean facesUp = cubeMax - cubeMin > EPS ? Math.abs(here - cubeMax) <= EPS : quad.normal().get(a) > 0;
+                boolean facesUp = cubeMax - cubeMin > EPS ? Math.abs(here - cubeMax) <= EPS : quad.normalVec().get(a) > 0;
                 if (facesUp != positive) continue;
                 double area = extent(v, b) * extent(v, c);
                 if (depth > SAME_WALL + EPS) {
@@ -347,15 +346,15 @@ final class ArmorFarModel {
 
     private static boolean flatAlong(GeoVertex[] v, int a) {
         for (GeoVertex corner : v)
-            if (Math.abs(corner.position().get(a) - v[0].position().get(a)) > EPS) return false;
+            if (Math.abs(pos(corner).get(a) - pos(v[0]).get(a)) > EPS) return false;
         return true;
     }
 
     private static double extent(GeoVertex[] v, int axis) {
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         for (GeoVertex corner : v) {
-            lo = Math.min(lo, corner.position().get(axis));
-            hi = Math.max(hi, corner.position().get(axis));
+            lo = Math.min(lo, pos(corner).get(axis));
+            hi = Math.max(hi, pos(corner).get(axis));
         }
         return hi - lo;
     }
@@ -365,5 +364,10 @@ final class ArmorFarModel {
             min[a] = Math.min(min[a], p.get(a));
             max[a] = Math.max(max[a], p.get(a));
         }
+    }
+
+    /** A corner's position (GeckoLib 5 keeps it as three floats). */
+    private static Vector3f pos(GeoVertex v) {
+        return new Vector3f(v.posX(), v.posY(), v.posZ());
     }
 }

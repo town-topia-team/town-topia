@@ -39,6 +39,8 @@ import org.slf4j.Logger;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
@@ -70,29 +72,34 @@ public class DynamicVillages {
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MODID);
 
+    /** 26.3's builder takes the type's own registry key (it names the type and its loot table from it). */
+    private static ResourceKey<EntityType<?>> entityKey(String name) {
+        return ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(MODID, name));
+    }
+
     public static final DeferredHolder<EntityType<?>, EntityType<NpcEntity>> NPC =
             ENTITY_TYPES.register("npc",
                     () -> EntityType.Builder.<NpcEntity>of(NpcEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
-                            .build("npc"));
+                            .build(entityKey("npc")));
 
     public static final DeferredHolder<EntityType<?>, EntityType<MayorEntity>> MAYOR =
             ENTITY_TYPES.register("mayor",
                     () -> EntityType.Builder.<MayorEntity>of(MayorEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
-                            .build("mayor"));
+                            .build(entityKey("mayor")));
 
     public static final DeferredHolder<EntityType<?>, EntityType<VisitorEntity>> VISITOR =
             ENTITY_TYPES.register("visitor",
                     () -> EntityType.Builder.<VisitorEntity>of(VisitorEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
-                            .build("visitor"));
+                            .build(entityKey("visitor")));
 
     public static final DeferredHolder<EntityType<?>, EntityType<NomadEntity>> NOMAD =
             ENTITY_TYPES.register("nomad",
                     () -> EntityType.Builder.<NomadEntity>of(NomadEntity::new, MobCategory.CREATURE)
                             .sized(0.6F, NPC_HEIGHT)
-                            .build("nomad"));
+                            .build(entityKey("nomad")));
 
     public static final DeferredHolder<EntityType<?>, EntityType<ChairSeatEntity>> CHAIR_SEAT =
             ENTITY_TYPES.register("chair_seat",
@@ -100,7 +107,7 @@ public class DynamicVillages {
                             .sized(0.1F, 0.1F)
                             .passengerAttachments(0.1F)
                             .noSummon()
-                            .build("chair_seat"));
+                            .build(entityKey("chair_seat")));
 
     /** The cleric's thrown healing orb; tracked every tick so its curve looks smooth. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.HealingOrbEntity>> HEALING_ORB =
@@ -111,7 +118,7 @@ public class DynamicVillages {
                             .clientTrackingRange(6)
                             .updateInterval(1)
                             .noSummon()
-                            .build("healing_orb"));
+                            .build(entityKey("healing_orb")));
 
     /** The mage's Arcane Bolt; tracked every tick so its curve looks smooth. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.ArcaneBoltEntity>> ARCANE_BOLT =
@@ -122,7 +129,7 @@ public class DynamicVillages {
                             .clientTrackingRange(6)
                             .updateInterval(1)
                             .noSummon()
-                            .build("arcane_bolt"));
+                            .build(entityKey("arcane_bolt")));
 
     /**
      * The Illager Warlord, leader of the Bad Omen raid's last wave. A monster, so
@@ -137,7 +144,7 @@ public class DynamicVillages {
                                     com.alex.test.entity.peddler.NightPeddlerEntity::new, MobCategory.MISC)
                             .sized(0.6F, 1.95F)
                             .clientTrackingRange(8)
-                            .build("night_peddler"));
+                            .build(entityKey("night_peddler")));
 
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.warlord.RaidWarlord>> RAID_WARLORD =
             ENTITY_TYPES.register("raid_warlord",
@@ -145,7 +152,7 @@ public class DynamicVillages {
                                     com.alex.test.village.raid.warlord.RaidWarlord::new, MobCategory.MONSTER)
                             .sized(1.4F, 3.0F)
                             .clientTrackingRange(4)
-                            .build("raid_warlord"));
+                            .build(entityKey("raid_warlord")));
 
     /** The Raiding Thief (docs/features/raids/2026-12-22-raiding-thief.plan.md). */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.RaidThief>> RAIDING_THIEF =
@@ -154,7 +161,7 @@ public class DynamicVillages {
                                     com.alex.test.village.raid.RaidThief::new, MobCategory.MONSTER)
                             .sized(0.6F, 1.95F)
                             .clientTrackingRange(8)
-                            .build("raiding_thief"));
+                            .build(entityKey("raiding_thief")));
 
     /** A stand-in showing the Mini Merchant model; spawned by /villager preview minimerchant. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
@@ -162,7 +169,7 @@ public class DynamicVillages {
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
                             .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.MINI.boxHeight())
-                            .build("mini_merchant_preview"));
+                            .build(entityKey("mini_merchant_preview")));
 
     /** The same stand-in showing the Mid Merchant model; spawned by /villager preview midmerchant. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MID_MERCHANT_PREVIEW =
@@ -170,7 +177,7 @@ public class DynamicVillages {
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
                             .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.MID.boxHeight())
-                            .build("mid_merchant_preview"));
+                            .build(entityKey("mid_merchant_preview")));
 
     /** The same stand-in showing the Large Merchant model; spawned by /villager preview largemerchant. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> LARGE_MERCHANT_PREVIEW =
@@ -178,7 +185,7 @@ public class DynamicVillages {
                     () -> EntityType.Builder.<com.alex.test.entity.MiniMerchantPreview>of(
                                     com.alex.test.entity.MiniMerchantPreview::new, MobCategory.MISC)
                             .sized(0.6F, com.alex.test.entity.merchant.MerchantKind.LARGE.boxHeight())
-                            .build("large_merchant_preview"));
+                            .build(entityKey("large_merchant_preview")));
 
     /** A merchant's laid-out goods (his model, pieces only), at his stand while he walks free; never saved. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.merchant.StallDisplayEntity>> STALL_DISPLAY =
@@ -186,7 +193,7 @@ public class DynamicVillages {
                     () -> EntityType.Builder.<com.alex.test.entity.merchant.StallDisplayEntity>of(
                                     com.alex.test.entity.merchant.StallDisplayEntity::new, MobCategory.MISC)
                             .sized(0.5F, 0.5F).noSummon().clientTrackingRange(10)
-                            .build("stall_display"));
+                            .build(entityKey("stall_display")));
 
     /** A merchant's sign beside a room stall's door; never saved. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.merchant.StallSignEntity>> STALL_SIGN =
@@ -194,7 +201,7 @@ public class DynamicVillages {
                     () -> EntityType.Builder.<com.alex.test.entity.merchant.StallSignEntity>of(
                                     com.alex.test.entity.merchant.StallSignEntity::new, MobCategory.MISC)
                             .sized(0.5F, 0.5F).noSummon().clientTrackingRange(10)
-                            .build("stall_sign"));
+                            .build(entityKey("stall_sign")));
 
 
     // Menu types -----------------------------------------------------------------
@@ -263,7 +270,7 @@ public class DynamicVillages {
                     ? MENU_TYPES.register("village_map_menu",
                             () -> IMenuTypeExtension.create(com.alex.test.ui.VillageMapMenu::new))
                     : DeferredHolder.create(net.minecraft.core.registries.Registries.MENU,
-                            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(MODID, "village_map_menu"));
+                            Identifier.fromNamespaceAndPath(MODID, "village_map_menu"));
 
     public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.ButcheryRoomMenu>> BUTCHERY_ROOM_MENU =
             MENU_TYPES.register("butchery_room_menu",
@@ -284,6 +291,7 @@ public class DynamicVillages {
         LegacyModId.register(modEventBus);
 
         ENTITY_TYPES.register(modEventBus);
+        com.alex.test.village.ModTicketTypes.register(modEventBus);
         MENU_TYPES.register(modEventBus);
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
@@ -383,17 +391,21 @@ public class DynamicVillages {
         // A waystone for each village, only when Waystones is installed.
         com.alex.test.compat.waystones.WaystonesCompat.init();
 
-        LegacyModId.copyOldConfig(ModConfig.Type.COMMON); // settings from before the TownTopia rename
-        modContainer.registerConfig(ModConfig.Type.COMMON, Config.SPEC);
+        // 1.21.1's COMMON config is LOCAL now (loaded at startup, not synced); the file keeps its old name so
+        // players' settings carry over.
+        LegacyModId.copyOldConfig("common"); // settings from before the TownTopia rename
+        modContainer.registerConfig(ModConfig.Type.LOCAL, Config.SPEC, MODID + "-common.toml");
     }
 
     public static boolean isServerStopping() {
         return serverStopping;
     }
 
-    private static void onAddReloadListeners(net.neoforged.neoforge.event.AddReloadListenerEvent event) {
-        event.addListener(new CropDefinitionReloadListener());
-        event.addListener(new com.alex.test.village.economy.MarketPriceReloadListener());
+    private static void onAddReloadListeners(net.neoforged.neoforge.event.AddServerReloadListenersEvent event) {
+        // Run after vanilla's listeners in this order, as 1.21.1's event added them.
+        event.addListener(Identifier.fromNamespaceAndPath(MODID, "farmer_crops"), new CropDefinitionReloadListener());
+        event.addListener(Identifier.fromNamespaceAndPath(MODID, "market_prices"),
+                new com.alex.test.village.economy.MarketPriceReloadListener());
     }
 
     private static void onServerAboutToStart(ServerAboutToStartEvent event) {

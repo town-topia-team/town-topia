@@ -12,7 +12,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import com.alex.test.village.villagers.archer.behavior.combat.RailingSight;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ClipContext;
@@ -170,7 +170,7 @@ public final class ArcherEvents {
     /** The score an archer's arrow made on a target block, or -1 if it hit none. */
     public static int targetScore(AbstractArrow arrow) {
         return arrow.getPersistentData().contains(TAG_TARGET_SCORE)
-                ? arrow.getPersistentData().getInt(TAG_TARGET_SCORE) : -1;
+                ? arrow.getPersistentData().getIntOr(TAG_TARGET_SCORE, 0) : -1;
     }
 
     private static boolean isArchers(AbstractArrow arrow) {
@@ -189,7 +189,7 @@ public final class ArcherEvents {
 
     @SubscribeEvent
     public static void onDamaged(LivingDamageEvent.Post event) {
-        if (event.getNewDamage() <= 0f) return;
+        if (event.getHealthDamage() <= 0f) return;
         NpcEntity archer = archerOf(event.getSource());
         if (archer == null || !(event.getEntity() instanceof Enemy)) return;
         PENDING_COMBAT.computeIfAbsent(archer.getNpcId(), id -> new int[2])[0]++;

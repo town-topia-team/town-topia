@@ -55,8 +55,8 @@ public final class FeastTable {
      */
     public static boolean addVictoryCakes(VillageManager village, ServerLevel level, int cakes) {
         Table table = TABLES.computeIfAbsent(village, v -> new Table());
-        long day = EveningSchedule.dayIndex(level.getDayTime());
-        long clock = Math.floorMod(com.alex.test.village.VillageDays.villageTime(level.getDayTime()),
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
+        long clock = Math.floorMod(com.alex.test.village.VillageDays.villageTime(level.getOverworldClockTime()),
                 EveningSchedule.DAY_TICKS);
         boolean tonight = clock < EveningSchedule.HEAD_OUT_MIN;
         if (!tonight) day++;
@@ -74,7 +74,7 @@ public final class FeastTable {
      */
     public static ItemStack takeSlice(VillageManager village, ServerLevel level) {
         Table table = TABLES.computeIfAbsent(village, v -> new Table());
-        long day = EveningSchedule.dayIndex(level.getDayTime());
+        long day = EveningSchedule.dayIndex(level.getOverworldClockTime());
         if (table.day != day) {
             table.day = day;
             table.slicesLeft = 0;
@@ -102,7 +102,7 @@ public final class FeastTable {
 
     public static boolean isSlice(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.copyTag().getBoolean(SLICE_TAG);
+        return data != null && data.copyTag().getBooleanOr(SLICE_TAG, false);
     }
 
     private static ItemStack slice(VillageManager village) {

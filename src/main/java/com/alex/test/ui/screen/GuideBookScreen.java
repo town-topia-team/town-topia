@@ -1,17 +1,24 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.ui.screen.GuidePages.Section;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 
@@ -101,26 +108,26 @@ public final class GuideBookScreen extends Screen {
     private int tabX(Section target) { return left() + CONTENT_X + target.ordinal() * (tabW() + TAB_GAP); }
 
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
+    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         int x = left();
         int y = top();
         graphics.fill(x - 2, y - 2, x + w() + 2, y + h() + 2, OUTER);
         graphics.fill(x, y, x + w(), y + h(), PANEL);
 
-        graphics.renderFakeItem(icon, x + CONTENT_X, y + 4);
-        graphics.drawString(font, Component.literal(title.getString()).withStyle(ChatFormatting.BOLD),
+        graphics.fakeItem(icon, x + CONTENT_X, y + 4);
+        LegacyGui.text(graphics, font, Component.literal(title.getString()).withStyle(ChatFormatting.BOLD),
                 x + CONTENT_X + 21, y + 8, GOLD, false);
 
         for (Section target : Section.values()) drawTab(graphics, target, mouseX, mouseY);
 
         graphics.fill(x + CONTENT_X, bodyTop(), x + w() - CONTENT_X, bodyBottom(), PANEL_DARK);
         pages.render(graphics, tab, x + CONTENT_X, bodyTop(), x + w() - CONTENT_X, bodyBottom(), mouseX, mouseY);
-        if (pages.tooltip() != null) graphics.renderTooltip(font, pages.tooltip(), mouseX, mouseY);
+        if (pages.tooltip() != null) graphics.setTooltipForNextFrame(font, pages.tooltip(), mouseX, mouseY);
     }
 
     /** The Mayor's tab: item icon and label, green fill and bar while selected. */
-    private void drawTab(GuiGraphics graphics, Section target, int mouseX, int mouseY) {
+    private void drawTab(GuiGraphicsExtractor graphics, Section target, int mouseX, int mouseY) {
         int x = tabX(target);
         int y = top() + TAB_Y;
         int w = tabW();
@@ -129,8 +136,8 @@ public final class GuideBookScreen extends Screen {
         graphics.fill(x, y, x + w, y + TAB_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + w - 1, y + TAB_H, selected ? TAB_ON : hovered ? ROW_HOVER : ROW);
         if (selected) graphics.fill(x + 1, y + TAB_H - 2, x + w - 1, y + TAB_H, ACCENT);
-        graphics.renderFakeItem(GuidePages.icon(target), x + 5, y + 3);
-        graphics.drawString(font, StorageUi.trim(font, GuidePages.label(target), w - 29), x + 25, y + 8, TEXT, false);
+        graphics.fakeItem(GuidePages.icon(target), x + 5, y + 3);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, GuidePages.label(target), w - 29), x + 25, y + 8, TEXT, false);
     }
 
     // ---------------------------------------------------------------------
@@ -138,7 +145,10 @@ public final class GuideBookScreen extends Screen {
     // ---------------------------------------------------------------------
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             for (Section target : Section.values()) {
                 if (inside(mouseX, mouseY, tabX(target), top() + TAB_Y, tabW(), TAB_H)) {
@@ -148,7 +158,7 @@ public final class GuideBookScreen extends Screen {
             }
             if (pages.mouseClicked(this, mouseX, mouseY)) return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
@@ -157,17 +167,20 @@ public final class GuideBookScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.keycode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         // Page Up / Page Down turn pages as in the vanilla book; the arrows do too.
-        if (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_PAGE_UP) {
+        if (keyCode == InputConstants.KEY_LEFT || keyCode == InputConstants.KEY_PAGEUP) {
             select(Section.values()[Math.max(0, tab.ordinal() - 1)]);
             return true;
         }
-        if (keyCode == GLFW.GLFW_KEY_RIGHT || keyCode == GLFW.GLFW_KEY_PAGE_DOWN) {
+        if (keyCode == InputConstants.KEY_RIGHT || keyCode == InputConstants.KEY_PAGEDOWN) {
             select(Section.values()[Math.min(Section.values().length - 1, tab.ordinal() + 1)]);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     private void select(Section target) {

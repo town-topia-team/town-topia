@@ -334,7 +334,7 @@ public final class TavernMoments {
                 settleOnTile(a, p.match.yawA());
                 settleOnTile(b, p.match.yawB());
             }
-            for (NpcEntity n : List.of(a, b)) DiaryBook.add(n, n.level().getDayTime(), "DO", "CHEERS");
+            for (NpcEntity n : List.of(a, b)) DiaryBook.add(n, n.level().getOverworldClockTime(), "DO", "CHEERS");
         }
         if (!p.ok || now > p.startAt + 2) return null;
         return p.isA(npc) ? p.match.forA() : p.match.forB();
@@ -444,7 +444,7 @@ public final class TavernMoments {
         if (q.doing == VillagerAnimationState.TAVERN_TOAST) {
             long night = TavernLife.night(npc.level());
             Long last = TOASTED.put(npc.getUUID(), night);
-            if (last == null || last != night) DiaryBook.add(npc, npc.level().getDayTime(), "DO", "TOAST");
+            if (last == null || last != night) DiaryBook.add(npc, npc.level().getOverworldClockTime(), "DO", "TOAST");
         }
         return q.doing;
     }
@@ -464,7 +464,7 @@ public final class TavernMoments {
         double x = (npc.getX() + other.getX()) / 2, z = (npc.getZ() + other.getZ()) / 2;
         double y = Math.min(npc.getY(), other.getY()) + CLINK_HEIGHT;
         level.playSound(null, x, y, z, SoundEvents.WOOD_HIT, SoundSource.NEUTRAL, volume, CLINK_PITCH);
-        level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(Items.SNOWBALL)), x, y + 0.15, z,
+        level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, Items.SNOWBALL), x, y + 0.15, z,
                 FOAM_DROPS, 0.06, 0.04, 0.06, 0.05);
     }
 
@@ -582,7 +582,7 @@ public final class TavernMoments {
             w.written = true;
             NpcEntity a = w.a.puppet(), b = w.b.puppet();
             if (a != null && b != null) {
-                long dayTime = npc.level().getDayTime();
+                long dayTime = npc.level().getOverworldClockTime();
                 DiaryBook.add(a, dayTime, "DO", "WRESTLE", w.aWins ? "WON" : "LOST", nameJson(b));
                 DiaryBook.add(b, dayTime, "DO", "WRESTLE", w.aWins ? "LOST" : "WON", nameJson(a));
                 // 12-21 plan R5: the loser asks for a rematch now and then (both still under tonight's limit)

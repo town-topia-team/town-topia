@@ -2,14 +2,18 @@ package com.alex.test.village.building;
 
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 /**
  * The contents of one storage chest or barrel, however its mod stores them.
  *
  * <p>Vanilla chests and barrels (and Iron Chests) are a vanilla {@link Container}; other
- * mods (Sophisticated Storage) only offer NeoForge's item handler. Their slots can hold
+ * mods (Sophisticated Storage) only offer NeoForge's item handler (26.3: its transfer API, a
+ * {@code ResourceHandler<ItemResource>}, where 1.21.1 had {@code IItemHandler}). Their slots can hold
  * more than a normal stack, and the stack a slot shows must never be changed in place, so
  * every change goes through {@link #take} and {@link #insert}. Get one from
  * {@link StorageContainers#inventory}.
@@ -110,37 +114,44 @@ public interface StorageInventory {
      * A NeoForge item handler (Sophisticated Storage). Its own rules apply: the player's
      * lock, filter and stack upgrades decide what goes in and how much a slot holds.
      */
-    record OfHandler(IItemHandler handler, Object key) implements StorageInventory {
-        @Override public int size() { return handler.getSlots(); }
+    record OfHandler(ResourceHandler<ItemResource> handler, Object key) implements StorageInventory {
+        @Override public int size() { return handler.size(); }
 
-        @Override public ItemStack peek(int slot) { return handler.getStackInSlot(slot); }
+        /** A copy (26.3's handlers keep a resource and an amount, not a stack); it may hold more than a stack. */
+        @Override public ItemStack peek(int slot) { return ItemUtil.getStack(handler, slot); }
 
         @Override
         public ItemStack take(int slot, int amount) {
-            ItemStack result = ItemStack.EMPTY;
-            int left = amount;
-            // A handler hands out at most one normal stack per call; big slots need a few.
-            for (int calls = 0; left > 0 && calls < 64; calls++) {
-                ItemStack got = handler.extractItem(slot, left, false);
-                if (got.isEmpty()) break;
-                if (result.isEmpty()) {
-                    result = got.copy();
-                } else if (ItemStack.isSameItemSameComponents(result, got)) {
-                    result.grow(got.getCount());
-                } else {
-                    // The slot changed under us: give the stranger straight back.
-                    handler.insertItem(slot, got, false);
-                    break;
-                }
-                left -= got.getCount();
+            ItemResource resource = handler.getResource(slot);
+            if (resource.isEmpty() || amount <= 0) return ItemStack.EMPTY;
+            // One call takes it all (1.21.1's handlers gave out a stack per call); the slot cannot change mid-call.
+            try (Transaction tx = Transaction.open(null)) {
+                int got = handler.extract(slot, resource, amount, tx);
+                tx.commit();
+                return got <= 0 ? ItemStack.EMPTY : resource.toStack(got);
             }
-            return result;
         }
 
+        /** Matching slots first, then empty ones, as 1.21.1's {@code ItemHandlerHelper.insertItemStacked}. */
         @Override
         public ItemStack insert(ItemStack stack, boolean simulate) {
             if (stack.isEmpty()) return ItemStack.EMPTY;
-            return ItemHandlerHelper.insertItemStacked(handler, stack.copy(), simulate);
+            try (Transaction tx = Transaction.open(null)) {
+                int inserted = ResourceHandlerUtil.insertStacking(handler, ItemResource.of(stack), stack.getCount(), tx);
+                if (!simulate) tx.commit();
+                int left = stack.getCount() - inserted;
+                return left <= 0 ? ItemStack.EMPTY : stack.copyWithCount(left);
+            }
+        }
+
+        /** How many of {@code stack} slot {@code slot} holds (a stack upgrade raises it). */
+        public int limit(int slot, ItemStack stack) {
+            return handler.getCapacityAsInt(slot, ItemResource.of(stack));
+        }
+
+        /** Whether slot {@code slot} takes {@code stack} at all (locks and filters). */
+        public boolean allows(int slot, ItemStack stack) {
+            return handler.isValid(slot, ItemResource.of(stack));
         }
     }
 }

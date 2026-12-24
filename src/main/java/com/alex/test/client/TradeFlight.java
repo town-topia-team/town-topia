@@ -7,8 +7,6 @@ import com.alex.test.entity.merchant.MerchantTalk;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
@@ -19,7 +17,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -28,6 +26,7 @@ import org.joml.Vector3f;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.util.LightCoordsUtil;
 
 /**
  * A deal's good on its way from the Tradesman's fist to the merchant's hand, and the emerald on its way back: over in an
@@ -44,8 +43,6 @@ public final class TradeFlight {
     static final float FLAT_TURN = 65f;
     /** Blocks from a figure to its hand; further off it is being drawn in a window, not in the world. */
     private static final double REACH_SQ = 9.0;
-
-    private static final ItemStack PAY = new ItemStack(Items.EMERALD);
 
     private static final class Deal extends DealFlight {
         LivingEntity merchant;
@@ -141,29 +138,35 @@ public final class TradeFlight {
         into.size = size * (float) Math.sqrt(frame.m10() * frame.m10() + frame.m11() * frame.m11() + frame.m12() * frame.m12());
     }
 
-    private static Vec3 camera() { return Minecraft.getInstance().gameRenderer.getMainCamera().getPosition(); }
+    private static Vec3 camera() { return Minecraft.getInstance().gameRenderer.mainCamera().position(); }
 
     // =========================================================================
     // In the air
     // =========================================================================
 
-    /** Late in its stage: the villagers ({@link CrowdBatching}) are sent first, so nothing see-through in the air hides one. */
+    /**
+     * 26.3: handed over once every mob was, with their own things (1.21.1 drew at AFTER_ENTITIES into the game's buffers,
+     * late in its stage, after {@link CrowdBatching} had sent the villagers; that is off here and the game sorts what it
+     * is handed itself). Both hands of a deal were noted by then: villagers are handed over before this is asked.
+     */
+    // PORT-CHECK: SubmitCustomGeometryEvent must come after the villagers' own submits of the same frame (their hands are
+    // noted there); check in game that good and emerald fly across in a deal and do not hang a frame behind the hands.
     @SubscribeEvent(priority = EventPriority.LOW)
-    public static void afterEntities(RenderLevelStageEvent event) {
-        if (DEALS.isEmpty() || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || IrisShadowPass.active()) return;
+    public static void afterEntities(SubmitCustomGeometryEvent event) {
+        if (DEALS.isEmpty() || IrisShadowPass.active()) return;
         int frame = VillagerFrameStats.frame();
         for (int i = DEALS.size() - 1; i >= 0; i--) {
             Deal deal = DEALS.get(i);
             float good = deal.goodInAir(frame), emerald = deal.emeraldInAir(frame);
             if (good >= 0f) draw(event, deal, deal.thing, good, true, deal.block);
-            if (emerald >= 0f) draw(event, deal, PAY, emerald, false, false);
+            if (emerald >= 0f) draw(event, deal, DisplayStacks.of(Items.EMERALD), emerald, false, false);
             deal.close(frame);
             if (deal.forgotten(frame)) DEALS.remove(i);
         }
     }
 
     /** {@code over}: how far over it is; {@code there}: to the merchant, or back. */
-    private static void draw(RenderLevelStageEvent event, Deal deal, ItemStack thing, float over, boolean there, boolean block) {
+    private static void draw(SubmitCustomGeometryEvent event, Deal deal, ItemStack thing, float over, boolean there, boolean block) {
         LivingEntity merchant = deal.merchant;
         if (merchant == null || thing.isEmpty()) return;
         DealFlight.Spot from = there ? deal.goodFrom : deal.emeraldFrom, to = there ? deal.palm : deal.fist;
@@ -180,20 +183,17 @@ public final class TradeFlight {
         float onPalm = block ? BLOCK : FLAT, size = there ? from.size + (to.size * onPalm - from.size) * over
                 : from.size * onPalm + (to.size - from.size * onPalm) * over;
         float x = (float) (to.x - from.x), z = (float) (to.z - from.z), far = (float) Math.sqrt(x * x + z * z);
-        Vec3 camera = event.getCamera().getPosition();
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
         pose.translate(AT[0] - camera.x, AT[1] - camera.y, AT[2] - camera.z);
-        if (far > 1e-3f) pose.mulPose(new Quaternionf().rotationAxis((float) (2 * Math.PI) * over, z / far, 0f, -x / far));     // forward over
-        pose.mulPose(TURN);
+        if (far > 1e-3f) pose.rotate(new Quaternionf().rotationAxis((float) (2 * Math.PI) * over, z / far, 0f, -x / far));     // forward over
+        pose.rotate(TURN);
         pose.scale(size, size, size);
-        // The game's own buffers, as for the things in their hands: whatever shimmer another mod has put in is known there.
-        // Items and shimmer stay in them until the game sends them, later this frame; the crowd's villagers are not in them.
-        MultiBufferSource.BufferSource buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-        CookProps.drawItem(pose, thing, merchant, buffers,
-                LevelRenderer.getLightColor(merchant.level(), BlockPos.containing(AT[0], AT[1], AT[2])), OverlayTexture.NO_OVERLAY);
+        // Handed to the game as the things in their hands are: it draws item and shimmer later this frame.
+        CookProps.drawItem(pose, thing, merchant, event.getSubmitNodeCollector(),
+                LightCoordsUtil.getLightCoords(merchant.level(), BlockPos.containing(AT[0], AT[1], AT[2])), OverlayTexture.NO_OVERLAY);
         pose.popPose();
-        buffers.endLastBatch();         // the few that go through the shared buffer (a decorated pot)
     }
 
     private static Quaternionf turnOf(DealFlight.Spot spot, boolean onPalm, boolean block, Quaternionf into) {

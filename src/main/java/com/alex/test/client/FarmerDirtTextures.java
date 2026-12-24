@@ -9,7 +9,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -63,17 +63,18 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     private static final String[] SKIN_NAMES = {"female_1", "female_2", "gay_1", "male_2"};
     public static final int SKIN_COUNT = SKIN_NAMES.length;
 
-    private static final ResourceLocation RIG =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "geo/base_villager.json");
+    /** The shared rig's file, read for its texel heights (GeckoLib 5 keeps rigs under geckolib/models). */
+    private static final Identifier RIG =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "geckolib/models/base_villager.json");
 
     private static final VillagerTheme[] SETS = VillagerTheme.values();
     private static final int CLASSIC = VillagerTheme.CLASSIC.ordinal();
     /** [set][skin]: each set's clean and dirty files, in that set's folder. */
-    private static final ResourceLocation[][] CLEAN = new ResourceLocation[SETS.length][SKIN_COUNT];
-    private static final ResourceLocation[][] DIRTY = new ResourceLocation[SETS.length][SKIN_COUNT];
+    private static final Identifier[][] CLEAN = new Identifier[SETS.length][SKIN_COUNT];
+    private static final Identifier[][] DIRTY = new Identifier[SETS.length][SKIN_COUNT];
     /** [set][skin][stage]: what renders at each stage; rebuilt at every reload. */
-    private static final ResourceLocation[][][] BY_STAGE =
-            new ResourceLocation[SETS.length][SKIN_COUNT][DirtLevel.STAGES];
+    private static final Identifier[][][] BY_STAGE =
+            new Identifier[SETS.length][SKIN_COUNT][DirtLevel.STAGES];
     /**
      * [skin][set in use]: the set this farmer's clean and muddy pictures come from, the player's change
      * ({@link VillagerTheme#changesFor}; null: the set itself). Replaced whole when the config changes.
@@ -82,8 +83,8 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
 
     static {
         for (int i = 0; i < SKIN_COUNT; i++) {
-            ResourceLocation clean = skin("dynamic_villagers_farmer_" + SKIN_NAMES[i]);
-            ResourceLocation dirty = skin("dynamic_villagers_farmer_" + SKIN_NAMES[i] + "_dirty");
+            Identifier clean = skin("dynamic_villagers_farmer_" + SKIN_NAMES[i]);
+            Identifier dirty = skin("dynamic_villagers_farmer_" + SKIN_NAMES[i] + "_dirty");
             for (VillagerTheme set : SETS) {
                 CLEAN[set.ordinal()][i] = set.inThisSet(clean);
                 DIRTY[set.ordinal()][i] = set.inThisSet(dirty);
@@ -93,15 +94,15 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
         }
     }
 
-    private static ResourceLocation skin(String name) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/" + name + ".png");
+    private static Identifier skin(String name) {
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "textures/entity/" + name + ".png");
     }
 
     /** Today's ids for Classic (unchanged), {@code dirt_stage/<set>/...} for the others. */
-    private static ResourceLocation generated(int set, int skin, int stage) {
+    private static Identifier generated(int set, int skin, int stage) {
         // VillagerTheme.setOf reads the set back from this folder (which pack's 3D pieces the farmer wears).
         String folder = set == CLASSIC ? "dirt_stage/" : SETS[set].stageFolder();
-        return ResourceLocation.fromNamespaceAndPath(
+        return Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, folder + "farmer_" + SKIN_NAMES[skin] + "_" + stage);
     }
 
@@ -109,7 +110,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
      * Today's farmer files, which every other set mirrors ({@link VillagerTheme#paintedCount}), each with the file it
      * is only drawn with: a set's dirty twin is never drawn without its clean skin.
      */
-    static void addClassicFiles(Map<ResourceLocation, ResourceLocation> into) {
+    static void addClassicFiles(Map<Identifier, Identifier> into) {
         for (int i = 0; i < SKIN_COUNT; i++) {
             into.put(CLEAN[CLASSIC][i], null);
             into.put(DIRTY[CLASSIC][i], CLEAN[CLASSIC][i]);
@@ -120,7 +121,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
      * The texture for farmer skin {@code skin} at dirt stage {@code stage} in the set drawn now, with the player's
      * change for this farmer; both are clamped.
      */
-    public static ResourceLocation texture(int skin, int stage) {
+    public static Identifier texture(int skin, int stage) {
         int s = Math.max(0, Math.min(SKIN_COUNT - 1, skin));
         VillagerTheme set = VillagerTheme.drawnFrom(from[s]);
         return BY_STAGE[set.ordinal()][s][Math.max(0, Math.min(DirtLevel.STAGES - 1, stage))];
@@ -163,7 +164,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         DirtStagePlanner.TexelHeights heights = readRig(resourceManager);
         if (heights == null) LOGGER.warn("Dirt stages: could not read {}; farmers skip the in-between stages", RIG);
-        Path dumpDir = FMLEnvironment.production ? null
+        Path dumpDir = FMLEnvironment.isProduction() ? null
                 : Minecraft.getInstance().gameDirectory.toPath().resolve("debug").resolve("dirt_stages");
 
         for (int skin = 0; skin < SKIN_COUNT; skin++) {
@@ -179,8 +180,8 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
                     LOGGER.info("Dirt stages: {} has no dirty twin yet; it stays clean", CLEAN[set][skin]);
                 } else {
                     // A skin with its own rig (London, Rustic: 3D aprons and skirts) climbs its mud on that rig.
-                    DirtStagePlanner.TexelHeights own = readRig(resourceManager, ResourceLocation.fromNamespaceAndPath(
-                            DynamicVillages.MODID, "geo/" + SETS[set].name().toLowerCase(Locale.ROOT) + "/"
+                    DirtStagePlanner.TexelHeights own = readRig(resourceManager, Identifier.fromNamespaceAndPath(
+                            DynamicVillages.MODID, "geckolib/models/" + SETS[set].name().toLowerCase(Locale.ROOT) + "/"
                                     + changeName(skin) + ".json"));
                     buildStages(resourceManager, textures, set, skin, own != null ? own : heights, dumpDir);
                 }
@@ -217,8 +218,8 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
         int[] dirtyPixels = new int[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                cleanPixels[y * w + x] = clean.getPixelRGBA(x, y);
-                dirtyPixels[y * w + x] = dirty.getPixelRGBA(x, y);
+                cleanPixels[y * w + x] = net.minecraft.util.ARGB.toABGR(clean.getPixel(x, y));
+                dirtyPixels[y * w + x] = net.minecraft.util.ARGB.toABGR(dirty.getPixel(x, y));
             }
         }
         int[] stageOf = DirtStagePlanner.stagePerPixel(cleanPixels, dirtyPixels, w, h, heights);
@@ -236,13 +237,13 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
                 for (int x = 0; x < w; x++) {
                     int i = y * w + x;
                     boolean muddy = stageOf[i] != 0 && stageOf[i] <= stage;
-                    image.setPixelRGBA(x, y, muddy ? dirtyPixels[i] : cleanPixels[i]);
+                    image.setPixelABGR(x, y, muddy ? dirtyPixels[i] : cleanPixels[i]);
                 }
             }
             if (dumpDir != null) image.writeToFile(dumpDir.resolve(SKIN_NAMES[skin] + "_" + stage + ".png"));
-            ResourceLocation id = generated(set, skin, stage);
+            Identifier id = generated(set, skin, stage);
             // Registering over the previous reload's texture closes that one.
-            textures.register(id, new DynamicTexture(image));
+            textures.register(id, new DynamicTexture(id::toString, image));
             BY_STAGE[set][skin][stage] = id;
         }
     }
@@ -253,7 +254,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     }
 
     @Nullable
-    private static DirtStagePlanner.TexelHeights readRig(ResourceManager resourceManager, ResourceLocation rig) {
+    private static DirtStagePlanner.TexelHeights readRig(ResourceManager resourceManager, Identifier rig) {
         Optional<Resource> resource = resourceManager.getResource(rig);
         if (resource.isEmpty()) return null;
         try (Reader reader = new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8)) {
@@ -265,7 +266,7 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     }
 
     @Nullable
-    private static NativeImage readImage(ResourceManager resourceManager, ResourceLocation id) throws IOException {
+    private static NativeImage readImage(ResourceManager resourceManager, Identifier id) throws IOException {
         Optional<Resource> resource = resourceManager.getResource(id);
         if (resource.isEmpty()) return null;
         try (InputStream in = resource.get().open()) {

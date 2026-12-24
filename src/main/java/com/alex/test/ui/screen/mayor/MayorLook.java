@@ -1,13 +1,15 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -113,8 +115,8 @@ final class MayorLook {
     }
 
     static ItemStack icon(String itemId) {
-        ResourceLocation id = ResourceLocation.tryParse(itemId);
-        Item item = id == null ? null : BuiltInRegistries.ITEM.get(id);
+        Identifier id = Identifier.tryParse(itemId);
+        Item item = id == null ? null : BuiltInRegistries.ITEM.getValue(id);
         return new ItemStack(item == null ? Items.BARRIER : item);
     }
 
@@ -198,19 +200,19 @@ final class MayorLook {
     // Drawing pieces
     // ---------------------------------------------------------------------
 
-    static void drawListFrame(GuiGraphics graphics, int x, int y, int width, int height) {
+    static void drawListFrame(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         graphics.fill(x, y, x + width, y + height, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFF111111);
     }
 
-    static void drawEmpty(GuiGraphics graphics, int x, int y, int width, int height, String label) {
+    static void drawEmpty(GuiGraphicsExtractor graphics, int x, int y, int width, int height, String label) {
         Font font = font();
-        graphics.drawString(font, label, x + (width - font.width(label)) / 2, y + height / 2 - 4,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label)) / 2, y + height / 2 - 4,
                 MUTED, false);
     }
 
     /** An Info tab Buildings / Villagers card: icon, label, and a value on the right. (The Shop draws its own, narrower.) */
-    static void drawSummaryCard(GuiGraphics graphics, int x, int y, int width,
+    static void drawSummaryCard(GuiGraphicsExtractor graphics, int x, int y, int width,
                                 Item icon, String label, String value,
                                 boolean selected, int mouseX, int mouseY) {
         Font font = font();
@@ -222,14 +224,14 @@ final class MayorLook {
             graphics.fill(x + 1, y + INFO_SELECTOR_H - 2,
                     x + width - 1, y + INFO_SELECTOR_H, ACCENT);
         }
-        graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 4);
-        graphics.drawString(font, label, x + 28, y + 8, selected ? TEXT : MUTED, false);
-        graphics.drawString(font, value, x + width - 8 - font.width(value),
+        graphics.fakeItem(new ItemStack(icon), x + 6, y + 4);
+        LegacyGui.text(graphics, font, label, x + 28, y + 8, selected ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, value, x + width - 8 - font.width(value),
                 y + 8, TEXT, false);
     }
 
     /** A segment button (Village rules | Professions), or a small - / + button. */
-    static void drawSegment(GuiGraphics graphics, int x, int y, int width,
+    static void drawSegment(GuiGraphicsExtractor graphics, int x, int y, int width,
                             boolean selected, String label, int mouseX, int mouseY) {
         Font font = font();
         boolean hovered = inside(mouseX, mouseY, x, y, width, SUBNAV_H);
@@ -237,25 +239,25 @@ final class MayorLook {
         graphics.fill(x + 1, y + 1, x + width - 1, y + SUBNAV_H - 1,
                 selected ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
         if (selected) graphics.fill(x + 1, y + SUBNAV_H - 2, x + width - 1, y + SUBNAV_H, ACCENT);
-        graphics.drawString(font, label, x + (width - font.width(label)) / 2, y + 5,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label)) / 2, y + 5,
                 selected ? TEXT : MUTED, false);
     }
 
     /** A village rule: icon, title, one line of what it does now, and its button on the right. */
-    static void drawRuleRow(GuiGraphics graphics, int x, int y, int width, Item icon, String title,
+    static void drawRuleRow(GuiGraphicsExtractor graphics, int x, int y, int width, Item icon, String title,
                             String description, String buttonLabel, boolean on, int mouseX, int mouseY) {
         drawRuleRow(graphics, x, y, width, icon, title, description, buttonLabel, on, true, mouseX, mouseY);
     }
 
     /** {@code enabled} false: the button is greyed (darker, no hover colour) but still shows on or off. */
-    static void drawRuleRow(GuiGraphics graphics, int x, int y, int width, Item icon, String title,
+    static void drawRuleRow(GuiGraphicsExtractor graphics, int x, int y, int width, Item icon, String title,
                             String description, String buttonLabel, boolean on, boolean enabled, int mouseX, int mouseY) {
         Font font = font();
         graphics.fill(x, y, x + width, y + RULE_ROW_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + RULE_ROW_H - 1, ROW);
-        graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 6);
-        graphics.drawString(font, title, x + 28, y + 5, TEXT, false);
-        graphics.drawString(font, trim(description, width - 28 - RULE_TOGGLE_W - 14), x + 28, y + 16, MUTED, false);
+        graphics.fakeItem(new ItemStack(icon), x + 6, y + 6);
+        LegacyGui.text(graphics, font, title, x + 28, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, trim(description, width - 28 - RULE_TOGGLE_W - 14), x + 28, y + 16, MUTED, false);
         int buttonX = x + width - RULE_TOGGLE_W - 6;
         int buttonY = y + 5;
         boolean hovered = enabled && inside(mouseX, mouseY, buttonX, buttonY, RULE_TOGGLE_W, 18);
@@ -266,14 +268,14 @@ final class MayorLook {
      * A Settings row's button (also the Land tab's Rights and Protection switches): green with white text when on,
      * dark with grey text when off. {@code enabled} false greys it (darker, no hover) but still shows on or off.
      */
-    static void drawToggleButton(GuiGraphics graphics, int x, int y, int width, int height, String label,
+    static void drawToggleButton(GuiGraphicsExtractor graphics, int x, int y, int width, int height, String label,
                                  boolean on, boolean enabled, boolean hovered) {
         Font font = font();
         graphics.fill(x, y, x + width, y + height, PANEL_BORDER);
         int fill = !enabled ? on ? 0xFF2C3A2E : 0xFF1A1A1A
                 : on ? hovered ? 0xFF4E6F53 : 0xFF3B4E3E : hovered ? ROW_HOVER : 0xFF222222;
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, fill);
-        graphics.drawString(font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
                 !enabled ? on ? MUTED : DIM : on ? TEXT : MUTED, false);
     }
 }

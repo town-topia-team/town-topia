@@ -1,5 +1,7 @@
 package com.alex.test.entity.mayor;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 
 import javax.annotation.Nullable;
@@ -12,13 +14,13 @@ public record MayorTownHallLink(UUID villageId, UUID townHallId) {
     private static final String TAG_TOWN_HALL = "MayorTownHallId";
 
     public void save(CompoundTag tag) {
-        tag.putUUID(TAG_VILLAGE, villageId);
-        tag.putUUID(TAG_TOWN_HALL, townHallId);
+        LegacyNbt.putUUID(tag, TAG_VILLAGE, villageId);
+        LegacyNbt.putUUID(tag, TAG_TOWN_HALL, townHallId);
     }
 
     @Nullable
     public static MayorTownHallLink load(CompoundTag tag) {
-        if (!tag.hasUUID(TAG_VILLAGE) || !tag.hasUUID(TAG_TOWN_HALL)) return null;
-        return new MayorTownHallLink(tag.getUUID(TAG_VILLAGE), tag.getUUID(TAG_TOWN_HALL));
+        if (!LegacyNbt.hasUUID(tag, TAG_VILLAGE) || !LegacyNbt.hasUUID(tag, TAG_TOWN_HALL)) return null;
+        return new MayorTownHallLink(LegacyNbt.getUUID(tag, TAG_VILLAGE), LegacyNbt.getUUID(tag, TAG_TOWN_HALL));
     }
 }

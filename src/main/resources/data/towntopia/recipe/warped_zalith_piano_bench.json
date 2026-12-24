@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:warped_planks" },
-    "L": [ { "item": "minecraft:stripped_warped_stem" }, { "item": "minecraft:stripped_warped_hyphae" } ]
+    "P": "minecraft:warped_planks",
+    "L": [
+      "minecraft:stripped_warped_stem",
+      "minecraft:stripped_warped_hyphae"
+    ]
   },
   "pattern": [
     "PPP",

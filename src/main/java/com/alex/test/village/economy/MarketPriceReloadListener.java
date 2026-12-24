@@ -1,12 +1,13 @@
 package com.alex.test.village.economy;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.slf4j.Logger;
 
@@ -23,20 +24,21 @@ import java.util.TreeMap;
  * that only names the goods it changes. A malformed file is logged and
  * skipped; the mod's own file still loads.
  */
-public final class MarketPriceReloadListener extends SimpleJsonResourceReloadListener {
+public final class MarketPriceReloadListener extends SimpleJsonResourceReloadListener<JsonElement> {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DIRECTORY = "economy";
 
     public MarketPriceReloadListener() {
-        super(new Gson(), DIRECTORY);
+        // Raw JSON as before; the file is parsed by hand below.
+        super(ExtraCodecs.JSON, FileToIdConverter.json(DIRECTORY));
     }
 
     @Override
-    protected void apply(Map<ResourceLocation, JsonElement> entries,
+    protected void apply(Map<Identifier, JsonElement> entries,
                           ResourceManager resourceManager, ProfilerFiller profiler) {
         List<MarketPrices.Table> parts = new ArrayList<>();
-        for (Map.Entry<ResourceLocation, JsonElement> entry : new TreeMap<>(entries).entrySet()) {
+        for (Map.Entry<Identifier, JsonElement> entry : new TreeMap<>(entries).entrySet()) {
             try {
                 parts.add(parse(entry.getValue().getAsJsonObject()));
             } catch (Exception e) {
@@ -53,10 +55,10 @@ public final class MarketPriceReloadListener extends SimpleJsonResourceReloadLis
     static MarketPrices.Table parse(JsonObject json) {
         int maxPrice = json.has("max_price") ? json.get("max_price").getAsInt() : MarketPrices.HARD_MAX_PRICE;
         int fallback = json.has("fallback_price") ? json.get("fallback_price").getAsInt() : 4;
-        Map<ResourceLocation, Integer> items = new LinkedHashMap<>();
+        Map<Identifier, Integer> items = new LinkedHashMap<>();
         if (json.has("items")) {
             for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject("items").entrySet()) {
-                ResourceLocation id = ResourceLocation.tryParse(entry.getKey());
+                Identifier id = Identifier.tryParse(entry.getKey());
                 if (id == null) {
                     LOGGER.warn("Market price for unknown item id '{}' ignored", entry.getKey());
                     continue;
@@ -67,7 +69,7 @@ public final class MarketPriceReloadListener extends SimpleJsonResourceReloadLis
         List<MarketPrices.TagPrice> tags = new ArrayList<>();
         if (json.has("tags")) {
             for (Map.Entry<String, JsonElement> entry : json.getAsJsonObject("tags").entrySet()) {
-                ResourceLocation id = ResourceLocation.tryParse(entry.getKey());
+                Identifier id = Identifier.tryParse(entry.getKey());
                 if (id == null) {
                     LOGGER.warn("Market price for unknown tag '{}' ignored", entry.getKey());
                     continue;

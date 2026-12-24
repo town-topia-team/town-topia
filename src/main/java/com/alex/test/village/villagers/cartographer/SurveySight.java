@@ -46,16 +46,16 @@ public final class SurveySight {
         boolean late = level.getGameTime() - since >= WAIT_TICKS;
         for (int i = 0; i < left.size(); i++) {
             ChunkPos pos = left.get(i);
-            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
-            LevelChunk north = level.getChunkSource().getChunkNow(pos.x, pos.z - 1);
+            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x(), pos.z());
+            LevelChunk north = level.getChunkSource().getChunkNow(pos.x(), pos.z() - 1);
             if (chunk == null || north == null && !late) continue;
-            map.note(pos.x, pos.z, MapInk.read(level, chunk, north, townHallY), today);
+            map.note(pos.x(), pos.z(), MapInk.read(level, chunk, north, townHallY), today);
             left.remove(i);
             read++;
             return left.isEmpty();
         }
         if (!late) return false;
-        for (ChunkPos pos : left) map.miss(pos.x, pos.z, today);
+        for (ChunkPos pos : left) map.miss(pos.x(), pos.z(), today);
         left.clear();
         return true;
     }

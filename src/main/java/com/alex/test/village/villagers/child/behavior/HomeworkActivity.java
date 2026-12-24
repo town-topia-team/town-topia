@@ -43,13 +43,13 @@ public final class HomeworkActivity extends Activity {
     /** Not done tonight, and this child goes to school. */
     public static boolean due(Context ctx) {
         CompoundTag data = ctx.npc().getBrainData();
-        long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        return PupilRecord.wentToSchool(data) && !(data.contains(TAG_DAY) && data.getLong(TAG_DAY) == day);
+        long day = EveningSchedule.dayIndex(ctx.level().getOverworldClockTime());
+        return PupilRecord.wentToSchool(data) && !(data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == day);
     }
 
     @Override
     protected void start(Context ctx) {
-        ctx.npc().getBrainData().putLong(TAG_DAY, EveningSchedule.dayIndex(ctx.level().getDayTime()));
+        ctx.npc().getBrainData().putLong(TAG_DAY, EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()));
         net.minecraft.world.phys.AABB box = home.roomBox();
         for (VillageChairs.Chair c : VillageChairs.findInBox(ctx.level(), ctx.mgr().getGraph(),
                 BlockPos.containing(box.minX - 1, box.minY + 1, box.minZ - 1),
@@ -75,7 +75,7 @@ public final class HomeworkActivity extends Activity {
         if (!arrived) {
             if (!moveTo(ctx, target, VillagerModel.WALK_SPEED)) return Status.RUNNING;
             if (moveFailed(ctx, target)) return Status.DONE;
-            if (chair != null && ctx.npc().distanceToSqr(chair.pos().getCenter()) <= SIT_REACH_SQ
+            if (chair != null && ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) <= SIT_REACH_SQ
                     && VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())) {
                 ctx.npc().sitOnChair(chair.pos());
             } else {
@@ -88,7 +88,7 @@ public final class HomeworkActivity extends Activity {
         CompoundTag data = ctx.npc().getBrainData();
         int teacher = Math.max(1, PupilRecord.bestTeacher(data));
         float paid = PupilRecord.learn(data, ctx.brain().skills(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()),
+                EveningSchedule.dayIndex(ctx.level().getOverworldClockTime()),
                 TeacherBalance.unitGain(teacher) * TeacherBalance.HOMEWORK_UNITS, TeacherBalance.dailyCap(teacher));
         ctx.brain().diary().log(String.format(Locale.ROOT, "%s HOMEWORK done (+%.2f intelligence)",
                 VillagerDiary.ts(ctx.level()), paid));

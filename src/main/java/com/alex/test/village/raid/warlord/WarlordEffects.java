@@ -27,7 +27,7 @@ public final class WarlordEffects {
         BlockState ground = groundUnder(level, warlord);
         for (int i = 0; i < 48; i++) {
             double angle = i * Math.PI * 2 / 48;
-            double reach = 1.0 + level.random.nextDouble() * (WarlordMath.SLAM_RADIUS - 1.0);
+            double reach = 1.0 + level.getRandom().nextDouble() * (WarlordMath.SLAM_RADIUS - 1.0);
             level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ground),
                     warlord.getX() + Math.cos(angle) * reach, warlord.getY() + 0.1, warlord.getZ() + Math.sin(angle) * reach,
                     3, 0.2, 0.1, 0.2, 0.15);

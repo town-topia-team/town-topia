@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
@@ -9,7 +11,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintWriter;
 import com.alex.test.village.villagers.builder.project.BlueprintUploads;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -83,7 +85,7 @@ public final class BuildOrderClient {
                 sending = new Sending(uploadId, bytes, new BuildOrderPayloads.Order(uploadId, villagerId,
                         blueprint.name(), origin, rotation, mirror, give));
                 sentBytes = 0;
-                PacketDistributor.sendToServer(new BuildOrderPayloads.UploadBegin(uploadId, bytes.length));
+                ClientPacketDistributor.sendToServer(new BuildOrderPayloads.UploadBegin(uploadId, bytes.length));
             }
         }, minecraft);
     }
@@ -98,12 +100,12 @@ public final class BuildOrderClient {
         if (now == null) return;
         for (int i = 0; i < CHUNKS_PER_TICK && sentBytes < now.bytes().length; i++) {
             int end = Math.min(now.bytes().length, sentBytes + BlueprintUploads.CHUNK_BYTES);
-            PacketDistributor.sendToServer(new BuildOrderPayloads.UploadChunk(now.uploadId(),
+            ClientPacketDistributor.sendToServer(new BuildOrderPayloads.UploadChunk(now.uploadId(),
                     Arrays.copyOfRange(now.bytes(), sentBytes, end)));
             sentBytes = end;
         }
         if (sentBytes >= now.bytes().length) {
-            PacketDistributor.sendToServer(now.order());
+            ClientPacketDistributor.sendToServer(now.order());
             sending = null;
         }
     }
@@ -115,18 +117,18 @@ public final class BuildOrderClient {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        minecraft.gui.setOverlayMessage(Component.literal(message)
+        minecraft.gui.hud.setOverlayMessage(Component.literal(message)
                 .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
     }
 
     /** The answer to a desk button: on the open desk, else over the hotbar. */
     public static void notice(boolean ok, String message) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof BuilderDeskScreen desk) {
+        if (minecraft.gui.screen() instanceof BuilderDeskScreen desk) {
             desk.notice(ok, message);
             return;
         }
-        minecraft.gui.setOverlayMessage(Component.literal(message)
+        minecraft.gui.hud.setOverlayMessage(Component.literal(message)
                 .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
     }
 
@@ -138,7 +140,7 @@ public final class BuildOrderClient {
         net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || materials == null || materials.total() <= 0) return 0;
         java.util.Map<Item, Integer> have = new java.util.HashMap<>();
-        for (List<ItemStack> list : List.of(player.getInventory().items, player.getInventory().offhand)) {
+        for (List<ItemStack> list : List.<List<ItemStack>>of(player.getInventory().getNonEquipmentItems(), List.of(player.getOffhandItem()))) {
             for (ItemStack stack : list) {
                 if (!stack.isEmpty() && materials.items().containsKey(stack.getItem())
                         && com.alex.test.village.villagers.builder.project.BuildOrders.plain(stack, stack.getItem())) {
@@ -191,12 +193,12 @@ public final class BuildOrderClient {
     public static void stock(int villagerId, BlueprintMaterials.Result needed, java.util.function.Consumer<Stock> answer) {
         List<Item> items = new java.util.ArrayList<>(needed.items().keySet());
         if (items.size() > 256) items = items.subList(0, 256);
-        List<net.minecraft.resources.ResourceLocation> keys = new java.util.ArrayList<>();
+        List<net.minecraft.resources.Identifier> keys = new java.util.ArrayList<>();
         for (Item item : items) keys.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item));
         int id = nextRequestId++;
         if (ASKED.size() > 16) ASKED.clear();
         ASKED.put(id, new Asked(items, needed, answer));
-        PacketDistributor.sendToServer(new BuildOrderPayloads.MaterialsRequest(id, villagerId, keys));
+        ClientPacketDistributor.sendToServer(new BuildOrderPayloads.MaterialsRequest(id, villagerId, keys));
     }
 
     public static void materialsReply(int requestId, int[] counts) {
@@ -219,7 +221,7 @@ public final class BuildOrderClient {
     /** The Projects tab's rows for the open desk. */
     /** The answer to the Projects tab's Blocks list. */
     public static void orderBlocks(BuildOrderPayloads.OrderBlocksReply reply) {
-        if (Minecraft.getInstance().screen instanceof BuilderDeskScreen desk) desk.orderBlocks(reply);
+        if (Minecraft.getInstance().gui.screen() instanceof BuilderDeskScreen desk) desk.orderBlocks(reply);
     }
 
     public static void projects(int containerId, List<BuildOrderPayloads.ProjectRow> rows,

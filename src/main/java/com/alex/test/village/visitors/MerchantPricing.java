@@ -67,7 +67,7 @@ public final class MerchantPricing {
 
     /** The village day prices fade on. */
     public static long today(ServerLevel level) {
-        return VillageDays.dayIndex(level.getDayTime());
+        return VillageDays.dayIndex(level.getOverworldClockTime());
     }
 
     /**

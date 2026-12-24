@@ -1,10 +1,12 @@
 package com.alex.test.network;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,7 +17,7 @@ public final class BookOrderPayloads {
 
     /** A new order for {@code level} of enchantment {@code kind}. */
     public record Add(UUID frameId, String kind, int level, boolean once, int count) implements CustomPacketPayload {
-        public static final Type<Add> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Add> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "book_order_add"));
         public static final StreamCodec<FriendlyByteBuf, Add> CODEC = new StreamCodec<>() {
             @Override public Add decode(FriendlyByteBuf buf) {
@@ -34,7 +36,7 @@ public final class BookOrderPayloads {
 
     /** An order's count, or Once and Always. */
     public record Edit(UUID frameId, UUID order, int count, boolean once) implements CustomPacketPayload {
-        public static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Edit> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "book_order_edit"));
         public static final StreamCodec<FriendlyByteBuf, Edit> CODEC = new StreamCodec<>() {
             @Override public Edit decode(FriendlyByteBuf buf) {
@@ -52,7 +54,7 @@ public final class BookOrderPayloads {
 
     /** Removes an order. */
     public record Remove(UUID frameId, UUID order) implements CustomPacketPayload {
-        public static final Type<Remove> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Remove> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "book_order_remove"));
         public static final StreamCodec<FriendlyByteBuf, Remove> CODEC = new StreamCodec<>() {
             @Override public Remove decode(FriendlyByteBuf buf) {
@@ -79,23 +81,23 @@ public final class BookOrderPayloads {
     /** The Enchanter page's live state. */
     public record Status(UUID frameId, List<RowView> rows, List<DoneView> history, List<ChoiceView> choices,
                          String header) implements CustomPacketPayload {
-        public static final Type<Status> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Status> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "book_order_status"));
         public static final StreamCodec<FriendlyByteBuf, Status> CODEC = new StreamCodec<>() {
             @Override public Status decode(FriendlyByteBuf buf) {
                 UUID frameId = buf.readUUID();
-                List<RowView> rows = buf.readList(b -> new RowView(b.readUUID(), b.readUtf(64), b.readVarInt(),
+                List<RowView> rows = Legacy.readList(buf, b -> new RowView(b.readUUID(), b.readUtf(64), b.readVarInt(),
                         b.readVarInt(), b.readBoolean(), b.readVarInt(), b.readVarInt(), b.readUtf(256),
                         b.readVarInt(), b.readUtf(64)));
-                List<DoneView> history = buf.readList(b -> new DoneView(b.readUtf(64), b.readVarInt(),
+                List<DoneView> history = Legacy.readList(buf, b -> new DoneView(b.readUtf(64), b.readVarInt(),
                         b.readVarInt(), b.readVarInt(), b.readUtf(64), b.readVarInt()));
-                List<ChoiceView> choices = buf.readList(b -> new ChoiceView(b.readUtf(64), b.readVarInt(),
+                List<ChoiceView> choices = Legacy.readList(buf, b -> new ChoiceView(b.readUtf(64), b.readVarInt(),
                         b.readUtf(256)));
                 return new Status(frameId, rows, history, choices, buf.readUtf(256));
             }
             @Override public void encode(FriendlyByteBuf buf, Status payload) {
                 buf.writeUUID(payload.frameId());
-                buf.writeCollection(payload.rows(), (b, row) -> {
+                Legacy.writeCollection(buf, payload.rows(), (b, row) -> {
                     b.writeUUID(row.id());
                     b.writeUtf(row.kind(), 64);
                     b.writeVarInt(row.level());
@@ -107,7 +109,7 @@ public final class BookOrderPayloads {
                     b.writeVarInt(row.tone());
                     b.writeUtf(row.by(), 64);
                 });
-                buf.writeCollection(payload.history(), (b, done) -> {
+                Legacy.writeCollection(buf, payload.history(), (b, done) -> {
                     b.writeUtf(done.kind(), 64);
                     b.writeVarInt(done.level());
                     b.writeVarInt(done.count());
@@ -115,7 +117,7 @@ public final class BookOrderPayloads {
                     b.writeUtf(done.by(), 64);
                     b.writeVarInt(done.day());
                 });
-                buf.writeCollection(payload.choices(), (b, choice) -> {
+                Legacy.writeCollection(buf, payload.choices(), (b, choice) -> {
                     b.writeUtf(choice.kind(), 64);
                     b.writeVarInt(choice.level());
                     b.writeUtf(choice.blocked(), 256);

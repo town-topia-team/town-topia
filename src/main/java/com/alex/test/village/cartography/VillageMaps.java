@@ -109,7 +109,7 @@ public final class VillageMaps {
     }
 
     public static long today(ServerLevel level) {
-        return VillageDays.dayIndex(level.getServer().overworld().getDayTime());
+        return VillageDays.dayIndex(level.getServer().overworld().getOverworldClockTime());
     }
 
     /** None while the job is switched off: no map is read, kept or shown, and those on disk stay as they are. */

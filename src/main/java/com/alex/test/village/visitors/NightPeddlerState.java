@@ -4,10 +4,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * What each village remembers of the Night Peddler (docs/features/visitors/2026-12-19-night-peddler.plan.md R2, R6, R8):
@@ -17,6 +19,8 @@ import java.util.UUID;
 public final class NightPeddlerState extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_night_peddler";
+    private static final SavedDataType<NightPeddlerState> FACTORY =
+            LegacySavedData.type(DATA_NAME, NightPeddlerState::new, NightPeddlerState::load, NightPeddlerState::save);
 
     /** What happened on his last visit. */
     public enum Last { NONE, SEEN, CHASED, TRADED }
@@ -31,8 +35,7 @@ public final class NightPeddlerState extends SavedData {
     private final Map<UUID, Village> villages = new HashMap<>();
 
     public static NightPeddlerState get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(NightPeddlerState::new, NightPeddlerState::load, null), DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     private Village of(UUID village) { return villages.computeIfAbsent(village, k -> new Village()); }
@@ -75,7 +78,6 @@ public final class NightPeddlerState extends SavedData {
         return v == null ? -1 : v.lastDay;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         CompoundTag all = new CompoundTag();
         for (var e : villages.entrySet()) {
@@ -92,19 +94,19 @@ public final class NightPeddlerState extends SavedData {
 
     private static NightPeddlerState load(CompoundTag tag, HolderLookup.Provider registries) {
         NightPeddlerState s = new NightPeddlerState();
-        CompoundTag all = tag.getCompound("Villages");
-        for (String k : all.getAllKeys()) {
+        CompoundTag all = tag.getCompoundOrEmpty("Villages");
+        for (String k : all.keySet()) {
             try {
-                CompoundTag t = all.getCompound(k);
+                CompoundTag t = all.getCompoundOrEmpty(k);
                 Village v = new Village();
-                v.lastRolledDay = t.getLong("Rolled");
-                v.rumour = t.getBoolean("Rumour");
+                v.lastRolledDay = t.getLongOr("Rolled", 0L);
+                v.rumour = t.getBooleanOr("Rumour", false);
                 try {
-                    v.last = Last.valueOf(t.getString("Last"));
+                    v.last = Last.valueOf(t.getStringOr("Last", ""));
                 } catch (IllegalArgumentException e) {
                     v.last = Last.NONE;
                 }
-                v.lastDay = t.getLong("LastDay");
+                v.lastDay = t.getLongOr("LastDay", 0L);
                 s.villages.put(UUID.fromString(k), v);
             } catch (IllegalArgumentException ignored) {
             }

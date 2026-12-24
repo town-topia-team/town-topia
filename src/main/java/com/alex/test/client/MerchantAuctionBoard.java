@@ -1,13 +1,17 @@
 package com.alex.test.client;
 
 import com.alex.test.Tr;
+import com.alex.test.client.gui.LegacyGui;
 import com.alex.test.entity.merchant.StallDisplayEntity;
 import com.alex.test.entity.visitor.VisitorEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.block.BlockModelRenderState;
+import net.minecraft.client.renderer.block.BlockModelResolver;
+import net.minecraft.client.renderer.block.model.BlockDisplayContext;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -15,6 +19,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -23,6 +28,7 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import javax.annotation.Nullable;
 import java.util.Map;
 import java.util.WeakHashMap;
+import net.minecraft.util.LightCoordsUtil;
 
 /**
  * The Large Merchant's auction notice board (docs/features/visitors/2026-12-19-merchant-auction.plan.md R5): while an
@@ -65,8 +71,26 @@ public final class MerchantAuctionBoard {
         }
     }
 
-    /** From {@link VisitorMerchantRenderer}: the board beside his stall, in the merchant's render frame. */
-    public static void render(VisitorEntity m, float partialTick, PoseStack pose, MultiBufferSource buffers) {
+    private static final BlockDisplayContext BLOCK_DISPLAY = BlockDisplayContext.create();
+    private static BlockModelResolver blockResolver;
+
+    /**
+     * A block's own model as one piece where {@code pose} stands, in the light given: 1.21.1's
+     * {@code renderSingleBlock}. As {@code ViewBlocks.submitBlock}, which is always full bright.
+     */
+    private static void block(BlockState state, PoseStack pose, SubmitNodeCollector out, int light, int outline) {
+        if (blockResolver == null) blockResolver = new BlockModelResolver(Minecraft.getInstance().getModelManager());
+        BlockModelRenderState model = new BlockModelRenderState();
+        blockResolver.update(model, state, BLOCK_DISPLAY);
+        model.submit(pose, out, light, OverlayTexture.NO_OVERLAY, outline);
+    }
+
+    /**
+     * From {@link VisitorMerchantRenderer}: the board beside his stall, in the merchant's render frame.
+     * {@code outline}: the merchant's own (0: none), as the board was drawn into his buffers on 1.21.1 and so stood
+     * inside his outline while he glowed.
+     */
+    public static void render(VisitorEntity m, float partialTick, PoseStack pose, SubmitNodeCollector out, int outline) {
         Board board = Board.parse(m.auctionBoard());
         if (board == null) return;
         Place place = PLACES.computeIfAbsent(m, k -> new Place());
@@ -80,40 +104,41 @@ public final class MerchantAuctionBoard {
         if (!IrisShadowPass.active()) DRAWN.put(m, System.currentTimeMillis());
         double ex = Mth.lerp(partialTick, m.xOld, m.getX()), ey = Mth.lerp(partialTick, m.yOld, m.getY()),
                 ez = Mth.lerp(partialTick, m.zOld, m.getZ());
-        int light = LevelRenderer.getLightColor(mc.level, BlockPos.containing(place.at.add(0, 0.5, 0)));
+        int light = LightCoordsUtil.getLightCoords(mc.level, BlockPos.containing(place.at.add(0, 0.5, 0)));
         pose.pushPose();
         pose.translate(place.at.x - ex, place.at.y - ey, place.at.z - ez);
-        pose.mulPose(Axis.YP.rotationDegrees(-place.yaw));
-        var blocks = mc.getBlockRenderer();
+        pose.rotate(Axis.YP.rotationDegrees(-place.yaw));
         // the post: an oak fence post, a little thinner
         pose.pushPose();
         pose.translate(0.1, 0, 0.1);
         pose.scale(0.8f, 1.0f, 0.8f);
         pose.translate(-0.5, 0, -0.5);
-        blocks.renderSingleBlock(Blocks.OAK_FENCE.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        block(Blocks.OAK_FENCE.defaultBlockState(), pose, out, light, outline);
         pose.popPose();
         // the board: a thin plank panel on top, a dark frame behind
         pose.pushPose();
         pose.translate(0, 0.95, 0);
         pose.scale(0.85f, 0.6f, 0.08f);
         pose.translate(-0.5, 0, -0.5);
-        blocks.renderSingleBlock(Blocks.SPRUCE_PLANKS.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        block(Blocks.SPRUCE_PLANKS.defaultBlockState(), pose, out, light, outline);
         pose.popPose();
         pose.pushPose();
         pose.translate(0, 1.0, 0.04);
         pose.scale(0.72f, 0.5f, 0.02f);
         pose.translate(-0.5, 0, -0.5);
-        blocks.renderSingleBlock(Blocks.BIRCH_PLANKS.defaultBlockState(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+        block(Blocks.BIRCH_PLANKS.defaultBlockState(), pose, out, light, outline);
         pose.popPose();
         // the lot, turning slowly in front of the board
         ItemStack lot = lotStack(board.lotId());
         float turn = (mc.level.getGameTime() % 160 + partialTick) * (360f / 160f);
         pose.pushPose();
         pose.translate(0, 1.25, 0.16);
-        pose.mulPose(Axis.YP.rotationDegrees(turn));
+        pose.rotate(Axis.YP.rotationDegrees(turn));
         pose.scale(0.42f, 0.42f, 0.42f);
-        mc.getItemRenderer().renderStatic(lot, ItemDisplayContext.FIXED, light, OverlayTexture.NO_OVERLAY, pose, buffers,
-                mc.level, m.getId());
+        // 26.3 lays an item out into a state first; a new one each time, it is kept until drawn later in the frame
+        ItemStackRenderState item = new ItemStackRenderState();
+        mc.getItemModelResolver().updateForTopItem(item, lot, ItemDisplayContext.FIXED, mc.level, null, m.getId());
+        item.submit(pose, out, light, OverlayTexture.NO_OVERLAY, outline);
         pose.popPose();
         pose.popPose();
     }
@@ -161,7 +186,7 @@ public final class MerchantAuctionBoard {
     @SubscribeEvent
     public static void onRenderGui(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.screen != null || mc.player == null || mc.level == null || DRAWN.isEmpty()) return;
+        if (mc.gui.screen() != null || mc.player == null || mc.level == null || DRAWN.isEmpty()) return;
         long now = System.currentTimeMillis();
         Vec3 eye = mc.player.getEyePosition(event.getPartialTick().getGameTimeDeltaPartialTick(true));
         Vec3 look = mc.player.getViewVector(1f);
@@ -203,8 +228,8 @@ public final class MerchantAuctionBoard {
         g.fill(x, y, x + width, y + 26, 0xFF454545);
         g.fill(x + 1, y + 1, x + width - 1, y + 25, 0xF0202020);
         g.fill(x + 1, y + 24, x + width - 1, y + 25, 0xFFE8C04A);
-        g.renderFakeItem(lot, x + 3, y + 4);
-        g.drawString(font, first, x + 22, y + 3, 0xFFE8C04A, false);
-        g.drawString(font, second, x + 22, y + 14, 0xFFF3F3F3, false);
+        g.fakeItem(lot, x + 3, y + 4);
+        LegacyGui.text(g, font, first, x + 22, y + 3, 0xFFE8C04A, false);
+        LegacyGui.text(g, font, second, x + 22, y + 14, 0xFFF3F3F3, false);
     }
 }

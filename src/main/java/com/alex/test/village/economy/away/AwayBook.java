@@ -349,19 +349,15 @@ final class AwayBook implements StorageContainers.ContainerOverride {
         /** How many of {@code stack} slot {@code i} holds, by the real container's rules. */
         private int limit(int i, ItemStack stack) {
             if (real instanceof OfContainer container) return container.container().getMaxStackSize(stack);
-            if (real instanceof OfHandler handler) {
-                // A stack upgrade (Sophisticated) multiplies what a slot holds.
-                int slotLimit = handler.handler().getSlotLimit(i);
-                return slotLimit <= 64 ? Math.min(slotLimit, stack.getMaxStackSize())
-                        : stack.getMaxStackSize() * (slotLimit / 64);
-            }
+            // A stack upgrade (Sophisticated) multiplies what a slot holds; 26.3's handler says so per item.
+            if (real instanceof OfHandler handler) return handler.limit(i, stack);
             return stack.getMaxStackSize();
         }
 
         /** Whether an empty slot {@code i} takes {@code stack}, by the real container's rules. */
         private boolean allowed(int i, ItemStack stack) {
             if (real instanceof OfContainer container) return container.container().canPlaceItem(i, stack);
-            if (real instanceof OfHandler handler) return handler.handler().isItemValid(i, stack);
+            if (real instanceof OfHandler handler) return handler.allows(i, stack);
             return true;
         }
 

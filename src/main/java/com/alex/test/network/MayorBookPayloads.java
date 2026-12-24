@@ -8,7 +8,7 @@ import com.alex.test.ui.MayorStatsMenu;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -59,7 +59,7 @@ public final class MayorBookPayloads {
 
     /** The key: "open the Mayor's Book I carry". The server checks that they do. */
     public record Open() implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_open"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = StreamCodec.unit(new Open());
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -67,7 +67,7 @@ public final class MayorBookPayloads {
 
     /** "The Overview is in front of me": what it lists is seen. */
     public record SawOverview(int mayorId) implements CustomPacketPayload {
-        public static final Type<SawOverview> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SawOverview> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_saw_overview"));
         public static final StreamCodec<FriendlyByteBuf, SawOverview> CODEC = new StreamCodec<>() {
             @Override public SawOverview decode(FriendlyByteBuf buffer) {
@@ -82,7 +82,7 @@ public final class MayorBookPayloads {
 
     /** "Show me" beside "villagers have no bed" on the Overview. A building's uses {@code MayorBuildingPayloads.Locate}. */
     public record ShowHomeless(int mayorId) implements CustomPacketPayload {
-        public static final Type<ShowHomeless> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<ShowHomeless> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_show_homeless"));
         public static final StreamCodec<FriendlyByteBuf, ShowHomeless> CODEC = new StreamCodec<>() {
             @Override public ShowHomeless decode(FriendlyByteBuf buffer) {
@@ -97,7 +97,7 @@ public final class MayorBookPayloads {
 
     /** "The first steps are in front of me": the finished ones are seen. */
     public record SawSteps(int mayorId) implements CustomPacketPayload {
-        public static final Type<SawSteps> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SawSteps> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_saw_steps"));
         public static final StreamCodec<FriendlyByteBuf, SawSteps> CODEC = new StreamCodec<>() {
             @Override public SawSteps decode(FriendlyByteBuf buffer) {
@@ -112,7 +112,7 @@ public final class MayorBookPayloads {
 
     /** "Put the first steps away" (or bring them back), for this player only. */
     public record HideSteps(boolean hidden) implements CustomPacketPayload {
-        public static final Type<HideSteps> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<HideSteps> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_hide_steps"));
         public static final StreamCodec<FriendlyByteBuf, HideSteps> CODEC = new StreamCodec<>() {
             @Override public HideSteps decode(FriendlyByteBuf buffer) {
@@ -131,7 +131,7 @@ public final class MayorBookPayloads {
      */
     public record Mark(boolean problem, boolean step) implements CustomPacketPayload {
         public static final Mark NONE = new Mark(false, false);
-        public static final Type<Mark> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Mark> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_mark"));
         public static final StreamCodec<FriendlyByteBuf, Mark> CODEC = new StreamCodec<>() {
             @Override public Mark decode(FriendlyByteBuf buffer) {
@@ -147,7 +147,7 @@ public final class MayorBookPayloads {
 
     /** A first step was finished while the Guide tab's window stood open: the list as it is now. */
     public record Steps(int mayorId, int done, int fresh) implements CustomPacketPayload {
-        public static final Type<Steps> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Steps> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_steps"));
         public static final StreamCodec<FriendlyByteBuf, Steps> CODEC = new StreamCodec<>() {
             @Override public Steps decode(FriendlyByteBuf buffer) {
@@ -164,7 +164,7 @@ public final class MayorBookPayloads {
 
     /** "Give me a Mayor's Book", from the Mayor's Overview. */
     public record Take(int mayorId) implements CustomPacketPayload {
-        public static final Type<Take> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Take> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_take"));
         public static final StreamCodec<FriendlyByteBuf, Take> CODEC = new StreamCodec<>() {
             @Override public Take decode(FriendlyByteBuf buffer) {
@@ -179,7 +179,7 @@ public final class MayorBookPayloads {
 
     /** Only the guide's pages, and why ({@link #OUTSIDE} and the ones after it). */
     public record OpenGuide(int reason) implements CustomPacketPayload {
-        public static final Type<OpenGuide> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenGuide> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_guide"));
         public static final StreamCodec<FriendlyByteBuf, OpenGuide> CODEC = new StreamCodec<>() {
             @Override public OpenGuide decode(FriendlyByteBuf buffer) {

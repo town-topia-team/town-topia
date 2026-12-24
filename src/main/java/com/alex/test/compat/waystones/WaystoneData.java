@@ -10,7 +10,7 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraft.world.level.storage.DimensionDataStorage;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.level.storage.LevelResource;
 
 import javax.annotation.Nullable;
@@ -21,6 +21,8 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * What the village waystones remember, saved with the world ({@code data/towntopia_waystones.dat}). No Waystones
@@ -34,8 +36,8 @@ public final class WaystoneData extends SavedData {
     private static final String DATA_NAME = "towntopia_waystones";
     /** Where TownTopia Integrations kept the same entries. */
     private static final String OLD_DATA_NAME = "towntopia_integrations";
-    private static final SavedData.Factory<WaystoneData> FACTORY =
-            new SavedData.Factory<>(WaystoneData::new, WaystoneData::load, null);
+    private static final SavedDataType<WaystoneData> FACTORY =
+            LegacySavedData.type(DATA_NAME, WaystoneData::new, WaystoneData::load, WaystoneData::save);
 
     /** A waystone a player placed that became a village's: what it was before, so it can be given back. */
     public record Original(UUID waystone, String name, @Nullable UUID owner) {}
@@ -50,12 +52,11 @@ public final class WaystoneData extends SavedData {
     final Set<UUID> released = new HashSet<>();
 
     static WaystoneData get(MinecraftServer server) {
-        DimensionDataStorage storage = server.overworld().getDataStorage();
-        WaystoneData data = storage.get(FACTORY, DATA_NAME);
+        WaystoneData data = LegacySavedData.getIfPresent(server.overworld(), FACTORY);
         if (data != null) return data;
         data = fromOldFile(server);
         if (data == null) data = new WaystoneData();
-        storage.set(DATA_NAME, data);
+        server.overworld().getDataStorage().set(FACTORY, data);
         data.setDirty();
         return data;
     }
@@ -79,11 +80,14 @@ public final class WaystoneData extends SavedData {
 
     @Nullable
     private static WaystoneData fromOldFile(MinecraftServer server) {
+        // Where 1.21.1 kept the overworld's saved data. 26.3 moves only Minecraft's own files out of that folder,
+        // so TownTopia Integrations' file is still there in a world that came from 1.21.1.
+        // PORT-CHECK: a world that ran TownTopia Integrations on 1.21.1 still has data/towntopia_integrations.dat in its top folder on 26.3
         Path file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(OLD_DATA_NAME + ".dat");
         if (!Files.isRegularFile(file)) return null;
         try {
             CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
-            WaystoneData data = read(root.getCompound("data"), "waystones", "waystones_before", "waystone_original", "waystones_released");
+            WaystoneData data = read(root.getCompoundOrEmpty("data"), "waystones", "waystones_before", "waystone_original", "waystones_released");
             if (data.waystones.isEmpty()) return null;
             DynamicVillages.LOGGER.info("[Waystones] Took over {} village waystones from TownTopia Integrations", data.waystones.size());
             return data;
@@ -99,41 +103,40 @@ public final class WaystoneData extends SavedData {
 
     private static WaystoneData read(CompoundTag tag, String waystonesKey, String beforeKey, String originalsKey, String releasedKey) {
         WaystoneData data = new WaystoneData();
-        CompoundTag waystones = tag.getCompound(waystonesKey);
-        for (String v : waystones.getAllKeys()) {
+        CompoundTag waystones = tag.getCompoundOrEmpty(waystonesKey);
+        for (String v : waystones.keySet()) {
             UUID village = id(v);
-            if (village != null && waystones.hasUUID(v)) data.waystones.put(village, waystones.getUUID(v));
+            if (village != null && LegacyNbt.hasUUID(waystones, v)) data.waystones.put(village, LegacyNbt.getUUID(waystones, v));
         }
-        CompoundTag before = tag.getCompound(beforeKey);
-        for (String v : before.getAllKeys()) {
+        CompoundTag before = tag.getCompoundOrEmpty(beforeKey);
+        for (String v : before.keySet()) {
             UUID village = id(v);
             if (village == null) continue;
             Set<UUID> ids = new HashSet<>();
-            for (Tag t : before.getList(v, Tag.TAG_STRING)) {
-                UUID w = id(t.getAsString());
+            for (Tag t : LegacyNbt.list(before, v, Tag.TAG_STRING)) {
+                UUID w = id(t.asString().orElse(""));
                 if (w != null) ids.add(w);
             }
             data.before.put(village, ids);
         }
-        CompoundTag originals = tag.getCompound(originalsKey);
-        for (String v : originals.getAllKeys()) {
+        CompoundTag originals = tag.getCompoundOrEmpty(originalsKey);
+        for (String v : originals.keySet()) {
             UUID village = id(v);
-            CompoundTag o = originals.getCompound(v);
-            if (village == null || !o.hasUUID("waystone")) continue;
-            data.originals.put(village, new Original(o.getUUID("waystone"), o.getString("name"),
-                    o.hasUUID("owner") ? o.getUUID("owner") : null));
+            CompoundTag o = originals.getCompoundOrEmpty(v);
+            if (village == null || !LegacyNbt.hasUUID(o, "waystone")) continue;
+            data.originals.put(village, new Original(LegacyNbt.getUUID(o, "waystone"), o.getStringOr("name", ""),
+                    LegacyNbt.hasUUID(o, "owner") ? LegacyNbt.getUUID(o, "owner") : null));
         }
-        for (Tag t : tag.getList(releasedKey, Tag.TAG_STRING)) {
-            UUID w = id(t.getAsString());
+        for (Tag t : LegacyNbt.list(tag, releasedKey, Tag.TAG_STRING)) {
+            UUID w = id(t.asString().orElse(""));
             if (w != null) data.released.add(w);
         }
         return data;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         CompoundTag waystoneTag = new CompoundTag();
-        waystones.forEach((v, w) -> waystoneTag.putUUID(v.toString(), w));
+        waystones.forEach((v, w) -> LegacyNbt.putUUID(waystoneTag, v.toString(), w));
         tag.put("Waystones", waystoneTag);
         CompoundTag beforeTag = new CompoundTag();
         before.forEach((v, ids) -> {
@@ -145,9 +148,9 @@ public final class WaystoneData extends SavedData {
         CompoundTag originalsTag = new CompoundTag();
         originals.forEach((v, o) -> {
             CompoundTag one = new CompoundTag();
-            one.putUUID("waystone", o.waystone());
+            LegacyNbt.putUUID(one, "waystone", o.waystone());
             one.putString("name", o.name() == null ? "" : o.name());
-            if (o.owner() != null) one.putUUID("owner", o.owner());
+            if (o.owner() != null) LegacyNbt.putUUID(one, "owner", o.owner());
             originalsTag.put(v.toString(), one);
         });
         tag.put("Originals", originalsTag);

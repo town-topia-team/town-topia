@@ -1,14 +1,27 @@
 package com.alex.test.client;
 
 import com.alex.test.village.raid.RaidThief;
+import com.geckolib.renderer.GeoEntityRenderer;
+import com.geckolib.renderer.base.BoneSnapshots;
+import com.geckolib.renderer.base.RenderPassInfo;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import software.bernie.geckolib.renderer.GeoEntityRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 
 /** Draws the Raiding Thief ({@link RaidThiefModel}). */
-public final class RaidThiefRenderer extends GeoEntityRenderer<RaidThief> {
+public final class RaidThiefRenderer extends GeoEntityRenderer<RaidThief, LivingEntityRenderState> {
 
     public RaidThiefRenderer(EntityRendererProvider.Context context) {
         super(context, new RaidThiefModel());
-        this.shadowRadius = 0.5F;
+    }
+
+    @Override
+    protected float getShadowRadius(LivingEntityRenderState state) {
+        return 0.5F;
+    }
+
+    /** The bag on its back and where its head looks are set by the model, as on 1.21.1; GeckoLib 5 asks the renderer. */
+    @Override
+    public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
+        ((RaidThiefModel) getGeoModel()).adjustModelBonesForRender(renderPassInfo, snapshots);
     }
 }

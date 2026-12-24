@@ -5,7 +5,7 @@ import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import com.alex.test.village.villagers.tools.ToolSpeed;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
@@ -18,7 +18,7 @@ import java.util.Set;
 public final class FarmerShearsUtils {
 
     public static final TagKey<Item> FARMER_SHEARS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "farmer_shears"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "farmer_shears"));
     public static final Set<Item> ALLOWED_SHEARS = Set.of(Items.SHEARS);
 
     private FarmerShearsUtils() {}

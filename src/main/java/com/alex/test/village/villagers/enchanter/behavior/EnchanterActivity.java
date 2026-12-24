@@ -203,7 +203,7 @@ public final class EnchanterActivity extends WorkActivity {
      */
     public static boolean readsWhileWaiting(Context ctx) {
         return shortOfSupplies(ctx.npc()) && VillagerBrain.isWorkHours(ctx)
-                && ctx.level().getGameTime() >= ctx.npc().getBrainData().getLong(TAG_READ_RETRY);
+                && ctx.level().getGameTime() >= ctx.npc().getBrainData().getLongOr(TAG_READ_RETRY, 0L);
     }
 
     private static boolean shortOfSupplies(NpcEntity npc) {
@@ -966,7 +966,10 @@ public final class EnchanterActivity extends WorkActivity {
             BlockPos stand = library.getWalkTargetBeside(pos, ctx.mgr().getGraph(), ctx.npc().blockPosition());
             if (stand == null || somebodyAt(ctx, stand)) continue;
             tall.add(pos);
-            Direction facing = Direction.fromDelta(pos.getX() - stand.getX(), 0, pos.getZ() - stand.getZ());
+            // Only a tile straight beside the shelf has a facing (1.21.1's Direction.fromDelta; 26.3 has no exact form).
+            int besideX = pos.getX() - stand.getX(), besideZ = pos.getZ() - stand.getZ();
+            Direction facing = Math.abs(besideX) + Math.abs(besideZ) == 1
+                    ? Direction.getNearest(besideX, 0, besideZ, null) : null;
             if (facing == null) continue;
             BlockPos head = stand.relative(facing.getCounterClockWise()).above();
             if (ctx.level().getBlockState(head).getCollisionShape(ctx.level(), head).isEmpty()) roomy.add(pos);
@@ -999,7 +1002,7 @@ public final class EnchanterActivity extends WorkActivity {
         long now = ctx.level().getGameTime();
         CachedPlan cached = PLANS.get(ctx.model().npcId);
         // A change in the settings screen counts at once, not after the cache runs out.
-        int settingsHash = ctx.npc().getBrainData().getCompound(EnchanterSettingsSchema.SCHEMA.tagName()).hashCode();
+        int settingsHash = ctx.npc().getBrainData().getCompoundOrEmpty(EnchanterSettingsSchema.SCHEMA.tagName()).hashCode();
         if (!fresh && cached != null && cached.settings() == settingsHash
                 && now >= cached.time() && now - cached.time() < PLAN_TTL_TICKS) {
             return cached.plan();
@@ -1089,12 +1092,12 @@ public final class EnchanterActivity extends WorkActivity {
     @Nullable
     private static EnchanterSale saleNow(Context ctx) {
         if (!settings(ctx).getBool(EnchanterSettingsSchema.SELL_BOOKS)) return null;
-        if (ctx.level().getGameTime() < ctx.npc().getBrainData().getLong(TAG_SALE_RETRY)) return null;
+        if (ctx.level().getGameTime() < ctx.npc().getBrainData().getLongOr(TAG_SALE_RETRY, 0L)) return null;
         return EnchanterSale.next(ctx);
     }
 
     private static int booksToday(Context ctx) {
-        return booksToday(ctx.npc(), ctx.level().getDayTime());
+        return booksToday(ctx.npc(), ctx.level().getOverworldClockTime());
     }
 
     private static int booksToday(NpcEntity npc, long dayTime) {
@@ -1104,7 +1107,7 @@ public final class EnchanterActivity extends WorkActivity {
     /** Books {@code npc} wrote on village day {@code day} by its day stamp; 0 for any other day. */
     public static int booksWrittenOn(NpcEntity npc, long day) {
         CompoundTag data = npc.getBrainData();
-        return data.contains(TAG_BOOK_DAY) && data.getLong(TAG_BOOK_DAY) == day ? data.getInt(TAG_BOOKS_TODAY) : 0;
+        return data.contains(TAG_BOOK_DAY) && data.getLongOr(TAG_BOOK_DAY, 0L) == day ? data.getIntOr(TAG_BOOKS_TODAY, 0) : 0;
     }
 
     /** Stamps {@code count} books as written on village day {@code day}, the stamp the day's limit reads. */
@@ -1115,7 +1118,7 @@ public final class EnchanterActivity extends WorkActivity {
     }
 
     private static int booksLeftToday(Context ctx) {
-        return booksLeftToday(ctx.npc(), ctx.brain().enchanterSkillLevel(), ctx.level().getDayTime());
+        return booksLeftToday(ctx.npc(), ctx.brain().enchanterSkillLevel(), ctx.level().getOverworldClockTime());
     }
 
     /** Books this enchanter may still write today; 0 once the day's books are done (orders wait for tomorrow). */
@@ -1124,17 +1127,17 @@ public final class EnchanterActivity extends WorkActivity {
     }
 
     private static void countBook(Context ctx) {
-        stampBooks(ctx.npc(), VillageDays.dayIndex(ctx.level().getDayTime()), booksToday(ctx) + 1);
+        stampBooks(ctx.npc(), VillageDays.dayIndex(ctx.level().getOverworldClockTime()), booksToday(ctx) + 1);
     }
 
     /** What the enchanter is doing or waiting for, in a few words; empty before its first work. */
     public static String status(NpcEntity npc) {
-        return npc.getBrainData().getString(TAG_STATUS);
+        return npc.getBrainData().getStringOr(TAG_STATUS, "");
     }
 
     private static void status(Context ctx, String text) {
         CompoundTag data = ctx.npc().getBrainData();
-        if (text.equals(data.getString(TAG_STATUS))) return;
+        if (text.equals(data.getStringOr(TAG_STATUS, ""))) return;
         data.putString(TAG_STATUS, text);
         diary(ctx, "ENCHANTER status: " + text);
     }

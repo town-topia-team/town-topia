@@ -1,6 +1,11 @@
 package com.alex.test.block;
 
-import com.mojang.serialization.MapCodec;
+import java.util.function.Consumer;
+
+import net.minecraft.util.RandomSource;
+
+import net.minecraft.world.level.ScheduledTickAccess;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -15,6 +20,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
@@ -22,7 +28,6 @@ import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
@@ -43,8 +48,7 @@ import java.util.List;
  * like the lower half of a door.
  */
 public class ZalithPianoBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<ZalithPianoBlock> CODEC = simpleCodec(ZalithPianoBlock::new);
-    public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+    public static final EnumProperty<Direction> FACING = HorizontalDirectionalBlock.FACING;
     public static final EnumProperty<DoubleBlockHalf> HALF = BlockStateProperties.DOUBLE_BLOCK_HALF;
     public static final EnumProperty<Side> SIDE = EnumProperty.create("side", Side.class);
 
@@ -106,11 +110,6 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    public MapCodec<? extends ZalithPianoBlock> codec() {
-        return CODEC;
-    }
-
-    @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         builder.add(FACING, HALF, SIDE);
     }
@@ -130,7 +129,7 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
         Direction facing = context.getHorizontalDirection().getOpposite();
         BlockPos pos = context.getClickedPos();
         Level level = context.getLevel();
-        if (pos.getY() >= level.getMaxBuildHeight() - 1) return null;
+        if (pos.getY() >= (level.getMaxY() + 1) - 1) return null;
         BlockPos left = pos.relative(facing.getClockWise());
         for (BlockPos part : List.of(pos.above(), left, left.above())) {
             if (!level.getBlockState(part).canBeReplaced(context) || !level.getWorldBorder().isWithinBounds(part)) {
@@ -152,8 +151,9 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
 
     /** A part whose neighbour piece went missing turns to air, which then takes the rest with it. */
     @Override
-    protected BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
-                                     LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
+    protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+                                     Direction direction, BlockPos neighborPos, BlockState neighborState,
+                                     RandomSource random) {
         boolean lower = state.getValue(HALF) == DoubleBlockHalf.LOWER;
         boolean right = state.getValue(SIDE) == Side.RIGHT;
         Direction facing = state.getValue(FACING);
@@ -166,7 +166,7 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
             expected = state.setValue(SIDE, right ? Side.LEFT : Side.RIGHT);
         }
         if (expected != null && neighborState != expected) return Blocks.AIR.defaultBlockState();
-        return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
+        return super.updateShape(state, level, ticks, pos, direction, neighborPos, neighborState, random);
     }
 
     /**
@@ -175,7 +175,7 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
      */
     @Override
     public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative()) {
+        if (!level.isClientSide() && player.isCreative()) {
             BlockPos main = mainPos(pos, state);
             BlockState mainState = level.getBlockState(main);
             if (!main.equals(pos) && mainState.is(this)) {
@@ -211,10 +211,10 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
         return false;
     }
 
-    @Override
-    public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.translatable("block.towntopia.zalith_piano.tooltip").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("block.towntopia.zalith_piano.tooltip.bench").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable("block.towntopia.zalith_piano.tooltip.credit").withStyle(ChatFormatting.GRAY));
+    /** The item's tooltip ({@link PianoBlockItem}; blocks have no tooltip hook since 1.21.5). */
+    static void appendTooltip(Consumer<Component> tooltip) {
+        tooltip.accept(Component.translatable("block.towntopia.zalith_piano.tooltip").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("block.towntopia.zalith_piano.tooltip.bench").withStyle(ChatFormatting.GRAY));
+        tooltip.accept(Component.translatable("block.towntopia.zalith_piano.tooltip.credit").withStyle(ChatFormatting.GRAY));
     }
 }

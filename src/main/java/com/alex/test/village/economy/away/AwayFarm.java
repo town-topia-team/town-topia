@@ -26,7 +26,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.block.AttachedStemBlock;
 import net.minecraft.world.level.block.BeetrootBlock;
 import net.minecraft.world.level.block.Block;
@@ -35,7 +35,7 @@ import net.minecraft.world.level.block.CaveVines;
 import net.minecraft.world.level.block.CocoaBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.PitcherCropBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
@@ -133,7 +133,7 @@ public final class AwayFarm {
 
     private AwayFarm(ServerLevel level) {
         this.level = level;
-        this.randomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        this.randomTickSpeed = level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
     }
 
     // =========================================================================
@@ -233,14 +233,14 @@ public final class AwayFarm {
         if (crop != null) {
             if (!(crop.planting() instanceof CropPlantingStrategy.Farmland)) return;
             if (state.hasProperty(DoublePlantBlock.HALF) && state.getValue(DoublePlantBlock.HALF) == DoubleBlockHalf.UPPER) return;
-        } else if (state.isAir() && (soil.getBlock() instanceof FarmBlock || isTillable(soil))) {
+        } else if (state.isAir() && (soil.getBlock() instanceof FarmlandBlock || isTillable(soil))) {
             crop = lastCrops.get(pos);
         } else {
             return;
         }
         Plot plot = new Plot(this, pos, crop, state, soil);
         plot.lit = level.getRawBrightness(pos, 0) >= 9;
-        plot.wet = soil.getBlock() instanceof FarmBlock ? soil.getValue(FarmBlock.MOISTURE) > 0 || hydrated(pos.below())
+        plot.wet = soil.getBlock() instanceof FarmlandBlock ? soil.getValue(FarmlandBlock.MOISTURE) > 0 || hydrated(pos.below())
                 : hydrated(pos.below());
         if (state.getBlock() instanceof PitcherCropBlock) {
             BlockState above = level.getBlockState(pos.above());
@@ -281,7 +281,7 @@ public final class AwayFarm {
             }
             BlockState there = level.getBlockState(cell);
             BlockState below = level.getBlockState(cell.below());
-            if (!there.isAir() || !(below.getBlock() instanceof FarmBlock || below.is(BlockTags.DIRT))) continue;
+            if (!there.isAir() || !(below.getBlock() instanceof FarmlandBlock || below.is(BlockTags.SUBSTRATE_OVERWORLD))) continue;
             open++;
             // The farm's own fruit cell when it is open, else the first open side.
             if (attached == null && (chosen == null || cell.equals(designated))) chosen = side;
@@ -463,8 +463,8 @@ public final class AwayFarm {
         Map<Item, Double> known = dropCache.get(key);
         if (known != null) return known;
         Map<Item, Double> average = new LinkedHashMap<>();
-        ResourceKey<LootTable> tableKey = state.getBlock().getLootTable();
-        if (tableKey != BuiltInLootTables.EMPTY) {
+        ResourceKey<LootTable> tableKey = state.getBlock().getLootTable().orElse(null);
+        if (tableKey != null) {
             LootTable table = level.getServer().reloadableRegistries().getLootTable(tableKey);
             for (int sample = 0; sample < LOOT_SAMPLES; sample++) {
                 LootParams params = new LootParams.Builder(level)
@@ -629,7 +629,7 @@ public final class AwayFarm {
         public boolean empty() { return state.isAir(); }
 
         /** The soil is farmland (not dirt). */
-        public boolean tilled() { return soil.getBlock() instanceof FarmBlock; }
+        public boolean tilled() { return soil.getBlock() instanceof FarmlandBlock; }
 
         /** Water near enough to till it (read once). */
         public boolean wet() { return wet; }
@@ -665,7 +665,7 @@ public final class AwayFarm {
 
         /** Tilled again: farmland, wet when water is near. */
         public void till() {
-            soil = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, wet ? FarmBlock.MAX_MOISTURE : 0);
+            soil = Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, wet ? FarmlandBlock.MAX_MOISTURE : 0);
         }
 
         /** {@code planted} (the seed's block) now grows here. */

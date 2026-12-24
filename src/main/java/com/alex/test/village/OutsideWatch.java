@@ -47,19 +47,19 @@ final class OutsideWatch {
     static Spots of(VillageManager mgr) {
         LongOpenHashSet fields = new LongOpenHashSet();
         FarmerManager.AwayField field = mgr.farmers().awayField();
-        for (BlockPos pos : field.tiles()) fields.add(ChunkPos.asLong(pos));
-        for (BlockPos pos : field.fruitSpaces().values()) fields.add(ChunkPos.asLong(pos));
-        for (BlockPos pos : field.cane()) fields.add(ChunkPos.asLong(pos));
-        for (BlockPos pos : field.berries()) fields.add(ChunkPos.asLong(pos));
-        for (BlockPos pos : field.glowBerries()) fields.add(ChunkPos.asLong(pos));
-        for (BlockPos pos : field.pods().keySet()) fields.add(ChunkPos.asLong(pos));
+        for (BlockPos pos : field.tiles()) fields.add(ChunkPos.pack(pos));
+        for (BlockPos pos : field.fruitSpaces().values()) fields.add(ChunkPos.pack(pos));
+        for (BlockPos pos : field.cane()) fields.add(ChunkPos.pack(pos));
+        for (BlockPos pos : field.berries()) fields.add(ChunkPos.pack(pos));
+        for (BlockPos pos : field.glowBerries()) fields.add(ChunkPos.pack(pos));
+        for (BlockPos pos : field.pods().keySet()) fields.add(ChunkPos.pack(pos));
         LongOpenHashSet pens = new LongOpenHashSet();
         for (Building building : mgr.getBuildings()) {
             if (!(building instanceof RanchBuilding ranch) || !ranch.isValid()) continue;
             BlockPos min = ranch.shellMin();
             BlockPos max = ranch.shellMax();
             for (int cx = min.getX() >> 4; cx <= max.getX() >> 4; cx++) {
-                for (int cz = min.getZ() >> 4; cz <= max.getZ() >> 4; cz++) pens.add(ChunkPos.asLong(cx, cz));
+                for (int cz = min.getZ() >> 4; cz <= max.getZ() >> 4; cz++) pens.add(ChunkPos.pack(cx, cz));
             }
         }
         return new Spots(fields.toLongArray(), pens.toLongArray());
@@ -78,9 +78,10 @@ final class OutsideWatch {
         DistanceManager tickets = sl.getChunkSource().chunkMap.getDistanceManager();
         for (long chunk : spots.fields()) {
             if (!sl.shouldTickBlocksAt(chunk)) continue;
-            // A chunk loader with ticking on grows the crops with nobody near (ServerChunkCache.tickChunks).
-            if (!serverEmpty && tickets.shouldForceTicks(chunk)) return true;
-            if (watchers.isEmpty() || !sl.isNaturalSpawningAllowed(new ChunkPos(chunk))) continue;
+            // 26.3 random-ticks every chunk in entity-ticking range, a player near or not (ServerChunkCache.tickChunks;
+            // 1.21.1 wanted a player within 128 blocks, or a chunk loader with ticking on).
+            if (!serverEmpty && tickets.inEntityTickingRange(chunk)) return true;
+            if (watchers.isEmpty() || !sl.canSpawnEntitiesInChunk(ChunkPos.unpack(chunk))) continue;
             double midX = (ChunkPos.getX(chunk) << 4) + 8.0;
             double midZ = (ChunkPos.getZ(chunk) << 4) + 8.0;
             for (BlockPos watcher : watchers) {
@@ -94,7 +95,7 @@ final class OutsideWatch {
                 || !serverEmpty && ForcedChunkManager.hasForcedChunks(sl);
         if (!runsEntities) return false;
         for (long chunk : spots.pens()) {
-            if (sl.isNaturalSpawningAllowed(new ChunkPos(chunk))) return true;
+            if (sl.canSpawnEntitiesInChunk(ChunkPos.unpack(chunk))) return true;
         }
         return false;
     }
