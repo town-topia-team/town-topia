@@ -4,7 +4,7 @@ Turn quiet villages into living towns. Villagers have names, jobs, skills, moods
 routines. They farm, mine, cook, trade, play music and fight off raids, while you work with the Mayor
 to help the town grow.
 
-A mod for **Minecraft 1.21.1** on **NeoForge**, with **GeckoLib 4.8.4**.
+A mod for **Minecraft 26.3** on **NeoForge 26.3.0.118**, with **GeckoLib 5.5.7**.
 
 - Download: [CurseForge](https://www.curseforge.com/minecraft/mc-mods/towntopia)
 - Website and wiki: [town-topia.com](https://town-topia.com)
@@ -23,7 +23,6 @@ A mod for **Minecraft 1.21.1** on **NeoForge**, with **GeckoLib 4.8.4**.
 - `src/main/resources`: the textures, models, animations, sounds, music, building blueprints, language
   files and game data (recipes, loot tables, tags, advancements, farm crops).
 - `src/test/java`: the automated tests.
-- `jar/`: the compiled mod, ready to put in your `mods` folder.
 - `CHANGELOG.md`: what changed in each update.
 
 ## Building
@@ -33,7 +32,7 @@ gradlew build
 ```
 
 This builds the full mod into `build/libs`. You may build and change it for your own use, but you may
-not share or upload what you build. To play, use the jar in `jar/` or a download from CurseForge.
+not share or upload what you build. To play, use a download from CurseForge.
 
 ## License
 
