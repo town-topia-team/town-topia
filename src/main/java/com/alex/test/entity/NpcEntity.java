@@ -4423,8 +4423,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (!(track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep)) return;
         boolean mining = playing && isMinerAtRock();
         int sequence = workSequence();
-        // PORT-CHECK: GeckoLib 5's EasingType was not seen; the package is guessed from PlayState / LoopType, and it
-        // must be the type PhaseKeepingController.blendWith takes.
         keep.blendWith(mining ? com.geckolib.animation.object.EasingType.EASE_IN_OUT_SINE : null);   // the pickaxe goes up in one move
         if (!mining || sequence == drawnMinerSequence) return;
         drawnMinerSequence = sequence;
@@ -5906,8 +5904,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** On the client a nod is left out over a talk's own clip: that has its own head, and the two would jerk. */
-    // PORT-CHECK: works only if GeckoLib 5's client, on the server's trigger packet, still calls this method on the
-    // entity (GeckoLib 4 did). If it goes to the track directly, the nod is not left out.
+    // GeckoLib 5.5.7's client calls this method on the entity when the server's trigger packet comes in
+    // (EntityAnimTriggerPacket), as GeckoLib 4 did.
     @Override
     public void triggerAnim(@Nullable String controllerName, String animName) {
         if (level().isClientSide() && "nod_controller".equals(controllerName) && makesTalkMove()) return;

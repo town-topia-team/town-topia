@@ -16,9 +16,7 @@ import com.geckolib.model.GeoModel;
 import com.geckolib.renderer.base.GeoRenderState;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * A merchant's body controller: standing, walking (the clip sped to his real ground speed, so the feet stay
@@ -79,16 +77,14 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
     private boolean sat;
     /** How far his answer is drawn ({@link #talkSeconds}). */
     private float talkSeconds = -1f;
-    /** The clips the server can trigger on his body, as GeckoLib is handed them ({@link #playsTriggered}). */
-    private final Set<RawAnimation> triggered = new HashSet<>();
 
     @SuppressWarnings("unchecked")
     public MerchantAnimator(T merchant) {
         super(merchant, BODY, BLEND_TICKS, state -> ((MerchantAnimator<T>) state.controller()).animate(state));
         MerchantKind kind = merchant.kind();
         for (String beat : kind.walkBeats())
-            if (MiniMerchantPreview.STOP_BEATS.containsKey(beat)) triggerable(beat);
-        for (String beat : kind.tradeBeats()) triggerable(beat);
+            if (MiniMerchantPreview.STOP_BEATS.containsKey(beat)) triggerableAnim(beat, RawAnimation.begin().thenPlay(beat));
+        for (String beat : kind.tradeBeats()) triggerableAnim(beat, RawAnimation.begin().thenPlay(beat));
         // tidying (any layout's nudge), the coin flip and the auction calls: played on his body like a trading beat
         java.util.List<String> more = new java.util.ArrayList<>(kind.tidyBeats());
         for (var l : StallLayouts.of(kind)) {
@@ -100,16 +96,9 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
         }
         more.addAll(kind.coinClips());
         more.addAll(kind.auctionClips());
-        for (String clip : more) triggerable(clip);
+        for (String clip : more) triggerableAnim(clip, RawAnimation.begin().thenPlay(clip));
         setAnimationSpeedHandler(m -> getCurrentRawAnimation() == WALK || getCurrentRawAnimation() == WALK_FREE
                 ? m.kind().animSpeed(groundSpeed) : 1.0);
-    }
-
-    /** A clip the server can trigger on his body, played once. */
-    private void triggerable(String clip) {
-        RawAnimation play = RawAnimation.begin().thenPlay(clip);
-        triggered.add(play);
-        triggerableAnim(clip, play);
     }
 
     /** The walking beats, over the walk; nothing plays on it between beats. */
@@ -240,20 +229,7 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
 
     /** The beat a controller is playing, or null. */
     public static String playingBeat(AnimationController<?> c) {
-        if (c == null || c.getCurrentAnimationPoint() == null || !playsTriggered(c)) return null;
+        if (c == null || c.getCurrentAnimationPoint() == null || !c.isPlayingTriggeredAnimation()) return null;
         return clipName(c.getCurrentRawAnimation());        // a beat is one clip, so this is the clip on screen
-    }
-
-    /**
-     * Whether the clip on one of a merchant's two tracks is one the server triggered, and not over. His body knows
-     * its triggered clips ({@link #triggered}) and gets another clip from {@link #animate} as soon as one ends; on
-     * the beat track every clip is a triggered one, and that track stops when it ends.
-     */
-    // PORT-CHECK: stands in for GeckoLib 4's isPlayingTriggeredAnimation(), which was not seen in GeckoLib 5. Check
-    // in game that what a beat shows and hides (coin, cane, auction calls) comes and goes with the beat.
-    private static boolean playsTriggered(AnimationController<?> c) {
-        RawAnimation raw = c.getCurrentRawAnimation();
-        if (raw == null || c.getPlayState() == PlayState.STOP) return false;
-        return !(c instanceof MerchantAnimator<?> body) || body.triggered.contains(raw);
     }
 }

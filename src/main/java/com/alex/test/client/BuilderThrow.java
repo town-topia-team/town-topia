@@ -142,8 +142,8 @@ final class BuilderThrow {
             Vector3f at = new Vector3f();
             at(builder, now, new Vec3(0.5, 0.5, 0.5), partialTick, at);
             float up = (float) Math.atan2(at.y - 26f / 16, Math.max(0.3, Math.hypot(at.x, at.z)));
-            // PORT-CHECK: taken that the snapshots already hold the clips' turns when the renderer asks for changes
-            // (adjustModelBonesForRender); the 26.3 code so far only wrote to them there and never read them.
+            // GeckoLib 5.5.7 runs the clips into the snapshots (applyAnimationControllers) before it asks the renderer
+            // for changes (adjustModelBonesForRender), so they hold the clips' turns here.
             var headPose = snapshots.get(head);
             headPose.setRotX(Mth.lerp(look, head.baseRotX() + headPose.getRotX(), Mth.clamp(up, -0.9f, 1.05f))
                     - head.baseRotX());
@@ -155,7 +155,6 @@ final class BuilderThrow {
         var armPose = snapshots.get(right);
         armPose.setRotX(Mth.lerp(arm, right.baseRotX() + armPose.getRotX(), ARM_UP) - right.baseRotX())
                 .setRotY(Mth.lerp(arm, right.baseRotY() + armPose.getRotY(), 0f) - right.baseRotY());
-        // PORT-CHECK: setRotZ is taken to exist beside setRotX and setRotY; only those two, and getRotZ, were seen in use.
         armPose.setRotZ(Mth.lerp(arm, right.baseRotZ() + armPose.getRotZ(), 0f) - right.baseRotZ());
     }
 

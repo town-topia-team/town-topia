@@ -331,7 +331,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     @Override
     public void stopBeats() {
-        // PORT-CHECK: GeckoLib 5 must still read a null clip name as "any triggered clip" (here and in stopBodyClip)
+        // No clip name: whatever was triggered on the track, on GeckoLib 5.5.7 too (here and in stopBodyClip).
         stopTriggeredAnim(MerchantAnimator.BODY, null);
         stopTriggeredAnim(MerchantAnimator.BEAT, null);
         stopTicks = 0;

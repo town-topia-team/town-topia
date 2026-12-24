@@ -96,7 +96,6 @@ final class GuardHold {
 
     /** The clip's blend in, in ticks on the clock. */
     private static float blendTicks(FastController<?> track) {
-        // PORT-CHECK: getAnimationSpeed() asked of a track from outside; the 26.3 code so far only called it inside one.
         return (float) (track.blendInTicks() / Math.max(0.05, track.getAnimationSpeed()));
     }
 

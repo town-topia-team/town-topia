@@ -2,7 +2,6 @@ package com.alex.test.animation;
 
 import com.geckolib.animatable.GeoAnimatable;
 import com.geckolib.animatable.manager.AnimatableManager;
-// PORT-CHECK: EasingType's package in GeckoLib 5 is taken to be where PlayState and LoopType went; not seen in use.
 import com.geckolib.animation.object.EasingType;
 import com.geckolib.animation.object.LoopType;
 import com.geckolib.animation.object.PlayState;

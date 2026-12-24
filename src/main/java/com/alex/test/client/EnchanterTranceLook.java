@@ -120,7 +120,6 @@ public final class EnchanterTranceLook {
         // A snapshot holds what is added to the bone's own rest turn. It is this draw's alone: nothing to take back after.
         var pose = snapshots.get(head);
         pose.setRotX(angles.x - head.baseRotX()).setRotY(angles.y - head.baseRotY());
-        // PORT-CHECK: setRotZ is taken to exist beside setRotX and setRotY; only those two, and getRotZ, were seen in use.
         pose.setRotZ(angles.z - head.baseRotZ());
     }
 
@@ -129,8 +128,8 @@ public final class EnchanterTranceLook {
      * clips added.
      */
     private static Quaternionf turnOf(GeoBone bone, BoneSnapshots snapshots) {
-        // PORT-CHECK: taken that the snapshots already hold the clips' turns when the renderer asks for changes
-        // (adjustModelBonesForRender); the 26.3 code so far only wrote to them there and never read them.
+        // GeckoLib 5.5.7 runs the clips into the snapshots (applyAnimationControllers) before it asks the renderer for
+        // changes (adjustModelBonesForRender), so they hold the clips' turns here.
         var pose = snapshots.get(bone);
         return new Quaternionf().rotationZYX(bone.baseRotZ() + pose.getRotZ(), bone.baseRotY() + pose.getRotY(),
                 bone.baseRotX() + pose.getRotX());

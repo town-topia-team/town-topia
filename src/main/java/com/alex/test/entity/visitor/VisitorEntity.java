@@ -460,8 +460,8 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
 
     @Override
     public void stopBeats() {
-        // PORT-CHECK: GeckoLib 4 took a null clip name as "whatever was triggered on this track"; the port only ever
-        // passed a name. The same goes for stopBodyClip below.
+        // No clip name: whatever was triggered on the track (GeckoLib 5.5.7 too: AnimatableManager.stopTriggeredAnimation,
+        // and its stop packet carries the name as an Optional). The same goes for stopBodyClip below.
         stopTriggeredAnim(MerchantAnimator.BODY, null);
         stopTriggeredAnim(MerchantAnimator.BEAT, null);
     }

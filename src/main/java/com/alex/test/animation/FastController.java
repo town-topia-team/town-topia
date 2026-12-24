@@ -3,6 +3,7 @@ package com.alex.test.animation;
 import com.geckolib.animatable.GeoAnimatable;
 import com.geckolib.animatable.manager.AnimatableManager;
 import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.object.LoopType;
 import com.geckolib.animation.object.PlayState;
 import com.geckolib.animation.state.AnimationPoint;
 import com.geckolib.model.GeoModel;
@@ -24,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  *       pose on screen (GeckoLib 5 ignores {@code setAnimation} with the clip it is playing).</li>
  *   <li>{@link #transitionLength}: the blend in for the next clip, in ticks; {@link #blendInTicks} reads it back.</li>
  *   <li>{@link #getAnimationState}: GeckoLib 4's state names, for the debug commands.</li>
+ *   <li>A triggered clip that has played out gives the track back to its handler, as on GeckoLib 4
+ *       ({@link #handingBack}); GeckoLib 5 keeps a trigger until it is stopped from outside.</li>
  *   <li>{@link #sizedBy}: how big a talk's moves are drawn. Remembered here, not drawn yet (see there).</li>
  * </ul>
  * Clip lengths and times in GeckoLib 5 are seconds; {@link #clipTicks} gives ticks as GeckoLib 4 did.
@@ -65,9 +68,46 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     }
 
     public FastController(T animatable, String name, int transitionTicks, AnimationStateHandler<T> handler) {
-        super(name, transitionTicks, handler);
+        super(name, transitionTicks, handingBack(handler));
         this.animatable = animatable;
         this.blendIn = transitionTicks;
+        receiveTriggeredAnimations();       // or GeckoLib 5 does not ask at all while a clip is triggered: see handingBack
+    }
+
+    /**
+     * Gives a track back to its handler in the frame a triggered clip has played out, as GeckoLib 4 did.
+     *
+     * <p>GeckoLib 5.5.7 asks a track's handler only while nothing is triggered on it, and nothing but a stop from
+     * outside or the next trigger ends a trigger (read in its {@code checkControllerState}). A track with loops of
+     * its own (a merchant's body, the Warlord) so blended from a triggered clip to the rest pose and stood in it,
+     * and a track that only plays triggered clips never stopped. Every track therefore asks to be heard during
+     * triggered clips, and this answers in the handler's place until the clip is over: GeckoLib 4 did not ask it
+     * then either.
+     */
+    // PORT-CHECK: watch a merchant's coin flip and a Warlord's swing end in game: straight on into his idle or walk,
+    // blended from the move's last pose, no dip through the rest pose.
+    private static <T extends GeoAnimatable> AnimationStateHandler<T> handingBack(AnimationStateHandler<T> handler) {
+        return test -> {
+            if (test.controller() instanceof FastController<?> track && track.triggeredAnimTime >= 0) {
+                if (!track.triggeredClipOver()) return PlayState.CONTINUE;
+                track.triggeredAnimTime = NOT_TRIGGERED;
+            }
+            return handler.handle(test);
+        };
+    }
+
+    /**
+     * Whether the clip triggered on this track has played to its end, with this frame's time counted in (GeckoLib 5
+     * adds it before it asks the handler). A clip that holds its last frame is never over, as GeckoLib 4 paused it
+     * there; nor is one that loops.
+     */
+    private boolean triggeredClipOver() {
+        if (this.timeline == null || this.animationPoint == null) return false;    // triggered, not begun: both are made in this frame
+        if (this.timelineTime == FINISHED_ANIMATING) return true;
+        if (this.timelineTime < this.timeline.lastAnimationEndTime()) return false;
+        LoopType loop = this.animationPoint.loopType();
+        if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();    // thenPlay: as the clip file says
+        return loop == LoopType.PLAY_ONCE;
     }
 
     /** GeckoLib 4's {@code setAnimationSpeedHandler}: the playback speed, asked once a frame. */

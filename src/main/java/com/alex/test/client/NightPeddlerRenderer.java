@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import com.geckolib.animation.AnimationController;
-import com.geckolib.animation.object.PlayState;
 import com.geckolib.cache.model.GeoBone;
 import com.geckolib.constant.dataticket.DataTicket;
 import com.geckolib.model.DefaultedEntityGeoModel;
@@ -129,10 +128,8 @@ public final class NightPeddlerRenderer extends GeoEntityRenderer<NightPeddlerEn
             AnimationController<?> body = manager.getAnimationControllers().get("body");
             if ("sit_down".equals(playing(body))) return true;
             AnimationController<?> beat = manager.getAnimationControllers().get("beat");
-            // PORT-CHECK: stands in for GeckoLib 4's isPlayingTriggeredAnimation(), which was not seen in GeckoLib 5. On
-            // this track every clip is a triggered one and the track stops when it ends (as the merchants' beat track,
-            // MerchantAnimator.playsTriggered). Check in game that his look comes back after stand_up and glance.
-            String b = beat != null && beat.getPlayState() != PlayState.STOP ? playing(beat) : null;
+            // A beat that has played out is no longer a triggered clip on 26.3 either: see FastController.handingBack.
+            String b = beat != null && beat.isPlayingTriggeredAnimation() ? playing(beat) : null;
             return "stand_up".equals(b) || "glance".equals(b);
         }
 

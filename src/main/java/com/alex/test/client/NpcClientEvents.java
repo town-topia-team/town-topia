@@ -54,7 +54,6 @@ public class NpcClientEvents {
      * under keys it keeps ({@code StandaloneModelKey}) and later reads the baked faces back with
      * {@code getModelManager().getStandaloneModel(key)}.
      */
-    // PORT-CHECK: ModelEvent.RegisterStandalone is NeoForge 26.3.0.118's name, read in its sources, never compiled here.
     @SubscribeEvent
     public static void registerPropModels(ModelEvent.RegisterStandalone event) {
         CookProps.registerModels(event);

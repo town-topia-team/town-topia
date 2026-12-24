@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "xaero.common.minimap.highlight.HighlighterRegistry", remap = false)
 abstract class XaeroMinimapHighlightsMixin {
 
-    // PORT-CHECK: javap Xaero's Minimap 26.6.3 (26.3), read from 26.6.0 for 1.21.1 so far:
+    // Checked with javap against Xaero's Minimap 26.6.3 (26.3) on 12-24:
     // xaero.common.minimap.highlight.HighlighterRegistry end()V (not static).
     @Inject(method = "end", at = @At("HEAD"), remap = false)
     private void towntopia$addVillageBorders(CallbackInfo ci) {
