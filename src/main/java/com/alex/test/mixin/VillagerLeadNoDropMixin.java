@@ -22,8 +22,9 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * "drop the item" flag is switched off there. That method sits in an interface, hence
  * the interface mixin and the static handler. Mobs only, as in 1.21.1.
  */
-// PORT-CHECK: the mod's first hook into an interface (Mixin allows it from Java 9 on, handler private static).
-// Confirm at game start that it applies, and in game that a led animal dying leaves no lead item.
+// The mod's first hook into an interface (Mixin allows it from Java 9 on, handler private static). It applies:
+// seen in the 26.3 test server's log on 12-24.
+// PORT-CHECK: in game, a led animal dying leaves no lead item.
 @Mixin(Leashable.class)
 public interface VillagerLeadNoDropMixin {
 

@@ -149,8 +149,8 @@ public final class TradeFlight {
      * late in its stage, after {@link CrowdBatching} had sent the villagers; that is off here and the game sorts what it
      * is handed itself). Both hands of a deal were noted by then: villagers are handed over before this is asked.
      */
-    // PORT-CHECK: SubmitCustomGeometryEvent must come after the villagers' own submits of the same frame (their hands are
-    // noted there); check in game that good and emerald fly across in a deal and do not hang a frame behind the hands.
+    // Checked on 26.3: LevelRenderer.submitFeatures hands over the entities first and posts this event after them, and
+    // GeckoLib 5.5.7 runs its per-bone drawers inside that hand-over (RenderPassInfo.renderPosed), so the hands are noted.
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void afterEntities(SubmitCustomGeometryEvent event) {
         if (DEALS.isEmpty() || IrisShadowPass.active()) return;

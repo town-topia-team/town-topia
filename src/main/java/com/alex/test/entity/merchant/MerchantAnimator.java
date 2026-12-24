@@ -214,9 +214,9 @@ public final class MerchantAnimator<T extends LivingEntity & GeoEntity & Merchan
         boolean animating = super.checkControllerState(animatable, renderState, manager, geoModel);
         AnimationPoint point = getCurrentAnimation();
         boolean runs = saying != null && getCurrentRawAnimation() == saying && point != null && getAnimationState() == State.RUNNING;
-        // PORT-CHECK: GeckoLib 4 paused a held clip at its end, which ended the answer here. GeckoLib 5 is taken to
-        // stop the clip's time at the clip's length instead (or to pause, which reads as not running): check that
-        // the good leaves his hand when an answer is over and he holds its last frame.
+        // GeckoLib 4 paused a held clip at its end, which ended the answer here. GeckoLib 5.5.7 pins the clip's time at
+        // exactly the clip's length instead (LoopType.HOLD_ON_LAST_FRAME, AnimationTimeline.createAnimationPoint), so the
+        // answer is over here too and the good leaves his hand while he holds the last frame.
         talkSeconds = runs && point.animTime() < point.animation().length() ? (float) point.animTime() : -1f;
         return animating;
     }
