@@ -3,6 +3,7 @@ package com.alex.test.animation;
 import com.geckolib.animatable.GeoAnimatable;
 import com.geckolib.animatable.manager.AnimatableManager;
 import com.geckolib.animation.AnimationController;
+import com.geckolib.animation.RawAnimation;
 import com.geckolib.animation.object.LoopType;
 import com.geckolib.animation.object.PlayState;
 import com.geckolib.animation.state.AnimationPoint;
@@ -108,6 +109,18 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         LoopType loop = this.animationPoint.loopType();
         if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();    // thenPlay: as the clip file says
         return loop == LoopType.PLAY_ONCE;
+    }
+
+    /**
+     * GeckoLib 4 let a clip run on when it was triggered again while it played or held its last frame; GeckoLib 5
+     * starts it over from its first frame. A clip that has played out starts again in both.
+     */
+    @Override
+    public boolean triggerAnimation(String animName) {
+        RawAnimation clip = this.triggerableAnimations.get().get(animName);
+        if (clip != null && clip == this.currentRawAnimation && this.triggeredAnimTime >= 0 && !triggeredClipOver()
+                && this.animationPoint != null) return true;
+        return super.triggerAnimation(animName);
     }
 
     /** GeckoLib 4's {@code setAnimationSpeedHandler}: the playback speed, asked once a frame. */
