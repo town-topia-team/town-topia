@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
@@ -152,18 +153,30 @@ final class VillageBackup {
         return folder;
     }
 
+    /**
+     * 26.3: the world's saved data is no longer one flat folder. What 1.21.1 kept in {@code <world>/data} is spread
+     * over {@code <world>/data} (the whole world's) and the overworld's own {@code data} folder, each with a folder
+     * per mod; TownTopia's own files are in the second. Both are copied under the same paths as in the world, so the
+     * copy can be laid over the world folder. Left out as on 1.21.1: the maps' pictures.
+     */
     private static void copySavedData(MinecraftServer server, Path dir) throws IOException {
-        Path data = server.getWorldPath(LevelResource.ROOT).resolve("data");
-        if (!Files.isDirectory(data)) return;
-        Files.createDirectories(dir.resolve("data"));
-        List<Path> files;
-        try (Stream<Path> listed = Files.list(data)) {
-            files = listed.filter(Files::isRegularFile).toList();
-        }
-        for (Path file : files) {
-            String fileName = file.getFileName().toString();
-            if (!fileName.endsWith(".dat") || fileName.startsWith("map_")) continue;
-            Files.copy(file, dir.resolve("data").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+        Path world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+        Path maps = world.resolve("data").resolve("minecraft").resolve("maps");
+        for (Path data : List.of(world.resolve("data"), DimensionType.getStorageFolder(Level.OVERWORLD, world).resolve("data"))) {
+            if (!Files.isDirectory(data)) continue;
+            Files.createDirectories(dir.resolve("data"));
+            List<Path> files;
+            try (Stream<Path> walked = Files.walk(data)) {
+                files = walked.filter(Files::isRegularFile).toList();
+            }
+            for (Path file : files) {
+                String fileName = file.getFileName().toString();
+                if (!fileName.endsWith(".dat") || fileName.startsWith("map_")) continue;
+                if (file.getParent().equals(maps) && !fileName.equals("last_id.dat")) continue;    // 1.21.1's map_<n>.dat
+                Path to = dir.resolve("data").resolve(world.relativize(file).toString());
+                Files.createDirectories(to.getParent());
+                Files.copy(file, to, StandardCopyOption.REPLACE_EXISTING);
+            }
         }
     }
 
@@ -201,7 +214,7 @@ final class VillageBackup {
                 "If the land itself has to go back too: stop the server, and copy the files in world/region, world/entities",
                 "and world/poi over the ones in the world's dimension folder. They cover whole 512 x 512 block regions, so",
                 "everything built in them since then is undone, not only the village. data/ holds the world's saved data",
-                "of that moment.",
+                "of that moment, in the same folders as in the world.",
                 "Delete this folder once you're sure you don't need it."), StandardCharsets.UTF_8);
     }
 
