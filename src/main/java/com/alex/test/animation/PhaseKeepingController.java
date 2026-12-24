@@ -127,9 +127,9 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
             this.startedPlain = false;
             this.keptTime = Math.max(0, this.timelineTime);
             if (this.startLate > 0) {
-                // PORT-CHECK: the lateness is added to the timeline's own time, as it was for the bongo clips. It
-                // counts from the start of the blend in (1.21.1: the blend is cut short or skipped); should GeckoLib
-                // 5's blend in not be the first stretch of the timeline, the blend's length has to come off here.
+                // The lateness is added to the timeline's own time, as it was for the bongo clips. It counts from the
+                // start of the blend in (1.21.1: the blend is cut short or skipped): GeckoLib 5.5.7 lays the blend in
+                // down as the first stretch of the timeline (AnimationTimeline.create).
                 this.keptTime += this.startLate / 20d * speed;
                 this.startLate = 0;
                 late = true;
@@ -202,8 +202,8 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
      */
     private boolean paceBlend() {
         EasingType pace = isTransitioning() ? this.blendEasing : null;
-        // PORT-CHECK: the port only ever read GeckoLib 5's easingOverride. Taken to be a plain EasingType that can
-        // be set (null: none) and that eases a blend in too, as GeckoLib 4's override did.
+        // GeckoLib 5.5.7's easingOverride is a plain field (null: none); it goes into each frame's AnimationPoint and
+        // eases a blend in too (AnimationProcessor.findTransitionPointValue), as GeckoLib 4's override did.
         if (pace == this.easingOverride) return false;
         this.easingOverride = pace;
         return true;

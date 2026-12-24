@@ -801,8 +801,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         if (entity instanceof NpcEntity npc) {
             float partialTick = renderPassInfo.renderState().partialTick;
             java.util.function.Function<String, GeoBone> bones = name -> GeoCompat.bone(model, name);
-            // PORT-CHECK: the three below are settled in their own files. They read and write the pose, and that is
-            // in this draw's snapshots now, so the snapshots are handed in after the bone lookup: make both sides agree.
+            // The three below read and write the pose, and that is in this draw's snapshots now (the clips are already
+            // in them here), so the snapshots are handed in after the bone lookup.
             // An enchanter in its trance turns its head to this client's player.
             EnchanterTranceLook.apply(npc, bones, snapshots, partialTick);
             // Two who talk, and whoever watches them, look at the one they listen to.
@@ -986,9 +986,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         for (int i = 1; i < bones.overChest().length; i++) if (bones.overChest()[i] != null) lantern = bones.overChest()[i];
         if (backShield != null || lantern != null) {
             boolean chest = com.alex.test.util.Legacy.isArmor(entity.getItemBySlot(EquipmentSlot.CHEST));
-            // PORT-CHECK: 1.21.1 moved the bone itself (setPosZ). A snapshot's position setter is used nowhere else on
-            // 26.3: setTranslateZ is named after its getTranslateZ (GeoCompat.posZ). Check the name, and in game that
-            // the shield of Rustic's third guard hangs behind the back plate, not in it.
+            // 1.21.1 moved the bone itself (setPosZ). GeckoLib 5.5.7 applies a snapshot's move just as GeckoLib 4 applied
+            // the bone's (BoneSnapshot.translate: x negated, in sixteenths), so the number is the same.
             if (backShield != null) snapshots.get(backShield).setTranslateZ(chest ? SHIELD_OVER_PLATE : 0);
             // London's captain has no lantern on the breastplate: one in that guard's clothes keeps it.
             hide(snapshots, lantern, chest && !isCaptain(entity)

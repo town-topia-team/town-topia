@@ -835,7 +835,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T, Voi
         if (!entity.usesBaseVillagerRig()) return;
         int roll = Mth.clamp(entity.getTavernDieRoll(), 1, 6);
         poseStack.pushPose();
-        // PORT-CHECK: the handed frame must carry the bone's keyed scale (2), as GeckoLib 4's did; see a die thrown in game.
+        // The handed frame carries the bone's keyed scale (2) on GeckoLib 5.5.7 as on 4 (RenderUtil.transformToBone).
         poseStack.scale(1f / GeoCompat.scaleX(bone), 1f / GeoCompat.scaleY(bone), 1f / GeoCompat.scaleZ(bone));
         poseStack.rotate(DIE_FACE_UP[roll - 1]);
         GeoCompat.submitItem(poseStack, bufferSource, entity, DisplayStacks.of(com.alex.test.ModItems.TAVERN_DIE.get()),

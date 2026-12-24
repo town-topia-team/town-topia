@@ -41,8 +41,8 @@ final class ThiefAnimator extends FastController<RaidThief> {
             // arm's angles are stored turned round (over 200 degrees), so without it the arm whirls on the way to
             // another clip. GeckoLib 5 blends from the last clip's own keys and keeps no pose to rewrite (as with
             // the Warlord's settle): watch the knife arm between clips in game.
-            // PORT-CHECK: GeckoLib 4 counted the blend at the clip's own speed, hence the times; should GeckoLib 5
-            // count it in plain ticks, the blends of the clips played twice as fast are twice too long.
+            // GeckoLib 4 counted the blend at the clip's own speed, hence the times. GeckoLib 5.5.7 does too: the blend
+            // is a stretch of the clip's timeline, and the whole timeline moves at the track's speed.
             transitionLength((int) Math.round(clip.blendTicks() * clip.speed()));
             setAnimation(play);
         }
