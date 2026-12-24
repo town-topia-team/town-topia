@@ -104,7 +104,7 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
     protected boolean checkControllerState(T animatable, GeoRenderState renderState, AnimatableManager<T> manager, GeoModel<T> geoModel) {
         this.driving = this.drive.frame(renderState.getPartialTick());
         super.checkControllerState(animatable, renderState, manager, geoModel);
-        keepPhase(renderState.getAnimatableAge());
+        keepPhase(menuDraw(renderState) ? this.keptAge : renderState.getAnimatableAge());    // no time passes for a menu's drawing
         return isAnimatingBones();
     }
 

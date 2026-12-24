@@ -78,7 +78,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     /**
      * Gives a track back to its handler in the frame a triggered clip has played out, as GeckoLib 4 did.
      *
-     * <p>GeckoLib 5.5.7 asks a track's handler only while nothing is triggered on it, and nothing but a stop from
+     * <p>GeckoLib 5 asks a track's handler only while nothing is triggered on it, and nothing but a stop from
      * outside or the next trigger ends a trigger (read in its {@code checkControllerState}). A track with loops of
      * its own (a merchant's body, the Warlord) so blended from a triggered clip to the rest pose and stood in it,
      * and a track that only plays triggered clips never stopped. Every track therefore asks to be heard during
@@ -171,7 +171,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     /**
      * A key's plain number as the clip file wrote it (GeckoLib 4: {@code value.get()}). GeckoLib 5 asks a key for its
      * number with the playing track's state; a plain number needs none. A key written as a formula gives 0 here.
-     * Turns are already in radians with x and y negated, moves are as written (read in GeckoLib 5.5.7's loader).
+     * Turns are already in radians with x and y negated, moves are as written (read in GeckoLib 5.4.6's loader).
      */
     public static double plain(software.bernie.geckolib.loading.math.MathValue value) {
         return value.isMutable() ? 0.0 : value.get(null);
@@ -191,7 +191,16 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         }
         boolean wasStopped = this.playState == PlayState.STOP;
         this.model = geoModel;
-        boolean animating = super.checkControllerState(animatable, renderState, manager, geoModel);
+        boolean animating;
+        if (menuDraw(renderState)) {
+            // No time passes for this drawing, and the next one in the world counts on from the last one there.
+            double world = this.lastAnimatableAge;
+            this.lastAnimatableAge = renderState.getAnimatableAge();
+            animating = super.checkControllerState(animatable, renderState, manager, geoModel);
+            this.lastAnimatableAge = world;
+        } else {
+            animating = super.checkControllerState(animatable, renderState, manager, geoModel);
+        }
         if (this.playState == PlayState.STOP && !wasStopped) {
             // GeckoLib 4: a track its handler stopped started its clip afresh (blending in) when asked for it again.
             // GeckoLib 5 keeps the clip and parks its timeline at the end, so asking for the same clip again went on
@@ -199,6 +208,16 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             this.currentRawAnimation = null;
         }
         return animating;
+    }
+
+    /**
+     * Whether this drawing is one in a menu, at the end of the tick (the villager's own screen), between two in the
+     * world. GeckoLib 5.4.6 counts time on from whichever drawing came last, so the villager standing behind its open
+     * screen moved about three times too fast. GeckoLib 5.5.7 leaves such drawings out, by this same rule.
+     */
+    protected static boolean menuDraw(GeoRenderState renderState) {
+        return renderState.getPartialTick() == 1f
+                && net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false) != 1f;
     }
 
     // ---- what TrackPosing needs of a track: what it shows this frame, what it showed last, where its blend started
@@ -236,6 +255,14 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();
             if (loop != LoopType.HOLD_ON_LAST_FRAME) return null;
             blend = -1;
+        }
+        if (blend >= 0 && this.animationPoint.animTime() != 0) {
+            // GeckoLib 5.4.6 puts the second clip of a chain (sit down, then sit) somewhere past its start while it
+            // blends in, then jumps to its first frame. It waits on its first frame, as in 1.21.1 and GeckoLib 5.5.7.
+            AnimationPoint at = this.animationPoint;
+            this.animationPoint = AnimationPoint.createFor(at.animation(), at.easingOverride(), at.loopType(), 0);
+            state = new ControllerState(this.animationPoint, state.prevAnimationPoint(), state.transitionTime(), state.transitionTicks(),
+                    state.additive(), state.easingOverride(), state.renderState(), state.queryValues());
         }
         return new TrackPosing.Posed(state, this.timeline, stage, blend, clipSize());
     }

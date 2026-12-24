@@ -30,7 +30,7 @@ import org.jspecify.annotations.Nullable;
  * The clips' own numbers and clocks stay GeckoLib 5's. Each of our renderers calls {@link #apply} in place of
  * GeckoLib's {@code applyAnimationControllers}.
  *
- * <p>What GeckoLib 5.5.7 does otherwise, read in its {@code AnimationProcessor}, and why it does not fit:
+ * <p>What GeckoLib 5.4.6 does otherwise, read in its {@code AnimationProcessor}, and why it does not fit:
  * <ul>
  *   <li>A clip starting on a stopped track goes from its own first pose to the rest pose, then jumps to its start.
  *       Here it blends in from the pose on screen.</li>

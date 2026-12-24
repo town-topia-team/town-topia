@@ -110,7 +110,7 @@ public final class RecipeBook {
             if (stack.getMaxStackSize() != MaterialPlanner.STACK) stacks.put(id(item), stack.getMaxStackSize());
             // Burn time in ticks; a furnace smelts one item in 200.
             int burn = LegacyRecipes.furnaceBurnTime(server.overworld(), stack);
-            if (burn > 0 && !stack.isDamageableItem() && item.getCraftingRemainder() == null) fuel.put(id(item), burn / 200.0);
+            if (burn > 0 && !stack.isDamageableItem() && item.getCraftingRemainder().isEmpty()) fuel.put(id(item), burn / 200.0);
         }
         return new MaterialPlanner.Book(Map.copyOf(frozen), Map.copyOf(fuel), Map.copyOf(stacks));
     }
@@ -124,7 +124,7 @@ public final class RecipeBook {
             List<String> fits = new ArrayList<>();
             for (ItemStack option : LegacyRecipes.items(ingredient)) {
                 if (option.isEmpty() || !option.getComponentsPatch().isEmpty() || option.isDamageableItem()
-                        || option.getItem().getCraftingRemainder() != null) continue;
+                        || !option.getItem().getCraftingRemainder().isEmpty()) continue;
                 String key = id(option.getItem());
                 if (!fits.contains(key)) fits.add(key);
             }
