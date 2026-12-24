@@ -3,28 +3,33 @@ package com.alex.test.client;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.merchant.MerchantPetSettings;
 import com.alex.test.entity.peddler.NightPeddlerEntity;
+import com.alex.test.util.Legacy;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.ParrotRenderer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.entity.state.ParrotRenderState;
+import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Parrot;
+import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.player.Player;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.BakedGeoModel;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.renderer.GeoRenderer;
+import org.jspecify.annotations.Nullable;
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.renderer.base.GeoRenderer;
+import software.bernie.geckolib.renderer.base.PerBoneRender;
+import software.bernie.geckolib.renderer.base.RenderPassInfo;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.function.BiConsumer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.EntityType;
 
 /**
  * The Night Peddler's crow (docs/features/visitors/2026-12-21-night-peddler-wares-crow-letter.md): Minecraft's parrot in our
@@ -33,12 +38,14 @@ import java.util.WeakHashMap;
  * hops there, caws when the server says a guard is near ({@link NightPeddlerEntity#cawedAgo}), and is back on his shoulder
  * before he runs. {@code /merchantpets off} hides it too.
  *
- * <p>A render layer, so it can read the shoulder from his posed body: {@link #renderForBone} runs in the frame of his
- * {@code hips} bone (he leans, bobs and crouches with it), {@link #render} after his whole body in the frame of his feet.
+ * <p>A render layer, so it can read the shoulder from his posed body: its per-bone draw ({@link #addPerBoneRender}) runs
+ * in the frame of his {@code hips} bone (he leans, bobs and crouches with it). The bird itself is placed in the frame of
+ * his feet, which his renderer hands over before his body is posed ({@link #noteFeet}; 1.21.1 had that frame in the
+ * layer's own draw after his body, which GeckoLib 5 does not hand a layer).
  */
-public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
+public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity, Void, LivingEntityRenderState> {
 
-    private static final ResourceLocation SKIN = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
+    private static final Identifier SKIN = Identifier.fromNamespaceAndPath(DynamicVillages.MODID,
             "textures/entity/peddler_crow.png");
 
     /** Smaller than a parrot: about 9 px tall beside his 5 px lantern. */
@@ -64,11 +71,10 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
     /** Emptied by {@link KeptAnimals} when the world goes: each bird points at the world it was made in. */
     private static final Map<NightPeddlerEntity, Bird> BIRDS = new WeakHashMap<>();
     private boolean failed;
-    /** Where his shoulder was drawn this frame, still in the camera's frame. */
-    private final Vector3f shoulderDrawn = new Vector3f();
-    private boolean shoulderSeen;
+    /** The frame of his feet for the draw going on, still in the camera's frame; null once its bird is drawn. */
+    private PoseStack.@Nullable Pose feet;
 
-    public PeddlerCrow(GeoRenderer<NightPeddlerEntity> renderer, EntityRendererProvider.Context context) {
+    public PeddlerCrow(GeoRenderer<NightPeddlerEntity, Void, LivingEntityRenderState> renderer, EntityRendererProvider.Context context) {
         super(renderer);
         drawer = new Bird.Renderer(context);
     }
@@ -76,37 +82,47 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
     /** Lets every kept bird go; each peddler still drawn gets a new one. */
     static void forget() { BIRDS.clear(); }
 
-    @Override
-    public void renderForBone(PoseStack pose, NightPeddlerEntity p, GeoBone bone, RenderType renderType, MultiBufferSource buffers,
-                              VertexConsumer buffer, float partialTick, int light, int overlay) {
-        if (!"hips".equals(bone.getName())) return;
-        pose.last().pose().transformPosition(SHOULDER, shoulderDrawn);
-        shoulderSeen = true;
+    /** From his renderer, at the start of each draw of him: the frame of his feet, as the game hands it over. */
+    void noteFeet(PoseStack pose) {
+        feet = pose.last().copy();
     }
 
+    // The hips' frame here and the frame his renderer's submit gets
+    // are taken to be in one space (the camera's), so that one leads back into the other: the crow
+    // sits on his shoulder while he walks, and by the cloth once he has sat down (seen 12-24).
     @Override
-    public void render(PoseStack pose, NightPeddlerEntity p, BakedGeoModel model, RenderType renderType, MultiBufferSource buffers,
-                       VertexConsumer buffer, float pt, int light, int overlay) {
-        boolean seen = shoulderSeen;
-        shoulderSeen = false;
-        if (failed || !seen || !MerchantPetSettings.enabled || p.isInvisible() || !p.isAlive()) return;
-        try {
-            Bird bird = BIRDS.get(p);
-            if (bird == null || bird.body.level() != p.level()) {
-                bird = Bird.create(p);
-                if (bird == null) return;
-                BIRDS.put(p, bird);
+    public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
+                                 BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
+        if (failed || !renderPassInfo.willRender() || !MerchantPetSettings.enabled) return;
+        NightPeddlerEntity p = NightPeddlerRenderer.peddler(renderPassInfo);
+        GeoBone hips = GeoCompat.bone(renderPassInfo.model(), "hips");
+        if (p == null || hips == null || p.isInvisible() || !p.isAlive()) return;
+        consumer.accept(hips, (pass, bone, renderTasks) -> {
+            PoseStack.Pose frame = this.feet;
+            this.feet = null;                                    // one bird for each draw of him
+            if (frame == null) return;
+            PoseStack pose = pass.poseStack();
+            pose.pushPose();
+            bone.translateAwayFromPivotPoint(pose);              // from the pivot, where GeckoLib 5 hands the frame, to the model's origin
+            Vector3f shoulderDrawn = pose.last().pose().transformPosition(SHOULDER, new Vector3f());
+            pose.popPose();
+            try {
+                Bird bird = BIRDS.get(p);
+                if (bird == null || bird.body.level() != p.level()) {
+                    bird = Bird.create(p);
+                    if (bird == null) return;
+                    BIRDS.put(p, bird);
+                }
+                new Matrix4f(frame.pose()).invert().transformPosition(shoulderDrawn, bird.shoulder);
+                bird.catchUp(p);
+                PoseStack own = new PoseStack();                 // its own stack: a failure halfway leaves his untouched
+                own.last().set(frame);
+                bird.draw(drawer, p, pass.renderState().partialTick, own, renderTasks, pass.cameraState(), pass.packedLight());
+            } catch (RuntimeException e) {
+                failed = true;                                   // never take the game down for a bird
+                DynamicVillages.LOGGER.warn("[PeddlerCrow] drawing the crow failed; it is off until restart", e);
             }
-            new Matrix4f(pose.last().pose()).invert().transformPosition(shoulderDrawn, bird.shoulder);
-            bird.catchUp(p);
-            PoseStack own = new PoseStack();                     // its own stack: a failure halfway leaves his untouched
-            own.last().pose().set(pose.last().pose());
-            own.last().normal().set(pose.last().normal());
-            bird.draw(drawer, p, pt, own, buffers, light);
-        } catch (RuntimeException e) {
-            failed = true;                                       // never take the game down for a bird
-            DynamicVillages.LOGGER.warn("[PeddlerCrow] drawing the crow failed; it is off until restart", e);
-        }
+        });
     }
 
     /** One peddler's crow. Places are offsets from his feet in blocks; turns are measured from his own facing. */
@@ -115,7 +131,7 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
         /** Minecraft's parrot in the crow's skin. */
         static final class Renderer extends ParrotRenderer {
             Renderer(EntityRendererProvider.Context context) { super(context); }
-            @Override public ResourceLocation getTextureLocation(Parrot parrot) { return SKIN; }
+            @Override public Identifier getTextureLocation(ParrotRenderState state) { return SKIN; }
         }
 
         final Parrot body;
@@ -140,7 +156,7 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
         private Bird(Parrot body) { this.body = body; }
 
         static Bird create(NightPeddlerEntity p) {
-            Parrot parrot = EntityType.PARROT.create(p.level());
+            Parrot parrot = Legacy.create(EntityType.PARROT, p.level());
             if (parrot == null) return null;
             parrot.setSilent(true);
             parrot.noPhysics = true;
@@ -317,7 +333,8 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
             return out.add(0, Mth.sin(k * Mth.PI) * 4F / 16, 0);
         }
 
-        void draw(Renderer drawer, NightPeddlerEntity p, float pt, PoseStack pose, MultiBufferSource buffers, int light) {
+        void draw(Renderer drawer, NightPeddlerEntity p, float pt, PoseStack pose, SubmitNodeCollector renderTasks, CameraRenderState camera,
+                  int light) {
             Vector3f at = switch (place) {
                 case SHOULDER -> shoulder;
                 case CLOTH -> onCloth(p, pt, new Vector3f());
@@ -345,7 +362,12 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity> {
             pose.mulPose(Axis.XP.rotationDegrees(-bow));
             pose.mulPose(Axis.YP.rotationDegrees(yaw - 180));
             pose.scale(SIZE, SIZE, SIZE);
-            drawer.render(body, yaw, pt, pose, buffers, light);
+            // A vanilla renderer with another skin, drawn by hand: the state is
+            // made as the game makes it for any mob, then handed to the renderer itself (the game's own way round would
+            // pick the parrot's renderer and skin). Seen on 12-24.
+            ParrotRenderState state = drawer.createRenderState(body, pt);
+            state.lightCoords = light;                           // his light, as 1.21.1 drew it
+            drawer.submit(state, pose, renderTasks, camera);
         }
     }
 }

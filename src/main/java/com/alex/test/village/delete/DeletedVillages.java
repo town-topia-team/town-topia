@@ -21,6 +21,7 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -31,6 +32,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * The villages deleted with {@code /village delete}, saved with the world. Villagers and token frames in chunks that
@@ -40,6 +43,8 @@ public final class DeletedVillages extends SavedData {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DATA_NAME = "dynamicvillages_deleted";
+    private static final SavedDataType<DeletedVillages> FACTORY =
+            LegacySavedData.type(DATA_NAME, DeletedVillages::new, DeletedVillages::load, DeletedVillages::save);
 
     /**
      * The ground a village had, to tell its building tokens from those of the other towns of its realm: all of a
@@ -52,7 +57,7 @@ public final class DeletedVillages extends SavedData {
         boolean holds(Level level, BlockPos at) {
             int x = at.getX() >> 4;
             int z = at.getZ() >> 4;
-            return dimension.equals(level.dimension().location().toString())
+            return dimension.equals(level.dimension().identifier().toString())
                     && x >= chunks[0] && z >= chunks[1] && x <= chunks[2] && z <= chunks[3];
         }
 
@@ -61,7 +66,7 @@ public final class DeletedVillages extends SavedData {
         static Land of(VillageManager village) {
             int[] chunks = village.landChunks();
             return chunks == null || village.getLevel() == null ? null
-                    : new Land(village.realmId(), village.getLevel().dimension().location().toString(), chunks);
+                    : new Land(village.realmId(), village.getLevel().dimension().identifier().toString(), chunks);
         }
     }
 
@@ -76,8 +81,7 @@ public final class DeletedVillages extends SavedData {
     private final Map<UUID, UUID> hallFrames = new HashMap<>();
 
     static DeletedVillages get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(DeletedVillages::new, DeletedVillages::load, null), DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     void add(UUID village, String folder, Collection<UUID> villageHallFrames, @Nullable Land land) {
@@ -97,39 +101,38 @@ public final class DeletedVillages extends SavedData {
 
     private static DeletedVillages load(CompoundTag tag, HolderLookup.Provider registries) {
         DeletedVillages out = new DeletedVillages();
-        for (Tag entry : tag.getList("villages", Tag.TAG_COMPOUND)) {
+        for (Tag entry : LegacyNbt.list(tag, "villages", Tag.TAG_COMPOUND)) {
             CompoundTag village = (CompoundTag) entry;
-            if (!village.hasUUID("id")) continue;
-            out.villages.put(village.getUUID("id"), village.getString("folder"));
-            int[] chunks = village.getIntArray("land");
-            if (chunks.length == 4 && village.hasUUID("realm")) {
-                out.lands.put(village.getUUID("id"),
-                        new Land(village.getUUID("realm"), village.getString("dimension"), chunks));
+            if (!LegacyNbt.hasUUID(village, "id")) continue;
+            out.villages.put(LegacyNbt.getUUID(village, "id"), village.getStringOr("folder", ""));
+            int[] chunks = village.getIntArray("land").orElse(new int[0]);
+            if (chunks.length == 4 && LegacyNbt.hasUUID(village, "realm")) {
+                out.lands.put(LegacyNbt.getUUID(village, "id"),
+                        new Land(LegacyNbt.getUUID(village, "realm"), village.getStringOr("dimension", ""), chunks));
             }
-            if (village.hasUUID("frame")) out.hallFrames.put(village.getUUID("frame"), village.getUUID("id"));
-            for (Tag frame : village.getList("frames", Tag.TAG_INT_ARRAY)) {
-                out.hallFrames.put(NbtUtils.loadUUID(frame), village.getUUID("id"));
+            if (LegacyNbt.hasUUID(village, "frame")) out.hallFrames.put(LegacyNbt.getUUID(village, "frame"), LegacyNbt.getUUID(village, "id"));
+            for (Tag frame : LegacyNbt.list(village, "frames", Tag.TAG_INT_ARRAY)) {
+                out.hallFrames.put(LegacyNbt.loadUUID(frame), LegacyNbt.getUUID(village, "id"));
             }
         }
         return out;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         villages.forEach((id, folder) -> {
             CompoundTag village = new CompoundTag();
-            village.putUUID("id", id);
+            LegacyNbt.putUUID(village, "id", id);
             village.putString("folder", folder);
             Land land = lands.get(id);
             if (land != null) {
-                village.putUUID("realm", land.realm());
+                LegacyNbt.putUUID(village, "realm", land.realm());
                 village.putString("dimension", land.dimension());
                 village.putIntArray("land", land.chunks());
             }
             ListTag frames = new ListTag();
             hallFrames.forEach((frame, of) -> {
-                if (of.equals(id)) frames.add(NbtUtils.createUUID(frame));
+                if (of.equals(id)) frames.add(LegacyNbt.createUUID(frame));
             });
             village.put("frames", frames);
             list.add(village);

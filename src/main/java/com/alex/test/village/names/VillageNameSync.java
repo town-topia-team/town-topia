@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -75,7 +75,7 @@ public final class VillageNameSync {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         // Only this player: the last list sent is left alone, so a change still waiting for the next check
         // reaches everyone else too.
-        for (Names part : parts(entries(player.server))) PacketDistributor.sendToPlayer(player, part);
+        for (Names part : parts(entries(player.level().getServer()))) PacketDistributor.sendToPlayer(player, part);
     }
 
     /** The list in packets of {@link #PART_SIZE}; at least one, so an empty list still clears the game's. */
@@ -114,7 +114,7 @@ public final class VillageNameSync {
      * it had).
      */
     public record Names(List<Entry> entries, boolean first, boolean last) implements CustomPacketPayload {
-        public static final Type<Names> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Names> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "village_names"));
         private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
         public static final StreamCodec<RegistryFriendlyByteBuf, Names> CODEC = new StreamCodec<>() {

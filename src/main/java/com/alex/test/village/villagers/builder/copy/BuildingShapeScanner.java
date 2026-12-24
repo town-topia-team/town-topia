@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.copy;
 
+import com.alex.test.util.Legacy;
+
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
@@ -203,7 +205,7 @@ final class BuildingShapeScanner {
     /** The block, or null where the chunk is not loaded (never loads one). */
     @Nullable
     BlockState state(int x, int y, int z) {
-        if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight()) return null;
+        if (y < level.getMinY() || y >= (level.getMaxY() + 1)) return null;
         int cx = x >> 4, cz = z >> 4;
         if (cx != chunkX || cz != chunkZ) {
             chunk = level.getChunkSource().getChunkNow(cx, cz);
@@ -460,7 +462,7 @@ final class BuildingShapeScanner {
                 || NaturalBlocks.isTreeLeaves(state)) {
             return false;
         }
-        return NaturalBlocks.kind(state) != NaturalBlocks.Kind.NATURAL || state.blocksMotion();
+        return NaturalBlocks.kind(state) != NaturalBlocks.Kind.NATURAL || Legacy.blocksMotion(state);
     }
 
     private static final int NO_CEILING = Integer.MIN_VALUE;
@@ -475,7 +477,7 @@ final class BuildingShapeScanner {
             BlockState state = state(x, y + dy, z);
             if (state == null) return NO_CEILING;
             if (state.is(BlockTags.CLIMBABLE)) continue;
-            if (state.blocksMotion()
+            if (Legacy.blocksMotion(state)
                     || (!state.isAir() && !state.getCollisionShape(level, cursor.set(x, y + dy, z)).isEmpty())) {
                 return y + dy;
             }

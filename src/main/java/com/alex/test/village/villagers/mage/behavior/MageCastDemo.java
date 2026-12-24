@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.mage.behavior;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.ArcaneBoltEntity;
@@ -23,7 +27,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -217,9 +221,9 @@ public final class MageCastDemo {
 
     @Nullable
     private static NpcEntity puppet(ServerLevel level, Vec3 at, String name, Profession profession) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(at.x, groundY(level, at), at.z, 0f, 0f);
+        npc.snapTo(at.x, groundY(level, at), at.z, 0f, 0f);
         npc.setCustomName(Component.literal(name));
         npc.setCustomNameVisible(true);
         npc.setNoAi(true);
@@ -248,9 +252,9 @@ public final class MageCastDemo {
     /** On Peaceful: an armor stand, which the game leaves alone. Spells show on it; none hurt it. */
     @Nullable
     private static ArmorStand standDummy(ServerLevel level, Vec3 at) {
-        ArmorStand stand = EntityType.ARMOR_STAND.create(level);
+        ArmorStand stand = Legacy.create(EntityType.ARMOR_STAND, level);
         if (stand == null) return null;
-        stand.moveTo(at.x, groundY(level, at), at.z, level.random.nextFloat() * 360f, 0f);
+        stand.snapTo(at.x, groundY(level, at), at.z, level.getRandom().nextFloat() * 360f, 0f);
         stand.setInvulnerable(true);
         stand.setCustomName(Component.literal("practice dummy"));
         stand.setCustomNameVisible(true);
@@ -261,9 +265,9 @@ public final class MageCastDemo {
     /** A zombie that stands still, never burns and never dies: healed before every cast. */
     @Nullable
     private static Zombie dummy(ServerLevel level, Vec3 at) {
-        Zombie zombie = EntityType.ZOMBIE.create(level);
+        Zombie zombie = Legacy.create(EntityType.ZOMBIE, level);
         if (zombie == null) return null;
-        zombie.moveTo(at.x, groundY(level, at), at.z, level.random.nextFloat() * 360f, 0f);
+        zombie.snapTo(at.x, groundY(level, at), at.z, level.getRandom().nextFloat() * 360f, 0f);
         zombie.setNoAi(true);
         zombie.setSilent(true);
         zombie.setPersistenceRequired();
@@ -388,7 +392,7 @@ public final class MageCastDemo {
     private static void begin(Demo demo, Spell spell, MageCastTiming.Clip clip) {
         for (LivingEntity dummy : demo.dummies) {
             dummy.setHealth(dummy.getMaxHealth());
-            dummy.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            dummy.removeEffect(MobEffects.SLOWNESS);
         }
         if (spell == Spell.WARD) {
             demo.guard.removeEffect(MobEffects.ABSORPTION);

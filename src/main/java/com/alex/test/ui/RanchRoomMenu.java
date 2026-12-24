@@ -1,5 +1,9 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
@@ -28,14 +32,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.cow.AbstractCow;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -224,7 +228,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         if (!animal.isBaby() && animal.getType() == EntityType.CHICKEN) {
             Long last = RancherActivity.lastEggTick(animal);
             productAt = last == null ? 0 : last + eggInterval;
-        } else if (!animal.isBaby() && animal instanceof Cow) {
+        } else if (!animal.isBaby() && animal instanceof AbstractCow) {
             Long last = RancherActivity.lastShedTick(animal);
             productAt = last == null ? 0 : last + RancherActivity.SHED_INTERVAL_TICKS;
         }
@@ -259,7 +263,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
     private static String nameOf(@Nullable Entity entity) {
         if (entity == null) return "";
         if (entity instanceof NpcEntity npc) return npc.givenName() != null ? npc.givenName() : "?";
-        if (entity instanceof Player player) return player.getGameProfile().getName();
+        if (entity instanceof Player player) return player.getGameProfile().name();
         if (entity instanceof LeashFenceKnotEntity) return FENCE_POST;
         return "?";
     }
@@ -270,11 +274,11 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     public static void writeSnapshot(FriendlyByteBuf buffer, Snapshot snapshot) {
         buffer.writeBoolean(snapshot.valid());
-        buffer.writeCollection(snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
-        buffer.writeCollection(snapshot.water(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.floor(), (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, snapshot.water(), (buf, pos) -> buf.writeBlockPos(pos));
         buffer.writeBlockPos(snapshot.frame());
         buffer.writeVarInt(snapshot.capacity());
-        buffer.writeCollection(snapshot.animals(), (buf, beast) -> {
+        Legacy.writeCollection(buffer, snapshot.animals(), (buf, beast) -> {
             buf.writeUtf(beast.type());
             buf.writeFloat(beast.x());
             buf.writeFloat(beast.y());
@@ -294,7 +298,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         });
         buffer.writeVarInt(snapshot.milkWanted());
         writeStatus(buffer, snapshot.status());
-        buffer.writeCollection(snapshot.keepers(), (buf, keeper) -> {
+        Legacy.writeCollection(buffer, snapshot.keepers(), (buf, keeper) -> {
             buf.writeUtf(keeper.name());
             buf.writeVarInt(keeper.doing().ordinal());
             buf.writeUtf(keeper.kind() == null ? "" : EntityType.getKey(keeper.kind()).toString());
@@ -309,7 +313,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
             buf.writeVarInt(keeper.lead().ordinal());
             buf.writeVarInt(keeper.buckets());
         });
-        buffer.writeCollection(snapshot.outside().listed(), (buf, out) -> {
+        Legacy.writeCollection(buffer, snapshot.outside().listed(), (buf, out) -> {
             buf.writeUtf(out.type());
             buf.writeFloat(out.x());
             buf.writeFloat(out.y());
@@ -332,8 +336,8 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         buffer.writeVarInt(checks.distance());
         buffer.writeBoolean(checks.paused());
         buffer.writeVarInt(checks.butchers().ordinal());
-        buffer.writeCollection(checks.keep(), FriendlyByteBuf::writeInt);
-        buffer.writeCollection(snapshot.recent(), (buf, line) -> {
+        Legacy.writeCollection(buffer, checks.keep(), FriendlyByteBuf::writeInt);
+        Legacy.writeCollection(buffer, snapshot.recent(), (buf, line) -> {
             buf.writeVarInt(line.kind().ordinal());
             buf.writeUtf(line.who());
             buf.writeUtf(line.animal());
@@ -362,7 +366,7 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         int distance = buffer.readVarInt();
         boolean paused = buffer.readBoolean();
         RanchChecks.Butchers who = butchers[Math.min(butchers.length - 1, Math.max(0, buffer.readVarInt()))];
-        return new RanchChecks.Report(link, distance, paused, who, buffer.readList(FriendlyByteBuf::readInt));
+        return new RanchChecks.Report(link, distance, paused, who, Legacy.readList(buffer, FriendlyByteBuf::readInt));
     }
 
     private static RanchOutside.Outsider readOutsider(FriendlyByteBuf buf) {
@@ -386,20 +390,20 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
         String name = buf.readUtf();
         RanchKeepers.Doing doing = doings[Math.min(doings.length - 1, Math.max(0, buf.readVarInt()))];
         String kind = buf.readUtf();
-        return new RanchKeepers.Keeper(name, doing, kind.isEmpty() ? null : EntityType.byString(kind).orElse(null),
+        return new RanchKeepers.Keeper(name, doing, kind.isEmpty() ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(kind)).orElse(null),
                 buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(),
                 buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
                 leads[Math.min(leads.length - 1, Math.max(0, buf.readVarInt()))], buf.readVarInt());
     }
 
     private static void writeStatus(FriendlyByteBuf buffer, RanchStatus.Report status) {
-        buffer.writeCollection(status.kinds(), (buf, line) -> {
+        Legacy.writeCollection(buffer, status.kinds(), (buf, line) -> {
             buf.writeUtf(EntityType.getKey(line.kind()).toString());
             buf.writeVarInt(line.reason().ordinal());
             buf.writeVarLong(line.readyAt());
             buf.writeVarInt(line.carried());
             buf.writeVarInt(line.perPair());
-            buf.writeCollection(line.stock(), (b, stock) -> {
+            Legacy.writeCollection(buf, line.stock(), (b, stock) -> {
                 b.writeUtf(BuiltInRegistries.ITEM.getKey(stock.item()).toString());
                 b.writeVarInt(stock.stored());
             });
@@ -410,14 +414,14 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     private static RanchStatus.Report readStatus(FriendlyByteBuf buffer) {
         RanchStatus.Reason[] reasons = RanchStatus.Reason.values();
-        List<RanchStatus.KindLine> kinds = buffer.readList(buf -> {
-            EntityType<?> kind = EntityType.byString(buf.readUtf()).orElse(EntityType.PIG);
+        List<RanchStatus.KindLine> kinds = Legacy.readList(buffer, buf -> {
+            EntityType<?> kind = BuiltInRegistries.ENTITY_TYPE.getOptional(Identifier.tryParse(buf.readUtf())).orElse(EntityType.PIG);
             RanchStatus.Reason reason = reasons[Math.min(reasons.length - 1, Math.max(0, buf.readVarInt()))];
             long readyAt = buf.readVarLong();
             int carried = buf.readVarInt();
             int perPair = buf.readVarInt();
-            List<RanchStatus.Stock> stock = buf.readList(b -> new RanchStatus.Stock(
-                    BuiltInRegistries.ITEM.get(ResourceLocation.parse(b.readUtf())), b.readVarInt()));
+            List<RanchStatus.Stock> stock = Legacy.readList(buf, b -> new RanchStatus.Stock(
+                    BuiltInRegistries.ITEM.getValue(Identifier.parse(b.readUtf())), b.readVarInt()));
             return new RanchStatus.KindLine(kind, reason, readyAt, carried, perPair, stock);
         });
         return new RanchStatus.Report(kinds, new RanchStatus.Products(buffer.readBoolean(), buffer.readBoolean()));
@@ -425,21 +429,21 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
 
     public static Snapshot readSnapshot(FriendlyByteBuf buffer) {
         boolean valid = buffer.readBoolean();
-        List<BlockPos> floor = buffer.readList(buf -> buf.readBlockPos());
-        List<BlockPos> water = buffer.readList(buf -> buf.readBlockPos());
+        List<BlockPos> floor = Legacy.readList(buffer, buf -> buf.readBlockPos());
+        List<BlockPos> water = Legacy.readList(buffer, buf -> buf.readBlockPos());
         BlockPos frame = buffer.readBlockPos();
         int capacity = buffer.readVarInt();
-        List<Beast> animals = buffer.readList(buf -> new Beast(buf.readUtf(), buf.readFloat(), buf.readFloat(),
+        List<Beast> animals = Legacy.readList(buffer, buf -> new Beast(buf.readUtf(), buf.readFloat(), buf.readFloat(),
                 buf.readFloat(), buf.readByte(), buf.readBoolean(), buf.readVarLong(), buf.readVarLong(),
                 buf.readVarLong(), buf.readVarLong(), buf.readVarInt(), buf.readUtf(), buf.readUtf(), buf.readUtf(),
                 buf.readBoolean(), buf.readVarInt()));
         int milkWanted = buffer.readVarInt();
         RanchStatus.Report status = readStatus(buffer);
-        List<RanchKeepers.Keeper> keepers = buffer.readList(RanchRoomMenu::readKeeper);
-        List<RanchOutside.Outsider> outside = buffer.readList(RanchRoomMenu::readOutsider);
+        List<RanchKeepers.Keeper> keepers = Legacy.readList(buffer, RanchRoomMenu::readKeeper);
+        List<RanchOutside.Outsider> outside = Legacy.readList(buffer, RanchRoomMenu::readOutsider);
         RanchOutside.Result outsideResult = new RanchOutside.Result(outside, buffer.readVarInt());
         return new Snapshot(valid, floor, water, frame, capacity, animals, milkWanted, status, keepers,
-                outsideResult, readChecks(buffer), buffer.readList(RanchRoomMenu::readHappening));
+                outsideResult, readChecks(buffer), Legacy.readList(buffer, RanchRoomMenu::readHappening));
     }
 
     // =========================================================================
@@ -462,9 +466,9 @@ public final class RanchRoomMenu extends AbstractContainerMenu implements NpcUiM
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || ranch == null
-                || !stillValid(player) || player.serverLevel().getGameTime() < nextRefresh) return;
-        nextRefresh = player.serverLevel().getGameTime() + 20;
-        Snapshot next = snapshot(player.serverLevel(), village, ranch, status(player.serverLevel()), this::leadInStorage);
+                || !stillValid(player) || player.level().getGameTime() < nextRefresh) return;
+        nextRefresh = player.level().getGameTime() + 20;
+        Snapshot next = snapshot(player.level(), village, ranch, status(player.level()), this::leadInStorage);
         if (next.equals(snapshot)) return;
         snapshot = next;
         PacketDistributor.sendToPlayer(player, new RanchRoomPayloads.Sync(frameId, next));

@@ -14,14 +14,12 @@ import com.alex.test.ui.screen.StorageRoomScreen;
 import com.alex.test.client.StorageChestButton;
 import com.alex.test.client.StorageTokenHint;
 import com.alex.test.client.ChairSeatRenderer;
-import com.alex.test.client.ArcherBowPull;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
@@ -67,11 +65,6 @@ public class DynamicVillagesClient {
         NeoForge.EVENT_BUS.register(com.alex.test.compat.maps.client.ClientMaps.class);
     }
 
-    @SubscribeEvent
-    static void onClientSetup(FMLClientSetupEvent event) {
-        // Item properties live in a plain map; register off the parallel setup threads.
-        event.enqueueWork(ArcherBowPull::register);
-    }
 
     @SubscribeEvent
     static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {

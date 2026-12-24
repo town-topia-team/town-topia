@@ -52,7 +52,7 @@ final class DruidEffects {
     private DruidEffects() {}
 
     private static DustParticleOptions dust(float r, float g, float b, float size) {
-        return new DustParticleOptions(new Vector3f(r, g, b), size);
+        return com.alex.test.util.Legacy.dust(new Vector3f(r, g, b), size);
     }
 
     /** A short step the way the druid faces, level with the ground. */

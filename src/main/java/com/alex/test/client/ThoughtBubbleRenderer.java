@@ -7,10 +7,13 @@ import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 /**
@@ -90,24 +93,28 @@ public final class ThoughtBubbleRenderer {
     /** Past this distance the bubble is too small to read and is skipped. */
     private static final double MAX_RENDER_DIST_SQ = 40.0 * 40.0;
 
-    private static final ResourceLocation BUBBLE_THOUGHT =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_thought.png");
-    private static final ResourceLocation BUBBLE_SPEECH =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_speech.png");
+    private static final Identifier BUBBLE_THOUGHT =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_thought.png");
+    private static final Identifier BUBBLE_SPEECH =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "textures/thought/bubble_speech.png");
 
     private ThoughtBubbleRenderer() {}
 
     /** The backdrop behind the icon: a speech balloon, or a thought cloud. */
-    public static ResourceLocation bubbleTexture(boolean speech) {
+    public static Identifier bubbleTexture(boolean speech) {
         return speech ? BUBBLE_SPEECH : BUBBLE_THOUGHT;
     }
 
+    /** For the item shown in a bubble; one per render thread (1.21.11 resolves items into a state before drawing). */
+    private static final ItemStackRenderState ITEM_STATE = new ItemStackRenderState();
+
     /**
-     * Called from each villager renderer after the model has been drawn, with
-     * the pose stack back at the entity's origin and world-aligned.
+     * Called from each villager renderer after the model has been submitted, with
+     * the pose stack back at the entity's origin and world-aligned (1.21.11: geometry is
+     * submitted here and written later in the frame).
      */
-    public static void render(NpcEntity entity, PoseStack poseStack,
-                              MultiBufferSource bufferSource, float partialTick) {
+    public static void submit(NpcEntity entity, PoseStack poseStack, SubmitNodeCollector collector,
+                              CameraRenderState camera, float partialTick) {
         if (off) return;
         ThoughtIcon icon = entity.renderedBubbleIcon();
         if (icon == null) return;
@@ -132,7 +139,7 @@ public final class ThoughtBubbleRenderer {
 
         poseStack.pushPose();
         poseStack.translate(0.0f, headroom + HEAD_CLEARANCE + bob, 0.0f);
-        poseStack.mulPose(mc.getEntityRenderDispatcher().cameraOrientation());
+        poseStack.mulPose(camera.orientation);
         poseStack.scale(scale, scale, scale);
 
         float width  = BUBBLE_WIDTH;
@@ -142,8 +149,8 @@ public final class ThoughtBubbleRenderer {
         float bottom = 0f;
         float top    = height;
 
-        ResourceLocation backdrop = bubbleTexture(entity.renderedBubbleIsSpeech());
-        quad(poseStack, bufferSource, backdrop,
+        Identifier backdrop = bubbleTexture(entity.renderedBubbleIsSpeech());
+        quad(poseStack, collector, backdrop,
                 -width / 2f, bottom, width / 2f, top, 0f, packedAlpha);
 
         float iconSize   = width * ICON_SCALE;
@@ -157,14 +164,13 @@ public final class ThoughtBubbleRenderer {
                 poseStack.pushPose();
                 poseStack.translate(0f, iconCentre, ICON_Z_LIFT * 4f);
                 poseStack.scale(iconSize * 1.1f, iconSize * 1.1f, iconSize * 1.1f);
-                mc.getItemRenderer().renderStatic(shown, net.minecraft.world.item.ItemDisplayContext.FIXED,
-                        net.minecraft.client.renderer.LightTexture.FULL_BRIGHT,
-                        net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
-                        poseStack, bufferSource, entity.level(), entity.getId());
+                mc.getItemModelResolver().updateForTopItem(ITEM_STATE, shown,
+                        net.minecraft.world.item.ItemDisplayContext.FIXED, entity.level(), entity, entity.getId());
+                ITEM_STATE.submit(poseStack, collector, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
                 poseStack.popPose();
             }
         } else {
-            quad(poseStack, bufferSource, icon.texture(),
+            quad(poseStack, collector, icon.texture(),
                     -iconSize / 2f, iconCentre - iconSize / 2f,
                      iconSize / 2f, iconCentre + iconSize / 2f, ICON_Z_LIFT, packedAlpha);
         }
@@ -179,15 +185,15 @@ public final class ThoughtBubbleRenderer {
      * colour, UV and light, and no normal or overlay to set — writing either
      * would not match the format.
      */
-    private static void quad(PoseStack poseStack, MultiBufferSource bufferSource,
-                             ResourceLocation texture,
+    private static void quad(PoseStack poseStack, SubmitNodeCollector collector,
+                             Identifier texture,
                              float x0, float y0, float x1, float y1, float z, int alpha) {
-        VertexConsumer buffer = bufferSource.getBuffer(RenderType.text(texture));
-        PoseStack.Pose pose = poseStack.last();
-        vertex(buffer, pose, x0, y0, z, 0f, 1f, alpha);
-        vertex(buffer, pose, x1, y0, z, 1f, 1f, alpha);
-        vertex(buffer, pose, x1, y1, z, 1f, 0f, alpha);
-        vertex(buffer, pose, x0, y1, z, 0f, 0f, alpha);
+        collector.submitCustomGeometry(poseStack, RenderTypes.text(texture), (pose, buffer) -> {
+            vertex(buffer, pose, x0, y0, z, 0f, 1f, alpha);
+            vertex(buffer, pose, x1, y0, z, 1f, 1f, alpha);
+            vertex(buffer, pose, x1, y1, z, 1f, 0f, alpha);
+            vertex(buffer, pose, x0, y1, z, 0f, 0f, alpha);
+        });
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose,

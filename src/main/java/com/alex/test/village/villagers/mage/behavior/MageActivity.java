@@ -946,7 +946,7 @@ public final class MageActivity extends WorkActivity {
         NpcEntity npc = ctx.npc();
         if (Math.floorMod(ctx.level().getGameTime() + npc.getId(), LIGHT_CHECK_TICKS) != 0) return;
         // Its own clock says night, and the sky agrees: the wisps fade by the sky.
-        if (!com.alex.test.village.brain.VillagerBrain.isNight(ctx) || ctx.level().isDay()) return;
+        if (!com.alex.test.village.brain.VillagerBrain.isNight(ctx) || ctx.level().isBrightOutside()) return;
         if (!MageSettingsBridge.setting(npc, MageSettingsSchema.NIGHT_LIGHTS)) return;
         BlockPos spot = npc.blockPosition().above(2);
         // Inside the village's own bounds: the village-distance rule passes

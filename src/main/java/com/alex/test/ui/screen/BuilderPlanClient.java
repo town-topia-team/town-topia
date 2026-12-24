@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.village.villagers.builder.plan.BuilderPlanItem;
 import com.alex.test.ModItems;
 import com.alex.test.client.BlueprintFiles;
@@ -25,8 +27,6 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.util.List;
 
@@ -61,32 +61,37 @@ public final class BuilderPlanClient {
         }
     }
 
-    private static final String CATEGORY = "key.categories.dynamicvillages";
+    /**
+     * The mod's controls category. 1.21.11 keys categories by id (label key {@code key.category.towntopia.main}) and
+     * each must be registered once ({@link #registerKeys}); the mod's other keys should use this one too.
+     */
+    public static final KeyMapping.Category CATEGORY = new KeyMapping.Category(
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(com.alex.test.DynamicVillages.MODID, "main"));
     static final KeyMapping TURN = new KeyMapping("key.dynamicvillages.plan_turn", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_R, CATEGORY);
     static final KeyMapping MIRROR = new KeyMapping("key.dynamicvillages.plan_mirror", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_M, CATEGORY);
     static final KeyMapping UP = new KeyMapping("key.dynamicvillages.plan_up", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_UP, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_PAGEUP, CATEGORY);
     static final KeyMapping DOWN = new KeyMapping("key.dynamicvillages.plan_down", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_PAGE_DOWN, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_PAGEDOWN, CATEGORY);
 
     static final KeyMapping FORWARD = new KeyMapping("key.dynamicvillages.plan_forward", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UP, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_UP, CATEGORY);
     static final KeyMapping BACK = new KeyMapping("key.dynamicvillages.plan_back", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_DOWN, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_DOWN, CATEGORY);
     static final KeyMapping LEFT_KEY = new KeyMapping("key.dynamicvillages.plan_left", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_LEFT, CATEGORY);
     static final KeyMapping RIGHT_KEY = new KeyMapping("key.dynamicvillages.plan_right", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_RIGHT, CATEGORY);
     static final KeyMapping LAYERS = new KeyMapping("key.dynamicvillages.plan_layers", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_L, CATEGORY);
     static final KeyMapping BIGGER = new KeyMapping("key.dynamicvillages.plan_bigger", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_EQUALS, CATEGORY);
     static final KeyMapping SMALLER = new KeyMapping("key.dynamicvillages.plan_smaller", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_MINUS, CATEGORY);
     static final KeyMapping HELP = new KeyMapping("key.dynamicvillages.plan_help", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_H, CATEGORY);
 
     @Nullable private static Carried active;
     @Nullable private static PlanWorldGhost ghost;
@@ -103,6 +108,7 @@ public final class BuilderPlanClient {
     private static long flashUntil;
 
     public static void registerKeys(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
         event.register(TURN);
         event.register(MIRROR);
         event.register(UP);
@@ -232,7 +238,7 @@ public final class BuilderPlanClient {
     }
 
     private static void send(int action, BlockPos origin, int sizeX, int sizeZ) {
-        PacketDistributor.sendToServer(new BuilderPlanPayloads.PlanAction(action, origin, sizeX, sizeZ));
+        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.PlanAction(action, origin, sizeX, sizeZ));
     }
 
     @Nullable
@@ -299,13 +305,27 @@ public final class BuilderPlanClient {
         if (copyTool != null && holding(minecraft)) copyTool.tick(minecraft);
     }
 
+    /**
+     * The ghost and the copy box over the finished world. 1.21.1 drew them after the translucent blocks; on 1.21.11
+     * that stage runs inside the level's frame graph (with improved transparency the translucent things have a
+     * target of their own), so they get their own pass after the level, before the hand: the same look, the world's
+     * depth still there to test against.
+     */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+    public static void onRenderLevel(RenderLevelStageEvent.AfterLevel event) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (!holding(minecraft)) return;
-        if (ghost != null) ghost.render(minecraft, event.getCamera().getPosition());
-        if (copyTool != null) copyTool.render(minecraft, event.getCamera().getPosition());
+        if (!holding(minecraft) || ghost == null && copyTool == null) return;
+        net.minecraft.world.phys.Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
+        PlanWorldGhost shownGhost = ghost;
+        PlanCopyTool shownTool = copyTool;
+        // Uploads first: none may happen inside the pass.
+        if (shownGhost != null) shownGhost.prepare(minecraft);
+        if (shownTool != null) shownTool.prepare(minecraft, camera);
+        org.joml.Matrix4fc view = event.getModelViewMatrix();
+        com.alex.test.ui.render.WorldPass.draw("TownTopia Builder's plan", pass -> {
+            if (shownGhost != null) shownGhost.draw(pass, view, camera);
+            if (shownTool != null) shownTool.draw(pass, view, camera);
+        });
     }
 
     /** Right and left clicks with the plan in the main hand are the plan's, not the world's. */

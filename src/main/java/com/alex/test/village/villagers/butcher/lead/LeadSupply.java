@@ -8,7 +8,7 @@ import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.tools.ProfessionToolRequirement;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -27,7 +27,7 @@ import java.util.Set;
 public final class LeadSupply {
 
     public static final TagKey<Item> VILLAGER_LEADS = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "villager_leads"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "villager_leads"));
 
     /** Leads kept back from a deposit. */
     public static final int KEEP = 1;
@@ -115,7 +115,7 @@ public final class LeadSupply {
      */
     public static void giveOnceToOldHire(NpcEntity npc) {
         var data = npc.getBrainData();
-        if (data.getBoolean(TAG_LEAD_GIVEN)) return;
+        if (data.getBooleanOr(TAG_LEAD_GIVEN, false)) return;
         data.putBoolean(TAG_LEAD_GIVEN, true);
         if (hasLead(npc)) return;
         npc.getInventory().addItem(issue(npc));

@@ -491,7 +491,7 @@ public final class FarmerCauldrons {
         ItemStack empty = water.transmuteCopy(Items.BUCKET, 1);
         water.shrink(1);
         if (water.isEmpty()) inv.setSlot(slot, empty);
-        else if (!inv.addItem(empty)) npc.spawnAtLocation(empty);
+        else if (!inv.addItem(empty)) npc.spawnAtLocation((net.minecraft.server.level.ServerLevel) npc.level(), empty);
         return true;
     }
 
@@ -504,7 +504,7 @@ public final class FarmerCauldrons {
         ItemStack water = empty.transmuteCopy(Items.WATER_BUCKET, 1);
         empty.shrink(1);
         if (empty.isEmpty()) inv.setSlot(slot, water);
-        else if (!inv.addItem(water)) npc.spawnAtLocation(water);
+        else if (!inv.addItem(water)) npc.spawnAtLocation((net.minecraft.server.level.ServerLevel) npc.level(), water);
         return true;
     }
 

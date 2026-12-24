@@ -1,5 +1,7 @@
 package com.alex.test.village.economy.away.jobs;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.brain.DepositActivity;
@@ -148,7 +150,7 @@ public final class RancherAway implements AwayJob {
             this.collect = settings.getBool(RancherSettingsSchema.PRODUCT_COLLECTION_ENABLED);
             this.breed = settings.getBool(RancherSettingsSchema.BREEDING_ENABLED);
             this.shears = RancherActivity.hasShears(npc);
-            this.carry = npc.getBrainData().getCompound(TAG_CARRY).copy();
+            this.carry = npc.getBrainData().getCompoundOrEmpty(TAG_CARRY).copy();
             this.t = pens.dayStart(ctx.day);
             this.end = t + Math.round(ctx.day.workTicks() * AwayClock.AWAY_PACE);
         }
@@ -383,7 +385,7 @@ public final class RancherAway implements AwayJob {
 
         /** Whether the whole goods of a job fit somewhere: the pack, else storage (a bank trip). */
         private boolean room(Item item, double amount) {
-            int whole = (int) Math.floor(carry.getDouble(key(item)) + amount + 1e-9);
+            int whole = (int) Math.floor(carry.getDoubleOr(key(item), 0d) + amount + 1e-9);
             if (whole <= 0) return true;
             ItemStack stack = VillageItemOwnership.produce(new ItemStack(item, whole), ctx.mgr);
             if (stack.isEmpty() || pack.capacityFor(stack) >= whole) return true;
@@ -395,7 +397,7 @@ public final class RancherAway implements AwayJob {
         /** The goods into the pack, fractions owed; a full pack banks first, then storage straight. */
         private void give(Item item, double amount) {
             String key = key(item);
-            double total = carry.getDouble(key) + amount;
+            double total = carry.getDoubleOr(key, 0d) + amount;
             int whole = (int) Math.floor(total + 1e-9);
             if (whole <= 0) {
                 carry.putDouble(key, total);
@@ -544,7 +546,7 @@ public final class RancherAway implements AwayJob {
 
         private void finish() {
             if (!storageFull && depositable() > 0) bank();
-            carry.getAllKeys().removeIf(key -> carry.getDouble(key) < 1e-6);
+            carry.keySet().removeIf(key -> carry.getDoubleOr(key, 0d) < 1e-6);
             npc.getBrainData().put(TAG_CARRY, carry);
             gross.forEach(ctx::made);
             spent.forEach(ctx::used);

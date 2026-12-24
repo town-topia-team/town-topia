@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
@@ -16,7 +18,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.Item;
 
 import java.util.ArrayList;

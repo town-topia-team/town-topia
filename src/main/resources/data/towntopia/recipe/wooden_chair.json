@@ -2,7 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:oak_planks" }
+    "P": "minecraft:oak_planks"
   },
   "pattern": [
     "P P",

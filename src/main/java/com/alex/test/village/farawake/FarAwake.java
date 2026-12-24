@@ -82,7 +82,7 @@ public final class FarAwake {
     public static volatile boolean syncStoppedAfterErrors;
 
     /** Ticks a hold lives without renewal. */
-    static final int HOLD_LIFESPAN = 300;
+    public static final int HOLD_LIFESPAN = 300;
     static final int RENEW_EVERY = 100;
     /** A chunk nobody needs any more is let go after this long (keeps border churn down). */
     static final int RELEASE_AFTER = 1200;

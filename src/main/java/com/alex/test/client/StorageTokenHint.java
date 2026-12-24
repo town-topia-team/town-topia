@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.Tr;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import net.minecraft.client.Minecraft;
@@ -55,7 +57,7 @@ public final class StorageTokenHint {
         graphics.fill(x + 1, y + 18, x + width - 1, y + 19, 0xFF6BAF72);
         // The bare item: the registration glint belongs on the frame, not in the hint.
         graphics.renderFakeItem(new net.minecraft.world.item.ItemStack(frame.getItem().getItem()), x + 4, y + 2);
-        graphics.drawString(font, key, x + 24, y + 6, 0xFF6BAF72, false);
-        graphics.drawString(font, rest, x + 24 + font.width(key), y + 6, 0xFFF3F3F3, false);
+        LegacyGui.text(graphics, font, key, x + 24, y + 6, 0xFF6BAF72, false);
+        LegacyGui.text(graphics, font, rest, x + 24 + font.width(key), y + 6, 0xFFF3F3F3, false);
     }
 }

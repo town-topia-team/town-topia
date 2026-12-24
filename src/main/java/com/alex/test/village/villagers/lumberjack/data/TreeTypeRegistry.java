@@ -1,7 +1,7 @@
 package com.alex.test.village.villagers.lumberjack.data;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -22,7 +22,7 @@ import java.util.Set;
 public final class TreeTypeRegistry {
 
     public record TreeType(
-            ResourceLocation id, Set<Block> logs, Set<Block> leaves, Block sapling) {
+            Identifier id, Set<Block> logs, Set<Block> leaves, Block sapling) {
 
         public String displayName() {
             StringBuilder result = new StringBuilder();
@@ -57,7 +57,7 @@ public final class TreeTypeRegistry {
     }
 
     @Nullable
-    public static TreeType byId(ResourceLocation id) {
+    public static TreeType byId(Identifier id) {
         return catalog().byId.get(id);
     }
 
@@ -92,14 +92,14 @@ public final class TreeTypeRegistry {
     }
 
     private static Catalog buildCatalog() {
-        Map<ResourceLocation, Builder> builders = new LinkedHashMap<>();
+        Map<Identifier, Builder> builders = new LinkedHashMap<>();
         for (Block block : BuiltInRegistries.BLOCK) {
-            ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(block);
+            Identifier blockId = BuiltInRegistries.BLOCK.getKey(block);
             String family = familyName(blockId.getPath());
             if (family == null) continue;
 
-            ResourceLocation familyId =
-                    ResourceLocation.fromNamespaceAndPath(blockId.getNamespace(), family);
+            Identifier familyId =
+                    Identifier.fromNamespaceAndPath(blockId.getNamespace(), family);
             Builder builder = builders.computeIfAbsent(familyId, ignored -> new Builder());
             if (block.defaultBlockState().is(BlockTags.LOGS)) builder.logs.add(block);
             if (block.defaultBlockState().is(BlockTags.LEAVES)) builder.leaves.add(block);
@@ -110,17 +110,17 @@ public final class TreeTypeRegistry {
             }
         }
 
-        Map<ResourceLocation, TreeType> types = new LinkedHashMap<>();
-        for (Map.Entry<ResourceLocation, Builder> entry : builders.entrySet()) {
+        Map<Identifier, TreeType> types = new LinkedHashMap<>();
+        for (Map.Entry<Identifier, Builder> entry : builders.entrySet()) {
             Builder builder = entry.getValue();
             if (!builder.logs.isEmpty() && !builder.leaves.isEmpty() && builder.sapling != null) {
                 types.put(entry.getKey(), builder.build(entry.getKey()));
             }
         }
 
-        TreeType oak = types.get(ResourceLocation.withDefaultNamespace("oak"));
+        TreeType oak = types.get(Identifier.withDefaultNamespace("oak"));
         if (oak != null) {
-            ResourceLocation id = ResourceLocation.withDefaultNamespace("azalea");
+            Identifier id = Identifier.withDefaultNamespace("azalea");
             types.put(id, new TreeType(
                     id, oak.logs(),
                     Set.of(Blocks.AZALEA_LEAVES, Blocks.FLOWERING_AZALEA_LEAVES),
@@ -160,13 +160,13 @@ public final class TreeTypeRegistry {
         private final Set<Block> leaves = new LinkedHashSet<>();
         private Block sapling;
 
-        private TreeType build(ResourceLocation id) {
+        private TreeType build(Identifier id) {
             return new TreeType(id, Set.copyOf(logs), Set.copyOf(leaves), sapling);
         }
     }
 
     private record Catalog(
             List<TreeType> types,
-            Map<ResourceLocation, TreeType> byId,
+            Map<Identifier, TreeType> byId,
             Map<Block, List<TreeType>> byLog) {}
 }

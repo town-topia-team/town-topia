@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:crimson_planks" },
-    "L": [ { "item": "minecraft:stripped_crimson_stem" }, { "item": "minecraft:stripped_crimson_hyphae" } ]
+    "P": "minecraft:crimson_planks",
+    "L": [
+      "minecraft:stripped_crimson_stem",
+      "minecraft:stripped_crimson_hyphae"
+    ]
   },
   "pattern": [
     "PPP",

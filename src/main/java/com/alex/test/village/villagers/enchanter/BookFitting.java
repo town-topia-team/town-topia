@@ -391,7 +391,7 @@ public final class BookFitting {
     public static boolean shouldVisit(Activity.Context ctx, Profession profession) {
         if (!EnchantNeeds.usesBooks(profession)) return false;
         long now = ctx.level().getGameTime();
-        if (now < ctx.npc().getBrainData().getLong(TAG_RETRY_AT)) return false;
+        if (now < ctx.npc().getBrainData().getLongOr(TAG_RETRY_AT, 0L)) return false;
         if (profession.isDefender() && GuardAlertSystem.hasEmergencyForGuard(ctx)) return false;
         Checked checked = CHECKS.get(ctx.model().npcId);
         if (checked != null && now >= checked.time() && now - checked.time() < CHECK_TTL) return checked.result();

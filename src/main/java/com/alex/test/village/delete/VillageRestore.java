@@ -12,11 +12,14 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +35,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyEntityFix;
+import com.alex.test.util.LegacyNbt;
+import net.minecraft.world.entity.EntityType;
 
 /**
  * Puts a deleted village back from its backup, over a few ticks: its token frames first, then its saved entry (so it
@@ -81,35 +88,36 @@ final class VillageRestore {
         }
         try {
             CompoundTag backup = VillageBackup.read(server, folder);
-            UUID id = backup.getUUID("village");
+            UUID id = LegacyNbt.getUUID(backup, "village");
             VillageManagerRegistry registry = VillageManagerRegistry.get(server);
             if (registry.get(id) != null) {
                 return DeleteChat.fail(source, "That village exists: it doesn't need putting back.");
             }
             ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION,
-                    ResourceLocation.parse(backup.getString("dimension"))));
+                    Identifier.parse(backup.getStringOr("dimension", ""))));
             if (level == null) {
-                return DeleteChat.fail(source, "Its dimension (" + backup.getString("dimension") + ") doesn't exist any more.");
+                return DeleteChat.fail(source, "Its dimension (" + backup.getStringOr("dimension", "") + ") doesn't exist any more.");
             }
             // A village made smaller (/village size) still holds its reserved square: that must be free too.
-            int radius = Math.max(backup.getInt("radius"), backup.getCompound("registry")
-                    .getList("entries", Tag.TAG_COMPOUND).getCompound(0).getInt("reserved_radius"));
-            if (registry.overlapsActiveVillage(level, BlockPos.of(backup.getLong("bell")), radius)) {
+            int radius = Math.max(backup.getIntOr("radius", 0),
+                    LegacyNbt.list(backup.getCompoundOrEmpty("registry"), "entries", Tag.TAG_COMPOUND)
+                            .getCompoundOrEmpty(0).getIntOr("reserved_radius", 0));
+            if (registry.overlapsActiveVillage(level, BlockPos.of(backup.getLongOr("bell", 0L)), radius)) {
                 return DeleteChat.fail(source,
                         "Another village is in its place, or too close. It can't come back while that one is there.");
             }
             VillageRestore restore = new VillageRestore(source, level, backup);
             Set<UUID> seen = new HashSet<>();
-            for (Tag frame : backup.getList("frames", Tag.TAG_COMPOUND)) restore.queue(server, (CompoundTag) frame, seen);
-            for (Tag person : backup.getList("people", Tag.TAG_COMPOUND)) restore.queue(server, (CompoundTag) person, seen);
+            for (Tag frame : LegacyNbt.list(backup, "frames", Tag.TAG_COMPOUND)) restore.queue(server, (CompoundTag) frame, seen);
+            for (Tag person : LegacyNbt.list(backup, "people", Tag.TAG_COMPOUND)) restore.queue(server, (CompoundTag) person, seen);
             for (CompoundTag late : VillageBackup.readLate(server, folder)) restore.queue(server, late, seen);
 
             DeletedVillages.get(server).remove(id);
             running = restore;
             int frames = (int) restore.waiting.stream().filter(Entry::frame).count();
             LOGGER.info("[Village delete] {} is putting {} ({}) back from {}.", source.getTextName(),
-                    backup.getString("name"), id, folder);
-            DeleteChat.line(source, DeleteChat.text("Putting " + backup.getString("name") + " back: "
+                    backup.getStringOr("name", ""), id, folder);
+            DeleteChat.line(source, DeleteChat.text("Putting " + backup.getStringOr("name", "") + " back: "
                     + DeleteChat.count(restore.waiting.size() - frames, "villager") + " and "
                     + DeleteChat.count(frames, "token") + ". Give it a moment.", ChatFormatting.GOLD));
             return 1;
@@ -124,11 +132,11 @@ final class VillageRestore {
      * own for a backup from before that was written down). One whose dimension is gone counts as not put back.
      */
     private void queue(MinecraftServer server, CompoundTag saved, Set<UUID> seen) {
-        if (!saved.hasUUID("UUID") || !seen.add(saved.getUUID("UUID"))) return;
-        CompoundTag tag = saved.copy();
+        if (!LegacyNbt.hasUUID(saved, "UUID") || !seen.add(LegacyNbt.getUUID(saved, "UUID"))) return;
+        CompoundTag tag = upgraded(saved.copy());
         ServerLevel in = level;
-        if (tag.contains(VillageBackup.DIMENSION, Tag.TAG_STRING)) {
-            ResourceLocation dimension = ResourceLocation.tryParse(tag.getString(VillageBackup.DIMENSION));
+        if (LegacyNbt.contains(tag, VillageBackup.DIMENSION, Tag.TAG_STRING)) {
+            Identifier dimension = Identifier.tryParse(tag.getStringOr(VillageBackup.DIMENSION, ""));
             tag.remove(VillageBackup.DIMENSION);
             in = dimension == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
         }
@@ -136,10 +144,37 @@ final class VillageRestore {
             failed++;
             return;
         }
-        ListTag pos = tag.getList("Pos", Tag.TAG_DOUBLE);
-        boolean frame = EntityType.by(tag)
+        ListTag pos = LegacyNbt.list(tag, "Pos", Tag.TAG_DOUBLE);
+        boolean frame = Legacy.entityType(tag.getStringOr("id", ""))
                 .map(type -> type == EntityType.ITEM_FRAME || type == EntityType.GLOW_ITEM_FRAME).orElse(false);
-        waiting.add(new Entry(tag, in, BlockPos.containing(pos.getDouble(0), pos.getDouble(1), pos.getDouble(2)), frame));
+        waiting.add(new Entry(tag, in, BlockPos.containing(pos.getDoubleOr(0, 0d), pos.getDoubleOr(1, 0d), pos.getDoubleOr(2, 0d)), frame));
+    }
+
+    /**
+     * A backup made on 1.21.1 holds its villagers and frames as that version saved them. They are upgraded the way
+     * an old entity chunk is ({@link LegacyEntityFix}); as they are, a frame would come back off its wall and a
+     * villager without what it wears and holds. Saves made on 26.3 pass through untouched.
+     */
+    // Tried on 12-24, all as before: put back on 26.3 a village deleted on 1.21.1: its frames sit on their walls, its villagers keep their gear
+    private static CompoundTag upgraded(CompoundTag saved) {
+        // 1.21.1 saved every entity's "FallDistance"; 1.21.11 saves "fall_distance"
+        if (!saved.contains("FallDistance") || saved.contains("fall_distance")) return saved;
+        try {
+            ListTag entities = new ListTag();
+            entities.add(saved.copy());
+            CompoundTag chunk = new CompoundTag();
+            chunk.put("Entities", entities);
+            LegacyEntityFix.disguise(chunk);
+            CompoundTag fixed = DataFixTypes.ENTITY_CHUNK.updateToCurrentVersion(DataFixers.getDataFixer(), chunk,
+                    LegacyNbt.DATA_VERSION_1_21_1);
+            LegacyEntityFix.restore(fixed);
+            ListTag out = LegacyNbt.list(fixed, "Entities", Tag.TAG_COMPOUND);
+            return out.isEmpty() ? saved : out.getCompoundOrEmpty(0);
+        } catch (RuntimeException e) {
+            LOGGER.warn("[Village delete] Could not upgrade one saved by an older version; put back as it was saved: {}",
+                    e.toString());
+            return saved;
+        }
     }
 
     static void tick() {
@@ -150,7 +185,7 @@ final class VillageRestore {
         } catch (RuntimeException e) {
             // A damaged backup (a saved entry that doesn't read) stops the restore here instead of crashing the server.
             running = null;
-            LOGGER.error("[Village delete] Restoring {} stopped partway.", restore.backup.getString("name"), e);
+            LOGGER.error("[Village delete] Restoring {} stopped partway.", restore.backup.getStringOr("name", ""), e);
             restore.source.sendSystemMessage(DeleteChat.text("Putting the village back stopped partway ("
                     + e.getMessage() + "). " + restore.returned + " villagers and tokens are back; the rest are still "
                     + "in the backup. See the server log.", ChatFormatting.RED));
@@ -165,8 +200,8 @@ final class VillageRestore {
             entryBack = true;
             ticks = 0; // The people get their own wait.
             VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
-            registry.restoreVillage(level, backup.getCompound("registry"));
-            joinRealmOwner(registry, registry.get(backup.getUUID("village")));
+            registry.restoreVillage(level, backup.getCompoundOrEmpty("registry"));
+            joinRealmOwner(registry, registry.get(LegacyNbt.getUUID(backup, "village")));
             for (FrameBack frame : framesBack) registry.onFrameTokenLeaving(frame.level(), frame.at()); // Every token is looked at again.
             return false;
         }
@@ -223,19 +258,24 @@ final class VillageRestore {
 
     private boolean put(Entry entry) {
         ServerLevel level = entry.level();
-        Entity there = level.getEntity(entry.tag().getUUID("UUID"));
+        Entity there = level.getEntity(LegacyNbt.getUUID(entry.tag(), "UUID"));
         if (entry.frame() && there instanceof ItemFrame frame) {
             if (!frame.getItem().isEmpty()) return false; // Somebody put something else in it.
-            frame.setItem(ItemStack.parseOptional(level.registryAccess(), entry.tag().getCompound("Item")), true);
+            // Minecraft wrote this item, and upgraded() brought an old frame up to date: read as this version's,
+            // or from 1.21.1's version in the rare case that upgrade failed and the frame is still as it was saved.
+            int savedWith = entry.tag().contains("fall_distance") ? LegacyNbt.dataVersion() : LegacyNbt.DATA_VERSION_1_21_1;
+            frame.setItem(LegacyNbt.parseItemOptional(level.registryAccess(), entry.tag().getCompoundOrEmpty("Item"), savedWith), true);
             return true;
         }
         if (there != null) return false;
-        Entity entity = EntityType.loadEntityRecursive(entry.tag(), level, loaded -> loaded);
+        // The checks are skipped as 1.21.1 had none here: Peaceful must not keep anyone in the backup.
+        Entity entity = EntityType.loadEntityRecursive(entry.tag(), level,
+                EntitySpawnReason.LOAD, loaded -> loaded);
         return entity != null && level.tryAddFreshEntityWithPassengers(entity);
     }
 
     /** Keeps a chunk and its entities loaded for 15 seconds. */
     static void hold(ServerLevel level, @Nullable BlockPos at) {
-        if (at != null) level.getChunkSource().addRegionTicket(TicketType.PORTAL, new ChunkPos(at), 2, at);
+        if (at != null) level.getChunkSource().addTicketWithRadius(TicketType.PORTAL, new ChunkPos(at), 2);
     }
 }

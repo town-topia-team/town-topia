@@ -4,17 +4,18 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
-import com.alex.test.mixin.GeoModelAccessor;
 import com.alex.test.village.villagers.core.Profession;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.PathfinderMob;
-import net.minecraft.world.item.ArmorItem;
-import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathParser;
-import software.bernie.geckolib.loading.math.value.Variable;
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.cache.model.BakedGeoModel;
+import software.bernie.geckolib.loading.math.MolangQueries;
+import software.bernie.geckolib.renderer.base.BoneSnapshots;
+import software.bernie.geckolib.renderer.base.GeoRenderState;
+import software.bernie.geckolib.renderer.base.RenderPassInfo;
 import software.bernie.geckolib.model.GeoModel;
 
 import java.util.Locale;
@@ -51,31 +52,31 @@ import java.util.function.DoubleSupplier;
  */
 public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoModel<T> {
 
-    private static final ResourceLocation MODEL_BASE_VILLAGER = ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "geo/base_villager.json");
+    private static final Identifier MODEL_BASE_VILLAGER = Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "base_villager");
     // Both Nomad looks use the current animated rig. The hood is attached to
     // the head only in its own geometry, leaving the farmer's hat untouched.
-    private static final ResourceLocation MODEL_NOMAD = ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "geo/nomad.json");
-    private static final ResourceLocation MODEL_NOMAD_HOOD_OFF = ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "geo/nomad_hood_off.json");
-    private static final ResourceLocation ANIMATIONS_BASE_VILLAGER = ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/base_villager.animation.json");
+    private static final Identifier MODEL_NOMAD = Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "nomad");
+    private static final Identifier MODEL_NOMAD_HOOD_OFF = Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "nomad_hood_off");
+    private static final Identifier ANIMATIONS_BASE_VILLAGER = Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "base_villager");
     /** The outside animator's clips (flyguys_*), made by tools/flyguys/FlyguysPack.java. Looked in only when base_villager lacks the name. */
     /** Looked in after base_villager's: the enchanter's moves (tools/enchanter), the guard's moves (tools/guard), the lumberjack's (tools/lumber), the druid's (tools/druid), the butcher's (tools/butcher), the blacksmith's (tools/smith), the miner's (tools/mine), the Tradesman's (tools/trade), the Teacher's (tools/teacher), the readers' (tools/library), the outside animator's clips. */
-    private static final ResourceLocation[] MORE_ANIMATIONS = {ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/enchanter.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, com.alex.test.animation.GuardClips.FILE), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/lumberjack.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/druid_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/butcher.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/smith.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, com.alex.test.animation.MinerSwing.FILE), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/tradesman_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/teacher_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, com.alex.test.animation.LibraryClips.FILE), ResourceLocation.fromNamespaceAndPath(
-            DynamicVillages.MODID, "animations/flyguys_animations.animation.json")};
+    private static final Identifier[] MORE_ANIMATIONS = {Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "enchanter"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.GuardClips.FILE), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "lumberjack"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "druid_animations"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "butcher"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "smith"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.MinerSwing.FILE), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "tradesman_animations"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "teacher_animations"), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.LibraryClips.FILE), Identifier.fromNamespaceAndPath(
+            DynamicVillages.MODID, "flyguys_animations")};
     private static final String[] FARMER_SLEEVE_BONES = {"farmer_left_sleeve", "farmer_right_sleeve"};
     private static final String[] BARD_VIOLIN_BONES = {"bard_violin", "bard_bow"};
     /** Every bard extra in base_villager; each bard shows only its variant's row of BARD_OUTFITS. */
@@ -227,7 +228,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * <p>{@code floorMod} rather than {@code %} because the hash is signed and a negative
      * remainder would blow up on the array index.
      */
-    private static ResourceLocation pickVariant(VillagerTheme.Skin[] skins, PathfinderMob entity) {
+    private static Identifier pickVariant(VillagerTheme.Skin[] skins, PathfinderMob entity) {
         return skins[uuidVariant(entity, skins.length)].get();
     }
 
@@ -354,7 +355,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static int lookNumber(PathfinderMob entity, Profession job) {
         VillagerTheme.Skin[] looks = LOOKS.get(job);
         if (looks == null || uuidVariant(entity, 2) == 0) return 0;
-        ResourceLocation second = looks[1].get();
+        Identifier second = looks[1].get();
         return second != null && VillagerTheme.setOf(second) == VillagerTheme.setOf(looks[0].get()) ? 1 : 0;
     }
 
@@ -625,9 +626,27 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * The rig: the skin's own in its set ({@link VillagerTheme#geoOf}: London and Rustic skins, and every set's Delvers,
      * carry their 3D pieces there), else the shared one. Follows the picture drawn, so a skin the player left out goes back to the shared rig.
      */
+    /** GeckoLib 5 extraction: the villager goes in its render state ({@link VillagerRenderData}). */
     @Override
-    public ResourceLocation getModelResource(T entity) {
-        ResourceLocation own = ownRig(entity);
+    public void addAdditionalStateData(T animatable, @javax.annotation.Nullable Object relatedObject, GeoRenderState renderState) {
+        renderState.addGeckolibData(VillagerRenderData.ENTITY, animatable);
+    }
+
+    @Override
+    public Identifier getModelResource(GeoRenderState renderState) {
+        T entity = VillagerRenderData.entity(renderState);
+        return entity == null ? MODEL_BASE_VILLAGER : modelFor(entity);
+    }
+
+    @Override
+    public Identifier getTextureResource(GeoRenderState renderState) {
+        T entity = VillagerRenderData.entity(renderState);
+        return entity == null ? TEXTURE_NITWIT.get() : textureFor(entity);
+    }
+
+    /** The rig for {@code entity} (see {@link #ownRig}). */
+    public Identifier modelFor(T entity) {
+        Identifier own = ownRig(entity);
         if (own != null) return own;
         if (entity instanceof com.alex.test.entity.visitor.NomadEntity)
             return nomadHasHood(entity) ? MODEL_NOMAD : MODEL_NOMAD_HOOD_OFF;
@@ -635,8 +654,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     @javax.annotation.Nullable
-    private ResourceLocation ownRig(T entity) {
-        ResourceLocation texture = getTextureResource(entity);
+    private Identifier ownRig(T entity) {
+        Identifier texture = textureFor(entity);
         // An add-on's villagers (jobs and skins of its own) keep the shared rig.
         if (!texture.getNamespace().equals(DynamicVillages.MODID)) return null;
         String skin = rigSkin(entity);
@@ -680,8 +699,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return TEXTURE_CAPTAIN.get() != null;
     }
 
-    @Override
-    public ResourceLocation getTextureResource(T entity) {
+    /** The skin drawn on {@code entity} now. */
+    public Identifier textureFor(T entity) {
         if (entity instanceof MayorEntity) return TEXTURE_MAYOR.get();
         // Travellers are checked before the NpcEntity branch they inherit from.
         if (entity instanceof com.alex.test.entity.visitor.NomadEntity) {
@@ -695,7 +714,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
                 case GUARD -> pickVariant(TEXTURES_GUARD, entity);
                 // A captain wears its set's own captain skin, else the guard skins with its cape on top (CapeGeoLayer).
                 case CAPTAIN -> {
-                    ResourceLocation own = TEXTURE_CAPTAIN.get();
+                    Identifier own = TEXTURE_CAPTAIN.get();
                     yield own != null ? own : pickVariant(TEXTURES_GUARD, entity);
                 }
                 // Each farmer's own skin at its synced dirt stage.
@@ -712,46 +731,27 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     @Override
-    public ResourceLocation getAnimationResource(T entity) {
+    public Identifier getAnimationResource(T entity) {
         return ANIMATIONS_BASE_VILLAGER;
     }
 
     @Override
-    public ResourceLocation[] getAnimationResourceFallbacks(T entity) {
+    public Identifier[] getAnimationResourceFallbacks(T entity) {
         return MORE_ANIMATIONS;
     }
 
-    /**
-     * The values the Molang queries below read for the villager being posed: set here, read
-     * while GeckoLib poses it right after (render thread only). The queries' variables are
-     * fetched once and given a reader of these, instead of new names and lambdas per frame.
+    /*
+     * Four independent, stable 0..100 appearance values and the nose switch, for Molang clips. GeckoLib 5 asks a
+     * registered function of the mob being posed (1.21.1 set shared variables before each posing).
      */
-    private static final double[] RANDOM_NOW = new double[4];
-    private static double noseVariantsNow;
-    private static final Variable[] RANDOM_VARIABLES = new Variable[4];
-    private static final DoubleSupplier[] RANDOM_READERS = {
-            () -> RANDOM_NOW[0], () -> RANDOM_NOW[1], () -> RANDOM_NOW[2], () -> RANDOM_NOW[3]};
-    private static final DoubleSupplier NOSE_READER = () -> noseVariantsNow;
-    private static Variable noseVariable;
-
-    /** Four independent, stable 0..100 appearance values available to Molang clips. */
-    @Override
-    public void applyMolangQueries(AnimationState<T> animationState, double animTime) {
-        super.applyMolangQueries(animationState, animTime);
-        T entity = animationState.getAnimatable();
-        UUID id = entity.getUUID();
-        for (int i = 0; i < 4; i++)
-            RANDOM_NOW[i] = appearanceRandom(id, i + 1);
-        noseVariantsNow = hasNoseVariants(entity) ? 1 : 0;
-        if (noseVariable == null) {
-            for (int i = 0; i < 4; i++)
-                RANDOM_VARIABLES[i] = MathParser.getVariableFor("query.villager_random_" + (i + 1));
-            noseVariable = MathParser.getVariableFor("query.villager_has_nose_variants");
+    static {
+        for (int i = 1; i <= 4; i++) {
+            final int index = i;
+            MolangQueries.setActorVariable("query.villager_random_" + i,
+                    actor -> actor.animatable() instanceof PathfinderMob mob ? appearanceRandom(mob.getUUID(), index) : 0);
         }
-        // Set again each time (no new objects): stays ours even if something else set them.
-        for (int i = 0; i < 4; i++)
-            RANDOM_VARIABLES[i].set(RANDOM_READERS[i]);
-        noseVariable.set(NOSE_READER);
+        MolangQueries.setActorVariable("query.villager_has_nose_variants",
+                actor -> actor.animatable() instanceof PathfinderMob mob && hasNoseVariants(mob) ? 1 : 0);
     }
 
     private static boolean hasNoseVariants(PathfinderMob entity) {
@@ -789,128 +789,38 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     /**
-     * The posing step GeckoLib runs for this model: our faster copy of its own
-     * ({@link FastAnimationProcessor}), which is GeckoLib's own whenever fast posing is off.
-     * GeckoLib registers the bones only with its private processor, so
-     * {@link #getBakedModel} registers them here too.
+     * A villager's bones for this draw, after its clips: what is laid over the pose by hand, then which pieces show
+     * ({@link #applyVisibility}). On 1.21.1 that was {@code setCustomAnimations} and the visibility pass, written onto
+     * the shared bones; GeckoLib 5 keeps the pose of one draw in its bone snapshots and asks the renderer, which hands
+     * the question on to this.
      */
-    private final FastAnimationProcessor<T> fastProcessor = new FastAnimationProcessor<>(this);
-    @javax.annotation.Nullable
-    private software.bernie.geckolib.cache.object.BakedGeoModel fastProcessorModel;
-
-    @Override
-    public software.bernie.geckolib.animation.AnimationProcessor<T> getAnimationProcessor() {
-        return fastProcessor;
-    }
-
-    @Override
-    public software.bernie.geckolib.cache.object.BakedGeoModel getBakedModel(ResourceLocation location) {
-        software.bernie.geckolib.cache.object.BakedGeoModel model = super.getBakedModel(location);
-        if (model != fastProcessorModel) {
-            fastProcessor.setActiveModel(model);
-            fastProcessorModel = model;
-        }
-        return model;
-    }
-
-    @Override
-    public void setCustomAnimations(T entity, long instanceId, AnimationState<T> animationState) {
-        super.setCustomAnimations(entity, instanceId, animationState);
-        // Bone visibility is set once, right after this, in handleAnimations.
-        // An archer backing off mid-draw walks its legs rather than gliding in its stance.
+    public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
+        T entity = VillagerRenderData.entity(renderPassInfo.renderState());
+        if (entity == null) return;
+        BakedGeoModel model = renderPassInfo.model();
         if (entity instanceof NpcEntity npc) {
-            AimWalkLegs.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            float partialTick = renderPassInfo.renderState().partialTick;
+            java.util.function.Function<String, GeoBone> bones = name -> GeoCompat.bone(model, name);
+            // These read and write the pose, and that is in this draw's snapshots now (the clips are already
+            // in them here), so the snapshots are handed in after the bone lookup.
+            // An archer backing off mid-draw walks its legs rather than gliding in its stance.
+            AimWalkLegs.apply(npc, this, (software.bernie.geckolib.renderer.base.GeoRenderState) renderPassInfo.renderState(), snapshots, partialTick);
             // An enchanter in its trance turns its head to this client's player.
-            EnchanterTranceLook.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            EnchanterTranceLook.apply(npc, bones, snapshots, partialTick);
             // Two who talk, and whoever watches them, look at the one they listen to.
-            TalkGaze.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            TalkGaze.apply(npc, bones, snapshots, partialTick);
             // The Builder watches a far throw land, and catches the tool he threw.
-            BuilderThrow.pose(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            BuilderThrow.pose(npc, bones, snapshots, partialTick);
         }
+        applyVisibility(entity, model, snapshots);
     }
-
-    /**
-     * GeckoLib 4.8.4's {@code handleAnimations} returns before {@code setCustomAnimations}
-     * when the same instance renders twice at one tick time. Iris renders every entity in
-     * its shadow pass and again in the main pass, so that happens every frame. The baked
-     * bones are shared by every renderer's model, though. A model that only ever renders
-     * one entity (the visitor's, for the lone merchant) then kept whichever villager last
-     * set the bones, and the merchant rendered without its hat. Setting visibility here
-     * as well, after super, runs it on every render call.
-     *
-     * <p>The pose had the same leak: the merchant (and the mayor) wore whatever arm and
-     * leg pose the last villager drawn left on the shared bones. So when any other
-     * model or mob posed the bones since this one, GeckoLib's "drew it last" note is
-     * cleared and the skip cannot happen. A true repeat with nothing in between still
-     * skips, so the shader shadow pass costs nothing extra for most villagers.
-     */
-    @Override
-    public void handleAnimations(T entity, long instanceId, AnimationState<T> animationState, float partialTick) {
-        long cost = ClientCostLog.partStart();       // [ClientCost] posing share; 0 when not logging
-        // A crowd stand-in (StandIn) is posed by GeckoLib every third frame; between, its kept poses.
-        NpcEntity standIn = entity instanceof NpcEntity npc && StandIn.keepsPoseOf(npc) ? npc : null;
-        // Plan W8 (PoseRate): on a fast screen the others are posed on 1 frame in 2 (or 3, ...), blended between.
-        NpcEntity paced = standIn == null && entity instanceof NpcEntity villager && PoseRate.paces(villager)
-                ? villager : null;
-        GeoBone[] posed = standIn != null || paced != null ? posedBones() : null;
-        if (posed != null && (standIn != null ? StandIn.replay(standIn, posed) : PoseRate.replay(paced, posed))) {
-            lastPoser = null;                         // the bones hold a kept pose, not GeckoLib's last
-            applyVisibility(entity);
-            ClientCostLog.partEnd(ClientCostLog.Part.ANIMATION, cost);
-            return;
-        }
-        if (lastPoser != this || lastPosedInstance != instanceId) {
-            // The accessor is an optional mixin (towntopia.geckolib.mixins.json): a GeckoLib that renamed
-            // the field leaves it out, and the game still starts; only the second-draw fix is off then.
-            if ((Object) this instanceof GeoModelAccessor accessor) accessor.setLastRenderedInstance(-1);
-            else warnNoAccessorOnce();
-        }
-        super.handleAnimations(entity, instanceId, animationState, partialTick);
-        lastPoser = this;
-        lastPosedInstance = instanceId;
-        applyVisibility(entity);
-        if (standIn != null) StandIn.keep(standIn, posed);
-        else if (paced != null) PoseRate.keep(paced, posed);
-        ClientCostLog.partEnd(ClientCostLog.Part.ANIMATION, cost);
-    }
-
-    private static boolean noAccessorWarned;
-
-    private static void warnNoAccessorOnce() {
-        if (noAccessorWarned) return;
-        noAccessorWarned = true;
-        com.mojang.logging.LogUtils.getLogger().warn("[VillagerGeoModel] GeckoLib has no 'lastRenderedInstance' to clear "
-                + "(the GeoModelAccessor mixin did not apply): under a shader pack a merchant or mayor drawn between a "
-                + "villager's two passes may keep that villager's pose. Everything else works.");
-    }
-
-    /**
-     * Every bone GeckoLib poses, looked up once per baked model (by its head bone), for {@link StandIn}'s kept poses.
-     * The same array each time for one rig: StandIn tells a villager's kept pose apart by it.
-     */
-    private final Map<GeoBone, GeoBone[]> posedByRig = new java.util.IdentityHashMap<>();
-
-    private GeoBone[] posedBones() {
-        GeoBone anchor = getAnimationProcessor().getBone("head");
-        GeoBone[] known = posedByRig.get(anchor);
-        if (known == null) {
-            known = getAnimationProcessor().getRegisteredBones().toArray(new GeoBone[0]);
-            if (posedByRig.size() > 256) posedByRig.clear();             // rigs of past reloads
-            posedByRig.put(anchor, known);
-        }
-        return known;
-    }
-
-    /** Which model and mob last posed the shared bones; render thread only. */
-    private static VillagerGeoModel<?> lastPoser;
-    private static long lastPosedInstance = -1;
 
     /**
      * The bones {@link #applyVisibility} sets, looked up by name once per baked model
      * instead of about forty lookups per villager per frame. Null where the rig lacks one
      * (the nomad rigs lack most); {@code pieces} follows {@link #PIECE_BONES}.
      */
-    private record VisibilityBones(GeoBone anchor, GeoBone[] pieces, GeoBone[] alwaysHidden, GeoBone[][] ownPieces,
+    private record VisibilityBones(GeoBone[] pieces, GeoBone[] alwaysHidden, GeoBone[][] ownPieces,
                                    GeoBone[] rusticSkirts, GeoBone[] butcherBelt, GeoBone[] overChest) {}
 
     /** The butcher's tools as they hang on its belt: Modern's cleaver and steel, Rustic's cleaver (null on other rigs). */
@@ -945,23 +855,20 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static final float SHIELD_OVER_PLATE = 1.1f;
 
     /**
-     * The lookups per rig, by its head bone (a resource reload or another rig brings other bone objects, the head
-     * included). One per rig: with per-skin rigs ({@link #getModelResource}) a crowd switches rigs every villager.
+     * The lookups per baked rig (a resource reload bakes new ones). One per rig: with per-skin rigs
+     * ({@link #getModelResource}) a crowd switches rigs every villager.
      */
-    private final Map<GeoBone, VisibilityBones> visibilityByRig = new java.util.IdentityHashMap<>();
+    private final Map<BakedGeoModel, VisibilityBones> visibilityByRig = new java.util.IdentityHashMap<>();
 
-    private VisibilityBones visibilityBones() {
-        GeoBone anchor = getAnimationProcessor().getBone("head");
-        VisibilityBones known = anchor == null ? null : visibilityByRig.get(anchor);
+    private VisibilityBones visibilityBones(BakedGeoModel model) {
+        VisibilityBones known = visibilityByRig.get(model);
         if (known != null) return known;
-        GeoBone[] hiddenAlways = bones(new String[]{BARD_VIOLIN_BONES[0], BARD_VIOLIN_BONES[1],
+        GeoBone[] hiddenAlways = bones(model, new String[]{BARD_VIOLIN_BONES[0], BARD_VIOLIN_BONES[1],
                 BardFluteGeoLayer.FLUTE_LOCATOR, ShieldGeoLayer.SHIELD_BONE});
-        VisibilityBones found = new VisibilityBones(anchor, bones(PIECE_BONES), hiddenAlways, ownPieces(), rusticSkirts(),
-                bones(BUTCHER_BELT), bones(OVER_CHEST));
-        if (anchor != null) {                              // a rig without a head is looked up each time
-            if (visibilityByRig.size() > 256) visibilityByRig.clear();   // rigs of past reloads
-            visibilityByRig.put(anchor, found);
-        }
+        VisibilityBones found = new VisibilityBones(bones(model, PIECE_BONES), hiddenAlways, ownPieces(model),
+                rusticSkirts(model), bones(model, BUTCHER_BELT), bones(model, OVER_CHEST));
+        if (visibilityByRig.size() > 256) visibilityByRig.clear();   // rigs of past reloads
+        visibilityByRig.put(model, found);
         return found;
     }
 
@@ -972,16 +879,16 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * left out, so they show over armour, and so are the skirts that armor goes on top of ({@link #UNDER_LEGGINGS},
      * {@link #rusticSkirts}).
      */
-    private GeoBone[][] ownPieces() {
+    private GeoBone[][] ownPieces(BakedGeoModel model) {
         java.util.List<java.util.List<GeoBone>> out = new java.util.ArrayList<>();
         for (int i = 0; i < ARMOUR_SLOTS.length; i++) out.add(new java.util.ArrayList<>());
-        for (GeoBone bone : getAnimationProcessor().getRegisteredBones()) {
-            if (!isOwnPiece(bone.getName())) continue;
+        for (GeoBone bone : model.boneLookup().get().values()) {
+            if (!isOwnPiece(bone.name())) continue;
             boolean overArmour = false;
             GeoBone up = bone;
-            for (; up != null && isOwnPiece(up.getName()); up = up.getParent())   // up to the body part it hangs on
-                overArmour |= showsOverArmour(up.getName());
-            int slot = up == null ? -1 : armourSlot(up.getName());
+            for (; up != null && isOwnPiece(up.name()); up = up.parent())   // up to the body part it hangs on
+                overArmour |= showsOverArmour(up.name());
+            int slot = up == null ? -1 : armourSlot(up.name());
             if (!overArmour && slot >= 0) out.get(slot).add(bone);
         }
         GeoBone[][] bySlot = new GeoBone[ARMOUR_SLOTS.length][];
@@ -1008,10 +915,10 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     /** This rig's {@link #UNDER_RUSTIC_LEGGINGS}; none on most rigs. */
-    private GeoBone[] rusticSkirts() {
+    private GeoBone[] rusticSkirts(BakedGeoModel model) {
         java.util.List<GeoBone> out = new java.util.ArrayList<>();
-        for (GeoBone bone : getAnimationProcessor().getRegisteredBones())
-            if (startsWithAny(bone.getName(), UNDER_RUSTIC_LEGGINGS)) out.add(bone);
+        for (GeoBone bone : model.boneLookup().get().values())
+            if (startsWithAny(bone.name(), UNDER_RUSTIC_LEGGINGS)) out.add(bone);
         return out.toArray(new GeoBone[0]);
     }
 
@@ -1030,69 +937,76 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         };
     }
 
-    private GeoBone[] bones(String[] names) {
+    private static GeoBone[] bones(BakedGeoModel model, String[] names) {
         GeoBone[] out = new GeoBone[names.length];
         for (int i = 0; i < names.length; i++)
-            out[i] = getAnimationProcessor().getBone(names[i]);
+            out[i] = model.getBone(names[i]).orElse(null);
         return out;
     }
 
-    private static void hide(GeoBone bone, boolean hidden) {
-        if (bone != null) bone.setHidden(hidden);
+    /**
+     * Hides a bone and everything under it for this draw only (GeckoLib 5 snapshots are per render pass, never
+     * shared). GeckoLib 4's {@code setHidden} took the children too; GeckoLib 5's {@code skipRender} hides only the
+     * bone's own cubes, so a hat group's brim and crown kept drawing (QA 11-29: "farmer hat is messed up").
+     */
+    private static void hide(BoneSnapshots snapshots, GeoBone bone, boolean hidden) {
+        if (bone != null && hidden) snapshots.get(bone).skipRender(true).skipChildrenRender(true);
     }
 
     /**
      * Which pieces show for this villager: those its pack lists for its job and skin ({@link #PACK_PIECES}), hats
-     * hidden under an armour helmet; see {@link #handleAnimations}.
+     * hidden under an armour helmet. The renderer calls this for each draw (its {@code adjustModelBonesForRender}).
      */
-    private void applyVisibility(T entity) {
-        VisibilityBones bones = visibilityBones();
+    public void applyVisibility(T entity, BakedGeoModel model, BoneSnapshots snapshots) {
+        VisibilityBones bones = visibilityBones(model);
         int wearer = wearer(entity);
         boolean[] worn = null;
         if (wearer >= 0) {
             // The pack of the file drawn now: a preview's forced set, the set in use, or the player's change.
-            boolean[][] rows = WORN[VillagerTheme.setOf(getTextureResource(entity)).ordinal()][wearer];
+            boolean[][] rows = WORN[VillagerTheme.setOf(textureFor(entity)).ordinal()][wearer];
             // Same pick as the skin, so each bard or miner wears the extras its skin paints.
             worn = rows.length == 1 ? rows[0] : rows[Math.floorMod(skinNumber(entity), rows.length)];
         }
-        boolean helmet = entity.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof ArmorItem;
+        boolean helmet = com.alex.test.util.Legacy.isArmor(entity.getItemBySlot(EquipmentSlot.HEAD));
         GeoBone[] pieces = bones.pieces();
         for (int i = 0; i < pieces.length; i++)
-            hide(pieces[i], worn == null || !worn[i] || (helmet && IS_HAT[i]));
+            hide(snapshots, pieces[i], worn == null || !worn[i] || (helmet && IS_HAT[i]));
         GeoBone[][] own = bones.ownPieces();
         for (int slot = 0; slot < own.length; slot++) {
             boolean covered = slot == 0 ? helmet
-                    : entity.getItemBySlot(ARMOUR_SLOTS[slot]).getItem() instanceof ArmorItem;
+                    : com.alex.test.util.Legacy.isArmor(entity.getItemBySlot(ARMOUR_SLOTS[slot]));
             for (GeoBone piece : own[slot])
-                hide(piece, covered);
+                hide(snapshots, piece, covered);
         }
         GeoBone[] skirts = bones.rusticSkirts();
         if (skirts.length > 0) {
-            boolean covered = entity.getItemBySlot(EquipmentSlot.LEGS).getItem() instanceof ArmorItem
-                    && VillagerTheme.armorFor(getTextureResource(entity), isCaptain(entity)) != VillagerTheme.RUSTIC;
-            for (GeoBone skirt : skirts) hide(skirt, covered);
+            boolean covered = com.alex.test.util.Legacy.isArmor(entity.getItemBySlot(EquipmentSlot.LEGS))
+                    && VillagerTheme.armorFor(textureFor(entity), isCaptain(entity)) != VillagerTheme.RUSTIC;
+            for (GeoBone skirt : skirts) hide(snapshots, skirt, covered);
         }
         GeoBone backShield = bones.overChest()[0], lantern = null;
         for (int i = 1; i < bones.overChest().length; i++) if (bones.overChest()[i] != null) lantern = bones.overChest()[i];
         if (backShield != null || lantern != null) {
-            boolean chest = entity.getItemBySlot(EquipmentSlot.CHEST).getItem() instanceof ArmorItem;
-            if (backShield != null) backShield.setPosZ(chest ? SHIELD_OVER_PLATE : 0);
+            boolean chest = com.alex.test.util.Legacy.isArmor(entity.getItemBySlot(EquipmentSlot.CHEST));
+            // 1.21.1 moved the bone itself (setPosZ). GeckoLib 5.5.7 applies a snapshot's move just as GeckoLib 4 applied
+            // the bone's (BoneSnapshot.translate: x negated, in sixteenths), so the number is the same.
+            if (backShield != null) snapshots.get(backShield).setTranslateZ(chest ? SHIELD_OVER_PLATE : 0);
             // London's captain has no lantern on the breastplate: one in that guard's clothes keeps it.
-            hide(lantern, chest && !isCaptain(entity)
-                    && VillagerTheme.armorFor(getTextureResource(entity), false) == VillagerTheme.LONDON);
+            hide(snapshots, lantern, chest && !isCaptain(entity)
+                    && VillagerTheme.armorFor(textureFor(entity), false) == VillagerTheme.LONDON);
         }
         // The butcher at the block has its cleaver (and its steel) in its hands, not on its belt too (CookProps draws them).
         VillagerAnimationState doing = entity instanceof NpcEntity npc ? npc.getAnimation() : VillagerAnimationState.IDLE;
         GeoBone[] belt = bones.butcherBelt();
-        if (doing.isButcherCleaver()) hide(belt[0], true);
-        if (doing == VillagerAnimationState.BUTCHER_STEEL) hide(belt[1], true);
-        hide(belt[2], doing.isButcherCleaver());
+        if (doing.isButcherCleaver()) hide(snapshots, belt[0], true);
+        if (doing == VillagerAnimationState.BUTCHER_STEEL) hide(snapshots, belt[1], true);
+        hide(snapshots, belt[2], doing.isButcherCleaver());
         // Always hidden: BardViolinGeoLayer and BardFluteGeoLayer draw the violin, bow and
         // flute at those bones (boxless locators in base_villager; the nomad rigs still carry
         // the old boxed violin and flute on them, never shown). The shield bone's box is only
         // a stand-in for placing it in Blockbench; ShieldGeoLayer draws the real shield there.
         // Hidden hides the box, not the bone, so the layers still get the bone's position.
         for (GeoBone bone : bones.alwaysHidden())
-            hide(bone, true);
+            hide(snapshots, bone, true);
     }
 }

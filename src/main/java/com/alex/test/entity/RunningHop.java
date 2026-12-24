@@ -58,7 +58,7 @@ final class RunningHop {
      * vanilla's own decision not to.
      */
     static boolean shouldJumpEarly(NpcEntity npc, double wantedX, double wantedY, double wantedZ) {
-        if (!npc.isRunning() || !npc.onGround() || npc.isInWaterOrBubble()
+        if (!npc.isRunning() || !npc.onGround() || npc.isInWater()
                 || npc.onClimbable() || npc.isPassenger()) {
             return false;
         }

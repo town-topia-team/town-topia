@@ -1,14 +1,16 @@
 package com.alex.test.entity.merchant;
 
 import com.alex.test.entity.merchant.stall.StallDisplayLife;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.util.GeckoLibUtil;
@@ -85,11 +87,18 @@ public abstract class MerchantPropEntity extends Entity implements GeoEntity {
     @Override
     public boolean isPushable() { return false; }
 
+    /** Nothing hurts it: what 1.21.1's plain entity answered, and 1.21.11 leaves to each entity. */
     @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {}
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        if (!isInvulnerableToBase(source)) markHurt();
+        return false;
+    }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {}
+    protected void readAdditionalSaveData(ValueInput input) {}
+
+    @Override
+    protected void addAdditionalSaveData(ValueOutput output) {}
 
     @Override
     public AnimatableInstanceCache getAnimatableInstanceCache() { return animatableCache; }

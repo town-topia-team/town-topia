@@ -12,7 +12,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
@@ -28,6 +28,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.alex.test.client.gui.LegacyGui;
+import com.alex.test.util.Legacy;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The villager screen's Diary tab as an open book (docs/features/village-life/2026-12-04-diary-as-a-book.plan.md),
@@ -153,7 +156,7 @@ final class DiaryPage {
 
     private void ask(long wanted) {
         waiting = true;
-        PacketDistributor.sendToServer(new VillagerDiaryPayloads.Request(villagerId, wanted));
+        ClientPacketDistributor.sendToServer(new VillagerDiaryPayloads.Request(villagerId, wanted));
     }
 
     void render(GuiGraphics graphics, int x, int y, int width, int height, WorkReason why, @Nullable Item item,
@@ -185,7 +188,7 @@ final class DiaryPage {
         int lx = bx + 3 + MARGIN, lw = mid - 4 - lx - 2;
         int top = by + 3 + 5;
         String dayLabel = waiting && today < 0 ? Tr.s("screen.dynamicvillages.diary.turning", "Turning the page...") : dayName();
-        graphics.drawString(font, dayLabel, lx + (lw - font.width(dayLabel)) / 2, top, COL_HEAD, false);
+        LegacyGui.text(graphics, font, dayLabel, lx + (lw - font.width(dayLabel)) / 2, top, COL_HEAD, false);
         int textWidth = lw - ICON_ROOM;
         if (textWidth != builtWidth || builtVersion != shownVersion) {
             wrapStory(textWidth);
@@ -195,7 +198,7 @@ final class DiaryPage {
         int storyTop = top + LINE + 4, storyBottom = by + bh - 18;
         if (pageTitle != null && !waiting) {
             String shown = cut(pageTitle, lw);
-            graphics.drawString(font, shown, lx + (lw - font.width(shown)) / 2, top + LINE, COL_INK_SOFT, false);
+            LegacyGui.text(graphics, font, shown, lx + (lw - font.width(shown)) / 2, top + LINE, COL_INK_SOFT, false);
             storyTop += LINE;
         }
         // The furthest it can scroll: the last rows just fill the page.
@@ -213,7 +216,7 @@ final class DiaryPage {
                     : day == today ? Tr.s("screen.dynamicvillages.diary.empty_today", "Nothing written yet today.")
                     : Tr.s("screen.dynamicvillages.diary.empty_day", "Nothing written on this day.");
             for (FormattedCharSequence line : font.split(Component.literal(empty), lw)) {
-                graphics.drawString(font, line, lx, storyTop, COL_INK_SOFT, false);
+                LegacyGui.text(graphics, font, line, lx, storyTop, COL_INK_SOFT, false);
                 storyTop += LINE;
             }
         }
@@ -232,10 +235,10 @@ final class DiaryPage {
             Row row = story.get(i);
             if (row.text() != null) {
                 if (row.head()) {
-                    graphics.drawString(font, row.text(), lx, rowY, COL_HEAD, false);
+                    LegacyGui.text(graphics, font, row.text(), lx, rowY, COL_HEAD, false);
                 } else {
                     if (row.dot()) graphics.fill(lx + 1, rowY + 3, lx + 3, rowY + 5, COL_INK_SOFT);
-                    graphics.drawString(font, row.text(), lx + DOT_ROOM, rowY, COL_INK, false);
+                    LegacyGui.text(graphics, font, row.text(), lx + DOT_ROOM, rowY, COL_INK, false);
                 }
                 if (row.icon() != null) smallItem(graphics, row.icon(), lx + lw - 8, rowY);
             }
@@ -243,7 +246,7 @@ final class DiaryPage {
         }
         if (scroll > 0 || last < story.size()) {
             String more = ((last < story.size() ? "v " : "") + (scroll > 0 ? "^" : "")).trim();
-            graphics.drawString(font, more, mid - 4 - font.width(more) - 3, storyBottom, COL_INK_SOFT, false);
+            LegacyGui.text(graphics, font, more, mid - 4 - font.width(more) - 3, storyBottom, COL_INK_SOFT, false);
         }
 
         // Round 7: folded page corners with an arrow turn the days.
@@ -294,9 +297,9 @@ final class DiaryPage {
                     ry += HAUL_ROW;
                 }
                 graphics.renderFakeItem(new ItemStack(e.getKey()), ix, ry - 2);
-                graphics.drawString(font, count, ix + 17, ry + 3, COL_GOOD, false);
+                LegacyGui.text(graphics, font, count, ix + 17, ry + 3, COL_GOOD, false);
                 if (inside(mouseX, mouseY, ix, ry - 2, ix + cellWidth, ry + 14)) {
-                    hover = List.of(Component.literal(e.getKey().getDescription().getString() + " x" + e.getValue()));
+                    hover = List.of(Component.literal(Legacy.itemName(e.getKey()).getString() + " x" + e.getValue()));
                 }
                 ix += cellWidth;
             }
@@ -308,7 +311,7 @@ final class DiaryPage {
             text(graphics, thought, rx, thoughtY, rw, thoughtColour, thoughtLines);
         }
 
-        if (hover != null) graphics.renderComponentTooltip(font, hover, mouseX, mouseY);
+        if (hover != null) graphics.setComponentTooltipForNextFrame(font, hover, mouseX, mouseY);
     }
 
     /**
@@ -461,7 +464,7 @@ final class DiaryPage {
     }
 
     private int heading(GuiGraphics graphics, String text, int x, int y, int width) {
-        graphics.drawString(font, text, x, y, COL_HEAD, false);
+        LegacyGui.text(graphics, font, text, x, y, COL_HEAD, false);
         graphics.fill(x, y + 9, x + Math.min(width, font.width(text) + 6), y + 10, COL_PAGE_EDGE);
         return y + 13;
     }
@@ -472,9 +475,9 @@ final class DiaryPage {
         for (int i = 0; i < lines.size() && i < maxLines; i++) {
             if (i == maxLines - 1 && lines.size() > maxLines) {
                 String rest = text.substring(Math.min(text.length(), approxStart(lines, i)));
-                graphics.drawString(font, cut(rest, width), x, y, colour, false);
+                LegacyGui.text(graphics, font, cut(rest, width), x, y, colour, false);
             } else {
-                graphics.drawString(font, lines.get(i), x, y, colour, false);
+                LegacyGui.text(graphics, font, lines.get(i), x, y, colour, false);
             }
             y += LINE;
         }
@@ -483,11 +486,11 @@ final class DiaryPage {
 
     /** An item picture at half size (8x8), for trouble lines on the left page. */
     private static void smallItem(GuiGraphics graphics, Item item, int x, int y) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(0.5f, 0.5f, 1f);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(0.5f, 0.5f);
         graphics.renderFakeItem(new ItemStack(item), 0, 0);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** Character index where wrapped line {@code index} starts (counts the characters of the lines before). */
@@ -1233,7 +1236,7 @@ final class DiaryPage {
     /** One food on a meal's hover: its time and its name. */
     private static Component mealLine(String at, Item food) {
         return Component.literal(at + "  ").withColor(VillagerScreen.COL_MUTED)
-                .append(Component.literal(food.getDescription().getString()).withColor(VillagerScreen.COL_TEXT));
+                .append(Component.literal(Legacy.itemName(food).getString()).withColor(VillagerScreen.COL_TEXT));
     }
 
     /** A feeling ({@code FELT}) about what it ate. */
@@ -1373,9 +1376,9 @@ final class DiaryPage {
 
     @Nullable
     private static Item itemOf(String id) {
-        ResourceLocation key = ResourceLocation.tryParse(id);
+        Identifier key = Identifier.tryParse(id);
         if (key == null) return null;
-        Item item = BuiltInRegistries.ITEM.get(key);
+        Item item = BuiltInRegistries.ITEM.getValue(key);
         return item == Items.AIR ? null : item;
     }
 

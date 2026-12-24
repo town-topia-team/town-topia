@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.project.BuildOrders;
@@ -9,7 +13,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -98,7 +102,7 @@ final class BuilderDeskProjectsTab {
     private boolean noticeOk;
     private long noticeUntil;
     /** The block line clicked to give some of it (the give bar shows), or null. */
-    @Nullable private ResourceLocation chosen;
+    @Nullable private Identifier chosen;
     private int amount;
 
     BuilderDeskProjectsTab(BuilderDeskMenu menu) {
@@ -141,7 +145,7 @@ final class BuilderDeskProjectsTab {
 
     private void ask() {
         ticksToAsk = ready ? ASK_TICKS : WAIT_TICKS;
-        PacketDistributor.sendToServer(new BuildOrderPayloads.OrderBlocksRequest(menu.villagerId(), picked));
+        ClientPacketDistributor.sendToServer(new BuildOrderPayloads.OrderBlocksRequest(menu.villagerId(), picked));
     }
 
     void answer(BuildOrderPayloads.OrderBlocksReply reply) {
@@ -181,7 +185,7 @@ final class BuilderDeskProjectsTab {
     }
 
     private static ItemStack stack(BuildOrderPayloads.BlockNeed row) {
-        return new ItemStack(BuiltInRegistries.ITEM.get(row.item()));
+        return new ItemStack(BuiltInRegistries.ITEM.getValue(row.item()));
     }
 
     private static boolean broken(BuildOrderPayloads.ProjectRow row) {
@@ -194,7 +198,7 @@ final class BuilderDeskProjectsTab {
         Player player = Minecraft.getInstance().player;
         if (player == null || blocks == null || !ready || !menu.freeBy().isEmpty()) return false;
         for (BuildOrderPayloads.BlockNeed row : blocks) {
-            if (shortOf(row) > 0 && carried(player, BuiltInRegistries.ITEM.get(row.item())) > 0) return true;
+            if (shortOf(row) > 0 && carried(player, BuiltInRegistries.ITEM.getValue(row.item())) > 0) return true;
         }
         return false;
     }
@@ -203,7 +207,7 @@ final class BuilderDeskProjectsTab {
     private static int carried(@Nullable Player player, Item item) {
         if (player == null) return 0;
         int count = 0;
-        for (List<ItemStack> list : List.of(player.getInventory().items, player.getInventory().offhand)) {
+        for (List<ItemStack> list : List.<List<ItemStack>>of(player.getInventory().getNonEquipmentItems(), List.of(player.getOffhandItem()))) {
             for (ItemStack stack : list) {
                 if (BuildOrders.plain(stack, item)) count += stack.getCount();
             }
@@ -227,7 +231,7 @@ final class BuilderDeskProjectsTab {
     }
 
     private int carriedChosen() {
-        return chosen == null ? 0 : carried(Minecraft.getInstance().player, BuiltInRegistries.ITEM.get(chosen));
+        return chosen == null ? 0 : carried(Minecraft.getInstance().player, BuiltInRegistries.ITEM.getValue(chosen));
     }
 
     /** What the viewing player gave of the chosen block (all orders of the village). */
@@ -376,9 +380,9 @@ final class BuilderDeskProjectsTab {
     private void renderOrders(GuiGraphics graphics, @Nullable List<BuildOrderPayloads.ProjectRow> rows,
                               int mouseX, int mouseY) {
         graphics.fill(left, top, ordersRight(), bottom, PANEL_DARK);
-        graphics.drawString(font, "Orders", left + 8, top + 6, ACCENT, false);
+        LegacyGui.text(graphics, font, "Orders", left + 8, top + 6, ACCENT, false);
         String count = (rows == null ? 0 : rows.size()) + " of " + MAX_ORDERS;
-        graphics.drawString(font, count, ordersRight() - 8 - font.width(count), top + 6, MUTED, false);
+        LegacyGui.text(graphics, font, count, ordersRight() - 8 - font.width(count), top + 6, MUTED, false);
         if (rows == null || rows.isEmpty()) return;
         int x = cardX(), w = cardW();
         graphics.enableScissor(left, cardsTop(), ordersRight(), cardsBottom());
@@ -390,14 +394,14 @@ final class BuilderDeskProjectsTab {
             // The mod's card: grey frame; the picked one green with the green line along its bottom.
             StorageUi.row(graphics, x, y, w, CARD_H, isPicked,
                     overCards(mouseX, mouseY) && inside(mouseX, mouseY, x, y, w, CARD_H));
-            graphics.drawString(font, Integer.toString(i + 1), x + 6, y + 5, MUTED, false);
+            LegacyGui.text(graphics, font, Integer.toString(i + 1), x + 6, y + 5, MUTED, false);
             int nameW = w - 18 - 6 - (isPicked ? 2 * ARROW_W + 6 : 0);
-            graphics.drawString(font, StorageUi.trim(font, row.name(), nameW), x + 18, y + 5, TEXT, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, row.name(), nameW), x + 18, y + 5, TEXT, false);
             String percent = row.progress() + "%";
             int percentX = x + w - 6 - font.width(percent);
-            graphics.drawString(font, StorageUi.trim(font, row.status(), percentX - 6 - (x + 18)), x + 18, y + 16,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, row.status(), percentX - 6 - (x + 18)), x + 18, y + 16,
                     broken(row) ? DENIED : MUTED, false);
-            graphics.drawString(font, percent, percentX, y + 16, MUTED, false);
+            LegacyGui.text(graphics, font, percent, percentX, y + 16, MUTED, false);
             bar(graphics, x + 18, y + 27, x + w - 6, 6, row.progress(), row.paused());
             if (isPicked) {
                 arrowButton(graphics, upX(), arrowY(i), true, i > 0, mouseX, mouseY);
@@ -434,7 +438,7 @@ final class BuilderDeskProjectsTab {
     private void renderGiven(GuiGraphics graphics, int mouseX, int mouseY) {
         List<BuildOrderPayloads.GivenRow> given = menu.given();
         if (given.isEmpty()) return;
-        graphics.drawString(font, StorageUi.trim(font, "Your blocks with the Builder", ordersRight() - left - 16),
+        LegacyGui.text(graphics, font, StorageUi.trim(font, "Your blocks with the Builder", ordersRight() - left - 16),
                 left + 8, givenTop() + 4, ACCENT, false);
         int shown = Math.min(given.size(), givenRows() * givenPerRow());
         for (int i = 0; i < shown; i++) {
@@ -455,10 +459,10 @@ final class BuilderDeskProjectsTab {
         BuildOrderPayloads.ProjectRow row = pickedRow();
         if (row == null) {
             if (rows == null) {
-                graphics.drawCenteredString(font, "Loading the orders...", middle, (top + bottom) / 2 - 4, MUTED);
+                LegacyGui.drawCenteredString(graphics, font, "Loading the orders...", middle, (top + bottom) / 2 - 4, MUTED);
             } else {
-                graphics.drawCenteredString(font, "Nothing ordered yet.", middle, (top + bottom) / 2 - 10, TEXT);
-                graphics.drawCenteredString(font, "Pick a building on the Build or Themes tab.", middle,
+                LegacyGui.drawCenteredString(graphics, font, "Nothing ordered yet.", middle, (top + bottom) / 2 - 10, TEXT);
+                LegacyGui.drawCenteredString(graphics, font, "Pick a building on the Build or Themes tab.", middle,
                         (top + bottom) / 2 + 2, MUTED);
             }
             renderFooter(graphics, mouseX, mouseY, false);
@@ -467,11 +471,11 @@ final class BuilderDeskProjectsTab {
         // Header: name and who ordered it where; Pause and Cancel on the right.
         int textW = pauseX() - 8 - x;
         // The order's name is this pane's title, green like "Orders" and the other tabs' titles.
-        graphics.drawString(font, StorageUi.trim(font, row.name(), textW), x, top + 6, ACCENT, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, row.name(), textW), x, top + 6, ACCENT, false);
         String where = String.format(Locale.ROOT, "at %d, %d, %d", row.origin().getX(), row.origin().getY(),
                 row.origin().getZ());
         if (!row.orderedBy().isEmpty()) where = "by " + row.orderedBy() + " · " + where;
-        graphics.drawString(font, StorageUi.trim(font, where, textW), x, top + 17, MUTED, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, where, textW), x, top + 17, MUTED, false);
         StorageUi.button(graphics, font, pauseX(), buttonsY(), PAUSE_W, BUTTON_H, row.paused() ? "Resume" : "Pause",
                 inside(mouseX, mouseY, pauseX(), buttonsY(), PAUSE_W, BUTTON_H), true);
         boolean sure = row.id().equals(cancelAsked) && System.currentTimeMillis() < cancelAskedUntil;
@@ -481,16 +485,16 @@ final class BuilderDeskProjectsTab {
         // Status, a wide thin bar, the percent.
         int statusW = width * 2 / 5;
         String percent = row.progress() + "%";
-        graphics.drawString(font, StorageUi.trim(font, row.status(), statusW), x, top + 32,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, row.status(), statusW), x, top + 32,
                 broken(row) ? DENIED : MUTED, false);
-        graphics.drawString(font, percent, textRight() - font.width(percent), top + 32, MUTED, false);
+        LegacyGui.text(graphics, font, percent, textRight() - font.width(percent), top + 32, MUTED, false);
         bar(graphics, x + statusW + 8, top + 33, textRight() - font.width(percent) - 6, 6, row.progress(),
                 row.paused());
 
         // The blocks it still needs.
-        graphics.drawString(font, "Blocks", x, listTop() - 12, ACCENT, false);
+        LegacyGui.text(graphics, font, "Blocks", x, listTop() - 12, ACCENT, false);
         String pairHead = "have / need";
-        graphics.drawString(font, pairHead, pairRight() - font.width(pairHead), listTop() - 12, MUTED, false);
+        LegacyGui.text(graphics, font, pairHead, pairRight() - font.width(pairHead), listTop() - 12, MUTED, false);
         renderBlocks(graphics, mouseX, mouseY);
         if (barOpen()) {
             renderGiveBar(graphics, mouseX, mouseY);
@@ -504,7 +508,7 @@ final class BuilderDeskProjectsTab {
         String empty = blocks == null ? "Counting the blocks..." : !ready ? "Reading the blueprint..."
                 : blocks.isEmpty() ? "Nothing left to place." : null;
         if (empty != null) {
-            graphics.drawCenteredString(font, empty, middle, (listTop() + listBottom()) / 2 - 4, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, empty, middle, (listTop() + listBottom()) / 2 - 4, MUTED);
             return;
         }
         int x = rowX(), w = rowW(), shortRight = shortRight(), pairRight = pairRight();
@@ -520,16 +524,16 @@ final class BuilderDeskProjectsTab {
             int missing = shortOf(row);
             ItemStack stack = stack(row);
             graphics.renderFakeItem(stack, x + 2, y + 2);
-            graphics.drawString(font, StorageUi.trim(font, stack.getHoverName().getString(),
+            LegacyGui.text(graphics, font, StorageUi.trim(font, stack.getHoverName().getString(),
                     pairRight - font.width("99,999 / 99,999") - 8 - (x + 22)), x + 22, y + 6,
                     missing > 0 ? TEXT : MUTED, false);
             // Have counts storage, the Builder's pack and what players gave; never shown over the need.
             String pair = String.format(Locale.ROOT, "%,d / %,d", Math.min(row.need(), row.have() + row.given()),
                     row.need());
-            graphics.drawString(font, pair, pairRight - font.width(pair), y + 6, missing > 0 ? TEXT : MUTED, false);
+            LegacyGui.text(graphics, font, pair, pairRight - font.width(pair), y + 6, missing > 0 ? TEXT : MUTED, false);
             if (missing > 0) {
                 String text = String.format(Locale.ROOT, "%,d short", missing);
-                graphics.drawString(font, text, shortRight - font.width(text), y + 6, GOLD, false);
+                LegacyGui.text(graphics, font, text, shortRight - font.width(text), y + 6, GOLD, false);
             }
         }
         graphics.disableScissor();
@@ -562,7 +566,7 @@ final class BuilderDeskProjectsTab {
             line = total == 0 ? "Everything is there." : String.format(Locale.ROOT, "%,d blocks short (%d %s)",
                     total, kinds, kinds == 1 ? "kind" : "kinds");
         }
-        if (line != null) graphics.drawString(font, StorageUi.trim(font, line, width), x, y, color, false);
+        if (line != null) LegacyGui.text(graphics, font, StorageUi.trim(font, line, width), x, y, color, false);
         if (give) {
             StorageUi.button(graphics, font, giveX(), footerY(), giveW(), BUTTON_H, GIVE_ALL,
                     inside(mouseX, mouseY, giveX(), footerY(), giveW(), BUTTON_H), true);
@@ -586,16 +590,16 @@ final class BuilderDeskProjectsTab {
         int[] take = barSpot(BarControl.TAKE), close = barSpot(BarControl.CLOSE);
         int textEnd = (take != null ? take[0] : close[0]) - 6;
         if (notice != null && System.currentTimeMillis() < noticeUntil) {
-            graphics.drawString(font, StorageUi.trim(font, notice, textEnd - (x + 20)), x + 20, y0 + 9,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, notice, textEnd - (x + 20)), x + 20, y0 + 9,
                     noticeOk ? TEXT : GOLD, false);
         } else {
             String name = StorageUi.trim(font, stack.getHoverName().getString(), textEnd - (x + 20));
-            graphics.drawString(font, name, x + 20, y0 + 9, TEXT, false);
+            LegacyGui.text(graphics, font, name, x + 20, y0 + 9, TEXT, false);
             int carry = carriedChosen(), gave = givenByMe();
             String info = (carry > 0 ? String.format(Locale.ROOT, "you carry %,d", carry) : "you carry none")
                     + (gave > 0 ? String.format(Locale.ROOT, " · you gave %,d", gave) : "");
             int infoX = x + 20 + font.width(name) + 8;
-            graphics.drawString(font, StorageUi.trim(font, info, textEnd - infoX), infoX, y0 + 9, MUTED, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, info, textEnd - infoX), infoX, y0 + 9, MUTED, false);
         }
         if (take != null) {
             StorageUi.button(graphics, font, take[0], take[1], take[2], take[3], BarControl.TAKE.label,
@@ -621,7 +625,7 @@ final class BuilderDeskProjectsTab {
                 graphics.fill(spot[0], spot[1], spot[0] + spot[2], spot[1] + spot[3], PANEL_BORDER);
                 graphics.fill(spot[0] + 1, spot[1] + 1, spot[0] + spot[2] - 1, spot[1] + spot[3] - 1, PANEL_DARK);
                 String text = String.format(Locale.ROOT, "%,d", amount);
-                graphics.drawString(font, text, spot[0] + (spot[2] - font.width(text) + 1) / 2, spot[1] + 6,
+                LegacyGui.text(graphics, font, text, spot[0] + (spot[2] - font.width(text) + 1) / 2, spot[1] + 6,
                         can ? TEXT : MUTED, false);
                 continue;
             }
@@ -631,7 +635,7 @@ final class BuilderDeskProjectsTab {
     }
 
     private static ItemStack givenStack(BuildOrderPayloads.GivenRow row) {
-        return new ItemStack(BuiltInRegistries.ITEM.get(row.item()));
+        return new ItemStack(BuiltInRegistries.ITEM.getValue(row.item()));
     }
 
     private static String shortCount(int count) {
@@ -852,7 +856,7 @@ final class BuilderDeskProjectsTab {
         }
         int given = givenAt(mouseX, mouseY);
         if (given >= 0) {
-            PacketDistributor.sendToServer(new BuildOrderPayloads.GivenTakeBack(menu.villagerId(),
+            ClientPacketDistributor.sendToServer(new BuildOrderPayloads.GivenTakeBack(menu.villagerId(),
                     menu.given().get(given).item()));
             return true;
         }
@@ -864,7 +868,7 @@ final class BuilderDeskProjectsTab {
         if (overCancel(mouseX, mouseY)) {
             if (row.id().equals(cancelAsked) && System.currentTimeMillis() < cancelAskedUntil) {
                 cancelAsked = null;
-                PacketDistributor.sendToServer(new BuildOrderPayloads.ProjectCancel(menu.villagerId(), row.id()));
+                ClientPacketDistributor.sendToServer(new BuildOrderPayloads.ProjectCancel(menu.villagerId(), row.id()));
             } else {
                 cancelAsked = row.id();
                 cancelAskedUntil = System.currentTimeMillis() + 3000;
@@ -908,11 +912,11 @@ final class BuilderDeskProjectsTab {
             case ALL -> amount = maxGive();
             case GIVE -> {
                 if (maxGive() > 0 && amount > 0) {
-                    PacketDistributor.sendToServer(new BuildOrderPayloads.GiveItem(menu.villagerId(), row.id(),
+                    ClientPacketDistributor.sendToServer(new BuildOrderPayloads.GiveItem(menu.villagerId(), row.id(),
                             chosen, amount));
                 }
             }
-            case TAKE -> PacketDistributor.sendToServer(new BuildOrderPayloads.GivenTakeBack(menu.villagerId(),
+            case TAKE -> ClientPacketDistributor.sendToServer(new BuildOrderPayloads.GivenTakeBack(menu.villagerId(),
                     chosen));
             case CLOSE -> chosen = null;
             default -> { }
@@ -921,7 +925,7 @@ final class BuilderDeskProjectsTab {
     }
 
     private void action(BuildOrderPayloads.ProjectRow row, int action) {
-        PacketDistributor.sendToServer(new BuildOrderPayloads.ProjectAction(menu.villagerId(), row.id(), action));
+        ClientPacketDistributor.sendToServer(new BuildOrderPayloads.ProjectAction(menu.villagerId(), row.id(), action));
     }
 
     boolean mouseDragged(double mouseY) {

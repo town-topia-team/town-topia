@@ -4,7 +4,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
 import com.mojang.logging.LogUtils;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;

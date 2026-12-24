@@ -1,13 +1,19 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.client.CopiedBlueprintSaver;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
@@ -85,10 +91,10 @@ final class BuilderPlanSaveScreen extends Screen {
         graphics.fill(x - 1, y - 1, x + W + 1, y + H + 1, OUTER);
         graphics.fill(x, y, x + W, y + H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + W - 1, y + H - 1, PANEL);
-        graphics.drawCenteredString(font, "Save this copy as", x + W / 2, y + 9, TEXT);
+        LegacyGui.drawCenteredString(graphics, font, "Save this copy as", x + W / 2, y + 9, TEXT);
         super.render(graphics, mouseX, mouseY, partialTick);
         String note = error != null ? error : saving != null ? "Saving..." : "It goes to the desk's Copied tab.";
-        graphics.drawCenteredString(font, StorageUi.trim(font, note, W - 16), x + W / 2, y + 46,
+        LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, note, W - 16), x + W / 2, y + 46,
                 error != null ? DENIED : MUTED);
         for (String label : new String[] {SAVE, CANCEL}) {
             int bx = buttonX(label);
@@ -110,7 +116,10 @@ final class BuilderPlanSaveScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && inside(mouseX, mouseY, buttonX(SAVE), buttonY(), buttonW(SAVE), BUTTON_H)) {
             save();
             return true;
@@ -119,15 +128,18 @@ final class BuilderPlanSaveScreen extends Screen {
             if (saving == null) onClose();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
+        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
             save();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 }

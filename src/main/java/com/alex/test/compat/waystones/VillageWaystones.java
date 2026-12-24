@@ -39,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * A waystone for each village, when Waystones is installed ({@link WaystonesCompat}). Once the Town Hall is built,
@@ -140,7 +141,7 @@ final class VillageWaystones {
             UUID id = waystone.getWaystoneUid();
             if (before.contains(id) || data.released.contains(id)) continue;
             if (taken.contains(id) && !id.equals(data.waystones.get(villageId))) continue; // another village's
-            UUID placer = waystone.getOwnerUid();
+            UUID placer = waystone.getOwnerUid().orElse(null);
             if (placer == null || !belongs(village.claim(), placer)) {
                 before.add(id); // not placed by one of the village's people: left alone for good
                 data.setDirty();
@@ -212,7 +213,7 @@ final class VillageWaystones {
 
     /** The player who placed it, the village's owner or an officer, or an operator. */
     private static boolean mayGiveBack(ServerPlayer player, VillageManager village, WaystoneData data) {
-        if (player.hasPermissions(2)) return true;
+        if (Legacy.hasPermission(player, 2)) return true;
         WaystoneData.Original original = data.originals.get(village.getVillageId());
         if (original != null && player.getUUID().equals(original.owner())) return true;
         if (!village.claim().hasOwner()) return false;
@@ -228,7 +229,7 @@ final class VillageWaystones {
                     "This is the waystone of %s, placed when its Town Hall was built.", name).withStyle(ChatFormatting.AQUA));
             return;
         }
-        String who = nameOf(player.server, original.owner());
+        String who = nameOf(player.level().getServer(), original.owner());
         player.sendSystemMessage(Tr.c("chat.dynamicvillages.waystone.placed_by",
                         "This is the waystone of %1$s, placed by %2$s.", name, who)
                 .withStyle(ChatFormatting.AQUA)
@@ -241,15 +242,15 @@ final class VillageWaystones {
 
     private static MutableComponent button(MutableComponent text, Component hover, VillageManager village) {
         return text.withStyle(style -> style.withColor(ChatFormatting.YELLOW).withUnderlined(true)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/village waystone giveback " + village.getVillageId()))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, hover)));
+                .withClickEvent(new ClickEvent.RunCommand("/village waystone giveback " + village.getVillageId()))
+                .withHoverEvent(new HoverEvent.ShowText(hover)));
     }
 
     /** {@code /village waystone giveback <village>}: the linked waystone goes back to its placer, with its old name. */
     private static int giveBack(ServerPlayer player, String villageId) {
         VillageManager village;
         try {
-            village = VillageManagerRegistry.get(player.server).get(UUID.fromString(villageId));
+            village = VillageManagerRegistry.get(player.level().getServer()).get(UUID.fromString(villageId));
         } catch (IllegalArgumentException e) {
             village = null;
         }
@@ -257,7 +258,7 @@ final class VillageWaystones {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.waystone.unknown_village", "Unknown village.").withStyle(ChatFormatting.RED));
             return 0;
         }
-        WaystoneData data = WaystoneData.get(player.server);
+        WaystoneData data = WaystoneData.get(player.level().getServer());
         UUID id = data.waystones.get(village.getVillageId());
         WaystoneData.Original original = data.originals.get(village.getVillageId());
         if (id == null || original == null || !id.equals(original.waystone()) || data.released.contains(id)) {
@@ -271,13 +272,12 @@ final class VillageWaystones {
                     "Only the player who placed it, or the village's owner or officers, can give it back.").withStyle(ChatFormatting.RED));
             return 0;
         }
-        String who = nameOf(player.server, original.owner());
-        Waystone waystone = WaystonesAPI.getWaystone(player.server, id).orElse(null);
+        String who = nameOf(player.level().getServer(), original.owner());
+        Waystone waystone = WaystonesAPI.getWaystone(player.level().getServer(), id).orElse(null);
         if (waystone instanceof MutableWaystone mutable && waystone.isValid()) {
             mutable.setName(Component.literal(original.name() == null || original.name().isBlank() ? who + "'s Waystone" : original.name()));
             if (original.owner() != null) {
                 mutable.setOwnerUid(original.owner());
-                mutable.setOwnerUsername(who);
             }
         }
         data.released.add(id);
@@ -285,7 +285,7 @@ final class VillageWaystones {
         // What is on its land now (this one too) is never linked: the village waits for its next waystone.
         Set<UUID> ids = new HashSet<>();
         if (village.getLevel() != null) {
-            for (Waystone other : onLand(player.server, village, village.getLevel())) ids.add(other.getWaystoneUid());
+            for (Waystone other : onLand(player.level().getServer(), village, village.getLevel())) ids.add(other.getWaystoneUid());
         }
         ids.add(id);
         data.before.put(village.getVillageId(), ids);
@@ -296,24 +296,24 @@ final class VillageWaystones {
                 waystone == null ? "?" : waystone.getPos().toShortString(), who,
                 VillageNames.get(village, VillageNames.Form.IN_SENTENCE)).withStyle(ChatFormatting.AQUA);
         player.sendSystemMessage(line);
-        for (ServerPlayer member : members(player.server, village)) {
+        for (ServerPlayer member : members(player.level().getServer(), village)) {
             if (!member.getUUID().equals(player.getUUID())) member.sendSystemMessage(line);
         }
-        DynamicVillages.LOGGER.info("[Waystones] {} gave the waystone of {} back to {}", player.getGameProfile().getName(),
+        DynamicVillages.LOGGER.info("[Waystones] {} gave the waystone of {} back to {}", player.getGameProfile().name(),
                 VillageNames.plain(village, VillageNames.Form.TITLE), who);
         return 1;
     }
 
     /** {@code /village waystone}: where the nearest village's waystone is, with "Give it back" for those who may. */
     private static int info(ServerPlayer player) {
-        VillageManager village = VillageManagerRegistry.get(player.server)
-                .findNearestVillage(player.serverLevel(), player.blockPosition(), INFO_RANGE);
+        VillageManager village = VillageManagerRegistry.get(player.level().getServer())
+                .findNearestVillage(player.level(), player.blockPosition(), INFO_RANGE);
         if (village == null) {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.waystone.no_village", "You're not near a village.").withStyle(ChatFormatting.RED));
             return 0;
         }
-        WaystoneData data = WaystoneData.get(player.server);
-        Waystone waystone = linked(player.server, village, data);
+        WaystoneData data = WaystoneData.get(player.level().getServer());
+        Waystone waystone = linked(player.level().getServer(), village, data);
         if (waystone == null) {
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.waystone.none",
                     "%s has no waystone right now: the next one its owner, an officer or a friend places on its land becomes the village's.",
@@ -356,9 +356,8 @@ final class VillageWaystones {
         if (waystone instanceof MutableWaystone mutable) {
             setName(mutable, waystone, waystoneName(village));
             VillageClaim claim = village.claim();
-            if (claim.hasOwner() && !claim.ownerId().equals(waystone.getOwnerUid())) {
+            if (claim.hasOwner() && !claim.ownerId().equals(waystone.getOwnerUid().orElse(null))) {
                 mutable.setOwnerUid(claim.ownerId());
-                if (claim.ownerName() != null) mutable.setOwnerUsername(claim.ownerName());
             }
         }
         for (ServerPlayer player : members(server, village)) {
@@ -411,11 +410,11 @@ final class VillageWaystones {
     private static String nameOf(MinecraftServer server, @Nullable UUID player) {
         if (player == null) return "someone";
         ServerPlayer online = server.getPlayerList().getPlayer(player);
-        if (online != null) return online.getGameProfile().getName();
-        var cache = server.getProfileCache();
+        if (online != null) return online.getGameProfile().name();
+        var cache = server.services().nameToIdCache();
         if (cache != null) {
             var profile = cache.get(player);
-            if (profile.isPresent()) return profile.get().getName();
+            if (profile.isPresent()) return profile.get().name();
         }
         return "its placer";
     }

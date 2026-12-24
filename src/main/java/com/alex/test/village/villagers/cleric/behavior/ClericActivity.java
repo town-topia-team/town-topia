@@ -683,7 +683,7 @@ public final class ClericActivity extends WorkActivity {
         if (dayTime >= MORNING_END_DAY_TIME) return false;
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
         if (ctx.npc().getBrainData().contains(TAG_PRAYER_DAY)
-                && ctx.npc().getBrainData().getLong(TAG_PRAYER_DAY) == day) {
+                && ctx.npc().getBrainData().getLongOr(TAG_PRAYER_DAY, 0L) == day) {
             return false;
         }
         // Another cleric leads it today; this one keeps the rounds covered.

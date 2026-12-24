@@ -202,7 +202,7 @@ public final class HungerSystem {
     }
 
     public void load(VillagerStats stats, CompoundTag tag) {
-        if (tag.contains(TAG_HUNGER)) stats.hunger = tag.getFloat(TAG_HUNGER);
+        if (tag.contains(TAG_HUNGER)) stats.hunger = tag.getFloatOr(TAG_HUNGER, 0f);
     }
 
     /**

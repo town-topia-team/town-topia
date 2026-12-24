@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The druid's clips as they ship (tools/druid) against what the code times its work by. */
 class DruidClipsTest {
-    private static final Path FILE = Path.of("src/main/resources/assets/towntopia/animations/druid_animations.animation.json");
+    private static final Path FILE = Path.of("src/main/resources/assets/towntopia/geckolib/animations/druid_animations.animation.json");
 
     private static Map<String, Object> clips() throws Exception {
         return object(object(new Json(Files.readString(FILE)).value()).get("animations"));

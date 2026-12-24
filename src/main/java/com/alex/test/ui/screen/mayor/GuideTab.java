@@ -12,6 +12,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import javax.annotation.Nullable;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The Guide tab, only in a window opened by the Mayor's Book: the village's first steps ({@link FirstStepsPage}), then
@@ -55,7 +56,7 @@ final class GuideTab extends MayorPart {
     /** Puts the first steps away for this player in every village, or brings them back. */
     private void hide(boolean hidden) {
         menu.setStepsHiddenLocally(hidden);
-        PacketDistributor.sendToServer(new MayorBookPayloads.HideSteps(hidden));
+        ClientPacketDistributor.sendToServer(new MayorBookPayloads.HideSteps(hidden));
         show(hidden ? Section.START : null);
     }
 
@@ -106,11 +107,11 @@ final class GuideTab extends MayorPart {
         if (section == null) {
             if (shownDone != menu.stepsDone()) makePages();
             steps.render(graphics, x, top() + PAGE_Y, right, screen.bodyEnd(), mouseX, mouseY);
-            long now = net.minecraft.Util.getMillis();
+            long now = net.minecraft.util.Util.getMillis();
             if (!seenSent || MayorBookClient.hasStep() && now >= nextSeen) {
                 seenSent = true;
                 nextSeen = now + 2000L;
-                PacketDistributor.sendToServer(new MayorBookPayloads.SawSteps(menu.mayorId()));
+                ClientPacketDistributor.sendToServer(new MayorBookPayloads.SawSteps(menu.mayorId()));
             }
         } else {
             pages.render(graphics, section, x, top() + PAGE_Y, right, screen.bodyEnd(), mouseX, mouseY);

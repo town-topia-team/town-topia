@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.UUID;
 
@@ -15,16 +15,16 @@ import java.util.UUID;
  * recording that far in: a part that joins a song already playing, or a player who
  * walks in mid-song, hears it in time with the rest.
  */
-public record BardTrackPayload(UUID bardId, int entityId, ResourceLocation sound, int action,
+public record BardTrackPayload(UUID bardId, int entityId, Identifier sound, int action,
                                float volume, int durationTicks, int offsetTicks) implements CustomPacketPayload {
     /** START plays {@code sound}; STOP ends every recording this bard is playing. */
     public static final int START = 0, STOP = 1;
     public static final Type<BardTrackPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_track"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "bard_track"));
     public static final StreamCodec<FriendlyByteBuf, BardTrackPayload> CODEC = new StreamCodec<>() {
         @Override
         public BardTrackPayload decode(FriendlyByteBuf buf) {
-            return new BardTrackPayload(buf.readUUID(), buf.readVarInt(), buf.readResourceLocation(),
+            return new BardTrackPayload(buf.readUUID(), buf.readVarInt(), buf.readIdentifier(),
                     buf.readVarInt(), buf.readFloat(), buf.readVarInt(), buf.readVarInt());
         }
 
@@ -32,7 +32,7 @@ public record BardTrackPayload(UUID bardId, int entityId, ResourceLocation sound
         public void encode(FriendlyByteBuf buf, BardTrackPayload value) {
             buf.writeUUID(value.bardId());
             buf.writeVarInt(value.entityId());
-            buf.writeResourceLocation(value.sound());
+            buf.writeIdentifier(value.sound());
             buf.writeVarInt(value.action());
             buf.writeFloat(value.volume());
             buf.writeVarInt(value.durationTicks());

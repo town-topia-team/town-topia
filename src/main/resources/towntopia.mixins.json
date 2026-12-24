@@ -7,29 +7,27 @@
   "mixins": [
     "ChunkMapAccessor",
     "DoorBlockLedAnimalMixin",
+    "EntityLeashTickMixin",
+    "ExperienceOrbAccessor",
     "FireBlockClaimMixin",
     "ItemFrameMixin",
     "LivingEntityPushCostMixin",
     "MobLeashSaveMixin",
     "PathFinderCostMixin",
-    "PathfinderMobLeashMixin",
     "VillagerLeadNoDropMixin",
     "PlayerSpectateNpcMixin",
     "RaidsOmenRightsMixin",
     "ServerChunkCacheStallMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerPlaceRecipeMixin",
+    "SimpleRegionStorageEntityFixMixin",
     "TrackedEntityAccessor",
     "TrapDoorBlockAccessor"
   ],
   "client": [
-    "BufferSourceAccessor",
     "CatLieAccessor",
     "EntityDangerGlowMixin",
-    "FoxSleepInvoker",
-    "LevelRendererAccessor",
-    "LevelRendererEntityMixin",
-    "RenderTypeDrawMixin"
+    "FoxSleepInvoker"
   ],
   "injectors": {
     "defaultRequire": 1

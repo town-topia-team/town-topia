@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * toLowerCase() and toUpperCase() without a locale follow the player's system language. On a Turkish
- * machine IRON lowercases to "ıron", which no ResourceLocation accepts, and the server crashed the first
+ * machine IRON lowercases to "ıron", which no Identifier accepts, and the server crashed the first
  * time a lumberjack looked for an axe. Every case change in the mod must name Locale.ROOT.
  */
 class LocaleSafeCaseTest {

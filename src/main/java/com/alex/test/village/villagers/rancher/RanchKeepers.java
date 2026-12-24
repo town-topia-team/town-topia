@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;

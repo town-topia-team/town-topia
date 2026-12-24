@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import com.alex.test.util.Legacy;
 
 /**
  * "He wants these next time" (docs/features/visitors/2026-12-19-merchant-rug-prices.plan.md part D): as a merchant sets
@@ -42,7 +43,7 @@ public final class MerchantWishes {
         for (Item item : MerchantCatalog.everyCandidate())
             if (MerchantCatalog.sellable(item) && MerchantCatalog.mightAskFor(item, professions))
                 pool.add(BuiltInRegistries.ITEM.getKey(item).toString());
-        Collections.shuffle(pool, new Random(level.random.nextLong()));
+        Collections.shuffle(pool, new Random(level.getRandom().nextLong()));
         return List.copyOf(pool.subList(0, Math.min(COUNT, pool.size())));
     }
 
@@ -54,8 +55,8 @@ public final class MerchantWishes {
     }
 
     public static Item item(String id) {
-        ResourceLocation rl = ResourceLocation.tryParse(id);
-        return rl == null ? Items.AIR : BuiltInRegistries.ITEM.get(rl);
+        Identifier rl = Identifier.tryParse(id);
+        return rl == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(rl);
     }
 
     /** "wool, iron ingots and bread" as item names. */
@@ -64,7 +65,7 @@ public final class MerchantWishes {
         for (int i = 0; i < ids.size(); i++) {
             if (i > 0) out.append(i == ids.size() - 1 ? Tr.c("chat.dynamicvillages.merchant.wish.and", " and ")
                     : Component.literal(", "));
-            out.append(item(ids.get(i)).getDescription());
+            out.append(Legacy.itemName(item(ids.get(i))));
         }
         return out;
     }

@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.mayor.MayorEntity;
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
@@ -22,7 +26,7 @@ import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Monster;
-import net.minecraft.world.entity.monster.Spider;
+import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -71,7 +75,7 @@ public final class GuardThreatEvents {
                     monster,
                     NpcEntity.class,
                     NPC_TARGET_RANDOM_INTERVAL, true, false,
-                    target -> !monster.isInWaterOrBubble()
+                    (target, level) -> !monster.isInWater()
                             && !(target instanceof MayorEntity)
                             && !com.alex.test.village.raid.RaidKidnap.isCaptive(target)
                             && !isSpiderInDaylight(monster)));
@@ -82,7 +86,7 @@ public final class GuardThreatEvents {
                     monster,
                     NpcEntity.class,
                     NPC_TARGET_RANDOM_INTERVAL, true, false,
-                    target -> !monster.isInWaterOrBubble()
+                    (target, level) -> !monster.isInWater()
                             && !(target instanceof MayorEntity)
                             && creepersHostileFor(target)));
         }
@@ -117,7 +121,7 @@ public final class GuardThreatEvents {
             event.setNewAboutToBeSetTarget(null);
             return;
         }
-        if (monster.isInWaterOrBubble()) {
+        if (monster.isInWater()) {
             event.setNewAboutToBeSetTarget(null);
             return;
         }
@@ -171,7 +175,7 @@ public final class GuardThreatEvents {
         // The killing blow is told by the death message (onNpcDeath) instead.
         if (!npc.isDeadOrDying()) VillageDamageAlerts.announceDamage(manager, level, npc, cause, monster != null);
 
-        if (monster == null || monster.isInWaterOrBubble()) return;
+        if (monster == null || monster.isInWater()) return;
 
         if (GuardAlertSystem.reportDirectDamageThreat(manager, level, npc, monster)) {
             // Make the existing brain override react on the next tick: normal
@@ -225,16 +229,16 @@ public final class GuardThreatEvents {
         int revealed = revealHostiles(manager, level, event.getPos());
         int raiders = revealRaiders(manager, level, event.getPos());
         if (raiders > 0) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_raiders",
+            Legacy.message(event.getEntity(), com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_raiders",
                     "Raid! %s raider(s) are glowing.", raiders), true);
         } else if (revealed > 0) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_revealed",
+            Legacy.message(event.getEntity(), com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_revealed",
                     "Alarm! %s hostile mob(s) inside the village are glowing.", revealed), true);
         } else if (!wasAlarmed) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm",
+            Legacy.message(event.getEntity(), com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm",
                     "Alarm! The guards are on alert and villagers are heading indoors."), true);
         } else {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_clear",
+            Legacy.message(event.getEntity(), com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_clear",
                     "No hostile mobs found inside the village."), true);
         }
     }
@@ -285,8 +289,8 @@ public final class GuardThreatEvents {
      */
     private static int revealHostiles(VillageManager manager, ServerLevel level, net.minecraft.core.BlockPos bell) {
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
-                bell.getX() - BELL_REVEAL_REACH, level.getMinBuildHeight(), bell.getZ() - BELL_REVEAL_REACH,
-                bell.getX() + BELL_REVEAL_REACH, level.getMaxBuildHeight(), bell.getZ() + BELL_REVEAL_REACH);
+                bell.getX() - BELL_REVEAL_REACH, level.getMinY(), bell.getZ() - BELL_REVEAL_REACH,
+                bell.getX() + BELL_REVEAL_REACH, (level.getMaxY() + 1), bell.getZ() + BELL_REVEAL_REACH);
         int revealed = 0;
         for (Mob mob : level.getEntitiesOfClass(Mob.class, box, candidate -> candidate.isAlive()
                 && manager.contains(candidate.blockPosition())
@@ -305,7 +309,7 @@ public final class GuardThreatEvents {
         if (!(player.level() instanceof ServerLevel level) || level.getServer() == null) return;
 
         Mob monster = sourceMonster(event);
-        if (monster == null || monster.isInWaterOrBubble()) return;
+        if (monster == null || monster.isInWater()) return;
 
         VillageManager manager = resolveManager(player, level);
         if (manager != null && GuardThreatRules.isHostileMonster(manager, monster)) {

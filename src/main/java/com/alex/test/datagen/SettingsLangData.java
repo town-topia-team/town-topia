@@ -42,7 +42,7 @@ public final class SettingsLangData implements DataProvider {
         this.langFile = langFile;
     }
 
-    public static void gather(GatherDataEvent event) {
+    public static void gather(GatherDataEvent.Client event) {
         // The data run writes to <project>/src/generated/resources; en_us.json
         // lives next to it in <project>/src/main/resources.
         Path project = event.getGenerator().getPackOutput().getOutputFolder()

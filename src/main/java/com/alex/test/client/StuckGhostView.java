@@ -1,22 +1,19 @@
 package com.alex.test.client;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.network.StuckWatchPayloads;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.WorldLines;
+import com.alex.test.ui.render.WorldPass;
+import com.alex.test.ui.screen.BuilderPlanClient;
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.util.FormattedCharSequence;
@@ -32,8 +29,6 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import org.joml.Matrix4f;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,13 +46,14 @@ import java.util.List;
 @EventBusSubscriber(value = Dist.CLIENT)
 public final class StuckGhostView {
 
-    private static final String CATEGORY = "key.categories.dynamicvillages";
+    /** The mod's one controls category, registered by {@link BuilderPlanClient#registerKeys} (never twice). */
+    private static final KeyMapping.Category CATEGORY = BuilderPlanClient.CATEGORY;
     static final KeyMapping BACK = new KeyMapping("key.dynamicvillages.ghost_back", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_BRACKET, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_LBRACKET, CATEGORY);
     static final KeyMapping FORWARD = new KeyMapping("key.dynamicvillages.ghost_forward", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_BRACKET, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_RBRACKET, CATEGORY);
     static final KeyMapping PANEL = new KeyMapping("key.dynamicvillages.ghost_panel", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_BACKSLASH, CATEGORY);
+            InputConstants.Type.KEYSYM, InputConstants.KEY_BACKSLASH, CATEGORY);
 
     private static final int PANEL_WIDTH = 330;
     private static final float BODY_HALF_WIDTH = 0.3F;
@@ -113,8 +109,8 @@ public final class StuckGhostView {
     public static void snap(StuckWatchPayloads.Snap payload) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !(level.getEntity(payload.entityId()) instanceof LivingEntity living)) return;
-        living.moveTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot());
-        living.lerpTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot(), 0);
+        living.snapTo(payload.x(), payload.y(), payload.z(), payload.yRot(), living.getXRot());
+        living.getInterpolation().cancel();
         living.yBodyRot = payload.bodyRot();
         living.yBodyRotO = payload.bodyRot();
         living.yHeadRot = payload.headRot();
@@ -136,7 +132,7 @@ public final class StuckGhostView {
             show = null;
             return;
         }
-        int step = Screen.hasShiftDown() ? 20 : 1;
+        int step = LegacyGui.hasShiftDown() ? 20 : 1;
         int last = shown.frames().size() - 1;
         if (back) cursor = Mth.clamp(cursor - step, 0, last);
         if (forward) cursor = Mth.clamp(cursor + step, 0, last);
@@ -147,28 +143,25 @@ public final class StuckGhostView {
     // In the world
     // -------------------------------------------------------------------------
 
+    /** This frame's lines, freed at the next frame (made again each frame: camera-relative, the cursor moves). */
+    @Nullable private static GpuMesh drawn;
+
+    /**
+     * 1.21.11: drawn over the finished level in its own pass ({@link WorldPass}, the AfterLevel stage; 1.21.1 used
+     * AFTER_TRANSLUCENT_BLOCKS with the depth test off), as 2 pixel lines through everything.
+     */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+    public static void onRenderLevel(RenderLevelStageEvent.AfterLevel event) {
+        if (drawn != null) drawn.close();
+        drawn = null;
         StuckWatchPayloads.Show shown = show;
         if (shown == null || shown.frames().isEmpty() || IrisShadowPass.active()) return;
         List<StuckWatchPayloads.Frame> frames = shown.frames();
         int at = Mth.clamp(cursor, 0, frames.size() - 1);
         StuckWatchPayloads.Frame cur = frames.get(at);
 
-        Vec3 camera = event.getCamera().getPosition();
-        PoseStack pose = event.getPoseStack();
-        pose.pushPose();
-        pose.translate(-camera.x, -camera.y, -camera.z);
-        Matrix4f m = pose.last().pose();
-
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableDepthTest();
-        RenderSystem.disableCull();
-        RenderSystem.lineWidth(2.0F);
-        BufferBuilder buf = Tesselator.getInstance().begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        Vec3 m = event.getLevelRenderState().cameraRenderState.pos;
+        WorldLines buf = new WorldLines(2.0F);
 
         // The trail: bright up to the cursor, faint after it.
         for (int i = 1; i < frames.size(); i++) {
@@ -241,13 +234,10 @@ public final class StuckGhostView {
         line(buf, m, caught.x() - 0.4, caught.y() + 0.02, caught.z() + 0.4, caught.x() + 0.4, caught.y() + 0.02,
                 caught.z() - 0.4, 255, 50, 50, 255);
 
-        MeshData mesh = buf.build();
-        if (mesh != null) BufferUploader.drawWithShader(mesh);
-        RenderSystem.lineWidth(1.0F);
-        RenderSystem.enableCull();
-        RenderSystem.enableDepthTest();
-        RenderSystem.disableBlend();
-        pose.popPose();
+        GpuMesh mesh = drawn = buf.upload();
+        if (mesh == null) return;
+        Matrix4f view = new Matrix4f(event.getModelViewMatrix());
+        WorldPass.draw("TownTopia stuck ghost", pass -> mesh.draw(pass, UiRender.WIDE_LINES_ON_TOP, view));
     }
 
     @Nullable
@@ -258,7 +248,7 @@ public final class StuckGhostView {
         return null;
     }
 
-    private static void flatSquare(BufferBuilder buf, Matrix4f m, BlockPos pos, double inset, int r, int g, int b, int a) {
+    private static void flatSquare(WorldLines buf, Vec3 m, BlockPos pos, double inset, int r, int g, int b, int a) {
         double y = pos.getY() + 0.03;
         double x0 = pos.getX() + inset, x1 = pos.getX() + 1 - inset;
         double z0 = pos.getZ() + inset, z1 = pos.getZ() + 1 - inset;
@@ -268,7 +258,7 @@ public final class StuckGhostView {
         line(buf, m, x0, y, z1, x0, y, z0, r, g, b, a);
     }
 
-    private static void box(BufferBuilder buf, Matrix4f m, double x1, double y1, double z1,
+    private static void box(WorldLines buf, Vec3 m, double x1, double y1, double z1,
                             double x2, double y2, double z2, int r, int g, int b, int a) {
         for (double y : new double[] {y1, y2}) {
             line(buf, m, x1, y, z1, x2, y, z1, r, g, b, a);
@@ -282,10 +272,10 @@ public final class StuckGhostView {
         line(buf, m, x1, y1, z2, x1, y2, z2, r, g, b, a);
     }
 
-    private static void line(BufferBuilder buf, Matrix4f m, double x1, double y1, double z1,
+    private static void line(WorldLines buf, Vec3 m, double x1, double y1, double z1,
                              double x2, double y2, double z2, int r, int g, int b, int a) {
-        buf.addVertex(m, (float) x1, (float) y1, (float) z1).setColor(r, g, b, a);
-        buf.addVertex(m, (float) x2, (float) y2, (float) z2).setColor(r, g, b, a);
+        // Camera-relative (m is the camera), as the level draws.
+        buf.line(x1 - m.x, y1 - m.y, z1 - m.z, x2 - m.x, y2 - m.y, z2 - m.z, r, g, b, a);
     }
 
     // -------------------------------------------------------------------------
@@ -326,7 +316,7 @@ public final class StuckGhostView {
         graphics.fill(x, y, x + width + 6, y + height, 0xE0202020);
         int ty = y + 3;
         for (Line line : lines) {
-            graphics.drawString(font, line.text(), x + 3, ty, line.color(), false);
+            LegacyGui.text(graphics, font, line.text(), x + 3, ty, line.color(), false);
             ty += font.lineHeight + 1;
         }
     }

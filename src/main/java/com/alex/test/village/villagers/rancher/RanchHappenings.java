@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import com.alex.test.village.building.RanchBuilding;
 import net.minecraft.network.chat.MutableComponent;
@@ -132,7 +134,7 @@ public final class RanchHappenings {
                     : Tr.s("screen.dynamicvillages.ranch.happen.pig", "pig");
             case "minecraft:chicken" -> many ? Tr.s("screen.dynamicvillages.ranch.happen.chickens", "chickens")
                     : Tr.s("screen.dynamicvillages.ranch.happen.chicken", "chicken");
-            default -> EntityType.byString(type).map(t -> t.getDescription().getString()).orElse(type);
+            default -> Legacy.entityType(type).map(t -> t.getDescription().getString()).orElse(type);
         };
     }
 

@@ -188,10 +188,10 @@ public final class MapDrawing {
         MapRoads roads = village.mapOrders().roads();
         if (!roads.hasRoom(strip.length / 2)) return Answer.no(tooManyRoads());
         BlockPos hall = village.getBellPos();
-        RoadGround ground = new RoadGround(village, player.serverLevel());
+        RoadGround ground = new RoadGround(village, player.level());
         int good = 0, out = 0;
         for (int i = 0; i < strip.length; i += 2) {
-            if (ClaimLock.lockedFor(player, player.serverLevel(), new BlockPos(strip[i], hall == null ? 64 : hall.getY(), strip[i + 1]), ClaimLock.Act.BUILD) != null) {
+            if (ClaimLock.lockedFor(player, player.level(), new BlockPos(strip[i], hall == null ? 64 : hall.getY(), strip[i + 1]), ClaimLock.Act.BUILD) != null) {
                 return Answer.no(Tr.c("screen.dynamicvillages.village_map.no.not_yours", "Part of that is somebody else's land."));
             }
             MapRoads.Tile there = roads.tile(strip[i], strip[i + 1]);
@@ -220,11 +220,11 @@ public final class MapDrawing {
         if (!roads.hasRoom(1)) return Answer.no(tooManyRoads());
         if (roads.at(x, z) != null) return Answer.no(Tr.c("screen.dynamicvillages.village_map.no.is_road", "That is a road already."));
         RoadGround.Found found = land == null || x >> 4 < land[0] || z >> 4 < land[1] || x >> 4 > land[2] || z >> 4 > land[3] ? null
-                : new RoadGround(village, player.serverLevel()).pathAt(x, z, land);
+                : new RoadGround(village, player.level()).pathAt(x, z, land);
         if (found == null) return Answer.no(Tr.c("screen.dynamicvillages.village_map.no.path", "There is no path there. Draw a line for a new road."));
         BlockPos hall = village.getBellPos();
         for (int i = 0; i < found.blocks().length; i += 3) {
-            if (ClaimLock.lockedFor(player, player.serverLevel(), new BlockPos(found.blocks()[i], hall == null ? 64 : hall.getY(), found.blocks()[i + 2]), ClaimLock.Act.BUILD) != null) {
+            if (ClaimLock.lockedFor(player, player.level(), new BlockPos(found.blocks()[i], hall == null ? 64 : hall.getY(), found.blocks()[i + 2]), ClaimLock.Act.BUILD) != null) {
                 return Answer.no(Tr.c("screen.dynamicvillages.village_map.no.not_yours", "Part of that is somebody else's land."));
             }
         }

@@ -101,7 +101,7 @@ public final class BardTrackSound extends AbstractTickableSoundInstance {
         // The same recording started again replaces the old one.
         if (mine != null) {
             for (BardTrackSound sound : List.copyOf(mine)) {
-                if (sound.getLocation().equals(payload.sound())) sound.finish();
+                if (sound.getIdentifier().equals(payload.sound())) sound.finish();
             }
         }
         BardTrackSound sound = new BardTrackSound(payload, minecraft.level, bard);

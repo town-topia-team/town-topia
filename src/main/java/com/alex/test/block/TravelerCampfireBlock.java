@@ -1,12 +1,17 @@
 package com.alex.test.block;
 
+
+
+
+
+import net.minecraft.world.entity.LivingEntity;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.visitors.TravelerCamp;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -101,7 +106,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
 
     // Water does not put it out, and flowing water stops at it.
     @Override
-    public boolean canPlaceLiquid(@Nullable Player player, BlockGetter level, BlockPos pos,
+    public boolean canPlaceLiquid(@Nullable LivingEntity user, BlockGetter level, BlockPos pos,
                                   BlockState state, Fluid fluid) {
         return false;
     }
@@ -111,7 +116,6 @@ public class TravelerCampfireBlock extends CampfireBlock {
         return false;
     }
 
-    /** Dousing it with a shovel counts as breaking it: warned once, then it upsets the campers. */
     @Nullable
     @Override
     public BlockState getToolModifiedState(BlockState state, UseOnContext context, ItemAbility itemAbility,
@@ -130,7 +134,7 @@ public class TravelerCampfireBlock extends CampfireBlock {
     @Override
     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
         super.onPlace(state, level, pos, oldState, movedByPiston);
-        if (!level.isClientSide && !state.getValue(LIT)) level.scheduleTick(pos, this, 20);
+        if (!level.isClientSide() && !state.getValue(LIT)) level.scheduleTick(pos, this, 20);
     }
 
     @Override

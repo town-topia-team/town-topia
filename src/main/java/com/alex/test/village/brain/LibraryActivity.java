@@ -922,7 +922,7 @@ public final class LibraryActivity extends Activity {
     }
 
     private boolean sitDown(Context ctx) {
-        if (ctx.npc().distanceToSqr(chair.pos().getCenter()) > SIT_REACH_SQ) return false;
+        if (ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) > SIT_REACH_SQ) return false;
         if (!chair.pos().equals(ctx.npc().seatedChairPos())
                 && !VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())) return false;
         return ctx.npc().sitOnChair(chair.pos());
@@ -954,8 +954,8 @@ public final class LibraryActivity extends Activity {
         for (VillageChairs.Chair c : VillageChairs.onFloor(ctx.level(), ctx.mgr().getGraph(), library.getNavMeshBlocks())) {
             BlockPos facing = c.pos().relative(c.front());
             BlockState ahead = ctx.level().getBlockState(facing);
-            boolean wall = !ahead.is(Blocks.BOOKSHELF) && ahead.isSolidRender(ctx.level(), facing)
-                    && ctx.level().getBlockState(facing.above()).isSolidRender(ctx.level(), facing.above());
+            boolean wall = !ahead.is(Blocks.BOOKSHELF) && ahead.isSolidRender()
+                    && ctx.level().getBlockState(facing.above()).isSolidRender();
             if (wall) continue;
             boolean shelf = false;
             for (BlockPos s : library.getFunctionalBlocks()) {

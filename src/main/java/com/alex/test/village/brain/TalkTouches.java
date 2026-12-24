@@ -502,7 +502,7 @@ public final class TalkTouches {
     private static boolean isChild(NpcEntity npc) { return npc.isBaby() || npc.getProfession() == Profession.CHILD; }
 
     private static boolean isBusy(NpcEntity npc) {
-        return !npc.isAlive() || npc.isSleeping() || npc.isEating() || npc.hurtTime > 0 || npc.isInWaterOrBubble() || !npc.onGround()
+        return !npc.isAlive() || npc.isSleeping() || npc.isEating() || npc.hurtTime > 0 || npc.isInWater() || !npc.onGround()
                 || npc.isPreviewingAnimation() || TalkActor.windowOpen(npc);
     }
 
@@ -568,7 +568,7 @@ public final class TalkTouches {
     public static synchronized Set<TalkTouch> shipped() {
         if (shipped != null) return shipped;
         String file = "";
-        try (InputStream in = DynamicVillages.class.getResourceAsStream("/assets/" + DynamicVillages.MODID + "/" + TalkClips.FILE)) {
+        try (InputStream in = DynamicVillages.class.getResourceAsStream("/assets/" + DynamicVillages.MODID + "/" + TalkClips.RESOURCE)) {
             if (in != null) file = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             // Read as empty: they talk without touching.

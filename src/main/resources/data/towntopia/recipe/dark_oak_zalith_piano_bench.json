@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:dark_oak_planks" },
-    "L": [ { "item": "minecraft:stripped_dark_oak_log" }, { "item": "minecraft:stripped_dark_oak_wood" } ]
+    "P": "minecraft:dark_oak_planks",
+    "L": [
+      "minecraft:stripped_dark_oak_log",
+      "minecraft:stripped_dark_oak_wood"
+    ]
   },
   "pattern": [
     "PPP",

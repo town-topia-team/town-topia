@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.log.VillageLog;
 import com.alex.test.village.raid.RaidFrequency;
 import net.minecraft.nbt.CompoundTag;
@@ -231,40 +233,40 @@ public final class VillageRules {
         if (tag == null) return;
         if (tag.contains(TAG_PLAYER_HURT_BELL)) {
             try {
-                playerHurtBell = PlayerHurtBell.valueOf(tag.getString(TAG_PLAYER_HURT_BELL));
+                playerHurtBell = PlayerHurtBell.valueOf(tag.getStringOr(TAG_PLAYER_HURT_BELL, ""));
             } catch (IllegalArgumentException ignored) {
                 playerHurtBell = PlayerHurtBell.DEFAULT;
             }
         }
         if (tag.contains(TAG_TOWER_ALARM_ENDS_WHEN_CLEAR)) {
-            towerAlarmEndsWhenClear = tag.getBoolean(TAG_TOWER_ALARM_ENDS_WHEN_CLEAR);
+            towerAlarmEndsWhenClear = tag.getBooleanOr(TAG_TOWER_ALARM_ENDS_WHEN_CLEAR, false);
         }
         if (tag.contains(TAG_BIRTHS_ENABLED)) {
-            birthsEnabled = tag.getBoolean(TAG_BIRTHS_ENABLED);
+            birthsEnabled = tag.getBooleanOr(TAG_BIRTHS_ENABLED, false);
         }
         if (tag.contains(TAG_RAID_FREQUENCY)) {
-            raidFrequency = RaidFrequency.byName(tag.getString(TAG_RAID_FREQUENCY));
+            raidFrequency = RaidFrequency.byName(tag.getStringOr(TAG_RAID_FREQUENCY, ""));
         }
-        defenderTeams = tag.contains(TAG_DEFENDER_TEAMS, net.minecraft.nbt.Tag.TAG_COMPOUND)
-                ? DefenderTeamRules.load(tag.getCompound(TAG_DEFENDER_TEAMS)) : DefenderTeamRules.DEFAULT;
-        raidState = tag.contains(TAG_RAID_STATE, net.minecraft.nbt.Tag.TAG_COMPOUND)
-                ? tag.getCompound(TAG_RAID_STATE).copy() : new CompoundTag();
-        log.load(tag.contains(TAG_VILLAGE_LOG, net.minecraft.nbt.Tag.TAG_COMPOUND) ? tag.getCompound(TAG_VILLAGE_LOG) : null);
-        mapOrders.load(tag.getCompound(TAG_MAP_ORDERS));
+        defenderTeams = LegacyNbt.contains(tag, TAG_DEFENDER_TEAMS, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                ? DefenderTeamRules.load(tag.getCompoundOrEmpty(TAG_DEFENDER_TEAMS)) : DefenderTeamRules.DEFAULT;
+        raidState = LegacyNbt.contains(tag, TAG_RAID_STATE, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                ? tag.getCompoundOrEmpty(TAG_RAID_STATE).copy() : new CompoundTag();
+        log.load(LegacyNbt.contains(tag, TAG_VILLAGE_LOG, net.minecraft.nbt.Tag.TAG_COMPOUND) ? tag.getCompoundOrEmpty(TAG_VILLAGE_LOG) : null);
+        mapOrders.load(tag.getCompoundOrEmpty(TAG_MAP_ORDERS));
         // Older saves have none: the village goes by its owner's name.
-        name = tag.getString(TAG_NAME);
-        generatedName = tag.getString(TAG_GENERATED_NAME);
-        foundedAt = Math.max(0L, tag.getLong(TAG_FOUNDED_AT));
-        foundedDateOnly = foundedAt > 0 && tag.getBoolean(TAG_FOUNDED_DATE_ONLY);
+        name = tag.getStringOr(TAG_NAME, "");
+        generatedName = tag.getStringOr(TAG_GENERATED_NAME, "");
+        foundedAt = Math.max(0L, tag.getLongOr(TAG_FOUNDED_AT, 0L));
+        foundedDateOnly = foundedAt > 0 && tag.getBooleanOr(TAG_FOUNDED_DATE_ONLY, false);
     }
 
     /** The name in saved rules, for a village whose dimension has not loaded yet; "" for none. */
     public static String savedName(@Nullable CompoundTag tag) {
-        return tag == null ? "" : tag.getString(TAG_NAME);
+        return tag == null ? "" : tag.getStringOr(TAG_NAME, "");
     }
 
     /** The generated name in saved rules, as {@link #savedName}. */
     public static String savedGeneratedName(@Nullable CompoundTag tag) {
-        return tag == null ? "" : tag.getString(TAG_GENERATED_NAME);
+        return tag == null ? "" : tag.getStringOr(TAG_GENERATED_NAME, "");
     }
 }

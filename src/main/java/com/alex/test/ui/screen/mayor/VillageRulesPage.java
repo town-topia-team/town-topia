@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen.mayor;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.ClientRaidInfo;
 import com.alex.test.network.MayorTradePayloads;
@@ -61,7 +67,7 @@ final class VillageRulesPage extends MayorPart {
         int x = left() + CONTENT_X + 6;
         int top = top();
         int width = innerW();
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.village", "Village"), x, top + RULE_NAME_Y - 11, GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.village", "Village"), x, top + RULE_NAME_Y - 11, GOLD, false);
         Component name = com.alex.test.client.ClientVillageNames.title(menu.villageId());
         boolean named = com.alex.test.client.ClientVillageNames.hasCustomName(menu.villageId());
         drawRuleRow(graphics, x, top + RULE_NAME_Y, width, Items.NAME_TAG, Tr.s("screen.dynamicvillages.mayor.rule.name", "Name"),
@@ -80,7 +86,7 @@ final class VillageRulesPage extends MayorPart {
                 raids != RaidFrequency.OFF, mouseX, mouseY);
 
         // The watchtower bell's two rules (see VillageRules).
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.watchtower_bell", "Watchtower bell"), x, top + RULE_BELL_HEADING_Y, GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.watchtower_bell", "Watchtower bell"), x, top + RULE_BELL_HEADING_Y, GOLD, false);
         VillageRules.PlayerHurtBell hurtRule = VillageRules.PlayerHurtBell.byIndex(menu.snapshot().playerHurtBell());
         drawRuleRow(graphics, x, top + RULE_PLAYER_HURT_Y, width, Items.BELL, Tr.s("screen.dynamicvillages.mayor.rule.player_hurt", "Your injuries ring the bell"),
                 switch (hurtRule) {
@@ -95,7 +101,7 @@ final class VillageRulesPage extends MayorPart {
                 ruleWord(endsWhenClear ? "On" : "Off"), endsWhenClear, mouseX, mouseY);
 
         // How the defenders split up to fight (DefenderTeamRules); each job's own rule is under Professions.
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.defenders", "Defenders"), x, top + RULE_DEFENDERS_HEADING_Y, GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.defenders", "Defenders"), x, top + RULE_DEFENDERS_HEADING_Y, GOLD, false);
         DefenderTeamRules teams = menu.snapshot().defenderTeams();
         drawRuleRow(graphics, x, top + RULE_TEAM_SIZE_Y, width, Items.IRON_SWORD, Tr.s("screen.dynamicvillages.mayor.rule.team_size", "Defenders per monster"),
                 switch (teams.teamSize()) {
@@ -114,7 +120,7 @@ final class VillageRulesPage extends MayorPart {
                 mouseX, mouseY);
 
         // The player's own setting, not the village's (TownAlertLevel).
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.just_for_you", "Just for you"), x, top + RULE_ALERTS_HEADING_Y, GOLD, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.just_for_you", "Just for you"), x, top + RULE_ALERTS_HEADING_Y, GOLD, false);
         TownAlertLevel alerts = TownAlertLevel.byIndex(menu.townAlerts());
         drawRuleRow(graphics, x, top + RULE_ALERTS_Y, width, Items.GOAT_HORN, Tr.s("screen.dynamicvillages.mayor.rule.alerts", "Town alerts"),
                 alertDescription(alerts), ruleWord(alerts.label()), alerts != TownAlertLevel.OFF, mouseX, mouseY);
@@ -171,8 +177,8 @@ final class VillageRulesPage extends MayorPart {
         graphics.fill(x, y, x + width, y + RULE_INFO_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + RULE_INFO_H - 1, ROW);
         graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 3);
-        graphics.drawString(font, title, x + 28, y + 3, TEXT, false);
-        graphics.drawString(font, trim(description, width - 34), x + 28, y + 13, MUTED, false);
+        LegacyGui.text(graphics, font, title, x + 28, y + 3, TEXT, false);
+        LegacyGui.text(graphics, font, trim(description, width - 34), x + 28, y + 13, MUTED, false);
     }
 
     boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -186,7 +192,7 @@ final class VillageRulesPage extends MayorPart {
         }
         if (inside(mouseX, mouseY, buttonX, y + RULE_BIRTHS_Y + 5, RULE_TOGGLE_W, 18)) {
             boolean next = !menu.snapshot().birthsEnabled();
-            PacketDistributor.sendToServer(new MayorTradePayloads.SetBirths(menu.mayorId(), next));
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetBirths(menu.mayorId(), next));
             menu.setBirthsEnabledLocally(next);
             return true;
         }
@@ -196,7 +202,7 @@ final class VillageRulesPage extends MayorPart {
             if (!ClientRaidInfo.isFor(menu.mayorId())) return true;
             RaidFrequency now = ClientRaidInfo.frequency(menu.mayorId());
             RaidFrequency next = button == 1 ? now.previous() : now.next();
-            PacketDistributor.sendToServer(new RaidPayloads.SetFrequency(
+            ClientPacketDistributor.sendToServer(new RaidPayloads.SetFrequency(
                     menu.mayorId(), next.ordinal()));
             ClientRaidInfo.setFrequencyLocally(menu.mayorId(), next);
             return true;
@@ -210,13 +216,13 @@ final class VillageRulesPage extends MayorPart {
         boolean endsWhenClear = menu.snapshot().towerAlarmEndsWhenClear();
         if (inside(mouseX, mouseY, buttonX, y + RULE_PLAYER_HURT_Y + 5, RULE_TOGGLE_W, 18)) {
             int next = VillageRules.PlayerHurtBell.byIndex(hurtRule).next().ordinal();
-            PacketDistributor.sendToServer(new MayorTradePayloads.SetBellRules(
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetBellRules(
                     menu.mayorId(), next, endsWhenClear));
             menu.setBellRulesLocally(next, endsWhenClear);
             return true;
         }
         if (inside(mouseX, mouseY, buttonX, y + RULE_ALARM_Y + 5, RULE_TOGGLE_W, 18)) {
-            PacketDistributor.sendToServer(new MayorTradePayloads.SetBellRules(
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetBellRules(
                     menu.mayorId(), hurtRule, !endsWhenClear));
             menu.setBellRulesLocally(hurtRule, !endsWhenClear);
             return true;
@@ -234,13 +240,13 @@ final class VillageRulesPage extends MayorPart {
         }
         if (inside(mouseX, mouseY, buttonX, y + RULE_ALERTS_Y + 5, RULE_TOGGLE_W, 18)) {
             int next = TownAlertLevel.byIndex(menu.townAlerts()).next().ordinal();
-            PacketDistributor.sendToServer(new MayorTradePayloads.SetTownAlerts(next));
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetTownAlerts(next));
             menu.setTownAlertsLocally(next);
             return true;
         }
         if (inside(mouseX, mouseY, buttonX, y + RULE_EVERY_INJURY_Y + 5, RULE_TOGGLE_W, 18)) {
             boolean next = !menu.everyInjury();
-            PacketDistributor.sendToServer(new MayorTradePayloads.SetEveryInjuryAlerts(next));
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.SetEveryInjuryAlerts(next));
             menu.setEveryInjuryLocally(next);
             return true;
         }

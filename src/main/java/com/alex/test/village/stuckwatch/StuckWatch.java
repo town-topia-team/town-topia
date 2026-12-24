@@ -1,5 +1,7 @@
 package com.alex.test.village.stuckwatch;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.StuckWatchPayloads;
 import com.alex.test.village.MoveToCommand;
@@ -443,7 +445,7 @@ public final class StuckWatch {
         if (c == null) return false;
         NpcEntity npc = c.model.puppet();
         Vec3 at = npc != null && npc.isAlive() ? npc.position() : new Vec3(c.x, c.y, c.z);
-        ServerLevel level = npc != null && npc.level() instanceof ServerLevel sl ? sl : player.serverLevel();
+        ServerLevel level = npc != null && npc.level() instanceof ServerLevel sl ? sl : player.level();
         double dx = player.getX() - at.x, dz = player.getZ() - at.z;
         double len = Math.sqrt(dx * dx + dz * dz);
         if (len < 1.0E-3) {
@@ -455,7 +457,7 @@ public final class StuckWatch {
         double lx = at.x - px, ly = at.y + 1.2 - (py + player.getEyeHeight()), lz = at.z - pz;
         float yaw = (float) (Mth.atan2(lz, lx) * Mth.RAD_TO_DEG) - 90.0F;
         float pitch = (float) -(Mth.atan2(ly, Math.sqrt(lx * lx + lz * lz)) * Mth.RAD_TO_DEG);
-        player.teleportTo(level, px, py, pz, yaw, pitch);
+        Legacy.teleport(player, level, px, py, pz, yaw, pitch);
         return true;
     }
 
@@ -468,7 +470,7 @@ public final class StuckWatch {
             return true;
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player.hasPermissions(2)) PacketDistributor.sendToPlayer(player, show);
+            if (Legacy.hasPermission(player, 2)) PacketDistributor.sendToPlayer(player, show);
         }
         return true;
     }
@@ -511,22 +513,22 @@ public final class StuckWatch {
 
     static MutableComponent button(String label, String command, String hover) {
         return Component.literal("[" + label + "]").withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+                .withClickEvent(new ClickEvent.RunCommand( command))
+                .withHoverEvent(new HoverEvent.ShowText( Component.literal(hover))));
     }
 
     static MutableComponent reportButton(StuckCatch c) {
         if (c.reportPath == null) return Component.literal("[no report]").withStyle(ChatFormatting.DARK_GRAY);
         String path = c.reportPath.toAbsolutePath().toString();
         return Component.literal("[Report]").withStyle(Style.EMPTY.withColor(ChatFormatting.GREEN)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.COPY_TO_CLIPBOARD, path))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+                .withClickEvent(new ClickEvent.CopyToClipboard( path))
+                .withHoverEvent(new HoverEvent.ShowText(
                         Component.literal("Click to copy the path:\n" + path))));
     }
 
     private static void tell(MinecraftServer server, Component message) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player.hasPermissions(2)) player.sendSystemMessage(message);
+            if (Legacy.hasPermission(player, 2)) player.sendSystemMessage(message);
         }
     }
 
@@ -561,9 +563,9 @@ public final class StuckWatch {
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer leaving) || !(viewing || weFroze || !BRAIN_HELD.isEmpty())) return;
-        MinecraftServer server = leaving.server;
+        MinecraftServer server = leaving.level().getServer();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player != leaving && player.hasPermissions(2)) return;
+            if (player != leaving && Legacy.hasPermission(player, 2)) return;
         }
         resume(server);
     }

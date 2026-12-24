@@ -12,7 +12,7 @@ import com.alex.test.village.VillageManagerRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -24,6 +24,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The Large Merchant's games, one per merchant, saved on him: the coin flip
@@ -111,7 +113,7 @@ public final class MerchantGames {
         ServerPlayer p = level.getServer().getPlayerList().getPlayer(who);
         if (p != null) {
             send(p, m, coinWin ? 2 : 3, "", false);
-            p.displayClientMessage(coinWin
+            Legacy.message(p, coinWin
                     ? Tr.c("chat.dynamicvillages.merchant.coin.won", "You won the flip: 2 emeralds!")
                     : Tr.c("chat.dynamicvillages.merchant.coin.lost", "You lost the flip. He pockets your emerald."), true);
         }
@@ -121,7 +123,7 @@ public final class MerchantGames {
 
     /** A player bids {@code amount} emeralds in total. */
     public void bid(ServerPlayer player, VisitorEntity m, int amount) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         String refused = null;
         boolean free = player.getAbilities().instabuild;
         if (auction == null) refused = "He has nothing up for auction.";
@@ -130,7 +132,7 @@ public final class MerchantGames {
             refused = "A bid must be 1 to " + MerchantAuction.MAX_BID + " emeralds.";
         else if (!free && player.getInventory().countItem(Items.EMERALD) < amount) refused = "You don't have that many emeralds.";
         if (refused == null) {
-            var out = auction.bid(player.getGameProfile().getName(), player.getUUID().toString(), amount);
+            var out = auction.bid(player.getGameProfile().name(), player.getUUID().toString(), amount);
             if (!out.taken()) refused = switch (out.reason()) {
                 case "already_top" -> "You already hold the top bid.";
                 case "too_low" -> "The bid must be at least " + auction.minNext() + ".";
@@ -145,7 +147,7 @@ public final class MerchantGames {
                 payBack(level, out.beaten());
                 dirty = true;
                 tell(level, m, Tr.c("chat.dynamicvillages.merchant.auction.bid", "%1$s bids %2$s emeralds on the %3$s.",
-                        player.getGameProfile().getName(), amount, lotName(auction)));
+                        player.getGameProfile().name(), amount, lotName(auction)));
             }
         }
         send(player, m, 0, refused == null ? "" : refused, false);   // shown under the bid button
@@ -164,7 +166,7 @@ public final class MerchantGames {
         if (back != null && back > 0) MerchantParcels.giveEmeralds(level.getServer(), who, back);
         ServerPlayer p = level.getServer().getPlayerList().getPlayer(who);
         if (p != null && auction != null)
-            p.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.auction.outbid", "Outbid on the %1$s: now %2$s.",
+            Legacy.message(p, Tr.c("chat.dynamicvillages.merchant.auction.outbid", "Outbid on the %1$s: now %2$s.",
                     lotName(auction), auction.top() == null ? 0 : auction.top().amount()), false);
     }
 
@@ -317,14 +319,14 @@ public final class MerchantGames {
     /** The lot as a real item: a Mending book is made here. */
     public static ItemStack lotItem(ServerLevel level, MerchantAuction.Lot lot) {
         if (MerchantAuction.MENDING_BOOK.equals(lot.id())) {
-            var holder = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
-                    .getHolder(net.minecraft.world.item.enchantment.Enchantments.MENDING);
+            var holder = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+                    .get(net.minecraft.world.item.enchantment.Enchantments.MENDING);
             if (holder.isPresent())
-                return net.minecraft.world.item.EnchantedBookItem.createForEnchantment(
+                return net.minecraft.world.item.enchantment.EnchantmentHelper.createBook(
                         new net.minecraft.world.item.enchantment.EnchantmentInstance(holder.get(), 1));
             return new ItemStack(Items.ENCHANTED_BOOK);
         }
-        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(lot.id()));
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(lot.id()));
         return new ItemStack(item);
     }
 
@@ -341,8 +343,8 @@ public final class MerchantGames {
             return Tr.c("item.dynamicvillages.auction_lot.pigstep", "Pigstep music disc");
         if ("minecraft:netherite_upgrade_smithing_template".equals(id))
             return Tr.c("item.dynamicvillages.auction_lot.netherite_upgrade", "Netherite upgrade template");
-        ResourceLocation rl = ResourceLocation.tryParse(id);
-        return rl == null ? Component.literal(id) : BuiltInRegistries.ITEM.get(rl).getDescription();
+        Identifier rl = Identifier.tryParse(id);
+        return rl == null ? Component.literal(id) : Legacy.itemName(BuiltInRegistries.ITEM.getValue(rl));
     }
 
     /** The lot as a picture for the screen and the board, with its own name on it (hover too). */
@@ -350,9 +352,9 @@ public final class MerchantGames {
         ItemStack stack;
         if (MerchantAuction.MENDING_BOOK.equals(id)) stack = new ItemStack(Items.ENCHANTED_BOOK);
         else {
-            ResourceLocation rl = ResourceLocation.tryParse(id);
+            Identifier rl = Identifier.tryParse(id);
             if (rl == null) return ItemStack.EMPTY;
-            stack = new ItemStack(BuiltInRegistries.ITEM.get(rl));
+            stack = new ItemStack(BuiltInRegistries.ITEM.getValue(rl));
         }
         if (!stack.isEmpty()) stack.set(net.minecraft.core.component.DataComponents.ITEM_NAME, lotName(id));
         return stack;
@@ -385,7 +387,7 @@ public final class MerchantGames {
                 : coinShown.getOrDefault(player.getUUID(), 0);
         if (refusal) status = 4;
         PacketDistributor.sendToPlayer(player, new MerchantGamePayloads.State(m.getId(), flipsLeft(), status, text,
-                m.purse(), auction == null ? "" : auction.view(player.serverLevel().getGameTime())));
+                m.purse(), auction == null ? "" : auction.view(player.level().getGameTime())));
     }
 
     /** The notice board's line, "lot|top|closes|leader" (closes: game time bidding ends; "" none or closed). */
@@ -404,7 +406,7 @@ public final class MerchantGames {
         CompoundTag t = new CompoundTag();
         t.putInt("Flips", flipsUsed);
         if (coinPlayer != null) {
-            t.putUUID("CoinPlayer", coinPlayer);
+            LegacyNbt.putUUID(t, "CoinPlayer", coinPlayer);
             t.putBoolean("CoinWin", coinWin);
             t.putInt("CoinTicks", coinTicks);
         }
@@ -418,18 +420,18 @@ public final class MerchantGames {
     }
 
     public void load(CompoundTag t) {
-        flipsUsed = t.getInt("Flips");
-        coinPlayer = t.hasUUID("CoinPlayer") ? t.getUUID("CoinPlayer") : null;
-        coinWin = t.getBoolean("CoinWin");
-        coinTicks = coinPlayer == null ? 0 : Math.max(1, t.getInt("CoinTicks"));
-        auction = MerchantAuction.load(t.getString("Auction"));
-        auctionRolled = t.getBoolean("AuctionRolled");
-        calls = t.getInt("Calls");
+        flipsUsed = t.getIntOr("Flips", 0);
+        coinPlayer = LegacyNbt.hasUUID(t, "CoinPlayer") ? LegacyNbt.getUUID(t, "CoinPlayer") : null;
+        coinWin = t.getBooleanOr("CoinWin", false);
+        coinTicks = coinPlayer == null ? 0 : Math.max(1, t.getIntOr("CoinTicks", 0));
+        auction = MerchantAuction.load(t.getStringOr("Auction", ""));
+        auctionRolled = t.getBooleanOr("AuctionRolled", false);
+        calls = t.getIntOr("Calls", 0);
         held.clear();
-        CompoundTag h = t.getCompound("Held");
-        for (String k : h.getAllKeys()) {
+        CompoundTag h = t.getCompoundOrEmpty("Held");
+        for (String k : h.keySet()) {
             try {
-                held.put(UUID.fromString(k), h.getInt(k));
+                held.put(UUID.fromString(k), h.getIntOr(k, 0));
             } catch (IllegalArgumentException ignored) {
             }
         }

@@ -25,6 +25,8 @@ import static com.alex.test.ui.screen.StorageUi.GOLD;
 import static com.alex.test.ui.screen.StorageUi.MUTED;
 import static com.alex.test.ui.screen.StorageUi.PANEL_BORDER;
 import static com.alex.test.ui.screen.StorageUi.TEXT;
+import com.alex.test.client.gui.LegacyGui;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The first page of the Mayor's Book's Guide tab: the village's first steps ({@link FirstStep}, ticked by the server
@@ -202,11 +204,11 @@ public final class FirstStepsPage {
             int room = width - hideW - allW - 12;
             String heading = Tr.s("guide.dynamicvillages.steps.title", "First steps");
             Component bold = Component.literal(heading).withStyle(ChatFormatting.BOLD);
-            graphics.drawString(font, bold, x, y + 3, GOLD, false);
+            LegacyGui.text(graphics, font, bold, x, y + 3, GOLD, false);
             int count = Integer.bitCount(done & listed);
             int total = Integer.bitCount(listed);
             int countX = font.width(bold) + 8;
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.count", "%1$s of %2$s done",
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.count", "%1$s of %2$s done",
                     count, total), room - countX), x + countX, y + 3, MUTED, false);
             for (int i = 0; i < total; i++) {
                 int from = x + width * i / total;
@@ -254,8 +256,8 @@ public final class FirstStepsPage {
             int linkW = font.width(link);
             int linkX = x + width - IN - linkW;
             boolean onLink = pages.hovered(mouseX, mouseY, linkX - 3, ty - 3, linkW + 6, 13);
-            graphics.drawString(font, StorageUi.trim(font, title(step), linkX - tx - 6), tx, ty, GOLD, false);
-            graphics.drawString(font, link, linkX, ty, onLink ? TEXT : LINK, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, title(step), linkX - tx - 6), tx, ty, GOLD, false);
+            LegacyGui.text(graphics, font, link, linkX, ty, onLink ? TEXT : LINK, false);
             pages.addLink(linkX - 3, ty - 3, linkW + 6, 13, wiki(step));
             if (onLink) pages.linkTooltip(wiki(step));
             ty += 11;
@@ -280,7 +282,7 @@ public final class FirstStepsPage {
             // The tick: three pixels down, five up.
             for (int i = 0; i < 3; i++) graphics.fill(x + 9 + i, y + 7 + i, x + 10 + i, y + 9 + i, ACCENT);
             for (int i = 0; i < 5; i++) graphics.fill(x + 12 + i, y + 8 - i, x + 13 + i, y + 10 - i, ACCENT);
-            graphics.drawString(font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.done", "Done: %s",
+            LegacyGui.text(graphics, font, StorageUi.trim(font, Tr.s("guide.dynamicvillages.steps.done", "Done: %s",
                     title(step)), width - 36), x + 30, y + 4, LINK, false);
         }
     }
@@ -312,12 +314,12 @@ public final class FirstStepsPage {
         @Override
         void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
             StorageUi.row(graphics, x, y, width, h, false, false);
-            graphics.drawString(font, Tr.s("guide.dynamicvillages.steps.tip", "Tip"), x + IN, y + IN, GOLD, false);
+            LegacyGui.text(graphics, font, Tr.s("guide.dynamicvillages.steps.tip", "Tip"), x + IN, y + IN, GOLD, false);
             String next = Tr.s("guide.dynamicvillages.steps.next_tip", "Another tip >");
             int nextW = font.width(next);
             int nextX = x + width - IN - nextW;
             boolean hover = pages.hovered(mouseX, mouseY, nextX - 3, y + 3, nextW + 6, 13);
-            graphics.drawString(font, next, nextX, y + IN, hover ? TEXT : LINK, false);
+            LegacyGui.text(graphics, font, next, nextX, y + IN, hover ? TEXT : LINK, false);
             pages.addButton(nextX - 3, y + 3, nextW + 6, 13, () -> click(JoinTips::nextTip));
             pages.drawLines(graphics, pages.wrap(JoinTips.tip(), textW(width)), x + IN, y + IN + 11, MUTED);
         }

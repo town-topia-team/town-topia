@@ -7,8 +7,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
-import net.minecraft.world.entity.monster.Drowned;
-import net.minecraft.world.entity.monster.SpellcasterIllager;
+import net.minecraft.world.entity.monster.zombie.Drowned;
+import net.minecraft.world.entity.monster.illager.SpellcasterIllager;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
@@ -187,7 +187,7 @@ final class RaidStandoff {
      * up on its wall, would hide everybody behind it.
      */
     static boolean overlooks(@Nullable Entity mob, LivingEntity target) {
-        if (LEAVING.isEmpty() || !(mob instanceof Mob) || mob.level().isClientSide) return false;
+        if (LEAVING.isEmpty() || !(mob instanceof Mob) || mob.level().isClientSide()) return false;
         RaidStandoff standoff = LEAVING.get(mob);
         return standoff != null && standoff.leaves(target, mob.level().getGameTime());
     }

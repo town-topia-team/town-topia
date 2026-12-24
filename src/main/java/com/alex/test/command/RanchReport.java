@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -122,7 +124,7 @@ final class RanchReport {
             return;
         }
         for (RanchOutside.Outsider out : outside.listed()) {
-            String name = EntityType.byString(out.type()).map(type -> type.getDescription().getString()).orElse(out.type());
+            String name = Legacy.entityType(out.type()).map(type -> type.getDescription().getString()).orElse(out.type());
             String what = String.format("  %s %s at %d %d %d, %d from the gate: ",
                     out.stray() ? (out.letGo() ? "stray (let go)" : "stray") : "loose", name,
                     (int) Math.floor(out.x()), (int) Math.floor(out.y()), (int) Math.floor(out.z()), out.distance());

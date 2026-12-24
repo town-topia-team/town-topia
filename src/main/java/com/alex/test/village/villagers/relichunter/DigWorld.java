@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The Minecraft side of the dig rules: what a block in the pit is to
@@ -378,6 +379,6 @@ public final class DigWorld implements DigGrid {
         int depth = RelicHunterBalance.depth(pos.getY(), site.rimY());
         SoilMix.Land land = landAt(level, pos);
         if (stoneCut && depth >= SoilMix.STONE_DEPTH) return soilBlock(SoilMix.stone(land, pos.getY() < 0));
-        return soilBlock(openBelow ? SoilMix.Soil.DIRT : SoilMix.pick(land, depth, level.random.nextDouble()));
+        return soilBlock(openBelow ? SoilMix.Soil.DIRT : SoilMix.pick(land, depth, level.getRandom().nextDouble()));
     }
 }

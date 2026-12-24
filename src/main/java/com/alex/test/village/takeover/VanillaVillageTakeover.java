@@ -1,5 +1,9 @@
 package com.alex.test.village.takeover;
 
+import net.neoforged.neoforge.event.level.BlockEvent;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.Config;
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModItems;
@@ -37,7 +41,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ItemFrame;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -53,7 +57,7 @@ import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkType;
-import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -172,7 +176,7 @@ public final class VanillaVillageTakeover {
     /** The generated village around {@code pos}, or null when there is none. */
     @Nullable
     public static StructureStart findVillage(ServerLevel level, BlockPos pos) {
-        Registry<Structure> structures = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (StructureStart start : level.structureManager().startsForStructure(new ChunkPos(pos),
                 structure -> structures.wrapAsHolder(structure).is(StructureTags.VILLAGE))) {
             if (start.isValid() && start.getBoundingBox().inflatedBy(4).isInside(pos)) return start;
@@ -222,7 +226,7 @@ public final class VanillaVillageTakeover {
                 ChunkPos village = start.getChunkPos();
                 if (!swapping.computeIfAbsent(village, key -> judge(level, taken, start))) continue;
                 int[] counts = outcomes.computeIfAbsent(village, key -> new int[2]);
-                if (taken.settlers(village) >= taken.villageSize(village, level.random)) {
+                if (taken.settlers(village) >= taken.villageSize(village, level.getRandom())) {
                     VanillaVillagerSwap.dropQuietly(villager);
                     counts[1]++;
                 } else if (VanillaVillagerSwap.makeWaitingSettler(level, villager, village)) {
@@ -236,7 +240,7 @@ public final class VanillaVillageTakeover {
             ChunkPos village = outcome.getKey();
             DynamicVillages.LOGGER.info("[Takeover] Generated village {}: {} new villager(s) became settlers, "
                             + "{} past its size removed; settlers {}/{}.", village, outcome.getValue()[0],
-                    outcome.getValue()[1], taken.settlers(village), taken.villageSize(village, level.random));
+                    outcome.getValue()[1], taken.settlers(village), taken.villageSize(village, level.getRandom()));
         }
 
         VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
@@ -309,7 +313,7 @@ public final class VanillaVillageTakeover {
         if (level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null) return false;
         try {
             Optional<CompoundTag> saved = level.getChunkSource().chunkMap.read(chunk).join();
-            return saved.isEmpty() || ChunkSerializer.getChunkTypeFromTag(saved.get()) != ChunkType.LEVELCHUNK;
+            return saved.isEmpty() || SerializableChunkData.getChunkStatusFromTag(saved.get()).getChunkType() != ChunkType.LEVELCHUNK;
         } catch (RuntimeException failure) {
             // Unknown: treat it as loaded before, so the village stays vanilla.
             DynamicVillages.LOGGER.warn("[Takeover] Could not read chunk {} to see whether it was loaded before; "
@@ -332,7 +336,7 @@ public final class VanillaVillageTakeover {
         if (level.players().isEmpty() || TestKit.headless()) return;
         boolean on = Config.generatedVillagesBecomeDynamic();
         if (on && WAKING.containsKey(level.dimension())) return;
-        Registry<Structure> structures = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         TakenVillages taken = TakenVillages.get(level);
         StructureStart nearest = null;
         int nearestDistance = Integer.MAX_VALUE;
@@ -720,7 +724,7 @@ public final class VanillaVillageTakeover {
         MinecraftServer server = level.getServer();
         // Founding runs inside the Town Hall frame's registration. Hanging more
         // frames and taking the settlers in waits until that has finished.
-        server.tell(new TickTask(server.getTickCount(),
+        server.schedule(new TickTask(server.getTickCount(),
                 () -> takeOver(level, village, start, hallDoor, hallInterior)));
         return true;
     }
@@ -736,10 +740,10 @@ public final class VanillaVillageTakeover {
 
         // What this village is like: its land, how well off it is, its jobs.
         VillageCharacter.Kind kind = VillageCharacter.kindOf(level, start);
-        VillageCharacter.Wealth wealth = taken.wealth(start.getChunkPos(), level.random);
+        VillageCharacter.Wealth wealth = taken.wealth(start.getChunkPos(), level.getRandom());
         // A farmer and a lumberjack always, a guard sometimes. A Ranch, if the
         // village gets one, comes without a rancher: the player picks one.
-        boolean guard = VillageCharacter.rollGuard(level.random);
+        boolean guard = VillageCharacter.rollGuard(level.getRandom());
         Bonus bonus = pickBonus(level, village, start, graph, guard);
         List<Profession> jobs = new ArrayList<>(VillageCharacter.ALWAYS_JOBS);
         if (guard) jobs.add(Profession.GUARD);
@@ -754,7 +758,7 @@ public final class VanillaVillageTakeover {
         houses.sort(Comparator.comparingDouble(house -> house.door().distSqr(hallDoor)));
 
         AABB area = AABB.of(ground);
-        int size = taken.villageSize(start.getChunkPos(), level.random);
+        int size = taken.villageSize(start.getChunkPos(), level.getRandom());
 
         House storage = pickStorage(houses);
         if (storage != null) houses.remove(storage);
@@ -771,7 +775,7 @@ public final class VanillaVillageTakeover {
                 hallDoor.relative(hallInterior), setup);
 
         // The chest goes in before the Storage token, so the room's first scan finds it.
-        List<ItemStack> goods = forVillage(village, VillageCharacter.starterChest(kind, wealth, level.random));
+        List<ItemStack> goods = forVillage(village, VillageCharacter.starterChest(kind, wealth, level.getRandom()));
         BlockPos chest = storage != null ? VanillaHouses.chestSpot(level, storage) : null;
         if (chest != null) {
             VillageFounding.stockChest(level, village, chest, VanillaHouses.chestState(storage, chest), goods);
@@ -817,11 +821,11 @@ public final class VanillaVillageTakeover {
     @Nullable
     private static Bonus pickBonus(ServerLevel level, VillageManager village, StructureStart start, NavGraph graph,
                                    boolean hasGuard) {
-        if (level.random.nextFloat() < VillageCharacter.RANCH_CHANCE) {
+        if (level.getRandom().nextFloat() < VillageCharacter.RANCH_CHANCE) {
             Bonus ranch = findRanch(level, village, start, graph);
             if (ranch != null) return ranch;
         }
-        if (hasGuard && level.random.nextFloat() < VillageCharacter.GUARD_POST_CHANCE) {
+        if (hasGuard && level.getRandom().nextFloat() < VillageCharacter.GUARD_POST_CHANCE) {
             return findGuardPost(level, village, start, graph);
         }
         return null;
@@ -965,9 +969,9 @@ public final class VanillaVillageTakeover {
                     if (!(blockEntity instanceof RandomizableContainerBlockEntity container)) continue;
                     if (!box.isInside(blockEntity.getBlockPos())) continue;
                     ResourceKey<LootTable> table = container.getLootTable();
-                    if (table == null || !table.location().getPath().startsWith("chests/village/")) continue;
-                    if (level.random.nextFloat() >= VillageCharacter.VANILLA_CHEST_FIND_CHANCE) continue;
-                    ItemStack find = VillageCharacter.findableToken(level.random);
+                    if (table == null || !table.identifier().getPath().startsWith("chests/village/")) continue;
+                    if (level.getRandom().nextFloat() >= VillageCharacter.VANILLA_CHEST_FIND_CHANCE) continue;
+                    ItemStack find = VillageCharacter.findableToken(level.getRandom());
                     if (!VillageTokenBinding.bind(find, village)) continue;
                     container.unpackLootTable(null);
                     List<Integer> free = new ArrayList<>();
@@ -975,7 +979,7 @@ public final class VanillaVillageTakeover {
                         if (container.getItem(slot).isEmpty()) free.add(slot);
                     }
                     if (free.isEmpty()) continue;
-                    container.setItem(free.get(level.random.nextInt(free.size())), find);
+                    container.setItem(free.get(level.getRandom().nextInt(free.size())), find);
                     container.setChanged();
                     finds++;
                 }
@@ -1004,7 +1008,7 @@ public final class VanillaVillageTakeover {
         for (House home : homes) spots.addAll(home.tiles());
         int added = 0;
         for (int i = 0; i < missing; i++) {
-            BlockPos at = spots.isEmpty() ? hallInside : spots.get(level.random.nextInt(spots.size()));
+            BlockPos at = spots.isEmpty() ? hallInside : spots.get(level.getRandom().nextInt(spots.size()));
             if (VanillaVillagerSwap.addNewcomer(level, village, at, setup)) added++;
         }
         return added;
@@ -1080,7 +1084,7 @@ public final class VanillaVillageTakeover {
             Arrivals arrivals = arrivals(level);
             arrivals.newChunks.add(event.getChunk().getPos().toLong());
             // Read off the chunk itself; nothing in the level is touched while it loads.
-            Registry<Structure> structures = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+            Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
             for (Map.Entry<Structure, StructureStart> entry : event.getChunk().getAllStarts().entrySet()) {
                 if (entry.getValue().isValid()
                         && structures.wrapAsHolder(entry.getKey()).is(StructureTags.VILLAGE)) {

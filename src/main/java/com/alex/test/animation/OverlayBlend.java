@@ -1,7 +1,6 @@
 package com.alex.test.animation;
 
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.object.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
 
 import javax.annotation.Nullable;
@@ -74,7 +73,7 @@ public final class OverlayBlend {
      * @param base        the clip the pose underneath would show this frame
      */
     public <T extends software.bernie.geckolib.animatable.GeoAnimatable> PlayState handle(
-            AnimationController<T> controller, @Nullable RawAnimation clip, int inTicks, int tick,
+            FastController<T> controller, @Nullable RawAnimation clip, int inTicks, int tick,
             boolean canBlendOut, Supplier<RawAnimation> base) {
         if (clip != null) {
             phase = Phase.PLAYING;

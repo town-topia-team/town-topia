@@ -79,13 +79,13 @@ public final class ChildProfession {
             long born = villageTime;
             if (data.contains(TAG_BORN_OLD)) {
                 // From before village days: keep the age it had reached.
-                born = villageTime - Math.max(0L, ctx.level().getGameTime() - data.getLong(TAG_BORN_OLD));
+                born = villageTime - Math.max(0L, ctx.level().getGameTime() - data.getLongOr(TAG_BORN_OLD, 0L));
                 data.remove(TAG_BORN_OLD);
             }
             data.putLong(TAG_BORN, born);
         }
         creditDaysAway(ctx, data);
-        if (villageTime - data.getLong(TAG_BORN) < GROWTH_DAYS * 24000L) return;
+        if (villageTime - data.getLongOr(TAG_BORN, 0L) < GROWTH_DAYS * 24000L) return;
         graduate(ctx, data);
     }
 
@@ -97,7 +97,7 @@ public final class ChildProfession {
     public static boolean childAt(NpcEntity npc, long villageTime) {
         if (npc.getProfession() != Profession.CHILD) return false;
         CompoundTag data = npc.getBrainData();
-        return !data.contains(TAG_BORN) || villageTime - data.getLong(TAG_BORN) < GROWTH_DAYS * 24000L;
+        return !data.contains(TAG_BORN) || villageTime - data.getLongOr(TAG_BORN, 0L) < GROWTH_DAYS * 24000L;
     }
 
     /** Whole village days until this child grows up, rounded up; -1 for a grown-up. */
@@ -105,7 +105,7 @@ public final class ChildProfession {
         if (npc.getProfession() != Profession.CHILD) return -1;
         CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_BORN)) return (int) GROWTH_DAYS;
-        long left = GROWTH_DAYS * 24000L - (VillageDays.villageTime(npc.level().getDayTime()) - data.getLong(TAG_BORN));
+        long left = GROWTH_DAYS * 24000L - (VillageDays.villageTime(npc.level().getDayTime()) - data.getLongOr(TAG_BORN, 0L));
         return (int) Math.max(0, (left + 23999) / 24000);
     }
 
@@ -118,7 +118,7 @@ public final class ChildProfession {
      */
     private static void creditDaysAway(Activity.Context ctx, CompoundTag data) {
         long today = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        long last = data.contains(TAG_LAST_SEEN) ? data.getLong(TAG_LAST_SEEN) : today;
+        long last = data.contains(TAG_LAST_SEEN) ? data.getLongOr(TAG_LAST_SEEN, 0L) : today;
         if (last == today && data.contains(TAG_LAST_SEEN)) return;
         data.putLong(TAG_LAST_SEEN, today);
         // The away catch-up already moved the stamp past days it does not
@@ -154,10 +154,10 @@ public final class ChildProfession {
     public static void skipUncountedAway(NpcEntity npc, long ticks) {
         if (ticks <= 0L || npc.getProfession() != Profession.CHILD) return;
         CompoundTag data = npc.getBrainData();
-        if (data.contains(TAG_BORN)) data.putLong(TAG_BORN, data.getLong(TAG_BORN) + ticks);
+        if (data.contains(TAG_BORN)) data.putLong(TAG_BORN, data.getLongOr(TAG_BORN, 0L) + ticks);
         // Rounded, not floored: a floor left up to a day of skipped time counted as a missed school day.
         if (data.contains(TAG_LAST_SEEN)) {
-            data.putLong(TAG_LAST_SEEN, data.getLong(TAG_LAST_SEEN) + Math.round(ticks / 24000.0));
+            data.putLong(TAG_LAST_SEEN, data.getLongOr(TAG_LAST_SEEN, 0L) + Math.round(ticks / 24000.0));
         }
     }
 

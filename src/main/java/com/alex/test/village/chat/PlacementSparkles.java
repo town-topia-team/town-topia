@@ -26,7 +26,7 @@ public final class PlacementSparkles {
     private static final int MAX_SPOTS = 64;
     /** Players this close to the first spot see the show. */
     private static final double VIEW_RANGE = 48.0D;
-    private static final DustParticleOptions RED = new DustParticleOptions(new Vector3f(1f, 0.1f, 0.1f), 1.5f);
+    private static final DustParticleOptions RED = com.alex.test.util.Legacy.dust(new Vector3f(1f, 0.1f, 0.1f), 1.5f);
 
     private record Spot(Vec3 at, boolean good) {}
 
@@ -61,10 +61,10 @@ public final class PlacementSparkles {
             for (Spot spot : spots) {
                 Vec3 at = spot.at();
                 if (spot.good()) {
-                    level.sendParticles(player, ParticleTypes.HAPPY_VILLAGER, true,
+                    level.sendParticles(player, ParticleTypes.HAPPY_VILLAGER, true, false,
                             at.x, at.y, at.z, 2, 0.2D, 0.1D, 0.2D, 0.0D);
                 } else {
-                    level.sendParticles(player, RED, true, at.x, at.y, at.z, 3, 0.15D, 0.15D, 0.15D, 0.0D);
+                    level.sendParticles(player, RED, true, false, at.x, at.y, at.z, 3, 0.15D, 0.15D, 0.15D, 0.0D);
                 }
             }
         }

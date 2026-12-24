@@ -3,7 +3,7 @@ package com.alex.test.village.takeover;
 import com.alex.test.ModItems;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.Item;
@@ -122,7 +122,7 @@ final class VillageCharacter {
     }
 
     static Kind kindOf(ServerLevel level, StructureStart start) {
-        ResourceLocation id = level.registryAccess().registryOrThrow(Registries.STRUCTURE)
+        Identifier id = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
                 .getKey(start.getStructure());
         String path = id != null ? id.getPath() : "";
         if (path.contains("desert")) return Kind.DESERT;

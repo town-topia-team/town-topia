@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -96,7 +98,7 @@ public final class JoinTips {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player == null) return;
         if (frameModLoaded()) {
-            minecraft.player.displayClientMessage(Tr.c("tip.dynamicvillages.fast_item_frames",
+            Legacy.message(minecraft.player, Tr.c("tip.dynamicvillages.fast_item_frames",
                     "[TownTopia] The mod Fast Item Frames turns item frames into blocks. TownTopia reads its tokens from real item frames, so tokens may not register while it is installed.")
                     .withStyle(ChatFormatting.YELLOW), false);
         }

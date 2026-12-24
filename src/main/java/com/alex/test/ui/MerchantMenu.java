@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.visitor.VisitorEntity;
@@ -76,16 +78,16 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         merchant = null;
         merchantId = buffer.readVarInt();
         owner = new VillageTokenBinding(buffer.readUUID(), buffer.readUtf());
-        offers = List.copyOf(buffer.readList(buf -> MerchantOffer.read((RegistryFriendlyByteBuf) buf)));
-        counts = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
-        prices = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
+        offers = List.copyOf(Legacy.readList(buffer, buf -> MerchantOffer.read((RegistryFriendlyByteBuf) buf)));
+        counts = List.copyOf(Legacy.readList(buffer, net.minecraft.network.FriendlyByteBuf::readVarInt));
+        prices = List.copyOf(Legacy.readList(buffer, net.minecraft.network.FriendlyByteBuf::readVarInt));
         purse = buffer.readInt();
         change = buffer.readInt();
-        wareLots = List.copyOf(buffer.readList(buf -> ItemStack.STREAM_CODEC.decode((RegistryFriendlyByteBuf) buf)));
-        warePrices = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
-        wareLeft = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readVarInt));
-        wanted = List.copyOf(buffer.readList(buf -> buf.readUtf(128)));
-        wareRare = List.copyOf(buffer.readList(net.minecraft.network.FriendlyByteBuf::readBoolean));
+        wareLots = List.copyOf(Legacy.readList(buffer, buf -> ItemStack.STREAM_CODEC.decode((RegistryFriendlyByteBuf) buf)));
+        warePrices = List.copyOf(Legacy.readList(buffer, net.minecraft.network.FriendlyByteBuf::readVarInt));
+        wareLeft = List.copyOf(Legacy.readList(buffer, net.minecraft.network.FriendlyByteBuf::readVarInt));
+        wanted = List.copyOf(Legacy.readList(buffer, buf -> buf.readUtf(128)));
+        wareRare = List.copyOf(Legacy.readList(buffer, net.minecraft.network.FriendlyByteBuf::readBoolean));
         games = buffer.readBoolean();
         flipsLeft = buffer.readVarInt();
         auction = buffer.readUtf(4000);
@@ -100,19 +102,19 @@ public final class MerchantMenu extends AbstractContainerMenu implements NpcUiMe
         VillageTokenBinding owner = VillageTokenBinding.of(village);
         buffer.writeUUID(owner.townHallId());
         buffer.writeUtf(owner.dimension());
-        buffer.writeCollection(merchant.getOffers(), (buf, offer) -> offer.write((RegistryFriendlyByteBuf) buf));
-        buffer.writeCollection(MerchantCatalog.counts(merchant.getOffers(), storage, village),
+        Legacy.writeCollection(buffer, merchant.getOffers(), (buf, offer) -> offer.write((RegistryFriendlyByteBuf) buf));
+        Legacy.writeCollection(buffer, MerchantCatalog.counts(merchant.getOffers(), storage, village),
                 (buf, count) -> buf.writeVarInt(count));
-        buffer.writeCollection(com.alex.test.village.visitors.MerchantPricing.liveCentsList(level, village, merchant),
+        Legacy.writeCollection(buffer, com.alex.test.village.visitors.MerchantPricing.liveCentsList(level, village, merchant),
                 (buf, price) -> buf.writeVarInt(price));
         buffer.writeInt(merchant.purse());
         buffer.writeInt(com.alex.test.village.visitors.MerchantPricing.playerChange(level, village, player.getUUID()));
         var wares = merchant.wares();
-        buffer.writeCollection(wares, (buf, w) -> ItemStack.STREAM_CODEC.encode((RegistryFriendlyByteBuf) buf, w.lot));
-        buffer.writeCollection(wares, (buf, w) -> buf.writeVarInt(w.price));
-        buffer.writeCollection(wares, (buf, w) -> buf.writeVarInt(w.left));
-        buffer.writeCollection(merchant.wanted(), (buf, id) -> buf.writeUtf(id, 128));
-        buffer.writeCollection(wares, (buf, w) -> buf.writeBoolean(w.rare));
+        Legacy.writeCollection(buffer, wares, (buf, w) -> ItemStack.STREAM_CODEC.encode((RegistryFriendlyByteBuf) buf, w.lot));
+        Legacy.writeCollection(buffer, wares, (buf, w) -> buf.writeVarInt(w.price));
+        Legacy.writeCollection(buffer, wares, (buf, w) -> buf.writeVarInt(w.left));
+        Legacy.writeCollection(buffer, merchant.wanted(), (buf, id) -> buf.writeUtf(id, 128));
+        Legacy.writeCollection(buffer, wares, (buf, w) -> buf.writeBoolean(w.rare));
         buffer.writeBoolean(merchant.kind() == com.alex.test.entity.merchant.MerchantKind.LARGE);
         buffer.writeVarInt(merchant.games().flipsLeft());
         buffer.writeUtf(merchant.games().view(level.getGameTime()), 4000);

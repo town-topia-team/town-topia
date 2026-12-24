@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -39,7 +41,7 @@ final class StorageUi {
     static void segment(GuiGraphics graphics, Font font, int x, int y, int width, int height, String label,
                         boolean selected, boolean hover) {
         row(graphics, x, y, width, height, selected, hover);
-        graphics.drawString(font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
                 selected ? TEXT : MUTED, false);
     }
 
@@ -49,7 +51,7 @@ final class StorageUi {
         graphics.fill(x, y, x + width, y + height, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1,
                 on ? hover ? 0xFF4E6F53 : 0xFF3B4E3E : hover ? ROW_HOVER : ROW_DISABLED);
-        graphics.drawString(font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label)) / 2, y + (height - 8) / 2,
                 on ? TEXT : MUTED, false);
     }
 
@@ -59,7 +61,7 @@ final class StorageUi {
         graphics.fill(x, y, x + width, y + height, hover && enabled ? BUTTON_HOVER_BORDER : PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1,
                 !enabled ? ROW_DISABLED : hover ? ROW_HOVER : ROW);
-        graphics.drawString(font, label, x + (width - font.width(label) + 1) / 2, y + (height - 8) / 2,
+        LegacyGui.text(graphics, font, label, x + (width - font.width(label) + 1) / 2, y + (height - 8) / 2,
                 enabled ? TEXT : MUTED, false);
     }
 
@@ -68,7 +70,7 @@ final class StorageUi {
         graphics.fill(x, y, x + 10, y + 10, hover ? BUTTON_HOVER_BORDER : PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + 9, y + 9, PANEL_DARK);
         if (ticked) graphics.fill(x + 2, y + 2, x + 8, y + 8, ACCENT);
-        graphics.drawString(font, label, x + 14, y + 1, TEXT, false);
+        LegacyGui.text(graphics, font, label, x + 14, y + 1, TEXT, false);
     }
 
     static int tickBoxWidth(Font font, String label) {

@@ -1,7 +1,7 @@
 package com.alex.test.village.villagers.supplies;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -28,13 +28,13 @@ public final class WoodCutting {
      * planks of its own name (a modded log).
      */
     public static Item planksFor(Item log) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(log);
+        Identifier id = BuiltInRegistries.ITEM.getKey(log);
         String path = id.getPath();
         if (path.startsWith("stripped_")) path = path.substring("stripped_".length());
         for (String suffix : LOG_SUFFIXES) {
             if (!path.endsWith(suffix)) continue;
             String wood = path.substring(0, path.length() - suffix.length());
-            Item planks = BuiltInRegistries.ITEM.getOptional(ResourceLocation.fromNamespaceAndPath(
+            Item planks = BuiltInRegistries.ITEM.getOptional(Identifier.fromNamespaceAndPath(
                     id.getNamespace(), wood + "_planks")).orElse(Items.AIR);
             if (planks != Items.AIR && planks.builtInRegistryHolder().is(ItemTags.PLANKS)) return planks;
         }

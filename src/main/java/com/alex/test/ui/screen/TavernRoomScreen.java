@@ -21,6 +21,7 @@ import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
@@ -53,6 +54,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * One Tavern, looked at from its token or through the Mayor (12-21): a cutaway of the room as it stands with everyone in it, purple tiles where
@@ -62,7 +65,7 @@ import java.util.TreeSet;
  *
  * <p>Buttons and hover texts are {@code Hit}s rebuilt every frame, as in the Dig Site window.
  */
-public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMenu> {
+public final class TavernRoomScreen extends SizedContainerScreen<TavernRoomMenu> {
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 176, CARD_H = 40, TAB_H = 16, TAB_GAP = 4;
     private static final int LINE = 10, ROW_H = 13, BAR_W = 4, SCROLL_STEP = 14, REBUILD_TICKS = 20;
 
@@ -142,7 +145,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     private boolean canPick() { return room().stages().size() > 1; }
 
     private void pickStage(@Nullable BlockPos instrument) {
-        PacketDistributor.sendToServer(new TavernRoomPayloads.ChooseStage(menu.frameId(), instrument));
+        ClientPacketDistributor.sendToServer(new TavernRoomPayloads.ChooseStage(menu.frameId(), instrument));
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
     }
 
@@ -547,11 +550,23 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     // =========================================================================
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        // 1.21.11 asks for the background before render(), so what the drawing below reads or fills is
+        // made ready here: a new snapshot's view, what the hovered line lights up, and an empty list for this
+        // frame's buttons and hover texts (cleared any later, they would be gone before a hover or a click
+        // reads them).
+        if (menu.version() != seenVersion) {
+            seenVersion = menu.version();
+            buildRoom();
+        }
+        // The line under the mouse as it was drawn last frame lights up what it counts.
+        Hit under = view.isDragging() || draggingBar ? null : hitAt(mouseX, mouseY);
+        lit = under == null ? Set.of() : new HashSet<>(under.lights());
+        hits.clear();
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
         graphics.renderFakeItem(new ItemStack(ModItems.TAVERN.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
         floorButtons(graphics, mouseX, mouseY);
         headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(), false, mouseX, mouseY, view::resetCamera);
         if (fromMayor()) {
@@ -561,7 +576,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.render(graphics, font);
         if (!roomShown) {
-            graphics.drawCenteredString(font, trim(Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now"),
+            LegacyGui.drawCenteredString(graphics, font, trim(Tr.s("screen.dynamicvillages.room.unavailable", "Room unavailable now"),
                     viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2, (viewTop() + viewBottom()) / 2 - 4, StorageUi.MUTED);
         }
         renderKey(graphics);
@@ -590,7 +605,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
 
     private void backToMayor() {
         MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-        PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+        ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
     }
 
     private void headerButton(GuiGraphics graphics, int x, int width, @Nullable Item icon, String label, boolean selected,
@@ -604,7 +619,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
             graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
             content += 20;
         }
-        graphics.drawString(font, label, content, y + 6, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, label, content, y + 6, StorageUi.TEXT, false);
         hit(x, y, width, 20, action, List.of(), List.of());
     }
 
@@ -615,14 +630,14 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
         x = keyEntry(graphics, x, y, BAR, Tr.s("screen.dynamicvillages.tavern.key.bar", "Bar spot"));
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate \u2022 Right-drag: pan \u2022 Scroll: zoom");
         if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
         }
     }
 
     private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
         if (x + 11 + font.width(label) > viewRight()) return x;
         graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, x + 11, y, StorageUi.MUTED, false);
         return x + 11 + font.width(label) + 10;
     }
 
@@ -647,11 +662,11 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
             case ROOM -> Tr.s("screen.dynamicvillages.tavern.tip.room", "The room is not closed");
             case WAY -> Tr.s("screen.dynamicvillages.tavern.tip.way", "Villagers can't get here");
         };
-        graphics.drawString(font, trim(status, width - 36), x + 30, y + 6, ready ? StorageUi.TEXT : StorageUi.DENIED, false);
+        LegacyGui.text(graphics, font, trim(status, width - 36), x + 30, y + 6, ready ? StorageUi.TEXT : StorageUi.DENIED, false);
         if (room.loaded()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.tavern.card.guests", "Room for %s guests",
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.tavern.card.guests", "Room for %s guests",
                     room.chairs().size() + room.outsideChairs() + room.standing()), width - 36), x + 30, y + 17, StorageUi.MUTED, false);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.tavern.card.here", "Here now: %s", tavern.people().size()), width - 36),
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.tavern.card.here", "Here now: %s", tavern.people().size()), width - 36),
                     x + 30, y + 28, StorageUi.MUTED, false);
         }
         hit(x, y, width, CARD_H, null, Tr.lines("screen.dynamicvillages.tavern.card.tip",
@@ -783,8 +798,8 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
             text += 10;
         }
         int valueX = x + width - 3 - font.width(value);
-        graphics.drawString(font, trim(label, valueX - text - 4), text, y + 3, StorageUi.MUTED, false);
-        graphics.drawString(font, value, valueX, y + 3, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, trim(label, valueX - text - 4), text, y + 3, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, value, valueX, y + 3, StorageUi.TEXT, false);
         hit(x, y, width, ROW_H, null, tooltip, lights);
         return y + ROW_H;
     }
@@ -867,13 +882,13 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     }
 
     private int heading(GuiGraphics graphics, String label, int x, int y) {
-        graphics.drawString(font, label, x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, label, x, y, StorageUi.GOLD, false);
         return y + 11;
     }
 
     private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += LINE;
         }
         return y;
@@ -888,15 +903,9 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildRoom();
-        }
+        // The background, drawn just before this, built the view and this frame's hits. The hover is read after
+        // this pass, when the view is painted.
         boolean dragging = view.isDragging() || draggingBar;
-        // The line under the mouse as it was drawn last frame lights up what it counts.
-        Hit under = dragging ? null : hitAt(mouseX, mouseY);
-        lit = under == null ? Set.of() : new HashSet<>(under.lights());
-        hits.clear();
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.setHovered(dragging ? null : view.pick(mouseX, mouseY));
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -905,7 +914,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
         Hit hit = hitAt(mouseX, mouseY);
         List<Component> lines = hit != null ? hit.tooltip()
                 : view.hovered() == null ? List.of() : viewTips.getOrDefault(view.hovered(), List.of());
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        if (!lines.isEmpty()) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
     }
 
     /** The topmost area under the mouse. */
@@ -918,14 +927,17 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
+        // Everything is drawn in screen coordinates by renderBackground.
     }
 
     // =========================================================================
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             Hit hit = hitAt(mouseX, mouseY);
             if (hit != null && hit.action() != null) {
@@ -939,7 +951,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
             }
         }
         if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     /** Puts the middle of the scrollbar's thumb at the mouse. */
@@ -949,16 +961,22 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
         scroll = Mth.clamp((int) Math.round(share * scrollMax()), 0, scrollMax());
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingBar) {
             scrollToMouse(mouseY);
             return true;
         }
         if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) draggingBar = false;
         if (view.endDrag(button)) {
             // A click, not a drag: another note block or jukebox becomes the stage.
@@ -967,7 +985,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
                 pickStage(hit);
             }
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -70,7 +70,7 @@ public final class RaidPayloads {
 
     /** "What are this village's raids doing?" */
     public record RequestInfo(int mayorId) implements CustomPacketPayload {
-        public static final Type<RequestInfo> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RequestInfo> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "raid_request_info"));
         public static final StreamCodec<FriendlyByteBuf, RequestInfo> CODEC = new StreamCodec<>() {
             @Override public RequestInfo decode(FriendlyByteBuf buffer) {
@@ -85,7 +85,7 @@ public final class RaidPayloads {
 
     /** "Raids should come this often" ({@link RaidFrequency} ordinal). */
     public record SetFrequency(int mayorId, int frequency) implements CustomPacketPayload {
-        public static final Type<SetFrequency> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetFrequency> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "raid_set_frequency"));
         public static final StreamCodec<FriendlyByteBuf, SetFrequency> CODEC = new StreamCodec<>() {
             @Override public SetFrequency decode(FriendlyByteBuf buffer) {
@@ -107,7 +107,7 @@ public final class RaidPayloads {
      */
     public record Info(int mayorId, int frequency, Component status, int fame, Component totals, int bestOmen,
                        java.util.List<Component> history) implements CustomPacketPayload {
-        public static final Type<Info> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Info> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "raid_info"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
             @Override public Info decode(RegistryFriendlyByteBuf buffer) {

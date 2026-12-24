@@ -9,6 +9,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 import javax.annotation.Nullable;
 import java.util.Collection;
@@ -19,6 +20,8 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * What each player has already seen through the Mayor's Book, and the first steps each village has done, saved with the
@@ -27,8 +30,8 @@ import java.util.UUID;
 public final class MayorBookData extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_mayor_book";
-    private static final SavedData.Factory<MayorBookData> FACTORY =
-            new SavedData.Factory<>(MayorBookData::new, MayorBookData::load, null);
+    private static final SavedDataType<MayorBookData> FACTORY =
+            LegacySavedData.type(DATA_NAME, MayorBookData::new, MayorBookData::load, MayorBookData::save);
 
     private static final String TAG_PLAYERS = "Players";
     private static final String TAG_TAKEN = "taken";
@@ -64,7 +67,7 @@ public final class MayorBookData extends SavedData {
     private final Map<UUID, Integer> steps = new HashMap<>();
 
     public static MayorBookData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     private Memory memory(UUID player) {
@@ -170,7 +173,6 @@ public final class MayorBookData extends SavedData {
         setDirty();
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         CompoundTag all = new CompoundTag();
         players.forEach((id, memory) -> {
@@ -199,28 +201,28 @@ public final class MayorBookData extends SavedData {
 
     private static MayorBookData load(CompoundTag tag, HolderLookup.Provider registries) {
         MayorBookData data = new MayorBookData();
-        CompoundTag all = tag.getCompound(TAG_PLAYERS);
-        for (String key : all.getAllKeys()) {
+        CompoundTag all = tag.getCompoundOrEmpty(TAG_PLAYERS);
+        for (String key : all.keySet()) {
             UUID id = id(key);
             if (id == null) continue; // that player starts with an empty memory
-            CompoundTag one = all.getCompound(key);
+            CompoundTag one = all.getCompoundOrEmpty(key);
             Memory memory = data.memory(id);
-            memory.taken = one.getBoolean(TAG_TAKEN);
-            memory.stepsHidden = one.getBoolean(TAG_STEPS_HIDDEN);
-            CompoundTag villages = one.getCompound(TAG_VILLAGES);
-            for (String villageKey : villages.getAllKeys()) {
+            memory.taken = one.getBooleanOr(TAG_TAKEN, false);
+            memory.stepsHidden = one.getBooleanOr(TAG_STEPS_HIDDEN, false);
+            CompoundTag villages = one.getCompoundOrEmpty(TAG_VILLAGES);
+            for (String villageKey : villages.keySet()) {
                 UUID villageId = id(villageKey);
                 if (villageId == null) continue;
-                CompoundTag entry = villages.getCompound(villageKey);
+                CompoundTag entry = villages.getCompoundOrEmpty(villageKey);
                 VillageMemory village = new VillageMemory();
-                for (Tag seen : entry.getList(TAG_SEEN, Tag.TAG_STRING)) village.seen.add(seen.getAsString());
-                if (entry.contains(TAG_LAST_LOOK, Tag.TAG_LONG)) village.lastLook = entry.getLong(TAG_LAST_LOOK);
-                if (entry.contains(TAG_STEPS_SEEN, Tag.TAG_LIST)) village.stepsSeen = bits(entry, TAG_STEPS_SEEN);
+                for (Tag seen : LegacyNbt.list(entry, TAG_SEEN, Tag.TAG_STRING)) village.seen.add(seen.asString().orElse(""));
+                if (LegacyNbt.contains(entry, TAG_LAST_LOOK, Tag.TAG_LONG)) village.lastLook = entry.getLongOr(TAG_LAST_LOOK, 0L);
+                if (LegacyNbt.contains(entry, TAG_STEPS_SEEN, Tag.TAG_LIST)) village.stepsSeen = bits(entry, TAG_STEPS_SEEN);
                 memory.villages.put(villageId, village);
             }
         }
-        CompoundTag done = tag.getCompound(TAG_STEPS);
-        for (String villageKey : done.getAllKeys()) {
+        CompoundTag done = tag.getCompoundOrEmpty(TAG_STEPS);
+        for (String villageKey : done.keySet()) {
             UUID villageId = id(villageKey);
             if (villageId != null) data.steps.put(villageId, bits(done, villageKey));
         }
@@ -238,7 +240,7 @@ public final class MayorBookData extends SavedData {
 
     private static int bits(CompoundTag tag, String key) {
         Set<String> names = new HashSet<>();
-        for (Tag each : tag.getList(key, Tag.TAG_STRING)) names.add(each.getAsString());
+        for (Tag each : LegacyNbt.list(tag, key, Tag.TAG_STRING)) names.add(each.asString().orElse(""));
         int out = 0;
         for (FirstStep step : FirstStep.values()) {
             if (names.contains(step.name())) out |= step.bit();

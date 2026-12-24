@@ -15,7 +15,6 @@ import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.rancher.RanchClaims;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Saddleable;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -130,13 +129,13 @@ public final class RanchStrays {
         double range = ranch.wasLetGo(animal.getUUID()) ? LET_GO_RANGE : RANGE;
         return animal.isAlive() && !animal.isBaby() && !animal.isLeashed() && !LedAnimals.isLed(animal)
                 && !isSaddled(animal)
-                && animal.distanceToSqr(ranch.getGatePos().getCenter()) <= range * range
+                && animal.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(ranch.getGatePos())) <= range * range
                 && !ranch.isPenTile((ServerLevel) animal.level(), PenSide.of(animal));
     }
 
     /** A player's ride: no villager leads, rounds up or pushes back a saddled animal. */
     public static boolean isSaddled(Animal animal) {
-        return animal instanceof Saddleable ride && ride.isSaddled();
+        return animal.isSaddled();
     }
 
     /** It is home: inside its pen again. A later escape is an ordinary stray. */

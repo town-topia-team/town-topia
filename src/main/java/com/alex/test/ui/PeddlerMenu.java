@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The Night Peddler's screen (docs/features/visitors/2026-12-19-night-peddler.plan.md R3-R4): his wares, what he buys
@@ -54,20 +55,20 @@ public final class PeddlerMenu extends AbstractContainerMenu {
             return;
         }
         peddlerId = buffer.readVarInt();
-        lots = List.copyOf(buffer.readList(b -> ItemStack.STREAM_CODEC.decode((RegistryFriendlyByteBuf) b)));
-        prices = List.copyOf(buffer.readList(FriendlyByteBuf::readVarInt));
-        left = List.copyOf(buffer.readList(FriendlyByteBuf::readVarInt));
-        carried = List.copyOf(buffer.readList(FriendlyByteBuf::readVarInt));
+        lots = List.copyOf(Legacy.readList(buffer, b -> ItemStack.STREAM_CODEC.decode((RegistryFriendlyByteBuf) b)));
+        prices = List.copyOf(Legacy.readList(buffer, FriendlyByteBuf::readVarInt));
+        left = List.copyOf(Legacy.readList(buffer, FriendlyByteBuf::readVarInt));
+        carried = List.copyOf(Legacy.readList(buffer, FriendlyByteBuf::readVarInt));
         purse = buffer.readVarInt();
     }
 
     public static void writeOpeningData(RegistryFriendlyByteBuf buffer, NightPeddlerEntity peddler, ServerPlayer player) {
         buffer.writeVarInt(peddler.getId());
         var wares = peddler.wares();
-        buffer.writeCollection(wares, (b, w) -> ItemStack.STREAM_CODEC.encode((RegistryFriendlyByteBuf) b, w.lot));
-        buffer.writeCollection(wares, (b, w) -> b.writeVarInt(w.price));
-        buffer.writeCollection(wares, (b, w) -> b.writeVarInt(w.left));
-        buffer.writeCollection(carriedBy(player), FriendlyByteBuf::writeVarInt);
+        Legacy.writeCollection(buffer, wares, (b, w) -> ItemStack.STREAM_CODEC.encode((RegistryFriendlyByteBuf) b, w.lot));
+        Legacy.writeCollection(buffer, wares, (b, w) -> b.writeVarInt(w.price));
+        Legacy.writeCollection(buffer, wares, (b, w) -> b.writeVarInt(w.left));
+        Legacy.writeCollection(buffer, carriedBy(player), FriendlyByteBuf::writeVarInt);
         buffer.writeVarInt(peddler.purse());
     }
 

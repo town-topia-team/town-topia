@@ -2,7 +2,7 @@ package com.alex.test.village.villagers.bard.behavior;
 
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.BardTrackPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
@@ -33,13 +33,13 @@ public final class BardTracks {
     }
 
     private static BardTrackPayload start(Entity bard, SoundEvent sound, float volume, int durationTicks, int offsetTicks) {
-        return new BardTrackPayload(bard.getUUID(), bard.getId(), sound.getLocation(),
+        return new BardTrackPayload(bard.getUUID(), bard.getId(), sound.location(),
                 BardTrackPayload.START, volume, durationTicks, Math.max(0, offsetTicks));
     }
 
     /** Ends every recording this bard is playing. */
     public static void stop(NpcEntity bard) {
         PacketDistributor.sendToPlayersTrackingEntityAndSelf(bard, new BardTrackPayload(bard.getUUID(), bard.getId(),
-                ResourceLocation.withDefaultNamespace("empty"), BardTrackPayload.STOP, 0f, 0, 0));
+                Identifier.withDefaultNamespace("empty"), BardTrackPayload.STOP, 0f, 0, 0));
     }
 }

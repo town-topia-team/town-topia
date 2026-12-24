@@ -30,7 +30,7 @@ final class EnchanterSounds {
         // What this tick has moved the clip on by; nothing is kept per enchanter, one that comes back into view is another object
         double now = npc.enchanterClipTicks(), before = now - npc.workClipSpeed();
         Minecraft game = Minecraft.getInstance();
-        if (game.player == null || game.gameRenderer.getMainCamera().getPosition().distanceToSqr(npc.position()) > REACH * REACH) return;
+        if (game.player == null || game.gameRenderer.getMainCamera().position().distanceToSqr(npc.position()) > REACH * REACH) return;
         EnchanterCues.between(clip, before, now, cue -> play(npc, cue, EnchanterSound.roomShare(npc, game.player)));
     }
 
@@ -63,8 +63,8 @@ final class EnchanterSounds {
             case CANE -> SoundEvents.GRASS_BREAK;
             case STALK -> SoundEvents.BAMBOO_PLACE;
             case TABLE -> SoundEvents.WOOD_PLACE;
-            case THREAD -> SoundEvents.LEASH_KNOT_PLACE;
-            case THREAD_SNAP -> SoundEvents.LEASH_KNOT_BREAK;
+            case THREAD -> SoundEvents.LEAD_TIED;
+            case THREAD_SNAP -> SoundEvents.LEAD_UNTIED;
             case WHOOSH -> SoundEvents.PLAYER_ATTACK_NODAMAGE;
             case SPELL -> SoundEvents.ENCHANTMENT_TABLE_USE;
             case INHALE -> SoundEvents.BREEZE_INHALE;

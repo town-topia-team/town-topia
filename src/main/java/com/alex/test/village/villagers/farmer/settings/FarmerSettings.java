@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer.settings;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.LegacyModId;
 import com.alex.test.entity.NpcEntity;
@@ -9,7 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
@@ -43,16 +45,16 @@ public final class FarmerSettings {
 
         public final String displayName;
         public final Item hoeItem;
-        public final ResourceLocation settingId;
+        public final Identifier settingId;
 
         HoeTier(String displayName, Item hoeItem) {
             this.displayName = displayName;
             this.hoeItem = hoeItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = Identifier.fromNamespaceAndPath(
                     DynamicVillages.MODID, "farmer_hoe_" + name().toLowerCase(Locale.ROOT));
         }
 
-        public static HoeTier bySettingId(ResourceLocation id) {
+        public static HoeTier bySettingId(Identifier id) {
             for (HoeTier tier : values()) if (tier.settingId.equals(id)) return tier;
             return null;
         }
@@ -78,29 +80,29 @@ public final class FarmerSettings {
 
         public final String displayName;
         public final Item axeItem;
-        public final ResourceLocation settingId;
+        public final Identifier settingId;
 
         AxeTier(String displayName, Item axeItem) {
             this.displayName = displayName;
             this.axeItem = axeItem;
-            this.settingId = ResourceLocation.fromNamespaceAndPath(
+            this.settingId = Identifier.fromNamespaceAndPath(
                     DynamicVillages.MODID, "farmer_axe_" + name().toLowerCase(Locale.ROOT));
         }
 
-        public static AxeTier bySettingId(ResourceLocation id) {
+        public static AxeTier bySettingId(Identifier id) {
             for (AxeTier tier : values()) if (tier.settingId.equals(id)) return tier;
             return null;
         }
     }
 
-    public static final ResourceLocation WORKS_SETTING_ID = id("farmer_works");
-    public static final ResourceLocation HOE_CRAFT_SETTING_ID = id("farmer_hoe_allow_craft");
-    public static final ResourceLocation SHEARS_SETTING_ID = id("farmer_shears");
-    public static final ResourceLocation TURN_OFF_PLANTING_SETTING_ID = id("farmer_turn_off_planting");
-    public static final ResourceLocation USE_BONE_MEAL_SETTING_ID = id("farmer_use_bone_meal");
-    public static final ResourceLocation HARVESTING_SETTING_ID = id("farmer_harvesting");
-    public static final ResourceLocation TILLING_SETTING_ID = id("farmer_tilling");
-    public static final ResourceLocation COMPOST_SETTING_ID = id("farmer_compost");
+    public static final Identifier WORKS_SETTING_ID = id("farmer_works");
+    public static final Identifier HOE_CRAFT_SETTING_ID = id("farmer_hoe_allow_craft");
+    public static final Identifier SHEARS_SETTING_ID = id("farmer_shears");
+    public static final Identifier TURN_OFF_PLANTING_SETTING_ID = id("farmer_turn_off_planting");
+    public static final Identifier USE_BONE_MEAL_SETTING_ID = id("farmer_use_bone_meal");
+    public static final Identifier HARVESTING_SETTING_ID = id("farmer_harvesting");
+    public static final Identifier TILLING_SETTING_ID = id("farmer_tilling");
+    public static final Identifier COMPOST_SETTING_ID = id("farmer_compost");
 
     public static final int PLANT_LEAVE = 0;
     public static final int PLANT_REPLANT = 1;
@@ -136,8 +138,8 @@ public final class FarmerSettings {
 
     public boolean works() {
         CompoundTag tag = readTag();
-        if (tag.contains(WORKS)) return tag.getBoolean(WORKS);
-        return !tag.contains(LEGACY_WORKS) || tag.getBoolean(LEGACY_WORKS);
+        if (tag.contains(WORKS)) return tag.getBooleanOr(WORKS, false);
+        return !tag.contains(LEGACY_WORKS) || tag.getBooleanOr(LEGACY_WORKS, false);
     }
 
     public void setWorks(boolean enabled) {
@@ -145,12 +147,12 @@ public final class FarmerSettings {
     }
 
     public boolean isPlantEnabled(Item plantingItem) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(plantingItem);
+        Identifier id = BuiltInRegistries.ITEM.getKey(plantingItem);
         return id != null && !disabledPlants().contains(id);
     }
 
     public int plantMode(Item plantingItem) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(plantingItem);
+        Identifier id = BuiltInRegistries.ITEM.getKey(plantingItem);
         if (id == null || disabledPlants().contains(id)) return PLANT_LEAVE;
         // Glow berries and the like are never planted: Harvest only at most.
         if (isHarvestOnly(plantingItem)) return PLANT_CUT_ONLY;
@@ -164,12 +166,12 @@ public final class FarmerSettings {
     }
 
     public void setPlantMode(Item plantingItem, int mode) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(plantingItem);
+        Identifier id = BuiltInRegistries.ITEM.getKey(plantingItem);
         if (id == null || !FarmerPlantingResources.isSupported(plantingItem)
                 || mode < PLANT_LEAVE || mode > PLANT_CUT_ONLY
                 || mode == PLANT_REPLANT && isHarvestOnly(plantingItem)) return;
-        Set<ResourceLocation> disabled = disabledPlants();
-        Set<ResourceLocation> noReplant = noReplantPlants();
+        Set<Identifier> disabled = disabledPlants();
+        Set<Identifier> noReplant = noReplantPlants();
         if (mode == PLANT_LEAVE) disabled.add(id);
         else disabled.remove(id);
         if (mode == PLANT_CUT_ONLY) noReplant.add(id);
@@ -179,15 +181,15 @@ public final class FarmerSettings {
         writeTag().put(NO_REPLANT_PLANTS, toList(noReplant));
     }
 
-    private static ListTag toList(Set<ResourceLocation> ids) {
+    private static ListTag toList(Set<Identifier> ids) {
         ListTag list = new ListTag();
-        ids.stream().map(ResourceLocation::toString).sorted()
+        ids.stream().map(Identifier::toString).sorted()
                 .map(StringTag::valueOf).forEach(list::add);
         return list;
     }
 
     public boolean turnOffPlanting() {
-        return readTag().getBoolean(TURN_OFF_PLANTING);
+        return readTag().getBooleanOr(TURN_OFF_PLANTING, false);
     }
 
     public void setTurnOffPlanting(boolean disabled) {
@@ -204,7 +206,7 @@ public final class FarmerSettings {
      */
     public boolean allowHoeCrafting() {
         CompoundTag tag = readTag();
-        return !tag.contains(ALLOW_HOE_CRAFT) || tag.getBoolean(ALLOW_HOE_CRAFT);
+        return !tag.contains(ALLOW_HOE_CRAFT) || tag.getBooleanOr(ALLOW_HOE_CRAFT, false);
     }
 
     public void setAllowHoeCrafting(boolean enabled) {
@@ -213,7 +215,7 @@ public final class FarmerSettings {
 
     public boolean allowShears() {
         CompoundTag tag = readTag();
-        return !tag.contains(ALLOW_SHEARS) || tag.getBoolean(ALLOW_SHEARS);
+        return !tag.contains(ALLOW_SHEARS) || tag.getBooleanOr(ALLOW_SHEARS, false);
     }
 
     public void setAllowShears(boolean enabled) {
@@ -223,7 +225,7 @@ public final class FarmerSettings {
     /** "Fertilizing": uses bone meal on crops now and then, more often while the village is short of food. */
     public boolean useBoneMeal() {
         CompoundTag tag = readTag();
-        return !tag.contains(USE_BONE_MEAL) || tag.getBoolean(USE_BONE_MEAL);
+        return !tag.contains(USE_BONE_MEAL) || tag.getBooleanOr(USE_BONE_MEAL, false);
     }
 
     public void setUseBoneMeal(boolean enabled) {
@@ -232,7 +234,7 @@ public final class FarmerSettings {
 
     /** Saved the way {@link #turnOffPlanting} is: missing means harvesting is on. */
     public boolean turnOffHarvesting() {
-        return readTag().getBoolean(TURN_OFF_HARVESTING);
+        return readTag().getBooleanOr(TURN_OFF_HARVESTING, false);
     }
 
     public void setTurnOffHarvesting(boolean disabled) {
@@ -247,7 +249,7 @@ public final class FarmerSettings {
      */
     public boolean tilling() {
         CompoundTag tag = readTag();
-        return !tag.contains(TILLING) || tag.getBoolean(TILLING);
+        return !tag.contains(TILLING) || tag.getBooleanOr(TILLING, false);
     }
 
     public void setTilling(boolean enabled) {
@@ -274,7 +276,7 @@ public final class FarmerSettings {
     /** Turns surplus seeds, saplings and other plant scraps from storage into bone meal. */
     public boolean compost() {
         CompoundTag tag = readTag();
-        return !tag.contains(COMPOST) || tag.getBoolean(COMPOST);
+        return !tag.contains(COMPOST) || tag.getBooleanOr(COMPOST, false);
     }
 
     public void setCompost(boolean enabled) {
@@ -284,7 +286,7 @@ public final class FarmerSettings {
     public boolean isHoeTierAllowed(HoeTier tier) {
         CompoundTag tag = readTag();
         String key = HOE_TIER_PREFIX + tier.name();
-        return !tag.contains(key) || tag.getBoolean(key);
+        return !tag.contains(key) || tag.getBooleanOr(key, false);
     }
 
     public void setHoeTierAllowed(HoeTier tier, boolean enabled) {
@@ -302,7 +304,7 @@ public final class FarmerSettings {
     public boolean isAxeTierAllowed(AxeTier tier) {
         CompoundTag tag = readTag();
         String key = AXE_TIER_PREFIX + tier.name();
-        return !tag.contains(key) || tag.getBoolean(key);
+        return !tag.contains(key) || tag.getBooleanOr(key, false);
     }
 
     public void setAxeTierAllowed(AxeTier tier, boolean enabled) {
@@ -317,47 +319,47 @@ public final class FarmerSettings {
         return allowed;
     }
 
-    private Set<ResourceLocation> disabledPlants() {
-        Set<ResourceLocation> disabled = new LinkedHashSet<>();
+    private Set<Identifier> disabledPlants() {
+        Set<Identifier> disabled = new LinkedHashSet<>();
         CompoundTag settings = readTag();
-        ListTag list = settings.getList(DISABLED_PLANTS, Tag.TAG_STRING);
+        ListTag list = LegacyNbt.list(settings, DISABLED_PLANTS, Tag.TAG_STRING);
         for (int i = 0; i < list.size(); i++) {
-            ResourceLocation id = LegacyModId.parse(list.getString(i));
+            Identifier id = LegacyModId.parse(list.getStringOr(i, ""));
             if (id != null) disabled.add(id);
         }
         if (!settings.contains(DISABLED_PLANTS)
-                && settings.contains(LEGACY_ALLOWED_CROPS, Tag.TAG_COMPOUND)) {
-            CompoundTag legacy = settings.getCompound(LEGACY_ALLOWED_CROPS);
-            for (String key : legacy.getAllKeys()) {
-                ResourceLocation id = LegacyModId.parse(key);
-                if (id != null && !legacy.getBoolean(key)) disabled.add(id);
+                && LegacyNbt.contains(settings, LEGACY_ALLOWED_CROPS, Tag.TAG_COMPOUND)) {
+            CompoundTag legacy = settings.getCompoundOrEmpty(LEGACY_ALLOWED_CROPS);
+            for (String key : legacy.keySet()) {
+                Identifier id = LegacyModId.parse(key);
+                if (id != null && !legacy.getBooleanOr(key, false)) disabled.add(id);
             }
         }
         return disabled;
     }
 
-    private Set<ResourceLocation> noReplantPlants() {
-        Set<ResourceLocation> result = new LinkedHashSet<>();
-        ListTag list = readTag().getList(NO_REPLANT_PLANTS, Tag.TAG_STRING);
+    private Set<Identifier> noReplantPlants() {
+        Set<Identifier> result = new LinkedHashSet<>();
+        ListTag list = LegacyNbt.list(readTag(), NO_REPLANT_PLANTS, Tag.TAG_STRING);
         for (int i = 0; i < list.size(); i++) {
-            ResourceLocation id = LegacyModId.parse(list.getString(i));
+            Identifier id = LegacyModId.parse(list.getStringOr(i, ""));
             if (id != null) result.add(id);
         }
         return result;
     }
 
     private CompoundTag readTag() {
-        CompoundTag tag = farmer.getBrainData().getCompound(SETTINGS);
+        CompoundTag tag = farmer.getBrainData().getCompoundOrEmpty(SETTINGS);
         migrate(tag);
         return tag;
     }
 
     private CompoundTag writeTag() {
         CompoundTag brainData = farmer.getBrainData();
-        if (!brainData.contains(SETTINGS, Tag.TAG_COMPOUND)) {
+        if (!LegacyNbt.contains(brainData, SETTINGS, Tag.TAG_COMPOUND)) {
             brainData.put(SETTINGS, new CompoundTag());
         }
-        CompoundTag tag = brainData.getCompound(SETTINGS);
+        CompoundTag tag = brainData.getCompoundOrEmpty(SETTINGS);
         migrate(tag);
         return tag;
     }
@@ -372,17 +374,17 @@ public final class FarmerSettings {
      */
     private static void migrate(CompoundTag tag) {
         if (tag.contains(LEGACY_BONE_MEAL_ONLY)) {
-            if (tag.getBoolean(LEGACY_BONE_MEAL_ONLY)) {
+            if (tag.getBooleanOr(LEGACY_BONE_MEAL_ONLY, false)) {
                 tag.putBoolean(TURN_OFF_PLANTING, true);
                 tag.putBoolean(TURN_OFF_HARVESTING, true);
                 tag.putBoolean(USE_BONE_MEAL, true);
             }
             tag.remove(LEGACY_BONE_MEAL_ONLY);
         }
-        if (!tag.contains(TILLING)) tag.putBoolean(TILLING, !tag.getBoolean(TURN_OFF_PLANTING));
+        if (!tag.contains(TILLING)) tag.putBoolean(TILLING, !tag.getBooleanOr(TURN_OFF_PLANTING, false));
     }
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, path);
     }
 }

@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 
@@ -18,7 +20,7 @@ final class SettingsHeading {
     /** Draws the heading in a 20 px tall slot, like the rows around it. */
     static void draw(GuiGraphics graphics, Font font, int x, int y, int width, String label) {
         int textX = x + 4;
-        graphics.drawString(font, label, textX, y + 8, TEXT, false);
+        LegacyGui.text(graphics, font, label, textX, y + 8, TEXT, false);
         int ruleX = textX + font.width(label) + 6;
         if (ruleX < x + width - 4) graphics.fill(ruleX, y + 12, x + width - 4, y + 13, RULE);
     }

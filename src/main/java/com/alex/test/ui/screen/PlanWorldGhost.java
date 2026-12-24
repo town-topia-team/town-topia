@@ -1,18 +1,18 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.alex.test.ui.render.GpuMesh;
+import com.alex.test.ui.render.UiRender;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexBuffer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.systems.RenderPass;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
@@ -24,10 +24,13 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 /**
  * The Builder's plan's blueprint, drawn see-through in the real world.
@@ -56,14 +59,9 @@ final class PlanWorldGhost {
     private static final int RED_BLOCK = 0x70E05040, RED_COLUMN = 0x50E07A6E;
     private static final int GOOD_LINE = 0xFF7FE08A, BAD_LINE = 0xFFFF6A5E;
 
-    private static final RenderType GHOST = RenderType.create("dynamicvillages_plan_ghost",
-            DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS, 256, false, true,
-            RenderType.CompositeState.builder()
-                    .setLightmapState(RenderStateShard.LIGHTMAP)
-                    .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
-                    .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                    .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                    .createCompositeState(false));
+    /** The ghost's tint and strength (1.21.1's shader colour): green where it fits, red where it can't go. */
+    private static final Vector4f GOOD_TINT = new Vector4f(0.75F, 1.0F, 0.8F, 0.55F);
+    private static final Vector4f BAD_TINT = new Vector4f(1.0F, 0.6F, 0.55F, 0.55F);
 
     private final BuilderPlanClient.Carried carried;
     private final BlueprintGhost ghost = new BlueprintGhost();
@@ -97,7 +95,7 @@ final class PlanWorldGhost {
     private int recordIndex;
     /** One layer at a time: the highest layer shown, or -1 for the whole blueprint. */
     private int layer = -1;
-    @Nullable private VertexBuffer blocks, boxes, red, frame;
+    @Nullable private GpuMesh blocks, boxes, red, frame;
     private boolean redDirty, frameDirty;
 
     PlanWorldGhost(BuilderPlanClient.Carried carried) {
@@ -266,9 +264,9 @@ final class PlanWorldGhost {
         if (hit.getType() == HitResult.Type.MISS) return;
         BlockPos spot = hit.getBlockPos().relative(hit.getDirection());
         int y = spot.getY();
-        for (int i = 0; i < GROUND_SEARCH && y > world.getMinBuildHeight(); i++) {
+        for (int i = 0; i < GROUND_SEARCH && y > world.getMinY(); i++) {
             BlockPos below = new BlockPos(spot.getX(), y - 1, spot.getZ());
-            if (world.getBlockState(below).blocksMotion()) break;
+            if (Legacy.blocksMotion(world.getBlockState(below))) break;
             y--;
         }
         centreX = spot.getX();
@@ -341,59 +339,39 @@ final class PlanWorldGhost {
     // Drawing
     // =========================================================================
 
-    /** Draws the ghost; {@code cameraPos} is where the camera stands. Render thread. */
-    void render(Minecraft minecraft, Vec3 cameraPos) {
+    /**
+     * Bakes and uploads what changed (a slice of a big ghost per frame). Render thread, outside any render pass:
+     * {@code RenderLevelStageEvent.AfterLevel}, before {@link #draw}.
+     */
+    void prepare(Minecraft minecraft) {
         BlueprintGhost.Shape shape = ghost.shape();
         if (shape == null || origin == null || minecraft.level == null) return;
         if (!blocksBaked) bake(minecraft, minecraft.level, shape);
         if (redDirty) buildRed();
         if (frameDirty) buildFrame(shape);
+    }
 
-        Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(
+    /**
+     * Draws the ghost over the finished world ({@link com.alex.test.ui.render.WorldPass}); {@code viewRotation} is
+     * the level's model-view, {@code cameraPos} where the camera stands.
+     */
+    void draw(RenderPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
+        if (ghost.shape() == null || origin == null) return;
+        Matrix4f modelView = new Matrix4f(viewRotation).translate(
                 (float) (origin.getX() - cameraPos.x), (float) (origin.getY() - cameraPos.y),
                 (float) (origin.getZ() - cameraPos.z));
-        Matrix4f projection = RenderSystem.getProjectionMatrix();
-        boolean good = valid();
-
         if (blocks != null) {
-            GHOST.setupRenderState();
-            ShaderInstance shader = RenderSystem.getShader();
-            if (shader != null) {
-                if (good) {
-                    RenderSystem.setShaderColor(0.75F, 1.0F, 0.8F, 0.55F);
-                } else {
-                    RenderSystem.setShaderColor(1.0F, 0.6F, 0.55F, 0.55F);
-                }
-                blocks.bind();
-                // Depth first, then colour where it matches: only the nearest faces show.
-                RenderSystem.depthMask(true);
-                RenderSystem.colorMask(false, false, false, false);
-                blocks.drawWithShader(modelView, projection, shader);
-                RenderSystem.colorMask(true, true, true, true);
-                RenderSystem.depthMask(false);
-                RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
-                blocks.drawWithShader(modelView, projection, shader);
-                VertexBuffer.unbind();
-                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-                RenderSystem.depthMask(true);
-            }
-            GHOST.clearRenderState();
+            Vector4f tint = valid() ? GOOD_TINT : BAD_TINT;
+            List<UiRender.Texture> textures = UiRender.blockTextures(true);
+            // Depth first, then colour where it matches: only the nearest faces show.
+            blocks.draw(pass, UiRender.GHOST_DEPTH, modelView, tint, textures);
+            blocks.draw(pass, UiRender.GHOST_COLOR, modelView, tint, textures);
         }
-
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        if (boxes != null) VillageModelView.drawBuffer(boxes, modelView, projection);
-        VillageModelView.drawBuffer(red, modelView, projection);
+        // See-through boxes: depth tested, not written, both sides.
+        GpuMesh.draw(boxes, pass, UiRender.QUADS_SEE_THROUGH, modelView);
+        GpuMesh.draw(red, pass, UiRender.QUADS_SEE_THROUGH, modelView);
         // The frame shows through everything, so the spot can be found behind hills and walls.
-        RenderSystem.disableDepthTest();
-        VillageModelView.drawBuffer(frame, modelView, projection);
-        RenderSystem.enableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.depthMask(true);
-        RenderSystem.disableBlend();
+        GpuMesh.draw(frame, pass, UiRender.LINES_ON_TOP, modelView);
     }
 
     /** The blocks (or column boxes for a big one) into a static buffer, once per turned shape. */
@@ -427,7 +405,7 @@ final class PlanWorldGhost {
             for (BlueprintGhost.Recording recording : recordings) {
                 recording.vertices().replay(out, identity, normal, plain);
             }
-            blocks = VillageModelView.upload(blocks, out, VertexBuffer.Usage.STATIC);
+            blocks = GpuMesh.upload(blocks, out);
         }
     }
 
@@ -443,7 +421,7 @@ final class PlanWorldGhost {
                 VillageModelView.box(out, b[0] - 0.02F, b[1] - 0.02F, b[2] - 0.02F, b[0] + 1.02F, b[1] + 1.02F,
                         b[2] + 1.02F, RED_BLOCK);
             }
-            red = VillageModelView.upload(red, out, VertexBuffer.Usage.DYNAMIC);
+            red = GpuMesh.upload(red, out);
         }
     }
 
@@ -453,7 +431,7 @@ final class PlanWorldGhost {
             BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             VillageModelView.outline(out, 0, 0, 0, shape.sizeX(), shape.sizeY(), shape.sizeZ(),
                     valid() ? GOOD_LINE : BAD_LINE);
-            frame = VillageModelView.upload(frame, out, VertexBuffer.Usage.DYNAMIC);
+            frame = GpuMesh.upload(frame, out);
         }
     }
 

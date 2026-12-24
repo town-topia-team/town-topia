@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.archer.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.entity.NpcEntity;
@@ -18,7 +20,7 @@ import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.block.BellBlock;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -49,8 +51,8 @@ final class LookoutWatch {
     /** How far out it looks: over the village, not at its feet. */
     private static final double LOOK_DISTANCE = 16.0D;
     private static final double ARRIVED_SQ = 1.5D * 1.5D;
-    private static final ResourceLocation SURE_FOOTED =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "lookout_sure_footed");
+    private static final Identifier SURE_FOOTED =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "lookout_sure_footed");
     /** Knockback resistance while on the platform: most of a blow is shrugged off. */
     private static final double SURE_FOOTED_AMOUNT = 0.8D;
 
@@ -270,7 +272,7 @@ final class LookoutWatch {
         }
         ringFromHere = false;
         npc.getLookControl().setLookAt(bell.getX() + 0.5D, bell.getY() + 0.5D, bell.getZ() + 0.5D, 30f, 30f);
-        npc.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, InteractionHand.MAIN_HAND);
         bellBlock.attemptToRing(npc, ctx.level(), bell, null);
         GuardAlertSystem.soundTowerAlarm(ctx.mgr(), ctx.level());
         WatchtowerDuty.markRung(ctx.level(), tower);

@@ -39,7 +39,7 @@ public final class DiaryWork {
     public static void count(Activity.Context ctx, String kind, int amount) {
         if (amount <= 0 || ctx.npc() == null) return;
         CompoundTag counts = countsOf(ctx);
-        counts.putInt(kind, Math.min(1_000_000, counts.getInt(kind) + amount));
+        counts.putInt(kind, Math.min(1_000_000, counts.getIntOr(kind, 0) + amount));
     }
 
     /** {@code amount} more of one dish or thing; the diary names the one made most. */
@@ -56,7 +56,7 @@ public final class DiaryWork {
     public static void most(Activity.Context ctx, String kind, int amount) {
         if (amount <= 0 || ctx.npc() == null) return;
         CompoundTag counts = countsOf(ctx);
-        counts.putInt(kind, Math.max(counts.getInt(kind), amount));
+        counts.putInt(kind, Math.max(counts.getIntOr(kind, 0), amount));
     }
 
     /** This page's counts, for something finished now. */
@@ -64,7 +64,7 @@ public final class DiaryWork {
         long now = ctx.level().getDayTime();
         CompoundTag job = today(ctx.npc(), now);
         job.putLong(TAG_LAST, DiaryBook.ticksOnPage(ctx.npc(), now));
-        return job.getCompound(TAG_COUNTS);
+        return job.getCompoundOrEmpty(TAG_COUNTS);
     }
 
     /**
@@ -74,9 +74,9 @@ public final class DiaryWork {
     private static CompoundTag today(NpcEntity npc, long dayTime) {
         CompoundTag data = npc.getBrainData();
         long page = DiaryBook.pageOf(npc, dayTime);
-        CompoundTag job = data.getCompound(TAG);
-        if (job.contains(TAG_COUNTS) && job.getLong(TAG_PAGE) == page) return job;
-        if (job.contains(TAG_LAST) && job.getLong(TAG_PAGE) < page) tell(npc, job, job.getLong(TAG_LAST));
+        CompoundTag job = data.getCompoundOrEmpty(TAG);
+        if (job.contains(TAG_COUNTS) && job.getLongOr(TAG_PAGE, 0L) == page) return job;
+        if (job.contains(TAG_LAST) && job.getLongOr(TAG_PAGE, 0L) < page) tell(npc, job, job.getLongOr(TAG_LAST, 0L));
         job = new CompoundTag();
         job.putLong(TAG_PAGE, page);
         job.put(TAG_COUNTS, new CompoundTag());
@@ -103,11 +103,11 @@ public final class DiaryWork {
     /** Writes the page's work at {@code ticks}: nothing when nothing was done, or when nothing came on top since it was told.
      *  The page shows the last telling only. */
     private static void tell(NpcEntity npc, CompoundTag job, long ticks) {
-        List<String[]> lines = lines(job.getCompound(TAG_COUNTS), job.getLong(TAG_PAGE));
+        List<String[]> lines = lines(job.getCompoundOrEmpty(TAG_COUNTS), job.getLongOr(TAG_PAGE, 0L));
         String all = lines.stream().map(line -> String.join(" ", line)).collect(Collectors.joining(";"));
-        if (lines.isEmpty() || all.equals(job.getString(TAG_SAID))) return;
+        if (lines.isEmpty() || all.equals(job.getStringOr(TAG_SAID, ""))) return;
         job.putString(TAG_SAID, all);
-        for (String[] line : lines) DiaryBook.addTo(npc, job.getLong(TAG_PAGE), ticks, "JOB", line);
+        for (String[] line : lines) DiaryBook.addTo(npc, job.getLongOr(TAG_PAGE, 0L), ticks, "JOB", line);
     }
 
     /**
@@ -117,8 +117,8 @@ public final class DiaryWork {
     private static List<String[]> lines(CompoundTag counts, long page) {
         Map<String, Integer> kinds = new LinkedHashMap<>();
         Map<String, String> items = new LinkedHashMap<>();
-        for (String key : counts.getAllKeys().stream().sorted().toList()) {
-            int slash = key.indexOf(OF), count = counts.getInt(key);
+        for (String key : counts.keySet().stream().sorted().toList()) {
+            int slash = key.indexOf(OF), count = counts.getIntOr(key, 0);
             String kind = slash < 0 ? key : key.substring(0, slash);
             if (kind.equals("DISH")) {
                 if (count <= kinds.getOrDefault(kind, 0)) continue;

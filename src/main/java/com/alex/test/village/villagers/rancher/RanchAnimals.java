@@ -1,9 +1,11 @@
 package com.alex.test.village.villagers.rancher;
 
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Sheep;
+
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
@@ -66,7 +68,7 @@ public final class RanchAnimals {
 
     /** Wool item of {@code color}; also for a lamb born while nobody was near (economy/away). */
     public static Item woolFor(DyeColor color) {
-        Item wool = BuiltInRegistries.ITEM.getOptional(ResourceLocation.withDefaultNamespace(
+        Item wool = BuiltInRegistries.ITEM.getOptional(Identifier.withDefaultNamespace(
                 color.getName() + "_wool")).orElse(Items.WHITE_WOOL);
         return wool == Items.AIR ? Items.WHITE_WOOL : wool;
     }

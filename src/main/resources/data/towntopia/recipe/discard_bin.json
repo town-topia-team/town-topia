@@ -2,8 +2,8 @@
   "type": "minecraft:crafting_shapeless",
   "category": "misc",
   "ingredients": [
-    { "item": "minecraft:barrel" },
-    { "item": "minecraft:lava_bucket" }
+    "minecraft:barrel",
+    "minecraft:lava_bucket"
   ],
   "result": {
     "count": 1,

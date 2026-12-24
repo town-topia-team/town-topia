@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.item.Item;
@@ -25,7 +25,7 @@ public final class CropDefinitionParser {
 
     private CropDefinitionParser() {}
 
-    public static CropDefinition parse(ResourceLocation id, JsonObject json) {
+    public static CropDefinition parse(Identifier id, JsonObject json) {
         ItemMatcher plantingItem = parseItemMatcher(json.get("planting_item"), "planting_item");
         BlockMatcher cropBlock = parseBlockMatcher(json.get("crop_block"), "crop_block");
         CropMaturity maturity = parseMaturity(GsonHelper.getAsJsonObject(json, "maturity"));
@@ -104,10 +104,10 @@ public final class CropDefinitionParser {
     private static ItemMatcher parseItemMatcherElement(JsonElement element, String field) {
         String raw = element.getAsString();
         if (raw.startsWith("#")) {
-            TagKey<Item> tag = TagKey.create(Registries.ITEM, ResourceLocation.parse(raw.substring(1)));
+            TagKey<Item> tag = TagKey.create(Registries.ITEM, Identifier.parse(raw.substring(1)));
             return new ItemMatcher.Tagged(tag);
         }
-        Item item = BuiltInRegistries.ITEM.getOptional(ResourceLocation.parse(raw))
+        Item item = BuiltInRegistries.ITEM.getOptional(Identifier.parse(raw))
                 .orElseThrow(() -> new JsonParseException("Unknown item in " + field + ": " + raw));
         return new ItemMatcher.Single(item);
     }
@@ -125,10 +125,10 @@ public final class CropDefinitionParser {
     private static BlockMatcher parseBlockMatcherElement(JsonElement element, String field) {
         String raw = element.getAsString();
         if (raw.startsWith("#")) {
-            TagKey<Block> tag = TagKey.create(Registries.BLOCK, ResourceLocation.parse(raw.substring(1)));
+            TagKey<Block> tag = TagKey.create(Registries.BLOCK, Identifier.parse(raw.substring(1)));
             return new BlockMatcher.Tagged(tag);
         }
-        Block block = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.parse(raw))
+        Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(raw))
                 .orElseThrow(() -> new JsonParseException("Unknown block in " + field + ": " + raw));
         return new BlockMatcher.Single(block);
     }

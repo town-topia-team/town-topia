@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
@@ -53,17 +55,17 @@ public final class WikiPanel {
     public void render(GuiGraphics graphics, int left, int top, int frameHeight, int mouseX, int mouseY) {
         int x = left + contentX;
         boolean backHovered = inside(mouseX, mouseY, x, top + HEADER_Y, backW(), HEADER_H);
-        graphics.drawString(font, backLabel(), x + 2, top + 8, backHovered ? TEXT : MUTED, false);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.wiki", "Wiki"), x + backW() + 8, top + 8, TEXT, false);
+        LegacyGui.text(graphics, font, backLabel(), x + 2, top + 8, backHovered ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.wiki", "Wiki"), x + backW() + 8, top + 8, TEXT, false);
         graphics.fill(x, top + BODY_Y, left + windowWidth - contentX, top + frameHeight - contentX, PANEL_DARK);
 
         int cx = textX(left);
         int cy = top + BODY_Y + PAD;
         int width = textW();
-        graphics.drawString(font, Component.literal(Tr.s("guide.dynamicvillages.wiki.title", "The TownTopia Wiki"))
+        LegacyGui.text(graphics, font, Component.literal(Tr.s("guide.dynamicvillages.wiki.title", "The TownTopia Wiki"))
                 .withStyle(ChatFormatting.BOLD), cx, cy, GOLD, false);
         graphics.fill(cx, cy + 12, cx + width, cy + 13, PANEL_BORDER);
-        graphics.drawString(font, StorageUi.trim(font,
+        LegacyGui.text(graphics, font, StorageUi.trim(font,
                 Tr.s("guide.dynamicvillages.wiki.intro", "Click a page to open it in your browser."), width),
                 cx, cy + HEADING_H + GAP, MUTED, false);
 
@@ -78,7 +80,7 @@ public final class WikiPanel {
     public void renderTooltip(GuiGraphics graphics, int left, int top, int mouseX, int mouseY) {
         List<TownTopiaWiki.Page> pages = TownTopiaWiki.pages();
         int hovered = cardAt(mouseX, mouseY, left, top, pages.size());
-        if (hovered >= 0) graphics.renderTooltip(font, TownTopiaWiki.tooltip(pages.get(hovered).url()), mouseX, mouseY);
+        if (hovered >= 0) graphics.setTooltipForNextFrame(font, TownTopiaWiki.tooltip(pages.get(hovered).url()), mouseX, mouseY);
     }
 
     public Click mouseClicked(Screen screen, double mouseX, double mouseY, int button, int left, int top) {

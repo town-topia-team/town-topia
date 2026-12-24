@@ -10,12 +10,10 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.cache.object.GeoCube;
-import software.bernie.geckolib.cache.object.GeoQuad;
-import software.bernie.geckolib.cache.object.GeoVertex;
-import software.bernie.geckolib.renderer.GeoRenderer;
-
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.cache.model.cuboid.GeoCube;
+import software.bernie.geckolib.cache.model.GeoQuad;
+import software.bernie.geckolib.cache.model.GeoVertex;
 import java.util.Map;
 
 /**
@@ -158,9 +156,25 @@ final class BentLimb {
      * spyglass or a zoom mod narrows the field of view, and this grows with it.
      */
     static float pixelsPerBlock(float distance) {
-        float m11 = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11();
+        float m11 = projectionM11;
         int height = net.minecraft.client.Minecraft.getInstance().getWindow().getHeight();
         return height * m11 * 0.5f / distance;
+    }
+
+    /**
+     * The projection's second diagonal entry for the frame being drawn (no global projection to ask): set by the
+     * villager renderer before each body walk ({@link #projectionM11()} on 1.21.11, the camera state on 26.3).
+     */
+    static volatile float projectionM11 = 1.7f;
+
+    /**
+     * The projection's second diagonal entry, 1 / tan(fov / 2). 1.21.11 keeps the frame's projection out of reach
+     * (1.21.11 hands it over in the camera state), so it comes from the FOV setting; sprint and potion FOV changes are
+     * left out, which moves the limb-detail distance by a few percent at most.
+     */
+    static float projectionM11() {
+        double fov = Math.toRadians(net.minecraft.client.Minecraft.getInstance().options.fov().get());
+        return (float) (1.0 / Math.tan(fov / 2.0));
     }
 
     /** Steps used to integrate the centreline, over the whole limb. */
@@ -248,7 +262,9 @@ final class BentLimb {
     static final class Dispatcher {
         private final java.util.Set<String> drawnByUpper = new java.util.HashSet<>();
         /** Draws the cubes of a blocky limb, the way the renderer draws any other cube. */
-        private final GeoRenderer<?> renderer;
+        private final Object renderer;
+        /** The villager being drawn (GeckoLib 5's renderer holds none): set by the renderer before its bone walk. */
+        @org.jspecify.annotations.Nullable Object current;
         /**
          * The detail tier each limb of each villager was drawn at last, for the dead
          * band. Keyed by the entity itself (identity); forgotten with it. Render thread only.
@@ -258,7 +274,7 @@ final class BentLimb {
                 java.util.List.of("left_arm", "right_arm", "left_leg", "right_leg");
         private static final Vector3f SCALE = new Vector3f();
 
-        Dispatcher(GeoRenderer<?> renderer) {
+        Dispatcher(Object renderer) {
             this.renderer = renderer;
         }
 
@@ -288,7 +304,7 @@ final class BentLimb {
             float limbPx = pixelsPerBlock(distance) * LIMB_HEIGHT * scale;
             int earned = tierEarned(limbPx);
             int cap = DetailCull.limbTierCap();
-            Object who = renderer.getAnimatable();
+            Object who = current;
             int index = LIMB_ORDER.indexOf(limb);
             if (who == null || index < 0)
                 return Math.max(earned, cap);
@@ -309,10 +325,10 @@ final class BentLimb {
             // No rig check: both rigs are run through tools/bendify_model.py, so both
             // carry an elbow and a knee under the names below. A rig that does not
             // falls out at the childNamed() lookup and draws the ordinary way.
-            if (drawnByUpper.remove(bone.getName()))
+            if (drawnByUpper.remove(bone.name()))
                 return true;
 
-            String lower = LIMBS.get(bone.getName());
+            String lower = LIMBS.get(bone.name());
             if (lower == null)
                 return false;
             // A new limb: forget what the last one drawn left behind (plan BF2, BF3). Its lower half
@@ -320,14 +336,14 @@ final class BentLimb {
             // villager's straight forearm; a hidden upper must not lend its held item the last
             // villager's arm shape.
             drawnByUpper.remove(lower);
-            LAST_SHAPE.remove(bone.getName());
-            if (bone.isHidden())
+            LAST_SHAPE.remove(bone.name());
+            if (GeoCompat.isHidden(bone))
                 return false;
 
             Matrix4f pose = poseStack.last().pose();
             float scale = pose.getScale(SCALE).y();
             float distance = distanceOf(pose, scale);
-            int tier = tierFor(bone.getName(), distance, scale);
+            int tier = tierFor(bone.name(), distance, scale);
             boolean blocky = ClientConfig.blockyLimbs() || tier == TIER_BLOCKY;
             int bands = tier == TIER_SMOOTH ? BANDS : tier == TIER_MEDIUM ? MEDIUM_BANDS : SIMPLE_BANDS;
             boolean drawn = blocky
@@ -362,25 +378,25 @@ final class BentLimb {
         float top = Float.NEGATIVE_INFINITY, bottom = Float.POSITIVE_INFINITY, joinY = Float.POSITIVE_INFINITY;
         float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
-        for (GeoCube cube : upper.getCubes()) {
+        for (GeoCube cube : GeoCompat.cubes(upper)) {
             for (GeoQuad quad : cube.quads()) {
                 if (quad == null)
                     continue;
                 for (GeoVertex v : quad.vertices()) {
-                    top = Math.max(top, v.position().y());
-                    joinY = Math.min(joinY, v.position().y());
-                    minX = Math.min(minX, v.position().x());
-                    maxX = Math.max(maxX, v.position().x());
-                    minZ = Math.min(minZ, v.position().z());
-                    maxZ = Math.max(maxZ, v.position().z());
+                    top = Math.max(top, v.posY());
+                    joinY = Math.min(joinY, v.posY());
+                    minX = Math.min(minX, v.posX());
+                    maxX = Math.max(maxX, v.posX());
+                    minZ = Math.min(minZ, v.posZ());
+                    maxZ = Math.max(maxZ, v.posZ());
                 }
             }
         }
-        for (GeoCube cube : lower.getCubes())
+        for (GeoCube cube : GeoCompat.cubes(lower))
             for (GeoQuad quad : cube.quads())
                 if (quad != null)
                     for (GeoVertex v : quad.vertices())
-                        bottom = Math.min(bottom, v.position().y());
+                        bottom = Math.min(bottom, v.posY());
 
         if (top <= joinY || joinY <= bottom)
             return null;
@@ -426,7 +442,7 @@ final class BentLimb {
      *         if this bone is not a limb
      */
     static Grip handGrip(GeoBone upper, float up, float side, float forward) {
-        GeoBone lower = childNamed(upper, LIMBS.get(upper.getName()));
+        GeoBone lower = childNamed(upper, LIMBS.get(upper.name()));
         if (lower == null)
             return null;
 
@@ -440,7 +456,7 @@ final class BentLimb {
 
         // No shape means the joint was straight enough this frame that both halves drew
         // as plain boxes, and then the rest point is already where the hand is.
-        Shape shape = LAST_SHAPE.get(upper.getName());
+        Shape shape = LAST_SHAPE.get(upper.name());
         return shape == null ? new Grip(rest, new Quaternionf()) : shape.grip(rest);
     }
 
@@ -451,7 +467,7 @@ final class BentLimb {
      * false, leaving the stack untouched, if this bone is not a limb.
      */
     static boolean toRigidHandPoint(PoseStack poseStack, GeoBone upper, float up, float side, float forward) {
-        GeoBone lower = childNamed(upper, LIMBS.get(upper.getName()));
+        GeoBone lower = childNamed(upper, LIMBS.get(upper.name()));
         if (lower == null)
             return false;
         Extent extent = extent(upper, lower, fastMaths);
@@ -472,8 +488,8 @@ final class BentLimb {
      */
     static boolean render(PoseStack poseStack, GeoBone upper, VertexConsumer buffer,
                           int packedLight, int packedOverlay, int colour, int bands) {
-        GeoBone lower = childNamed(upper, LIMBS.get(upper.getName()));
-        if (lower == null || lower.isHidden())
+        GeoBone lower = childNamed(upper, LIMBS.get(upper.name()));
+        if (lower == null || GeoCompat.isHidden(lower))
             return false;
 
         // The limb's set-up (measuring its boxes, the curve down it), timed apart (plan W0).
@@ -492,10 +508,10 @@ final class BentLimb {
             return false;
         }
 
-        Sweep sweep = (fast ? SWEEPS.computeIfAbsent(upper.getName(), name -> new Sweep(BANDS)) : new Sweep(bands))
+        Sweep sweep = (fast ? SWEEPS.computeIfAbsent(upper.name(), name -> new Sweep(BANDS)) : new Sweep(bands))
                 .set(axisAngle, extent.top(), extent.bottom(), extent.joinY(),
                      extent.centreX(), extent.centreZ(), extent.halfWidth(), bands, fast);
-        LAST_SHAPE.put(upper.getName(), sweep);
+        LAST_SHAPE.put(upper.name(), sweep);
         ClientCostLog.partEnd(ClientCostLog.Part.LIMB_SETUP, setUp);
 
         // Plans W4 + W5 (SkinFaces): faces the skin leaves empty are not written; back faces go only
@@ -503,10 +519,10 @@ final class BentLimb {
         int[] above = SkinFaces.masks(upper), below = SkinFaces.masks(lower);
         boolean closed = SkinFaces.tube(upper, lower) && sweep.foldFree(extent.halfWidth());
         LimbWriter writer = writer(sweep, poseStack.last(), buffer, packedLight, packedOverlay, colour, fast);
-        java.util.List<GeoCube> cubes = upper.getCubes();
+        java.util.List<GeoCube> cubes = GeoCompat.cubes(upper);
         for (int i = 0; i < cubes.size(); i++)
             writer.cube(cubes.get(i), SkinFaces.limbMask(above, i, closed));
-        cubes = lower.getCubes();
+        cubes = GeoCompat.cubes(lower);
         for (int i = 0; i < cubes.size(); i++)
             writer.cube(cubes.get(i), SkinFaces.limbMask(below, i, closed));
         VillagerFrameStats.limbQuads(writer.quads);
@@ -519,7 +535,7 @@ final class BentLimb {
      * into {@code dest}, which is set to no turn first.
      */
     private static Quaternionf jointOf(GeoBone lower, Quaternionf dest) {
-        return dest.identity().rotateZ(lower.getRotZ()).rotateY(lower.getRotY()).rotateX(lower.getRotX());
+        return dest.identity().rotateZ(GeoCompat.rotZ(lower)).rotateY(GeoCompat.rotY(lower)).rotateX(GeoCompat.rotX(lower));
     }
 
     /** The kept writer (plan W3) or, with the old maths, a new one per limb as before. */
@@ -541,10 +557,10 @@ final class BentLimb {
      * @return false if this bone is not a limb, or the joint is straight enough that
      *         the caller should just draw it normally
      */
-    private static boolean renderHinged(GeoRenderer<?> renderer, PoseStack poseStack, GeoBone upper,
+    private static boolean renderHinged(Object renderer, PoseStack poseStack, GeoBone upper,
                                         VertexConsumer buffer, int packedLight, int packedOverlay, int colour) {
-        GeoBone lower = childNamed(upper, LIMBS.get(upper.getName()));
-        if (lower == null || lower.isHidden())
+        GeoBone lower = childNamed(upper, LIMBS.get(upper.name()));
+        if (lower == null || GeoCompat.isHidden(lower))
             return false;
 
         long setUp = ClientCostLog.partStart();
@@ -563,16 +579,16 @@ final class BentLimb {
             return false;
         }
 
-        Hinge hinge = (fast ? HINGES.computeIfAbsent(upper.getName(), name -> new Hinge()) : new Hinge())
+        Hinge hinge = (fast ? HINGES.computeIfAbsent(upper.name(), name -> new Hinge()) : new Hinge())
                 .set(joint, extent.centreX(), extent.joinY(), extent.centreZ());
-        LAST_SHAPE.put(upper.getName(), hinge);
+        LAST_SHAPE.put(upper.name(), hinge);
         ClientCostLog.partEnd(ClientCostLog.Part.LIMB_SETUP, setUp);
 
         // Plan W4 (SkinFaces): faces the skin leaves empty are not written. No back faces left out
         // here: each half is open at the joint, where only a cap of one skin row closes it.
         int[] above = SkinFaces.masks(upper), below = SkinFaces.masks(lower);
         int faces = 0;
-        java.util.List<GeoCube> cubes = upper.getCubes();
+        java.util.List<GeoCube> cubes = GeoCompat.cubes(upper);
         for (int i = 0; i < cubes.size(); i++) {
             GeoCube cube = cubes.get(i);
             faces += CubeWriter.draw(renderer, poseStack, cube, buffer, packedLight, packedOverlay, colour,
@@ -589,7 +605,7 @@ final class BentLimb {
         } else
             poseStack.pushPose();
         poseStack.rotateAround(hinge.joint(), hinge.x(), hinge.y(), hinge.z());
-        cubes = lower.getCubes();
+        cubes = GeoCompat.cubes(lower);
         for (int i = 0; i < cubes.size(); i++) {
             GeoCube cube = cubes.get(i);
             faces += CubeWriter.draw(renderer, poseStack, cube, buffer, packedLight, packedOverlay, colour,
@@ -678,7 +694,7 @@ final class BentLimb {
                         || (dir == Direction.SOUTH && side.direction() != Direction.NORTH)))
                 side = quad;
             for (GeoVertex v : quad.vertices()) {
-                Vector3f p = v.position();
+                Vector3f p = new org.joml.Vector3f(v.posX(), v.posY(), v.posZ());
                 minX = Math.min(minX, p.x()); maxX = Math.max(maxX, p.x());
                 minY = Math.min(minY, p.y()); maxY = Math.max(maxY, p.y());
                 minZ = Math.min(minZ, p.z()); maxZ = Math.max(maxZ, p.z());
@@ -696,9 +712,9 @@ final class BentLimb {
         float u0 = a.texU() + du, u1 = b.texU() - du;
         float v = a.texV() + (across.texV() - a.texV()) * 0.05f;
         // Spread u along whichever way that edge runs, x or z.
-        boolean alongX = Math.abs(b.position().x() - a.position().x()) >= Math.abs(b.position().z() - a.position().z());
-        float from = alongX ? a.position().x() : a.position().z();
-        float to = alongX ? b.position().x() : b.position().z();
+        boolean alongX = Math.abs(b.posX() - a.posX()) >= Math.abs(b.posZ() - a.posZ());
+        float from = alongX ? a.posX() : a.posZ();
+        float to = alongX ? b.posX() : b.posZ();
 
         // Counter-clockwise seen from outside: this order faces down, reversed it faces up.
         float[][] corners = {{minX, minZ}, {maxX, minZ}, {maxX, maxZ}, {minX, maxZ}};
@@ -762,8 +778,8 @@ final class BentLimb {
     private static GeoBone childNamed(GeoBone bone, String name) {
         if (name == null)
             return null;
-        for (GeoBone child : bone.getChildBones()) {
-            if (child.getName().equals(name))
+        for (GeoBone child : java.util.List.of(bone.children())) {
+            if (child.name().equals(name))
                 return child;
         }
         return null;
@@ -871,14 +887,14 @@ final class BentLimb {
 
                 GeoVertex[] v = quad.vertices();
                 Direction dir = quad.direction();
-                winding = closedCube ? windingOf(v, quad.normal()) : 0f;
+                winding = closedCube ? windingOf(v, quad.normalVec()) : 0f;
                 closed = winding != 0f;
                 if (dir == Direction.UP || dir == Direction.DOWN) {
                     // A cap is flat and lies at one height, so it just goes where that
                     // height goes -- nothing to subdivide.
                     for (GeoVertex corner : v) {
-                        Vector3f p = corner.position();
-                        vertex(p.x(), p.y(), p.z(), corner.texU(), corner.texV(), quad.normal(), -1);
+                        Vector3f p = new Vector3f(corner.posX(), corner.posY(), corner.posZ());
+                        vertex(p.x(), p.y(), p.z(), corner.texU(), corner.texV(), quad.normalVec(), -1);
                     }
                     quads++;
                     continue;
@@ -886,18 +902,18 @@ final class BentLimb {
 
                 // Side faces are baked with vertices 0,1 along the top edge and 2,3 along
                 // the bottom, so 0-3 and 1-2 are the two edges running down the limb.
-                float yHi = Math.max(v[0].position().y(), v[3].position().y());
-                float yLo = Math.min(v[0].position().y(), v[3].position().y());
+                float yHi = Math.max(v[0].posY(), v[3].posY());
+                float yLo = Math.min(v[0].posY(), v[3].posY());
                 int count = bandY != null ? sweep.cutKept(yHi, yLo) : sweep.cut(yHi, yLo);
                 quads += count - 1;
                 if (bandY != null)
-                    table(v[0].position().y(), v[3].position().y(), count);
+                    table(v[0].posY(), v[3].posY(), count);
                 for (int i = 0; i + 1 < count; i++) {
                     float t0 = sweep.cuts[i], t1 = sweep.cuts[i + 1];
-                    along(v[0], v[3], t0, quad.normal(), i);
-                    along(v[1], v[2], t0, quad.normal(), i);
-                    along(v[1], v[2], t1, quad.normal(), i + 1);
-                    along(v[0], v[3], t1, quad.normal(), i + 1);
+                    along(v[0], v[3], t0, quad.normalVec(), i);
+                    along(v[1], v[2], t0, quad.normalVec(), i);
+                    along(v[1], v[2], t1, quad.normalVec(), i + 1);
+                    along(v[0], v[3], t1, quad.normalVec(), i + 1);
                 }
             }
         }
@@ -924,7 +940,7 @@ final class BentLimb {
 
         /** The vertex {@code t} of the way down the edge from {@code a} to {@code b}, at cut {@code cut}. */
         private void along(GeoVertex a, GeoVertex b, float t, Vector3f restNormal, int cut) {
-            Vector3f pa = a.position(), pb = b.position();
+            Vector3f pa = new org.joml.Vector3f(a.posX(), a.posY(), a.posZ()), pb = new org.joml.Vector3f(b.posX(), b.posY(), b.posZ());
             vertex(pa.x() + (pb.x() - pa.x()) * t,
                    pa.y() + (pb.y() - pa.y()) * t,
                    pa.z() + (pb.z() - pa.z()) * t,
@@ -1013,7 +1029,7 @@ final class BentLimb {
          * keeps its face's order, so this holds for every band of the face.
          */
         private float windingOf(GeoVertex[] v, Vector3f n) {
-            Vector3f p0 = v[0].position(), p1 = v[1].position(), p2 = v[2].position();
+            Vector3f p0 = new Vector3f(v[0].posX(), v[0].posY(), v[0].posZ()), p1 = new Vector3f(v[1].posX(), v[1].posY(), v[1].posZ()), p2 = new Vector3f(v[2].posX(), v[2].posY(), v[2].posZ());
             float ex = p1.x() - p0.x(), ey = p1.y() - p0.y(), ez = p1.z() - p0.z();
             float fx = p2.x() - p0.x(), fy = p2.y() - p0.y(), fz = p2.z() - p0.z();
             float d = (ey * fz - ez * fy) * n.x() + (ez * fx - ex * fz) * n.y() + (ex * fy - ey * fx) * n.z();
@@ -1051,7 +1067,7 @@ final class BentLimb {
      */
     /** The lower half (forearm, shin) of the limb whose upper bone is {@code upper}, or null. */
     static GeoBone lowerOf(GeoBone upper) {
-        return childNamed(upper, LIMBS.get(upper.getName()));
+        return childNamed(upper, LIMBS.get(upper.name()));
     }
 
     /** Which part of a limb a worn piece covers, for {@link #renderWorn}. */
@@ -1081,10 +1097,10 @@ final class BentLimb {
      *   <li>Straight, or not a limb: everything is drawn as authored.</li>
      * </ul>
      */
-    static void renderWorn(GeoRenderer<?> renderer, PoseStack poseStack, GeoBone upper, java.util.List<GeoCube> cubes,
+    static void renderWorn(Object renderer, PoseStack poseStack, GeoBone upper, java.util.List<GeoCube> cubes,
                            WornOn part, boolean stiff, VertexConsumer buffer, int packedLight, int packedOverlay,
                            int colour) {
-        Shape shape = childNamed(upper, LIMBS.get(upper.getName())) == null ? null : LAST_SHAPE.get(upper.getName());
+        Shape shape = childNamed(upper, LIMBS.get(upper.name())) == null ? null : LAST_SHAPE.get(upper.name());
 
         if (stiff && shape instanceof Sweep sweep) {
             VillagerFrameStats.armorQuads(ArmorFarModel.quads(cubes));
@@ -1124,7 +1140,7 @@ final class BentLimb {
                 poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
                 poseStack.mulPose(grip.rotation());
                 poseStack.translate(-centre.x, -centre.y, -centre.z);
-                renderer.renderCube(poseStack, cube, buffer, packedLight, packedOverlay, colour);
+                cube.render(poseStack, buffer, packedLight, packedOverlay, colour);
                 poseStack.popPose();
                 quads += 6;
             }
@@ -1173,7 +1189,7 @@ final class BentLimb {
             if (quad == null)
                 continue;
             for (GeoVertex v : quad.vertices()) {
-                sum.add(v.position());
+                sum.add(new org.joml.Vector3f(v.posX(), v.posY(), v.posZ()));
                 n++;
             }
         }
@@ -1181,9 +1197,9 @@ final class BentLimb {
     }
 
     static Grip gripAt(GeoBone upper, Vector3f rest) {
-        if (childNamed(upper, LIMBS.get(upper.getName())) == null)
+        if (childNamed(upper, LIMBS.get(upper.name())) == null)
             return null;
-        Shape shape = LAST_SHAPE.get(upper.getName());
+        Shape shape = LAST_SHAPE.get(upper.name());
         return shape == null ? new Grip(new Vector3f(rest), new Quaternionf()) : shape.grip(rest);
     }
 

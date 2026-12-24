@@ -31,11 +31,15 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.ItemAbilities;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.common.ItemAbilities;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * Remembers the farmland, crops and field water that sit too deep for the regular farm scan.
@@ -121,7 +125,7 @@ public final class FarmDepthMemory {
             long[] found = sweep(level, chunk, bounds);
             long[] before = found.length == 0 ? this.byChunk.remove(key) : this.byChunk.put(key, found);
             if (!Arrays.equals(before == null ? NONE : before, found)) {
-                changed.add(new BlockPos(chunk.getPos().getMiddleBlockX(), level.getMinBuildHeight(), chunk.getPos().getMiddleBlockZ()));
+                changed.add(new BlockPos(chunk.getPos().getMiddleBlockX(), level.getMinY(), chunk.getPos().getMiddleBlockZ()));
             }
             if (this.firstPassDone) {
                 break;
@@ -358,28 +362,27 @@ public final class FarmDepthMemory {
         private static final String TAG_VINES = "planted_vines";
         /** The longest vine column walked up when looking for a planted segment. */
         private static final int MAX_VINE_LENGTH = 64;
-        private static final SavedData.Factory<Claims> FACTORY = new SavedData.Factory<>(Claims::new, Claims::load);
+        private static final SavedDataType<Claims> FACTORY = LegacySavedData.type(NAME, Claims::new, Claims::load, Claims::save);
 
         private final LongOpenHashSet claimed = new LongOpenHashSet();
         /** Vine segments a player placed. A vine grows down from its tip, so everything below a planted segment counts too. */
         private final LongOpenHashSet plantedVines = new LongOpenHashSet();
 
         static Claims get(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(FACTORY, NAME);
+            return LegacySavedData.get(level, FACTORY);
         }
 
         private static Claims load(CompoundTag tag, HolderLookup.Provider registries) {
             Claims claims = new Claims();
-            for (long packed : tag.getLongArray(TAG_CLAIMED)) {
+            for (long packed : tag.getLongArray(TAG_CLAIMED).orElse(new long[0])) {
                 claims.claimed.add(packed);
             }
-            for (long packed : tag.getLongArray(TAG_VINES)) {
+            for (long packed : tag.getLongArray(TAG_VINES).orElse(new long[0])) {
                 claims.plantedVines.add(packed);
             }
             return claims;
         }
 
-        @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             tag.putLongArray(TAG_CLAIMED, this.claimed.toLongArray());
             tag.putLongArray(TAG_VINES, this.plantedVines.toLongArray());

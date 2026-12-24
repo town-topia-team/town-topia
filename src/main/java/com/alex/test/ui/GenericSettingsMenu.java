@@ -19,7 +19,7 @@ import com.alex.test.village.visitors.MerchantCatalog;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -58,7 +58,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
      * village sold lately and {@code otherPaid} the cents the merchant paid for every other good, from
      * which the screen works out how much sells before the "Stop selling below" floor.
      */
-    public record SaleItem(ResourceLocation id, int count, boolean allowed, int keep, int stockHeld,
+    public record SaleItem(Identifier id, int count, boolean allowed, int keep, int stockHeld,
                            boolean listed, int basePrice, int livePrice, float soldLots, float otherPaid) {
         SaleItem withChoice(boolean allowed, int keep) {
             return new SaleItem(id, count, allowed, keep, stockHeld, true, basePrice, livePrice, soldLots,
@@ -201,7 +201,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         buffer.writeDouble(tuning.keepEachMorning());
         buffer.writeVarInt(data.items().size());
         for (SaleItem row : data.items()) {
-            buffer.writeResourceLocation(row.id());
+            buffer.writeIdentifier(row.id());
             buffer.writeVarInt(row.count());
             buffer.writeBoolean(row.allowed());
             buffer.writeInt(row.keep());
@@ -221,7 +221,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         int count = buffer.readVarInt();
         List<SaleItem> rows = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            rows.add(new SaleItem(buffer.readResourceLocation(), buffer.readVarInt(), buffer.readBoolean(),
+            rows.add(new SaleItem(buffer.readIdentifier(), buffer.readVarInt(), buffer.readBoolean(),
                     buffer.readInt(), buffer.readVarInt(), buffer.readBoolean(),
                     buffer.readVarInt(), buffer.readVarInt(), buffer.readFloat(), buffer.readFloat()));
         }
@@ -393,7 +393,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
     /** The tradesman's sales as of opening the screen, newest first. */
     public TradesmanLedger.Snapshot ledger() { return ledger; }
 
-    public void setSaleItemClient(ResourceLocation id, boolean allowed) {
+    public void setSaleItemClient(Identifier id, boolean allowed) {
         for (int i = 0; i < saleItems.size(); i++) {
             SaleItem old = saleItems.get(i);
             if (old.id().equals(id)) {
@@ -403,7 +403,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         }
     }
 
-    public void setSaleKeepClient(ResourceLocation id, int keep) {
+    public void setSaleKeepClient(Identifier id, int keep) {
         for (int i = 0; i < saleItems.size(); i++) {
             SaleItem old = saleItems.get(i);
             if (old.id().equals(id)) {

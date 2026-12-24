@@ -1,5 +1,7 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavReachability;
 import com.alex.test.village.RouteRules;
@@ -12,7 +14,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.DyeColor;
@@ -143,8 +145,8 @@ public final class RaidCamp {
         Spot joinedBest = null;
         int joinedRoom = 0;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            double a = angle + (level.random.nextDouble() - 0.5) * (Math.PI / 2);
-            double d = halfDiagonal + minOut + level.random.nextInt(Math.max(1, maxOut - minOut + 1));
+            double a = angle + (level.getRandom().nextDouble() - 0.5) * (Math.PI / 2);
+            double d = halfDiagonal + minOut + level.getRandom().nextInt(Math.max(1, maxOut - minOut + 1));
             int x = (int) Math.floor(cx + Math.cos(a) * d);
             int z = (int) Math.floor(cz + Math.sin(a) * d);
             BlockPos probe = new BlockPos(x, box[4], z);
@@ -261,8 +263,8 @@ public final class RaidCamp {
         if (place(level, post, Blocks.DARK_OAK_FENCE.defaultBlockState(), placed)
                 && place(level, post.above(), Blocks.WHITE_BANNER.defaultBlockState(), placed)
                 && level.getBlockEntity(post.above()) instanceof BannerBlockEntity banner) {
-            banner.fromItem(Raid.getLeaderBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)),
-                    DyeColor.WHITE);
+            banner.applyComponentsFromItemStack(
+                    Raid.getOminousBannerInstance(level.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
             banner.setChanged();
             level.sendBlockUpdated(post.above(), banner.getBlockState(), banner.getBlockState(), 3);
         }
@@ -393,15 +395,15 @@ public final class RaidCamp {
 
     public static List<Placed> load(CompoundTag parent, String key) {
         List<Placed> placed = new ArrayList<>();
-        if (!parent.contains(key, Tag.TAG_LIST)) return placed;
-        ListTag list = parent.getList(key, Tag.TAG_COMPOUND);
+        if (!LegacyNbt.contains(parent, key, Tag.TAG_LIST)) return placed;
+        ListTag list = LegacyNbt.list(parent, key, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag tag = list.getCompound(i);
-            ResourceLocation id = ResourceLocation.tryParse(tag.getString("block"));
+            CompoundTag tag = list.getCompoundOrEmpty(i);
+            Identifier id = Identifier.tryParse(tag.getStringOr("block", ""));
             if (id == null) continue;
-            Block block = BuiltInRegistries.BLOCK.get(id);
+            Block block = BuiltInRegistries.BLOCK.getValue(id);
             if (block == Blocks.AIR) continue;
-            placed.add(new Placed(BlockPos.of(tag.getLong("pos")), block));
+            placed.add(new Placed(BlockPos.of(tag.getLongOr("pos", 0L)), block));
         }
         return placed;
     }

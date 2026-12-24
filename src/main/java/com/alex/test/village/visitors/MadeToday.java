@@ -4,7 +4,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
@@ -37,8 +37,8 @@ public final class MadeToday {
         CompoundTag data = npc.getBrainData();
         long today = TravelerLifecycleRules.dayIndex(level.getDayTime());
         int score = weight(item) * Math.min(count, 64);
-        boolean sameDay = data.contains(TAG_DAY) && data.getLong(TAG_DAY) == today;
-        if (sameDay && data.getInt(TAG_SCORE) >= score) return;
+        boolean sameDay = data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == today;
+        if (sameDay && data.getIntOr(TAG_SCORE, 0) >= score) return;
         data.putLong(TAG_DAY, today);
         data.putString(TAG_ITEM, BuiltInRegistries.ITEM.getKey(item).toString());
         data.putInt(TAG_SCORE, score);
@@ -47,11 +47,11 @@ public final class MadeToday {
     /** What {@code npc} banked today worth showing, or empty for a day with nothing to show. */
     public static ItemStack of(NpcEntity npc, ServerLevel level) {
         CompoundTag data = npc.getBrainData();
-        if (!data.contains(TAG_DAY) || data.getLong(TAG_DAY) != TravelerLifecycleRules.dayIndex(level.getDayTime())) {
+        if (!data.contains(TAG_DAY) || data.getLongOr(TAG_DAY, 0L) != TravelerLifecycleRules.dayIndex(level.getDayTime())) {
             return ItemStack.EMPTY;
         }
-        ResourceLocation id = ResourceLocation.tryParse(data.getString(TAG_ITEM));
-        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+        Identifier id = Identifier.tryParse(data.getStringOr(TAG_ITEM, ""));
+        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(id);
         return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
     }
 

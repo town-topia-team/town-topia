@@ -1,5 +1,7 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.supplies.StorageSupplyRestocker;
@@ -57,7 +59,7 @@ import com.alex.test.village.stats.WellbeingSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -715,7 +717,7 @@ public final class VillagerBrain {
             ServerLevel level,
             NpcEntity npc,
             boolean workEnabled,
-            ResourceLocation disabledTreeType) {
+            Identifier disabledTreeType) {
         if (npc == null || !npc.isAlive() || profession() != Profession.LUMBERJACK) return;
 
         TreeStructure claimedTree = mgr.getClaimedTreeJob(model.npcId);
@@ -1329,7 +1331,7 @@ public final class VillagerBrain {
             if (isDefender()
                     && com.alex.test.village.villagers.guard.settings.GuardMobPolicy
                             .isHostileCreature(attacker)) {
-                if (!attacker.isInWaterOrBubble()) {
+                if (!attacker.isInWater()) {
                     if (GuardThreatRules.isHostileMonsterForGuard(npc, attacker)) {
                         GuardAlertSystem.reportThreat(ctx, npc, attacker);
                     }
@@ -1340,7 +1342,7 @@ public final class VillagerBrain {
                             return guardWork;
                         }
                     }
-                } else if (attacker.isInWaterOrBubble() && !(current instanceof FleeActivity)) {
+                } else if (attacker.isInWater() && !(current instanceof FleeActivity)) {
                     if (attacker instanceof net.minecraft.world.entity.Mob mob
                             && mob.getTarget() == npc) {
                         mob.setTarget(null);
@@ -1419,7 +1421,7 @@ public final class VillagerBrain {
                         com.alex.test.village.claims.HostileWatch.nearestTo(ctx.mgr(), npc.position());
                 if (hostile != null) {
                     diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → flee to shelter (hostile player "
-                            + hostile.getGameProfile().getName() + " near)");
+                            + hostile.getGameProfile().name() + " near)");
                     return FleeActivity.toShelter(hostile);
                 }
             }
@@ -3373,7 +3375,7 @@ public final class VillagerBrain {
         data.putInt(TAG_EVENING_FLAGS, evening.packFlags());
         data.putInt(TAG_EVENING_PLAN, evening.packPlan());
         if (evening.arrivalVenue() != null) {
-            data.putUUID(TAG_EVENING_VENUE, evening.arrivalVenue());
+            LegacyNbt.putUUID(data, TAG_EVENING_VENUE, evening.arrivalVenue());
             data.putLong(TAG_EVENING_ARRIVAL, evening.arrivalTick());
         } else {
             data.remove(TAG_EVENING_VENUE);
@@ -3386,7 +3388,7 @@ public final class VillagerBrain {
             hosts.append(h);
         }
         data.putString(TAG_EVENING_HOSTS, hosts.toString());
-        if (eveningVisitHostId != null) data.putUUID(TAG_EVENING_HOST_NOW, eveningVisitHostId);
+        if (eveningVisitHostId != null) LegacyNbt.putUUID(data, TAG_EVENING_HOST_NOW, eveningVisitHostId);
         else data.remove(TAG_EVENING_HOST_NOW);
         data.putLong(TAG_EVENING_HOMEBODY, evening.homebodyUntil());
         data.putInt(TAG_EVENING_HABIT, (evening.habitPlan() == null ? 0 : evening.habitPlan().ordinal() + 1)
@@ -3398,26 +3400,26 @@ public final class VillagerBrain {
     private void loadEvening(NpcEntity npc) {
         net.minecraft.nbt.CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_EVENING_DAY)) return;
-        evening.unpack(data.getLong(TAG_EVENING_DAY), data.getInt(TAG_EVENING_FLAGS));
-        if (data.contains(TAG_EVENING_PLAN)) evening.unpackPlan(data.getInt(TAG_EVENING_PLAN));
-        java.util.UUID venue = data.hasUUID(TAG_EVENING_VENUE) ? data.getUUID(TAG_EVENING_VENUE) : null;
+        evening.unpack(data.getLongOr(TAG_EVENING_DAY, 0L), data.getIntOr(TAG_EVENING_FLAGS, 0));
+        if (data.contains(TAG_EVENING_PLAN)) evening.unpackPlan(data.getIntOr(TAG_EVENING_PLAN, 0));
+        java.util.UUID venue = LegacyNbt.hasUUID(data, TAG_EVENING_VENUE) ? LegacyNbt.getUUID(data, TAG_EVENING_VENUE) : null;
         evening.restoreArrival(venue,
-                data.contains(TAG_EVENING_ARRIVAL) ? data.getLong(TAG_EVENING_ARRIVAL) : Long.MIN_VALUE,
-                data.contains(TAG_EVENING_LEAVE_AT) ? data.getLong(TAG_EVENING_LEAVE_AT) : Long.MIN_VALUE);
+                data.contains(TAG_EVENING_ARRIVAL) ? data.getLongOr(TAG_EVENING_ARRIVAL, 0L) : Long.MIN_VALUE,
+                data.contains(TAG_EVENING_LEAVE_AT) ? data.getLongOr(TAG_EVENING_LEAVE_AT, 0L) : Long.MIN_VALUE);
         List<java.util.UUID> hosts = new ArrayList<>();
-        for (String s : data.getString(TAG_EVENING_HOSTS).split(",")) {
+        for (String s : data.getStringOr(TAG_EVENING_HOSTS, "").split(",")) {
             if (s.isBlank()) continue;
             try { hosts.add(java.util.UUID.fromString(s.trim())); } catch (IllegalArgumentException ignored) { }
         }
         evening.restoreHosts(hosts);
-        if (data.hasUUID(TAG_EVENING_HOST_NOW)) eveningVisitHostId = data.getUUID(TAG_EVENING_HOST_NOW);
-        if (data.contains(TAG_EVENING_HOMEBODY)) evening.startHomebodyStreak(data.getLong(TAG_EVENING_HOMEBODY));
+        if (LegacyNbt.hasUUID(data, TAG_EVENING_HOST_NOW)) eveningVisitHostId = LegacyNbt.getUUID(data, TAG_EVENING_HOST_NOW);
+        if (data.contains(TAG_EVENING_HOMEBODY)) evening.startHomebodyStreak(data.getLongOr(TAG_EVENING_HOMEBODY, 0L));
         if (data.contains(TAG_EVENING_HABIT) && data.contains(TAG_EVENING_HABIT_DAY)) {
-            int packed = data.getInt(TAG_EVENING_HABIT);
+            int packed = data.getIntOr(TAG_EVENING_HABIT, 0);
             int p = packed & 0xFF;
             EveningPlanner.Plan[] plans = EveningPlanner.Plan.values();
             evening.setHabit(p >= 1 && p <= plans.length ? plans[p - 1] : null,
-                    ((packed >> 8) & 0xFF) - 128, data.getLong(TAG_EVENING_HABIT_DAY));
+                    ((packed >> 8) & 0xFF) - 128, data.getLongOr(TAG_EVENING_HABIT_DAY, 0L));
         }
         // Which library a guest was at: its arrival venue, if that is one.
         if (evening.plan() == EveningPlanner.Plan.LIBRARY && venue != null) eveningLibraryId = venue;
@@ -3563,7 +3565,7 @@ public final class VillagerBrain {
     private void switchTo(Activity next, Activity.Context ctx) {
         // Diary polish round 10: asleep = the villager's own asleep mark. Sleep ends with no activity for a tick
         // (current = null), so the old activity cannot tell whether it just woke up.
-        boolean wasAsleep = ctx.npc() != null && ctx.npc().getBrainData().getBoolean(DiaryBook.TAG_ASLEEP);
+        boolean wasAsleep = ctx.npc() != null && ctx.npc().getBrainData().getBooleanOr(DiaryBook.TAG_ASLEEP, false);
         if (current != null) current.stop(ctx);
         current = next;
         LOGGER.debug("[Brain {}] -> {}", shortId(), next.name());
@@ -3585,7 +3587,7 @@ public final class VillagerBrain {
             // sleep, shelter and flight are written at once.
             long nowTime = ctx.level() != null ? ctx.level().getDayTime() : 0L;
             // Polish round 1: the last kind is kept on the villager, so a reload writes nothing again.
-            if (lastDayKind == null) lastDayKind = npc.getBrainData().getString("DiaryLastKind");
+            if (lastDayKind == null) lastDayKind = npc.getBrainData().getStringOr("DiaryLastKind", "");
             if (pendingDayKind != null && ctx.level() != null && !pendingDayKind.equals(kind)
                     && nowTime - pendingDaySince >= 600L && !pendingDayKind.equals(lastDayKind)) {
                 noteDayKind(npc, pendingDayKind);
@@ -3629,7 +3631,7 @@ public final class VillagerBrain {
                 // Once a page (polish round 1), not once a game day.
                 long dayNow = DiaryBook.pageOf(npc, dayTime);
                 // Book round 1: the day is also kept on the villager, so a relaunch does not write it twice.
-                if (lastPlanDay == Long.MIN_VALUE) lastPlanDay = npc.getBrainData().getLong("DiaryPlanDay");
+                if (lastPlanDay == Long.MIN_VALUE) lastPlanDay = npc.getBrainData().getLongOr("DiaryPlanDay", 0L);
                 if (dayNow != lastPlanDay) {
                     lastPlanDay = dayNow;
                     npc.getBrainData().putLong("DiaryPlanDay", dayNow);
@@ -5228,20 +5230,20 @@ public final class VillagerBrain {
     public void onCookBatchCompleted(Activity.Context ctx, net.minecraft.world.item.Item result) {
         net.minecraft.nbt.CompoundTag data = ctx.npc().getBrainData();
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        if (data.getLong(TAG_COOK_DISH_DAY) != day || !data.contains(TAG_COOK_DISH_DAY)) {
+        if (data.getLongOr(TAG_COOK_DISH_DAY, 0L) != day || !data.contains(TAG_COOK_DISH_DAY)) {
             data.putLong(TAG_COOK_DISH_DAY, day);
             data.put(TAG_COOK_DISH_COUNTS, new net.minecraft.nbt.CompoundTag());
         }
         String key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(result).toString();
-        net.minecraft.nbt.CompoundTag counts = data.getCompound(TAG_COOK_DISH_COUNTS);
-        int madeToday = counts.getInt(key);
+        net.minecraft.nbt.CompoundTag counts = data.getCompoundOrEmpty(TAG_COOK_DISH_COUNTS);
+        int madeToday = counts.getIntOr(key, 0);
         counts.putInt(key, madeToday + 1);
         data.put(TAG_COOK_DISH_COUNTS, counts);
         double lessons = com.alex.test.village.villagers.cook.CookPlanner.lessons(result)
                 * (madeToday < CookBalance.REPEAT_FULL_BATCHES ? 1.0 : CookBalance.REPEAT_SHARE);
 
         boolean dish = com.alex.test.village.tokens.VillageFood.isDish(result);
-        net.minecraft.nbt.CompoundTag learned = data.getCompound(TAG_COOK_DISHES_LEARNED);
+        net.minecraft.nbt.CompoundTag learned = data.getCompoundOrEmpty(TAG_COOK_DISHES_LEARNED);
         boolean newDish = dish && !learned.contains(key);
         if (newDish) {
             learned.putBoolean(key, true);
@@ -5560,7 +5562,7 @@ public final class VillagerBrain {
                             / VillagerSkills.MAX_LEVEL));
             // Set straight onto the current curve: nothing left to convert.
             npc.getBrainData().putInt(TAG_LUMBERJACK_SKILL_VERSION, LUMBERJACK_SKILL_VERSION);
-        } else if (npc.getBrainData().getInt(TAG_LUMBERJACK_SKILL_VERSION) < LUMBERJACK_SKILL_VERSION) {
+        } else if (npc.getBrainData().getIntOr(TAG_LUMBERJACK_SKILL_VERSION, 0) < LUMBERJACK_SKILL_VERSION) {
             // The 10-03 curve: same level and progress, numbers on the new scale.
             skills.setLumberjackExperience(LumberjackBalance.convertLegacyExperience(
                     skills.experience(Profession.LUMBERJACK)));
@@ -5582,7 +5584,7 @@ public final class VillagerBrain {
                     oldLevel * FarmerBalance.MAX_LEVEL / VillagerSkills.MAX_LEVEL));
             // Set straight onto the current curve: nothing left to convert.
             npc.getBrainData().putInt(TAG_FARMER_SKILL_VERSION, FARMER_SKILL_VERSION);
-        } else if (npc.getBrainData().getInt(TAG_FARMER_SKILL_VERSION) < FARMER_SKILL_VERSION) {
+        } else if (npc.getBrainData().getIntOr(TAG_FARMER_SKILL_VERSION, 0) < FARMER_SKILL_VERSION) {
             // The 10-03 curve: same level and progress, numbers on the new scale.
             skills.setFarmerExperience(FarmerBalance.convertLegacyExperience(
                     skills.experience(Profession.FARMER)));
@@ -5754,11 +5756,11 @@ public final class VillagerBrain {
         syncTeacherSkill(npc);
         syncClericSkill(npc);
         memory.load(npc.getBrainData());
-        restoredActivityName = npc.getBrainData().getString(TAG_CURRENT_ACTIVITY);
+        restoredActivityName = npc.getBrainData().getStringOr(TAG_CURRENT_ACTIVITY, "");
         loadEvening(npc);
         if (npc.getBrainData().contains(TAG_READING_DAY)) {
-            readingLedger.load(npc.getBrainData().getLong(TAG_READING_DAY),
-                    npc.getBrainData().getInt(TAG_READING_AWARDS));
+            readingLedger.load(npc.getBrainData().getLongOr(TAG_READING_DAY, 0L),
+                    npc.getBrainData().getIntOr(TAG_READING_AWARDS, 0));
         }
     }
 

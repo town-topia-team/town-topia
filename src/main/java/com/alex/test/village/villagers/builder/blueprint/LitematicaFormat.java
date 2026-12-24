@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -32,20 +34,20 @@ final class LitematicaFormat {
 
     static BlueprintReader.Raw read(CompoundTag root) throws BlueprintException {
         // Files before Litematica's schematic version 5 have no data version; they are 1.13 or later.
-        int dataVersion = root.contains("MinecraftDataVersion", Tag.TAG_ANY_NUMERIC)
-                ? root.getInt("MinecraftDataVersion") : BlueprintFixer.FIRST_SUPPORTED_VERSION;
+        int dataVersion = LegacyNbt.contains(root, "MinecraftDataVersion", LegacyNbt.TAG_ANY_NUMERIC)
+                ? root.getIntOr("MinecraftDataVersion", 0) : BlueprintFixer.FIRST_SUPPORTED_VERSION;
         BlueprintFixer.checkSupported(dataVersion);
 
-        CompoundTag regionsTag = root.getCompound("Regions");
+        CompoundTag regionsTag = root.getCompoundOrEmpty("Regions");
         List<Region> regions = new ArrayList<>();
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (String key : regionsTag.getAllKeys()) {
-            CompoundTag tag = regionsTag.getCompound(key);
-            CompoundTag position = tag.getCompound("Position");
-            CompoundTag size = tag.getCompound("Size");
-            int px = position.getInt("x"), py = position.getInt("y"), pz = position.getInt("z");
-            int sx = size.getInt("x"), sy = size.getInt("y"), sz = size.getInt("z");
+        for (String key : regionsTag.keySet()) {
+            CompoundTag tag = regionsTag.getCompoundOrEmpty(key);
+            CompoundTag position = tag.getCompoundOrEmpty("Position");
+            CompoundTag size = tag.getCompoundOrEmpty("Size");
+            int px = position.getIntOr("x", 0), py = position.getIntOr("y", 0), pz = position.getIntOr("z", 0);
+            int sx = size.getIntOr("x", 0), sy = size.getIntOr("y", 0), sz = size.getIntOr("z", 0);
             if (sx == 0 || sy == 0 || sz == 0) {
                 continue;
             }
@@ -82,19 +84,19 @@ final class LitematicaFormat {
                 (int) boxX, (int) boxY, (int) boxZ, palette, dataVersion);
 
         for (Region r : regions) {
-            ListTag paletteTag = r.tag.getList("BlockStatePalette", Tag.TAG_COMPOUND);
+            ListTag paletteTag = LegacyNbt.list(r.tag, "BlockStatePalette", Tag.TAG_COMPOUND);
             if (paletteTag.isEmpty()) {
                 throw BlueprintReader.damaged();
             }
             BlueprintLimits.checkPalette(paletteTag.size());
             int[] map = new int[paletteTag.size()];
             for (int i = 0; i < paletteTag.size(); i++) {
-                CompoundTag entry = paletteTag.getCompound(i).copy();
+                CompoundTag entry = paletteTag.getCompoundOrEmpty(i).copy();
                 Integer at = seen.get(entry);
                 if (at == null) {
                     at = palette.size();
                     palette.add(entry);
-                    isAir.add(isAirName(entry.getString("Name")));
+                    isAir.add(isAirName(entry.getStringOr("Name", "")));
                     seen.put(entry, at);
                     BlueprintLimits.checkPalette(palette.size());
                 }
@@ -104,7 +106,7 @@ final class LitematicaFormat {
             int count = r.sizeX * r.sizeY * r.sizeZ;
             int[] values;
             try {
-                values = PackedLongs.unpack(r.tag.getLongArray("BlockStates"),
+                values = PackedLongs.unpack(r.tag.getLongArray("BlockStates").orElse(new long[0]),
                         PackedLongs.bitsFor(paletteTag.size()), count);
             } catch (IllegalArgumentException e) {
                 throw new BlueprintException("This file is damaged, so it can't be read.", e);
@@ -127,12 +129,12 @@ final class LitematicaFormat {
                 }
             }
 
-            ListTag tiles = r.tag.getList("TileEntities", Tag.TAG_COMPOUND);
+            ListTag tiles = LegacyNbt.list(r.tag, "TileEntities", Tag.TAG_COMPOUND);
             for (int t = 0; t < tiles.size(); t++) {
-                CompoundTag nbt = tiles.getCompound(t).copy();
-                int x = nbt.getInt("x"), y = nbt.getInt("y"), z = nbt.getInt("z");
+                CompoundTag nbt = tiles.getCompoundOrEmpty(t).copy();
+                int x = nbt.getIntOr("x", 0), y = nbt.getIntOr("y", 0), z = nbt.getIntOr("z", 0);
                 if (x < 0 || y < 0 || z < 0 || x >= r.sizeX || y >= r.sizeY || z >= r.sizeZ
-                        || !nbt.contains("id", Tag.TAG_STRING)) {
+                        || !LegacyNbt.contains(nbt, "id", Tag.TAG_STRING)) {
                     continue;
                 }
                 nbt.remove("x");

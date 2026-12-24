@@ -8,7 +8,7 @@ import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintRoomGuess;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
@@ -50,7 +50,7 @@ public final class BlueprintFiles {
      * says where it is, and {@code path} is only a key.
      */
     public record Entry(Path path, String name, String folder, long bytes, Source source,
-                        @Nullable net.minecraft.resources.ResourceLocation resource) {
+                        @Nullable net.minecraft.resources.Identifier resource) {
         public Entry(Path path, String name, String folder, long bytes, Source source) {
             this(path, name, folder, bytes, source, null);
         }

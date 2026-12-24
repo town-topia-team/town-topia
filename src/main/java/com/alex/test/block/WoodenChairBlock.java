@@ -1,9 +1,12 @@
 package com.alex.test.block;
 
+import net.minecraft.world.level.block.state.properties.EnumProperty;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.ChairSeatEntity;
 import com.alex.test.entity.NpcEntity;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -16,7 +19,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.AABB;
@@ -27,8 +29,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Wooden chair that mounts one player on an invisible, temporary seat. */
 public class WoodenChairBlock extends HorizontalDirectionalBlock {
-    public static final MapCodec<WoodenChairBlock> CODEC = simpleCodec(WoodenChairBlock::new);
-    public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
+    public static final com.mojang.serialization.MapCodec<WoodenChairBlock> CODEC = simpleCodec(WoodenChairBlock::new);
+    public static final EnumProperty<Direction> FACING = HorizontalDirectionalBlock.FACING;
 
     private static final VoxelShape SEAT = Block.box(2, 7, 2, 14, 9, 14);
     private static final VoxelShape LEGS = Shapes.or(
@@ -59,11 +61,6 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     public WoodenChairBlock(Properties properties) {
         super(properties);
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
-    }
-
-    @Override
-    public MapCodec<? extends WoodenChairBlock> codec() {
-        return CODEC;
     }
 
     @Override
@@ -119,7 +116,7 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     /**
      * Chairs burn like the planks they are made of. Lava-lit (set per wood in
      * ModBlocks) is the switch, the same pairing vanilla planks have: crimson
-     * and warped are neither. A burnt chair's seat goes in {@link #onRemove}.
+     * and warped are neither. A burnt chair's seat goes in {@link #affectNeighborsAfterRemoval}.
      */
     @Override
     public int getFlammability(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
@@ -148,9 +145,9 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
             seat.discard();
         }
 
-        ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(serverLevel);
+        ChairSeatEntity seat = Legacy.create(DynamicVillages.CHAIR_SEAT.get(), serverLevel);
         if (seat == null) return InteractionResult.FAIL;
-        seat.moveTo(pos.getX() + 0.5, pos.getY() + seatMountHeight(), pos.getZ() + 0.5,
+        seat.snapTo(pos.getX() + 0.5, pos.getY() + seatMountHeight(), pos.getZ() + 0.5,
                 state.getValue(FACING).toYRot(), 0.0F);
         if (!serverLevel.addFreshEntity(seat)) return InteractionResult.FAIL;
         if (!player.startRiding(seat)) {
@@ -161,15 +158,19 @@ public class WoodenChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected void onRemove(BlockState state, Level level, BlockPos pos,
-                            BlockState newState, boolean movedByPiston) {
-        if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
-            for (ChairSeatEntity seat : serverLevel.getEntitiesOfClass(
-                    ChairSeatEntity.class, new AABB(pos).inflate(0.15))) {
-                seat.discard();
-            }
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos,
+                                               boolean movedByPiston) {
+        // 1.21.11 calls this only when the block changed (1.21.1's onRemove checked that here) and only with
+        // neighbour updates on; a seat left behind otherwise goes on its own next tick (ChairSeatEntity.tick).
+        for (ChairSeatEntity seat : level.getEntitiesOfClass(
+                ChairSeatEntity.class, new AABB(pos).inflate(0.15))) {
+            seat.discard();
         }
-        super.onRemove(state, level, pos, newState, movedByPiston);
+        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
     }
 
+    @Override
+    public com.mojang.serialization.MapCodec<? extends WoodenChairBlock> codec() {
+        return CODEC;
+    }
 }

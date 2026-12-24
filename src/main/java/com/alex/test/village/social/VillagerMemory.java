@@ -91,11 +91,11 @@ public final class VillagerMemory {
      * topics — extra entries are ignored, missing ones stay "never happened".
      */
     public void load(CompoundTag tag) {
-        long[] seen = tag.getLongArray(TAG_SEEN);
+        long[] seen = tag.getLongArray(TAG_SEEN).orElse(new long[0]);
         for (int i = 0; i < lastSeen.length; i++) {
             lastSeen[i] = i < seen.length ? seen[i] : Long.MIN_VALUE;
         }
-        int[] counts = tag.getIntArray(TAG_COUNT);
+        int[] counts = tag.getIntArray(TAG_COUNT).orElse(new int[0]);
         for (int i = 0; i < episodes.length; i++) {
             episodes[i] = i < counts.length ? counts[i] : 0;
         }

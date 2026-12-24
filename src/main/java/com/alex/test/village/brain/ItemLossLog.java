@@ -26,7 +26,7 @@ public final class ItemLossLog {
     public static void drop(Activity.Context ctx, ItemStack stack, String reason) {
         if (stack.isEmpty()) return;
         log(ctx, "dropped", stack, ctx.npc().blockPosition(), reason);
-        ctx.npc().spawnAtLocation(stack);
+        ctx.npc().spawnAtLocation((net.minecraft.server.level.ServerLevel) ctx.npc().level(), stack);
     }
 
     /** Pops {@code stack} out of the block at {@code pos} and logs it. */
@@ -48,7 +48,7 @@ public final class ItemLossLog {
         LOGGER.warn("[ItemLoss] {} ({}) dropped {} at {}: {}",
                 npc.getName().getString(), npc.getProfession(), describe(stack),
                 npc.blockPosition().toShortString(), reason);
-        npc.spawnAtLocation(stack);
+        npc.spawnAtLocation((net.minecraft.server.level.ServerLevel) npc.level(), stack);
     }
 
     private static void log(Activity.Context ctx, String verb, ItemStack stack, BlockPos pos, String reason) {

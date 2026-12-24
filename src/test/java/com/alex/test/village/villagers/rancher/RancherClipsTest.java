@@ -20,7 +20,7 @@ class RancherClipsTest {
      */
     @Test
     void everyJobHasItsClipAndItsProps() throws Exception {
-        String clips = read("animations/base_villager.animation.json");
+        String clips = read("geckolib/animations/base_villager.animation.json");
         int jobs = 0;
         for (VillagerAnimationState state : VillagerAnimationState.values()) {
             if (!state.isRanchWork()) continue;

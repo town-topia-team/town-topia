@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.project;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import net.minecraft.nbt.CompoundTag;
@@ -37,12 +39,12 @@ public final class FreeBuild {
     @Nullable
     public static ServerPlayer owner(NpcEntity builder) {
         CompoundTag data = builder.getBrainData();
-        MinecraftServer server = builder.getServer();
-        if (server == null || !data.hasUUID(BY)) return null;
-        UUID id = data.getUUID(BY);
+        MinecraftServer server = builder.level().getServer();
+        if (server == null || !LegacyNbt.hasUUID(data, BY)) return null;
+        UUID id = LegacyNbt.getUUID(data, BY);
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player == null || !player.isCreative()) return null;
-        return LEFT.getOrDefault(id, Long.MIN_VALUE) < data.getLong(AT) ? player : null;
+        return LEFT.getOrDefault(id, Long.MIN_VALUE) < data.getLongOr(AT, 0L) ? player : null;
     }
 
     /**
@@ -51,15 +53,15 @@ public final class FreeBuild {
      */
     public static boolean on(NpcEntity builder, UUID villageId) {
         CompoundTag data = builder.getBrainData();
-        if (!data.hasUUID(BY)) return false;
+        if (!LegacyNbt.hasUUID(data, BY)) return false;
         if (owner(builder) != null) return true;
-        UUID id = data.getUUID(BY);
+        UUID id = LegacyNbt.getUUID(data, BY);
         set(builder, null);
-        MinecraftServer server = builder.getServer();
+        MinecraftServer server = builder.level().getServer();
         if (server == null) return false;
         ServerPlayer player = server.getPlayerList().getPlayer(id);
         if (player != null) {
-            player.displayClientMessage(Component.literal("The Builder's free building stopped: you left Creative."),
+            player.sendSystemMessage(Component.literal("The Builder's free building stopped: you left Creative."),
                     false);
         }
         DynamicVillages.LOGGER.info("[Builder] {}: free building stopped, its player left Creative",
@@ -76,8 +78,8 @@ public final class FreeBuild {
             data.remove(AT);
             return;
         }
-        data.putUUID(BY, player.getUUID());
-        data.putLong(AT, now(player.server));
+        LegacyNbt.putUUID(data, BY, player.getUUID());
+        data.putLong(AT, now(player.level().getServer()));
     }
 
     private static long now(MinecraftServer server) {
@@ -90,13 +92,13 @@ public final class FreeBuild {
 
     @SubscribeEvent
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) LEFT.put(player.getUUID(), now(player.server));
+        if (event.getEntity() instanceof ServerPlayer player) LEFT.put(player.getUUID(), now(player.level().getServer()));
     }
 
     @SubscribeEvent
     public static void onGameMode(PlayerEvent.PlayerChangeGameModeEvent event) {
         if (event.getNewGameMode() != GameType.CREATIVE && event.getEntity() instanceof ServerPlayer player) {
-            LEFT.put(player.getUUID(), now(player.server));
+            LEFT.put(player.getUUID(), now(player.level().getServer()));
         }
     }
 

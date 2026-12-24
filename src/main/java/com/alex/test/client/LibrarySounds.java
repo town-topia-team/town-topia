@@ -32,7 +32,7 @@ public final class LibrarySounds {
     }
 
     private static void play(NpcEntity npc, LibraryCues.Cue cue) {
-        double far = Math.sqrt(Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(npc.getX(), npc.getY() + 1.3, npc.getZ()));
+        double far = Math.sqrt(Minecraft.getInstance().gameRenderer.getMainCamera().position().distanceToSqr(npc.getX(), npc.getY() + 1.3, npc.getZ()));
         double heard = LibraryCues.heard(cue, far);
         if (far >= REACH || !EAR.takes(npc.level().getGameTime(), heard)) return;
         // Minecraft takes its own part off again

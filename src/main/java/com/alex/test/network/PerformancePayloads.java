@@ -10,7 +10,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -59,7 +59,7 @@ public final class PerformancePayloads {
                 || !(sender instanceof ServerPlayer player)) return;
         boolean mayChange = PerformanceSettings.mayChange(player);
         if (key != null) change(player, mayChange, key, on);
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         List<Value> values = new ArrayList<>();
         for (PerformanceOption option : PerformanceOption.of(PerformanceOption.Group.SERVER)) {
             boolean live = option.live();
@@ -76,7 +76,7 @@ public final class PerformancePayloads {
 
     private static void change(ServerPlayer player, boolean mayChange, String key, boolean on) {
         PerformanceOption option = PerformanceOption.byKey(key);
-        String who = player.getGameProfile().getName();
+        String who = player.getGameProfile().name();
         String refused = !mayChange ? "not the server owner"
                 : option == null ? "no such option"
                 : option.group() != PerformanceOption.Group.SERVER ? "not a server option"
@@ -87,14 +87,14 @@ public final class PerformancePayloads {
             LOGGER.info("[Performance] {} asked for {} {}: refused, {}.", who, key, on ? "on" : "off", refused);
             return;
         }
-        PerformanceSettings.get(player.server).set(option, on);
+        PerformanceSettings.get(player.level().getServer()).set(option, on);
         option.apply(on);
         LOGGER.info("[Performance] {} set {} {} (saved for this world).", who, option.key(), on ? "on" : "off");
     }
 
     /** "What does the server run?" */
     public record RequestInfo(int mayorId) implements CustomPacketPayload {
-        public static final Type<RequestInfo> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RequestInfo> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "performance_request"));
         public static final StreamCodec<FriendlyByteBuf, RequestInfo> CODEC = new StreamCodec<>() {
             @Override public RequestInfo decode(FriendlyByteBuf buffer) {
@@ -109,7 +109,7 @@ public final class PerformancePayloads {
 
     /** "Turn this option on or off" ({@link PerformanceOption#key}). */
     public record SetOption(int mayorId, String key, boolean on) implements CustomPacketPayload {
-        public static final Type<SetOption> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<SetOption> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "performance_set"));
         public static final StreamCodec<FriendlyByteBuf, SetOption> CODEC = new StreamCodec<>() {
             @Override public SetOption decode(FriendlyByteBuf buffer) {
@@ -137,7 +137,7 @@ public final class PerformancePayloads {
      */
     public record Info(int mayorId, boolean mayChange, long tickNanos, long tickTargetNanos, List<Value> values)
             implements CustomPacketPayload {
-        public static final Type<Info> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Info> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "performance_info"));
         public static final StreamCodec<FriendlyByteBuf, Info> CODEC = new StreamCodec<>() {
             @Override public Info decode(FriendlyByteBuf buffer) {

@@ -1,5 +1,11 @@
 package com.alex.test.village.takeover;
 
+import net.minecraft.core.Holder;
+
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
@@ -20,16 +26,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
-import net.minecraft.world.entity.npc.VillagerType;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.entity.npc.villager.VillagerType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -119,15 +125,15 @@ final class VanillaVillagerSwap {
      * loads for the first time, at the edge of view.
      */
     static boolean makeWaitingSettler(ServerLevel level, Villager villager, ChunkPos village) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return false;
-        npc.moveTo(villager.getX(), villager.getY(), villager.getZ(), villager.getYRot(), villager.getXRot());
+        npc.snapTo(villager.getX(), villager.getY(), villager.getZ(), villager.getYRot(), villager.getXRot());
         npc.setYHeadRot(villager.getYHeadRot());
         // A name-tagged vanilla villager keeps its name if no villager has it.
         if (villager.hasCustomName()) npc.suggestName(villager.getCustomName());
         npc.addTag(NpcEntity.WAITING_SETTLER_TAG);
         npc.getPersistentData().putString(VANILLA_JOB_KEY,
-                BuiltInRegistries.VILLAGER_PROFESSION.getKey(villager.getVillagerData().getProfession()).toString());
+                BuiltInRegistries.VILLAGER_PROFESSION.getKey(villager.getVillagerData().profession().value()).toString());
         npc.getPersistentData().putLong(SETTLER_VILLAGE_KEY, village.toLong());
         if (villager.isBaby()) ChildAssignmentHandler.assignFirstTime(npc);
         if (!level.addFreshEntity(npc)) return false;
@@ -139,7 +145,7 @@ final class VanillaVillagerSwap {
     @Nullable
     static ChunkPos settlerVillage(NpcEntity npc) {
         if (!npc.getPersistentData().contains(SETTLER_VILLAGE_KEY)) return null;
-        return new ChunkPos(npc.getPersistentData().getLong(SETTLER_VILLAGE_KEY));
+        return new ChunkPos(npc.getPersistentData().getLongOr(SETTLER_VILLAGE_KEY, 0L));
     }
 
     /**
@@ -149,18 +155,19 @@ final class VanillaVillagerSwap {
      * wake (too close to another, failed, or the takeover switched off).
      */
     static boolean restoreVanilla(ServerLevel level, NpcEntity npc) {
-        Villager villager = EntityType.VILLAGER.create(level);
+        Villager villager = Legacy.create(EntityType.VILLAGER, level);
         if (villager == null) return false;
-        villager.moveTo(npc.getX(), npc.getY(), npc.getZ(), npc.getYRot(), npc.getXRot());
+        villager.snapTo(npc.getX(), npc.getY(), npc.getZ(), npc.getYRot(), npc.getXRot());
         villager.setYHeadRot(npc.getYHeadRot());
         EventHooks.finalizeMobSpawn(villager, level, level.getCurrentDifficultyAt(villager.blockPosition()),
-                MobSpawnType.STRUCTURE, null);
-        ResourceLocation jobId = ResourceLocation.tryParse(npc.getPersistentData().getString(VANILLA_JOB_KEY));
-        VillagerProfession job = jobId != null && BuiltInRegistries.VILLAGER_PROFESSION.containsKey(jobId)
-                ? BuiltInRegistries.VILLAGER_PROFESSION.get(jobId) : VillagerProfession.NONE;
+                EntitySpawnReason.STRUCTURE, null);
+        Identifier jobId = Identifier.tryParse(npc.getPersistentData().getStringOr(VANILLA_JOB_KEY, ""));
+        Holder<VillagerProfession> job = jobId != null && BuiltInRegistries.VILLAGER_PROFESSION.containsKey(jobId)
+                ? BuiltInRegistries.VILLAGER_PROFESSION.get(jobId).orElseThrow()
+                : BuiltInRegistries.VILLAGER_PROFESSION.getOrThrow(VillagerProfession.NONE);
         villager.setVillagerData(villager.getVillagerData()
-                .setType(VillagerType.byBiome(level.getBiome(villager.blockPosition())))
-                .setProfession(job));
+                .withType(level.registryAccess(), VillagerType.byBiome(level.getBiome(villager.blockPosition())))
+                .withProfession(job));
         if (npc.getProfession() == Profession.CHILD) villager.setAge(AgeableMob.BABY_START_AGE);
         if (npc.hasCustomName()) {
             villager.setCustomName(npc.getCustomName());
@@ -211,14 +218,14 @@ final class VanillaVillagerSwap {
         // A well-off village may have one villager far better at their job than the rest.
         NpcEntity veteran = null;
         if (setup.wealth() == VillageCharacter.Wealth.WELL_OFF
-                && level.random.nextFloat() < VillageCharacter.VETERAN_CHANCE) {
+                && level.getRandom().nextFloat() < VillageCharacter.VETERAN_CHANCE) {
             List<NpcEntity> workers = new ArrayList<>();
             for (Map.Entry<NpcEntity, Profession> entry : staying.entrySet()) {
                 if (entry.getValue() != Profession.NONE && entry.getValue() != Profession.CHILD) {
                     workers.add(entry.getKey());
                 }
             }
-            if (!workers.isEmpty()) veteran = workers.get(level.random.nextInt(workers.size()));
+            if (!workers.isEmpty()) veteran = workers.get(level.getRandom().nextInt(workers.size()));
         }
 
         int joined = 0;
@@ -267,9 +274,9 @@ final class VanillaVillagerSwap {
      * village's jobs nobody has yet. It belongs to the village from the start.
      */
     static boolean addNewcomer(ServerLevel level, VillageManager village, BlockPos at, Setup setup) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return false;
-        npc.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, level.random.nextFloat() * 360f, 0f);
+        npc.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, level.getRandom().nextFloat() * 360f, 0f);
         Profession job = missingJob(village, setup.jobs());
         try {
             // The same order a recruited nomad uses.
@@ -357,7 +364,7 @@ final class VanillaVillagerSwap {
 
     /** The old vanilla trade nearest to one of the village's jobs. */
     private static boolean suits(NpcEntity settler, Profession job) {
-        String trade = settler.getPersistentData().getString(VANILLA_JOB_KEY);
+        String trade = settler.getPersistentData().getStringOr(VANILLA_JOB_KEY, "");
         return switch (job) {
             case FARMER -> trade.equals("minecraft:farmer");
             case LUMBERJACK -> trade.equals("minecraft:fletcher");
@@ -413,8 +420,8 @@ final class VanillaVillagerSwap {
      */
     private static void startOut(ServerLevel level, NpcEntity npc, Profession job, Setup setup, boolean veteran) {
         if (job != Profession.NONE && job != Profession.CHILD) {
-            int bonus = VillageCharacter.levelBonus(setup.wealth(), level.random)
-                    + (veteran ? VillageCharacter.veteranBonus(level.random) : 0);
+            int bonus = VillageCharacter.levelBonus(setup.wealth(), level.getRandom())
+                    + (veteran ? VillageCharacter.veteranBonus(level.getRandom()) : 0);
             if (bonus > 0) {
                 int current = ProfessionSkills.MIN_LEVEL;
                 for (ProfessionSkill slot : npc.getProfessionSkills()) {
@@ -425,19 +432,19 @@ final class VanillaVillagerSwap {
             }
         }
         if (job != Profession.CHILD
-                && level.random.nextFloat() < VillageCharacter.personalFoodChance(setup.wealth())) {
+                && level.getRandom().nextFloat() < VillageCharacter.personalFoodChance(setup.wealth())) {
             // The village's own food: bound, dishes Poor Man's (VillageFood).
-            net.minecraft.world.item.ItemStack food = VillageCharacter.pocketFood(setup.kind(), level.random);
+            net.minecraft.world.item.ItemStack food = VillageCharacter.pocketFood(setup.kind(), level.getRandom());
             com.alex.test.village.tokens.VillageFood.markVillagerMade(food);
             food = com.alex.test.village.tokens.VillageItemOwnership.issue(food, npc);
             if (!food.isEmpty()) npc.getInventory().addItem(food);
         }
         CompoundTag brain = npc.getBrainData();
         if (!brain.contains(HungerSystem.TAG_HUNGER)) {
-            brain.putFloat(HungerSystem.TAG_HUNGER, 70f + level.random.nextFloat() * 30f);
+            brain.putFloat(HungerSystem.TAG_HUNGER, 70f + level.getRandom().nextFloat() * 30f);
         }
         if (!brain.contains(WellbeingSystem.TAG_WELLBEING)) {
-            brain.putFloat(WellbeingSystem.TAG_WELLBEING, 65f + level.random.nextFloat() * 20f);
+            brain.putFloat(WellbeingSystem.TAG_WELLBEING, 65f + level.getRandom().nextFloat() * 20f);
         }
     }
 

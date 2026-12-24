@@ -70,14 +70,14 @@ public final class LeafRewards {
 
     /** Rolls for a stick and, from the leaves vanilla drops them from, an apple. */
     void award(Activity.Context ctx, BlockState leaf) {
-        if (ctx.level().random.nextFloat() < STICK_LEAF_CHANCE
+        if (ctx.level().getRandom().nextFloat() < STICK_LEAF_CHANCE
                 && wantsMoreSticks(ctx)
                 && addReward(ctx, new ItemStack(Items.STICK))) {
             sticks++;
             stickStock++; // this one is on its way to the chest too
         }
         if (dropsApples(leaf)
-                && ctx.level().random.nextFloat() < APPLE_LEAF_CHANCE
+                && ctx.level().getRandom().nextFloat() < APPLE_LEAF_CHANCE
                 && addReward(ctx, new ItemStack(Items.APPLE))) {
             apples++;
         }

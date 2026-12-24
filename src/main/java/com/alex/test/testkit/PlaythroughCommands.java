@@ -15,12 +15,12 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.Item;
@@ -232,19 +232,19 @@ public final class PlaythroughCommands {
                 .then(Commands.argument("facing", StringArgumentType.word())
                         .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                 List.of("north", "south", "east", "west", "up", "down"), b))
-                        .then(Commands.argument("token", ResourceLocationArgument.id())
+                        .then(Commands.argument("token", IdentifierArgument.id())
                                 .executes(ctx -> frame(ctx, readXyz(ctx),
                                         StringArgumentType.getString(ctx, "facing"),
-                                        ResourceLocationArgument.getId(ctx, "token")))))));
+                                        IdentifierArgument.getId(ctx, "token")))))));
     }
 
     /** {@code /vtest withdraw <x> <y> <z> <item> <count>} — spend village stock. */
     private static LiteralArgumentBuilder<CommandSourceStack> withdrawNode() {
         return Commands.literal("withdraw").then(xyz(z -> z
-                .then(Commands.argument("item", ResourceLocationArgument.id())
+                .then(Commands.argument("item", IdentifierArgument.id())
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 4096))
                                 .executes(ctx -> withdraw(ctx, readXyz(ctx),
-                                        ResourceLocationArgument.getId(ctx, "item"),
+                                        IdentifierArgument.getId(ctx, "item"),
                                         IntegerArgumentType.getInteger(ctx, "count")))))));
     }
 
@@ -458,7 +458,7 @@ public final class PlaythroughCommands {
      *               neighbour behind it, which is where the wall must be
      */
     private static int frame(CommandContext<CommandSourceStack> ctx, BlockPos pos,
-                             String facingName, ResourceLocation tokenId) {
+                             String facingName, Identifier tokenId) {
         ServerLevel level = ctx.getSource().getLevel();
 
         Direction facing = Direction.byName(facingName.toLowerCase(java.util.Locale.ROOT));
@@ -541,7 +541,7 @@ public final class PlaythroughCommands {
      * and let the shortfall stop construction the way it would for a player.
      */
     private static int withdraw(CommandContext<CommandSourceStack> ctx, BlockPos pos,
-                                ResourceLocation itemId, int count) {
+                                Identifier itemId, int count) {
         ServerLevel level = ctx.getSource().getLevel();
         VillageManager mgr = VillageManagerRegistry.get(ctx.getSource().getServer())
                 .findVillageAt(level, pos);

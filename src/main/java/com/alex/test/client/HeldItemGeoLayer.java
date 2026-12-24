@@ -1,5 +1,13 @@
 package com.alex.test.client;
 
+
+import software.bernie.geckolib.cache.model.BakedGeoModel;
+import software.bernie.geckolib.renderer.base.PerBoneRender;
+import software.bernie.geckolib.renderer.base.RenderPassInfo;
+import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
+import java.util.function.BiConsumer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import com.alex.test.animation.AnimationBlend;
 import com.alex.test.animation.LumberMove;
 import com.alex.test.animation.LumberShowPlayer;
@@ -9,10 +17,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.butcher.lead.LeadSupply;
 import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -23,9 +28,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.renderer.GeoRenderer;
-import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.renderer.base.GeoRenderer;
 import software.bernie.geckolib.util.RenderUtil;
 
 /**
@@ -44,7 +48,7 @@ import software.bernie.geckolib.util.RenderUtil;
  * carried through the same deformation {@link BentLimb} drew the arm with, so the
  * tool is welded to the fist rather than to a joint several pixels away from it.
  */
-public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T> implements NpcGeoRenderer.PerBone {
+public class HeldItemGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T, Void, LivingEntityRenderState> {
 
     /** Shared in-hand placement for eating, planting, and fruit shearing. */
     private static final float CENTERED_GRIP_UP = -1f;
@@ -136,36 +140,54 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     static final Quaternionf PLAYER_HAND = new Quaternionf()   // never changed
             .rotationZ((float) Math.PI).rotateX((float) (-Math.PI / 2)).rotateY((float) Math.PI);
 
-    public HeldItemGeoLayer(GeoRenderer<T> renderer) {
+    public HeldItemGeoLayer(GeoRenderer<T, Void, LivingEntityRenderState> renderer) {
         super(renderer);
     }
 
+    /** The rig being drawn, for the hand-flag bones' poses (set for each per-bone draw; render thread only). */
+    private BakedGeoModel currentModel;
+
     /**
-     * The left arm (the second hand), the bones of the tavern die and the cook's props, and whichever
-     * bone either rig hangs its held item from; {@code /helditem} moving that bone tells the renderer
-     * to ask again ({@link HeldItemTransform#setBone}).
+     * 1.21.11 (GeckoLib 5): one per-bone draw on the bone the held item hangs from and, on the base rig, one each on the
+     * left arm (the second hand), on {@code pick_item} (the tavern die, the Builder's block) and on {@code pick_item_r}
+     * (the cook's and the Cartographer's props). GeckoLib 4 handed a layer the bone's frame at model origin; GeckoLib 5
+     * hands it at the pivot, so the draw steps back first and everything below is measured as before.
      */
     @Override
-    public boolean usesBone(GeoBone bone) {
-        String name = bone.getName();
-        if (LEFT_ARM_BONE.equals(name) || PICK_ITEM_BONE.equals(name)      // pick_item: the tavern die
-                || PICK_ITEM_R_BONE.equals(name)) return true;             // pick_item_r: the cook's and the Cartographer's props
-        for (HeldItemTransform rig : HeldItemTransform.profiles())
-            if (rig.bone().equals(name)) return true;
-        return false;
+    public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
+                                 BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
+        if (!renderPassInfo.willRender()) return;
+        T entity = VillagerRenderData.entity(renderPassInfo.renderState());
+        if (entity == null) return;
+        BakedGeoModel model = renderPassInfo.model();
+        float partialTick = renderPassInfo.renderState().partialTick;
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        names.add(HeldItemTransform.forEntity(entity).bone());
+        if (entity.usesBaseVillagerRig()) {
+            names.add(LEFT_ARM_BONE);
+            names.add(PICK_ITEM_BONE);
+            names.add(PICK_ITEM_R_BONE);
+        }
+        for (String name : names) {
+            GeoBone bone = GeoCompat.bone(model, name);
+            if (bone == null) continue;
+            consumer.accept(bone, (pass, posed, renderTasks) -> {
+                PoseStack poseStack = pass.poseStack();
+                posed.translateAwayFromPivotPoint(poseStack);
+                currentModel = model;
+                renderForBone(poseStack, entity, posed, renderTasks, partialTick, pass.packedLight(), pass.packedOverlay());
+            });
+        }
     }
 
-    @Override
-    public void renderForBone(PoseStack poseStack, T entity, GeoBone bone,
-                              RenderType renderType, MultiBufferSource bufferSource,
-                              VertexConsumer buffer, float partialTick,
-                              int packedLight, int packedOverlay) {
-        if (PICK_ITEM_BONE.equals(bone.getName())) {
+    private void renderForBone(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector bufferSource,
+                               float partialTick, int packedLight, int packedOverlay) {
+        if (PICK_ITEM_BONE.equals(bone.name())) {
             if (entity.getBuildLoad() != null || entity.getBuildCell() != null      // a cell and no load: his tool, thrown
                     || entity.getAnimation() == VillagerAnimationState.BUILDER_PLAN
                     || entity.landedBuildCell() != null) {
-                if (entity.getMocapClip() == 0 && entity.usesBaseVillagerRig() && !DetailCull.hidesItems()) {
-                    BuilderProps.render(poseStack, entity, bone, getGeoModel().getAnimationProcessor().getBone(PICK_ITEM_R_BONE),
+                if (entity.getMocapClip() == 0 && entity.usesBaseVillagerRig()) {
+                    BuilderProps.render(poseStack, entity, bone, GeoCompat.bone(currentModel, PICK_ITEM_R_BONE),
                             bufferSource, partialTick, packedLight, packedOverlay);
                 }
                 return;
@@ -173,19 +195,20 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             renderDie(poseStack, entity, bone, bufferSource, packedLight, packedOverlay);
             return;
         }
-        if (PICK_ITEM_R_BONE.equals(bone.getName())) {
+        if (PICK_ITEM_R_BONE.equals(bone.name())) {
             renderCookProps(poseStack, entity, bone, bufferSource, partialTick, packedLight, packedOverlay);
             renderCartographerProps(poseStack, entity, bone, bufferSource, partialTick, packedLight, packedOverlay);
             return;
         }
         HeldItemTransform placement = HeldItemTransform.forEntity(entity);
-        if (entity.usesBaseVillagerRig() && LEFT_ARM_BONE.equals(bone.getName())) {
-            if (!DetailCull.hidesItems()) renderLeftHandItem(poseStack, entity, bone, bufferSource,
+        if (TestShots.probing()) entity.handProbe = handProbe(bone);
+        if (entity.usesBaseVillagerRig() && LEFT_ARM_BONE.equals(bone.name())) {
+            if (!false) renderLeftHandItem(poseStack, entity, bone, bufferSource,
                     partialTick, packedLight, packedOverlay, placement);
             return;
         }
-        if (!placement.bone().equals(bone.getName())) return;
-        if (DetailCull.hidesItems()) {                 // too small on screen for a tool
+        if (!placement.bone().equals(bone.name())) return;
+        if (false) {                 // too small on screen for a tool
             VillagerFrameStats.detailExtra();
             return;
         }
@@ -286,20 +309,20 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                                        : placement.offsetZ() + tool.offsetZ());
         if (grip == null) {
             // Not a limb -- nothing to hang an item on, but place it rather than drop it.
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            bone.translateToPivotPoint(poseStack);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             if (centeredHandItem) {
                 // Undo the upper-arm rotation so the centered item's height and
                 // depth offsets stay in the villager's frame as the arm moves.
                 Vector3f centeredOffset = new Quaternionf()
-                        .rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX())
+                        .rotateZ(GeoCompat.rotZ(bone)).rotateY(GeoCompat.rotY(bone)).rotateX(GeoCompat.rotX(bone))
                         .invert().transform(new Vector3f(0, CENTERED_VERTICAL_OFFSET, CENTERED_DEPTH_OFFSET));
                 poseStack.translate(centeredOffset.x(), centeredOffset.y(), centeredOffset.z());
             }
             poseStack.mulPose(grip.rotation());
             if (guardSwordCarry) GuardHold.SWORD.apply(poseStack, entity,
-                    getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE), partialTick);
+                    GeoCompat.bone(currentModel, AXE_HOLD_BONE), partialTick);
             else if (lumberjackAxeCarry) applyAxeHold(poseStack, entity, twoHandChop, partialTick, entity.lumberShow());
             else if (farmerHoeCarry) applyAxeHold(poseStack, entity, farmerTilling, partialTick, null);
             else if (minerPickaxeCarry) applyMinerHold(poseStack, entity, minerMining, partialTick,
@@ -364,13 +387,13 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * every bite, so this hold and the clip go together.
      */
     private void renderEatenFood(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
-                                 MultiBufferSource bufferSource, float partialTick,
+                                 SubmitNodeCollector bufferSource, float partialTick,
                                  int packedLight, int packedOverlay, HeldItemTransform placement) {
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, EAT_GRIP_UP, placement.offsetX(),
                 placement.offsetZ() + EAT_GRIP_FORWARD);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            bone.translateToPivotPoint(poseStack);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             poseStack.mulPose(grip.rotation());
@@ -442,14 +465,14 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             }
         }
         if (chopping) {
-            GeoBone bone = getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE);
+            GeoBone bone = GeoCompat.bone(currentModel, AXE_HOLD_BONE);
             if (bone == null) return;
             if (hold == null) {
                 AXE_HOLDS.put(entity, hold = new AxeHold());
                 hold.drawnAt = now;
             }
-            hold.position.set(-bone.getPosX() / 16f, bone.getPosY() / 16f, bone.getPosZ() / 16f);
-            hold.rotation.identity().rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX());
+            hold.position.set(-GeoCompat.posX(bone) / 16f, GeoCompat.posY(bone) / 16f, GeoCompat.posZ(bone) / 16f);
+            hold.rotation.identity().rotateZ(GeoCompat.rotZ(bone)).rotateY(GeoCompat.rotY(bone)).rotateX(GeoCompat.rotX(bone));
             hold.endedAt = -1f;
             float u = show == null ? 1f : show.easedIn();
             if (u < 1f) {
@@ -530,10 +553,10 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         hold.position.zero();
         hold.rotation.identity();
         if (swinging) {
-            GeoBone bone = u < 1f ? null : getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE);
+            GeoBone bone = u < 1f ? null : GeoCompat.bone(currentModel, AXE_HOLD_BONE);
             if (bone != null) {
-                hold.position.set(-bone.getPosX() / 16f, bone.getPosY() / 16f, bone.getPosZ() / 16f);
-                hold.rotation.rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX());
+                hold.position.set(-GeoCompat.posX(bone) / 16f, GeoCompat.posY(bone) / 16f, GeoCompat.posZ(bone) / 16f);
+                hold.rotation.rotateZ(GeoCompat.rotZ(bone)).rotateY(GeoCompat.rotY(bone)).rotateX(GeoCompat.rotX(bone));
             } else {
                 hold.position.set(-MinerSwing.holdPosition(0) / 16f, MinerSwing.holdPosition(1) / 16f, MinerSwing.holdPosition(2) / 16f);
                 hold.rotation.rotateZ((float) Math.toRadians(MinerSwing.holdRotation(2)))
@@ -588,8 +611,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
 
     /** The turn of a bone in the villager's own frame, as the bones above it and it are posed now. */
     private static Quaternionf turnInModel(GeoBone bone) {
-        Quaternionf turn = bone.getParent() == null ? new Quaternionf() : turnInModel(bone.getParent());
-        return turn.rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX());
+        Quaternionf turn = bone.parent() == null ? new Quaternionf() : turnInModel(bone.parent());
+        return turn.rotateZ(GeoCompat.rotZ(bone)).rotateY(GeoCompat.rotY(bone)).rotateX(GeoCompat.rotX(bone));
     }
 
     /** The palm orb's anchor: in the fist, a pixel up from the fingertips. */
@@ -605,36 +628,35 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * arm is drawn with, then lifted straight up in the world, so it rests above
      * the palm whatever angle the forearm is at.
      */
-    private void renderHandOrb(PoseStack poseStack, GeoBone bone, T entity, MultiBufferSource bufferSource,
+    private void renderHandOrb(PoseStack poseStack, GeoBone bone, T entity, SubmitNodeCollector bufferSource,
                                float partialTick, HeldItemTransform placement) {
         poseStack.pushPose();
         if (entity.hasRawLimbs()) {
             // Rigid boxes: the fist is wherever the forearm box's own transform puts it.
             if (!BentLimb.toRigidHandPoint(poseStack, bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ())) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
+                bone.translateToPivotPoint(poseStack);
             }
         } else {
             BentLimb.Grip grip = BentLimb.handGrip(bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ());
             if (grip == null) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
+                bone.translateToPivotPoint(poseStack);
             } else {
                 poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             }
         }
         Vector3f fist = poseStack.last().pose().transformPosition(new Vector3f());
         poseStack.last().pose().setTranslation(fist.x, fist.y + ORB_LIFT, fist.z);
-        HealingOrbRenderer.drawAt(poseStack, bufferSource, entity.tickCount + partialTick, ORB_HAND_SIZE);
+        HealingOrbRenderer.submitAt(poseStack, bufferSource, entity.tickCount + partialTick, ORB_HAND_SIZE);
         poseStack.popPose();
         // The pose is camera-relative: add the camera back to tell the entity
         // where in the world its sparkles belong.
         net.minecraft.world.phys.Vec3 camera = net.minecraft.client.Minecraft.getInstance()
-                .gameRenderer.getMainCamera().getPosition();
+                .gameRenderer.getMainCamera().position();
         entity.noteHandOrbDrawn(camera.add(fist.x, fist.y + ORB_LIFT, fist.z));
     }
 
-    @Override
-    protected ItemStack getStackForBone(GeoBone bone, T entity) {
-        return HeldItemTransform.forEntity(entity).bone().equals(bone.getName())
+    private ItemStack getStackForBone(GeoBone bone, T entity) {
+        return HeldItemTransform.forEntity(entity).bone().equals(bone.name())
                 ? displayedStack(entity)
                 : null;
     }
@@ -699,9 +721,21 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      */
     private static final String PICK_ITEM_BONE = "pick_item", PICK_ITEM_R_BONE = "pick_item_r";
 
+    /** Test probe (TestShots): the hand flags as this draw reads them. */
+    private String handProbe(GeoBone drawn) {
+        StringBuilder out = new StringBuilder(drawn.name());
+        for (String name : new String[]{PICK_ITEM_BONE, PICK_ITEM_R_BONE}) {
+            GeoBone flag = GeoCompat.bone(currentModel, name);
+            out.append(' ').append(name).append('=')
+                    .append(flag == null ? "none" : flag.frameSnapshot == null ? "nosnap"
+                            : String.format(java.util.Locale.ROOT, "%.2f", GeoCompat.posY(flag)));
+        }
+        return out.toString();
+    }
+
     private boolean fistFull(String flagBone) {
-        GeoBone flag = getGeoModel().getAnimationProcessor().getBone(flagBone);
-        return flag != null && flag.getPosY() > 0.5f;
+        GeoBone flag = GeoCompat.bone(currentModel, flagBone);
+        return flag != null && GeoCompat.posY(flag) > 0.5f;
     }
 
     /**
@@ -725,7 +759,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * the right hand's centred grip mirrored (1 px in from the other side, the side turns
      * reversed), FIXED.
      */
-    private void renderLeftHandItem(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource,
+    private void renderLeftHandItem(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector bufferSource,
                                       float partialTick, int packedLight, int packedOverlay,
                                       HeldItemTransform placement) {
         if (entity.getMocapClip() != 0) return;
@@ -736,11 +770,11 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, CENTERED_GRIP_UP, -CENTERED_GRIP_SIDE, 0f);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            bone.translateToPivotPoint(poseStack);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             Vector3f centeredOffset = new Quaternionf()
-                    .rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX())
+                    .rotateZ(GeoCompat.rotZ(bone)).rotateY(GeoCompat.rotY(bone)).rotateX(GeoCompat.rotX(bone))
                     .invert().transform(new Vector3f(0, CENTERED_VERTICAL_OFFSET, CENTERED_DEPTH_OFFSET));
             poseStack.translate(centeredOffset.x(), centeredOffset.y(), centeredOffset.z());
             poseStack.mulPose(grip.rotation());
@@ -750,6 +784,13 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.mulPose(Axis.ZP.rotationDegrees(-placement.rotZ()));
         float scale = placement.scale() * CENTERED_ITEM_SCALE;
         poseStack.scale(scale, scale, scale);
+        if (TestShots.probing()) {
+            org.joml.Vector3f at = poseStack.last().pose().transformPosition(new org.joml.Vector3f());
+            net.minecraft.world.phys.Vec3 cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().position();
+            entity.handProbe += String.format(java.util.Locale.ROOT, " L=%s grip=%s at=%.2f,%.2f,%.2f from-feet=%.2f,%.2f,%.2f scale=%.3f",
+                    stack.getItem(), grip != null, at.x, at.y, at.z,
+                    at.x + cam.x - entity.getX(), at.y + cam.y - entity.getY(), at.z + cam.z - entity.getZ(), scale);
+        }
         renderStackForBone(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
         poseStack.popPose();
     }
@@ -794,50 +835,48 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * the die's whole way: in the left fist, through the air, on the table, back into the fist; its scale is 2 while the die
      * is there and 1 else (as at rest, so easing between clips never shows one).
      */
-    private void renderDie(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource,
+    private void renderDie(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector bufferSource,
                            int packedLight, int packedOverlay) {
-        if (entity.getAnimation() != VillagerAnimationState.TAVERN_DICE_THROW || bone.getScaleY() < 1.5f) return;
-        if (!entity.usesBaseVillagerRig() || DetailCull.hidesItems()) return;
+        if (entity.getAnimation() != VillagerAnimationState.TAVERN_DICE_THROW || GeoCompat.scaleY(bone) < 1.5f) return;
+        if (!entity.usesBaseVillagerRig()) return;
         int roll = Mth.clamp(entity.getTavernDieRoll(), 1, 6);
-        if (dieStack.isEmpty()) dieStack = new ItemStack(com.alex.test.ModItems.TAVERN_DIE.get());
         poseStack.pushPose();
-        poseStack.scale(1f / bone.getScaleX(), 1f / bone.getScaleY(), 1f / bone.getScaleZ());
+        // The handed frame carries the bone's keyed scale (2) on GeckoLib 5.5.7 as on 4 (RenderUtil.transformToBone).
+        poseStack.scale(1f / GeoCompat.scaleX(bone), 1f / GeoCompat.scaleY(bone), 1f / GeoCompat.scaleZ(bone));
         poseStack.mulPose(DIE_FACE_UP[roll - 1]);
-        net.minecraft.client.Minecraft.getInstance().getItemRenderer().renderStatic(dieStack, ItemDisplayContext.NONE,
-                packedLight, packedOverlay, poseStack, bufferSource, entity.level(), entity.getId());
+        GeoCompat.submitItem(poseStack, bufferSource, entity, DisplayStacks.of(com.alex.test.ModItems.TAVERN_DIE.get()),
+                ItemDisplayContext.NONE, packedLight, packedOverlay);
         poseStack.popPose();
     }
-
-    private ItemStack dieStack = ItemStack.EMPTY;
 
     /**
      * The things of the new clips (CookProps: cook, smith): on the block and in both fists, all drawn here at once. GeckoLib
      * walks the body's children in the order of a hash of their names, and pick_item_r comes after the hips (so after both
      * arms) in base_villager and in the london and rustic cook and blacksmith (the same five children); before them, the
-     * fists would be the last villager's.
+     * fists would be the last villager's. (1.21.11: every per-bone draw comes after the whole body was walked, so the fists
+     * are this villager's whatever the order.)
      */
-    private void renderCookProps(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource, float partialTick,
+    private void renderCookProps(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector bufferSource, float partialTick,
                                  int packedLight, int packedOverlay) {
         boolean over = !CookProps.handles(entity.getAnimation());      // only the Teacher's and a reader's go on a moment longer
         if (over && entity.propEase == null || entity.getMocapClip() != 0) return;
-        if (!entity.usesBaseVillagerRig() || DetailCull.hidesItems()) return;
-        var bones = getGeoModel().getAnimationProcessor();
+        if (!entity.usesBaseVillagerRig()) return;
+        GeoBone rightArm = GeoCompat.bone(currentModel, RIGHT_ARM_BONE), leftArm = GeoCompat.bone(currentModel, LEFT_ARM_BONE);
         if (over) {
-            CookProps.renderOver(poseStack, entity, bone, partialTick, false, bones.getBone(RIGHT_ARM_BONE), bones.getBone(LEFT_ARM_BONE),
+            CookProps.renderOver(poseStack, entity, bone, partialTick, false, rightArm, leftArm,
                     bufferSource, packedLight, packedOverlay);
             return;
         }
-        CookProps.render(poseStack, entity, bone, partialTick, bones.getBone(RIGHT_ARM_BONE), bones.getBone(LEFT_ARM_BONE),
+        CookProps.render(poseStack, entity, bone, partialTick, rightArm, leftArm,
                 bufferSource, packedLight, packedOverlay);
     }
 
     /** The Cartographer's things in its clips (CartographerProps), and what is left of them just after; drawn here for the same reason. */
-    private void renderCartographerProps(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource,
+    private void renderCartographerProps(PoseStack poseStack, T entity, GeoBone bone, SubmitNodeCollector bufferSource,
                                          float partialTick, int packedLight, int packedOverlay) {
-        if (!entity.usesBaseVillagerRig() || DetailCull.hidesItems()) return;
-        var bones = getGeoModel().getAnimationProcessor();
-        CartographerProps.render(poseStack, entity, bone, bones.getBone(RIGHT_ARM_BONE), bones.getBone(LEFT_ARM_BONE),
-                bufferSource, partialTick, packedLight, packedOverlay);
+        if (!entity.usesBaseVillagerRig()) return;
+        CartographerProps.render(poseStack, entity, bone, GeoCompat.bone(currentModel, RIGHT_ARM_BONE),
+                GeoCompat.bone(currentModel, LEFT_ARM_BONE), bufferSource, partialTick, packedLight, packedOverlay);
     }
 
     /**
@@ -845,8 +884,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * second thing, 0 for an empty fist (tools/tavern); read to the nearest whole number.
      */
     private int fistSlot(String flagBone) {
-        GeoBone flag = getGeoModel().getAnimationProcessor().getBone(flagBone);
-        return flag == null ? 0 : Math.round(flag.getPosY());
+        GeoBone flag = GeoCompat.bone(currentModel, flagBone);
+        return flag == null ? 0 : Math.round(GeoCompat.posY(flag));
     }
 
     /** The right fist: empty in every clip whose things {@link CookProps} draws, and by the campfire. */
@@ -856,10 +895,14 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         return CookProps.handles(animation) || animation.isCookWork() ? ItemStack.EMPTY : held;
     }
 
-    private static final ItemStack WHEAT = new ItemStack(Items.WHEAT), CARROT = new ItemStack(Items.CARROT),
-            POTATO = new ItemStack(Items.POTATO), BEETROOT = new ItemStack(Items.BEETROOT),
-            SWEET_BERRIES = new ItemStack(Items.SWEET_BERRIES), GLOW_BERRIES = new ItemStack(Items.GLOW_BERRIES),
-            COCOA_BEANS = new ItemStack(Items.COCOA_BEANS), SUGAR_CANE = new ItemStack(Items.SUGAR_CANE);
+    /** Test probe: where a hand's item is drawn, from the camera and from the feet (blocks). */
+    private static String probeAt(PoseStack poseStack, NpcEntity entity, String what, boolean grip) {
+        Vector3f at = poseStack.last().pose().transformPosition(new Vector3f());
+        net.minecraft.world.phys.Vec3 cam = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().position();
+        return String.format(java.util.Locale.ROOT, "%s grip=%s at=%.2f,%.2f,%.2f from-feet=%.2f,%.2f,%.2f", what, grip,
+                at.x, at.y, at.z, at.x + cam.x - entity.getX(), at.y + cam.y - entity.getY(), at.z + cam.z - entity.getZ());
+    }
+
     /** Other (modded) crops: the block's own item, made once per block. */
     private static final java.util.Map<Block, ItemStack> CROP_ITEMS = new java.util.HashMap<>();
 
@@ -883,10 +926,10 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
 
     private static ItemStack cropItem(BlockState state) {
         Block block = state.getBlock();
-        if (block == Blocks.WHEAT) return WHEAT;
-        if (block == Blocks.CARROTS) return CARROT;
-        if (block == Blocks.POTATOES) return POTATO;
-        if (block == Blocks.BEETROOTS) return BEETROOT;
+        if (block == Blocks.WHEAT) return DisplayStacks.of(Items.WHEAT);
+        if (block == Blocks.CARROTS) return DisplayStacks.of(Items.CARROT);
+        if (block == Blocks.POTATOES) return DisplayStacks.of(Items.POTATO);
+        if (block == Blocks.BEETROOTS) return DisplayStacks.of(Items.BEETROOT);
         if (!(block instanceof net.minecraft.world.level.block.CropBlock)) return ItemStack.EMPTY;
         return CROP_ITEMS.computeIfAbsent(block, b -> new ItemStack(b.asItem()));
     }
@@ -912,10 +955,10 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
 
     private static ItemStack fruitItem(BlockState state) {
         Block block = state.getBlock();
-        if (block == Blocks.SWEET_BERRY_BUSH) return SWEET_BERRIES;
-        if (block == Blocks.CAVE_VINES || block == Blocks.CAVE_VINES_PLANT) return GLOW_BERRIES;
-        if (block == Blocks.COCOA) return COCOA_BEANS;
-        if (block == Blocks.SUGAR_CANE) return SUGAR_CANE;
+        if (block == Blocks.SWEET_BERRY_BUSH) return DisplayStacks.of(Items.SWEET_BERRIES);
+        if (block == Blocks.CAVE_VINES || block == Blocks.CAVE_VINES_PLANT) return DisplayStacks.of(Items.GLOW_BERRIES);
+        if (block == Blocks.COCOA) return DisplayStacks.of(Items.COCOA_BEANS);
+        if (block == Blocks.SUGAR_CANE) return DisplayStacks.of(Items.SUGAR_CANE);
         return ItemStack.EMPTY;
     }
 
@@ -972,13 +1015,13 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * arm. {@code carry} ({@link HeldItemTransform#BOW_CARRY}) nudges it from there.
      */
     private void renderCarriedBow(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
-                                  MultiBufferSource bufferSource, float partialTick,
+                                  SubmitNodeCollector bufferSource, float partialTick,
                                   int packedLight, int packedOverlay, HeldItemTransform placement,
                                   HeldItemTransform.Adjust carry) {
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, 0f, placement.offsetX(), placement.offsetZ() + PLAYER_HAND_Z);
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            bone.translateToPivotPoint(poseStack);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
             poseStack.mulPose(grip.rotation());
@@ -1003,12 +1046,12 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * {@link HeldItemTransform#BOW_AIM}.
      */
     private void renderAimedBow(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
-                                MultiBufferSource bufferSource, float partialTick,
+                                SubmitNodeCollector bufferSource, float partialTick,
                                 int packedLight, int packedOverlay, HeldItemTransform placement) {
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, AIMED_BOW_GRIP_UP, placement.offsetX(), placement.offsetZ());
         if (grip == null) {
-            RenderUtil.translateToPivotPoint(poseStack, bone);
+            bone.translateToPivotPoint(poseStack);
         } else {
             poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
         }
@@ -1016,9 +1059,9 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         // bone above it; undo them all, arm first. The bow is then aligned to where the
         // villager faces (the target), not to its torso: the shot clip turns the upper
         // body side-on, as an archer stands, and the bow has to stay on the arrow's line.
-        for (GeoBone b = bone; b != null; b = b.getParent()) {
+        for (GeoBone b = bone; b != null; b = b.parent()) {
             poseStack.mulPose(new Quaternionf()
-                    .rotateZ(b.getRotZ()).rotateY(b.getRotY()).rotateX(b.getRotX()).invert());
+                    .rotateZ(GeoCompat.rotZ(b)).rotateY(GeoCompat.rotY(b)).rotateX(GeoCompat.rotX(b)).invert());
         }
         HeldItemTransform.Adjust aim = HeldItemTransform.BOW_AIM;
         // Body frame: +Y up, -Z the villager's front.
@@ -1031,26 +1074,17 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.popPose();
     }
 
-    /**
-     * A crowd stand-in ({@link StandIn}) holds a flat cut-out of its tool: 2 faces instead of ~70.
-     * Everyone else's item is written from a ready copy of Minecraft's drawing ({@link ReadyItem}).
-     */
-    @Override
-    protected void renderStackForBone(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
-                                      MultiBufferSource bufferSource, float partialTick,
-                                      int packedLight, int packedOverlay) {
-        ItemDisplayContext context = getTransformTypeForStack(bone, stack, entity);
-        if (StandIn.drawing() && FlatItem.render(entity, stack, context, poseStack, bufferSource,
-                packedLight, packedOverlay))
-            return;
-        if (ReadyItem.render(entity, stack, context, poseStack, bufferSource, packedLight, packedOverlay)) return;
-        super.renderStackForBone(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
+    /** GeckoLib 4's item drawing at the stack's frame ({@code ItemRenderer.renderStatic}, right-handed). */
+    private void renderStackForBone(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
+                                    SubmitNodeCollector bufferSource, float partialTick,
+                                    int packedLight, int packedOverlay) {
+        GeoCompat.submitItem(poseStack, bufferSource, entity, stack, getTransformTypeForStack(bone, stack, entity),
+                packedLight, packedOverlay);
     }
 
-    @Override
-    protected ItemDisplayContext getTransformTypeForStack(GeoBone bone, ItemStack stack, T entity) {
+    private ItemDisplayContext getTransformTypeForStack(GeoBone bone, ItemStack stack, T entity) {
         if (isBowAim(entity, stack)) return ItemDisplayContext.FIXED;
-        if (entity.usesBaseVillagerRig() && LEFT_ARM_BONE.equals(bone.getName())) return ItemDisplayContext.FIXED;
+        if (entity.usesBaseVillagerRig() && LEFT_ARM_BONE.equals(bone.name())) return ItemDisplayContext.FIXED;
         if (entity.isEating()
                 || isFarmerPlanting(entity) || isFarmerHoldingShears(entity, stack)
                 || NpcEntity.isDisplayOnly(stack) && !isShownDigTool(entity, stack))

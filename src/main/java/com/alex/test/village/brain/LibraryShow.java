@@ -81,7 +81,7 @@ public final class LibraryShow {
     /** Standing, at the bookshelf {@code target} if that is one, else in front of the player. Returns how long in ticks; 0: no room. */
     public static int standing(ServerPlayer player, @Nullable BlockPos target, @Nullable Direction side) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos at = null;
         Direction toShelf = Direction.fromYRot(player.getYRot());
         if (target != null && side != null && side.getAxis().isHorizontal() && level.getBlockState(target).is(Blocks.BOOKSHELF)) {
@@ -103,7 +103,7 @@ public final class LibraryShow {
     /** On the wooden chair at {@code chair}. 0: it is no such chair, or somebody sits there. */
     public static int seated(ServerPlayer player, BlockPos chair) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockState state = level.getBlockState(chair);
         if (!(state.getBlock() instanceof WoodenChairBlock)) return 0;
         Direction front = state.getValue(WoodenChairBlock.FACING);
@@ -147,13 +147,13 @@ public final class LibraryShow {
     }
 
     private boolean add(BlockPos at, Direction facing) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = com.alex.test.util.Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return false;
         npc.setProfession(Profession.FARMER);
         npc.addTag(NpcEntity.MOCAP_PREVIEW_TAG);        // no village takes him in
         npc.addTag(TradeShow.TAG);                      // and he has no props to dig up when that is cleared
         npc.neverSave();
-        npc.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
+        npc.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
         npc.setNoAi(true);
         npc.setInvulnerable(true);
         face(npc, facing);
@@ -199,7 +199,7 @@ public final class LibraryShow {
     /** They are only to be looked at. */
     @SubscribeEvent
     public static void onInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel().isClientSide || !isFigure(event.getTarget())) return;
+        if (event.getLevel().isClientSide() || !isFigure(event.getTarget())) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
     }
@@ -208,7 +208,7 @@ public final class LibraryShow {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onHurt(LivingIncomingDamageEvent event) {
         LivingEntity figure = event.getEntity();
-        if (figure.level().isClientSide || !isFigure(figure)) return;
+        if (figure.level().isClientSide() || !isFigure(figure)) return;
         event.setCanceled(true);
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) figure.discard();
     }

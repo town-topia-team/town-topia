@@ -17,5 +17,5 @@ public final class CartographerSwitch {
     private CartographerSwitch() {}
 
     // The option is asked first: unit tests have no NeoForge to ask the second.
-    public static final boolean ON = Boolean.getBoolean("towntopia.cartographer") && !FMLEnvironment.production;
+    public static final boolean ON = Boolean.getBoolean("towntopia.cartographer") && !FMLEnvironment.isProduction();
 }

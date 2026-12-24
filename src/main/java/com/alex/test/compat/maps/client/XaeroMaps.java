@@ -3,7 +3,7 @@ package com.alex.test.compat.maps.client;
 import com.alex.test.ClientConfig;
 import com.alex.test.compat.maps.MapPayloads;
 import xaero.common.minimap.waypoints.Waypoint;
-import xaero.common.minimap.waypoints.WaypointVisibilityType;
+import xaero.hud.minimap.waypoint.WaypointVisibilityType;
 import xaero.hud.minimap.BuiltInHudModules;
 import xaero.hud.minimap.waypoint.WaypointColor;
 import xaero.hud.minimap.waypoint.WaypointPurpose;
@@ -42,7 +42,7 @@ final class XaeroMaps {
             forget();
             set = now;
         }
-        String dim = world.getDimId() == null ? null : world.getDimId().location().toString();
+        String dim = world.getDimId() == null ? null : world.getDimId().identifier().toString();
         Map<UUID, Shown> want = new LinkedHashMap<>();
         if (dim != null) {
             // on screen only when the player asked for named village waypoints
@@ -122,7 +122,7 @@ final class XaeroMaps {
         var session = BuiltInHudModules.MINIMAP.getCurrentSession();
         if (session == null) return null;
         var world = session.getWorldManager().getCurrentWorld();
-        if (world == null || world.getDimId() == null || !world.getDimId().location().toString().equals(p.dimension())) return null;
+        if (world == null || world.getDimId() == null || !world.getDimId().identifier().toString().equals(p.dimension())) return null;
         WaypointSet s = world.getCurrentWaypointSet();
         if (s == null) return null;
         Waypoint w = new Waypoint(p.pos().getX(), p.pos().getY() + 1, p.pos().getZ(), p.name(), alarm ? "!" : "?",

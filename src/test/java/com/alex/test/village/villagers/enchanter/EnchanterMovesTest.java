@@ -24,7 +24,7 @@ class EnchanterMovesTest {
     /** The server paces it by cycleTicks: a clip baked longer would be cut off, a missing one leave it standing. */
     @Test
     void theClipsAndTheirPropsAreAsLongAsTheGameThinks() throws IOException {
-        String clips = Files.readString(ASSETS.resolve("animations/enchanter.animation.json"));
+        String clips = Files.readString(ASSETS.resolve("geckolib/animations/enchanter.animation.json"));
         for (VillagerAnimationState state : VillagerAnimationState.values()) {
             if (!state.isEnchanterWork()) continue;
             String name = state.name().toLowerCase(Locale.ROOT);

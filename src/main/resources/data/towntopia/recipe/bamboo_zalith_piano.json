@@ -2,12 +2,12 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "C": { "item": "minecraft:white_candle" },
-    "R": { "item": "minecraft:paper" },
-    "P": { "item": "minecraft:bamboo_planks" },
-    "N": { "item": "minecraft:note_block" },
-    "L": { "item": "minecraft:stripped_bamboo_block" },
-    "G": { "item": "minecraft:gold_ingot" }
+    "C": "minecraft:white_candle",
+    "R": "minecraft:paper",
+    "P": "minecraft:bamboo_planks",
+    "N": "minecraft:note_block",
+    "L": "minecraft:stripped_bamboo_block",
+    "G": "minecraft:gold_ingot"
   },
   "pattern": [
     "CRC",

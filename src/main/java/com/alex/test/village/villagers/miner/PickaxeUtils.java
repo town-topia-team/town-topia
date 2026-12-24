@@ -41,7 +41,7 @@ public final class PickaxeUtils {
                                        ResourceKey<Enchantment> key) {
         if (stack.isEmpty()) return 0;
         Holder<Enchantment> holder = level.registryAccess()
-                .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(key);
+                .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
         return PlayerGear.scaledLevel(stack, holder, EnchantmentHelper.getItemEnchantmentLevel(holder, stack));
     }
 
@@ -106,7 +106,7 @@ public final class PickaxeUtils {
         if (experience <= 0 || stack.isEmpty() || !stack.isDamaged()) return 0;
         if (!EnchantmentHelper.has(stack, EnchantmentEffectComponents.REPAIR_WITH_XP)) return 0;
         int repair = PlayerGear.repair(stack,
-                EnchantmentHelper.modifyDurabilityToRepairFromXp(level, stack, experience), level.random);
+                EnchantmentHelper.modifyDurabilityToRepairFromXp(level, stack, experience), level.getRandom());
         int applied = Math.min(repair, stack.getDamageValue());
         if (applied > 0) stack.setDamageValue(stack.getDamageValue() - applied);
         return applied;

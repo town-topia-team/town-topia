@@ -2,7 +2,7 @@ package com.alex.test.compat.maps.mixin;
 
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -18,10 +18,13 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(targets = "dev.diorama.render.XaeroRadarIcons", remap = false)
 abstract class DioramaChildIconMixin {
 
-    private static final ResourceLocation CHILD = ResourceLocation.fromNamespaceAndPath("towntopia", "map_icon/child");
+    private static final Identifier CHILD = Identifier.fromNamespaceAndPath("towntopia", "map_icon/child");
 
+    // Checked with javap against Diorama 0.15.1 (26.3) on 12-24: dev.diorama.render.XaeroRadarIcons
+    // of(Lnet/minecraft/world/entity/Entity;)Ldev/diorama/render/XaeroRadarIcons$Icon; (static) stores the skin from
+    // MobFaces.texture(entity) as its first (and only) net.minecraft.resources.Identifier local.
     @ModifyVariable(method = "of", at = @At("STORE"), ordinal = 0, remap = false, require = 0)
-    private static ResourceLocation towntopia$childIcon(ResourceLocation texture, Entity entity) {
+    private static Identifier towntopia$childIcon(Identifier texture, Entity entity) {
         try {
             if (texture != null && entity instanceof NpcEntity npc && npc.getProfession() == Profession.CHILD) return CHILD;
         } catch (RuntimeException | LinkageError ignored) {

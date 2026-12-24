@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
-    id 'net.neoforged.moddev' version '2.0.115'
+    id 'net.neoforged.moddev' version '2.0.148'
     id 'idea'
 }
 
@@ -27,7 +27,7 @@ repositories {
             includeGroup('info.journeymap')
         }
     }
-    // The Diorama Claims add-on is only published as a GitHub release.
+    // The Diorama Claims add-on is only published as a GitHub release (newest: claims-v0.3.0, built for 1.21.1).
     ivy {
         name = 'Diorama Addons releases'
         url 'https://github.com/lorspi/diorama-addons/releases/download/'
@@ -39,6 +39,7 @@ repositories {
             includeGroup('lorspi')
         }
     }
+    // GeckoLib's own maven (cloudsmith) serves the 1.21.11 builds.
     maven {
         name = 'GeckoLib'
         url 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
@@ -79,7 +80,7 @@ base {
     archivesName = mod_id
 }
 
-// Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
+// Mojang ships Java 21 to end users in 1.21.11, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 neoForge {
@@ -89,6 +90,13 @@ neoForge {
     parchment {
         mappingsVersion = project.parchment_mappings_version
         minecraftVersion = project.parchment_minecraft_version
+    }
+
+    // GeckoLib 5 makes Minecraft's EntityRenderState a GeoRenderState by interface injection. Its jar comes from
+    // Modrinth's maven, which carries no Gradle metadata, so the injection is applied here from a copy of the
+    // jar's META-INF/interface_injections.json (update it with GeckoLib).
+    interfaceInjectionData {
+        from(file('gradle/geckolib-interface-injections.json'))
     }
 
     // This line is optional. Access Transformers are automatically detected
@@ -148,6 +156,8 @@ neoForge {
                 programArguments.addAll '--quickPlayMultiplayer', address.contains(':') ? address : '127.0.0.1:25565'
             }
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // client/TestShots: mctest's client_smoke takes screenshots through chat (a posted F2 needs the window parked; chat works anywhere).
+            systemProperty 'towntopia.testkit.shots', 'true'
         }
 
         // CurseForge screenshot pair, driven by tools/shots/take_shots.py. Own folders so
@@ -197,7 +207,7 @@ neoForge {
         }
 
         data {
-            data()
+            clientData()
 
             // example of overriding the workingDirectory set in configureEach above, uncomment if you want to use it
             // gameDirectory = project.file('run-data')
@@ -308,20 +318,22 @@ dependencies {
     // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
     // http://www.gradle.org/docs/current/userguide/dependency_management.html
 
-    implementation "software.bernie.geckolib:geckolib-neoforge-1.21.1:4.8.4"
+    implementation "software.bernie.geckolib:geckolib-neoforge-1.21.11:${geckolibVersion}"
     // Optional: a waystone for each village when Waystones is installed (com.alex.test.compat.waystones)
-    compileOnly "maven.modrinth:waystones:21.1.46+neoforge-1.21.1"
-    compileOnly "maven.modrinth:balm:21.0.67+neoforge-1.21.1"
+    compileOnly "maven.modrinth:waystones:21.11.9+neoforge-1.21.11"
+    compileOnly "maven.modrinth:balm:21.11.9.1+neoforge-1.21.11"
     // Optional look-at tooltips: compiled against, never shipped or required (mods.toml type="optional").
-    compileOnly "maven.modrinth:jade:15.10.6+neoforge"
-    compileOnly "mcp.mobius.waila:wthit-api:neo-12.10.1"
-    compileOnly("mcjty.theoneprobe:theoneprobe:1.21_neo-12.0.8-10") { transitive = false }
+    compileOnly "maven.modrinth:jade:21.1.7+neoforge"
+    compileOnly "maven.modrinth:wthit:neo-18.3.0"
+    compileOnly("mcjty.theoneprobe:theoneprobe:1.21.11_neo-13.0.0-1") { transitive = false }
     // Map mods (com.alex.test.compat.maps). Compile only: TownTopia runs without any of them.
-    compileOnly "maven.modrinth:xaeros-minimap:neoforge-1.21.1-26.6.0"
-    compileOnly "maven.modrinth:xaeros-world-map:neoforge-1.21.1-1.47.0"
-    compileOnly "maven.modrinth:diorama-map:0.10.1+neoforge-1.21.1"
+    compileOnly "maven.modrinth:xaeros-minimap:neoforge-1.21.11-26.6.2"
+    compileOnly "maven.modrinth:xaeros-world-map:neoforge-1.21.11-1.47.2"
+    compileOnly "maven.modrinth:diorama-map:0.15.1+neoforge-1.21.11"
+    // The Diorama Claims add-on has no 1.21.11 build. Its hook (compat.maps ClaimsMapHook, DioramaClaimsMixin) is compiled
+    // against the 1.21.1 jar and only wakes up when the add-on is installed.
     compileOnly "lorspi:diorama-addons-claims:0.3.0"
-    compileOnly "info.journeymap:journeymap-api-neoforge:2.0.0-1.21.1-SNAPSHOT"
+    compileOnly "info.journeymap:journeymap-api-neoforge:2.0.0-1.21.11-SNAPSHOT"
     testImplementation platform("org.junit:junit-bom:5.11.4")
     testImplementation "org.junit.jupiter:junit-jupiter"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
@@ -340,7 +352,6 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,
             neo_version            : neo_version,
-            loader_version_range   : loader_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,
@@ -383,4 +394,9 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// Porting aid: show every compile error, not javac's default first 100.
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-Xmaxerrs', '100000', '-Xmaxwarns', '0', '-XDshould-stop.ifError=FLOW']
 }

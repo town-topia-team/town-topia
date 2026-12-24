@@ -1,5 +1,17 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.ui.screen.SizedContainerScreen;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.Tr;
 import com.alex.test.client.ClientRaidInfo;
 import com.alex.test.client.ClientVillageLog;
@@ -25,8 +37,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector2i;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.util.List;
 
@@ -38,7 +48,7 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  * open tab ({@link InfoTab}, {@link ShopTab}, {@link SettingsTab} with its Theme and Performance sections,
  * {@link LogTab}, {@link LandTab}). Opened by the Mayor's Book ({@code menu.byBook()}) it also has {@link GuideTab}.
  */
-public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMenu> {
+public final class MayorStatsScreen extends SizedContainerScreen<MayorStatsMenu> {
 
     /** The tabs along the top, in their order; a player sees {@link #tabs} of them. */
     enum Tab { OVERVIEW, INFO, SHOP, SETTINGS, LAND, LOG, GUIDE }
@@ -203,7 +213,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         imageWidth = windowW;
         super.init();
         // The Village rules page's Raids row: its setting and status line come on their own.
-        PacketDistributor.sendToServer(new RaidPayloads.RequestInfo(menu.mayorId()));
+        ClientPacketDistributor.sendToServer(new RaidPayloads.RequestInfo(menu.mayorId()));
         villagerSearch = addRenderableWidget(info.villagers().makeSearch());
         buildingSearch = addRenderableWidget(info.buildings().makeSearch());
         landNameBox = addRenderableWidget(land.makeNameBox());
@@ -377,6 +387,15 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     // ---------------------------------------------------------------------
 
     @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // Into or out of Settings > Theme (or a set's page): the window takes its other width, centred again with its
+        // search boxes, before it is drawn. As a game window resize does. Here because the game draws this background
+        // before the widgets: the new boxes must be made before this frame hides or shows them.
+        if (windowWidthFor(width, themeWide()) != windowW) rebuildWidgets();
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    }
+
+    @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         if (rename.isOpen() && (menu.pausedTownHall() != null || menu.unclaimed())) rename.close();
         if (rename.isOpen()) {
@@ -468,7 +487,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
                 ? Tr.s("screen.dynamicvillages.mayor.named_village_management", "%s - Village Management", named.getString())
                 : Tr.s("screen.dynamicvillages.mayor.mayor_village_management", "Mayor - Village Management");
         int titleEnd = supportersShown() ? supportersButtonX() : wikiButtonX();
-        graphics.drawString(font, trim(title, titleEnd - tabX(tabs.get(0)) - 6), x + tabX(tabs.get(0)), y + 8, TEXT, false);
+        LegacyGui.text(graphics, font, trim(title, titleEnd - tabX(tabs.get(0)) - 6), x + tabX(tabs.get(0)), y + 8, TEXT, false);
         drawWikiButton(graphics, x, y, mouseX, mouseY);
         if (supportersShown()) drawSupportersButton(graphics, x, y, mouseX, mouseY);
         for (Tab target : tabs) drawTab(graphics, target, x + tabX(target), y + TAB_Y, mouseX, mouseY);
@@ -512,9 +531,6 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Into or out of Settings > Theme (or a set's page): the window takes its other width, centred again with its
-        // search boxes, before it is drawn. As a game window resize does.
-        if (windowWidthFor(width, themeWide()) != windowW) rebuildWidgets();
         super.render(graphics, mouseX, mouseY, partialTick);
         if (panelOnly() || rename.isOpen()) return;
         if (wikiOpen) {
@@ -526,28 +542,28 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             return;
         }
         if (themeSet.isOpen()) {
-            if (deferredTooltip != null) graphics.renderTooltip(font, deferredTooltip, windowTooltipPositioner(), mouseX, mouseY);
+            if (deferredTooltip != null) graphics.setTooltipForNextFrame(font, deferredTooltip, windowTooltipPositioner(), mouseX, mouseY, true);
             return;
         }
         if (tab == Tab.INFO) info.renderTooltips(graphics, mouseX, mouseY);
         if (supportersShown() && inside(mouseX, mouseY, leftPos + supportersButtonX(), topPos + WIKI_BUTTON_Y,
                 SUPPORTERS_BUTTON_W, WIKI_BUTTON_H)) {
-            graphics.renderTooltip(font, tooltipLines(
+            graphics.setTooltipForNextFrame(font, tooltipLines(
                     Component.literal(Tr.s("screen.dynamicvillages.mayor.credits", "Credits")),
                     Component.literal(Tr.s("screen.dynamicvillages.mayor.credits.hover",
                             "The people who make and support TownTopia.")).withStyle(net.minecraft.ChatFormatting.GRAY)),
-                    windowTooltipPositioner(), mouseX, mouseY);
+                    windowTooltipPositioner(), mouseX, mouseY, true);
         }
         // An icon-only tab's name (or the open tab's, if a language makes it too long to show whole).
         Tab hoveredTab = tabAt(mouseX, mouseY);
         if (hoveredTab != null && (hoveredTab != tab || !openTabLabelFits())) {
-            graphics.renderTooltip(font, tooltipLines(Component.literal(tabLabel(hoveredTab))),
-                    windowTooltipPositioner(), mouseX, mouseY);
+            graphics.setTooltipForNextFrame(font, tooltipLines(Component.literal(tabLabel(hoveredTab))),
+                    windowTooltipPositioner(), mouseX, mouseY, true);
         }
         // Not for a row scrolled out of sight under the tabs or past the bottom.
         if (deferredTooltip != null && (pageScrollMax() <= 0 || inside(mouseX, mouseY,
                 leftPos + CONTENT_X, topPos + BODY_Y, contentW(), bodyBottom() - BODY_Y))) {
-            graphics.renderTooltip(font, deferredTooltip, windowTooltipPositioner(), mouseX, mouseY);
+            graphics.setTooltipForNextFrame(font, deferredTooltip, windowTooltipPositioner(), mouseX, mouseY, true);
         }
     }
 
@@ -595,7 +611,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         graphics.fill(bx + 1, by + 1, bx + WIKI_BUTTON_W - 1, by + WIKI_BUTTON_H - 1,
                 hovered ? WIKI_BUTTON_HOVER : WIKI_BUTTON_FILL);
         graphics.renderFakeItem(new ItemStack(Items.BOOK), bx + 2, by + 1);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.wiki", "Wiki"), bx + 21, by + 5, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.wiki", "Wiki"), bx + 21, by + 5, TEXT, false);
     }
 
     private void openWiki() {
@@ -767,17 +783,15 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         if (selected) {
             graphics.fill(x + 1, y + TAB_H - 2, x + w - 1, y + TAB_H, ACCENT);
             graphics.renderFakeItem(icon, x + 6, y + 3);
-            graphics.drawString(font, trim(tabLabel(target), openTabLabelW()), x + OPEN_TAB_LABEL_X, y + 8, TEXT, false);
+            LegacyGui.text(graphics, font, trim(tabLabel(target), openTabLabelW()), x + OPEN_TAB_LABEL_X, y + 8, TEXT, false);
         } else {
             graphics.renderFakeItem(icon, x + (w - 16) / 2, y + 3);
         }
         // As on the Mayor's Book: a problem this player has not seen yet (Overview), a first step just done (Guide).
         boolean problem = target == Tab.OVERVIEW && MayorBookClient.hasProblem();
         if (!selected && (problem || target == Tab.GUIDE && MayorBookClient.hasStep())) {
-            graphics.pose().pushPose();
-            graphics.pose().translate(0.0F, 0.0F, 200.0F);
+            // Over the tab's icon: drawn after it (1.21.11 draws later GUI elements above, items too).
             MayorBookClient.drawMark(graphics, x + w - 8, y + 2, !problem);
-            graphics.pose().popPose();
         }
     }
 
@@ -868,64 +882,78 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     // ---------------------------------------------------------------------
 
     @Override
-    public boolean charTyped(char typed, int modifiers) {
-        if (rename.isOpen() && rename.sectionHasKeys()) return rename.sectionChar(typed, modifiers);
-        return super.charTyped(typed, modifiers);
+    public boolean charTyped(CharacterEvent event) {
+        if (rename.isOpen() && rename.sectionHasKeys()) {
+            // 1.21.11 hands over a whole symbol and no Shift, Ctrl or Alt: one char at a time as before (two for a rare
+            // wide symbol), with the keys held now.
+            int modifiers = (LegacyGui.hasShiftDown() ? 1 : 0) | (LegacyGui.hasControlDown() ? 2 : 0)
+                    | (LegacyGui.hasAltDown() ? 4 : 0);
+            boolean used = false;
+            for (char typed : Character.toChars(event.codepoint())) used |= rename.sectionChar(typed, modifiers);
+            return used;
+        }
+        return super.charTyped(event);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         if (rename.isOpen()) {
             // Esc goes back to the Overview; Enter saves the name; the rest is typing (in another mod's box while it
             // has the keyboard).
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) closeRename();
+            if (keyCode == InputConstants.KEY_ESCAPE) closeRename();
             else if (rename.sectionHasKeys()) rename.sectionKey(keyCode, scanCode, modifiers);
-            else if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) rename.save();
-            else renameBox.keyPressed(keyCode, scanCode, modifiers);
+            else if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) rename.save();
+            else renameBox.keyPressed(event);
             return true;
         }
         if (wikiOpen && !panelOnly()) {
             // Esc goes back to the village instead of closing the Mayor at once.
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_ESCAPE) {
                 closeWiki();
                 return true;
             }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+            return super.keyPressed(event);
         }
         if (supportersOpen && !panelOnly()) {
             // Esc goes back to the village, as from the Wiki view.
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_ESCAPE) {
                 supportersOpen = false;
                 return true;
             }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+            return super.keyPressed(event);
         }
         // Esc on a skin set's page goes back to Settings > Theme, as from the Wiki view.
-        if (themeSet.isOpen() && !panelOnly() && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if (themeSet.isOpen() && !panelOnly() && keyCode == InputConstants.KEY_ESCAPE) {
             themeSet.close();
             return true;
         }
         if (villagerSearch != null && villagerSearch.visible && villagerSearch.isFocused()
-                && keyCode != GLFW.GLFW_KEY_ESCAPE) {
-            villagerSearch.keyPressed(keyCode, scanCode, modifiers);
+                && keyCode != InputConstants.KEY_ESCAPE) {
+            villagerSearch.keyPressed(event);
             return true;
         }
         if (buildingSearch != null && buildingSearch.visible && buildingSearch.isFocused()
-                && keyCode != GLFW.GLFW_KEY_ESCAPE) {
-            buildingSearch.keyPressed(keyCode, scanCode, modifiers);
+                && keyCode != InputConstants.KEY_ESCAPE) {
+            buildingSearch.keyPressed(event);
             return true;
         }
         if (landNameBox != null && landNameBox.visible && landNameBox.isFocused()
-                && keyCode != GLFW.GLFW_KEY_ESCAPE) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) land.submitName();
-            else landNameBox.keyPressed(keyCode, scanCode, modifiers);
+                && keyCode != InputConstants.KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) land.submitName();
+            else landNameBox.keyPressed(event);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (rename.isOpen()) {
             if (button == 0) {
                 rename.mouseClicked(mouseX, mouseY, leftPos, topPos);
@@ -936,33 +964,33 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         }
         if (menu.pausedTownHall() != null) {
             return MayorPausedPanel.mouseClicked(menu, leftPos, topPos, windowW, mouseX, mouseY)
-                    || super.mouseClicked(mouseX, mouseY, button);
+                    || super.mouseClicked(event, doubleClick);
         }
         if (menu.unclaimed()) {
             return MayorClaimPanel.mouseClicked(menu, leftPos, topPos, windowW, mouseX, mouseY)
-                    || super.mouseClicked(mouseX, mouseY, button);
+                    || super.mouseClicked(event, doubleClick);
         }
         if (wikiOpen) {
             WikiPanel.Click click = wiki.mouseClicked(this, mouseX, mouseY, button, leftPos, topPos);
-            if (click == WikiPanel.Click.NONE) return super.mouseClicked(mouseX, mouseY, button);
+            if (click == WikiPanel.Click.NONE) return super.mouseClicked(event, doubleClick);
             if (click == WikiPanel.Click.LEAVE) closeWiki();
             return true;
         }
         if (supportersOpen) {
             WikiPanel.Click click = supporters.mouseClicked(this, mouseX, mouseY, button, leftPos, topPos, windowW, frameHeight);
-            if (click == WikiPanel.Click.NONE) return super.mouseClicked(mouseX, mouseY, button);
+            if (click == WikiPanel.Click.NONE) return super.mouseClicked(event, doubleClick);
             if (click == WikiPanel.Click.LEAVE) supportersOpen = false;
             return true;
         }
         if (themeSet.isOpen()) {
-            return themeSet.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(mouseX, mouseY, button);
+            return themeSet.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(event, doubleClick);
         }
         // A scrolled fixed page is drawn higher by pageScroll; clicks in the
         // body are measured the same way. Above the body only the tabs count.
         // Parts of the page clipped away above or below the body cannot be clicked.
         int scroll = pageScroll;
         if (pageScrollMax() > 0 && mouseY >= topPos + BODY_Y) {
-            if (mouseY >= topPos + bodyBottom()) return super.mouseClicked(mouseX, mouseY, button);
+            if (mouseY >= topPos + bodyBottom()) return super.mouseClicked(event, doubleClick);
             topPos -= scroll;
             try {
                 return clickScreen(mouseX, mouseY, button);
@@ -1015,29 +1043,35 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             case LAND -> land.mouseClicked(mouseX, mouseY);
             case GUIDE -> guide.mouseClicked(mouseX, mouseY, button);
         };
-        return used || super.mouseClicked(mouseX, mouseY, button);
+        return used || super.mouseClicked(LegacyGui.mouse(mouseX, mouseY, button), false);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar != null) {
             updateScrollFromMouse(draggingScrollbar, mouseY);
             return true;
         }
         // After a press on a skin set page's big villager, mouse moves turn it.
         if (button == 0 && themeSet.isOpen() && themeSet.mouseDragged(dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar != null) {
             draggingScrollbar = null;
             return true;
         }
         // Wherever the button is let go, also outside the window, the villager stops turning.
         if (button == 0 && themeSet.mouseReleased()) return true;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override

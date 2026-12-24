@@ -56,7 +56,7 @@ public final class WorkTrouble {
         if (item == null) data.remove(TAG_ITEM);
         else data.putString(TAG_ITEM, BuiltInRegistries.ITEM.getKey(item).toString());
         String logged = EveningSchedule.dayIndex(ctx.level().getDayTime()) + ":" + reason.name();
-        if (logged.equals(data.getString(TAG_LOGGED))) return;
+        if (logged.equals(data.getStringOr(TAG_LOGGED, ""))) return;
         data.putString(TAG_LOGGED, logged);
         if (ctx.brain() == null) return;
         ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " WHY " + reason.name()
@@ -142,9 +142,9 @@ public final class WorkTrouble {
         if (shown == WorkReason.NONE || shown != noted(npc)) return null;
         CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_ITEM)) return null;
-        net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(data.getString(TAG_ITEM));
+        net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(data.getStringOr(TAG_ITEM, ""));
         if (id == null) return null;
-        Item item = BuiltInRegistries.ITEM.get(id);
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         return item == net.minecraft.world.item.Items.AIR ? null : item;
     }
 
@@ -152,8 +152,8 @@ public final class WorkTrouble {
     public static WorkReason noted(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
         if (!data.contains(TAG_REASON)) return WorkReason.NONE;
-        if (!npc.getProfession().name().equals(data.getString(TAG_JOB))) return WorkReason.NONE;
-        return WorkReason.byName(data.getString(TAG_REASON));
+        if (!npc.getProfession().name().equals(data.getStringOr(TAG_JOB, ""))) return WorkReason.NONE;
+        return WorkReason.byName(data.getStringOr(TAG_REASON, ""));
     }
 
     /**

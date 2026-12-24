@@ -1,5 +1,7 @@
 package com.alex.test.village.economy.away.jobs;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -270,7 +272,7 @@ public final class ButcherAway implements AwayJob {
                     ? beast.wool() : null;
             List<ItemStack> stacks = new ArrayList<>();
             for (Map.Entry<Item, Integer> drop : ButcherActivity.killYield(beast.type(), wool, level(),
-                    ctx.level.random).entrySet()) {
+                    ctx.level.getRandom()).entrySet()) {
                 if (drop.getValue() <= 0) continue;
                 ItemStack stack = VillageItemOwnership.produce(new ItemStack(drop.getKey(), drop.getValue()), ctx.mgr);
                 // Live loses a drop that cannot be the village's the same way.
@@ -338,7 +340,7 @@ public final class ButcherAway implements AwayJob {
             if (!sword.isDamageableItem() || sword.getDamageValue() <= 0) return;
             ButcherActivity.markSharpened(npc.getBrainData(), day);
             t += GRINDSTONE_WALK_TICKS + ButcherActivity.SHARPEN_TICKS;
-            if (ButcherActivity.sharpenSword(npc, ctx.level.random) >= 0) sharpened++;
+            if (ButcherActivity.sharpenSword(npc, ctx.level.getRandom()) >= 0) sharpened++;
         }
 
         /** A lead or sword from storage, a trip; false (and why) when there is none. */

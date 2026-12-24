@@ -48,7 +48,7 @@ public final class DigSiteRoomAccess {
     /** Opens the Dig Site screen; {@code mayor} is the Mayor it was opened through, or null. */
     public static void open(ServerPlayer player, VillageManager village, DigSiteBuilding site,
                             @Nullable MayorEntity mayor) {
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         player.openMenu(new SimpleMenuProvider(
                 (id, inventory, ignored) -> new DigSiteRoomMenu(id, inventory, village, site, level, mayor),
                 com.alex.test.Tr.c("screen.dynamicvillages.mayor.manage_dig_site", "Manage Dig Site")),

@@ -8,7 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
@@ -31,8 +31,8 @@ public final class BuildOrderPayloads {
     /** Most rows one message carries (8 per village, many villages). */
     private static final int MAX_ROWS = 256;
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, path);
     }
 
     public record UploadBegin(int uploadId, int size) implements CustomPacketPayload {
@@ -143,7 +143,7 @@ public final class BuildOrderPayloads {
     }
 
     /** One item the viewing player gave this village's Builder, and how many are left. */
-    public record GivenRow(ResourceLocation item, int count) {}
+    public record GivenRow(Identifier item, int count) {}
 
     /** Most given items one message carries. */
     private static final int MAX_GIVEN = 64;
@@ -163,7 +163,7 @@ public final class BuildOrderPayloads {
                 for (int i = 0; i < count; i++) rows.add(ProjectRow.read(buffer));
                 int givenCount = Math.min(buffer.readVarInt(), MAX_GIVEN);
                 List<GivenRow> given = new ArrayList<>(givenCount);
-                for (int i = 0; i < givenCount; i++) given.add(new GivenRow(buffer.readResourceLocation(), buffer.readVarInt()));
+                for (int i = 0; i < givenCount; i++) given.add(new GivenRow(buffer.readIdentifier(), buffer.readVarInt()));
                 return new ProjectsSync(containerId, rows, given, buffer.readUtf(64));
             }
             @Override public void encode(FriendlyByteBuf buffer, ProjectsSync payload) {
@@ -174,7 +174,7 @@ public final class BuildOrderPayloads {
                 int givenCount = Math.min(payload.given().size(), MAX_GIVEN);
                 buffer.writeVarInt(givenCount);
                 for (int i = 0; i < givenCount; i++) {
-                    buffer.writeResourceLocation(payload.given().get(i).item());
+                    buffer.writeIdentifier(payload.given().get(i).item());
                     buffer.writeVarInt(payload.given().get(i).count());
                 }
                 buffer.writeUtf(cut(payload.freeBy(), 64), 64);
@@ -184,15 +184,15 @@ public final class BuildOrderPayloads {
     }
 
     /** From the Projects tab: the player's own given blocks of one item back into their inventory. */
-    public record GivenTakeBack(int villagerId, ResourceLocation item) implements CustomPacketPayload {
+    public record GivenTakeBack(int villagerId, Identifier item) implements CustomPacketPayload {
         public static final Type<GivenTakeBack> TYPE = new Type<>(id("build_given_take_back"));
         public static final StreamCodec<FriendlyByteBuf, GivenTakeBack> CODEC = new StreamCodec<>() {
             @Override public GivenTakeBack decode(FriendlyByteBuf buffer) {
-                return new GivenTakeBack(buffer.readVarInt(), buffer.readResourceLocation());
+                return new GivenTakeBack(buffer.readVarInt(), buffer.readIdentifier());
             }
             @Override public void encode(FriendlyByteBuf buffer, GivenTakeBack payload) {
                 buffer.writeVarInt(payload.villagerId());
-                buffer.writeResourceLocation(payload.item());
+                buffer.writeIdentifier(payload.item());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -202,18 +202,18 @@ public final class BuildOrderPayloads {
      * From the Projects tab's give bar: up to {@code amount} of one block for one order, out of the
      * player's inventory. Only a wish: the server caps it like Give.
      */
-    public record GiveItem(int villagerId, UUID projectId, ResourceLocation item, int amount)
+    public record GiveItem(int villagerId, UUID projectId, Identifier item, int amount)
             implements CustomPacketPayload {
         public static final Type<GiveItem> TYPE = new Type<>(id("build_give_item"));
         public static final StreamCodec<FriendlyByteBuf, GiveItem> CODEC = new StreamCodec<>() {
             @Override public GiveItem decode(FriendlyByteBuf buffer) {
-                return new GiveItem(buffer.readVarInt(), buffer.readUUID(), buffer.readResourceLocation(),
+                return new GiveItem(buffer.readVarInt(), buffer.readUUID(), buffer.readIdentifier(),
                         buffer.readVarInt());
             }
             @Override public void encode(FriendlyByteBuf buffer, GiveItem payload) {
                 buffer.writeVarInt(payload.villagerId());
                 buffer.writeUUID(payload.projectId());
-                buffer.writeResourceLocation(payload.item());
+                buffer.writeIdentifier(payload.item());
                 buffer.writeVarInt(payload.amount());
             }
         };
@@ -237,14 +237,14 @@ public final class BuildOrderPayloads {
     public static final int PAUSE = 0, UP = 1, DOWN = 2, GIVE = 3;
 
     /** How many of these items the village storage has for the Builder. */
-    public record MaterialsRequest(int requestId, int villagerId, List<ResourceLocation> items) implements CustomPacketPayload {
+    public record MaterialsRequest(int requestId, int villagerId, List<Identifier> items) implements CustomPacketPayload {
         public static final Type<MaterialsRequest> TYPE = new Type<>(id("build_materials_request"));
         public static final StreamCodec<FriendlyByteBuf, MaterialsRequest> CODEC = new StreamCodec<>() {
             @Override public MaterialsRequest decode(FriendlyByteBuf buffer) {
                 int requestId = buffer.readVarInt(), villagerId = buffer.readVarInt();
                 int count = Math.min(buffer.readVarInt(), MAX_ROWS);
-                List<ResourceLocation> items = new ArrayList<>(count);
-                for (int i = 0; i < count; i++) items.add(buffer.readResourceLocation());
+                List<Identifier> items = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) items.add(buffer.readIdentifier());
                 return new MaterialsRequest(requestId, villagerId, items);
             }
             @Override public void encode(FriendlyByteBuf buffer, MaterialsRequest payload) {
@@ -252,7 +252,7 @@ public final class BuildOrderPayloads {
                 buffer.writeVarInt(payload.villagerId());
                 int count = Math.min(payload.items().size(), MAX_ROWS);
                 buffer.writeVarInt(count);
-                for (int i = 0; i < count; i++) buffer.writeResourceLocation(payload.items().get(i));
+                for (int i = 0; i < count; i++) buffer.writeIdentifier(payload.items().get(i));
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -292,7 +292,7 @@ public final class BuildOrderPayloads {
      * One kind of block an order still places: {@code need} from the blueprint, {@code have} in
      * the village storage plus the Builder's pack, {@code given} by players.
      */
-    public record BlockNeed(ResourceLocation item, int need, int have, int given) {}
+    public record BlockNeed(Identifier item, int need, int have, int given) {}
 
     /** The answer; {@code ready} is false while the order's blueprint is still being read. */
     public record OrderBlocksReply(UUID projectId, boolean ready, List<BlockNeed> rows) implements CustomPacketPayload {
@@ -304,7 +304,7 @@ public final class BuildOrderPayloads {
                 int count = Math.min(buffer.readVarInt(), MAX_ROWS);
                 List<BlockNeed> rows = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) {
-                    rows.add(new BlockNeed(buffer.readResourceLocation(), buffer.readVarInt(), buffer.readVarInt(),
+                    rows.add(new BlockNeed(buffer.readIdentifier(), buffer.readVarInt(), buffer.readVarInt(),
                             buffer.readVarInt()));
                 }
                 return new OrderBlocksReply(projectId, ready, rows);
@@ -316,7 +316,7 @@ public final class BuildOrderPayloads {
                 buffer.writeVarInt(count);
                 for (int i = 0; i < count; i++) {
                     BlockNeed row = payload.rows().get(i);
-                    buffer.writeResourceLocation(row.item());
+                    buffer.writeIdentifier(row.item());
                     buffer.writeVarInt(row.need());
                     buffer.writeVarInt(row.have());
                     buffer.writeVarInt(row.given());
@@ -417,8 +417,8 @@ public final class BuildOrderPayloads {
         registrar.playToServer(MaterialsRequest.TYPE, MaterialsRequest.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!(ctx.player() instanceof ServerPlayer player)) return;
             List<net.minecraft.world.item.Item> items = new ArrayList<>();
-            for (ResourceLocation key : payload.items()) {
-                items.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(key));
+            for (Identifier key : payload.items()) {
+                items.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(key));
             }
             PacketDistributor.sendToPlayer(player, new MaterialsReply(payload.requestId(),
                     BuildOrders.storageCounts(player, payload.villagerId(), items)));

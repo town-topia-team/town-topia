@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.butcher.settings;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.SettingsSchema;
 import net.minecraft.world.entity.EntityType;

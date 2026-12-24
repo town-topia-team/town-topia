@@ -86,10 +86,15 @@ public final class VillageOverviewParts {
             return false;
         }
 
+        /**
+         * {@code keyCode} is one of {@code InputConstants.KEY_*} (never a GLFW number), {@code scanCode} the game's
+         * {@code KeyEvent.keycode()}; {@code modifiers} are bits: Shift 1, Ctrl 2, Alt 4.
+         */
         default boolean keyPressed(int keyCode, int scanCode, int modifiers) {
             return false;
         }
 
+        /** One char at a time (a rare wide symbol comes as two calls); {@code modifiers} as in {@link #keyPressed}. */
         default boolean charTyped(char typed, int modifiers) {
             return false;
         }

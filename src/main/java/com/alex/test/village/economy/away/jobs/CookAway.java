@@ -137,7 +137,7 @@ public final class CookAway implements AwayJob {
             this.reserves = StockReserves.get(ctx.level.getServer());
             this.dayTicks = ctx.day.workTicks() * AwayClock.AWAY_PACE;
             this.ticksLeft = dayTicks;
-            this.extra = npc.getBrainData().getCompound(TAG_EXTRA).copy();
+            this.extra = npc.getBrainData().getCompoundOrEmpty(TAG_EXTRA).copy();
         }
 
         void run() {
@@ -338,14 +338,14 @@ public final class CookAway implements AwayJob {
 
         private boolean extraDue(Recipe recipe) {
             double chance = extraChance(recipe);
-            return chance > 0.0 && extra.getDouble(key(recipe.result())) + chance >= 1.0 - 1e-9;
+            return chance > 0.0 && extra.getDoubleOr(key(recipe.result()), 0d) + chance >= 1.0 - 1e-9;
         }
 
         private void useExtra(Recipe recipe, boolean gotOne) {
             double chance = extraChance(recipe);
             if (chance <= 0.0) return;
             String key = key(recipe.result());
-            extra.putDouble(key, extra.getDouble(key) + chance - (gotOne ? 1.0 : 0.0));
+            extra.putDouble(key, extra.getDoubleOr(key, 0d) + chance - (gotOne ? 1.0 : 0.0));
         }
 
         // ---------------------------------------------------------------------
@@ -418,7 +418,7 @@ public final class CookAway implements AwayJob {
                 pantry.add(entry.getKey(), -entry.getValue());
                 used.merge(entry.getKey(), entry.getValue(), Integer::sum);
                 // The empty containers go back to storage, like the live cook's (a cake's Milk Buckets give Buckets).
-                ItemStack left = new ItemStack(entry.getKey()).getCraftingRemainingItem();
+                ItemStack left = new ItemStack(entry.getKey()).getCraftingRemainder();
                 if (left.isEmpty()) continue;
                 ItemStack back = com.alex.test.village.tokens.VillageItemOwnership.produce(
                         left.copyWithCount(left.getCount() * entry.getValue()), ctx.mgr);
@@ -508,7 +508,7 @@ public final class CookAway implements AwayJob {
         }
 
         private void finish() {
-            extra.getAllKeys().removeIf(key -> extra.getDouble(key) < 1e-6);
+            extra.keySet().removeIf(key -> extra.getDoubleOr(key, 0d) < 1e-6);
             npc.getBrainData().put(TAG_EXTRA, extra);
             Set<Item> items = new HashSet<>(made.keySet());
             items.addAll(used.keySet());

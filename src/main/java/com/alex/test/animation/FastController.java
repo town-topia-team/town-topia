@@ -1,103 +1,60 @@
 package com.alex.test.animation;
 
-import com.mojang.logging.LogUtils;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import net.minecraft.core.Direction.Axis;
-import org.slf4j.Logger;
 import software.bernie.geckolib.animatable.GeoAnimatable;
-import software.bernie.geckolib.animation.Animation;
+import software.bernie.geckolib.animatable.manager.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationProcessor;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.EasingType;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.keyframe.AnimationPoint;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimationQueue;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.animation.keyframe.KeyframeStack;
-import software.bernie.geckolib.animation.keyframe.event.CustomInstructionKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.ParticleKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.SoundKeyframeEvent;
-import software.bernie.geckolib.animation.keyframe.event.data.CustomInstructionKeyframeData;
-import software.bernie.geckolib.animation.keyframe.event.data.KeyFrameData;
-import software.bernie.geckolib.animation.keyframe.event.data.ParticleKeyframeData;
-import software.bernie.geckolib.animation.keyframe.event.data.SoundKeyframeData;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathParser;
-import software.bernie.geckolib.loading.math.MathValue;
-import software.bernie.geckolib.loading.math.MolangQueries;
-import software.bernie.geckolib.loading.math.value.Constant;
+import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.animation.object.LoopType;
+import software.bernie.geckolib.animation.object.PlayState;
+import software.bernie.geckolib.animation.state.AnimationPoint;
+import software.bernie.geckolib.animation.state.AnimationTimeline;
 import software.bernie.geckolib.model.GeoModel;
-
-import javax.annotation.Nullable;
-import java.util.Arrays;
-import java.util.List;
+import software.bernie.geckolib.renderer.base.GeoRenderState;
+import software.bernie.geckolib.animation.state.ControllerState;
+import software.bernie.geckolib.cache.animation.Animation;
+import software.bernie.geckolib.loading.math.MolangQueries.Actor;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.DoubleSupplier;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
- * An animation track (GeckoLib {@link AnimationController}) that gives GeckoLib 4.8.4's pose
- * without its per-frame waste (plain villager FPS plan, V1). {@link #process} is GeckoLib's own,
- * copied, with three changes that leave every number the same:
+ * A villager animation track (GeckoLib 5).
+ *
+ * <p>On 1.21.1 this was a line-for-line copy of GeckoLib 4.8.4's posing step with marked shortcuts, picked by
+ * {@link FastPose}. GeckoLib 5 poses from render states with none of that code, so the copies are gone and posing is
+ * always GeckoLib's own. What stays is the API every villager track is written against:
  * <ul>
- *   <li>GeckoLib throws away and rebuilds a queue for every bone of the model (74, with nine
- *       lists each) every frame for every playing track. Here each bone keeps one queue, emptied
- *       and handed out only when the clip keys that bone (about a dozen).</li>
- *   <li>A stopped track kept last frame's 74 emptied queues, which the posing step then polled
- *       nine times each, every frame, forever. Here a stopped track has none.</li>
- *   <li>GeckoLib finds the key under the playhead by walking the channel from its first key.
- *       Here the walk starts where it ended last frame, when nothing before that point can be
- *       the answer (same sums in the same order, so the same doubles).</li>
+ *   <li>{@link #setAnimationSpeedHandler}: GeckoLib 4's speed modifier, read once a frame before the clip moves on
+ *       (GeckoLib 5 only has a set speed). GeckoLib 5 adds speed x time a frame at a time, so a speed change never
+ *       moves the playhead.</li>
+ *   <li>{@link #forceAnimationReset}: the clip playing starts again on the next {@code setAnimation}, blended from the
+ *       pose on screen (GeckoLib 5 ignores {@code setAnimation} with the clip it is playing).</li>
+ *   <li>{@link #transitionLength}: the blend in for the next clip, in ticks; {@link #blendInTicks} reads it back.</li>
+ *   <li>{@link #getAnimationState}: GeckoLib 4's state names, for the debug commands.</li>
+ *   <li>A triggered clip that has played out gives the track back to its handler, as on GeckoLib 4
+ *       ({@link #handingBack}); GeckoLib 5 keeps a trigger until it is stopped from outside.</li>
+ *   <li>{@link #sizedBy}: how big a talk's moves are drawn.</li>
  * </ul>
- * Off ({@link FastPose#on} false) it is GeckoLib's own controller. A GeckoLib piece missing at
- * run time turns fast posing off ({@link FastPose#broken}) instead of crashing.
+ * Clip lengths and times in GeckoLib 5 are seconds; {@link #clipTicks} gives ticks as GeckoLib 4 did.
+ *
+ * <p>How the tracks are blended and laid over each other is {@link TrackPosing}'s, by the rules of 1.21.1; this class keeps
+ * what each track showed last for it.
  */
 public class FastController<T extends GeoAnimatable> extends AnimationController<T> {
-    private static final Logger LOGGER = LogUtils.getLogger();
 
-    // GeckoLib keeps these two private; while fast, this copy of process keeps its own.
-    private boolean justStopped = true;
-    private final Set<KeyFrameData> executedKeyFrames = new ObjectOpenHashSet<>();
+    /** GeckoLib 4.8.4's {@code AnimationController.State}. */
+    public enum State { RUNNING, TRANSITIONING, PAUSED, STOPPED }
 
-    /** One queue per bone name, emptied and handed out to boneAnimationQueues when a clip keys that bone. */
-    private final Map<String, BoneAnimationQueue> queuePool = new Object2ObjectOpenHashMap<>();
-
-    /** The clip time Molang's query.anim_time reads, in seconds (GeckoLib: a new lambda per frame). */
-    private double animTimeNow;
-    private final DoubleSupplier animTimeReader = () -> this.animTimeNow;
-
-    /** The clip the search memory below belongs to. */
-    @Nullable
-    private Animation searchClip;
-    /** Per channel (bone index x 9 + channel): the key the last search stopped at. */
-    private int[] searchIndex = new int[0];
-    /** Per channel: the keys' lengths summed before {@link #searchIndex}, in GeckoLib's order. */
-    private double[] searchBefore = new double[0];
-    /** Per channel: the latest end time of any key before {@link #searchIndex}. */
-    private double[] searchPassed = new double[0];
-    /** The last search's answer: the key and how far into it (GeckoLib's KeyframeLocation). */
-    private Keyframe<MathValue> foundFrame;
-    private double foundStart;
-
-    /**
-     * Plan W0 (docs/plans/2026-10-22-hundred-villagers-fps.md): while the client's fast posing step
-     * times a sampled villager it sets this, and each track's "what should play now" check (its state
-     * handler) adds its time to {@link #checkNanos}. Render thread only; off, nothing is timed.
-     */
-    public static boolean timeChecks;
-    public static long checkNanos;
+    protected final T animatable;
+    private @Nullable Function<T, Double> speedHandler;
+    /** The blend in asked for last, in clip ticks (GeckoLib 5 has its copy, with no way seen to read it). */
+    private int blendIn;
 
     /** How far from the rest pose this track draws a clip's upper body, by the clip's name (talk moves); null: as the clip is. */
-    @Nullable
-    private java.util.function.ToDoubleBiFunction<T, String> sizer;
-    /** ... for the clip now, and for the bone now: 1, or less for a bone {@code TalkMoves.sized} names. */
-    private double clipSize = 1, boneSize = 1;
-    /** The bone is moved less too, not only turned less. */
-    private boolean sizesPlace;
+    private java.util.function.@Nullable ToDoubleBiFunction<T, String> sizer;
 
     /** See {@link #sizer}. Done on the clip's own angles, before any blend, so blends in and out start from what was shown. */
     public FastController<T> sizedBy(java.util.function.ToDoubleBiFunction<T, String> sizer) {
@@ -105,581 +62,244 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         return this;
     }
 
-    private void sizeClip(Animation clip) {
-        this.boneSize = 1;
-        this.clipSize = this.sizer == null ? 1 : this.sizer.applyAsDouble(this.animatable, clip.name());
-    }
-
-    private void sizeBone(String bone) {
-        this.boneSize = this.clipSize == 1 || !com.alex.test.village.social.TalkMoves.sized(bone) ? 1 : this.clipSize;
-        this.sizesPlace = this.boneSize != 1 && com.alex.test.village.social.TalkMoves.sizedPlace(bone);
-    }
-
-    /** {@code point} drawn {@link #boneSize} of the way from the channel's last key, which in a talk move is the rest pose. */
-    private AnimationPoint sized(List<Keyframe<MathValue>> frames, AnimationPoint point, boolean isRotation, Axis axis) {
-        if (!isRotation && !this.sizesPlace) return point;
-        this.foundFrame = frames.getLast();
-        double rest = point(isRotation, axis).animationEndValue();
-        return new AnimationPoint(point.keyFrame(), point.currentTick(), point.transitionLength(),
-                rest + (point.animationStartValue() - rest) * this.boneSize,
-                rest + (point.animationEndValue() - rest) * this.boneSize);
+    /** What {@link #sizedBy} asks for the clip on now: 1 as the clip is, less for smaller moves. */
+    public double clipSize() {
+        return this.sizer == null || this.animationPoint == null ? 1
+                : this.sizer.applyAsDouble(this.animatable, this.animationPoint.animation().name());
     }
 
     public FastController(T animatable, String name, int transitionTicks, AnimationStateHandler<T> handler) {
-        super(animatable, name, transitionTicks, handler);
+        super(name, transitionTicks, handingBack(handler));
+        this.animatable = animatable;
+        this.blendIn = transitionTicks;
+        receiveTriggeredAnimations();       // or GeckoLib 5 does not ask at all while a clip is triggered: see handingBack
     }
 
+    /**
+     * Gives a track back to its handler in the frame a triggered clip has played out, as GeckoLib 4 did.
+     *
+     * <p>GeckoLib 5.5.7 asks a track's handler only while nothing is triggered on it, and nothing but a stop from
+     * outside or the next trigger ends a trigger (read in its {@code checkControllerState}). A track with loops of
+     * its own (a merchant's body, the Warlord) so blended from a triggered clip to the rest pose and stood in it,
+     * and a track that only plays triggered clips never stopped. Every track therefore asks to be heard during
+     * triggered clips, and this answers in the handler's place until the clip is over: GeckoLib 4 did not ask it
+     * then either.
+     */
+    private static <T extends GeoAnimatable> AnimationStateHandler<T> handingBack(AnimationStateHandler<T> handler) {
+        return test -> {
+            if (test.controller() instanceof FastController<?> track && track.triggeredAnimTime >= 0) {
+                if (!track.triggeredClipOver()) return PlayState.CONTINUE;
+                track.triggeredAnimTime = NOT_TRIGGERED;
+            }
+            return handler.handle(test);
+        };
+    }
+
+    /**
+     * Whether the clip triggered on this track has played to its end, with this frame's time counted in (GeckoLib 5
+     * adds it before it asks the handler). A clip that holds its last frame is never over, as GeckoLib 4 paused it
+     * there; nor is one that loops.
+     */
+    private boolean triggeredClipOver() {
+        if (this.timeline == null || this.animationPoint == null) return false;    // triggered, not begun: both are made in this frame
+        if (this.timelineTime == FINISHED_ANIMATING) return true;
+        if (this.timelineTime < this.timeline.lastAnimationEndTime()) return false;
+        LoopType loop = this.animationPoint.loopType();
+        if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();    // thenPlay: as the clip file says
+        return loop == LoopType.PLAY_ONCE;
+    }
+
+    /**
+     * GeckoLib 4 let a clip run on when it was triggered again while it played or held its last frame; GeckoLib 5
+     * starts it over from its first frame. A clip that has played out starts again in both.
+     */
     @Override
-    protected PlayState handleAnimationState(AnimationState<T> state) {
-        if (!timeChecks) return super.handleAnimationState(state);
-        long start = System.nanoTime();
-        try {
-            return super.handleAnimationState(state);
-        } finally {
-            checkNanos += System.nanoTime() - start;
-        }
+    public boolean triggerAnimation(String animName) {
+        RawAnimation clip = this.triggerableAnimations.get().get(animName);
+        if (clip != null && clip == this.currentRawAnimation && this.triggeredAnimTime >= 0 && !triggeredClipOver()
+                && this.animationPoint != null) return true;
+        return super.triggerAnimation(animName);
     }
 
-    /** The blend in this track gives its next clip, in clip ticks. */
+    /** GeckoLib 4's {@code setAnimationSpeedHandler}: the playback speed, asked once a frame. */
+    public FastController<T> setAnimationSpeedHandler(Function<T, Double> handler) {
+        this.speedHandler = handler;
+        return this;
+    }
+
+    /** GeckoLib 4's {@code forceAnimationReset}: restart the playing clip on the next {@code setAnimation}. */
+    public void forceAnimationReset() {
+        this.currentRawAnimation = null;
+    }
+
+    /** GeckoLib 4's {@code transitionLength(ticks)}: the blend in for the next clip. */
+    public FastController<T> transitionLength(int ticks) {
+        this.blendIn = ticks;
+        setTransitionTicks(ticks);
+        return this;
+    }
+
+    /**
+     * The blend in this track gives its next clip, in clip ticks: what the constructor or {@link #transitionLength}
+     * was given last. A blend set through GeckoLib's own {@code setTransitionTicks} is not seen here.
+     */
     public double blendInTicks() {
-        return this.transitionLength;
+        return this.blendIn;
     }
 
-    /** GeckoLib's processor sets this before each {@link #process}; the client's fast processor calls this. */
-    public void justStarting(boolean starting) {
-        this.isJustStarting = starting;
+    public State getAnimationState() {
+        if (this.playState == PlayState.STOP || this.timeline == null || this.animationPoint == null)
+            return State.STOPPED;
+        if (this.playState == PlayState.PAUSE)
+            return State.PAUSED;
+        return isTransitioning() ? State.TRANSITIONING : State.RUNNING;
     }
 
-    /** The easing override for the animatable, as GeckoLib's processor reads it per bone. */
-    @Nullable
-    public EasingType easingOverride() {
-        return this.overrideEasingTypeFunction.apply(this.animatable);
+    /** The clip on screen and where it is, or null when stopped (GeckoLib 4's {@code getCurrentAnimation}). */
+    public @Nullable AnimationPoint getCurrentAnimation() {
+        return this.animationPoint;
+    }
+
+    /**
+     * One per clip start: GeckoLib 5 makes a new timeline whenever a clip starts or starts again; null when none.
+     * Tell a new start by this, never by {@link #getCurrentAnimation()}, which is made anew as the clip's time moves.
+     */
+    public @Nullable Object clipStart() {
+        return this.timeline;
+    }
+
+    /**
+     * A key's plain number as the clip file wrote it (GeckoLib 4: {@code value.get()}). GeckoLib 5 asks a key for its
+     * number with the playing track's state; a plain number needs none. A key written as a formula gives 0 here.
+     * Turns are already in radians with x and y negated, moves are as written (read in GeckoLib 5.5.7's loader).
+     */
+    public static double plain(software.bernie.geckolib.loading.math.MathValue value) {
+        return value.isMutable() ? 0.0 : value.get(null);
+    }
+
+    /** The playing clip's time in ticks (GeckoLib 5 keeps seconds), or NaN when stopped. */
+    public double clipTicks() {
+        return this.animationPoint == null ? Double.NaN : this.animationPoint.animTime() * 20;
     }
 
     @Override
-    public void process(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
-                        Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
-        FastPose.Mode mode = FastPose.mode();
-        if (mode == FastPose.Mode.GECKO) {
-            super.process(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
-            return;
+    protected boolean checkControllerState(T animatable, GeoRenderState renderState, AnimatableManager<T> manager, GeoModel<T> geoModel) {
+        if (this.speedHandler != null) {
+            Double speed = this.speedHandler.apply(this.animatable);
+            if (speed != null && speed >= 0)
+                setAnimationSpeed(speed);
         }
-        if (mode == FastPose.Mode.SAFE) {
-            safeProcess(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
-            return;
+        boolean wasStopped = this.playState == PlayState.STOP;
+        this.model = geoModel;
+        boolean animating = super.checkControllerState(animatable, renderState, manager, geoModel);
+        if (this.playState == PlayState.STOP && !wasStopped) {
+            // GeckoLib 4: a track its handler stopped started its clip afresh (blending in) when asked for it again.
+            // GeckoLib 5 keeps the clip and parks its timeline at the end, so asking for the same clip again went on
+            // from there: a walk that had sat out a meal or a chair came back frozen, the villager sliding (QA 11-29).
+            this.currentRawAnimation = null;
         }
-        try {
-            fastProcess(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
-        } catch (LinkageError e) {
-            // A newer GeckoLib without a field or method this copy uses: GeckoLib's own from next frame.
-            FastPose.broken(e);
-        }
+        return animating;
     }
 
-    // The bones handed to GeckoLib's own process in safe posing: only those any clip keys.
-    private Map<String, GeoBone> safeBones;
-    private Map<String, GeoBone> safeBonesFrom;
-    private Set<String> safeBonesKeyed;
+    // ---- what TrackPosing needs of a track: what it shows this frame, what it showed last, where its blend started
 
-    /**
-     * Safe posing (plan step 0c, docs/plans/2026-10-22-hundred-villagers-fps.md), for a GeckoLib
-     * whose posing code is not the code {@link #fastProcess} copied: GeckoLib's own {@code process},
-     * handed only the bones any loaded clip keys ({@link FastPose#keyedBones}), so it builds a
-     * queue for those ~22 bones instead of every bone of the model; and a stopped track's leftover
-     * queues are emptied, so the posing step does not poll them every frame. Same pose by
-     * construction; only public GeckoLib parts.
-     */
-    private void safeProcess(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
-                             Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
-        try {
-            super.process(model, state, keyedOnly(bones), snapshots, seekTime, crashWhenCantFindBone);
-            if (getAnimationState() == State.STOPPED) {
-                Map<String, BoneAnimationQueue> queues = getBoneAnimationQueues();
-                if (!queues.isEmpty()) queues.clear();
-            }
-        } catch (LinkageError e) {
-            FastPose.broken(e);
-        }
+    private @Nullable GeoModel<T> model;
+    /** The pose (see {@link TrackPosing}) this track last gave each bone. */
+    private final Map<String, float[]> shown = new HashMap<>();
+    /** The bones it moved in the frame before this one, and in this one so far (two sets swapped, no garbage). */
+    private Set<String> movedLast = new HashSet<>(), movedNow = new HashSet<>();
+    private double lastAge = Double.NEGATIVE_INFINITY;
+    /** Where the blend in now on started, by bone, and which blend that is: a clip start and a stage of its timeline. */
+    private Map<String, float[]> blendFrom = new HashMap<>();
+    private @Nullable Object blendStart;
+    private int blendStage = -1;
+    /** The clip that ran last (not one still blending in). */
+    private @Nullable String ranLast;
+
+    @Override
+    public @Nullable ControllerState extractControllerState(T animatable, GeoRenderState renderState, AnimatableManager<T> manager,
+                                                            Actor<T> actor, GeoModel<T> geoModel) {
+        ControllerState state = super.extractControllerState(animatable, renderState, manager, actor, geoModel);
+        TrackPosing.note(renderState, manager, this, posed(state));
+        return state;
     }
 
-    private Map<String, GeoBone> keyedOnly(Map<String, GeoBone> bones) {
-        Set<String> keyed = FastPose.keyedBones();
-        if (keyed.isEmpty()) return bones;                    // no clips loaded yet: GeckoLib's full set
-        if (bones != this.safeBonesFrom || keyed != this.safeBonesKeyed) {
-            Map<String, GeoBone> picked = new Object2ObjectOpenHashMap<>();
-            for (Map.Entry<String, GeoBone> entry : bones.entrySet())
-                if (keyed.contains(entry.getKey())) picked.put(entry.getKey(), entry.getValue());
-            this.safeBones = picked;
-            this.safeBonesFrom = bones;
-            this.safeBonesKeyed = keyed;
+    /** What to show of {@code state}: nothing for a stopped track or a clip that has played out, as on GeckoLib 4. */
+    private TrackPosing.@Nullable Posed posed(@Nullable ControllerState state) {
+        if (state == null || this.playState == PlayState.STOP || this.timeline == null || this.animationPoint == null) return null;
+        int stage = this.timeline.getStageIndex(this.timelineTime);
+        AnimationTimeline.Stage now = this.timeline.stages()[stage];
+        double blend = now.isTransition() ? Math.clamp((this.timelineTime - now.startTime()) / (now.endTime() - now.startTime()), 0, 1) : -1;
+        if (blend >= 0 && stage == this.timeline.stages().length - 1) {
+            // GeckoLib 5's way back to rest, at the end of every timeline. A clip that holds its last frame stands at its start.
+            LoopType loop = this.animationPoint.loopType();
+            if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();
+            if (loop != LoopType.HOLD_ON_LAST_FRAME) return null;
+            blend = -1;
         }
-        return this.safeBones;
+        return new TrackPosing.Posed(state, this.timeline, stage, blend, clipSize());
     }
 
-    /** GeckoLib 4.8.4's {@code AnimationController.process}, line for line except where marked. */
-    private void fastProcess(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
-                             Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
-        double adjustedTick = adjustTick(seekTime);
-        this.lastModel = model;
-        java.util.Set<String> swap = lastApplied;   // what this track showed last frame: a new clip blends from that
-        lastApplied = nowApplied;
-        nowApplied = swap;
-        nowApplied.clear();
-        if (seekTime - lastSeek > 2 || seekTime < lastSeek) lastApplied.clear();   // not drawn for a while: that pose is old
-        lastSeek = seekTime;
-
-        if (this.animationState == State.TRANSITIONING && adjustedTick >= this.transitionLength) {
-            this.shouldResetTick = true;
-            this.animationState = State.RUNNING;
-            adjustedTick = adjustTick(seekTime);
-        }
-
-        PlayState playState = handleAnimationState(state);
-
-        if (playState == PlayState.STOP || (this.currentAnimation == null && this.animationQueue.isEmpty())) {
-            this.animationState = State.STOPPED;
-            this.justStopped = true;
-            // Changed: GeckoLib leaves last frame's emptied queues here for the processor to poll.
-            this.boneAnimationQueues.clear();
-            return;
-        }
-
-        // Changed: GeckoLib's createInitialQueues (a new queue for every bone). Queues are handed
-        // out below, only to the bones the clip keys; an unkeyed bone's queue stayed empty anyway.
-        this.boneAnimationQueues.clear();
-
-        if (this.justStartedTransition && (this.shouldResetTick || this.justStopped)) {
-            this.justStopped = false;
-            adjustedTick = adjustTick(seekTime);
-
-            if (this.currentAnimation == null)
-                this.animationState = State.TRANSITIONING;
-        }
-        else if (this.currentAnimation == null) {
-            this.shouldResetTick = true;
-            this.animationState = State.TRANSITIONING;
-            this.justStartedTransition = true;
-            this.needsAnimationReload = false;
-            adjustedTick = adjustTick(seekTime);
-        }
-        else if (this.animationState != State.TRANSITIONING) {
-            this.animationState = State.RUNNING;
-        }
-
-        if (getAnimationState() == State.RUNNING) {
-            processCurrentAnimation(adjustedTick, seekTime, bones, crashWhenCantFindBone);
-        }
-        else if (this.animationState == State.TRANSITIONING) {
-            if (this.lastPollTime != seekTime && (adjustedTick == 0 || this.isJustStarting)) {
-                this.justStartedTransition = false;
-                this.lastPollTime = seekTime;
-                this.currentAnimation = this.animationQueue.poll();
-
-                this.executedKeyFrames.clear();
-
-                if (this.currentAnimation == null)
-                    return;
-
-                saveSnapshotsForAnimation(this.currentAnimation, snapshots);
-            }
-
-            if (this.currentAnimation != null) {
-                setAnimTime(0);
-                sizeClip(this.currentAnimation.animation());
-
-                for (BoneAnimation boneAnimation : this.currentAnimation.animation().boneAnimations()) {
-                    sizeBone(boneAnimation.boneName());
-                    BoneSnapshot boneSnapshot = this.boneSnapshots.get(boneAnimation.boneName());
-                    GeoBone bone = bones.get(boneAnimation.boneName());
-
-                    if (boneSnapshot == null)
-                        continue;
-
-                    if (bone == null) {
-                        if (crashWhenCantFindBone)
-                            throw new RuntimeException("Could not find bone: " + boneAnimation.boneName());
-
-                        continue;
-                    }
-
-                    BoneAnimationQueue boneAnimationQueue = queueFor(bone);
-                    KeyframeStack<Keyframe<MathValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
-                    KeyframeStack<Keyframe<MathValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
-                    KeyframeStack<Keyframe<MathValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
-
-                    if (!rotationKeyFrames.xKeyframes().isEmpty()) {
-                        boneAnimationQueue.addNextRotation(null, adjustedTick, this.transitionLength, boneSnapshot, bone.getInitialSnapshot(),
-                                pointAtStart(rotationKeyFrames.xKeyframes(), true, Axis.X),
-                                pointAtStart(rotationKeyFrames.yKeyframes(), true, Axis.Y),
-                                pointAtStart(rotationKeyFrames.zKeyframes(), true, Axis.Z));
-                    }
-
-                    if (!positionKeyFrames.xKeyframes().isEmpty()) {
-                        boneAnimationQueue.addNextPosition(null, adjustedTick, this.transitionLength, boneSnapshot,
-                                pointAtStart(positionKeyFrames.xKeyframes(), false, Axis.X),
-                                pointAtStart(positionKeyFrames.yKeyframes(), false, Axis.Y),
-                                pointAtStart(positionKeyFrames.zKeyframes(), false, Axis.Z));
-                    }
-
-                    if (!scaleKeyFrames.xKeyframes().isEmpty()) {
-                        boneAnimationQueue.addNextScale(null, adjustedTick, this.transitionLength, boneSnapshot,
-                                pointAtStart(scaleKeyFrames.xKeyframes(), false, Axis.X),
-                                pointAtStart(scaleKeyFrames.yKeyframes(), false, Axis.Y),
-                                pointAtStart(scaleKeyFrames.zKeyframes(), false, Axis.Z));
-                    }
-                }
-            }
-        }
+    /** A frame begins. Drawn twice at the same time (two views of one villager) is one frame. */
+    final void nextFrame(double age) {
+        if (age == this.lastAge) return;
+        Set<String> swap = this.movedLast;
+        this.movedLast = this.movedNow;
+        this.movedNow = swap;
+        this.movedNow.clear();
+        if (age - this.lastAge > 2 || age < this.lastAge) this.movedLast.clear();    // not drawn for a while: that pose is old
+        this.lastAge = age;
     }
 
-    /** GeckoLib 4.8.4's {@code processCurrentAnimation}; keyframes found by {@link #search}. */
-    private void processCurrentAnimation(double adjustedTick, double seekTime, Map<String, GeoBone> bones,
-                                         boolean crashWhenCantFindBone) {
-        if (adjustedTick >= this.currentAnimation.animation().length()) {
-            if (this.currentAnimation.loopType().shouldPlayAgain(this.animatable, this, this.currentAnimation.animation())) {
-                if (this.animationState != State.PAUSED) {
-                    this.shouldResetTick = true;
+    final void applied(String bone, float[] pose) {
+        this.movedNow.add(bone);
+        System.arraycopy(pose, 0, this.shown.computeIfAbsent(bone, b -> new float[9]), 0, 9);
+    }
 
-                    adjustedTick = adjustTick(seekTime);
-                    this.executedKeyFrames.clear();
-                }
-            }
-            else {
-                AnimationProcessor.QueuedAnimation nextAnimation = this.animationQueue.peek();
+    /** What this track itself put on {@code bone} in the frame before this one; null when it did not. */
+    final float @Nullable [] shownLast(String bone) {
+        return this.movedLast.contains(bone) ? this.shown.get(bone) : null;
+    }
 
-                this.executedKeyFrames.clear();
+    final boolean blendsAnew(@Nullable Object clipStart, int stage) {
+        return clipStart != this.blendStart || stage != this.blendStage;
+    }
 
-                if (nextAnimation == null) {
-                    this.animationState = State.STOPPED;
+    final Map<String, float[]> newBlend(@Nullable Object clipStart, int stage) {
+        this.blendStart = clipStart;
+        this.blendStage = stage;
+        this.blendFrom = new HashMap<>();
+        return this.blendFrom;
+    }
 
-                    return;
-                }
-                else {
-                    this.animationState = State.TRANSITIONING;
-                    this.shouldResetTick = true;
-                    adjustedTick = adjustTick(seekTime);
-                    this.currentAnimation = this.animationQueue.poll();
-                }
-            }
-        }
+    final float @Nullable [] blendFrom(String bone) {
+        return this.blendFrom.get(bone);
+    }
 
-        setAnimTime(adjustedTick / 20d);
-
-        Animation clip = this.currentAnimation.animation();
-        BoneAnimation[] boneAnimations = clip.boneAnimations();
-        searchFor(clip);
-        sizeClip(clip);
-
-        for (int b = 0; b < boneAnimations.length; b++) {
-            BoneAnimation boneAnimation = boneAnimations[b];
-            sizeBone(boneAnimation.boneName());
-            GeoBone bone = bones.get(boneAnimation.boneName());
-
-            if (bone == null) {
-                if (crashWhenCantFindBone)
-                    throw new RuntimeException("Could not find bone: " + boneAnimation.boneName());
-
-                continue;
-            }
-
-            BoneAnimationQueue boneAnimationQueue = queueFor(bone);
-            KeyframeStack<Keyframe<MathValue>> rotationKeyFrames = boneAnimation.rotationKeyFrames();
-            KeyframeStack<Keyframe<MathValue>> positionKeyFrames = boneAnimation.positionKeyFrames();
-            KeyframeStack<Keyframe<MathValue>> scaleKeyFrames = boneAnimation.scaleKeyFrames();
-            int slot = b * 9;
-
-            if (!rotationKeyFrames.xKeyframes().isEmpty()) {
-                boneAnimationQueue.addRotations(
-                        pointAt(rotationKeyFrames.xKeyframes(), adjustedTick, true, Axis.X, slot),
-                        pointAt(rotationKeyFrames.yKeyframes(), adjustedTick, true, Axis.Y, slot + 1),
-                        pointAt(rotationKeyFrames.zKeyframes(), adjustedTick, true, Axis.Z, slot + 2));
-            }
-
-            if (!positionKeyFrames.xKeyframes().isEmpty()) {
-                boneAnimationQueue.addPositions(
-                        pointAt(positionKeyFrames.xKeyframes(), adjustedTick, false, Axis.X, slot + 3),
-                        pointAt(positionKeyFrames.yKeyframes(), adjustedTick, false, Axis.Y, slot + 4),
-                        pointAt(positionKeyFrames.zKeyframes(), adjustedTick, false, Axis.Z, slot + 5));
-            }
-
-            if (!scaleKeyFrames.xKeyframes().isEmpty()) {
-                boneAnimationQueue.addScales(
-                        pointAt(scaleKeyFrames.xKeyframes(), adjustedTick, false, Axis.X, slot + 6),
-                        pointAt(scaleKeyFrames.yKeyframes(), adjustedTick, false, Axis.Y, slot + 7),
-                        pointAt(scaleKeyFrames.zKeyframes(), adjustedTick, false, Axis.Z, slot + 8));
-            }
-        }
-
-        adjustedTick += this.transitionLength;
-
-        for (SoundKeyframeData keyframeData : clip.keyFrames().sounds()) {
-            if (adjustedTick >= keyframeData.getStartTick() && this.executedKeyFrames.add(keyframeData)) {
-                if (this.soundKeyframeHandler == null) {
-                    LOGGER.warn("Sound Keyframe found for {} -> {}, but no keyframe handler registered",
-                            this.animatable.getClass().getSimpleName(), getName());
-
-                    break;
-                }
-
-                this.soundKeyframeHandler.handle(new SoundKeyframeEvent<>(this.animatable, adjustedTick, this, keyframeData));
-            }
-        }
-
-        for (ParticleKeyframeData keyframeData : clip.keyFrames().particles()) {
-            if (adjustedTick >= keyframeData.getStartTick() && this.executedKeyFrames.add(keyframeData)) {
-                if (this.particleKeyframeHandler == null) {
-                    LOGGER.warn("Particle Keyframe found for {} -> {}, but no keyframe handler registered",
-                            this.animatable.getClass().getSimpleName(), getName());
-
-                    break;
-                }
-
-                this.particleKeyframeHandler.handle(new ParticleKeyframeEvent<>(this.animatable, adjustedTick, this, keyframeData));
-            }
-        }
-
-        for (CustomInstructionKeyframeData keyframeData : clip.keyFrames().customInstructions()) {
-            if (adjustedTick >= keyframeData.getStartTick() && this.executedKeyFrames.add(keyframeData)) {
-                if (this.customKeyframeHandler == null) {
-                    LOGGER.warn("Custom Instruction Keyframe found for {} -> {}, but no keyframe handler registered",
-                            this.animatable.getClass().getSimpleName(), getName());
-
-                    break;
-                }
-
-                this.customKeyframeHandler.handle(new CustomInstructionKeyframeEvent<>(this.animatable, adjustedTick, this, keyframeData));
-            }
-        }
-
-        if (this.transitionLength == 0 && this.shouldResetTick && this.animationState == State.TRANSITIONING)
-            this.currentAnimation = this.animationQueue.poll();
+    final void runs(String clip) {
+        this.ranLast = clip;
     }
 
     /**
-     * The queue for {@code bone} this frame: the one already handed out if the clip keys the
-     * bone twice (GeckoLib queues both points too), else this bone's kept queue, emptied.
+     * Whether the blend into {@code clip} starts from the same pose written in the angles nearest to where it goes. One pose
+     * can be written as three angles in more than one way (x + 180, 180 - y, z + 180, and whole turns more); clips that swing
+     * an arm right round end in another way of writing than the next one starts in, and the arm whirled round on its way.
      */
-    private BoneAnimationQueue queueFor(GeoBone bone) {
-        String name = bone.getName();
-        BoneAnimationQueue queue = this.boneAnimationQueues.get(name);
-        if (queue != null)
-            return queue;
-        queue = this.queuePool.get(name);
-        if (queue == null || queue.bone() != bone) {
-            // First time, or a resource reload baked new bones.
-            queue = new BoneAnimationQueue(bone);
-            this.queuePool.put(name, queue);
-        } else {
-            queue.rotationXQueue().clear();
-            queue.rotationYQueue().clear();
-            queue.rotationZQueue().clear();
-            queue.positionXQueue().clear();
-            queue.positionYQueue().clear();
-            queue.positionZQueue().clear();
-            queue.scaleXQueue().clear();
-            queue.scaleYQueue().clear();
-            queue.scaleZQueue().clear();
-        }
-        this.boneAnimationQueues.put(name, queue);
-        return queue;
-    }
-
-    /** GeckoLib's {@code MathParser.setVariable(ANIM_TIME, () -> value)}, without a new lambda each time. */
-    private void setAnimTime(double seconds) {
-        this.animTimeNow = seconds;
-        MathParser.setVariable(MolangQueries.ANIM_TIME, this.animTimeReader);
-    }
-
-    /** GeckoLib's {@code getAnimationPointAtTick(frames, 0, ...)} for a blend's target: a plain walk. */
-    private AnimationPoint pointAtStart(List<Keyframe<MathValue>> frames, boolean isRotation, Axis axis) {
-        scan(frames, 0);
-        AnimationPoint point = point(isRotation, axis);
-        return this.boneSize == 1 ? point : sized(frames, point, isRotation, axis);
-    }
-
-    /** GeckoLib's {@code getAnimationPointAtTick}, its key found by {@link #search}. */
-    private AnimationPoint pointAt(List<Keyframe<MathValue>> frames, double tick, boolean isRotation, Axis axis, int slot) {
-        search(frames, tick, slot);
-        AnimationPoint point = point(isRotation, axis);
-        return this.boneSize == 1 ? point : sized(frames, point, isRotation, axis);
-    }
-
-    /** The point for {@link #foundFrame} / {@link #foundStart}, as GeckoLib builds it. */
-    private AnimationPoint point(boolean isRotation, Axis axis) {
-        Keyframe<MathValue> currentFrame = this.foundFrame;
-        double startValue = currentFrame.startValue().get();
-        double endValue = currentFrame.endValue().get();
-
-        if (isRotation) {
-            if (!(currentFrame.startValue() instanceof Constant)) {
-                startValue = Math.toRadians(startValue);
-
-                if (axis == Axis.X || axis == Axis.Y)
-                    startValue *= -1;
-            }
-
-            if (!(currentFrame.endValue() instanceof Constant)) {
-                endValue = Math.toRadians(endValue);
-
-                if (axis == Axis.X || axis == Axis.Y)
-                    endValue *= -1;
-            }
-        }
-
-        return new AnimationPoint(currentFrame, this.foundStart, currentFrame.length(), startValue, endValue);
-    }
-
-    /** GeckoLib's {@code getCurrentKeyFrameLocation}: walk from the first key. */
-    private void scan(List<Keyframe<MathValue>> frames, double ageInTicks) {
-        double totalFrameTime = 0;
-
-        for (int i = 0, n = frames.size(); i < n; i++) {
-            Keyframe<MathValue> frame = frames.get(i);
-            totalFrameTime += frame.length();
-
-            if (totalFrameTime > ageInTicks) {
-                this.foundFrame = frame;
-                this.foundStart = ageInTicks - (totalFrameTime - frame.length());
-                return;
-            }
-        }
-
-        this.foundFrame = frames.getLast();
-        this.foundStart = ageInTicks;
-    }
-
-    /** New search memory when the clip changes; index 0 means "walk from the first key". */
-    private void searchFor(Animation clip) {
-        if (clip == this.searchClip)
-            return;
-        this.searchClip = clip;
-        int slots = clip.boneAnimations().length * 9;
-        if (this.searchIndex.length < slots) {
-            this.searchIndex = new int[slots];
-            this.searchBefore = new double[slots];
-            this.searchPassed = new double[slots];
-        } else {
-            Arrays.fill(this.searchIndex, 0, slots, 0);
-        }
-    }
-
-    /**
-     * The same answer as {@link #scan}, starting where the last search on this channel stopped
-     * when every key before that point ended at or before {@code ageInTicks}: the walk would
-     * have passed them all. Keys can be stored out of order (a key's length can be negative), so
-     * "ended" is the latest end among them, not the last one's. The sums go on from the kept
-     * one in the same order, so they are the same doubles.
-     */
-    private void search(List<Keyframe<MathValue>> frames, double ageInTicks, int slot) {
-        int start = this.searchIndex[slot];
-        double total = this.searchBefore[slot];
-        double passed = this.searchPassed[slot];
-        if (start == 0 || !(passed <= ageInTicks)) {
-            start = 0;
-            total = 0;
-            passed = Double.NEGATIVE_INFINITY;
-        }
-
-        boolean found = false;
-        for (int i = start, n = frames.size(); i < n; i++) {
-            Keyframe<MathValue> frame = frames.get(i);
-            double before = total;
-            total += frame.length();
-
-            if (total > ageInTicks) {
-                this.searchIndex[slot] = i;
-                this.searchBefore[slot] = before;
-                this.searchPassed[slot] = passed;
-                this.foundFrame = frame;
-                this.foundStart = ageInTicks - (total - frame.length());
-                found = true;
-                break;
-            }
-            passed = Math.max(passed, total);
-        }
-
-        if (!found) {
-            this.searchIndex[slot] = frames.size();
-            this.searchBefore[slot] = total;
-            this.searchPassed[slot] = passed;
-            this.foundFrame = frames.getLast();
-            this.foundStart = ageInTicks;
-        }
-
-        if (FastPose.checking()) {
-            Keyframe<MathValue> fastFrame = this.foundFrame;
-            double fastStart = this.foundStart;
-            scan(frames, ageInTicks);
-            FastPose.lookups++;
-            if (fastFrame != this.foundFrame || Double.doubleToLongBits(fastStart) != Double.doubleToLongBits(this.foundStart))
-                FastPose.lookupMisses++;
-            // GeckoLib's answer is the one used, whatever the check found.
-        }
-    }
-
-    /**
-     * GeckoLib 4.8.4's private {@code saveSnapshotsForAnimation}. Changed: a track that was playing last frame blends into
-     * its next clip from what IT showed ({@link #own}), not from the shared snapshot. The tracks registered before this one
-     * (the walk/sit base) have already written this frame's pose there, so a clip following a clip on the same track
-     * (dice lean-in to throw, a mood to its sit-up) dipped back to the plain sitting pose for the blend (12-21).
-     */
-    private void saveSnapshotsForAnimation(AnimationProcessor.QueuedAnimation animation, Map<String, BoneSnapshot> snapshots) {
-        for (BoneSnapshot snapshot : snapshots.values()) {
-            if (animation.animation().boneAnimations() != null) {
-                for (BoneAnimation boneAnimation : animation.animation().boneAnimations()) {
-                    if (boneAnimation.boneName().equals(snapshot.getBone().getName())) {
-                        BoneSnapshot mine = lastApplied.contains(boneAnimation.boneName()) ? own.get(boneAnimation.boneName()) : null;
-                        BoneSnapshot from = BoneSnapshot.copy(mine != null ? mine : snapshot);
-                        if (wideSwings(animation.animation()) || this.searchClip != null && wideSwings(this.searchClip))
-                            turnTheShortWay(from, boneAnimation);
-                        this.boneSnapshots.put(boneAnimation.boneName(), from);
-
-                        break;
-                    }
-                }
-            }
-        }
+    protected boolean turnsShortWay(String clip) {
+        return wideSwings(clip) || this.ranLast != null && wideSwings(this.ranLast);
     }
 
     /** The guard's, the smith's, the readers' and the talk clips: their arms go right round over the shoulder. */
-    private static boolean wideSwings(Animation clip) {
-        return clip.name().startsWith(GuardClips.PREFIX) || clip.name().startsWith("smith_") || clip.name().startsWith("lib_") || TalkClips.isTalk(clip.name());
+    private static boolean wideSwings(String clip) {
+        return clip.startsWith(GuardClips.PREFIX) || clip.startsWith("smith_") || clip.startsWith("lib_") || TalkClips.isTalk(clip);
     }
 
-    /**
-     * Into, between and out of the guard's and the smith's clips (12-22): one pose can be written as three angles in more than one way
-     * (x + 180, 180 - y, z + 180, and whole turns more), and those clips swing the arms far enough to end in another way of
-     * writing than the next clip starts in. The blend runs angle by angle, so the arm whirled round on its way to the very
-     * same pose. The start of the blend is rewritten in the way nearest to where it goes: the same pose, the short way.
-     */
-    private static void turnTheShortWay(BoneSnapshot from, BoneAnimation to) {
-        KeyframeStack<Keyframe<MathValue>> turn = to.rotationKeyFrames();
-        if (turn.xKeyframes().isEmpty() || turn.yKeyframes().isEmpty() || turn.zKeyframes().isEmpty()) return;
-        BoneSnapshot rest = from.getBone().getInitialSnapshot();
-        if (rest == null) return;
-        double x = turn.xKeyframes().getFirst().startValue().get() + rest.getRotX();
-        double y = turn.yKeyframes().getFirst().startValue().get() + rest.getRotY();
-        double z = turn.zKeyframes().getFirst().startValue().get() + rest.getRotZ();
-        double[] near = EulerForms.nearest(from.getRotX(), from.getRotY(), from.getRotZ(), x, y, z);
-        from.updateRotation((float) near[0], (float) near[1], (float) near[2]);
+    /** A blend in begins: {@code from} has each bone's start (turn x, y, z first, radians, off the model's own), to be changed here. */
+    protected void readyBlend(Map<String, float[]> from) {
     }
 
-    /** What this track itself put on each bone the last time it was applied (the processor fills it; reused, no garbage). */
-    private final Map<String, BoneSnapshot> own = new java.util.HashMap<>();
-    /** The bones this track moved in the frame before this one, and in this one so far (two sets swapped, no garbage). */
-    private java.util.Set<String> lastApplied = new java.util.HashSet<>(), nowApplied = new java.util.HashSet<>();
-    private double lastSeek = Double.NEGATIVE_INFINITY;
-
-    /** The fast processor, right after applying this track's values to {@code bone} ({@code snapshot} holds them now). */
-    public void noteApplied(GeoBone bone, BoneSnapshot snapshot) {
-        nowApplied.add(bone.getName());
-        BoneSnapshot mine = own.get(bone.getName());
-        if (mine == null) {
-            own.put(bone.getName(), BoneSnapshot.copy(snapshot));
-            return;
-        }
-        mine.updateRotation(snapshot.getRotX(), snapshot.getRotY(), snapshot.getRotZ());
-        mine.updateOffset(snapshot.getOffsetX(), snapshot.getOffsetY(), snapshot.getOffsetZ());
-        mine.updateScale(snapshot.getScaleX(), snapshot.getScaleY(), snapshot.getScaleZ());
+    /** Another clip of this track's model, or null before the first frame. */
+    protected final @Nullable Animation clip(String name) {
+        return this.model == null ? null : this.model.getBakedAnimation(this.animatable, name);
     }
 }

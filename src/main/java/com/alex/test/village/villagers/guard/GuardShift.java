@@ -102,7 +102,7 @@ public final class GuardShift {
     private static boolean reportedEarly(Activity.Context ctx) {
         net.minecraft.nbt.CompoundTag data = ctx.npc().getBrainData();
         if (!data.contains(TAG_EARLY_UNTIL)) return false;
-        long left = data.getLong(TAG_EARLY_UNTIL) - ctx.level().getGameTime();
+        long left = data.getLongOr(TAG_EARLY_UNTIL, 0L) - ctx.level().getGameTime();
         if (left > 0 && left <= EARLY_MAX_TICKS) return true;
         data.remove(TAG_EARLY_UNTIL);
         return false;

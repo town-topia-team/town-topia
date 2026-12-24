@@ -4,6 +4,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * Why a villager is not working, or what holds it up: the one list every job

@@ -1,5 +1,7 @@
 package com.alex.test.village;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.block.ZalithPianoBenchBlock;
 import net.minecraft.core.BlockPos;
@@ -164,7 +166,7 @@ public final class NavGraph {
         if (seed == null) {
             NavGraph empty = new NavGraph(Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap(),
                     version, origin, minX, maxX, minZ, maxZ,
-                    level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+                    level.getMinY(), (level.getMaxY() + 1) - 1);
             empty.cells.rebuildMap();
             return empty;
         }
@@ -172,8 +174,8 @@ public final class NavGraph {
         nodes.put(NavNode.key(seed.x, seed.feetY, seed.z), seed);
         queue.add(seed);
 
-        final int   levelMinY = level.getMinBuildHeight();
-        final int   levelMaxY = level.getMaxBuildHeight() - 1;
+        final int   levelMinY = level.getMinY();
+        final int   levelMaxY = (level.getMaxY() + 1) - 1;
 
         floodFill(level, nodes, queue, minX, maxX, minZ, maxZ, levelMinY, levelMaxY);
 
@@ -218,8 +220,8 @@ public final class NavGraph {
             maxX = ((cx + chunkRadius + 1) << 4) - 1;
             minZ = (cz - chunkRadius) << 4;
             maxZ = ((cz + chunkRadius + 1) << 4) - 1;
-            minY = level.getMinBuildHeight();
-            maxY = level.getMaxBuildHeight() - 1;
+            minY = level.getMinY();
+            maxY = (level.getMaxY() + 1) - 1;
             seed = tryCreateSeed(level, origin);
             if (seed != null) {
                 nodes.put(NavNode.key(seed.x, seed.feetY, seed.z), seed);
@@ -661,7 +663,7 @@ public final class NavGraph {
         try {
             // The same fill a sliced full build runs, with the same budget argument.
             floodFillInner(level, nodes, queue, minX, maxX, minZ, maxZ,
-                    level.getMinBuildHeight(), level.getMaxBuildHeight() - 1, maxFillNodes);
+                    level.getMinY(), (level.getMaxY() + 1) - 1, maxFillNodes);
         } finally {
             CREATED.remove();
             CHUNK_GUARD.remove();
@@ -831,8 +833,8 @@ public final class NavGraph {
     private static List<DirtyBox> keepBoxes(Set<Long> columns, Level level) {
         if (columns.isEmpty()) return List.of();
         List<DirtyBox> boxes = new ArrayList<>(columns.size());
-        int minY = level.getMinBuildHeight();
-        int maxY = level.getMaxBuildHeight() - 1;
+        int minY = level.getMinY();
+        int maxY = (level.getMaxY() + 1) - 1;
         for (long column : columns) {
             int x = BlockPos.getX(column);
             int z = BlockPos.getZ(column);
@@ -1328,7 +1330,7 @@ public final class NavGraph {
         boolean surface = isSolidSurface(level, x, surfaceY, z);
         boolean headroom = surface && hasStandingRoom(level, x, surfaceY, z);
         boolean ledge = headroom && isLedgeSafe(level, x, feetY, z,
-                level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
+                level.getMinY(), (level.getMaxY() + 1) - 1);
         return new StandingCandidate(surface, headroom, ledge);
     }
 
@@ -1381,8 +1383,8 @@ public final class NavGraph {
 
     private static NavNode tryCreateSeed(Level level, BlockPos origin) {
         int x = origin.getX(), z = origin.getZ();
-        int minY = level.getMinBuildHeight();
-        int maxY = level.getMaxBuildHeight() - 1;
+        int minY = level.getMinY();
+        int maxY = (level.getMaxY() + 1) - 1;
 
         int surfY = origin.getY() - 1;
         if (surfY >= minY
@@ -1704,7 +1706,7 @@ public final class NavGraph {
         // Standing on a hazard vanilla will not walk into is the same lie as
         // routing through one; see isVanillaImpassable.
         if (isVanillaImpassable(state)) return false;
-        return state.blocksMotion() || !state.getCollisionShape(level, pos).isEmpty();
+        return Legacy.blocksMotion(state) || !state.getCollisionShape(level, pos).isEmpty();
     }
 
     /**
@@ -1749,7 +1751,7 @@ public final class NavGraph {
     }
 
     private static boolean isNavigationNeutral(Level level, BlockPos pos, BlockState state) {
-        return !state.blocksMotion()
+        return !Legacy.blocksMotion(state)
                 && state.getFluidState().isEmpty()
                 && state.getCollisionShape(level, pos).isEmpty()
                 && !isVanillaImpassable(state)
@@ -1925,7 +1927,7 @@ public final class NavGraph {
      */
     public static BlockPos routeStart(NavGraph graph, Entity entity) {
         BlockPos cell = feetCell(entity);
-        if (!WalkFeel.airStart || graph == null || entity.onGround() || entity.isInWaterOrBubble()) return cell;
+        if (!WalkFeel.airStart || graph == null || entity.onGround() || entity.isInWater()) return cell;
         if (graph.nodeAt(cell.getX(), cell.getY(), cell.getZ()) != null) return cell;
         for (int y = cell.getY() - 1; y >= cell.getY() - AIR_START_DEPTH; y--) {
             NavNode node = graph.nodeAt(cell.getX(), y, cell.getZ());

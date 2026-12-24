@@ -62,7 +62,7 @@ public final class RaidShout {
 
         npc.showBubble(ThoughtIcon.EMOTE_WARNING, true, 40);
         level.playSound(null, npc.getX(), npc.getY(), npc.getZ(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL,
-                1.6F, 1.2F + level.random.nextFloat() * 0.2F);
+                1.6F, 1.2F + level.getRandom().nextFloat() * 0.2F);
         if (hops >= MAX_HOPS) return;
 
         ThreadLocalRandom rng = ThreadLocalRandom.current();

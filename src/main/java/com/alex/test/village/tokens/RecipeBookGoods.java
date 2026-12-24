@@ -31,8 +31,8 @@ public final class RecipeBookGoods {
         // The player's own items first, as long as they fill the slot.
         int best = plainSlot;
         int bestCount = plainSlot == NOT_FOUND ? 0 : countLike(inventory, inventory.getItem(plainSlot));
-        for (int i = 0; i < inventory.items.size() && bestCount < wanted; i++) {
-            ItemStack stack = inventory.items.get(i);
+        for (int i = 0; i < inventory.getNonEquipmentItems().size() && bestCount < wanted; i++) {
+            ItemStack stack = inventory.getNonEquipmentItems().get(i);
             if (!stack.is(item.getItem()) || !VillageTokenBinding.isBound(stack) || !usable(stack)) continue;
             int count = countLike(inventory, stack);
             if (count > bestCount) {
@@ -49,8 +49,8 @@ public final class RecipeBookGoods {
     }
 
     private static int firstSlotLike(Inventory inventory, ItemStack sample) {
-        for (int i = 0; i < inventory.items.size(); i++) {
-            ItemStack stack = inventory.items.get(i);
+        for (int i = 0; i < inventory.getNonEquipmentItems().size(); i++) {
+            ItemStack stack = inventory.getNonEquipmentItems().get(i);
             if (usable(stack) && ItemStack.isSameItemSameComponents(stack, sample)) return i;
         }
         return NOT_FOUND;
@@ -58,7 +58,7 @@ public final class RecipeBookGoods {
 
     private static int countLike(Inventory inventory, ItemStack sample) {
         int count = 0;
-        for (ItemStack stack : inventory.items)
+        for (ItemStack stack : inventory.getNonEquipmentItems())
             if (usable(stack) && ItemStack.isSameItemSameComponents(stack, sample)) count += stack.getCount();
         return count;
     }

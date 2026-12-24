@@ -26,7 +26,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.block.AttachedStemBlock;
 import net.minecraft.world.level.block.BeetrootBlock;
 import net.minecraft.world.level.block.Block;
@@ -133,7 +133,7 @@ public final class AwayFarm {
 
     private AwayFarm(ServerLevel level) {
         this.level = level;
-        this.randomTickSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+        this.randomTickSpeed = level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
     }
 
     // =========================================================================
@@ -463,8 +463,8 @@ public final class AwayFarm {
         Map<Item, Double> known = dropCache.get(key);
         if (known != null) return known;
         Map<Item, Double> average = new LinkedHashMap<>();
-        ResourceKey<LootTable> tableKey = state.getBlock().getLootTable();
-        if (tableKey != BuiltInLootTables.EMPTY) {
+        ResourceKey<LootTable> tableKey = state.getBlock().getLootTable().orElse(null);
+        if (tableKey != null) {
             LootTable table = level.getServer().reloadableRegistries().getLootTable(tableKey);
             for (int sample = 0; sample < LOOT_SAMPLES; sample++) {
                 LootParams params = new LootParams.Builder(level)

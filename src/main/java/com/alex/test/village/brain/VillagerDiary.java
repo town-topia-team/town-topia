@@ -1,5 +1,7 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.LegacyModId;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
@@ -271,7 +273,7 @@ public final class VillagerDiary {
     /** {@code /villager diary [on|off]}: diaries for every villager, until the game restarts. */
     public static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> commandTree() {
         return net.minecraft.commands.Commands.literal("diary")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> diaryReport(ctx.getSource()))
                 .then(net.minecraft.commands.Commands.literal("on").executes(ctx -> {
                     enabled = true;

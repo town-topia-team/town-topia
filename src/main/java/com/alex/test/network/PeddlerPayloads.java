@@ -14,11 +14,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /** The Night Peddler's screen clicks and the server's answer (docs/features/visitors/2026-12-19-night-peddler.plan.md). */
 public final class PeddlerPayloads {
@@ -26,7 +27,7 @@ public final class PeddlerPayloads {
 
     /** Buy one lot of ware {@code index} ({@code sell} false), or sell him buy line {@code index} ({@code sell} true). */
     public record Act(int peddlerId, boolean sell, int index) implements CustomPacketPayload {
-        public static final Type<Act> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "peddler_act"));
+        public static final Type<Act> TYPE = new Type<>(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "peddler_act"));
         public static final StreamCodec<FriendlyByteBuf, Act> CODEC = new StreamCodec<>() {
             @Override public Act decode(FriendlyByteBuf buf) { return new Act(buf.readVarInt(), buf.readBoolean(), buf.readVarInt()); }
             @Override public void encode(FriendlyByteBuf buf, Act v) {
@@ -41,17 +42,17 @@ public final class PeddlerPayloads {
     /** {@code message}: his answer, put into words by each player's own language (12-21). */
     public record Result(int peddlerId, Component message, List<Integer> left, List<Integer> carried, int purse)
             implements CustomPacketPayload {
-        public static final Type<Result> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "peddler_result"));
+        public static final Type<Result> TYPE = new Type<>(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "peddler_result"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Result> CODEC = new StreamCodec<>() {
             @Override public Result decode(RegistryFriendlyByteBuf buf) {
-                return new Result(buf.readVarInt(), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), buf.readList(FriendlyByteBuf::readVarInt),
-                        buf.readList(FriendlyByteBuf::readVarInt), buf.readVarInt());
+                return new Result(buf.readVarInt(), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buf), Legacy.readList(buf, FriendlyByteBuf::readVarInt),
+                        Legacy.readList(buf, FriendlyByteBuf::readVarInt), buf.readVarInt());
             }
             @Override public void encode(RegistryFriendlyByteBuf buf, Result v) {
                 buf.writeVarInt(v.peddlerId());
                 ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buf, v.message());
-                buf.writeCollection(v.left(), FriendlyByteBuf::writeVarInt);
-                buf.writeCollection(v.carried(), FriendlyByteBuf::writeVarInt);
+                Legacy.writeCollection(buf, v.left(), FriendlyByteBuf::writeVarInt);
+                Legacy.writeCollection(buf, v.carried(), FriendlyByteBuf::writeVarInt);
                 buf.writeVarInt(v.purse());
             }
         };
@@ -79,7 +80,7 @@ public final class PeddlerPayloads {
                 // a raid trophy sold off: word gets round, the village is less proud
                 if (i >= 0 && i < PeddlerWares.BUYS.size() && PeddlerWares.TROPHY.equals(PeddlerWares.BUYS.get(i).id())
                         && peddler.villageId() != null) {
-                    VillageManager v = VillageManagerRegistry.get(player.server).get(peddler.villageId());
+                    VillageManager v = VillageManagerRegistry.get(player.level().getServer()).get(peddler.villageId());
                     if (v != null) {
                         v.raids().loseFame(2);
                         message = Tr.c("screen.dynamicvillages.peddler.reply.trophy",

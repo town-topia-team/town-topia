@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.ClientPerformanceInfo;
 import com.alex.test.network.PerformancePayloads;
@@ -64,18 +68,18 @@ final class MayorPerformancePage {
     }
 
     void ask() {
-        PacketDistributor.sendToServer(new PerformancePayloads.RequestInfo(screen.mayorId()));
+        ClientPacketDistributor.sendToServer(new PerformancePayloads.RequestInfo(screen.mayorId()));
     }
 
     void render(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
         Font font = Minecraft.getInstance().font;
         int mayor = screen.mayorId();
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.performance.whole_world",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.performance.whole_world",
                 "These are for the whole world, in every village."), width - 4), x + 2, y + SERVER_TEXT_Y,
                 MUTED, false);
         boolean known = ClientPerformanceInfo.isFor(mayor);
         if (known && !ClientPerformanceInfo.mayChange(mayor)) {
-            graphics.drawString(font, trim(ownerOnly(), width - 4), x + 2, y + SERVER_TICK_Y,
+            LegacyGui.text(graphics, font, trim(ownerOnly(), width - 4), x + 2, y + SERVER_TICK_Y,
                     DIM, false);
         } else {
             renderServerTick(graphics, font, mayor, x + 2, y + SERVER_TICK_Y, width - 4, mouseX, mouseY);
@@ -101,7 +105,7 @@ final class MayorPerformancePage {
                 String time = ms(cost.averageNanos());
                 int timeX = x + width - RULE_TOGGLE_W - 6 - 5 - font.width(time);
                 if (x + 28 + font.width(option.title()) + 6 <= timeX) {
-                    graphics.drawString(font, time, timeX, rowY + 5,
+                    LegacyGui.text(graphics, font, time, timeX, rowY + 5,
                             loadColour(cost.averageNanos(), ClientPerformanceInfo.tickTargetNanos(mayor)), false);
                 }
             }
@@ -124,7 +128,7 @@ final class MayorPerformancePage {
         String line = trim(Tr.s("screen.dynamicvillages.mayor.performance.server_tick", "Server tick: %s of %s",
                 ms(tick), ms(target)), width);
         int colour = tick > target ? HIGH : tick * 10 > target * 6 ? GOLD : MUTED;
-        graphics.drawString(font, line, x, y, colour, false);
+        LegacyGui.text(graphics, font, line, x, y, colour, false);
         if (inside(mouseX, mouseY, x, y - 1, font.width(line), 10)) {
             List<Component> lines = new ArrayList<>(Tr.lines("screen.dynamicvillages.mayor.performance.server_tick.tip",
                     "How long the server needs for one game tick,\naveraged over the last 5 seconds.\n"
@@ -165,7 +169,7 @@ final class MayorPerformancePage {
                 Boolean on = ClientPerformanceInfo.value(mayor, option);
                 if (on != null && enabled(mayor, option)) {
                     // Stopped after errors shows off: a click turns it back on.
-                    PacketDistributor.sendToServer(new PerformancePayloads.SetOption(mayor, option.key(), !on));
+                    ClientPacketDistributor.sendToServer(new PerformancePayloads.SetOption(mayor, option.key(), !on));
                     ClientPerformanceInfo.setLocally(mayor, option, !on);
                 }
                 return true;

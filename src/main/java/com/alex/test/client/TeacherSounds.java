@@ -32,7 +32,7 @@ public final class TeacherSounds {
 
     private static void play(NpcEntity npc, TeachCues.Cue cue) {
         double reach = REACH * Math.max(1f, cue.volume());
-        if (Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(npc.position()) > reach * reach) return;
+        if (Minecraft.getInstance().gameRenderer.getMainCamera().position().distanceToSqr(npc.position()) > reach * reach) return;
         boolean foot = cue.noise() == TeachCues.Noise.STEP, bell = cue.noise() == TeachCues.Noise.BELL;
         npc.level().playLocalSound(npc.getX(), npc.getY() + (foot ? 0.1 : 1.3), npc.getZ(),
                 foot ? npc.getBlockStateOn().getSoundType().getStepSound() : sound(cue.noise()), SoundSource.NEUTRAL,

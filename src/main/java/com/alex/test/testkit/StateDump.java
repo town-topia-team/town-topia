@@ -189,7 +189,7 @@ public final class StateDump {
                 entry.addProperty("despawnAt", v.getDespawnAtGameTime());
                 entry.addProperty("returningHome", v.isReturningHome());
                 entry.add("spawnPos", pos(v.getSpawnOrigin()));
-                entry.addProperty("spawnDimension", v.getSpawnDimension().location().toString());
+                entry.addProperty("spawnDimension", v.getSpawnDimension().identifier().toString());
                 visitors.add(entry);
             }
         }
@@ -213,7 +213,7 @@ public final class StateDump {
                 entry.add("spawnPos", pos(n.getSpawnOrigin()));
                 entry.addProperty("despawnAt", n.getDespawnAtGameTime());
                 entry.addProperty("returningHome", n.isReturningHome());
-                entry.addProperty("spawnDimension", n.getSpawnDimension().location().toString());
+                entry.addProperty("spawnDimension", n.getSpawnDimension().identifier().toString());
                 entry.addProperty("villageMember", n.isVillageMember());
                 entry.addProperty("hasVillageLink", n.getVillageLink() != null);
                 entry.addProperty("profession", n.getProfession().name());
@@ -409,7 +409,7 @@ public final class StateDump {
             exact.addProperty("z", round2(npc.getZ()));
             json.add("posExact", exact);
             json.addProperty("onGround", npc.onGround());
-            json.addProperty("inWater", npc.isInWaterOrBubble());
+            json.addProperty("inWater", npc.isInWater());
             json.addProperty("fall", round2(npc.fallDistance));
         }
         if (model.moveGoal() != null) json.add("goal", pos(model.moveGoal()));

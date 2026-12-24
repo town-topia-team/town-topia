@@ -1136,11 +1136,11 @@ public final class CookActivity extends WorkActivity {
         // 3 Milk Buckets give back 3 empty Buckets. Without this the Blacksmith forged 3 new
         // buckets (9 iron) for every cake.
         for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
-            ItemStack left = new ItemStack(entry.getKey()).getCraftingRemainingItem();
+            ItemStack left = new ItemStack(entry.getKey()).getCraftingRemainder();
             if (left.isEmpty()) continue;
             ItemStack back = com.alex.test.village.tokens.VillageItemOwnership.produce(
                     left.copyWithCount(left.getCount() * entry.getValue()), ctx.mgr());
-            if (!back.isEmpty() && !ctx.npc().getInventory().addItem(back)) ctx.npc().spawnAtLocation(back);
+            if (!back.isEmpty() && !ctx.npc().getInventory().addItem(back)) ctx.npc().spawnAtLocation(ctx.level(), back);
         }
         return true;
     }

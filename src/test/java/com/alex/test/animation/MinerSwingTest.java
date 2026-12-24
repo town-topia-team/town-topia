@@ -54,7 +54,7 @@ class MinerSwingTest {
 
     @Test
     void theClipIsAsLongAsTheGameThinks() throws Exception {
-        String file = Files.readString(Path.of("src/main/resources/assets/towntopia").resolve(MinerSwing.FILE));
+        String file = Files.readString(Path.of("src/main/resources/assets/towntopia").resolve("geckolib/animations/" + MinerSwing.FILE + ".animation.json"));
         String clip = file.substring(file.indexOf("\"" + MinerSwing.CLIP + "\""));
         String length = clip.substring(clip.indexOf("\"animation_length\":") + 19).trim().split("[,\\s]")[0];
         assertEquals(MinerSwing.TICKS / 20.0, Double.parseDouble(length), 1e-6);

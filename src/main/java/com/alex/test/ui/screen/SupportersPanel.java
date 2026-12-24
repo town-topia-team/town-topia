@@ -8,7 +8,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -24,6 +24,7 @@ import static com.alex.test.ui.screen.StorageUi.PANEL_DARK;
 import static com.alex.test.ui.screen.StorageUi.ROW;
 import static com.alex.test.ui.screen.StorageUi.TEXT;
 import static com.alex.test.ui.screen.StorageUi.inside;
+import com.alex.test.client.gui.LegacyGui;
 
 /**
  * The Mayor's Credits page (poppy button left of Wiki). Like {@link WikiPanel} it has the whole Mayor window
@@ -106,8 +107,8 @@ public final class SupportersPanel {
     public void render(GuiGraphics graphics, int left, int top, int windowWidth, int frameHeight, int mouseX, int mouseY) {
         int x = left + contentX;
         boolean backHovered = inside(mouseX, mouseY, x, top + HEADER_Y, backW(), HEADER_H);
-        graphics.drawString(font, backLabel(), x + 2, top + 8, backHovered ? TEXT : MUTED, false);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.credits", "Credits"),
+        LegacyGui.text(graphics, font, backLabel(), x + 2, top + 8, backHovered ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.credits", "Credits"),
                 x + backW() + 8, top + 8, TEXT, false);
         graphics.fill(x, top + BODY_Y, left + windowWidth - contentX, top + frameHeight - contentX, PANEL_DARK);
 
@@ -116,10 +117,10 @@ public final class SupportersPanel {
         int width = textW(windowWidth);
         Component thanks = Component.literal(Tr.s("screen.dynamicvillages.mayor.supporters.title", "Thank you!"))
                 .withStyle(ChatFormatting.BOLD);
-        graphics.drawString(font, thanks, cx + (width - font.width(thanks)) / 2, cy, GOLD, false);
+        LegacyGui.text(graphics, font, thanks, cx + (width - font.width(thanks)) / 2, cy, GOLD, false);
         String intro = StorageUi.trim(font, Tr.s("screen.dynamicvillages.mayor.supporters.intro",
                 "TownTopia is made with help from these people."), width);
-        graphics.drawString(font, intro, cx + (width - font.width(intro)) / 2, cy + HEADING_H, MUTED, false);
+        LegacyGui.text(graphics, font, intro, cx + (width - font.width(intro)) / 2, cy + HEADING_H, MUTED, false);
 
         // When the cards and the link buttons fit, they sit together in the middle of the space under the intro, with
         // as much room above as below. Otherwise the buttons stay at the bottom and the cards scroll above them.
@@ -155,7 +156,7 @@ public final class SupportersPanel {
             int px = cx + piece.x();
             if (piece.icon() != null) graphics.renderFakeItem(piece.icon(), px, py);
             else if (piece.text() == null) graphics.fill(px, py, px + piece.w(), py + piece.h(), piece.color());
-            else graphics.drawString(font, piece.text(), px, py, piece.color(), false);
+            else LegacyGui.text(graphics, font, piece.text(), px, py, piece.color(), false);
         }
         graphics.disableScissor();
         if (maxScroll > 0) StorageUi.scrollbar(graphics, cx + width - BAR_W, listTop, listH, scroll, maxScroll, listH);
@@ -170,7 +171,7 @@ public final class SupportersPanel {
     public void renderTooltip(GuiGraphics graphics, int left, int top, int windowWidth, int frameHeight, int mouseX, int mouseY) {
         for (Link link : links(left, top, windowWidth, frameHeight)) {
             if (inside(mouseX, mouseY, link.x(), link.y(), link.w(), LINK_H)) {
-                graphics.renderTooltip(font, linkTooltip(link.url()), mouseX, mouseY);
+                graphics.setTooltipForNextFrame(font, linkTooltip(link.url()), mouseX, mouseY);
                 return;
             }
         }
@@ -310,8 +311,8 @@ public final class SupportersPanel {
 
     /** The file's item id; a missing or unknown one shows a book and quill. */
     private static ItemStack roleIcon(String itemId) {
-        ResourceLocation id = itemId.isEmpty() ? null : ResourceLocation.tryParse(itemId);
-        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+        Identifier id = itemId.isEmpty() ? null : Identifier.tryParse(itemId);
+        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(id);
         return item == Items.AIR ? new ItemStack(Items.WRITABLE_BOOK) : new ItemStack(item);
     }
 

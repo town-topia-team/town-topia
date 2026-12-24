@@ -2,13 +2,11 @@ package com.alex.test.ui.screen;
 
 import java.util.List;
 
-import org.joml.Vector2ic;
-
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
-import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Draws a vanilla-looking tooltip with every line evenly spaced. Vanilla treats
@@ -37,23 +35,14 @@ public final class SettingsTooltip {
         render(graphics, font, lines, mouseX, mouseY);
     }
 
-    @SuppressWarnings("deprecation")
+    /**
+     * On 1.21.11 vanilla's deferred tooltip (drawn over everything at the end of the frame, as 1.21.1's z 400 box was)
+     * spaces every line evenly when it is not told to leave the item-name gap, so it is used as it is.
+     */
     public static void render(GuiGraphics graphics, Font font, List<Component> lines, int mouseX, int mouseY) {
         if (lines.isEmpty()) return;
-        int widest = 0;
-        for (Component line : lines) widest = Math.max(widest, font.width(line));
-        int width = widest;
-        int height = lines.size() * LINE_HEIGHT - 2;
-        Vector2ic pos = DefaultTooltipPositioner.INSTANCE.positionTooltip(
-                graphics.guiWidth(), graphics.guiHeight(), mouseX, mouseY, width, height);
-        int x = pos.x();
-        int y = pos.y();
-        graphics.pose().pushPose();
-        graphics.drawManaged(() -> TooltipRenderUtil.renderTooltipBackground(graphics, x, y, width, height, 400));
-        graphics.pose().translate(0.0F, 0.0F, 400.0F);
-        for (int i = 0; i < lines.size(); i++) {
-            graphics.drawString(font, lines.get(i), x, y + i * LINE_HEIGHT, 0xFFFFFFFF, true);
-        }
-        graphics.pose().popPose();
+        List<FormattedCharSequence> text = new java.util.ArrayList<>(lines.size());
+        for (Component line : lines) text.add(line.getVisualOrderText());
+        graphics.setTooltipForNextFrame(font, text, DefaultTooltipPositioner.INSTANCE, mouseX, mouseY, true);
     }
 }

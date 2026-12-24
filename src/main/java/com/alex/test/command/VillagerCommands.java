@@ -1,5 +1,9 @@
 package com.alex.test.command;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.block.WoodenChairBlock;
@@ -31,7 +35,7 @@ import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.DustParticleOptions;
@@ -68,11 +72,11 @@ import java.util.*;
 public class VillagerCommands {
 
     private static final DustParticleOptions RED_DUST =
-            new DustParticleOptions(new Vector3f(1f, 0f, 0f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(1f, 0f, 0f), 1.5f);
     private static final DustParticleOptions YELLOW_DUST =
-            new DustParticleOptions(new Vector3f(1f, 0.85f, 0f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(1f, 0.85f, 0f), 1.5f);
     private static final DustParticleOptions GREEN_DUST =
-            new DustParticleOptions(new Vector3f(0.2f, 1f, 0.2f), 1.5f);
+            com.alex.test.util.Legacy.dust(new Vector3f(0.2f, 1f, 0.2f), 1.5f);
 
 
     /**
@@ -99,7 +103,7 @@ public class VillagerCommands {
         // Every subcommand is a debug or spawning tool (stress, maze, graph scan can
         // stall the server), so the whole tree is op-only on a multiplayer server.
         dispatcher.register(Commands.literal("villager")
-                .requires(src -> src.hasPermission(2))
+                .requires(src -> Legacy.hasPermission(src, 2))
                 .then(VillageOwnershipRecoveryCommands.commandTree())
                 .then(ClaimCommands.commandTree())
                 .then(WalkFeelCommands.commandTree())
@@ -219,7 +223,7 @@ public class VillagerCommands {
                         .then(Commands.argument("profession", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         NpcPreviewCommands.professionPreviewNames(), b))
-                                .then(Commands.argument("item", ResourceLocationArgument.id())
+                                .then(Commands.argument("item", IdentifierArgument.id())
                                         .suggests(NpcPreviewCommands::suggestPreviewItems)
                                         .then(Commands.argument("speed", FloatArgumentType.floatArg(
                                                 com.alex.test.animation.ProfessionAnimationPreview.MIN_SPEED,
@@ -387,7 +391,7 @@ public class VillagerCommands {
                         .then(Commands.literal("wool").executes(VillagerCommands::debugWool))
                         .then(Commands.literal("clear").executes(VillagerCommands::debugClear))
                         .then(Commands.literal("console")
-                                .requires(src -> src.hasPermission(2))
+                                .requires(src -> Legacy.hasPermission(src, 2))
                                 .executes(VillagerCommands::consoleStatus)
                                 .then(Commands.literal("off").executes(VillagerCommands::consoleOff))
                                 .then(Commands.literal("on")
@@ -600,7 +604,7 @@ public class VillagerCommands {
             return 0;
         }
 
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockPos pos = hit.getBlockPos();
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof WoodenChairBlock chair)) {
@@ -617,8 +621,8 @@ public class VillagerCommands {
             existing.discard();
         }
 
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
-        ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
+        ChairSeatEntity seat = Legacy.create(DynamicVillages.CHAIR_SEAT.get(), level);
         if (npc == null || seat == null) {
             source.sendFailure(Component.literal("Could not create the seated villager."));
             return 0;
@@ -629,8 +633,8 @@ public class VillagerCommands {
         double x = pos.getX() + 0.5;
         double y = pos.getY() + chair.seatMountHeight();
         double z = pos.getZ() + 0.5;
-        seat.moveTo(x, y, z, yaw, 0.0F);
-        npc.moveTo(x, y, z, yaw, 0.0F);
+        seat.snapTo(x, y, z, yaw, 0.0F);
+        npc.snapTo(x, y, z, yaw, 0.0F);
         npc.setYBodyRot(yaw);
         npc.setYHeadRot(yaw);
         npc.addTag(NpcEntity.CHAIR_PREVIEW_TAG);
@@ -1100,7 +1104,7 @@ public class VillagerCommands {
         double[] ox = {0.2, 0.8, 0.2, 0.8}, oz = {0.2, 0.2, 0.8, 0.8};
         for (BlockPos tile : tiles) {
             for (int i = 0; i < 4; i++) {
-                level.sendParticles(player, dust, true,
+                level.sendParticles(player, dust, true, false,
                         tile.getX() + ox[i], tile.getY() + 0.1, tile.getZ() + oz[i], 1, 0, 0, 0, 0);
             }
         }
@@ -1110,7 +1114,7 @@ public class VillagerCommands {
     private static void flashColumn(ServerLevel level, ServerPlayer player,
                                     BlockPos pos, DustParticleOptions dust) {
         for (int i = 0; i < 4; i++) {
-            level.sendParticles(player, dust, true,
+            level.sendParticles(player, dust, true, false,
                     pos.getX() + 0.5, pos.getY() + 1.1 + i * 0.4, pos.getZ() + 0.5, 1, 0, 0, 0, 0);
         }
     }
@@ -1184,9 +1188,9 @@ public class VillagerCommands {
             int ox = (i % gridW) * 2 - gridW;
             int oz = (i / gridW) * 2 - gridW;
             BlockPos spawnPos = caller.blockPosition().offset(ox, 0, oz).above();
-            NpcEntity npc = DynamicVillages.NPC.get().create(sl);
+            NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), sl);
             if (npc == null) continue;
-            npc.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
+            npc.snapTo(spawnPos.getX() + 0.5, spawnPos.getY(), spawnPos.getZ() + 0.5, 0, 0);
             sl.addFreshEntity(npc);
             VillagerModel model = VillageManager.INSTANCE.getOrCreateModel(npc.getNpcId());
             model.bind(npc);
@@ -1318,7 +1322,7 @@ public class VillagerCommands {
             double py = node.surfaceY + 0.97;
             DustParticleOptions dust = node.isTransient() ? YELLOW_DUST : RED_DUST;
             for (int i = 0; i < 4; i++)
-                level.sendParticles(player, dust, true, node.x+ox[i], py, node.z+oz[i], 1, 0, 0, 0, 0);
+                level.sendParticles(player, dust, true, false, node.x+ox[i], py, node.z+oz[i], 1, 0, 0, 0, 0);
             count++;
         }
         int fc = count;

@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.client.BlueprintFiles;
 import com.alex.test.client.BlueprintThemes;
 import com.alex.test.network.BuilderPlanPayloads;
@@ -10,7 +14,7 @@ import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintRoomGuess;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -187,7 +191,7 @@ final class BuilderDeskThemesTab {
         BuilderPlanClient.start(new BuilderPlanClient.Carried(menu.villagerId(), picked.entry(), picked.blueprint(),
                 picked.materials(), picked.guess(), picked.preview(), menu.snapshot().border(),
                 menu.snapshot().buildings(), Rotation.NONE, Mirror.NONE, null));
-        PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), picked.blueprint().name(),
+        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), picked.blueprint().name(),
                 false));
     }
 
@@ -198,7 +202,7 @@ final class BuilderDeskThemesTab {
         } catch (Exception e) {
             return;
         }
-        Util.getPlatform().openFile(folder.toFile());
+        net.minecraft.util.Util.getPlatform().openPath(folder);
     }
 
     // =========================================================================
@@ -250,12 +254,12 @@ final class BuilderDeskThemesTab {
 
     private void renderPacks(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.fill(left, top, packRight(), bottom, PANEL_DARK);
-        graphics.drawString(font, "Theme packs", left + 8, top + 6, ACCENT, false);
+        LegacyGui.text(graphics, font, "Theme packs", left + 8, top + 6, ACCENT, false);
         List<BlueprintThemes.Theme> all = themes.themes();
         int x = left + 6, width = packW() - 12;
         if (all.isEmpty()) {
             String text = themes.loaded() ? "No theme packs yet." : "Looking for themes...";
-            graphics.drawString(font, StorageUi.trim(font, text, width), x + 2, packTop() + 4, MUTED, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, text, width), x + 2, packTop() + 4, MUTED, false);
         }
         int maxScroll = packMaxScroll();
         packScroll = Mth.clamp(packScroll, 0, maxScroll);
@@ -267,10 +271,10 @@ final class BuilderDeskThemesTab {
                 boolean hover = inside(mouseX, mouseY, x, y, rowWidth, PACK_H) && mouseY >= packTop() && mouseY < packBottom();
                 StorageUi.row(graphics, x, y, rowWidth, PACK_H, theme.id().equals(themeId), hover);
                 graphics.renderFakeItem(new ItemStack(theme.icon()), x + 4, y + (PACK_H - 16) / 2);
-                graphics.drawString(font, StorageUi.trim(font, theme.name(), rowWidth - 28), x + 24, y + 5, TEXT, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, theme.name(), rowWidth - 28), x + 24, y + 5, TEXT, false);
                 String detail = (theme.author().isEmpty() ? "" : "by " + theme.author() + " · ")
                         + theme.buildings().size() + (theme.buildings().size() == 1 ? " building" : " buildings");
-                graphics.drawString(font, StorageUi.trim(font, detail, rowWidth - 28), x + 24, y + 16, MUTED, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, detail, rowWidth - 28), x + 24, y + 16, MUTED, false);
             }
             y += PACK_H + 2;
         }
@@ -289,10 +293,10 @@ final class BuilderDeskThemesTab {
         int x = listLeft() + 6, width = listRight() - listLeft() - 12;
         if (theme == null) return;
         int y = top + 6;
-        graphics.drawString(font, StorageUi.trim(font, theme.name(), width), x + 2, y, ACCENT, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, theme.name(), width), x + 2, y, ACCENT, false);
         y += 10;
         if (theme.problem() != null) {
-            graphics.drawString(font, StorageUi.trim(font, theme.problem(), width), x + 2, y, GOLD, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, theme.problem(), width), x + 2, y, GOLD, false);
         }
         int listTop = listTop(), listBottom = bottom - 6;
         List<BlueprintThemes.Building> buildings = theme.buildings();
@@ -306,7 +310,7 @@ final class BuilderDeskThemesTab {
                 boolean hover = inside(mouseX, mouseY, x, y, rowWidth, ROW_H) && mouseY >= listTop && mouseY < listBottom;
                 boolean isSelected = selected != null && selected.entry().equals(building.entry());
                 StorageUi.row(graphics, x, y, rowWidth, ROW_H, isSelected, hover);
-                graphics.drawString(font, StorageUi.trim(font, building.name(), rowWidth - 8), x + 4, y + 3, TEXT, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, building.name(), rowWidth - 8), x + 4, y + 3, TEXT, false);
                 BlueprintFiles.Summary summary = summaries.get(building.entry().path());
                 String detail;
                 int color = MUTED;
@@ -319,7 +323,7 @@ final class BuilderDeskThemesTab {
                     detail = BlueprintRoomGuess.displayName(summary.guess()) + " · " + summary.sizeX() + "×"
                             + summary.sizeZ();
                 }
-                graphics.drawString(font, StorageUi.trim(font, detail, rowWidth - 8), x + 4, y + 13, color, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, detail, rowWidth - 8), x + 4, y + 13, color, false);
             }
             y += ROW_H + 2;
         }
@@ -344,32 +348,31 @@ final class BuilderDeskThemesTab {
         int vl = viewLeft() + 1, vt = top + 1, vr = right - 1, vb = viewBottom() - 1;
         preview.setViewport(vl, vt, vr, vb);
         preview.render(graphics);
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 400);
+        graphics.pose().pushMatrix();
         int cx = (vl + vr) / 2, cy = (vt + vb) / 2;
         if (themes.loaded() && themes.themes().isEmpty()) {
             String[] lines = {"No theme packs yet.", "Make a folder in the themes folder,",
                     "put building files in it, then open the desk again."};
             for (int i = 0; i < lines.length; i++) {
-                graphics.drawCenteredString(font, StorageUi.trim(font, lines[i], vr - vl - 8), cx, cy - 14 + i * 12,
+                LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, lines[i], vr - vl - 8), cx, cy - 14 + i * 12,
                         i == 0 ? TEXT : MUTED);
             }
         } else if (selected == null) {
-            graphics.drawCenteredString(font, "Pick a building to see it here.", cx, cy - 4, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, "Pick a building to see it here.", cx, cy - 4, MUTED);
         } else if (picked == null) {
-            graphics.drawCenteredString(font, "Reading the building...", cx, cy - 4, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, "Reading the building...", cx, cy - 4, MUTED);
         } else if (picked.error() != null) {
             // Why, under it: the details strip has no line for it.
-            graphics.drawCenteredString(font, "No preview", cx, cy - 10, MUTED);
-            graphics.drawCenteredString(font, StorageUi.trim(font, picked.error(), vr - vl - 8), cx, cy + 2, DENIED);
+            LegacyGui.drawCenteredString(graphics, font, "No preview", cx, cy - 10, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, picked.error(), vr - vl - 8), cx, cy + 2, DENIED);
         }
         if (preview.shown() != null) {
-            graphics.drawString(font, "Drag to spin it · scroll to zoom", vl + 4, vb - 12, MUTED, false);
+            LegacyGui.text(graphics, font, "Drag to spin it · scroll to zoom", vl + 4, vb - 12, MUTED, false);
             preview.renderLayers(graphics, font, mouseX, mouseY);
             String note = preview.layerNote();
-            if (note != null) graphics.drawString(font, note, vl + 4, vt + 4, MUTED, false);
+            if (note != null) LegacyGui.text(graphics, font, note, vl + 4, vt + 4, MUTED, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /**
@@ -389,7 +392,7 @@ final class BuilderDeskThemesTab {
                 inside(mouseX, mouseY, mapX(), buttonY(), buttonW, BUTTON_H), usable);
         int textX = x + 8, textW = right - 8 - textX, y = detailsTop() + 6;
         if (selected == null) {
-            graphics.drawString(font, StorageUi.trim(font, "Pick a building in the middle list.", textW), textX, y,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, "Pick a building in the middle list.", textW), textX, y,
                     MUTED, false);
             return;
         }
@@ -397,10 +400,10 @@ final class BuilderDeskThemesTab {
         String size = picked != null && picked.blueprint() != null ? String.format(Locale.ROOT, "%d×%d×%d",
                 picked.blueprint().sizeX(), picked.blueprint().sizeY(), picked.blueprint().sizeZ()) : "";
         int sizeW = font.width(size);
-        graphics.drawString(font, StorageUi.trim(font, selected.name(), textW - sizeW - 6), textX, y, TEXT, false);
-        graphics.drawString(font, size, textX + textW - sizeW, y, MUTED, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, selected.name(), textW - sizeW - 6), textX, y, TEXT, false);
+        LegacyGui.text(graphics, font, size, textX + textW - sizeW, y, MUTED, false);
         String credit = selected.author().isEmpty() ? "Maker not given" : "Made by " + selected.author();
-        graphics.drawString(font, StorageUi.trim(font, credit, textW), textX, y + 12, selected.author().isEmpty()
+        LegacyGui.text(graphics, font, StorageUi.trim(font, credit, textW), textX, y + 12, selected.author().isEmpty()
                 ? MUTED : ACCENT, false);
     }
 
@@ -525,7 +528,7 @@ final class BuilderDeskThemesTab {
             return true;
         }
         // Shift + scroll moves the Layers one layer; plain scroll zooms (as on the village map).
-        if (Screen.hasShiftDown() && preview.shown() != null && preview.contains(mouseX, mouseY)) {
+        if (LegacyGui.hasShiftDown() && preview.shown() != null && preview.contains(mouseX, mouseY)) {
             preview.layerStep(scrollY > 0 ? 1 : -1);
             return true;
         }

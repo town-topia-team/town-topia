@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.miner.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.VillagerAnimationState;
@@ -34,7 +36,7 @@ import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.tools.GetToolActivity;
 import com.alex.test.village.villagers.tools.ToolUpgradeHelper;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -1426,10 +1428,10 @@ public final class MinerActivity extends WorkActivity {
         // ore a scrap of it came from. Drops and experience both follow it.
         // Ore a player placed gives nothing (PlacedOre): dug out like rock, no yield, no experience.
         boolean placedOre = PlacedOre.givesNothing(level, pos);
-        BlockState source = placedOre ? state : yieldSource(state, pos.getY(), skill, level.random);
+        BlockState source = placedOre ? state : yieldSource(state, pos.getY(), skill, level.getRandom());
         boolean ore = !placedOre && isOre(source);
         // A player's pickaxe digs with its enchantments at their share (PlayerGear).
-        ItemStack working = com.alex.test.village.tokens.PlayerGear.effective(tool, level.random);
+        ItemStack working = com.alex.test.village.tokens.PlayerGear.effective(tool, level.getRandom());
         int experience = ore ? EnchantmentHelper.processBlockExperience(level, working,
                 source.getBlock().getExpDrop(source, level, pos, null, ctx.npc(), working)) : 0;
         List<ItemStack> drops = placedOre ? List.of() : yieldOf(ctx, pos, state, source, working);
@@ -1438,7 +1440,7 @@ public final class MinerActivity extends WorkActivity {
         for (ItemStack drop : drops) {
             ItemStack yield = com.alex.test.village.tokens.VillageItemOwnership.produce(drop, ctx.mgr());
             if (yield.isEmpty()) continue;
-            String described = yield.getCount() + "x " + yield.getItem().getDescription().getString();
+            String described = yield.getCount() + "x " + Legacy.itemName(yield.getItem()).getString();
             if (!inventory.addItem(yield)) {
                 // Nothing is thrown away quietly: the stint is capped by
                 // loadIsFull, so reaching here means an estimate was wrong, and
@@ -1510,7 +1512,7 @@ public final class MinerActivity extends WorkActivity {
         boolean survived = PickaxeUtils.damageForBlock(ctx.level(), inventory, pickaxeSlot);
         if (!survived) {
             ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.ITEM_BREAK,
+            ctx.level().playSound(null, ctx.npc().blockPosition(), SoundEvents.ITEM_BREAK.value(),
                     SoundSource.NEUTRAL, 0.8f, 1.0f);
             pickaxeSlot = -1;
             if (!hasPickaxe(ctx)) {
@@ -2769,7 +2771,7 @@ public final class MinerActivity extends WorkActivity {
         int skill = ctx.brain().minerSkillLevel();
         int radius = MinerBalance.oreSenseRadius(skill);
         if (radius <= 0 || !detour.isEmpty()) return;
-        if (ctx.level().random.nextDouble() >= MinerBalance.oreSenseChance(skill)) return;
+        if (ctx.level().getRandom().nextDouble() >= MinerBalance.oreSenseChance(skill)) return;
 
         for (Direction dir : Direction.values()) {
             for (int reach = 2; reach <= radius + 1; reach++) {

@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.bard;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -19,13 +23,13 @@ public final class BardSkinSequence extends SavedData {
     public static final int SKIN_COUNT = 4;
 
     private static final String DATA_NAME = "dynamicvillages_bard_skins";
-    private static final SavedData.Factory<BardSkinSequence> FACTORY =
-            new SavedData.Factory<>(BardSkinSequence::new, BardSkinSequence::load, null);
+    private static final SavedDataType<BardSkinSequence> FACTORY =
+            LegacySavedData.type(DATA_NAME, BardSkinSequence::new, BardSkinSequence::load, BardSkinSequence::save);
 
     private int lastSkin = -1;
 
     private static BardSkinSequence get(ServerLevel level) {
-        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level.getServer().overworld(), FACTORY);
     }
 
     /**
@@ -42,7 +46,6 @@ public final class BardSkinSequence extends SavedData {
         return skin;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("LastSkin", lastSkin);
         return tag;
@@ -50,7 +53,7 @@ public final class BardSkinSequence extends SavedData {
 
     private static BardSkinSequence load(CompoundTag tag, HolderLookup.Provider registries) {
         BardSkinSequence sequence = new BardSkinSequence();
-        int skin = tag.getInt("LastSkin");
+        int skin = tag.getIntOr("LastSkin", 0);
         sequence.lastSkin = skin >= 0 && skin < SKIN_COUNT ? skin : -1;
         return sequence;
     }

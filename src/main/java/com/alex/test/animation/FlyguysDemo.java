@@ -1,5 +1,7 @@
 package com.alex.test.animation;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModBlocks;
 import com.alex.test.block.WoodenChairBlock;
@@ -190,7 +192,7 @@ public final class FlyguysDemo {
     /** A brainless, unhurtable villager looping {@code clip} where it is put. */
     private static NpcEntity puppet(ServerLevel level, String clip, Vec3 at, float yaw, String label, boolean farmer) {
         int index = NpcEntity.mocapClipByName(clip);
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (index <= 0 || npc == null) return null;
         pose(npc, at, yaw, true);
         if (farmer) npc.setProfession(Profession.FARMER);
@@ -208,7 +210,7 @@ public final class FlyguysDemo {
 
     /** Same as NpcPreviewCommands.face: with no AI nothing turns the body, so set it outright. */
     private static void pose(NpcEntity npc, Vec3 at, float yaw, boolean snap) {
-        if (snap) npc.moveTo(at.x, at.y, at.z, yaw, 0f);
+        if (snap) npc.snapTo(at.x, at.y, at.z, yaw, 0f);
         else {
             npc.setPos(at.x, at.y, at.z);
             npc.setYRot(yaw);

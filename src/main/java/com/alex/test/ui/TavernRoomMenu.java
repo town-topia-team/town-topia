@@ -23,6 +23,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * One Tavern, looked at from its token or through the Mayor (12-21): its room, what is in it for the evening, who comes
@@ -144,7 +145,7 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
         buffer.writeVarInt(room.villagerBeds());
         writeCell(buffer, room.chest());
         buffer.writeVarInt(snapshot.bards() + 1);
-        buffer.writeCollection(snapshot.people(), (buf, person) -> {
+        Legacy.writeCollection(buffer, snapshot.people(), (buf, person) -> {
             buf.writeVarInt(person.entityId());
             buf.writeUtf(person.name());
             buf.writeVarInt(person.job().ordinal());
@@ -154,7 +155,7 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
         buffer.writeEnum(snapshot.tonight().state());
         writeGuests(buffer, snapshot.tonight().coming());
         writeGuests(buffer, snapshot.tonight().away());
-        buffer.writeCollection(snapshot.beds(), (buf, guest) -> {
+        Legacy.writeCollection(buffer, snapshot.beds(), (buf, guest) -> {
             buf.writeBlockPos(guest.bed());
             buf.writeBoolean(guest.merchant());
             buf.writeUtf(guest.name());
@@ -171,17 +172,17 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
                 readCells(buffer), buffer.readVarInt(), readCells(buffer), buffer.readVarInt(),
                 readCell(buffer));
         int bards = buffer.readVarInt() - 1;
-        List<TavernRoomReport.Person> people = buffer.readList(buf -> new TavernRoomReport.Person(buf.readVarInt(),
+        List<TavernRoomReport.Person> people = Legacy.readList(buffer, buf -> new TavernRoomReport.Person(buf.readVarInt(),
                 buf.readUtf(), Profession.fromNetworkId(buf.readVarInt()), buf.readBoolean(), buf.readBoolean()));
         TavernRoomReport.Tonight tonight = new TavernRoomReport.Tonight(buffer.readEnum(TavernRoomReport.ListState.class),
                 readGuests(buffer), readGuests(buffer));
-        List<TavernRoomReport.BedGuest> beds = buffer.readList(buf ->
+        List<TavernRoomReport.BedGuest> beds = Legacy.readList(buffer, buf ->
                 new TavernRoomReport.BedGuest(buf.readBlockPos(), buf.readBoolean(), buf.readUtf()));
         return new Snapshot(trouble, room, bards, people, tonight, beds);
     }
 
     private static void writeGuests(FriendlyByteBuf buffer, List<TavernRoomReport.Guest> guests) {
-        buffer.writeCollection(guests, (buf, guest) -> {
+        Legacy.writeCollection(buffer, guests, (buf, guest) -> {
             buf.writeUtf(guest.name());
             buf.writeVarInt(guest.job() == null ? 0 : guest.job().ordinal() + 1);
             buf.writeBoolean(guest.here());
@@ -190,7 +191,7 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
     }
 
     private static List<TavernRoomReport.Guest> readGuests(FriendlyByteBuf buffer) {
-        return buffer.readList(buf -> {
+        return Legacy.readList(buffer, buf -> {
             String name = buf.readUtf();
             int job = buf.readVarInt();
             return new TavernRoomReport.Guest(name, job == 0 ? null : Profession.fromNetworkId(job - 1), buf.readBoolean(),
@@ -208,11 +209,11 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
     }
 
     private static void writeCells(FriendlyByteBuf buffer, List<BlockPos> cells) {
-        buffer.writeCollection(cells, (buf, pos) -> buf.writeBlockPos(pos));
+        Legacy.writeCollection(buffer, cells, (buf, pos) -> buf.writeBlockPos(pos));
     }
 
     private static List<BlockPos> readCells(FriendlyByteBuf buffer) {
-        return buffer.readList(buf -> buf.readBlockPos());
+        return Legacy.readList(buffer, buf -> buf.readBlockPos());
     }
 
     // =========================================================================
@@ -260,7 +261,7 @@ public final class TavernRoomMenu extends AbstractContainerMenu implements NpcUi
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (!(viewer instanceof ServerPlayer player) || village == null || tavern == null || !stillValid(player)) return;
-        long now = player.serverLevel().getGameTime();
+        long now = player.level().getGameTime();
         if (now < nextRefresh) return;
         nextRefresh = now + PEOPLE_REFRESH_TICKS;
         Snapshot next;

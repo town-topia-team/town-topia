@@ -2,7 +2,7 @@ package com.alex.test.village.economy;
 
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -53,7 +53,7 @@ public final class MarketPrices {
      * part whose file has no {@code market} block, so it leaves the numbers an
      * earlier file set alone; a merged table always has one.
      */
-    public record Table(int maxPrice, int fallbackPrice, Map<ResourceLocation, Integer> items,
+    public record Table(int maxPrice, int fallbackPrice, Map<Identifier, Integer> items,
                         List<TagPrice> tags, Map<String, Integer> books, @Nullable MarketTuning tuning) {
         public static final Table EMPTY = new Table(DEFAULT_MAX_PRICE, DEFAULT_FALLBACK_PRICE,
                 Map.of(), List.of(), Map.of(), MarketTuning.DEFAULT);
@@ -141,7 +141,7 @@ public final class MarketPrices {
     public static Table merge(List<Table> parts) {
         int maxPrice = DEFAULT_MAX_PRICE;
         int fallback = DEFAULT_FALLBACK_PRICE;
-        Map<ResourceLocation, Integer> items = new LinkedHashMap<>();
+        Map<Identifier, Integer> items = new LinkedHashMap<>();
         List<TagPrice> tags = new ArrayList<>();
         Map<String, Integer> books = new LinkedHashMap<>();
         MarketTuning tuning = MarketTuning.DEFAULT;
@@ -156,7 +156,7 @@ public final class MarketPrices {
         return new Table(maxPrice, fallback, Map.copyOf(items), List.copyOf(tags), Map.copyOf(books), tuning);
     }
 
-    public static TagKey<Item> itemTag(ResourceLocation id) {
+    public static TagKey<Item> itemTag(Identifier id) {
         return TagKey.create(Registries.ITEM, id);
     }
 }

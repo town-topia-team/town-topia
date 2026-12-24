@@ -95,7 +95,7 @@ final class CrowdingSense {
 
     void load(CompoundTag tag) {
         if (!tag.contains(TAG_DAY)) return;
-        day = tag.getLong(TAG_DAY);
-        takenToday = tag.getFloat(TAG_TAKEN);
+        day = tag.getLongOr(TAG_DAY, 0L);
+        takenToday = tag.getFloatOr(TAG_TAKEN, 0f);
     }
 }

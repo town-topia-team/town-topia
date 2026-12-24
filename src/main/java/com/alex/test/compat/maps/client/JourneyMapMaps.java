@@ -21,7 +21,7 @@ import journeymap.api.v2.common.waypoint.WaypointGroup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.Level;
 
 import java.util.HashMap;
@@ -67,7 +67,7 @@ public final class JourneyMapMaps implements IClientPlugin {
         var entity = wrapped.getEntityRef() == null ? null : wrapped.getEntityRef().get();
         if (entity == null) return;
         if (ClientConfig.mapJourneyMapJobIcons()) {
-            ResourceLocation icon = null;
+            Identifier icon = null;
             if (entity instanceof MayorEntity) icon = MapIcons.MAYOR;
             else if (entity instanceof NpcEntity npc && npc.getProfession() != null) icon = MapIcons.job(npc.getProfession().name());
             if (icon != null) wrapped.setEntityIconLocation(icon);
@@ -78,7 +78,7 @@ public final class JourneyMapMaps implements IClientPlugin {
 
     /** The dimension, or null for a malformed name (a server marker from another mod): that one is skipped, the rest still show. */
     private static ResourceKey<Level> dim(String id) {
-        ResourceLocation rl = id == null ? null : ResourceLocation.tryParse(id);
+        Identifier rl = id == null ? null : Identifier.tryParse(id);
         return rl == null ? null : ResourceKey.create(Registries.DIMENSION, rl);
     }
 
@@ -122,7 +122,7 @@ public final class JourneyMapMaps implements IClientPlugin {
             if (markers.containsKey(e.getKey())) continue;
             Want w = e.getValue();
             if (dim(w.dimension()) == null) continue;
-            ResourceLocation texture = w.item().contains(":") ? MapIcons.textureOf(w.item()) : MapIcons.texture(w.item());
+            Identifier texture = w.item().contains(":") ? MapIcons.textureOf(w.item()) : MapIcons.texture(w.item());
             var image = new MapImage(texture, 16, 16).setDisplayWidth(w.size()).setDisplayHeight(w.size()).centerAnchors();
             var m = new MarkerOverlay(DynamicVillages.MODID, w.pos(), image);
             m.setDimension(dim(w.dimension()));
@@ -151,7 +151,7 @@ public final class JourneyMapMaps implements IClientPlugin {
         for (MapPoints.Point p : want.values()) {
             if (waypoints.containsKey(p.id()) || dim(p.dimension()) == null) continue;
             WaypointGroup g = group(DioramaMaps.FOLDER);
-            Waypoint w = WaypointFactory.createClientWaypoint(DynamicVillages.MODID, new BlockPos(p.x(), p.y(), p.z()), p.name(), dim(p.dimension()), false);
+            Waypoint w = WaypointFactory.createWaypoint(DynamicVillages.MODID, new BlockPos(p.x(), p.y(), p.z()), p.name(), dim(p.dimension()), false);
             w.setColor(p.color());
             g.addWaypoint(w);
             api.addWaypoint(DynamicVillages.MODID, w);
@@ -244,7 +244,7 @@ public final class JourneyMapMaps implements IClientPlugin {
 
     static Runnable pin(MapPayloads.Pin p, int color) {
         if (api == null || dim(p.dimension()) == null) return null;
-        Waypoint w = WaypointFactory.createClientWaypoint(DynamicVillages.MODID, p.pos().above(), p.name(), dim(p.dimension()), false);
+        Waypoint w = WaypointFactory.createWaypoint(DynamicVillages.MODID, p.pos().above(), p.name(), dim(p.dimension()), false);
         w.setColor(color);
         api.addWaypoint(DynamicVillages.MODID, w);
         return () -> {

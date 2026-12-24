@@ -198,7 +198,7 @@ public final class VillageDamageAlerts {
                     ? Tr.c("chat.dynamicvillages.alert.tower_bell_raid", "%s rang the tower bell: a raid!", who(lookout))
                     : Tr.c("chat.dynamicvillages.alert.tower_bell", "%s rang the tower bell", who(lookout));
             MutableComponent text = line(level, MARK_WARNING, ChatFormatting.RED, gray(rang), lookout.blockPosition());
-            return text.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+            return text.withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(
                     alarmHover())));
         });
         outline(audience, lookout, Outline.GREEN);
@@ -222,7 +222,7 @@ public final class VillageDamageAlerts {
         if (audience.isEmpty()) return;
         send(audience, alerts -> alerts.hearsImportant(), () -> line(level, MARK_WARNING, ChatFormatting.RED,
                 gray(Tr.c("chat.dynamicvillages.alert.hostile_entered", "%1$s (hostile) entered %2$s",
-                        Component.literal(hostile.getGameProfile().getName()).withStyle(ChatFormatting.YELLOW),
+                        Component.literal(hostile.getGameProfile().name()).withStyle(ChatFormatting.YELLOW),
                         com.alex.test.village.names.VillageNames.get(manager,
                                 com.alex.test.village.names.VillageNames.Form.IN_SENTENCE))), hostile.blockPosition()));
     }
@@ -235,7 +235,7 @@ public final class VillageDamageAlerts {
             MutableComponent text = line(level, MARK_WARNING, ChatFormatting.RED, gray(Tr.c(
                     "chat.dynamicvillages.alert.raid_bell", "%s rang the village bell: raiders!", who(guard))),
                     guard.blockPosition());
-            return text.withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
+            return text.withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(
                     alarmHover())));
         });
         outline(audience, guard, Outline.GREEN);
@@ -402,7 +402,7 @@ public final class VillageDamageAlerts {
         MutableComponent message = Component.literal(mark + " ").withStyle(markColor);
         Component where = Component.literal("(" + pos.getX() + " " + pos.getY() + " " + pos.getZ() + ")")
                 .withStyle(ChatFormatting.AQUA);
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         if ("minecraft:overworld".equals(dimension)) {
             return message.append(body).append(" ").append(where);
         }

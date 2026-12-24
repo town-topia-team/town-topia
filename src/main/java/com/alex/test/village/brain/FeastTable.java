@@ -102,7 +102,7 @@ public final class FeastTable {
 
     public static boolean isSlice(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.copyTag().getBoolean(SLICE_TAG);
+        return data != null && data.copyTag().getBooleanOr(SLICE_TAG, false);
     }
 
     private static ItemStack slice(VillageManager village) {

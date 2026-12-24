@@ -1,5 +1,11 @@
 package com.alex.test.testkit;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.ModItems;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
@@ -484,9 +490,9 @@ public final class ScenarioBuilder {
     private static void furnishBarracks(ServerLevel level, int interiorMinX, int feetY,
                                         int interiorMinZ, int interior) {
         int backZ = interiorMinZ + interior - 1;
-        Entity stand = EntityType.ARMOR_STAND.create(level);
+        Entity stand = Legacy.create(EntityType.ARMOR_STAND, level);
         if (stand == null) return;
-        stand.moveTo(interiorMinX + interior / 2 + 0.5, feetY, backZ + 0.5, 0, 0);
+        stand.snapTo(interiorMinX + interior / 2 + 0.5, feetY, backZ + 0.5, 0, 0);
         level.addFreshEntity(stand);
     }
 
@@ -692,9 +698,9 @@ public final class ScenarioBuilder {
     @Nullable
     public static NpcEntity spawnVillager(ServerLevel level, VillageManager mgr,
                                           BlockPos pos, Profession profession) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
+        npc.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0, 0);
         level.addFreshEntity(npc);
         mgr.bindVillager(npc);
         applyProfession(npc, profession);
@@ -847,9 +853,9 @@ public final class ScenarioBuilder {
                                       EntityType<?> animalType, int animalCount) {
         Room ranch = buildEnclosure(level, interiorMinX, feetY, interiorMinZ, 9, 7, false);
         for (int i = 0; i < animalCount; i++) {
-            Entity animal = animalType.create(level);
+            Entity animal = Legacy.create(animalType, level);
             if (animal == null) continue;
-            animal.moveTo(interiorMinX + 1.5 + (i % 3) * 2,
+            animal.snapTo(interiorMinX + 1.5 + (i % 3) * 2,
                     feetY, interiorMinZ + 1.5 + (i / 3) * 2, 0, 0);
             level.addFreshEntity(animal);
         }

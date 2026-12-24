@@ -1,7 +1,7 @@
 package com.alex.test.village.villagers.farmer.crops;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -27,7 +27,7 @@ public final class CropDefinitionRegistry {
     private CropDefinitionRegistry() {}
 
     /** Replaces the live table. Definitions are exposed in a stable id-sorted order. */
-    public static void install(Map<ResourceLocation, CropDefinition> parsed) {
+    public static void install(Map<Identifier, CropDefinition> parsed) {
         List<CropDefinition> ordered = new ArrayList<>(parsed.values());
         ordered.sort(Comparator.comparing(definition -> definition.id().toString()));
         definitions = List.copyOf(ordered);

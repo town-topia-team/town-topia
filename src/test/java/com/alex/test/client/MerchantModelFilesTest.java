@@ -59,7 +59,7 @@ class MerchantModelFilesTest {
     @ParameterizedTest
     @ValueSource(strings = {"mini_merchant", "mid_merchant", "large_merchant"})
     void modelFilesMatch(String name) throws IOException {
-        String geo = text("geo/entity/" + name + ".geo.json");
+        String geo = text("geckolib/models/entity/" + name + ".geo.json");
         assertEquals("geometry." + name, first(geo, "\"identifier\"\\s*:\\s*\"([^\"]+)\"", "identifier"));
         int texW = Integer.parseInt(first(geo, "\"texture_width\"\\s*:\\s*(\\d+)", "texture_width"));
         int texH = Integer.parseInt(first(geo, "\"texture_height\"\\s*:\\s*(\\d+)", "texture_height"));
@@ -84,7 +84,7 @@ class MerchantModelFilesTest {
         assertTrue(faces > 0, name + " has painted faces");
         assertEquals(count(geo, "\"uv_size\""), faces, name + ": every face's uv box was read");
 
-        String animation = text("animations/entity/" + name + ".animation.json");
+        String animation = text("geckolib/animations/entity/" + name + ".animation.json");
         assertTrue(Pattern.compile("\"animations\"\\s*:\\s*\\{[^}]*?\"idle\"\\s*:").matcher(animation).find(),
                 name + " has an idle animation");
     }
@@ -92,7 +92,7 @@ class MerchantModelFilesTest {
     /** The two straps over the Large's open chest lean 20 degrees back over the goods, as in the approved pictures. */
     @org.junit.jupiter.api.Test
     void largeMerchantOpenStrapsKeepTheirLean() throws IOException {
-        String geo = text("geo/entity/large_merchant.geo.json");
+        String geo = text("geckolib/models/entity/large_merchant.geo.json");
         Matcher m = Pattern.compile("\"pivot\"\\s*:\\s*\\[[^]]*]\\s*,\\s*\"rotation\"\\s*:\\s*\\[\\s*-20\\s*,\\s*0\\s*,\\s*0\\s*]").matcher(geo);
         int leaning = 0;
         while (m.find()) leaning++;
@@ -104,7 +104,7 @@ class MerchantModelFilesTest {
     @org.junit.jupiter.params.provider.EnumSource(com.alex.test.entity.merchant.MerchantKind.class)
     void signFilesExist(com.alex.test.entity.merchant.MerchantKind kind) throws IOException {
         String name = kind.model() + "_sign";
-        String geo = text("geo/entity/" + name + ".geo.json");
+        String geo = text("geckolib/models/entity/" + name + ".geo.json");
         assertEquals("geometry." + name, first(geo, "\"identifier\"\\s*:\\s*\"([^\"]+)\"", "identifier"));
         assertEquals(1, count(geo, "\"name\""), name + " has one bone");
         assertEquals("sign", first(geo, "\"name\"\\s*:\\s*\"([^\"]+)\"", "bone name"));
@@ -123,7 +123,7 @@ class MerchantModelFilesTest {
     @org.junit.jupiter.params.provider.EnumSource(com.alex.test.entity.merchant.MerchantKind.class)
     void clipLengthsMatch(com.alex.test.entity.merchant.MerchantKind kind) throws IOException {
         java.util.Map<String, Integer> t = com.alex.test.entity.merchant.MerchantClipLengths.parse(
-                text("animations/entity/" + kind.model() + ".animation.json"));
+                text("geckolib/animations/entity/" + kind.model() + ".animation.json"));
         int n = 0;
         for (String clip : kind.clips())
             if (clip.startsWith("unpack_") || clip.startsWith("pack_up_")) {
@@ -139,7 +139,7 @@ class MerchantModelFilesTest {
     @ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(com.alex.test.entity.merchant.MerchantKind.class)
     void everyClipTheGameAsksForExists(com.alex.test.entity.merchant.MerchantKind kind) throws IOException {
-        String animation = text("animations/entity/" + kind.model() + ".animation.json");
+        String animation = text("geckolib/animations/entity/" + kind.model() + ".animation.json");
         for (String clip : kind.clips())
             assertTrue(animation.contains("\"" + clip + "\": {") || animation.contains("\"" + clip + "\":{"),
                     kind.model() + " has the clip " + clip);
@@ -157,7 +157,7 @@ class MerchantModelFilesTest {
     @ValueSource(strings = {"mini_merchant", "mid_merchant", "large_merchant"})
     void kneesAndElbowsArePainted(String name) throws IOException {
         // user 12-07: "see through sometimes": a bent knee or elbow showed the inside of the limb
-        String geo = text("geo/entity/" + name + ".geo.json");
+        String geo = text("geckolib/models/entity/" + name + ".geo.json");
         String[][] ends = {{"left_arm", "down"}, {"bone", "up"}, {"right_arm", "down"}, {"bone2", "up"},
                 {"left_leg", "down"}, {"left_shin", "up"}, {"right_leg", "down"}, {"right_shin", "up"}};
         for (String[] e : ends)
@@ -179,7 +179,7 @@ class MerchantModelFilesTest {
     @ValueSource(strings = {"mini_merchant", "mid_merchant", "large_merchant"})
     void goodsLieInRowsWithoutOverlapping(String name) throws IOException {
         // user 12-07: the Mini's goods were "not placed in a row the right way": each lies flat within its own spot
-        String geo = text("geo/entity/" + name + ".geo.json");
+        String geo = text("geckolib/models/entity/" + name + ".geo.json");
         MerchantKind kind = MerchantKind.byEntityPath(name + "_preview");
         int spots = MerchantStock.sample(kind).size();
         for (int i = 1; i <= spots; i++) {
@@ -199,7 +199,7 @@ class MerchantModelFilesTest {
     @ValueSource(strings = {"mini_merchant", "mid_merchant", "large_merchant"})
     void packFrameIsABoneOfItsOwn(String name) throws IOException {
         // user 12-07: the empty frame stayed on his back; it must hide without the pieces hung from its parent
-        String frame = boneBlock(text("geo/entity/" + name + ".geo.json"), "pack_frame");
+        String frame = boneBlock(text("geckolib/models/entity/" + name + ".geo.json"), "pack_frame");
         assertTrue(frame.contains("\"cubes\""), name + " pack_frame has its boxes");
         assertTrue(!frame.contains("\"rotation\""), name + " pack_frame adds no turn");
     }

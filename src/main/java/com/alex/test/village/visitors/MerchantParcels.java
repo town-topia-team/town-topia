@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
@@ -17,6 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * What the merchants owe a player who was not there to take it (docs/features/visitors/2026-12-19-merchant-auction.plan.md
@@ -26,12 +30,13 @@ import java.util.UUID;
 public final class MerchantParcels extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_merchant_parcels";
+    private static final SavedDataType<MerchantParcels> FACTORY =
+            LegacySavedData.type(DATA_NAME, MerchantParcels::new, MerchantParcels::load, MerchantParcels::save);
 
     private final Map<UUID, List<ItemStack>> owed = new HashMap<>();
 
     public static MerchantParcels get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(MerchantParcels::new, MerchantParcels::load, null), DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     /** Keeps {@code stack} for {@code player} (a copy). */
@@ -53,7 +58,7 @@ public final class MerchantParcels extends SavedData {
             return;
         }
         ItemStack copy = stack.copy();
-        if (!online.getInventory().add(copy)) online.drop(copy, false);
+        if (!online.getInventory().add(copy)) Legacy.drop(online, copy, false);
         // a full resend: a merchant's slotless screen sends no inventory changes while open
         online.inventoryMenu.sendAllDataToRemote();
     }
@@ -73,13 +78,13 @@ public final class MerchantParcels extends SavedData {
      */
     public static boolean deliver(ServerPlayer player) {
         if (!player.isAlive()) return false;
-        MerchantParcels p = get(player.server);
+        MerchantParcels p = get(player.level().getServer());
         List<ItemStack> list = p.owed.remove(player.getUUID());
         if (list == null || list.isEmpty()) return false;
         p.setDirty();
         for (ItemStack s : list) {
             ItemStack copy = s.copy();
-            if (!player.getInventory().add(copy)) player.drop(copy, false);
+            if (!player.getInventory().add(copy)) Legacy.drop(player, copy, false);
         }
         player.inventoryMenu.sendAllDataToRemote();      // his screen may open right after: it sends no inventory changes
         player.sendSystemMessage(com.alex.test.Tr.c("chat.dynamicvillages.merchant.parcel",
@@ -99,14 +104,13 @@ public final class MerchantParcels extends SavedData {
         if (event.getEntity() instanceof ServerPlayer player) deliver(player);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag all = new ListTag();
         for (var e : owed.entrySet()) {
             CompoundTag one = new CompoundTag();
-            one.putUUID("Player", e.getKey());
+            LegacyNbt.putUUID(one, "Player", e.getKey());
             ListTag items = new ListTag();
-            for (ItemStack s : e.getValue()) items.add(s.save(registries));
+            for (ItemStack s : e.getValue()) items.add(LegacyNbt.saveItem(s, registries));
             one.put("Items", items);
             all.add(one);
         }
@@ -116,12 +120,12 @@ public final class MerchantParcels extends SavedData {
 
     private static MerchantParcels load(CompoundTag tag, HolderLookup.Provider registries) {
         MerchantParcels p = new MerchantParcels();
-        for (Tag t : tag.getList("Owed", Tag.TAG_COMPOUND)) {
+        for (Tag t : LegacyNbt.list(tag, "Owed", Tag.TAG_COMPOUND)) {
             CompoundTag one = (CompoundTag) t;
             List<ItemStack> items = new ArrayList<>();
-            for (Tag i : one.getList("Items", Tag.TAG_COMPOUND))
-                ItemStack.parse(registries, i).ifPresent(items::add);
-            if (!items.isEmpty()) p.owed.put(one.getUUID("Player"), items);
+            for (Tag i : LegacyNbt.list(one, "Items", Tag.TAG_COMPOUND))
+                LegacyNbt.parseItem(registries, i).ifPresent(items::add);
+            if (!items.isEmpty()) p.owed.put(LegacyNbt.getUUID(one, "Player"), items);
         }
         return p;
     }

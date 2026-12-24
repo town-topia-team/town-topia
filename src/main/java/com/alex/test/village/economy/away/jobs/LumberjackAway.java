@@ -26,7 +26,7 @@ import com.alex.test.village.villagers.tools.ToolSpeed;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -100,7 +100,7 @@ public final class LumberjackAway implements AwayJob {
     private static final String TAG_STICK_SHARE = "AwayLumberjackStickShare";
     private static final String TAG_APPLE_SHARE = "AwayLumberjackAppleShare";
 
-    private static final ResourceLocation AZALEA = ResourceLocation.withDefaultNamespace("azalea");
+    private static final Identifier AZALEA = Identifier.withDefaultNamespace("azalea");
 
     private LumberjackAway() {}
 
@@ -288,7 +288,7 @@ public final class LumberjackAway implements AwayJob {
             CompoundTag data = npc.getBrainData();
             // Logs: the first sure, each next one at the skill's chance, as an average.
             double chance = LumberjackBalance.logChance(level());
-            double logShare = data.getDouble(TAG_LOG_SHARE);
+            double logShare = data.getDoubleOr(TAG_LOG_SHARE, 0d);
             Map<Item, Integer> logItems = new LinkedHashMap<>();
             boolean first = true;
             for (BlockState state : logs.values()) {
@@ -308,11 +308,11 @@ public final class LumberjackAway implements AwayJob {
                 received += addStacks(stacks, entry.getKey(), entry.getValue());
             }
             // Sticks while the village has few; the stock read once a tree, as live.
-            double stickShare = data.getDouble(TAG_STICK_SHARE) + leaves.size() * LeafRewards.STICK_LEAF_CHANCE;
+            double stickShare = data.getDoubleOr(TAG_STICK_SHARE, 0d) + leaves.size() * LeafRewards.STICK_LEAF_CHANCE;
             int stickCount = (int) Math.floor(stickShare);
             stickShare -= stickCount;
             stickCount = Math.min(stickCount, Math.max(0, LeafRewards.STICK_STOCK_CAP - ctx.storageHolds(Items.STICK)));
-            double appleShare = data.getDouble(TAG_APPLE_SHARE) + appleLeaves * LeafRewards.APPLE_LEAF_CHANCE;
+            double appleShare = data.getDoubleOr(TAG_APPLE_SHARE, 0d) + appleLeaves * LeafRewards.APPLE_LEAF_CHANCE;
             int appleCount = (int) Math.floor(appleShare);
             appleShare -= appleCount;
             int stickGot = addStacks(stacks, Items.STICK, stickCount);

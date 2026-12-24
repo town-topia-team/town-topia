@@ -1,5 +1,15 @@
 package com.alex.test.village.stats;
 
+import net.minecraft.world.effect.MobEffectInstance;
+
+import net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect;
+
+import net.minecraft.world.item.consume_effects.ConsumeEffect;
+
+import net.minecraft.world.item.component.Consumable;
+
+import net.minecraft.core.component.DataComponents;
+
 import com.alex.test.Tr;
 import com.alex.test.village.tokens.VillageTokenBinding;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -144,26 +154,33 @@ public final class FoodCatalog {
     public static Tier tier(ItemStack stack, @Nullable FoodProperties food) {
         Entry entry = ENTRIES.get(stack.getItem());
         if (entry != null) return entry.tier();
-        return guessTier(food);
+        return guessTier(stack, food);
     }
 
     /**
      * Unknown foods: mostly-harmful effects are spoiled, a bowl or a big
      * serving is hearty, a middling one plain, the rest raw.
      */
-    private static Tier guessTier(@Nullable FoodProperties food) {
+    private static Tier guessTier(ItemStack stack, @Nullable FoodProperties food) {
         if (food == null) return Tier.RAW;
-        if (harmfulChance(food) >= 0.5f) return Tier.SPOILED;
-        if (food.usingConvertsTo().isPresent() || food.nutrition() >= 7) return Tier.HEARTY;
+        if (harmfulChance(stack) >= 0.5f) return Tier.SPOILED;
+        // 1.21.1's food.usingConvertsTo (a bowl back) is the USE_REMAINDER component in 1.21.11.
+        if (stack.has(DataComponents.USE_REMAINDER) || food.nutrition() >= 7) return Tier.HEARTY;
         if (food.nutrition() >= 4) return Tier.PLAIN;
         return Tier.RAW;
     }
 
-    private static float harmfulChance(FoodProperties food) {
+    /** 1.21.1 kept a food's effects in its food data; 1.21.11 keeps them in what eating it does (CONSUMABLE). */
+    private static float harmfulChance(ItemStack stack) {
         float chance = 0f;
-        for (FoodProperties.PossibleEffect effect : food.effects()) {
-            if (effect.effect().getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
-                chance = Math.max(chance, effect.probability());
+        Consumable consumable = stack.get(DataComponents.CONSUMABLE);
+        if (consumable == null) return chance;
+        for (ConsumeEffect consumeEffect : consumable.onConsumeEffects()) {
+            if (!(consumeEffect instanceof ApplyStatusEffectsConsumeEffect apply)) continue;
+            for (MobEffectInstance effect : apply.effects()) {
+                if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) {
+                    chance = Math.max(chance, apply.probability());
+                }
             }
         }
         return chance;
@@ -173,7 +190,7 @@ public final class FoodCatalog {
     public static float sickChance(ItemStack stack, @Nullable FoodProperties food) {
         Entry entry = ENTRIES.get(stack.getItem());
         if (entry != null) return entry.sickChance();
-        return food == null ? 0f : harmfulChance(food);
+        return food == null ? 0f : harmfulChance(stack);
     }
 
     /** Taste of home-made food of this kind, ignoring where this stack came from. */
@@ -184,7 +201,7 @@ public final class FoodCatalog {
 
     public static float baseTaste(ItemStack stack, @Nullable FoodProperties food) {
         Entry entry = ENTRIES.get(stack.getItem());
-        return entry != null ? entry.taste() : guessTier(food).defaultTaste;
+        return entry != null ? entry.taste() : guessTier(stack, food).defaultTaste;
     }
 
     /** Made by the village (bound to it), rather than bought or brought by a player. */

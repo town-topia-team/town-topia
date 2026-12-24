@@ -37,7 +37,7 @@ public final class LeadEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
-        if (event.isCanceled() || event.getEntity().level().isClientSide) return;
+        if (event.isCanceled() || event.getEntity().level().isClientSide()) return;
         if (event.getEntity() instanceof NpcEntity npc) {
             LedAnimals.releaseAllHeldBy(npc, "villager died");
         } else if (event.getEntity() instanceof Animal animal && LedAnimals.isLed(animal)) {

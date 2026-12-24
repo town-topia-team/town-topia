@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.ui.LumberjackSettingsMenu;
 import com.alex.test.network.LumberjackSettingsPayloads;
@@ -21,7 +27,7 @@ import java.util.List;
 
 /** Compact Lumberjack-only settings screen using the Guard settings tab layout. */
 public final class LumberjackSettingsScreen
-        extends AbstractContainerScreen<LumberjackSettingsMenu> {
+        extends SizedContainerScreen<LumberjackSettingsMenu> {
 
     private static final int WIDTH = 302;
     private static final int HEIGHT = 205;
@@ -68,9 +74,7 @@ public final class LumberjackSettingsScreen
         inventoryLabelY = -1000;
     }
 
-    @Override
-    protected void renderBg(
-            GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         panel(graphics, leftPos, topPos, WIDTH, HEIGHT);
         tab(graphics, leftPos + CONTENT_X, topPos + TAB_Y, TAB_W, Tr.s("screen.dynamicvillages.lumberjack_settings.tab.trees", "Trees"), Items.OAK_SAPLING,
                 activeTab == 0, mouseX, mouseY);
@@ -147,7 +151,7 @@ public final class LumberjackSettingsScreen
         graphics.fill(x + 1, y + 1, x + width - 1, y + TAB_H, color);
         if (selected) graphics.fill(x + 1, y + TAB_H - 2, x + width - 1, y + TAB_H, ACCENT);
         graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 3);
-        graphics.drawString(font, label, x + 27, y + 8, TEXT, false);
+        LegacyGui.text(graphics, font, label, x + 27, y + 8, TEXT, false);
     }
 
     private void row(
@@ -162,14 +166,14 @@ public final class LumberjackSettingsScreen
         boolean hovered = mouseX >= x && mouseX < x + width
                 && mouseY >= y && mouseY < y + 20;
         graphics.fill(x, y, x + width, y + 20, hovered ? 0xFF303030 : 0xFF282828);
-        graphics.drawString(font, fit(label, width - 78), x + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(label, width - 78), x + 7, y + 6, TEXT, false);
 
         int switchX = x + width - 43;
         int switchColor = enabled ? GREEN : 0xFF71312E;
         graphics.fill(switchX, y + 4, switchX + 34, y + 16, switchColor);
         int knobX = enabled ? switchX + 22 : switchX + 2;
         graphics.fill(knobX, y + 5, knobX + 10, y + 15, 0xFFFFFFFF);
-        graphics.drawString(
+        LegacyGui.text(graphics, 
                 font, enabled ? SettingNames.on() : SettingNames.off(), switchX - 24, y + 6,
                 enabled ? GREEN : RED, false);
     }
@@ -180,7 +184,7 @@ public final class LumberjackSettingsScreen
         boolean hovered = mouseX >= x && mouseX < x + width
                 && mouseY >= y && mouseY < y + 20;
         graphics.fill(x, y, x + width, y + 20, hovered ? 0xFF303030 : 0xFF282828);
-        graphics.drawString(font, fit(label, width - 108), x + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(label, width - 108), x + 7, y + 6, TEXT, false);
 
         String action = switch (mode) {
             case LumberjackSettings.TREE_CUT_AND_PLANT -> Tr.s("screen.dynamicvillages.settings.replant", "Replant");
@@ -197,13 +201,16 @@ public final class LumberjackSettingsScreen
         graphics.fill(actionX + 1, y + 2, actionX + 87, y + 18,
                 hovered ? ROW_HOVER : ROW);
         graphics.fill(actionX + 1, y + 16, actionX + 87, y + 18, accentColor);
-        graphics.drawString(font, action,
+        LegacyGui.text(graphics, font, action,
                 actionX + (88 - font.width(action)) / 2, y + 6,
                 mode == LumberjackSettings.TREE_SKIP ? 0xFFCCCCCC : TEXT, false);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && maxScroll() > 0 && insideScrollbar(mouseX, mouseY)) {
             draggingScrollbar = true;
             updateScrollFromMouse(mouseY);
@@ -238,7 +245,7 @@ public final class LumberjackSettingsScreen
                 if (entry.kind() == BehaviourLayout.Kind.WORKS) {
                     boolean enabled = !menu.works();
                     menu.setWorksClient(enabled);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             LumberjackSettingsPayloads.Update.works(menu.villagerId(), enabled));
                     return true;
                 }
@@ -248,7 +255,7 @@ public final class LumberjackSettingsScreen
                             menu.behaviorSettings().get(behaviorIndex);
                     boolean enabled = !setting.enabled();
                     menu.setTreeClient(setting.id(), enabled ? 1 : 0);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             LumberjackSettingsPayloads.Update.setting(
                                     menu.villagerId(), setting.id(), enabled));
                     return true;
@@ -261,39 +268,44 @@ public final class LumberjackSettingsScreen
                 if (activeTab == 0) {
                     int mode = (setting.mode() + 1) % 3;
                     menu.setTreeClient(setting.id(), mode);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             LumberjackSettingsPayloads.Update.tree(
                                     menu.villagerId(), setting.id(), mode));
                 } else {
                     boolean enabled = !setting.enabled();
                     menu.setTreeClient(setting.id(), enabled ? 1 : 0);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             LumberjackSettingsPayloads.Update.setting(
                                     menu.villagerId(), setting.id(), enabled));
                 }
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean mouseDragged(
-            double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             updateScrollFromMouse(mouseY);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             draggingScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -338,7 +350,7 @@ public final class LumberjackSettingsScreen
         return behaviorTooltip(menu.behaviorSettings().get(behaviorIndex).id());
     }
 
-    private static List<Component> behaviorTooltip(net.minecraft.resources.ResourceLocation id) {
+    private static List<Component> behaviorTooltip(net.minecraft.resources.Identifier id) {
         if (LumberjackSettings.PLANT_SAPLINGS_SETTING_ID.equals(id)) {
             return Tr.lines("setting.dynamicvillages.plant_saplings.desc",
                     "ON: plants a sapling where it cut\na tree, so the forest grows back.\n"
@@ -353,7 +365,7 @@ public final class LumberjackSettingsScreen
     }
 
     /** Trees that can grow big 2x2 trunks: which axe they need, and whether this lumberjack has one. */
-    private List<Component> treeTooltip(net.minecraft.resources.ResourceLocation id) {
+    private List<Component> treeTooltip(net.minecraft.resources.Identifier id) {
         if (!TreeStructure.canGrowTwoByTwo(id)) return List.of();
         List<Component> lines = new ArrayList<>(TreeStructure.alwaysTwoByTwo(id)
                 ? Tr.lines("screen.dynamicvillages.lumberjack_settings.always_big_tree.desc",
@@ -377,7 +389,7 @@ public final class LumberjackSettingsScreen
     }
 
     /** Axe rows: whether that axe can fell big 2x2 trees. */
-    private static List<Component> equipmentTooltip(net.minecraft.resources.ResourceLocation id) {
+    private static List<Component> equipmentTooltip(net.minecraft.resources.Identifier id) {
         LumberjackSettings.AxeTier tier = LumberjackSettings.AxeTier.bySettingId(id);
         if (tier == null) return List.of();
         if (AxeUtils.canFellBigTrees(tier.axeItem)) {
@@ -397,7 +409,7 @@ public final class LumberjackSettingsScreen
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, title, titleLabelX, titleLabelY, TEXT, false);
+        LegacyGui.text(graphics, font, title, titleLabelX, titleLabelY, TEXT, false);
     }
 
     private int visibleRows() {

@@ -6,7 +6,7 @@ import com.alex.test.entity.merchant.MerchantWares;
 import com.alex.test.entity.merchant.StallMerchant;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
@@ -57,7 +57,7 @@ public final class MerchantRugPrices {
         if (spot < 1 || spot > spots.size() || !spots.get(spot - 1).rare() || spots.get(spot - 1).left() <= 0) return;
         var level = Minecraft.getInstance().level;
         if (level == null) return;
-        var r = level.random;
+        var r = level.getRandom();
         level.addParticle(net.minecraft.core.particles.ParticleTypes.WAX_OFF, at.x + (r.nextDouble() - 0.5) * 0.4,
                 at.y + 0.15 + r.nextDouble() * 0.25, at.z + (r.nextDouble() - 0.5) * 0.4, 0, 0.02, 0);
         if (SPARKLED.size() > 256) SPARKLED.clear();
@@ -112,7 +112,7 @@ public final class MerchantRugPrices {
     }
 
     private static void draw(RenderGuiEvent.Post event, Minecraft mc, MerchantWares.Spot spot) {
-        ItemStack item = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse(spot.id())));
+        ItemStack item = new ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(spot.id())));
         // his only map is an explorer map (MerchantShop): "Map" alone does not say what it leads to
         String base = "minecraft:filled_map".equals(spot.id())
                 ? Tr.s("hud.dynamicvillages.rug_price.explorer_map", "Explorer Map") : item.getHoverName().getString();

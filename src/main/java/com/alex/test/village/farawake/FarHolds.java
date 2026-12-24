@@ -1,10 +1,10 @@
 package com.alex.test.village.farawake;
 
+import com.alex.test.village.ModTicketTypes;
+
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 
-import java.util.Comparator;
 
 /**
  * The chunk holds themselves: a level 33 region ticket (distance 0). A chunk held that way is
@@ -14,8 +14,6 @@ import java.util.Comparator;
  */
 final class FarHolds implements FarHoldBook.Tickets {
 
-    static final TicketType<ChunkPos> TICKET = TicketType.create(
-            "dynamicvillages_far_villager", Comparator.comparingLong(ChunkPos::toLong), FarAwake.HOLD_LIFESPAN);
 
     private final ServerLevel sl;
 
@@ -25,8 +23,8 @@ final class FarHolds implements FarHoldBook.Tickets {
 
     @Override
     public void add(long chunk) {
-        ChunkPos pos = new ChunkPos(chunk);
-        sl.getChunkSource().addRegionTicket(TICKET, pos, 0, pos);
+        // ModTicketTypes.FAR_VILLAGER at radius 0: level 33, and adding it again resets its countdown.
+        sl.getChunkSource().addTicketWithRadius(ModTicketTypes.FAR_VILLAGER.get(), new ChunkPos(chunk), 0);
     }
 
     /** Loaded in full with its creatures: safe to tick a body in or move one into. */

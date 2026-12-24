@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.miner;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -19,13 +23,13 @@ public final class MinerSkinSequence extends SavedData {
     public static final int SKIN_COUNT = 3;
 
     private static final String DATA_NAME = "dynamicvillages_miner_skins";
-    private static final SavedData.Factory<MinerSkinSequence> FACTORY =
-            new SavedData.Factory<>(MinerSkinSequence::new, MinerSkinSequence::load, null);
+    private static final SavedDataType<MinerSkinSequence> FACTORY =
+            LegacySavedData.type(DATA_NAME, MinerSkinSequence::new, MinerSkinSequence::load, MinerSkinSequence::save);
 
     private int lastSkin = -1;
 
     private static MinerSkinSequence get(ServerLevel level) {
-        return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level.getServer().overworld(), FACTORY);
     }
 
     /**
@@ -42,7 +46,6 @@ public final class MinerSkinSequence extends SavedData {
         return skin;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putInt("LastSkin", lastSkin);
         return tag;
@@ -50,7 +53,7 @@ public final class MinerSkinSequence extends SavedData {
 
     private static MinerSkinSequence load(CompoundTag tag, HolderLookup.Provider registries) {
         MinerSkinSequence sequence = new MinerSkinSequence();
-        int skin = tag.getInt("LastSkin");
+        int skin = tag.getIntOr("LastSkin", 0);
         sequence.lastSkin = skin >= 0 && skin < SKIN_COUNT ? skin : -1;
         return sequence;
     }

@@ -23,7 +23,7 @@ import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import com.alex.test.util.Legacy;
 
 /** The village map window's packets. */
 public final class VillageMapPayloads {
@@ -145,8 +146,8 @@ public final class VillageMapPayloads {
     public record Days(UUID villageId, List<Long> days) implements CustomPacketPayload {
         public static final Type<Days> TYPE = typeOf("village_map_days");
         public static final StreamCodec<FriendlyByteBuf, Days> CODEC = codec(
-                (buf, it) -> { buf.writeUUID(it.villageId()); buf.writeCollection(it.days(), FriendlyByteBuf::writeVarLong); },
-                buf -> new Days(buf.readUUID(), buf.readList(FriendlyByteBuf::readVarLong)));
+                (buf, it) -> { buf.writeUUID(it.villageId()); Legacy.writeCollection(buf, it.days(), FriendlyByteBuf::writeVarLong); },
+                buf -> new Days(buf.readUUID(), Legacy.readList(buf, FriendlyByteBuf::readVarLong)));
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
@@ -291,7 +292,7 @@ public final class VillageMapPayloads {
         public static final StreamCodec<FriendlyByteBuf, Dots> CODEC = codec(
                 (buf, it) -> {
                     buf.writeUUID(it.villageId());
-                    buf.writeCollection(it.dots(), (b, dot) -> {
+                    Legacy.writeCollection(buf, it.dots(), (b, dot) -> {
                         b.writeVarInt(dot.entityId());
                         b.writeUtf(dot.name());
                         b.writeVarInt(dot.job().ordinal());
@@ -299,7 +300,7 @@ public final class VillageMapPayloads {
                         b.writeInt(dot.z());
                     });
                 },
-                buf -> new Dots(buf.readUUID(), buf.readList(b -> new VillageMapMenu.Dot(b.readVarInt(), b.readUtf(),
+                buf -> new Dots(buf.readUUID(), Legacy.readList(buf, b -> new VillageMapMenu.Dot(b.readVarInt(), b.readUtf(),
                         Profession.fromNetworkId(b.readVarInt()), b.readInt(), b.readInt()))));
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
@@ -361,7 +362,7 @@ public final class VillageMapPayloads {
 
     /** Looking at the ground for a road is a lot of work: nobody draws two within a moment, only a changed game does. */
     private static boolean tooSoon(ServerPlayer player) {
-        return player.containerMenu instanceof VillageMapMenu menu && !menu.mayLookForRoad(player.serverLevel().getGameTime());
+        return player.containerMenu instanceof VillageMapMenu menu && !menu.mayLookForRoad(player.level().getGameTime());
     }
 
     private interface Drawing<T> {
@@ -381,7 +382,7 @@ public final class VillageMapPayloads {
     }
 
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> typeOf(String path) {
-        return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path));
+        return new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, path));
     }
 
     private static <T> StreamCodec<FriendlyByteBuf, T> codec(BiConsumer<FriendlyByteBuf, T> write, Function<FriendlyByteBuf, T> read) {

@@ -90,7 +90,7 @@ public final class TalkShow {
     /** Two figures talk in front of {@code player}. Returns how long, in ticks; 0: no flat free ground for two. */
     public static int talk(ServerPlayer player) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         Direction ahead = Direction.fromYRot(player.getYRot()), right = ahead.getClockWise();
         BlockPos left = room(level, player.blockPosition(), ahead, right, 3);
         if (left == null) return 0;
@@ -111,7 +111,7 @@ public final class TalkShow {
     /** One figure stands in front of {@code player} and makes every move. Returns as {@link #talk}. */
     public static int moves(ServerPlayer player) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         Direction ahead = Direction.fromYRot(player.getYRot());
         BlockPos at = room(level, player.blockPosition(), ahead, ahead.getClockWise(), 1);
         if (at == null) return 0;
@@ -124,7 +124,7 @@ public final class TalkShow {
     /** The same on the wooden chair at {@code chair}. 0: it is no such chair, or somebody sits there. */
     public static int movesSeated(ServerPlayer player, BlockPos chair) {
         stop(player);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         BlockState state = level.getBlockState(chair);
         if (!(state.getBlock() instanceof WoodenChairBlock)) return 0;
         TalkShow show = new TalkShow(level);
@@ -160,13 +160,13 @@ public final class TalkShow {
     }
 
     private boolean add(BlockPos at, Direction facing, Profession job) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = com.alex.test.util.Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return false;
         npc.setProfession(job);
         npc.addTag(NpcEntity.MOCAP_PREVIEW_TAG);        // no village takes him in
         npc.addTag(TradeShow.TAG);                      // and he has no props to dig up when that is cleared
         npc.neverSave();
-        npc.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
+        npc.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, facing.toYRot(), 0f);
         npc.setNoAi(true);
         npc.setInvulnerable(true);
         face(npc, facing);
@@ -233,7 +233,7 @@ public final class TalkShow {
     /** They are only to be looked at. */
     @SubscribeEvent
     public static void onInteract(PlayerInteractEvent.EntityInteract event) {
-        if (event.getLevel().isClientSide || !isFigure(event.getTarget())) return;
+        if (event.getLevel().isClientSide() || !isFigure(event.getTarget())) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
     }
@@ -242,7 +242,7 @@ public final class TalkShow {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onHurt(LivingIncomingDamageEvent event) {
         LivingEntity figure = event.getEntity();
-        if (figure.level().isClientSide || !isFigure(figure)) return;
+        if (figure.level().isClientSide() || !isFigure(figure)) return;
         event.setCanceled(true);
         if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) figure.discard();
     }

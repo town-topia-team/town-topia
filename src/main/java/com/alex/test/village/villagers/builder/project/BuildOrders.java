@@ -17,7 +17,7 @@ import com.alex.test.village.villagers.builder.craft.RecipeBook;
 import com.alex.test.village.villagers.builder.plan.BuilderPlans;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -75,7 +75,7 @@ public final class BuildOrders {
      */
     @Nullable
     public static NpcEntity builderFor(ServerPlayer player, int villagerId) {
-        if (!(player.serverLevel().getEntity(villagerId) instanceof NpcEntity npc) || !npc.isAlive()
+        if (!(player.level().getEntity(villagerId) instanceof NpcEntity npc) || !npc.isAlive()
                 || npc.getProfession() != Profession.BUILDER || !npc.canPlayerAccessSettings(player)) {
             return null;
         }
@@ -96,7 +96,7 @@ public final class BuildOrders {
     public static Target targetFor(ServerPlayer player, int villagerId) {
         BuilderPlans.Plan plan = BuilderPlans.active(player);
         boolean planFor = plan != null && !plan.copy && plan.villagerId == villagerId;
-        net.minecraft.world.entity.Entity found = player.serverLevel().getEntity(villagerId);
+        net.minecraft.world.entity.Entity found = player.level().getEntity(villagerId);
         boolean loaded = found instanceof NpcEntity && (!planFor || found.getUUID().equals(plan.villagerUuid));
         if (loaded) {
             NpcEntity villager = builderFor(player, villagerId);
@@ -104,7 +104,7 @@ public final class BuildOrders {
             return village == null ? null : new Target(villager, village);
         }
         if (!planFor || plan.villageId == null) return null;
-        VillageManager village = com.alex.test.village.VillageManagerRegistry.get(player.server).get(plan.villageId);
+        VillageManager village = com.alex.test.village.VillageManagerRegistry.get(player.level().getServer()).get(plan.villageId);
         // Village claims round 7c: as builderFor, only the owner and their Officers order (the plan may predate a rank change).
         if (village == null || !com.alex.test.village.claims.ClaimLock.mayIn(player, village,
                 com.alex.test.village.claims.ClaimLock.Act.MANAGE)) return null;
@@ -116,7 +116,7 @@ public final class BuildOrders {
         Target target = targetFor(player, villagerId);
         if (target == null) return new int[0];
         int[] out = new int[items.size()];
-        for (int i = 0; i < out.length; i++) out[i] = stored(target.village(), player.serverLevel(), items.get(i));
+        for (int i = 0; i < out.length; i++) out[i] = stored(target.village(), player.level(), items.get(i));
         return out;
     }
 
@@ -149,7 +149,7 @@ public final class BuildOrders {
             reply(player, false, "This Builder has no village with a border.");
             return;
         }
-        if (BuildProjects.get(player.server).forVillage(village.getVillageId()).size() >= BuildProjects.MAX_PER_VILLAGE) {
+        if (BuildProjects.get(player.level().getServer()).forVillage(village.getVillageId()).size() >= BuildProjects.MAX_PER_VILLAGE) {
             reply(player, false, tooMany());
             return;
         }
@@ -157,7 +157,7 @@ public final class BuildOrders {
             reply(player, false, "Your last order is still being checked.");
             return;
         }
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         UUID playerId = player.getUUID();
         CompletableFuture.supplyAsync(() -> prepare(bytes, name, rotation, mirror), Util.backgroundExecutor())
                 .whenCompleteAsync((prepared, error) -> {
@@ -206,8 +206,8 @@ public final class BuildOrders {
             reply(player, false, "The Builder can't take this order now. Open its desk and try again.");
             return;
         }
-        ServerLevel level = player.serverLevel();
-        BuildProjects projects = BuildProjects.get(player.server);
+        ServerLevel level = player.level();
+        BuildProjects projects = BuildProjects.get(player.level().getServer());
         String refused = check(level, village, projects, origin, prepared);
         if (refused != null) {
             PENDING.remove(player.getUUID());
@@ -215,9 +215,9 @@ public final class BuildOrders {
             return;
         }
         UUID villageId = village.getVillageId();
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         UUID playerId = player.getUUID();
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         BlueprintStore.save(server, prepared.bytes()).whenCompleteAsync((hash, error) -> {
             PENDING.remove(playerId);
             ServerPlayer online = server.getPlayerList().getPlayer(playerId);
@@ -239,7 +239,7 @@ public final class BuildOrders {
             // Read back from the saved file right away (not the copy in hand: the Builder must build what was saved).
             ProjectBlueprints.get(server, hash);
             DynamicVillages.LOGGER.info("[Builder] {} ordered {} at {} ({} blocks)",
-                    online != null ? online.getGameProfile().getName() : playerId, prepared.name(), origin.toShortString(),
+                    online != null ? online.getGameProfile().name() : playerId, prepared.name(), origin.toShortString(),
                     prepared.blocks());
             if (online != null) {
                 BuilderPlans.Plan plan = BuilderPlans.active(online);
@@ -268,7 +268,7 @@ public final class BuildOrders {
         if (border == null) return "This village has no border yet.";
         int ox = origin.getX(), oy = origin.getY(), oz = origin.getZ();
         int sx = prepared.sizeX(), sy = prepared.sizeY(), sz = prepared.sizeZ();
-        if (oy < level.getMinBuildHeight() || oy + sy > level.getMaxBuildHeight()) {
+        if (oy < level.getMinY() || oy + sy > (level.getMaxY() + 1)) {
             return "It would stick out of the world there (too high or too low).";
         }
         for (int cx = ox >> 4; cx <= (ox + sx - 1) >> 4; cx++) {
@@ -277,7 +277,7 @@ public final class BuildOrders {
             }
         }
         if (projects.forVillage(village.getVillageId()).size() >= BuildProjects.MAX_PER_VILLAGE) return tooMany();
-        BuildProjects.Project clash = projects.overlapping(level.dimension().location().toString(), origin,
+        BuildProjects.Project clash = projects.overlapping(level.dimension().identifier().toString(), origin,
                 origin.offset(sx - 1, sy - 1, sz - 1));
         if (clash != null) return overlaps(clash);
         int minX = (int) Math.floor(border.minX), maxX = (int) Math.floor(border.maxX);
@@ -314,7 +314,7 @@ public final class BuildOrders {
             return;
         }
         UUID villageId = desk.snapshot().villageId();
-        BuildProjects projects = BuildProjects.get(player.server);
+        BuildProjects projects = BuildProjects.get(player.level().getServer());
         BuildProjects.Project project = projects.byId(projectId);
         if (project == null || villageId == null || !project.villageId.equals(villageId)) return;
         switch (action) {
@@ -332,7 +332,7 @@ public final class BuildOrders {
             }
             default -> { return; }
         }
-        changed(player.server, villageId);
+        changed(player.level().getServer(), villageId);
     }
 
     /** From the desk's Projects tab: cancel one of this village's orders. */
@@ -342,16 +342,16 @@ public final class BuildOrders {
             return;
         }
         UUID villageId = desk.snapshot().villageId();
-        BuildProjects projects = BuildProjects.get(player.server);
+        BuildProjects projects = BuildProjects.get(player.level().getServer());
         BuildProjects.Project project = null;
         for (BuildProjects.Project p : projects.forVillage(villageId == null ? new UUID(0, 0) : villageId)) {
             if (p.id.equals(projectId)) project = p;
         }
         if (project == null) return;
         projects.remove(projectId);
-        DynamicVillages.LOGGER.info("[Builder] {} cancelled {} at {}", player.getGameProfile().getName(), project.name,
+        DynamicVillages.LOGGER.info("[Builder] {} cancelled {} at {}", player.getGameProfile().name(), project.name,
                 project.origin.toShortString());
-        changed(player.server, villageId);
+        changed(player.level().getServer(), villageId);
     }
 
     // =========================================================================
@@ -368,7 +368,7 @@ public final class BuildOrders {
         ItemStack held = player.getItemInHand(hand);
         VillageManager village = held.isEmpty() ? null : TradesmanSalePolicy.villageOf(builder);
         if (village == null) return false;
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         Item item = held.getItem();
         String name = held.getHoverName().getString();
         List<BuildProjects.Project> orders = BuildProjects.get(server).forVillage(village.getVillageId());
@@ -381,7 +381,7 @@ public final class BuildOrders {
             needed += still;
         }
         // Also as the block of stairs or slabs the orders lack: the Builder makes those from it.
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         Map<Item, Integer> all = orders.isEmpty() || !(item instanceof BlockItem) ? Map.of()
                 : ordersStillNeed(server, village.getVillageId(), null);
         int forMaking = forMaking(level, village, builder, all, item);
@@ -421,7 +421,7 @@ public final class BuildOrders {
         }
         player.level().playSound(null, builder.getX(), builder.getY(), builder.getZ(), SoundEvents.ITEM_PICKUP,
                 SoundSource.NEUTRAL, 0.4F, 1.2F);
-        DynamicVillages.LOGGER.info("[Builder] {} gave {} {} for {}", player.getGameProfile().getName(), amount,
+        DynamicVillages.LOGGER.info("[Builder] {} gave {} {} for {}", player.getGameProfile().name(), amount,
                 name, first != null ? first.name : "making " + RecipeBook.id(makes));
         changed(server, village.getVillageId());
         return true;
@@ -503,7 +503,7 @@ public final class BuildOrders {
 
     /** The Projects tab's Give: what this order still needs, out of the player's inventory. True when it took any. */
     private static boolean giveForOrder(ServerPlayer player, NpcEntity builder, BuildProjects.Project project) {
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
+        Blueprint blueprint = ProjectBlueprints.get(player.level().getServer(), project.fileHash);
         if (blueprint == null) {
             notice(player, false, ProjectBlueprints.failed(project.fileHash) ? "This order's blueprint can't be read"
                     : "The blueprint is still loading. Try again in a moment.");
@@ -536,9 +536,9 @@ public final class BuildOrders {
             return;
         }
         UUID villageId = desk.snapshot().villageId();
-        BuildProjects.Project project = BuildProjects.get(player.server).byId(projectId);
+        BuildProjects.Project project = BuildProjects.get(player.level().getServer()).byId(projectId);
         if (project == null || villageId == null || !project.villageId.equals(villageId)) return;
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
+        Blueprint blueprint = ProjectBlueprints.get(player.level().getServer(), project.fileHash);
         if (blueprint == null) {
             notice(player, false, ProjectBlueprints.failed(project.fileHash) ? "This order's blueprint can't be read"
                     : "The blueprint is still loading. Try again in a moment.");
@@ -561,7 +561,7 @@ public final class BuildOrders {
                             gave.list(), project.name, name));
             player.level().playSound(null, builder.getX(), builder.getY(), builder.getZ(), SoundEvents.ITEM_PICKUP,
                     SoundSource.NEUTRAL, 0.4F, 1.2F);
-            changed(player.server, villageId);
+            changed(player.level().getServer(), villageId);
             return;
         }
         notice(player, !gave.wanted(), gave.wanted() ? "You carry no plain " + name
@@ -576,7 +576,7 @@ public final class BuildOrders {
      */
     private static Gave giveFromInventory(ServerPlayer player, VillageManager village, @Nullable NpcEntity builder,
                                           BuildProjects.Project order, Map<Item, Integer> needs) {
-        MinecraftServer server = player.server;
+        MinecraftServer server = player.level().getServer();
         UUID villageId = village.getVillageId();
         Map<Item, Integer> all = ordersStillNeed(server, villageId, order.id);
         needs.forEach((item, n) -> all.merge(item, n, Integer::sum));
@@ -602,7 +602,7 @@ public final class BuildOrders {
             player.getInventory().setChanged();
             sendChangedSlots(player, before);
             DynamicVillages.LOGGER.info("[Builder] {} gave {} blocks from the inventory for {}",
-                    player.getGameProfile().getName(), total, order.name);
+                    player.getGameProfile().name(), total, order.name);
         }
         return new Gave(took, total, wanted);
     }
@@ -614,10 +614,10 @@ public final class BuildOrders {
      */
     private static int giveBlocksToMakeFrom(ServerPlayer player, VillageManager village, @Nullable NpcEntity builder,
                                             Map<Item, Integer> all, Map<Item, Integer> needs, Map<Item, Integer> took) {
-        ServerLevel level = player.serverLevel();
-        GivenBlocks given = GivenBlocks.get(player.server);
+        ServerLevel level = player.level();
+        GivenBlocks given = GivenBlocks.get(player.level().getServer());
         UUID villageId = village.getVillageId();
-        MaterialPlanner.Book book = RecipeBook.withoutSmelting(player.server);
+        MaterialPlanner.Book book = RecipeBook.withoutSmelting(player.level().getServer());
         MaterialPlanner.Stations stations = RecipeBook.stations(village);
         Map<Item, Integer> room = new HashMap<>();
         int total = 0;
@@ -661,9 +661,8 @@ public final class BuildOrders {
         for (int i = 0; i < before.size() && i < player.getInventory().getContainerSize(); i++) {
             ItemStack now = player.getInventory().getItem(i);
             if (ItemStack.matches(before.get(i), now)) continue;
-            player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(
-                    net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket.PLAYER_INVENTORY, 0, i,
-                    now.copy()));
+            // 1.21.1's container -2 slot packet: one inventory slot, straight in.
+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket(i, now.copy()));
         }
     }
 
@@ -684,7 +683,7 @@ public final class BuildOrders {
     /** Takes up to {@code max} plain {@code item} from the player's main inventory, then the off hand. */
     private static int takePlain(ServerPlayer player, Item item, int max) {
         int taken = 0;
-        for (List<ItemStack> list : List.of(player.getInventory().items, player.getInventory().offhand)) {
+        for (List<ItemStack> list : List.of(player.getInventory().getNonEquipmentItems(), List.of(player.getOffhandItem()))) {
             for (ItemStack stack : list) {
                 if (taken >= max) return taken;
                 if (!plain(stack, item)) continue;
@@ -716,7 +715,7 @@ public final class BuildOrders {
         if (!(player.containerMenu instanceof BuilderDeskMenu desk) || desk.villagerId() != villagerId) return;
         UUID villageId = desk.snapshot().villageId();
         if (villageId == null) return;
-        GivenBlocks given = GivenBlocks.get(player.server);
+        GivenBlocks given = GivenBlocks.get(player.level().getServer());
         int have = 0;
         for (GivenBlocks.Pile pile : given.byGiver(villageId, player.getUUID())) {
             if (pile.item == item) have = pile.count;
@@ -739,7 +738,7 @@ public final class BuildOrders {
         sendChangedSlots(player, before);
         notice(player, true, "Took back " + moved + " " + new ItemStack(item).getHoverName().getString()
                 + (moved < have ? " (no room for the rest)" : ""));
-        changed(player.server, villageId);
+        changed(player.level().getServer(), villageId);
     }
 
     private static void say(ServerPlayer player, String text) {
@@ -771,9 +770,9 @@ public final class BuildOrders {
 
     /** The outlines of every order in the player's world. */
     public static void sendSites(ServerPlayer player) {
-        String dimension = player.serverLevel().dimension().location().toString();
+        String dimension = player.level().dimension().identifier().toString();
         List<BuildOrderPayloads.SiteRow> rows = new ArrayList<>();
-        for (BuildProjects.Project project : BuildProjects.get(player.server).all()) {
+        for (BuildProjects.Project project : BuildProjects.get(player.level().getServer()).all()) {
             if (!project.dimension.equals(dimension)) continue;
             rows.add(new BuildOrderPayloads.SiteRow(project.id, project.name, project.origin, project.sizeX,
                     project.sizeY, project.sizeZ));
@@ -787,22 +786,22 @@ public final class BuildOrders {
         List<BuildOrderPayloads.ProjectRow> rows = new ArrayList<>();
         List<BuildOrderPayloads.GivenRow> given = new ArrayList<>();
         if (villageId != null) {
-            for (BuildProjects.Project project : BuildProjects.get(player.server).forVillage(villageId)) {
+            for (BuildProjects.Project project : BuildProjects.get(player.level().getServer()).forVillage(villageId)) {
                 // Starts reading the order's file now (once per server run), so its Blocks list is ready when asked.
-                ProjectBlueprints.get(player.server, project.fileHash);
+                ProjectBlueprints.get(player.level().getServer(), project.fileHash);
                 rows.add(new BuildOrderPayloads.ProjectRow(project.id, project.name, project.origin, project.sizeX,
                         project.sizeY, project.sizeZ, project.blocks, project.status,
-                        playerName(player.server, project.orderedBy), project.progress, project.paused));
+                        playerName(player.level().getServer(), project.orderedBy), project.progress, project.paused));
             }
             // Only the viewer's own given blocks: those are the ones they can take back.
-            for (GivenBlocks.Pile pile : GivenBlocks.get(player.server).byGiver(villageId, player.getUUID())) {
+            for (GivenBlocks.Pile pile : GivenBlocks.get(player.level().getServer()).byGiver(villageId, player.getUUID())) {
                 given.add(new BuildOrderPayloads.GivenRow(
                         net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(pile.item), pile.count));
             }
         }
         ServerPlayer freeBy = desk.villager() == null ? null : FreeBuild.owner(desk.villager());
         PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.ProjectsSync(desk.containerId, rows, given,
-                freeBy == null ? "" : freeBy.getGameProfile().getName()));
+                freeBy == null ? "" : freeBy.getGameProfile().name()));
     }
 
     /**
@@ -811,20 +810,20 @@ public final class BuildOrders {
      */
     public static void sendOrderBlocks(ServerPlayer player, int villagerId, UUID projectId) {
         if (!(player.containerMenu instanceof BuilderDeskMenu desk) || desk.villagerId() != villagerId
-                || !desk.mayAnswerBlocks(player.serverLevel().getGameTime())) {
+                || !desk.mayAnswerBlocks(player.level().getGameTime())) {
             return;
         }
         Target target = targetFor(player, villagerId);
-        BuildProjects.Project project = BuildProjects.get(player.server).byId(projectId);
+        BuildProjects.Project project = BuildProjects.get(player.level().getServer()).byId(projectId);
         if (target == null || project == null || !project.villageId.equals(target.village().getVillageId())) return;
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
+        Blueprint blueprint = ProjectBlueprints.get(player.level().getServer(), project.fileHash);
         List<BuildOrderPayloads.BlockNeed> rows = new ArrayList<>();
         if (blueprint != null) {
-            GivenBlocks given = GivenBlocks.get(player.server);
+            GivenBlocks given = GivenBlocks.get(player.level().getServer());
             for (Map.Entry<Item, Integer> each : BuildSite.stillNeeded(blueprint, project).entrySet()) {
                 Item item = each.getKey();
                 // What the Builder already fetched is in its pack, no longer in storage.
-                int have = stored(target.village(), player.serverLevel(), item)
+                int have = stored(target.village(), player.level(), item)
                         + (target.villager() == null ? 0 : carried(target.villager(), item));
                 rows.add(new BuildOrderPayloads.BlockNeed(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item),
                         each.getValue(), have, given.count(project.villageId, item)));
@@ -836,11 +835,11 @@ public final class BuildOrders {
     private static String playerName(MinecraftServer server, @Nullable UUID id) {
         if (id == null) return "";
         ServerPlayer online = server.getPlayerList().getPlayer(id);
-        if (online != null) return online.getGameProfile().getName();
-        var cache = server.getProfileCache();
+        if (online != null) return online.getGameProfile().name();
+        var cache = server.services().nameToIdCache();
         if (cache != null) {
             var profile = cache.get(id);
-            if (profile.isPresent()) return profile.get().getName();
+            if (profile.isPresent()) return profile.get().name();
         }
         return "a player";
     }

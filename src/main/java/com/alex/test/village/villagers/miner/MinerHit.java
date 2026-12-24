@@ -32,7 +32,7 @@ public final class MinerHit {
         double y = Mth.clamp(miner.getY() + UP, pos.getY(), pos.getY() + 1.0);
         double z = Mth.clamp(miner.getZ() + Math.cos(yaw) * AHEAD, pos.getZ(), pos.getZ() + 1.0);
         SoundType sound = state.getSoundType(level, pos, miner);
-        float pitch = sound.getPitch() * (0.94f + level.random.nextFloat() * 0.12f);   // no two hits quite alike
+        float pitch = sound.getPitch() * (0.94f + level.getRandom().nextFloat() * 0.12f);   // no two hits quite alike
         level.playSound(null, x, y, z, sound.getHitSound(), SoundSource.BLOCKS, THUD * sound.getVolume(), THUD_PITCH * pitch);
         level.playSound(null, x, y, z, sound.getBreakSound(), SoundSource.BLOCKS, CRUNCH * sound.getVolume(), CRUNCH_PITCH * pitch);
         // A little back towards him, so they start in the open and not inside the rock.

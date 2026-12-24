@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.mage.behavior;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.particles.ParticleTypes;
@@ -37,8 +43,8 @@ import java.util.List;
 public final class MageLights extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_mage_lights";
-    private static final SavedData.Factory<MageLights> FACTORY =
-            new SavedData.Factory<>(MageLights::new, MageLights::load, null);
+    private static final SavedDataType<MageLights> FACTORY =
+            LegacySavedData.type(DATA_NAME, MageLights::new, MageLights::load, MageLights::save);
 
     /** A wisp's brightness: lights a circle of about 6 blocks enough to stop spawns. */
     public static final int LIGHT_LEVEL = 12;
@@ -56,7 +62,7 @@ public final class MageLights extends SavedData {
     private MageLights() {}
 
     public static MageLights get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
     /**
@@ -113,9 +119,9 @@ public final class MageLights extends SavedData {
         if (server.getTickCount() % TICK_EVERY != 0) return;
         for (ServerLevel level : server.getAllLevels()) {
             // Only worlds that already hold wisps: never creates the data file.
-            MageLights data = level.getDataStorage().get(FACTORY, DATA_NAME);
+            MageLights data = LegacySavedData.getIfPresent(level, FACTORY);
             if (data == null || data.lights.isEmpty()) continue;
-            if (level.isDay()) {
+            if (level.isBrightOutside()) {
                 data.fadeAll(level);
                 continue;
             }
@@ -129,7 +135,6 @@ public final class MageLights extends SavedData {
     // Saving
     // =========================================================================
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (BlockPos pos : lights) {
@@ -145,10 +150,10 @@ public final class MageLights extends SavedData {
 
     private static MageLights load(CompoundTag tag, HolderLookup.Provider registries) {
         MageLights data = new MageLights();
-        ListTag list = tag.getList("Lights", Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, "Lights", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            data.lights.add(new BlockPos(entry.getInt("X"), entry.getInt("Y"), entry.getInt("Z")));
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            data.lights.add(new BlockPos(entry.getIntOr("X", 0), entry.getIntOr("Y", 0), entry.getIntOr("Z", 0)));
         }
         return data;
     }

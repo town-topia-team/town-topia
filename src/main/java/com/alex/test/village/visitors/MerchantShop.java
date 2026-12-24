@@ -9,7 +9,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -20,6 +20,8 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import com.alex.test.util.LegacyNbt;
+import com.alex.test.util.Legacy;
 
 /**
  * The merchant's own wares and the player buying them (project 2 R6-R7,
@@ -52,7 +54,7 @@ public final class MerchantShop {
 
         CompoundTag save(HolderLookup.Provider registries) {
             CompoundTag t = new CompoundTag();
-            t.put("Item", lot.save(registries));
+            t.put("Item", LegacyNbt.saveItem(lot, registries));
             t.putInt("Price", price);
             t.putInt("Left", left);
             if (rare) t.putBoolean("Rare", true);
@@ -60,12 +62,12 @@ public final class MerchantShop {
         }
 
         static Ware load(CompoundTag t, HolderLookup.Provider registries) {
-            ItemStack lot = ItemStack.parseOptional(registries, t.getCompound("Item"));
+            ItemStack lot = LegacyNbt.parseItemOptional(registries, t.getCompoundOrEmpty("Item"));
             if (lot.isEmpty()) return null;
             // lot and price from today's list, not the save: a merchant saved before the fair list (12-19) gets it too
             MerchantWares.Deal deal = dealFor(null, lot);
-            Ware w = new Ware(lot.copyWithCount(deal.lot()), deal.price(), Math.max(0, t.getInt("Left")));
-            w.rare = t.getBoolean("Rare");
+            Ware w = new Ware(lot.copyWithCount(deal.lot()), deal.price(), Math.max(0, t.getIntOr("Left", 0)));
+            w.rare = t.getBooleanOr("Rare", false);
             return w;
         }
     }
@@ -121,7 +123,7 @@ public final class MerchantShop {
             case MerchantWares.EXPLORER_MAP -> { return explorerMap(level, random, village); }
             default -> { }
         }
-        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
         return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
     }
 
@@ -176,7 +178,7 @@ public final class MerchantShop {
         var data = lot.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
         if (data == null) return -1;
         CompoundTag t = data.copyTag();
-        return t.contains(MAP_KIND_KEY) ? t.getInt(MAP_KIND_KEY) : -1;
+        return t.contains(MAP_KIND_KEY) ? t.getIntOr(MAP_KIND_KEY, 0) : -1;
     }
 
     /**
@@ -225,7 +227,7 @@ public final class MerchantShop {
         if ("minecraft:enchanted_book".equals(id))       // a real book: one to three enchantments, as from a table
             return EnchantmentHelper.enchantItem(random, new ItemStack(Items.BOOK), 5 + random.nextInt(26),
                     level.registryAccess(), Optional.empty());
-        var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
         return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
     }
 
@@ -238,7 +240,7 @@ public final class MerchantShop {
         List<String> out = new ArrayList<>();
         for (String sapling : SAPLINGS) {
             String log = sapling.replace("_sapling", "_log").replace("_propagule", "_log");
-            var item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(log));
+            var item = BuiltInRegistries.ITEM.getValue(Identifier.parse(log));
             int have = 0;
             for (var b : village.getBuildings())
                 if (b instanceof com.alex.test.village.building.StorageBuilding s && s.isValid()) have += s.countItem(level, item);
@@ -284,7 +286,7 @@ public final class MerchantShop {
         ItemStack bought = w.lot.copy();
         int mapKind = explorerMapKind(w.lot);
         if (mapKind >= 0) {                               // an explorer map is drawn now, before anything is paid
-            bought = drawExplorerMap(player.serverLevel(), mapKind, merchant.blockPosition());
+            bought = drawExplorerMap(player.level(), mapKind, merchant.blockPosition());
             if (bought.isEmpty()) {                       // nothing of its kind near: the map is off his list
                 w.left = 0;
                 merchant.waresChanged();
@@ -303,7 +305,7 @@ public final class MerchantShop {
                 owed -= take;
             }
         }
-        if (!inv.add(bought)) player.drop(bought, false);
+        if (!inv.add(bought)) Legacy.drop(player, bought, false);
         w.left--;
         if (merchant.purse() >= 0) merchant.setPurse(merchant.purse() + w.price);    // his to pay with again
         merchant.waresChanged();

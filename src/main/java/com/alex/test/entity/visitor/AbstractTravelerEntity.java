@@ -14,7 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -213,7 +213,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             getNavigation().stop();
             com.alex.test.village.visitors.TravelerNight.clear(this);
             DynamicVillages.LOGGER.info("{} {} began returning home to {} in {} ({}).",
-                    lifecycleName(), getUUID(), getExactSpawnOrigin(), getSpawnDimension().location(),
+                    lifecycleName(), getUUID(), getExactSpawnOrigin(), getSpawnDimension().identifier(),
                     departureDueReason);
         }
 
@@ -542,8 +542,8 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
     public boolean facesMenuPlayer() { return true; }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+    public void saveLegacy(CompoundTag tag) {
+        super.saveLegacy(tag);
         tag.putLong(TAG_DEPARTURE, departureAtGameTime);
         tag.putInt(TAG_DEPARTURE_CLOCK, departureDayClock);
         tag.putLong(TAG_LAST_DAY_TIME, lastObservedDayTime);
@@ -553,29 +553,29 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
         tag.putDouble(TAG_ORIGIN_X, origin.x);
         tag.putDouble(TAG_ORIGIN_Y, origin.y);
         tag.putDouble(TAG_ORIGIN_Z, origin.z);
-        tag.putString(TAG_ORIGIN_DIMENSION, getSpawnDimension().location().toString());
+        tag.putString(TAG_ORIGIN_DIMENSION, getSpawnDimension().identifier().toString());
         if (gatheringSpot != null) tag.putLong(TAG_GATHERING_SPOT, gatheringSpot.asLong());
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
-        if (tag.contains(TAG_DEPARTURE)) departureAtGameTime = tag.getLong(TAG_DEPARTURE);
-        else if (tag.contains(LEGACY_TAG_DESPAWN)) departureAtGameTime = tag.getLong(LEGACY_TAG_DESPAWN);
+    public void loadLegacy(CompoundTag tag) {
+        super.loadLegacy(tag);
+        if (tag.contains(TAG_DEPARTURE)) departureAtGameTime = tag.getLongOr(TAG_DEPARTURE, 0L);
+        else if (tag.contains(LEGACY_TAG_DESPAWN)) departureAtGameTime = tag.getLongOr(LEGACY_TAG_DESPAWN, 0L);
         departureDayClock = tag.contains(TAG_DEPARTURE_CLOCK)
-                ? tag.getInt(TAG_DEPARTURE_CLOCK) : -1;
+                ? tag.getIntOr(TAG_DEPARTURE_CLOCK, 0) : -1;
         lastObservedDayTime = tag.contains(TAG_LAST_DAY_TIME)
-                ? tag.getLong(TAG_LAST_DAY_TIME) : -1L;
-        returningHome = tag.getBoolean(TAG_RETURNING);
-        returnStartedAt = tag.contains(TAG_RETURN_STARTED) ? tag.getLong(TAG_RETURN_STARTED) : -1L;
+                ? tag.getLongOr(TAG_LAST_DAY_TIME, 0L) : -1L;
+        returningHome = tag.getBooleanOr(TAG_RETURNING, false);
+        returnStartedAt = tag.contains(TAG_RETURN_STARTED) ? tag.getLongOr(TAG_RETURN_STARTED, 0L) : -1L;
         if (tag.contains(TAG_ORIGIN_X) && tag.contains(TAG_ORIGIN_Y) && tag.contains(TAG_ORIGIN_Z)) {
-            spawnOrigin = new Vec3(tag.getDouble(TAG_ORIGIN_X), tag.getDouble(TAG_ORIGIN_Y),
-                    tag.getDouble(TAG_ORIGIN_Z));
+            spawnOrigin = new Vec3(tag.getDoubleOr(TAG_ORIGIN_X, 0d), tag.getDoubleOr(TAG_ORIGIN_Y, 0d),
+                    tag.getDoubleOr(TAG_ORIGIN_Z, 0d));
         }
-        ResourceLocation dimensionId = tag.contains(TAG_ORIGIN_DIMENSION)
-                ? ResourceLocation.tryParse(tag.getString(TAG_ORIGIN_DIMENSION)) : null;
+        Identifier dimensionId = tag.contains(TAG_ORIGIN_DIMENSION)
+                ? Identifier.tryParse(tag.getStringOr(TAG_ORIGIN_DIMENSION, "")) : null;
         if (dimensionId != null) spawnDimension = ResourceKey.create(Registries.DIMENSION, dimensionId);
         gatheringSpot = tag.contains(TAG_GATHERING_SPOT)
-                ? BlockPos.of(tag.getLong(TAG_GATHERING_SPOT)) : null;
+                ? BlockPos.of(tag.getLongOr(TAG_GATHERING_SPOT, 0L)) : null;
     }
 }

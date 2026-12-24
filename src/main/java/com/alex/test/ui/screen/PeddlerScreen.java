@@ -5,15 +5,19 @@ import com.alex.test.entity.peddler.PeddlerWares;
 import com.alex.test.network.PeddlerPayloads;
 import com.alex.test.ui.PeddlerMenu;
 import com.alex.test.village.visitors.PeddlerShop;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The Night Peddler's screen (docs/features/visitors/2026-12-19-night-peddler.plan.md R3-R4; redrawn 12-21 as his blanket
@@ -22,10 +26,10 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * "I'll take..." (what he buys). Every rectangle comes from one method, so drawing and clicking agree; the server checks
  * every click.
  */
-public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
+public final class PeddlerScreen extends SizedContainerScreen<PeddlerMenu> {
 
     private static final int WIDTH = 300, HEIGHT = 210;
-    private static final ResourceLocation CLOTH = ResourceLocation.withDefaultNamespace("textures/block/purple_wool.png");
+    private static final Identifier CLOTH = Identifier.withDefaultNamespace("textures/block/purple_wool.png");
     private static final int CLOTH_TILE = 32;
 
     private static final int TEXT = 0xFFEDE6F3, MUTED = 0xFF9C8FAD, DIM = 0xFF6B5E7C, ACCENT = 0xFFB07CE0,
@@ -48,7 +52,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
 
     private boolean buying = true;
     private int selected;
-    /** This frame's tooltip, drawn last in {@link #render}. */
+    /** This frame's tooltip, set while the background is drawn and shown last in {@link #extractRenderState}. */
     private String tip;
 
     public PeddlerScreen(PeddlerMenu menu, Inventory inventory, Component title) {
@@ -87,13 +91,15 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        tip = null;
         super.render(g, mouseX, mouseY, partialTick);
-        if (tip != null) g.renderTooltip(font, font.split(Component.literal(tip), 180), mouseX, mouseY);
+        if (tip != null) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 180), mouseX, mouseY);
     }
 
     @Override
     protected void renderBg(GuiGraphics g, float partialTick, int mouseX, int mouseY) {
+        // 1.21.11 asks for the background before render(): the tooltip is emptied here, before the cards
+        // and the note below set it (emptied there, it would be gone before it is shown).
+        tip = null;
         int x = leftPos, y = topPos;
         frame(g, x, y);
         header(g, x, y);
@@ -106,7 +112,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         selected = Math.max(0, Math.min(selected, n - 1));
         if (n == 0) {
             String empty = Tr.s("screen.dynamicvillages.peddler.empty", "Nothing left on his blanket tonight.");
-            g.drawString(font, empty, x + PANEL_X + (PANEL_W - font.width(empty)) / 2, y + PANEL_Y + PANEL_H / 2 - 4,
+            LegacyGui.text(g, font, empty, x + PANEL_X + (PANEL_W - font.width(empty)) / 2, y + PANEL_Y + PANEL_H / 2 - 4,
                     MUTED, false);
         }
         for (int i = 0; i < n; i++) card(g, i, cardRect(i, n), mouseX, mouseY);
@@ -118,7 +124,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
     /** His dark cloth: purple wool under a deep shade, a black rim and a faint lit lip along the top. */
     private void frame(GuiGraphics g, int x, int y) {
         g.fill(x - 1, y - 1, x + WIDTH + 1, y + HEIGHT + 1, OUTER);
-        g.blit(CLOTH, x, y, 0, 0, WIDTH, HEIGHT, CLOTH_TILE, CLOTH_TILE);
+        g.blit(RenderPipelines.GUI_TEXTURED, CLOTH, x, y, 0, 0, WIDTH, HEIGHT, CLOTH_TILE, CLOTH_TILE);
         g.fill(x, y, x + WIDTH, y + HEIGHT, 0xD80D0812);
         g.fill(x, y, x + WIDTH, y + 1, EDGE_LIGHT);
         g.fill(x, y + 1, x + 1, y + HEIGHT, EDGE_LIGHT);
@@ -136,8 +142,8 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         glow(g, cx, cy, 6, (int) (0x30 * flicker));
         g.renderFakeItem(new ItemStack(Items.LANTERN), x + 12, y + 11);
 
-        g.drawString(font, title.getString(), x + 36, y + 11, TEXT, true);
-        g.drawString(font, Tr.s("screen.dynamicvillages.peddler.subtitle", "\"No names, no questions. Quick now.\""),
+        LegacyGui.text(g, font, title.getString(), x + 36, y + 11, TEXT, true);
+        LegacyGui.text(g, font, Tr.s("screen.dynamicvillages.peddler.subtitle", "\"No names, no questions. Quick now.\""),
                 x + 36, y + 23, MUTED, false);
 
         String purse = Tr.s("screen.dynamicvillages.peddler.purse", "His purse: %s", menu.purse());
@@ -146,7 +152,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         g.fill(px, py, px + pw, py + 16, NOTE_EDGE);
         g.fill(px + 1, py + 1, px + pw - 1, py + 15, NOTE);
         smallEmerald(g, px + 5, py + 4);
-        g.drawString(font, purse, px + 17, py + 4, CANDLE, false);
+        LegacyGui.text(g, font, purse, px + 17, py + 4, CANDLE, false);
     }
 
     /** A soft round of candle light: one-pixel rows, so the round looks round and the rounds stack into a fade. */
@@ -164,7 +170,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         g.fill(x0, y0, x1, y1, active ? STITCH : NOTE_EDGE);
         g.fill(x0 + 1, y0 + 1, x1 - 1, active ? y1 : y1 - 1,
                 active ? BLANKET_TOP : r.has(mx, my) ? 0xFF241830 : NOTE);
-        g.drawString(font, label, x0 + (r.w() - font.width(label)) / 2, y0 + 5,
+        LegacyGui.text(g, font, label, x0 + (r.w() - font.width(label)) / 2, y0 + 5,
                 active ? TEXT : r.has(mx, my) ? MUTED : DIM, false);
     }
 
@@ -206,11 +212,11 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
     }
 
     private void smallEmerald(GuiGraphics g, int x, int y) {
-        g.pose().pushPose();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(0.5F, 0.5F, 1F);
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(0.5F, 0.5F);
         g.renderFakeItem(new ItemStack(Items.EMERALD), 0, 0);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     /** One ware on the blanket: its slot, its price under it, and how many are left (or how many you carry). */
@@ -227,18 +233,14 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         ItemStack it = icon(i);
         g.renderFakeItem(it, sx + 4, sy + 4);
         g.renderItemDecorations(font, it, sx + 4, sy + 4);
-        if (gone) {
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 300);
-            g.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, 0xB0150E1B);
-            g.pose().popPose();
-        }
+        // Drawn after the item and its count, so it lies over both.
+        if (gone) g.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, 0xB0150E1B);
 
         int price = buying ? menu.price(i) : PeddlerWares.BUYS.get(i).emeralds();
         String p = Integer.toString(price);
         int pw = 10 + font.width(p), px = r.x() + (CARD_W - pw) / 2, py = sy + SLOT + 5;
         smallEmerald(g, px, py);
-        g.drawString(font, p, px + 10, py, gone ? DIM : CANDLE, false);
+        LegacyGui.text(g, font, p, px + 10, py, gone ? DIM : CANDLE, false);
 
         String under;
         int colour;
@@ -251,7 +253,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
             under = Tr.s("screen.dynamicvillages.peddler.have", "you %s", menu.carried(i));
             colour = menu.carried(i) >= b.count() ? 0xFF8FD69B : DIM;
         }
-        g.drawString(font, under, r.x() + (CARD_W - font.width(under)) / 2, py + 12, colour, false);
+        LegacyGui.text(g, font, under, r.x() + (CARD_W - font.width(under)) / 2, py + 12, colour, false);
 
         if (hovered) {
             tip = it.getHoverName().getString();
@@ -292,11 +294,11 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         int tx = x + 44, textW = button.x() - 8 - tx;
         String name = it.getHoverName().getString() + (it.getCount() > 1 ? " x" + it.getCount() : "");
         int ty = y + 15;
-        g.drawString(font, trim(name, textW), tx, ty, TEXT, false);
-        g.drawString(font, trim(line, textW), tx, ty + 12, MUTED, false);
+        LegacyGui.text(g, font, trim(name, textW), tx, ty, TEXT, false);
+        LegacyGui.text(g, font, trim(line, textW), tx, ty + 12, MUTED, false);
         // his answer to the last click: its own line under slot and button, the note's full width
         if (!menu.status().isEmpty())
-            g.drawString(font, trim(menu.status(), PANEL_W - 20), x + 10, y + DETAIL_H - 12, ACCENT, false);
+            LegacyGui.text(g, font, trim(menu.status(), PANEL_W - 20), x + 10, y + DETAIL_H - 12, ACCENT, false);
 
         String label = buying ? Tr.s("screen.dynamicvillages.peddler.buy", "BUY") : Tr.s("screen.dynamicvillages.peddler.sell", "SELL");
         button(g, button, label, price, why.isEmpty(), mx, my);
@@ -316,8 +318,8 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
             g.fill(x0, y0, x1, y1, NOTE_EDGE);
             g.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, 0xFF1F1527);
             smallEmerald(g, sx, ty);
-            g.drawString(font, p, sx + 10, ty, DIM, false);
-            g.drawString(font, label, sx + 16 + font.width(p), ty, DIM, false);
+            LegacyGui.text(g, font, p, sx + 10, ty, DIM, false);
+            LegacyGui.text(g, font, label, sx + 16 + font.width(p), ty, DIM, false);
             return;
         }
         g.fill(x0, y0, x1, y1, 0xFF2A173D);
@@ -325,8 +327,8 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         g.fill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, 0xFF9C74CE);
         g.fill(x0 + 1, y1 - 2, x1 - 1, y1 - 1, 0xFF3E2659);
         smallEmerald(g, sx, ty);
-        g.drawString(font, p, sx + 10, ty, CANDLE, true);
-        g.drawString(font, label, sx + 16 + font.width(p), ty, 0xFFFFFFFF, true);
+        LegacyGui.text(g, font, p, sx + 10, ty, CANDLE, true);
+        LegacyGui.text(g, font, label, sx + 16 + font.width(p), ty, 0xFFFFFFFF, true);
     }
 
     private int emeralds() { return minecraft.player.getInventory().countItem(Items.EMERALD); }
@@ -334,7 +336,10 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
     // ---- clicks ----
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             for (int t = 0; t < 2; t++) {
                 if (tabRect(t).has(mouseX, mouseY)) {
@@ -351,11 +356,11 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
                 }
             }
             if (n > 0 && actionButton().has(mouseX, mouseY)) {
-                PacketDistributor.sendToServer(new PeddlerPayloads.Act(menu.peddlerId(), !buying, selected));
+                ClientPacketDistributor.sendToServer(new PeddlerPayloads.Act(menu.peddlerId(), !buying, selected));
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     private String trim(String value, int width) {

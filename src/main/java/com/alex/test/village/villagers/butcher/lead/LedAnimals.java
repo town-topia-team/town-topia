@@ -24,7 +24,7 @@ import java.util.UUID;
  *
  * <p>A led animal is leashed to its villager the vanilla way, so the rope
  * shows, but vanilla's follow, pull and snap are switched off (see
- * {@code PathfinderMobLeashMixin}) and its own goals cannot move it: the
+ * {@code EntityLeashTickMixin}) and its own goals cannot move it: the
  * villager's {@link LeadWalk} steers it instead.
  *
  * <p>The safety net: whoever leads an animal must tick its walk every tick.
@@ -82,7 +82,7 @@ public final class LedAnimals {
         lead.walk.restartFrom(animal.position());
         LEADS.put(animal.getUUID(), lead);
         animal.getNavigation().stop();
-        animal.clearRestriction();
+        animal.clearHome();
         animal.resetLove();
         animal.setLastHurtByMob(null);
         holdStill(animal);
@@ -137,7 +137,7 @@ public final class LedAnimals {
     public static void release(Animal animal, String reason) {
         Lead lead = LEADS.remove(animal.getUUID());
         if (animal.isLeashed() && animal.getLeashHolder() instanceof NpcEntity) {
-            animal.dropLeash(true, false);
+            animal.removeLeash(); // 1.21.1 dropLeash(true, false): no lead dropped
         }
         animal.goalSelector.enableControlFlag(Goal.Flag.MOVE);
         animal.goalSelector.enableControlFlag(Goal.Flag.JUMP);
@@ -257,7 +257,7 @@ public final class LedAnimals {
      * a twitch off the trail every quarter second.
      */
     public static void beforeTick(Entity entity) {
-        if (LEADS.isEmpty() || entity.level().isClientSide) return;
+        if (LEADS.isEmpty() || entity.level().isClientSide()) return;
         if (entity instanceof Animal animal && LEADS.containsKey(animal.getUUID())) holdStill(animal);
     }
 

@@ -3,7 +3,7 @@ package com.alex.test.ui.screen;
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,6 +28,8 @@ import static com.alex.test.ui.screen.StorageUi.PANEL_BORDER;
 import static com.alex.test.ui.screen.StorageUi.TEXT;
 import static com.alex.test.ui.screen.StorageUi.VIEW;
 import static com.alex.test.ui.screen.StorageUi.inside;
+import com.alex.test.client.gui.LegacyGui;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * The guide's pages (Start, Wiki, Visitors, Mines) without a window round them: the TownTopia Guide
@@ -274,7 +276,7 @@ public final class GuidePages {
 
     void drawLines(GuiGraphics graphics, List<FormattedCharSequence> lines, int x, int y, int color) {
         for (int i = 0; i < lines.size(); i++) {
-            graphics.drawString(font, lines.get(i), x, y + i * LINE_H, color, false);
+            LegacyGui.text(graphics, font, lines.get(i), x, y + i * LINE_H, color, false);
         }
     }
 
@@ -299,7 +301,7 @@ public final class GuidePages {
 
         @Override
         void draw(GuiGraphics graphics, int x, int y, int width, int h, int mouseX, int mouseY) {
-            graphics.drawString(font, Component.literal(text).withStyle(ChatFormatting.BOLD), x, y, GOLD, false);
+            LegacyGui.text(graphics, font, Component.literal(text).withStyle(ChatFormatting.BOLD), x, y, GOLD, false);
             graphics.fill(x, y + 12, x + width, y + 13, PANEL_BORDER);
         }
     }
@@ -375,7 +377,7 @@ public final class GuidePages {
                 int by = mid - BADGE / 2;
                 graphics.fill(cx, by, cx + BADGE, by + BADGE, badgeColor);
                 graphics.fill(cx + 1, by + 1, cx + BADGE - 1, by + BADGE - 1, darker(badgeColor));
-                graphics.drawString(font, badge, cx + (BADGE + 1 - font.width(badge)) / 2, by + 3, TEXT, false);
+                LegacyGui.text(graphics, font, badge, cx + (BADGE + 1 - font.width(badge)) / 2, by + 3, TEXT, false);
                 cx += BADGE + 6;
             }
             graphics.renderFakeItem(icon, cx, mid - 8);
@@ -479,7 +481,7 @@ public final class GuidePages {
             graphics.fill(x, y, x + width, y + h, ACCENT);
             graphics.fill(x + 1, y + 1, x + width - 1, y + h - 1, hover ? BUTTON_HOVER : BUTTON);
             graphics.renderFakeItem(icon, x + 6, y + h / 2 - 8);
-            graphics.drawString(font, StorageUi.trim(font, label, width - 38), x + 28, y + h / 2 - 4, TEXT, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, label, width - 38), x + 28, y + h / 2 - 4, TEXT, false);
             addLink(x, y, width, h, url);
             if (hover) linkTooltip(url);
         }
@@ -534,8 +536,8 @@ public final class GuidePages {
                 int cy = y + (i / COLUMNS) * (CELL_H + GAP);
                 StorageUi.row(graphics, cx, cy, cellW, CELL_H, false, false);
                 graphics.renderFakeItem(new ItemStack(ore.icon()), cx + 4, cy + 4);
-                graphics.drawString(font, StorageUi.trim(font, ore.name(), cellW - 28), cx + 24, cy + 3, TEXT, false);
-                graphics.drawString(font, StorageUi.trim(font, ore.height(), cellW - 28), cx + 24, cy + 13, GOLD, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, ore.name(), cellW - 28), cx + 24, cy + 3, TEXT, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, ore.height(), cellW - 28), cx + 24, cy + 13, GOLD, false);
             }
         }
     }

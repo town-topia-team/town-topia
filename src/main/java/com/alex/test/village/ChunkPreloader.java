@@ -1,14 +1,11 @@
 package com.alex.test.village;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.locks.LockSupport;
@@ -32,9 +29,8 @@ import java.util.concurrent.locks.LockSupport;
  */
 final class ChunkPreloader {
 
-    /** Level 33 (full chunk, no ticking), one tick: the same as vanilla's blocking-read ticket. */
-    private static final TicketType<ChunkPos> TICKET = TicketType.create(
-            "dynamicvillages_nav_preload", Comparator.comparingLong(ChunkPos::toLong), 1);
+    // Level 33 (full chunk, no ticking), one tick: the same as vanilla's blocking-read ticket
+    // (ModTicketTypes.NAV_PRELOAD at radius 0).
 
     /** Past this, give up waiting; the build loads whatever is missing as it reads. */
     private static final long TIMEOUT_NANOS = 20_000_000_000L;
@@ -75,7 +71,7 @@ final class ChunkPreloader {
             for (int z = minCZ; z <= maxCZ; z++) {
                 if (chunks.getChunkNow(x, z) != null) continue;
                 ChunkPos pos = new ChunkPos(x, z);
-                chunks.addRegionTicket(TICKET, pos, 0, pos);
+                chunks.addTicketWithRadius(ModTicketTypes.NAV_PRELOAD.get(), pos, 0);
                 wanted.add(pos);
             }
         }
@@ -85,8 +81,7 @@ final class ChunkPreloader {
         long deadline = began + TIMEOUT_NANOS;
         int next = 0;
         while (next < wanted.size() && System.nanoTime() < deadline) {
-            // A chunk worker that crashed: fail the way vanilla's wait does.
-            MinecraftServer.throwIfFatalException();
+            // A chunk worker that crashed: pollTask throws its crash, the way vanilla's wait does.
             ChunkPos pos = wanted.get(next);
             if (chunks.getChunkNow(pos.x, pos.z) != null) {
                 next++;

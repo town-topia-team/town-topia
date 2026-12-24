@@ -6,7 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -22,7 +22,7 @@ public final class ButcheryRoomPayloads {
 
     /** The player fixed the room: culls here again before the morning (round 3). */
     public record TryAgain(UUID frameId) implements CustomPacketPayload {
-        public static final Type<TryAgain> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<TryAgain> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "butchery_try_again"));
         public static final StreamCodec<FriendlyByteBuf, TryAgain> CODEC = new StreamCodec<>() {
             @Override public TryAgain decode(FriendlyByteBuf buf) {
@@ -37,7 +37,7 @@ public final class ButcheryRoomPayloads {
 
     /** The player picked where the butcher stands; {@code tile} null = automatic again (round 8). */
     public record ChooseSpot(UUID frameId, @Nullable BlockPos tile) implements CustomPacketPayload {
-        public static final Type<ChooseSpot> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<ChooseSpot> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "butchery_choose_spot"));
         public static final StreamCodec<FriendlyByteBuf, ChooseSpot> CODEC = new StreamCodec<>() {
             @Override public ChooseSpot decode(FriendlyByteBuf buf) {
@@ -53,7 +53,7 @@ public final class ButcheryRoomPayloads {
     }
 
     public record Sync(UUID frameId, ButcheryRoomMenu.Snapshot snapshot) implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "butchery_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {
@@ -76,7 +76,7 @@ public final class ButcheryRoomPayloads {
                     || !menu.stillValid(player) || menu.serverButchery() == null) return;
             // Village claims round 7b: only the owner and their Officers change a Butchery.
             if (!menu.serverMayChange(player)) return;
-            menu.serverButchery().clearPause(player.serverLevel().getGameTime());
+            menu.serverButchery().clearPause(player.level().getGameTime());
             DynamicVillages.LOGGER.info("[Butchery] Try again now at {}: culls there again",
                     menu.doorPos().toShortString());
             menu.syncNow(player);

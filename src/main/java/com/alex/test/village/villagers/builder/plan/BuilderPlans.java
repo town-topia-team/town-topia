@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.plan;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.BuilderPlanPayloads;
@@ -7,7 +9,7 @@ import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -88,36 +90,36 @@ public final class BuilderPlans {
         if (ACTIVE.remove(player.getUUID()) != null) removeItems(player);
         Inventory inventory = player.getInventory();
         int slot = -1;
-        if (inventory.getItem(inventory.selected).isEmpty()) slot = inventory.selected;
+        if (inventory.getItem(inventory.getSelectedSlot()).isEmpty()) slot = inventory.getSelectedSlot();
         for (int i = 0; slot < 0 && i < Inventory.getSelectionSize(); i++) {
             if (inventory.getItem(i).isEmpty()) slot = i;
         }
         if (slot < 0) {
             // Every hotbar slot is full: what is in the hand moves into the bag.
             int free = -1;
-            for (int i = Inventory.getSelectionSize(); free < 0 && i < inventory.items.size(); i++) {
-                if (inventory.items.get(i).isEmpty()) free = i;
+            for (int i = Inventory.getSelectionSize(); free < 0 && i < inventory.getNonEquipmentItems().size(); i++) {
+                if (inventory.getNonEquipmentItems().get(i).isEmpty()) free = i;
             }
             if (free < 0) return "Make room in your inventory for the Builder's plan.";
-            inventory.setItem(free, inventory.getItem(inventory.selected));
-            inventory.setItem(inventory.selected, ItemStack.EMPTY);
-            slot = inventory.selected;
+            inventory.setItem(free, inventory.getItem(inventory.getSelectedSlot()));
+            inventory.setItem(inventory.getSelectedSlot(), ItemStack.EMPTY);
+            slot = inventory.getSelectedSlot();
         }
         String name = blueprintName.length() > 64 ? blueprintName.substring(0, 64) : blueprintName;
         var village = com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy.villageOf(villager);
         Plan plan = new Plan(UUID.randomUUID(), villager.getId(), villager.getUUID(),
                 village == null ? null : village.getVillageId(), player.level().dimension(), name,
-                copy, player.serverLevel().getGameTime());
+                copy, player.level().getGameTime());
         ACTIVE.put(player.getUUID(), plan);
         ItemStack stack = new ItemStack(ModItems.BUILDER_PLAN.get());
         CompoundTag tag = new CompoundTag();
-        tag.putUUID(TAG_ID, plan.id);
+        LegacyNbt.putUUID(tag, TAG_ID, plan.id);
         tag.putString(TAG_NAME, name);
         if (copy) tag.putBoolean(TAG_COPY, true);
         CustomData.set(DataComponents.CUSTOM_DATA, stack, tag);
         inventory.setItem(slot, stack);
-        inventory.selected = slot;
-        player.connection.send(new ClientboundSetCarriedItemPacket(slot));
+        inventory.setSelectedSlot(slot);
+        player.connection.send(new ClientboundSetHeldSlotPacket(slot));
         return null;
     }
 
@@ -149,7 +151,7 @@ public final class BuilderPlans {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
-        return tag.hasUUID(TAG_ID) ? tag.getUUID(TAG_ID) : null;
+        return LegacyNbt.hasUUID(tag, TAG_ID) ? LegacyNbt.getUUID(tag, TAG_ID) : null;
     }
 
     /** The blueprint's name on a plan stack, for its tooltip; null when it has none. */
@@ -158,13 +160,13 @@ public final class BuilderPlans {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return null;
         CompoundTag tag = data.copyTag();
-        return tag.contains(TAG_NAME) ? tag.getString(TAG_NAME) : null;
+        return tag.contains(TAG_NAME) ? tag.getStringOr(TAG_NAME, "") : null;
     }
 
     /** A plan for copying a building (its tooltip says so). */
     public static boolean isCopyPlan(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.copyTag().getBoolean(TAG_COPY);
+        return data != null && data.copyTag().getBooleanOr(TAG_COPY, false);
     }
 
     /** Every tick a plan spends in a player's inventory. */
@@ -179,7 +181,7 @@ public final class BuilderPlans {
             end(player, "Builder's plan put away: it only works in the Builder's world.");
             return;
         }
-        long now = player.serverLevel().getGameTime();
+        long now = player.level().getGameTime();
         if (held || now < plan.lastHeld) plan.lastHeld = now;
         if (now - plan.lastHeld > UNUSED_TICKS) {
             end(player, "Builder's plan put away: not used for 10 minutes.");
@@ -187,7 +189,7 @@ public final class BuilderPlans {
         }
         if (now % 20 == 0) {
             // Only a Builder that is loaded can be seen to be gone; an unloaded one is left be.
-            Entity found = player.serverLevel().getEntity(plan.villagerUuid);
+            Entity found = player.level().getEntity(plan.villagerUuid);
             if (found != null && (!found.isAlive() || !(found instanceof NpcEntity npc)
                     || npc.getProfession() != Profession.BUILDER)) {
                 end(player, "Builder's plan put away: the Builder is gone.");

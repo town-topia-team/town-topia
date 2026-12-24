@@ -32,7 +32,7 @@ import com.alex.test.village.villagers.archer.ArcherAssignmentHandler;
 import net.minecraft.network.chat.Component;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -66,9 +66,9 @@ public final class VillagerJobManager {
         if (profession == null || profession == Profession.NONE || profession == Profession.CHILD) {
             return Items.AIR;
         }
-        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+        Identifier id = Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, profession.name().toLowerCase(java.util.Locale.ROOT) + "_token");
-        Item item = BuiltInRegistries.ITEM.get(id);
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         return item == null ? Items.AIR : item;
     }
 
@@ -249,8 +249,8 @@ public final class VillagerJobManager {
         // straight to the job, skipping everything growing up gives.
         if (villager.getProfession() == Profession.CHILD) {
             String name = villager.givenName() != null ? villager.givenName() : "This villager";
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.child",
-                    "%s is still a child and can't take a job until it grows up.", name));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.job.child",
+                    "%s is still a child and can't take a job until it grows up.", name), false);
             return InteractionResult.SUCCESS;
         }
         VillageManager village = resolveManager(villager, level);
@@ -258,40 +258,40 @@ public final class VillagerJobManager {
         if (village != null && player instanceof ServerPlayer claimant
                 && !com.alex.test.village.claims.ClaimLock.mayIn(claimant, village,
                         com.alex.test.village.claims.ClaimLock.Act.USE)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.job_locked",
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.claim.job_locked",
                     "[Village] Only people %s trusts may give jobs here.", village.claim().ownerName())
-                    .withStyle(ChatFormatting.RED));
+                    .withStyle(ChatFormatting.RED), false);
             return InteractionResult.SUCCESS;
         }
         ItemStack token = player.getItemInHand(hand);
         if (village != null && VillageTokenBinding.belongsToAnotherVillage(token, village)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.village_this_token_belongs_to_another", "[Village] This token belongs to another village.")
-                    .withStyle(ChatFormatting.RED));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.job.village_this_token_belongs_to_another", "[Village] This token belongs to another village.")
+                    .withStyle(ChatFormatting.RED), false);
             return InteractionResult.SUCCESS;
         }
         if (village == null || village.getLevel() != level
                 || !village.contains(villager.blockPosition())
                 || VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId())
                 || !VillageTokenBinding.matches(token, village)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.wrong_village",
-                    "Use this profession token on a resident inside its own Town Hall's village."));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.job.wrong_village",
+                    "Use this profession token on a resident inside its own Town Hall's village."), false);
             return InteractionResult.SUCCESS;
         }
         if (villager.getProfession() == targetProfession) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.already",
-                    "This villager's job is already %s.", jobName(targetProfession)));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.job.already",
+                    "This villager's job is already %s.", jobName(targetProfession)), false);
             return InteractionResult.SUCCESS;
         }
         if (targetProfession == Profession.CAPTAIN
                 && !CaptainAssignmentHandler.hasOpenBarracks(village, villager)) {
-            player.sendSystemMessage(noCaptaincyMessage(village));
+            player.displayClientMessage(noCaptaincyMessage(village), false);
             return InteractionResult.SUCCESS;
         }
 
         if (targetProfession == Profession.MAGE
                 && !com.alex.test.village.villagers.mage.MageAssignmentHandler.hasHiringPlace(village)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.mage_needs_tower",
-                    "A mage is hired at a Mage Tower or a Barracks. Build one in this village first."));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.job.mage_needs_tower",
+                    "A mage is hired at a Mage Tower or a Barracks. Build one in this village first."), false);
             return InteractionResult.SUCCESS;
         }
 
@@ -313,7 +313,7 @@ public final class VillagerJobManager {
 
         Profession before = villager.getProfession();
         if (!commitSwitch(villager, targetProfession, -1, assignment)) {
-            player.sendSystemMessage(noInventorySpaceMessage);
+            player.displayClientMessage(noInventorySpaceMessage, false);
             return InteractionResult.SUCCESS;
         }
         logJobChange(village, level, villager, before, targetProfession);
@@ -339,7 +339,7 @@ public final class VillagerJobManager {
                         promoted, skills.size() + 1);
             }
         }
-        player.sendSystemMessage(result);
+        player.displayClientMessage(result, false);
         return InteractionResult.SUCCESS;
     }
 
@@ -362,7 +362,7 @@ public final class VillagerJobManager {
         if (skills.size() != ProfessionSkills.MAX_SKILLS
                 || skills.stream().anyMatch(skill -> skill.profession() == pending.target())) return;
         ProfessionSkill replaced = skills.get(slot);
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         VillageManager village = resolveManager(villager, level);
         ItemStack token = player.getItemInHand(pending.hand());
         if (village == null || village.getLevel() != level
@@ -385,7 +385,7 @@ public final class VillagerJobManager {
             return;
         }
         logJobChange(village, level, villager, before, pending.target());
-        villager.getBrainData().getCompound("Skills").remove(replaced.profession().name());
+        villager.getBrainData().getCompoundOrEmpty("Skills").remove(replaced.profession().name());
         VillageManager owner = resolveManager(villager, level);
         VillagerModel ownerModel = owner == null ? null : owner.getModel(villager.getNpcId());
         if (ownerModel != null) {

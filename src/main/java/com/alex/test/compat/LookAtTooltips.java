@@ -58,15 +58,15 @@ public final class LookAtTooltips {
      * config is never loaded, so the first settings are used.
      */
     private static boolean shows(LookAtLine line) {
-        return FMLEnvironment.dist.isClient() ? ClientConfig.lookAt(line) : line.onAtFirst();
+        return FMLEnvironment.getDist().isClient() ? ClientConfig.lookAt(line) : line.onAtFirst();
     }
 
     private static TrainedJobs trainedJobs() {
-        return FMLEnvironment.dist.isClient() ? ClientConfig.lookAtTrainedJobs() : TrainedJobs.NOMADS;
+        return FMLEnvironment.getDist().isClient() ? ClientConfig.lookAtTrainedJobs() : TrainedJobs.NOMADS;
     }
 
     private static int trainedJobsShown() {
-        return FMLEnvironment.dist.isClient() ? ClientConfig.lookAtTrainedJobsShown() : 3;
+        return FMLEnvironment.getDist().isClient() ? ClientConfig.lookAtTrainedJobsShown() : 3;
     }
 
     private static boolean realJob(@Nullable Profession job) {
@@ -143,7 +143,7 @@ public final class LookAtTooltips {
                     : Tr.c("tooltip.dynamicvillages.look_at.no_job", "No job");
             line.append(name.withStyle(ChatFormatting.GOLD));
             if (!nomad && shows(LookAtLine.JOB_LEVEL) && d.contains("skill")) {
-                line.append(Component.literal(" " + d.getInt("skill")).withStyle(ChatFormatting.YELLOW));
+                line.append(Component.literal(" " + d.getIntOr("skill", 0)).withStyle(ChatFormatting.YELLOW));
             }
         }
         if (shows(LookAtLine.HEALTH)) {
@@ -158,9 +158,9 @@ public final class LookAtTooltips {
         // trained jobs, highest first
         TrainedJobs who = trainedJobs();
         if (d.contains("trained") && (who == TrainedJobs.EVERYONE || (who == TrainedJobs.NOMADS && nomad))) {
-            CompoundTag trained = d.getCompound("trained");
-            List<String> names = new ArrayList<>(trained.getAllKeys());
-            names.sort((a, b) -> Integer.compare(trained.getInt(b), trained.getInt(a)));
+            CompoundTag trained = d.getCompoundOrEmpty("trained");
+            List<String> names = new ArrayList<>(trained.keySet());
+            names.sort((a, b) -> Integer.compare(trained.getIntOr(b, 0), trained.getIntOr(a, 0)));
             MutableComponent jobs = Component.empty();
             int listed = 0;
             for (String n : names) {
@@ -169,7 +169,7 @@ public final class LookAtTooltips {
                 Profession p = Profession.byName(n);
                 if (!realJob(p)) continue;
                 if (listed > 0) jobs.append(", ");
-                jobs.append(jobName(p)).append(" " + trained.getInt(n));
+                jobs.append(jobName(p)).append(" " + trained.getIntOr(n, 0));
                 listed++;
             }
             if (listed > 0) {
@@ -179,19 +179,19 @@ public final class LookAtTooltips {
         }
         if (shows(LookAtLine.INTELLIGENCE) && d.contains("intelligence")) {
             tip.add(Tr.c("tooltip.dynamicvillages.look_at.intelligence", "Intelligence %s",
-                    Math.round(d.getFloat("intelligence"))).withStyle(ChatFormatting.AQUA));
+                    Math.round(d.getFloatOr("intelligence", 0f))).withStyle(ChatFormatting.AQUA));
         }
 
         // village and home
         if (shows(LookAtLine.VILLAGE) && d.contains("village")) {
-            tip.add(Component.literal(d.getString("village")).withStyle(ChatFormatting.GRAY));
+            tip.add(Component.literal(d.getStringOr("village", "")).withStyle(ChatFormatting.GRAY));
         }
         if (d.contains("home")) {
             if (shows(LookAtLine.HOME)) {
-                tip.add(Tr.c("tooltip.dynamicvillages.look_at.home", "Home: %s", d.getString("home")).withStyle(ChatFormatting.GRAY));
+                tip.add(Tr.c("tooltip.dynamicvillages.look_at.home", "Home: %s", d.getStringOr("home", "")).withStyle(ChatFormatting.GRAY));
             }
         } else if (d.contains("no_bed") && shows(LookAtLine.NO_BED_WARNING)) {
-            String why = d.getString("no_bed");
+            String why = d.getStringOr("no_bed", "");
             tip.add((why.isBlank() ? Tr.c("tooltip.dynamicvillages.look_at.no_bed", "No bed")
                     : Tr.c("tooltip.dynamicvillages.look_at.no_bed_why", "No bed: %s", why)).withStyle(ChatFormatting.RED));
         }
@@ -199,9 +199,9 @@ public final class LookAtTooltips {
         // food and mood, on one line when both are on
         MutableComponent needs = Component.empty();
         if (shows(LookAtLine.FOOD) && d.contains("hunger")) {
-            boolean starving = d.getBoolean("starving");
-            boolean hungry = d.getBoolean("hungry");
-            int hunger = Math.round(d.getFloat("hunger"));
+            boolean starving = d.getBooleanOr("starving", false);
+            boolean hungry = d.getBooleanOr("hungry", false);
+            int hunger = Math.round(d.getFloatOr("hunger", 0f));
             MutableComponent state = starving ? Tr.c("tooltip.dynamicvillages.look_at.starving", "Starving %s%%", hunger)
                     : hungry ? Tr.c("tooltip.dynamicvillages.look_at.hungry", "Hungry %s%%", hunger)
                     : Tr.c("tooltip.dynamicvillages.look_at.fed", "Fed %s%%", hunger);
@@ -210,7 +210,7 @@ public final class LookAtTooltips {
         }
         if (shows(LookAtLine.MOOD) && d.contains("wellbeing")) {
             if (!needs.getSiblings().isEmpty()) needs.append(Component.literal("   "));
-            int wellbeing = Math.round(d.getFloat("wellbeing"));
+            int wellbeing = Math.round(d.getFloatOr("wellbeing", 0f));
             boolean sad = npc.isSad();
             needs.append(Tr.c("tooltip.dynamicvillages.look_at.mood", "Mood: ").withStyle(ChatFormatting.GRAY))
                     .append((sad ? Tr.c("tooltip.dynamicvillages.look_at.mood_sad", "%s%%, sad", wellbeing)
@@ -222,7 +222,7 @@ public final class LookAtTooltips {
             String status = npc.workStatus();
             if (status != null && !status.isBlank()) tip.add(Component.literal(status).withStyle(ChatFormatting.WHITE));
         }
-        if (shows(LookAtLine.STUCK_WARNING) && d.getBoolean("stuck")) {
+        if (shows(LookAtLine.STUCK_WARNING) && d.getBooleanOr("stuck", false)) {
             tip.add(Tr.c("tooltip.dynamicvillages.look_at.stuck", "Having trouble getting somewhere").withStyle(ChatFormatting.RED));
         }
         return tip;
@@ -276,12 +276,12 @@ public final class LookAtTooltips {
     /** The token frame's lines: the building and village, whether it works, and what to check when it does not. */
     public static List<Component> buildingLines(CompoundTag d) {
         List<Component> tip = new ArrayList<>();
-        if (!shows(LookAtLine.BUILDING_TOKENS) || d.getBoolean("shown")) return tip;
-        if (d.getBoolean("post")) {
+        if (!shows(LookAtLine.BUILDING_TOKENS) || d.getBooleanOr("shown", false)) return tip;
+        if (d.getBooleanOr("post", false)) {
             MutableComponent title = Tr.c("tooltip.dynamicvillages.look_at.guard_post", "Guard post").withStyle(ChatFormatting.GOLD);
-            if (d.contains("village")) title.append(Component.literal("  " + d.getString("village")).withStyle(ChatFormatting.GRAY));
+            if (d.contains("village")) title.append(Component.literal("  " + d.getStringOr("village", "")).withStyle(ChatFormatting.GRAY));
             tip.add(title);
-            if (d.getBoolean("valid")) {
+            if (d.getBooleanOr("valid", false)) {
                 tip.add(Tr.c("tooltip.dynamicvillages.look_at.guard_post_working", "Working: guards keep watch here").withStyle(ChatFormatting.GREEN));
             } else {
                 tip.add(Tr.c("tooltip.dynamicvillages.look_at.not_working", "Not working").withStyle(ChatFormatting.RED));
@@ -298,23 +298,23 @@ public final class LookAtTooltips {
                     .withStyle(ChatFormatting.GRAY));
             return tip;
         }
-        tip.add(Component.literal(d.getString("building")).withStyle(ChatFormatting.GOLD)
-                .append(Component.literal("  " + d.getString("village")).withStyle(ChatFormatting.GRAY)));
-        if (d.getBoolean("valid")) {
+        tip.add(Component.literal(d.getStringOr("building", "")).withStyle(ChatFormatting.GOLD)
+                .append(Component.literal("  " + d.getStringOr("village", "")).withStyle(ChatFormatting.GRAY)));
+        if (d.getBooleanOr("valid", false)) {
             tip.add(Tr.c("tooltip.dynamicvillages.look_at.working", "Working").withStyle(ChatFormatting.GREEN));
         } else {
             tip.add(Tr.c("tooltip.dynamicvillages.look_at.not_working", "Not working").withStyle(ChatFormatting.RED));
-            if (!d.getBoolean("shape")) {
+            if (!d.getBooleanOr("shape", false)) {
                 tip.add(Tr.c("tooltip.dynamicvillages.look_at.bad_shape", "The room isn't closed, or is missing what it needs")
                         .withStyle(ChatFormatting.GRAY));
             }
-            if (!d.getBoolean("access")) {
+            if (!d.getBooleanOr("access", false)) {
                 tip.add(Tr.c("tooltip.dynamicvillages.look_at.no_access", "Villagers can't walk in: check the door and floor")
                         .withStyle(ChatFormatting.GRAY));
             }
         }
         if (d.contains("villagers") && shows(LookAtLine.TOWN_HALL_VILLAGERS)) {
-            tip.add(Tr.c("tooltip.dynamicvillages.look_at.villagers", "%s villagers", d.getInt("villagers")).withStyle(ChatFormatting.GRAY));
+            tip.add(Tr.c("tooltip.dynamicvillages.look_at.villagers", "%s villagers", d.getIntOr("villagers", 0)).withStyle(ChatFormatting.GRAY));
         }
         return tip;
     }

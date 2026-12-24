@@ -163,7 +163,7 @@ public final class MinerAway implements AwayJob {
             this.id = npc.getNpcId();
             this.pack = npc.getInventory();
             this.level = ctx.level;
-            this.random = ctx.level.random;
+            this.random = ctx.level.getRandom();
             this.live = ctx.activity();
             this.mines = ctx.mines();
             this.allowed = MinerActivity.allowedPickaxes(live);

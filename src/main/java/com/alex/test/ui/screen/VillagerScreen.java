@@ -1,5 +1,14 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.ui.VillagerMenu;
@@ -15,12 +24,13 @@ import com.alex.test.village.villagers.core.ProfessionSkills;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -38,7 +48,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 
 /** Profile-style villager UI: portrait and vitals above the inventory workspace. */
-public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> {
+public final class VillagerScreen extends SizedContainerScreen<VillagerMenu> {
     private static final int WIDTH = 256;
     private static final int GUARD_WIDTH = 302;
     private static final int GUARD_INVENTORY_OFFSET = 23;
@@ -99,8 +109,8 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     static final int COL_INTELLIGENCE = 0xFF0A84FF;
     /** The favourite job from school: its heart, outline and words. */
     static final int COL_FAVOURITE = 0xFFFF7EB6;
-    private static final ResourceLocation HEALTH_HEART_SPRITE =
-            ResourceLocation.withDefaultNamespace("hud/heart/full");
+    private static final Identifier HEALTH_HEART_SPRITE =
+            Identifier.withDefaultNamespace("hud/heart/full");
 
     private static final int STAT_X = INFO_X + 8;
     private static final int STAT_WIDTH = 75;
@@ -208,15 +218,15 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     private void openProfessionSettings(Profession profession) {
         switch (profession) {
-            case LUMBERJACK -> PacketDistributor.sendToServer(
+            case LUMBERJACK -> ClientPacketDistributor.sendToServer(
                     new LumberjackSettingsPayloads.Open(menu.getVillagerId()));
-            case GUARD, CAPTAIN -> PacketDistributor.sendToServer(
+            case GUARD, CAPTAIN -> ClientPacketDistributor.sendToServer(
                     new GuardSettingsPayloads.Open(menu.getVillagerId()));
-            case FARMER -> PacketDistributor.sendToServer(
+            case FARMER -> ClientPacketDistributor.sendToServer(
                     new FarmerSettingsPayloads.Open(menu.getVillagerId()));
-            case BUILDER -> PacketDistributor.sendToServer(
+            case BUILDER -> ClientPacketDistributor.sendToServer(
                     new com.alex.test.network.BuilderDeskPayloads.Open(menu.getVillagerId()));
-            default -> PacketDistributor.sendToServer(
+            default -> ClientPacketDistributor.sendToServer(
                     new GenericSettingsPayloads.Open(menu.getVillagerId()));
         }
     }
@@ -230,7 +240,21 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     }
 
     @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        // Opened without its villager's data: nothing is drawn (the game asks for the background before
+        // render, which skips the rest), and the screen closes itself on the next tick.
+        if (menu.isMissingOpeningData()) return;
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+    }
+
+    @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        if (progression != null) {
+            // Behind the Skill Progression window nothing is hovered and the portrait does not follow the mouse:
+            // render hands -1, -1 on, but the game has already asked for this background by then.
+            mouseX = -1;
+            mouseY = -1;
+        }
         int x = leftPos;
         int y = topPos;
         int localMouseX = mouseX - x;
@@ -297,7 +321,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     private void drawArmorPanel(
             GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
         drawPanel(graphics, x + ARMOR_CARD_X, y + PROFILE_Y, 42, PROFILE_HEIGHT, COL_PANEL);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.villager.armor", "Armor"), x + ARMOR_CARD_X + 6,
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.villager.armor", "Armor"), x + ARMOR_CARD_X + 6,
                 y + PROFILE_Y + 3, COL_ACCENT, false);
         LivingEntity guard = findDisplayedEntity();
         for (int i = 0; i < ARMOR_SLOTS.length; i++) {
@@ -320,18 +344,18 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         graphics.fill(x + 1, y + 1, x + WIDTH - 1, y + 32, COL_CHOICE_HEADER);
         graphics.fill(x + 8, y + 5, x + WIDTH - 8, y + 6, 0xFF3A4C3E);
         graphics.fill(x + 10, y + 31, x + WIDTH - 10, y + 33, COL_ACCENT);
-        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.villager.choose_slot", "Choose a slot"),
+        LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.villager.choose_slot", "Choose a slot"),
                 x + WIDTH / 2, y + 12, COL_TEXT);
         Profession target = menu.getReplacementTarget();
         // The favourite job from school starts with its head start on top.
         boolean targetFavourite = target == menu.getFavouriteJob();
         int targetLevel = 1 + (targetFavourite && menu.isFavouriteHeadStartPending()
                 ? menu.getFavouriteHeadStart() : 0);
-        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.villager.replace_with", "Replace with %1$s (Lv %2$s)",
+        LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.villager.replace_with", "Replace with %1$s (Lv %2$s)",
                         target.shownName(), targetLevel),
                 x + WIDTH / 2, y + (targetFavourite ? 42 : 47), COL_ACCENT);
         if (targetFavourite) {
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.villager.its_favourite", "Its favourite job!"),
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.villager.its_favourite", "Its favourite job!"),
                     x + WIDTH / 2, y + 54, COL_FAVOURITE);
         }
 
@@ -367,20 +391,23 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 graphics.renderFakeItem(new ItemStack(skillIcon),
                         x + sx + (CHOICE_SLOT_WIDTH - 16) / 2, y + CHOICE_SLOT_Y + 4);
             }
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.villager.level_short", "Lv %s", skill.level()),
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.villager.level_short", "Lv %s", skill.level()),
                     x + sx + CHOICE_SLOT_WIDTH / 2, y + CHOICE_SLOT_Y + 24, COL_CHOICE_GOLD);
             boolean favourite = skill.profession() == menu.getFavouriteJob();
-            graphics.drawCenteredString(font,
+            LegacyGui.drawCenteredString(graphics, font,
                     fitText(skill.profession().shownName(), CHOICE_SLOT_WIDTH - 4),
                     x + sx + CHOICE_SLOT_WIDTH / 2, y + CHOICE_SLOT_Y + 38, favourite ? COL_FAVOURITE : COL_TEXT);
             if (favourite) drawFavouriteHeart(graphics, x + sx + CHOICE_SLOT_WIDTH - 11, y + CHOICE_SLOT_Y + 4);
         }
-        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.villager.esc_to_cancel", "Esc to cancel"),
+        LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.villager.esc_to_cancel", "Esc to cancel"),
                 x + WIDTH / 2, y + 143, COL_MUTED);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (progression == null && button == 0) {
             int hit = tabAt((int) (mouseX - leftPos), (int) (mouseY - topPos));
             if (hit >= 0) {
@@ -405,7 +432,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 int sx = CHOICE_SLOT_X + i * (CHOICE_SLOT_WIDTH + CHOICE_SLOT_GAP);
                 if (inside(localX, localY, sx, CHOICE_SLOT_Y,
                         CHOICE_SLOT_WIDTH, CHOICE_SLOT_HEIGHT)) {
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             new ProfessionReplacementPayload(menu.getVillagerId(), i));
                     return true;
                 }
@@ -419,26 +446,31 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 return true;
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (progression != null) {
             progression.mouseReleased();
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button,
-                                double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (progression != null) {
             progression.mouseDragged(mouseY);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
@@ -458,19 +490,27 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         if (progression != null && keyCode == InputConstants.KEY_ESCAPE) {
             toggleProgression(null);
             return true;
         }
         if (tab == TAB_LOGS && logsPage != null && logsPage.keyPressed(keyCode)) return true;
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override
-    public boolean charTyped(char codePoint, int modifiers) {
-        if (tab == TAB_LOGS && logsPage != null && logsPage.charTyped(codePoint)) return true;
-        return super.charTyped(codePoint, modifiers);
+    public boolean charTyped(CharacterEvent event) {
+        if (tab == TAB_LOGS && logsPage != null) {
+            // The Logs page takes one char at a time, the way the game handed them out before (two for a rare wide symbol).
+            boolean used = false;
+            for (char codePoint : Character.toChars(event.codepoint())) used |= logsPage.charTyped(codePoint);
+            if (used) return true;
+        }
+        return super.charTyped(event);
     }
 
     /** Slots behind the Skill Progression window are neither hovered nor clicked while it is open. */
@@ -519,10 +559,10 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         graphics.renderFakeItem(new ItemStack(icon), x + 8, y + 6);
 
         int maxWidth = headerTextWidth();
-        graphics.drawString(font, fitText(title.getString(), maxWidth),
+        LegacyGui.text(graphics, font, fitText(title.getString(), maxWidth),
                 x + 30, y + 4, COL_TEXT, false);
         String job = menu.getProfessionDisplayName().getString();
-        graphics.drawString(font, fitText(job, maxWidth), x + 30, y + 15, COL_ACCENT, false);
+        LegacyGui.text(graphics, font, fitText(job, maxWidth), x + 30, y + 15, COL_ACCENT, false);
         int jobWidth = font.width(job);
         WorkReason why = menu.getWorkReason();
         String note = menu.getWorkNote();
@@ -532,14 +572,14 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             // The job's own note (enchanter, mage); a note with line breaks shows its first line, the rest on hover.
             int lineEnd = note.indexOf('\n');
             String shown = lineEnd >= 0 ? note.substring(0, lineEnd) : note;
-            graphics.drawString(font, fitText(" · " + shown, maxWidth - jobWidth),
+            LegacyGui.text(graphics, font, fitText(" · " + shown, maxWidth - jobWidth),
                     x + 30 + jobWidth, y + 15, COL_MUTED, false);
         } else if (menu.getProfession() == Profession.NONE && menu.getFavouriteJob() != Profession.NONE
                 && jobWidth + 40 < maxWidth) {
             // A grown child without a job yet: what it would love to do, with the same heart as its tile.
             int fx = x + 30 + jobWidth + 6;
             drawFavouriteHeart(graphics, fx, y + 14);
-            graphics.drawString(font, fitText(Tr.s("screen.dynamicvillages.villager.favourite_job", "Favourite job: %s",
+            LegacyGui.text(graphics, font, fitText(Tr.s("screen.dynamicvillages.villager.favourite_job", "Favourite job: %s",
                             menu.getFavouriteJob().shownName()),
                     maxWidth - jobWidth - 18), fx + 11, y + 15, COL_FAVOURITE, false);
         }
@@ -557,21 +597,21 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         int iconRoom = icon != null ? 14 : 0;
         int colour = WorkReasonText.colour(why);
         if (font.width(text) + iconRoom <= room) {
-            graphics.drawString(font, text, x, y, colour, false);
+            LegacyGui.text(graphics, font, text, x, y, colour, false);
             if (icon != null) drawSmallItem(graphics, icon, x + font.width(text) + 2, y - 2);
         } else if (icon != null && room >= 18) {
             drawSmallItem(graphics, icon, x + 4, y - 2);
         } else if (room > 20) {
-            graphics.drawString(font, fitText(text, room), x, y, colour, false);
+            LegacyGui.text(graphics, font, fitText(text, room), x, y, colour, false);
         }
     }
 
     private void drawSmallItem(GuiGraphics graphics, Item item, int x, int y) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0.0F);
-        graphics.pose().scale(0.75F, 0.75F, 1.0F);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(0.75F, 0.75F);
         graphics.renderFakeItem(new ItemStack(item), 0, 0);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** The mouse is over the job line (and the reason after it): the reason's hover box. */
@@ -599,11 +639,16 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 x + PORTRAIT_WIDTH - 7, y + PROFILE_Y + PROFILE_HEIGHT - 6, COL_PANEL_DARK);
         LivingEntity entity = findDisplayedEntity();
         if (entity != null) {
-            InventoryScreen.renderEntityInInventoryFollowsMouse(
-                    graphics,
-                    x + 7, y + PROFILE_Y + 5,
-                    x + PORTRAIT_WIDTH - 7, y + PROFILE_Y + PROFILE_HEIGHT - 5,
-                    30, 0.0F, mouseX, mouseY, entity);
+            com.alex.test.client.NpcGeoRenderer.namesOff = true;
+            try {
+                InventoryScreen.renderEntityInInventoryFollowsMouse(
+                        graphics,
+                        x + 7, y + PROFILE_Y + 5,
+                        x + PORTRAIT_WIDTH - 7, y + PROFILE_Y + PROFILE_HEIGHT - 5,
+                        30, 0.0F, mouseX, mouseY, entity);
+            } finally {
+                com.alex.test.client.NpcGeoRenderer.namesOff = false;
+            }
             return;
         }
         graphics.renderFakeItem(new ItemStack(Items.VILLAGER_SPAWN_EGG),
@@ -619,7 +664,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     private void drawStat(GuiGraphics graphics, int x, int y, Item icon, int color, int stat) {
         if (stat == VillagerMenu.STAT_HEALTH) {
-            graphics.blitSprite(HEALTH_HEART_SPRITE, x + 1, y + 1, 13, 13);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEALTH_HEART_SPRITE, x + 1, y + 1, 13, 13);
         } else {
             graphics.renderFakeItem(new ItemStack(icon), x, y);
         }
@@ -699,12 +744,12 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                     hovered ? COL_ACCENT : COL_OUTLINE);
             graphics.fill(x + bx, y + TRAIT_Y, x + bx + TRAIT_SIZE, y + TRAIT_Y + TRAIT_SIZE,
                     hovered ? COL_SLOT_HOVER : COL_SLOT);
-            graphics.pose().pushPose();
+            graphics.pose().pushMatrix();
             // A 10 px icon centred in the 11 px badge.
-            graphics.pose().translate(x + bx + 0.5F, y + TRAIT_Y + 0.5F, 0.0F);
-            graphics.pose().scale(TRAIT_ICON_SCALE, TRAIT_ICON_SCALE, 1.0F);
+            graphics.pose().translate(x + bx + 0.5F, y + TRAIT_Y + 0.5F);
+            graphics.pose().scale(TRAIT_ICON_SCALE, TRAIT_ICON_SCALE);
             graphics.renderFakeItem(new ItemStack(traitIcon(traits.get(i))), 0, 0);
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         }
     }
 
@@ -721,10 +766,9 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     /** The favourite job's heart, a small badge over the corner of its tile, above the item. */
     private void drawFavouriteHeart(GuiGraphics graphics, int x, int y) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(0.0F, 0.0F, 200.0F);
-        graphics.blitSprite(HEALTH_HEART_SPRITE, x, y, 9, 9);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEALTH_HEART_SPRITE, x, y, 9, 9);
+        graphics.pose().popMatrix();
     }
 
     /** Tooltip lines for the favourite job from school. */
@@ -743,11 +787,11 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
     private void drawCenteredScaledString(
             GuiGraphics graphics, String text, float centerX, float topY, float scale, int color) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(centerX, topY, 0.0F);
-        graphics.pose().scale(scale, scale, 1.0F);
-        graphics.drawString(font, text, -font.width(text) / 2.0F, 0.0F, color, false);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(centerX, topY);
+        graphics.pose().scale(scale, scale);
+        LegacyGui.text(graphics, font, text, -font.width(text) / 2.0F, 0.0F, color, false);
+        graphics.pose().popMatrix();
     }
 
     /**
@@ -896,8 +940,8 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (menu.isMissingOpeningData()) return;
         if (progression == null) {
-            super.render(graphics, mouseX, mouseY, partialTick);
             // Vanilla item tooltip for the read-only inventory slots.
+            super.render(graphics, mouseX, mouseY, partialTick);
             renderTooltip(graphics, mouseX, mouseY);
             renderInformationTooltip(graphics, mouseX, mouseY);
             return;
@@ -906,17 +950,15 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         super.render(graphics, -1, -1, partialTick);
         int intelligence = menu.getStatValue(VillagerMenu.STAT_INTELLIGENCE);
         progression.layout(width, height);
-        graphics.pose().pushPose();
-        // Slots draw their items 250 deep and stack counts at 300; the window goes
-        // over both. Its own icons then reach ~470, so tooltips are lifted past that.
-        graphics.pose().translate(0.0F, 0.0F, 310.0F);
+        graphics.pose().pushMatrix();
+        // The window goes over the slots' items and counts: a new stratum draws over everything before it.
+        graphics.nextStratum();
         graphics.fill(0, 0, width, height, COL_POPUP_DIM);
         progression.render(graphics, progressionLevel(), intelligence, mouseX, mouseY);
-        graphics.pose().popPose();
-        graphics.pose().pushPose();
-        graphics.pose().translate(0.0F, 0.0F, 100.0F);
+        graphics.pose().popMatrix();
+        graphics.pose().pushMatrix();
         progression.renderTooltip(graphics, intelligence, mouseX, mouseY);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     private void renderInformationTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -925,7 +967,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
 
         int hit = tabAt(localX, localY);
         if (hit >= 0) {
-            graphics.renderComponentTooltip(font, hit == TAB_PROFILE
+            graphics.setComponentTooltipForNextFrame(font, hit == TAB_PROFILE
                     ? List.of(Tr.c("screen.dynamicvillages.villager.tab.profile", "Profile"))
                     : hit == TAB_LOGS ? List.of(Tr.c("screen.dynamicvillages.villager.tab.logs", "Logs"),
                     Tr.c("screen.dynamicvillages.villager.tab.logs.tip", "Raw diary lines, for finding bugs.")
@@ -943,7 +985,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                 if (!inside(localX, localY, ARMOR_SLOT_X, ARMOR_SLOT_Y + i * 18, 16, 16)) continue;
                 LivingEntity guard = findDisplayedEntity();
                 ItemStack worn = guard == null ? ItemStack.EMPTY : guard.getItemBySlot(ARMOR_SLOTS[i]);
-                if (!worn.isEmpty()) graphics.renderTooltip(font, worn, mouseX, mouseY);
+                if (!worn.isEmpty()) graphics.setTooltipForNextFrame(font, worn, mouseX, mouseY);
                 return;
             }
         }
@@ -968,7 +1010,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                         lines.add(Tr.c("screen.dynamicvillages.villager.replace_favourite.desc", "Replacing it loses those levels.")
                                 .withStyle(ChatFormatting.GRAY));
                     }
-                    graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+                    graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
                     return;
                 }
             }
@@ -982,7 +1024,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             for (Component line : WorkReasonText.fix(why, menu.getProfession())) lines.add(line.copy().withStyle(ChatFormatting.GRAY));
             Item needed = menu.getWorkItem();
             if (needed != null) lines.add(WorkReasonText.needed(needed));
-            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
         String note = menu.getWorkNote();
@@ -995,7 +1037,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             for (int i = noteLines.length > 1 ? 1 : 0; i < noteLines.length; i++) {
                 lines.add(Component.literal(noteLines[i]).withStyle(ChatFormatting.GRAY));
             }
-            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
         if (menu.getProfession() == Profession.NONE
@@ -1004,7 +1046,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             List<Component> lines = new java.util.ArrayList<>(favouriteLines(menu.getFavouriteJob()));
             lines.add(Tr.c("screen.dynamicvillages.villager.favourite.give_token", "Give it that job's token to use them.")
                     .withStyle(ChatFormatting.GRAY));
-            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
 
@@ -1016,7 +1058,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             if (!inside(localX, localY, traitX(i, traits.size()) - 1, TRAIT_Y - 1,
                     TRAIT_SIZE + 2, TRAIT_SIZE + 2)) continue;
             PersonalityTraits.Trait trait = traits.get(i);
-            graphics.renderComponentTooltip(font, List.of(
+            graphics.setComponentTooltipForNextFrame(font, List.of(
                     Component.literal(trait.title).withStyle(ChatFormatting.GOLD),
                     Component.literal(trait.line1).withStyle(ChatFormatting.GRAY),
                     Component.literal(trait.line2).withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
@@ -1026,7 +1068,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         for (int i = 0; i < STAT_Y.length; i++) {
             int stat = STAT_INDICES[i];
             if (inside(localX, localY, STAT_X, STAT_Y[i], STAT_WIDTH, 16)) {
-                graphics.renderTooltip(font, Component.translatable(
+                graphics.setTooltipForNextFrame(font, Component.translatable(
                         "screen.dynamicvillages.status_value",
                         Component.translatable(STAT_LABELS[i]),
                         menu.getStatValue(stat), menu.getStatMaximum(stat)), mouseX, mouseY);
@@ -1040,7 +1082,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             int sy = SKILL_Y + (i / 2) * (SKILL_SIZE + SKILL_GAP);
             if (!inside(localX, localY, sx, sy, SKILL_SIZE, SKILL_SIZE)) continue;
             if (i >= skills.size()) {
-                graphics.renderTooltip(font,
+                graphics.setTooltipForNextFrame(font,
                         Component.translatable("screen.dynamicvillages.empty_skill"), mouseX, mouseY);
                 return;
             }
@@ -1058,7 +1100,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                     ? Tr.c("screen.dynamicvillages.villager.hide_progression", "Click to hide skill progression")
                     : Tr.c("screen.dynamicvillages.villager.show_progression", "Click to see skill progression"))
                     .withStyle(ChatFormatting.GRAY));
-            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
 
@@ -1075,7 +1117,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         }
 
         @Override
-        protected void renderWidget(
+        protected void renderContents(
                 GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
             int border = isHoveredOrFocused() ? 0xFF666666 : COL_OUTLINE;
             int background = !active ? 0xFF222222
@@ -1085,7 +1127,7 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
                     getX() + getWidth() - 1, getY() + getHeight() - 1, background);
             graphics.renderFakeItem(icon, getX() + 3, getY() + 2);
             int textLeft = getX() + 20;
-            graphics.drawCenteredString(font, getMessage(),
+            LegacyGui.drawCenteredString(graphics, font, getMessage(),
                     textLeft + (getWidth() - 20) / 2, getY() + 6,
                     active ? COL_TEXT : COL_MUTED);
         }

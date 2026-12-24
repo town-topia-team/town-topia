@@ -9,8 +9,11 @@ package com.alex.test.animation;
  */
 public final class MinerSwing {
 
-    /** The miner's own animation file, written by tools/mine/pack.sh, and the clip in it. */
-    public static final String FILE = "animations/miner.animation.json", CLIP = "miner_swing";
+    /**
+     * The miner's own animation file, written by tools/mine/pack.sh (geckolib/animations/miner.animation.json; GeckoLib 5
+     * names it with no folder and no ending), and the clip in it.
+     */
+    public static final String FILE = "miner", CLIP = "miner_swing";
 
     /** Ticks one swing takes at speed 1, and how far into it the pickaxe lands. */
     public static final int TICKS = 16, HIT_TICK = 4;

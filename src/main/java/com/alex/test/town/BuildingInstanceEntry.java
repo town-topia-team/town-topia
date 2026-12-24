@@ -1,5 +1,7 @@
 package com.alex.test.town;
 
+import com.alex.test.util.Legacy;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 
@@ -10,7 +12,7 @@ import java.util.UUID;
  * One single building in the Mayor's village overview, next to the grouped
  * {@link BuildingStatsEntry} of its type.
  *
- * @param id        the building's token frame id; {@link net.minecraft.Util#NIL_UUID} for a guard post
+ * @param id        the building's token frame id; {@link net.minecraft.util.Util#NIL_UUID} for a guard post
  * @param type      the name of its group in the overview
  * @param lowCeilingTiles floor tiles under a low ceiling, which count half toward its space
  * @param crowdedCount    villagers living in it, or inside it at once lately, when more than it holds; 0 when not crowded
@@ -104,7 +106,7 @@ public record BuildingInstanceEntry(
         buffer.writeBoolean(crowdedLiving);
         buffer.writeVarInt(capacity);
         buffer.writeVarInt(bedsFound);
-        buffer.writeCollection(residents, (buf, resident) -> {
+        Legacy.writeCollection(buffer, residents, (buf, resident) -> {
             buf.writeUUID(resident.id());
             buf.writeUtf(resident.name(), 64);
             buf.writeBlockPos(resident.bed());
@@ -113,7 +115,7 @@ public record BuildingInstanceEntry(
         buffer.writeVarInt(sellBoxGoods);
         buffer.writeBoolean(barracks);
         buffer.writeUtf(captain, 96);
-        buffer.writeCollection(info, (buf, row) -> buf.writeUtf(row, 256));
+        Legacy.writeCollection(buffer, info, (buf, row) -> buf.writeUtf(row, 256));
     }
 
     public static BuildingInstanceEntry read(RegistryFriendlyByteBuf buffer) {
@@ -135,11 +137,11 @@ public record BuildingInstanceEntry(
                 buffer.readBoolean(),
                 buffer.readVarInt(),
                 buffer.readVarInt(),
-                buffer.readList(buf -> new Resident(buf.readUUID(), buf.readUtf(64),
+                Legacy.readList(buffer, buf -> new Resident(buf.readUUID(), buf.readUtf(64),
                         buf.readBlockPos(), buf.readBoolean())),
                 buffer.readVarInt(),
                 buffer.readBoolean(),
                 buffer.readUtf(96),
-                buffer.readList(buf -> buf.readUtf(256)));
+                Legacy.readList(buffer, buf -> buf.readUtf(256)));
     }
 }

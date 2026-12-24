@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
@@ -147,7 +149,7 @@ final class RaidBellRunner {
         NpcEntity npc = ctx.npc();
         ServerLevel level = ctx.level();
         npc.getLookControl().setLookAt(bellCentre.x, bellCentre.y, bellCentre.z, 30f, 30f);
-        npc.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, InteractionHand.MAIN_HAND);
         if (level.getBlockState(bell).getBlock() instanceof BellBlock bellBlock) {
             bellBlock.attemptToRing(npc, level, bell, null);
         } else {

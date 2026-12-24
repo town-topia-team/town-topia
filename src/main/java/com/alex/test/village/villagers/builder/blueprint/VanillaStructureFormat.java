@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
@@ -29,44 +31,44 @@ final class VanillaStructureFormat {
         int dataVersion = NbtUtils.getDataVersion(root, NO_VERSION);
         BlueprintFixer.checkSupported(dataVersion);
 
-        ListTag size = root.getList("size", Tag.TAG_INT);
+        ListTag size = LegacyNbt.list(root, "size", Tag.TAG_INT);
         if (size.size() != 3) {
             throw BlueprintReader.damaged();
         }
-        int sx = size.getInt(0), sy = size.getInt(1), sz = size.getInt(2);
+        int sx = size.getIntOr(0, 0), sy = size.getIntOr(1, 0), sz = size.getIntOr(2, 0);
         BlueprintLimits.checkSize(sx, sy, sz);
 
         ListTag paletteTag;
-        if (root.contains("palettes", Tag.TAG_LIST)) {
+        if (LegacyNbt.contains(root, "palettes", Tag.TAG_LIST)) {
             // Several palettes = random variants (shipwrecks); the first is as good as any.
-            ListTag palettes = root.getList("palettes", Tag.TAG_LIST);
-            paletteTag = palettes.isEmpty() ? new ListTag() : palettes.getList(0);
+            ListTag palettes = LegacyNbt.list(root, "palettes", Tag.TAG_LIST);
+            paletteTag = palettes.isEmpty() ? new ListTag() : palettes.getListOrEmpty(0);
         } else {
-            paletteTag = root.getList("palette", Tag.TAG_COMPOUND);
+            paletteTag = LegacyNbt.list(root, "palette", Tag.TAG_COMPOUND);
         }
         BlueprintLimits.checkPalette(paletteTag.size());
         List<CompoundTag> palette = new ArrayList<>(paletteTag.size());
         for (int i = 0; i < paletteTag.size(); i++) {
-            palette.add(paletteTag.getCompound(i).copy());
+            palette.add(paletteTag.getCompoundOrEmpty(i).copy());
         }
 
         BlueprintReader.Raw raw = new BlueprintReader.Raw(Blueprint.SourceFormat.STRUCTURE, sx, sy, sz, palette, dataVersion);
-        ListTag blocks = root.getList("blocks", Tag.TAG_COMPOUND);
+        ListTag blocks = LegacyNbt.list(root, "blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < blocks.size(); i++) {
-            CompoundTag block = blocks.getCompound(i);
-            ListTag pos = block.getList("pos", Tag.TAG_INT);
-            int state = block.getInt("state");
+            CompoundTag block = blocks.getCompoundOrEmpty(i);
+            ListTag pos = LegacyNbt.list(block, "pos", Tag.TAG_INT);
+            int state = block.getIntOr("state", 0);
             if (pos.size() != 3 || state < 0 || state >= palette.size()) {
                 continue; // One broken entry is skipped; the rest of the building still counts.
             }
-            int x = pos.getInt(0), y = pos.getInt(1), z = pos.getInt(2);
+            int x = pos.getIntOr(0, 0), y = pos.getIntOr(1, 0), z = pos.getIntOr(2, 0);
             if (!raw.contains(x, y, z)) {
                 continue;
             }
             int cell = raw.index(x, y, z);
             raw.cells[cell] = state;
-            if (block.contains("nbt", Tag.TAG_COMPOUND)) {
-                CompoundTag nbt = block.getCompound("nbt").copy();
+            if (LegacyNbt.contains(block, "nbt", Tag.TAG_COMPOUND)) {
+                CompoundTag nbt = block.getCompoundOrEmpty("nbt").copy();
                 nbt.remove("x");
                 nbt.remove("y");
                 nbt.remove("z");

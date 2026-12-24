@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.butcher;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;

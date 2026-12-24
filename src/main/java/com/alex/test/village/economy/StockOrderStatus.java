@@ -1,5 +1,7 @@
 package com.alex.test.village.economy;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.village.VillageManager;
@@ -20,7 +22,7 @@ import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -124,8 +126,8 @@ public final class StockOrderStatus {
                     (int) (done.finished() / 24000L) + 1));
         }
 
-        Map<ResourceLocation, String> blocked = new LinkedHashMap<>();
-        Map<ResourceLocation, Integer> totals = new LinkedHashMap<>();
+        Map<Identifier, String> blocked = new LinkedHashMap<>();
+        Map<Identifier, Integer> totals = new LinkedHashMap<>();
         List<Item> catalog = new ArrayList<>();
         for (CookActivity.Recipe recipe : CookActivity.recipes()) catalog.add(recipe.result());
         catalog.addAll(StockReserves.forgeItems());
@@ -375,12 +377,12 @@ public final class StockOrderStatus {
         return false;
     }
 
-    private static ResourceLocation key(Item item) {
+    private static Identifier key(Item item) {
         return BuiltInRegistries.ITEM.getKey(item);
     }
 
     private static String name(Item item) {
-        return item == BlacksmithActivity.WOOD_STAND_IN ? "wood" : item.getDescription().getString();
+        return item == BlacksmithActivity.WOOD_STAND_IN ? "wood" : Legacy.itemName(item).getString();
     }
 
     private static String clip(String text, int max) {

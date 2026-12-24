@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.client.gui.LegacyGui;
 
 /** The Patrols layer of the village map: every patrol a dashed line in its own colour, with its number and its stops. */
 final class MapPatrolMarks {
@@ -29,39 +30,52 @@ final class MapPatrolMarks {
     static String name(int patrol) { return Tr.s("screen.dynamicvillages.village_map.patrol", "Patrol %s", patrol); }
 
     static void render(GuiGraphics graphics, Font font, VillageMapCanvas canvas, MapPatrols patrols, int picked, @Nullable MapPatrols.Drawn under) {
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
         for (MapPatrols.Drawn drawn : patrols.patrols()) {
             PatrolRoutes.Route route = drawn.route();
-            line(graphics, canvas, route.line(), route.loop(), drawn == under || route.id() == picked ? 3 : 2, 4, colour(route.id()));
+            line(shapes, canvas, route.line(), route.loop(), drawn == under || route.id() == picked ? 3 : 2, 4, colour(route.id()));
             for (int i = 0; i < route.stops(); i++) {
-                stop(graphics, canvas.screenX(route.stopX(i) + 0.5), canvas.screenY(route.stopZ(i) + 0.5), drawn.reached()[i] ? colour(route.id()) : RED);
+                stop(shapes, canvas.screenX(route.stopX(i) + 0.5), canvas.screenY(route.stopZ(i) + 0.5), drawn.reached()[i] ? colour(route.id()) : RED);
             }
         }
-        graphics.flush();
+        shapes.draw();
         for (MapPatrols.Drawn drawn : patrols.patrols()) {
             PatrolRoutes.Route route = drawn.route();
             int x = (int) Math.round(canvas.screenX(route.stopX(0) + 0.5)), y = (int) Math.round(canvas.screenY(route.stopZ(0) + 0.5));
             String number = String.valueOf(route.id());
             graphics.fill(x - 5, y - 6, x + 6, y + 6, DARK);
             graphics.fill(x - 4, y - 5, x + 5, y + 5, colour(route.id()));
-            graphics.drawString(font, number, x + 1 - font.width(number) / 2, y - 3, DARK, false);
+            LegacyGui.text(graphics, font, number, x + 1 - font.width(number) / 2, y - 3, DARK, false);
         }
     }
 
     /** A drawn line with a dark edge, so it shows on any ground. */
     static void line(GuiGraphics graphics, VillageMapCanvas canvas, MapLine line, boolean loop, double wide, double dash, int colour) {
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
+        line(shapes, canvas, line, loop, wide, dash, colour);
+        shapes.draw();
+    }
+
+    static void line(VillageMapCanvas.Shapes shapes, VillageMapCanvas canvas, MapLine line, boolean loop, double wide, double dash, int colour) {
         int parts = loop ? line.size() : line.size() - 1;
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < parts; i++) {
                 int next = (i + 1) % line.size();
-                canvas.line(graphics, line.x(i) + 0.5, line.z(i) + 0.5, line.x(next) + 0.5, line.z(next) + 0.5,
+                canvas.line(shapes, line.x(i) + 0.5, line.z(i) + 0.5, line.x(next) + 0.5, line.z(next) + 0.5,
                         pass == 0 ? wide + 2 : wide, pass == 0 ? 0 : dash, pass == 0 ? 0x90101010 : colour);
             }
         }
     }
 
     static void stop(GuiGraphics graphics, double x, double y, int colour) {
-        VillageMapCanvas.quad(graphics, x - 2.5, y - 2.5, x + 2.5, y + 2.5, DARK);
-        VillageMapCanvas.quad(graphics, x - 1.5, y - 1.5, x + 1.5, y + 1.5, colour);
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
+        stop(shapes, x, y, colour);
+        shapes.draw();
+    }
+
+    static void stop(VillageMapCanvas.Shapes shapes, double x, double y, int colour) {
+        shapes.quad(x - 2.5, y - 2.5, x + 2.5, y + 2.5, DARK);
+        shapes.quad(x - 1.5, y - 1.5, x + 1.5, y + 1.5, colour);
     }
 
     /** The patrol whose line is nearest the mouse, or null when none is close to it. */

@@ -4,11 +4,12 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.enchanter.EnchanterTrance;
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
@@ -19,7 +20,8 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.renderer.base.BoneSnapshots;
 
 import java.util.function.Function;
 
@@ -28,7 +30,7 @@ import java.util.function.Function;
  * the head that turns to them, on top of whatever the clip does with it, the eyes going white ({@link EnchanterEyesLayer})
  * and the light dimming round the screen's edge.
  */
-@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
 public final class EnchanterTranceLook {
     /** The furthest the head turns off the way the body faces, on top of the clip; the omen's goes further than a neck should. */
     private static final float MAX_TURN = 70f, OMEN_TURN = 100f;
@@ -45,7 +47,7 @@ public final class EnchanterTranceLook {
     /** Taken: it holds out against the book until here; then the eyes roll white and it is plucked off its feet. */
     private static final int TAKEN_WHITE_FROM = 21;
 
-    private static final ResourceLocation VIGNETTE = ResourceLocation.withDefaultNamespace("textures/misc/vignette.png");
+    private static final Identifier VIGNETTE = Identifier.withDefaultNamespace("textures/misc/vignette.png");
     /** How dark the edge of the screen gets while the book has it. */
     private static final float DARKEST = 0.75f;
 
@@ -99,54 +101,53 @@ public final class EnchanterTranceLook {
         npc.tranceTurn = npc.tranceTurnBefore = npc.tranceEyes = npc.tranceEyesBefore = 0f;
     }
 
-    /** Turns the head to the player, after the clips have posed the bones ({@link VillagerGeoModel}). */
-    static void apply(NpcEntity npc, Function<String, GeoBone> bones, float partialTick) {
+    /**
+     * Turns the head to the player, after the clips have posed the bones ({@link VillagerGeoModel}). The pose of this draw is
+     * in {@code snapshots} (1.21.11: the bones themselves never change): read from there, and the head's new turn goes there.
+     */
+    static void apply(NpcEntity npc, Function<String, GeoBone> bones, BoneSnapshots snapshots, float partialTick) {
         float turn = Mth.lerp(partialTick, npc.tranceTurnBefore, npc.tranceTurn);
         if (turn == 0f) return;
         GeoBone head = bones.apply("head");
         if (head == null) return;
         // About the upright, not the neck: a head the clip tilts keeps its tilt whichever side it turns to.
         Quaternionf chest = new Quaternionf();
-        for (GeoBone bone = head.getParent(); bone != null; bone = bone.getParent()) chest.premul(turnOf(bone));
-        Quaternionf turned = new Quaternionf(chest).conjugate().rotateY(-turn * Mth.DEG_TO_RAD).mul(chest).mul(turnOf(head));
+        for (GeoBone bone = head.parent(); bone != null; bone = bone.parent()) chest.premul(turnOf(bone, snapshots));
+        Quaternionf turned = new Quaternionf(chest).conjugate().rotateY(-turn * Mth.DEG_TO_RAD).mul(chest)
+                .mul(turnOf(head, snapshots));
         // Through a matrix: joml reads these angles wrongly from a quaternion.
         Vector3f angles = new Matrix3f().set(turned).getEulerAnglesZYX(new Vector3f());
-        head.setRotX(angles.x);
-        head.setRotY(angles.y);
-        head.setRotZ(angles.z);
-        // Not the clip's doing: left marked, the next villager posed on this bone would keep the turn (StandIn).
-        head.resetStateChanges();
+        // A snapshot holds what is added to the bone's own rest turn. It is this draw's alone: nothing to take back after.
+        var pose = snapshots.get(head);
+        pose.setRotX(angles.x - head.baseRotX()).setRotY(angles.y - head.baseRotY());
+        pose.setRotZ(angles.z - head.baseRotZ());
     }
 
-    /** How a bone is turned within the one it hangs on, the way GeckoLib turns it. */
-    private static Quaternionf turnOf(GeoBone bone) {
-        return new Quaternionf().rotationZYX(bone.getRotZ(), bone.getRotY(), bone.getRotX());
+    /**
+     * How a bone is turned within the one it hangs on in this draw, the way GeckoLib turns it: its rest turn plus what the
+     * clips added.
+     */
+    private static Quaternionf turnOf(GeoBone bone, BoneSnapshots snapshots) {
+        // GeckoLib 5.5.7 runs the clips into the snapshots (applyAnimationControllers) before it asks the renderer for
+        // changes (adjustModelBonesForRender), so they hold the clips' turns here.
+        var pose = snapshots.get(bone);
+        return new Quaternionf().rotationZYX(bone.baseRotZ() + pose.getRotZ(), bone.baseRotY() + pose.getRotY(),
+                bone.baseRotX() + pose.getRotX());
     }
 
     @SubscribeEvent
     public static void registerLayers(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS,
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_trance"), EnchanterTranceLook::darkenEdge);
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_trance"), EnchanterTranceLook::darkenEdge);
     }
 
     /** Vanilla's own vignette, laid over the world and under the hearts and the hotbar. */
     private static void darkenEdge(GuiGraphics graphics, DeltaTracker time) {
         float dark = EnchanterTranceClient.dim(time.getGameTimeDeltaPartialTick(false)) * DARKEST;
         if (dark <= 0.004f || Minecraft.getInstance().options.hideGui) return;
-        RenderSystem.disableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableBlend();
-        RenderSystem.blendFuncSeparate(com.mojang.blaze3d.platform.GlStateManager.SourceFactor.ZERO,
-                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE_MINUS_SRC_COLOR,
-                com.mojang.blaze3d.platform.GlStateManager.SourceFactor.ONE,
-                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ZERO);
-        graphics.setColor(dark, dark, dark, 1f);
-        graphics.blit(VIGNETTE, 0, 0, -90, 0f, 0f, graphics.guiWidth(), graphics.guiHeight(),
-                graphics.guiWidth(), graphics.guiHeight());
-        RenderSystem.depthMask(true);
-        RenderSystem.enableDepthTest();
-        graphics.setColor(1f, 1f, 1f, 1f);
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.disableBlend();
+        // As Minecraft draws its own on 1.21.11 (Hud.extractVignette): the vignette pipeline takes the picture, times this
+        // colour, out of what is behind it; the blend set by hand on 1.21.1 was the same one.
+        graphics.blit(RenderPipelines.VIGNETTE, VIGNETTE, 0, 0, 0f, 0f, graphics.guiWidth(), graphics.guiHeight(),
+                graphics.guiWidth(), graphics.guiHeight(), ARGB.colorFromFloat(1f, dark, dark, dark));
     }
 }

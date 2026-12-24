@@ -92,7 +92,7 @@ public final class ArcaneBoltEntity extends Projectile {
     @Override
     public void tick() {
         super.tick();
-        if (level().isClientSide) {
+        if (level().isClientSide()) {
             // Carry on along the last velocity the server sent until its next
             // position arrives, so the flight draws smoothly between updates.
             Vec3 from = position();
@@ -130,11 +130,11 @@ public final class ArcaneBoltEntity extends Projectile {
      */
     private void spawnTrail(Vec3 from, Vec3 to) {
         Level level = level();
-        level.addParticle(new DustParticleOptions(CORE_PALE, 1.3f), to.x, to.y, to.z, 0, 0, 0);
-        level.addParticle(new DustParticleOptions(TRAIL_PURPLE, 1.1f), to.x, to.y, to.z, 0, 0, 0);
+        level.addParticle(com.alex.test.util.Legacy.dust(CORE_PALE, 1.3f), to.x, to.y, to.z, 0, 0, 0);
+        level.addParticle(com.alex.test.util.Legacy.dust(TRAIL_PURPLE, 1.1f), to.x, to.y, to.z, 0, 0, 0);
         for (int i = 0; i < TRAIL_PUFFS; i++) {
             Vec3 at = from.lerp(to, (i + random.nextDouble()) / TRAIL_PUFFS);
-            level.addParticle(new DustParticleOptions(TRAIL_PURPLE, 0.8f),
+            level.addParticle(com.alex.test.util.Legacy.dust(TRAIL_PURPLE, 0.8f),
                     at.x + (random.nextDouble() - 0.5) * 0.1,
                     at.y + (random.nextDouble() - 0.5) * 0.1,
                     at.z + (random.nextDouble() - 0.5) * 0.1, 0, 0, 0);
@@ -156,7 +156,7 @@ public final class ArcaneBoltEntity extends Projectile {
         Entity owner = getOwner();
         // Inside the mob's hurt cooldown (a guard's swing just landed) the bolt does nothing:
         // then it counts for nothing on the mage's skill either.
-        boolean hit = target.hurt(level.damageSources().indirectMagic(this, owner), damage);
+        boolean hit = target.hurtOrSimulate(level.damageSources().indirectMagic(this, owner), damage);
         boolean killed = !target.isAlive();
         level.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY(0.55), target.getZ(),
                 14, 0.3, 0.4, 0.3, 0.02);

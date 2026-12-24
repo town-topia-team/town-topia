@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.Tr;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.ChatFormatting;
@@ -156,12 +158,12 @@ final class SkillProgressionPanel {
 
         if (progression == null) {
             int center = x + width / 2;
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.skills.none",
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.skills.none",
                     "No skill progression for %s yet.", profession.shownName()), center, y + 46, TEXT);
             String[] which = Tr.s("screen.dynamicvillages.skills.none.desc",
                     "Farmers, lumberjacks, miners, druids,\ncooks, bards, guards and captains have one.").split("\n");
             for (int i = 0; i < which.length; i++) {
-                graphics.drawCenteredString(font, which[i], center, y + 64 + i * 11, MUTED);
+                LegacyGui.drawCenteredString(graphics, font, which[i], center, y + 64 + i * 11, MUTED);
             }
             return;
         }
@@ -184,11 +186,11 @@ final class SkillProgressionPanel {
 
         String levelText = Tr.s("screen.dynamicvillages.skills.level", "Level %s", level);
         int levelX = closeX - 6 - font.width(levelText);
-        graphics.drawString(font, levelText, levelX, y + TITLE_Y, GOLD, false);
+        LegacyGui.text(graphics, font, levelText, levelX, y + TITLE_Y, GOLD, false);
 
         graphics.renderFakeItem(new ItemStack(token), x + BODY_MARGIN, y + 4);
         int titleX = x + BODY_MARGIN + 20;
-        graphics.drawString(font, trim(font, Tr.s("screen.dynamicvillages.skills.title", "%s Skill Progression",
+        LegacyGui.text(graphics, font, trim(font, Tr.s("screen.dynamicvillages.skills.title", "%s Skill Progression",
                         profession.shownName()),
                 levelX - 6 - titleX), titleX, y + TITLE_Y, TEXT, false);
     }
@@ -250,11 +252,10 @@ final class SkillProgressionPanel {
         Item icon = milestone.icon() == null ? token : milestone.icon();
         graphics.renderFakeItem(new ItemStack(icon), nodeX + 3, nodeY + 3);
         if (!unlocked && !isNext && !hovered && !selected) {
-            // Items draw 150 deep; lift the shade just above them, still under tooltips.
-            graphics.pose().pushPose();
-            graphics.pose().translate(0.0F, 0.0F, 160.0F);
+            // Over the item: drawn after it, so on top of it (1.21.11 draws later GUI elements above).
+            graphics.pose().pushMatrix();
             graphics.fill(nodeX + 1, nodeY + 1, nodeX + NODE_SIZE - 1, nodeY + NODE_SIZE - 1, SHADE);
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         }
     }
 
@@ -286,7 +287,7 @@ final class SkillProgressionPanel {
                     : level >= label ? ACCENT
                     : milestone == next ? GOLD : MUTED;
             String text = Integer.toString(label);
-            graphics.drawString(font, text, labelX + 1 - font.width(text) / 2, y + LABEL_Y, color, false);
+            LegacyGui.text(graphics, font, text, labelX + 1 - font.width(text) / 2, y + LABEL_Y, color, false);
         }
     }
 
@@ -298,7 +299,7 @@ final class SkillProgressionPanel {
         maxListScroll = Math.max(0, rows.size() - visible);
         listScroll = Math.clamp(listScroll, 0, maxListScroll);
 
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.skills.bonuses", "Skill bonuses"),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.skills.bonuses", "Skill bonuses"),
                 listLeft(), y + HEADING_Y, MUTED, false);
 
         int left = listLeft();
@@ -320,13 +321,13 @@ final class SkillProgressionPanel {
             drawValue(graphics, row, boxX, boxY);
 
             int textWidth = textWidth();
-            graphics.drawString(font, trim(font, row.title(), textWidth), left + 6, rowY + 4, TEXT, false);
-            graphics.pose().pushPose();
-            graphics.pose().translate(left + 6, rowY + 16, 0.0F);
-            graphics.pose().scale(descriptionScale(), descriptionScale(), 1.0F);
-            graphics.drawString(font, trim(font, row.description(), Math.round(textWidth / descriptionScale())),
+            LegacyGui.text(graphics, font, trim(font, row.title(), textWidth), left + 6, rowY + 4, TEXT, false);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(left + 6, rowY + 16);
+            graphics.pose().scale(descriptionScale(), descriptionScale());
+            LegacyGui.text(graphics, font, trim(font, row.description(), Math.round(textWidth / descriptionScale())),
                     0, 0, MUTED, false);
-            graphics.pose().popPose();
+            graphics.pose().popMatrix();
         }
 
         if (maxListScroll > 0) {
@@ -350,12 +351,12 @@ final class SkillProgressionPanel {
         float textX = boxX + (valueWidth() - textWidth) / 2.0F;
         float textY = boxY + (scale == 1.0F ? 4 : 5);
 
-        graphics.pose().pushPose();
-        graphics.pose().translate(textX, textY, 0.0F);
-        graphics.pose().scale(scale, scale, 1.0F);
-        graphics.drawString(font, from, 0, 0, MUTED, false);
-        graphics.drawString(font, row.value(), font.width(from), 0, row.valueColor(), false);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(textX, textY);
+        graphics.pose().scale(scale, scale);
+        LegacyGui.text(graphics, font, from, 0, 0, MUTED, false);
+        LegacyGui.text(graphics, font, row.value(), font.width(from), 0, row.valueColor(), false);
+        graphics.pose().popMatrix();
     }
 
     /**
@@ -450,13 +451,13 @@ final class SkillProgressionPanel {
                 lines.add(Component.literal(row.title()).getVisualOrderText());
                 lines.addAll(font.split(Component.literal(row.description())
                         .withStyle(ChatFormatting.GRAY), 180));
-                graphics.renderTooltip(font, lines, mouseX, mouseY);
+                graphics.setTooltipForNextFrame(font, lines, mouseX, mouseY);
             }
             return;
         }
         for (SkillProgression.Milestone milestone : progression.milestones()) {
             if (inside(mouseX, mouseY, nodeX(milestone), y + NODE_Y, NODE_SIZE, NODE_SIZE)) {
-                graphics.renderTooltip(font, Tr.c("screen.dynamicvillages.skills.milestone",
+                graphics.setTooltipForNextFrame(font, Tr.c("screen.dynamicvillages.skills.milestone",
                         "Level %1$s: %2$s", milestone.level(), milestone.title()), mouseX, mouseY);
                 return;
             }
@@ -465,7 +466,7 @@ final class SkillProgressionPanel {
         int wall = levelX(intelligence);
         if (mouseX >= wall - 1 && mouseX <= wall + 2
                 && mouseY >= y + LINE_Y - 3 && mouseY < y + LINE_Y + LINE_HEIGHT + 3) {
-            graphics.renderComponentTooltip(font, Tr.lines("screen.dynamicvillages.skills.intelligence",
+            graphics.setComponentTooltipForNextFrame(font, Tr.lines("screen.dynamicvillages.skills.intelligence",
                     "Intelligence %1$s\nBelow level %1$s this villager learns a little faster.\n"
                             + "Past it, learning slows more with every level.", intelligence),
                     mouseX, mouseY);

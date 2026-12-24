@@ -148,7 +148,9 @@ public final class WarlordSwingGoal extends Goal {
             if (box.minY > feet + WarlordMath.SWING_TOP || box.maxY < feet - BELOW) continue;
             // Not through a wall or a closed door, as vanilla's melee checks too.
             if (!warlord.getSensing().hasLineOfSight(foe)) continue;
-            if (warlord.doHurtTarget(foe)) RaidWarlord.fling(foe, forward, FLING_SIDEWAYS, FLING_UP);
+            if (warlord.level() instanceof net.minecraft.server.level.ServerLevel server && warlord.doHurtTarget(server, foe)) {
+                RaidWarlord.fling(foe, forward, FLING_SIDEWAYS, FLING_UP);
+            }
         }
     }
 }

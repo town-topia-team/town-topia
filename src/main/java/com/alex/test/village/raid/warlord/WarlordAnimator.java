@@ -1,20 +1,15 @@
 package com.alex.test.village.raid.warlord;
 
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.animation.PlayState;
-import software.bernie.geckolib.animation.RawAnimation;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.animation.state.BoneSnapshot;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathValue;
-
-import javax.annotation.Nullable;
+import software.bernie.geckolib.cache.animation.Animation;
+import software.bernie.geckolib.cache.animation.BoneAnimation;
+import software.bernie.geckolib.cache.animation.Keyframe;
+import software.bernie.geckolib.cache.animation.KeyframeStack;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import com.alex.test.animation.FastController;
+import software.bernie.geckolib.animation.object.PlayState;
+import software.bernie.geckolib.animation.RawAnimation;
+import software.bernie.geckolib.animation.state.AnimationTest;
 
 /**
  * The Warlord's one animation controller, run on the client: its loops
@@ -26,8 +21,11 @@ import java.util.Map;
  * the whole body jumping to the walk in one frame. Here a move that ends
  * blends from the pose on screen into the loop over {@link #SETTLE_TICKS},
  * and the loop starts again from its first frame.
+ *
+ * <p>1.21.11 (GeckoLib 5): GeckoLib 4's speed handler and {@code transitionLength} come from {@link FastController}, the
+ * blends from {@link com.alex.test.animation.TrackPosing}.
  */
-final class WarlordAnimator extends AnimationController<RaidWarlord> {
+final class WarlordAnimator extends FastController<RaidWarlord> {
 
     /** Its name, for triggering clips from the server. */
     static final String NAME = "body";
@@ -54,11 +52,14 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
     private static final float OTHER_WAY = (float) Math.toRadians(45.0);
     private static final float TURN = (float) (2.0 * Math.PI);
 
+    /** The blend about to begin leads out of a move; see {@link #readyBlend}. */
+    private boolean settling;
+
     /** Client tick it last visibly moved; see {@link #walking}. */
     private int lastWalkMotionTick = Integer.MIN_VALUE / 2;
 
     WarlordAnimator(RaidWarlord warlord) {
-        super(warlord, NAME, LOOP_BLEND_TICKS, state -> ((WarlordAnimator) state.getController()).animate(state));
+        super(warlord, NAME, LOOP_BLEND_TICKS, test -> ((WarlordAnimator) test.controller()).animate(test));
         for (String move : MOVES) triggerableAnim(move, RawAnimation.begin().thenPlay(move));
         // Held in the air until the landing plays; WarlordUnstuck stops it if the leap is called off.
         triggerableAnim("leap", RawAnimation.begin().thenPlayAndHold("leap"));
@@ -68,15 +69,16 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
 
     /** Every move blends in over the same short time: the server times its hits by it ({@link WarlordMath#clipTicks}). */
     @Override
-    public boolean tryTriggerAnimation(String animName) {
-        if (!super.tryTriggerAnimation(animName)) return false;
+    public boolean triggerAnimation(String animName) {
+        if (!super.triggerAnimation(animName)) return false;
+        settling = false;
         transitionLength(WarlordMath.ACT_BLEND_TICKS);
         return true;
     }
 
     /** The loop to play; GeckoLib only asks while no move is playing. */
-    private PlayState animate(AnimationState<RaidWarlord> state) {
-        RaidWarlord warlord = state.getAnimatable();
+    private PlayState animate(AnimationTest<RaidWarlord> state) {
+        RaidWarlord warlord = state.animatable();
         if (warlord.isDeadOrDying()) return PlayState.STOP;
         RawAnimation loop = switch (warlord.action()) {
             case CHARGE -> CHARGE;
@@ -86,7 +88,7 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
         RawAnimation playing = getCurrentRawAnimation();
         if (loop != playing) {
             boolean afterMove = playing != IDLE && playing != WALK && playing != CHARGE && playing != DAZED;
-            if (afterMove) settleFrom(warlord);
+            settling = afterMove;
             transitionLength(afterMove ? SETTLE_TICKS : LOOP_BLEND_TICKS);
             setAnimation(loop);
         }
@@ -103,8 +105,8 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
      * them, and keeps walking {@value #WALK_GRACE_TICKS} ticks after the last
      * movement.
      */
-    private boolean walking(AnimationState<RaidWarlord> state) {
-        RaidWarlord warlord = state.getAnimatable();
+    private boolean walking(AnimationTest<RaidWarlord> state) {
+        RaidWarlord warlord = state.animatable();
         double dx = warlord.getX() - warlord.xo;
         double dz = warlord.getZ() - warlord.zo;
         if (state.isMoving() || warlord.walkAnimation.speed() > WALK_SWING_THRESHOLD || dx * dx + dz * dz > 1.0E-4) {
@@ -128,22 +130,21 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
      *     from the idle clip's own angles, which look the same.</li>
      * </ul>
      */
-    private void settleFrom(RaidWarlord warlord) {
-        Animation idle = lastModel == null ? null : lastModel.getAnimation(warlord, "idle");
-        var manager = warlord.getAnimatableInstanceCache().getManagerForId(warlord.getId());
-        if (idle == null || manager == null) return;
-        Map<String, BoneSnapshot> snapshots = manager.getBoneSnapshotCollection();
+    @Override
+    protected void readyBlend(Map<String, float[]> from) {
+        if (!settling) return;
+        settling = false;
+        Animation idle = clip("idle");
+        if (idle == null) return;
         Map<String, float[]> ready = new HashMap<>();
-        for (BoneAnimation bone : idle.boneAnimations()) {
-            var rotation = bone.rotationKeyFrames();
-            if (rotation.xKeyframes().isEmpty()) continue;
-            ready.put(bone.boneName(), new float[] {
-                    first(rotation.xKeyframes()), first(rotation.yKeyframes()), first(rotation.zKeyframes())});
-        }
         Map<String, float[]> offsets = new HashMap<>();
-        for (Map.Entry<String, float[]> entry : ready.entrySet()) {
-            float[] offset = offsetFrom(snapshots.get(entry.getKey()), entry.getValue());
-            if (offset != null) offsets.put(entry.getKey(), offset);
+        for (BoneAnimation bone : idle.boneAnimations()) {
+            KeyframeStack turn = bone.rotationKeyFrames();
+            float[] now = from.get(bone.boneName());
+            if (now == null || turn.xKeyframes().length == 0) continue;
+            float[] to = {first(turn.xKeyframes()), first(turn.yKeyframes()), first(turn.zKeyframes())};
+            ready.put(bone.boneName(), to);
+            offsets.put(bone.boneName(), offsetFrom(now, to));
         }
         for (String[] chain : CHAINS) {
             boolean otherWay = false;
@@ -159,23 +160,13 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
             }
         }
         for (Map.Entry<String, float[]> entry : offsets.entrySet()) {
-            BoneSnapshot snapshot = snapshots.get(entry.getKey());
-            BoneSnapshot initial = snapshot.getBone().getInitialSnapshot();
-            float[] to = ready.get(entry.getKey());
-            float[] offset = entry.getValue();
-            snapshot.updateRotation(initial.getRotX() + to[0] + offset[0],
-                    initial.getRotY() + to[1] + offset[1], initial.getRotZ() + to[2] + offset[2]);
+            float[] now = from.get(entry.getKey()), to = ready.get(entry.getKey()), offset = entry.getValue();
+            for (int i = 0; i < 3; i++) now[i] = to[i] + offset[i];
         }
     }
 
-    /** How far the bone's angles on screen are from {@code ready}, each taken to within half a turn. */
-    @Nullable
-    private static float[] offsetFrom(@Nullable BoneSnapshot snapshot, float[] ready) {
-        if (snapshot == null) return null;
-        GeoBone bone = snapshot.getBone();
-        BoneSnapshot initial = bone.getInitialSnapshot();
-        float[] now = {snapshot.getRotX() - initial.getRotX(), snapshot.getRotY() - initial.getRotY(),
-                snapshot.getRotZ() - initial.getRotZ()};
+    /** How far the bone's angles {@code now} are from {@code ready}, each taken to within half a turn. */
+    private static float[] offsetFrom(float[] now, float[] ready) {
         float[] offset = new float[3];
         for (int i = 0; i < 3; i++) {
             float d = now[i] - ready[i];
@@ -185,7 +176,7 @@ final class WarlordAnimator extends AnimationController<RaidWarlord> {
     }
 
     /** A rotation channel's first value, in the radians GeckoLib bakes it to. */
-    private static float first(List<Keyframe<MathValue>> frames) {
-        return (float) frames.get(0).startValue().get();
+    private static float first(Keyframe[] frames) {
+        return (float) plain(frames[0].startValue());
     }
 }

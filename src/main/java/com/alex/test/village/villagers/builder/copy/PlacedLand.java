@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.builder.copy;
 
+import net.neoforged.neoforge.event.level.BlockEvent;
+
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import com.alex.test.LegacyModId;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -28,22 +34,21 @@ public final class PlacedLand extends SavedData {
     private static final String DATA_NAME = LegacyModId.SAVE_PREFIX + "_placed_land";
     private static final String TAG_POSITIONS = "positions";
 
-    private static final SavedData.Factory<PlacedLand> FACTORY =
-            new SavedData.Factory<>(PlacedLand::new, PlacedLand::load, null);
+    private static final SavedDataType<PlacedLand> FACTORY =
+            LegacySavedData.type(DATA_NAME, PlacedLand::new, PlacedLand::load, PlacedLand::save);
 
     private final LongOpenHashSet positions = new LongOpenHashSet();
 
     public static PlacedLand get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
     private static PlacedLand load(CompoundTag tag, HolderLookup.Provider registries) {
         PlacedLand memory = new PlacedLand();
-        for (long pos : tag.getLongArray(TAG_POSITIONS)) memory.positions.add(pos);
+        for (long pos : tag.getLongArray(TAG_POSITIONS).orElse(new long[0])) memory.positions.add(pos);
         return memory;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLongArray(TAG_POSITIONS, positions.toLongArray());
         return tag;

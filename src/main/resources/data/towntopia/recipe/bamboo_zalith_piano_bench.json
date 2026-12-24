@@ -2,8 +2,8 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:bamboo_planks" },
-    "L": { "item": "minecraft:stripped_bamboo_block" }
+    "P": "minecraft:bamboo_planks",
+    "L": "minecraft:stripped_bamboo_block"
   },
   "pattern": [
     "PPP",

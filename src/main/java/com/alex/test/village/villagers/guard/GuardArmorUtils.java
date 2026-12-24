@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.villagers.blacksmith.ForgeOrderBook;
@@ -7,7 +9,6 @@ import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -58,9 +59,9 @@ public final class GuardArmorUtils {
      * counts, as with tools: a worn-down piece is kept until it breaks.
      */
     public static long quality(ItemStack stack) {
-        if (!(stack.getItem() instanceof ArmorItem armor)) return ToolSelectionHelper.byMeasure(0, stack);
+        if (!Legacy.isArmor(stack)) return ToolSelectionHelper.byMeasure(0, stack);
         double measure = ForgeOrderBook.tierOf(stack.getItem()) * 100.0
-                + armor.getDefense() + armor.getToughness() / 10.0;
+                + Legacy.armorDefense(stack) + Legacy.armorToughness(stack) / 10.0;
         return ToolSelectionHelper.byMeasure(measure, stack);
     }
 

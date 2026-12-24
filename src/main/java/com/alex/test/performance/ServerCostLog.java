@@ -1,5 +1,7 @@
 package com.alex.test.performance;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
@@ -93,7 +95,7 @@ public final class ServerCostLog {
     /** {@code /villager costlog [on [seconds]|off]}: the same lines on a dedicated server. */
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("costlog")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> report(ctx.getSource()))
                 .then(Commands.literal("on")
                         .executes(ctx -> {

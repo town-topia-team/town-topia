@@ -4,7 +4,6 @@ import com.alex.test.entity.visitor.AbstractTravelerEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.mojang.logging.LogUtils;
-import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -31,6 +30,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * A deleted village's backup: a folder in {@code <world>/deleted-villages}.
@@ -93,7 +93,7 @@ final class VillageBackup {
     static final String DIMENSION = "TownTopiaDimension";
 
     private static void markDimension(CompoundTag tag, Entity entity) {
-        tag.putString(DIMENSION, entity.level().dimension().location().toString());
+        tag.putString(DIMENSION, entity.level().dimension().identifier().toString());
     }
 
     /**
@@ -114,11 +114,11 @@ final class VillageBackup {
         if (registry == null) throw new IOException("the village isn't in the saved data");
         CompoundTag out = new CompoundTag();
         out.put("registry", registry);
-        out.putUUID("village", id);
+        LegacyNbt.putUUID(out, "village", id);
         out.putString("name", name);
         out.putString("deletedBy", by);
         out.putLong("deletedAt", System.currentTimeMillis());
-        out.putString("dimension", level.dimension().location().toString());
+        out.putString("dimension", level.dimension().identifier().toString());
         out.putLong("bell", village.getBellPos().asLong());
         out.putInt("radius", village.getGraphChunkRadius());
         ListTag peopleTag = new ListTag();
@@ -140,8 +140,8 @@ final class VillageBackup {
         Path file = dir.resolve("village.nbt");
         NbtIo.writeCompressed(out, file);
         CompoundTag check = read(file);
-        if (check.getList("people", Tag.TAG_COMPOUND).size() != peopleTag.size()
-                || check.getList("frames", Tag.TAG_COMPOUND).size() != framesTag.size()) {
+        if (LegacyNbt.list(check, "people", Tag.TAG_COMPOUND).size() != peopleTag.size()
+                || LegacyNbt.list(check, "frames", Tag.TAG_COMPOUND).size() != framesTag.size()) {
             throw new IOException("the backup file does not read back");
         }
 
@@ -191,7 +191,7 @@ final class VillageBackup {
                 "",
                 "Village:    " + name + " (" + village.getVillageId() + ")",
                 "Deleted by: " + by + ", " + new Date(),
-                "Dimension:  " + level.dimension().location() + ", Town Hall at " + village.getBellPos().toShortString(),
+                "Dimension:  " + level.dimension().identifier() + ", Town Hall at " + village.getBellPos().toShortString(),
                 "",
                 "To put the village back, in the game, as an operator:",
                 "  /village delete restore " + folder,
@@ -200,7 +200,7 @@ final class VillageBackup {
                 "If the land itself has to go back too: stop the server, and copy the files in world/region, world/entities",
                 "and world/poi over the ones in the world's dimension folder. They cover whole 512 x 512 block regions, so",
                 "everything built in them since then is undone, not only the village. data/ holds the world's saved data",
-                "of that moment.",
+                "of that moment, in the same folders as in the world.",
                 "Delete this folder once you're sure you don't need it."), StandardCharsets.UTF_8);
     }
 
@@ -256,8 +256,8 @@ final class VillageBackup {
     /** The entity as saved, with the dimension it is in ({@link #DIMENSION}); null when it can't be saved. */
     @Nullable
     private static CompoundTag saved(Entity entity) {
-        CompoundTag tag = new CompoundTag();
-        if (!entity.saveAsPassenger(tag)) return null;
+        CompoundTag tag = LegacyNbt.saveEntityWithId(entity);
+        if (tag == null) return null;
         markDimension(tag, entity);
         return tag;
     }

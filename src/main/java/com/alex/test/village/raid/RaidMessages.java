@@ -110,7 +110,7 @@ public final class RaidMessages {
             Vec3 dir = toward.lengthSqr() < 1.0e-4 ? Vec3.ZERO : toward.normalize();
             Vec3 at = player.position().add(dir.scale(13.0));
             player.connection.send(new ClientboundSoundPacket(holder, SoundSource.NEUTRAL,
-                    at.x, player.getY(), at.z, 64.0F, pitch, level.random.nextLong()));
+                    at.x, player.getY(), at.z, 64.0F, pitch, level.getRandom().nextLong()));
         }
     }
 

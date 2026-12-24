@@ -1,20 +1,22 @@
 package com.alex.test.client;
 
+import net.minecraft.world.item.DyeColor;
+
 import com.alex.test.network.BuildOrderPayloads;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -22,19 +24,18 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
-
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 
 /**
  * Construction tape round every ordered build, for every player within {@link #RANGE} blocks:
@@ -68,7 +69,7 @@ public final class ConstructionSiteOutline {
     /** The tape's own vertex memory, kept for the game: it never draws through the shared buffers. */
     @Nullable private static ByteBufferBuilder bytes;
     /** The fence post's quads, made again when the model changes (a resource reload). */
-    @Nullable private static BakedModel postModel;
+    @Nullable private static BlockStateModel postModel;
     private static List<BakedQuad> postQuads = List.of();
 
     /** Posts in order round the site: cell x and z, the height each stands at, and the light there. */
@@ -85,56 +86,61 @@ public final class ConstructionSiteOutline {
         POSTS.clear();
     }
 
+    /** The tape with the mobs, before water and glass, which are then drawn over it (as 1.21.1). */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        RenderLevelStageEvent.Stage stage = event.getStage();
-        // The tape with the mobs, before water and glass, which are then drawn over it; the names last.
-        boolean tape = stage == RenderLevelStageEvent.Stage.AFTER_ENTITIES;
-        if (!tape && stage != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || sites.isEmpty()) return;
-        // Iris's shadow pass may run these stages too; the names go to the shared buffer.
+    public static void onAfterEntities(RenderLevelStageEvent.AfterEntities event) {
+        if (sites.isEmpty()) return;
+        // Iris's shadow pass may run this stage too; the tape belongs to the main view only.
         if (IrisShadowPass.active()) return;
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
         if (level == null || minecraft.options.hideGui) return;
-        Vec3 camera = event.getCamera().getPosition();
-        if (tape) drawTape(minecraft, level, event, camera);
-        else drawNames(minecraft, event.getCamera(), camera);
+        PoseStack pose = event.getPoseStack() != null ? event.getPoseStack() : new PoseStack();
+        drawTape(level, pose, event.getLevelRenderState().cameraRenderState);
+    }
+
+    /** The names last, through walls, after the translucent things (as 1.21.1). */
+    @SubscribeEvent
+    public static void onAfterTranslucent(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+        if (sites.isEmpty()) return;
+        // The names go to the shared buffer: never in Iris's shadow pass.
+        if (IrisShadowPass.active()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || minecraft.options.hideGui) return;
+        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+        drawNames(minecraft, buffers, new PoseStack(), event.getLevelRenderState().cameraRenderState);
+        buffers.endBatch();
     }
 
     // =========================================================================
     // Posts and tape
     // =========================================================================
 
-    private static void drawTape(Minecraft minecraft, ClientLevel level, RenderLevelStageEvent event, Vec3 camera) {
+    private static void drawTape(ClientLevel level, PoseStack pose, CameraRenderState cameraState) {
         long now = level.getGameTime();
+        Vec3 camera = cameraState.pos;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        PoseStack pose = event.getPoseStack();
-        MultiBufferSource.BufferSource buffers = null;
-        VertexConsumer out = null;
-        List<BakedQuad> post = List.of();
-        TextureAtlasSprite yellow = null, black = null;
+        List<Posts> shown = new ArrayList<>();
         for (BuildOrderPayloads.SiteRow site : sites) {
             BlockPos origin = site.origin();
             double x0 = origin.getX() - 1 - camera.x, z0 = origin.getZ() - 1 - camera.z;
             double x1 = x0 + site.sizeX() + 2, z1 = z0 + site.sizeZ() + 2;
-            // Flat distance from the camera to the nearest point of the site.
+            // Flat distance from the camera to the nearest point of the site. (1.21.11's stage events hand out no
+            // frustum, so sites behind the camera are drawn too; the range keeps that cheap.)
             double dx = Math.max(Math.max(x0, -x1), 0), dz = Math.max(Math.max(z0, -z1), 0);
             if (dx * dx + dz * dz > RANGE * RANGE) continue;
-            AABB box = new AABB(origin.getX() - 1, origin.getY() - SEARCH_DOWN, origin.getZ() - 1,
-                    origin.getX() + site.sizeX() + 1, origin.getY() + SEARCH_UP + 2, origin.getZ() + site.sizeZ() + 1);
-            if (!event.getFrustum().isVisible(box)) continue;
-            if (out == null) {
-                if (bytes == null) bytes = new ByteBufferBuilder(1 << 16);
-                buffers = MultiBufferSource.immediate(bytes);
-                // Block textures on the entity shader: lit by the light map and the sun's angle, like a falling block.
-                out = buffers.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-                post = postQuads(minecraft);
-                yellow = sprite(minecraft, Blocks.YELLOW_CONCRETE.defaultBlockState());
-                black = sprite(minecraft, Blocks.BLACK_CONCRETE.defaultBlockState());
-            }
-            draw(out, pose, posts(level, site, now, at), camera, post, yellow, black);
+            shown.add(posts(level, site, now, at));
         }
-        if (buffers != null) buffers.endBatch();
+        if (shown.isEmpty()) return;
+        List<BakedQuad> post = postQuads();
+        TextureAtlasSprite yellow = sprite(Blocks.YELLOW_CONCRETE.defaultBlockState());
+        TextureAtlasSprite black = sprite(Blocks.BLACK_CONCRETE.defaultBlockState());
+        if (bytes == null) bytes = new ByteBufferBuilder(1 << 16);
+        MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(bytes);
+        // Block textures on the entity shader: lit by the light map and the sun's angle, like a falling block.
+        VertexConsumer out = buffers.getBuffer(RenderTypes.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
+        for (Posts posts : shown) draw(out, pose, posts, camera, post, yellow, black);
+        buffers.endBatch();
     }
 
     /** Each post, then the band from it to the next post round the site. */
@@ -212,18 +218,17 @@ public final class ConstructionSiteOutline {
     }
 
     /** An unconnected oak fence: just its post, as the game's model draws it. */
-    private static List<BakedQuad> postQuads(Minecraft minecraft) {
+    private static List<BakedQuad> postQuads() {
         BlockState fence = Blocks.OAK_FENCE.defaultBlockState();
-        BakedModel model = minecraft.getBlockRenderer().getBlockModel(fence);
+        BlockStateModel model = Minecraft.getInstance().getBlockRenderer().getBlockModel(fence);
         if (model != postModel) {
+            List<BlockModelPart> parts = new ArrayList<>();
+            model.collectParts(RandomSource.create(42L), parts);
             List<BakedQuad> quads = new ArrayList<>();
-            RandomSource random = RandomSource.create();
-            for (Direction side : Direction.values()) {
-                random.setSeed(42L);
-                quads.addAll(model.getQuads(fence, side, random, ModelData.EMPTY, null));
+            for (BlockModelPart part : parts) {
+                for (Direction side : Direction.values()) quads.addAll(part.getQuads(side));
+                quads.addAll(part.getQuads(null));
             }
-            random.setSeed(42L);
-            quads.addAll(model.getQuads(fence, null, random, ModelData.EMPTY, null));
             postModel = model;
             postQuads = List.copyOf(quads);
         }
@@ -231,8 +236,8 @@ public final class ConstructionSiteOutline {
     }
 
     /** A block's picture as its model has it (a resource pack's own included). */
-    private static TextureAtlasSprite sprite(Minecraft minecraft, BlockState state) {
-        return minecraft.getBlockRenderer().getBlockModel(state).getParticleIcon(ModelData.EMPTY);
+    private static TextureAtlasSprite sprite(BlockState state) {
+        return Minecraft.getInstance().getBlockRenderer().getBlockModel(state).particleIcon();
     }
 
     // =========================================================================
@@ -299,10 +304,9 @@ public final class ConstructionSiteOutline {
     // =========================================================================
 
     /** Each order's name over its site, facing the camera, readable from afar; within {@link #NAME_RANGE}. */
-    private static void drawNames(Minecraft minecraft, net.minecraft.client.Camera camera, Vec3 at) {
+    private static void drawNames(Minecraft minecraft, MultiBufferSource buffers, PoseStack pose, CameraRenderState camera) {
         net.minecraft.client.gui.Font font = minecraft.font;
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        PoseStack pose = new PoseStack();
+        Vec3 at = camera.pos;
         for (BuildOrderPayloads.SiteRow site : sites) {
             double x = site.origin().getX() + site.sizeX() / 2.0 - at.x;
             double y = site.origin().getY() + site.sizeY() + 0.6 - at.y;
@@ -312,14 +316,12 @@ public final class ConstructionSiteOutline {
             float scale = 0.025F * (float) Math.max(1.0, distance / 12.0);
             pose.pushPose();
             pose.translate(x, y, z);
-            pose.mulPose(camera.rotation());
+            pose.mulPose(camera.orientation);
             pose.scale(scale, -scale, scale);
             String text = site.name();
             font.drawInBatch(text, -font.width(text) / 2.0F, 0, 0xFFE8B040, false, pose.last().pose(), buffers,
-                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0x50000000,
-                    net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
+                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0x50000000, LightTexture.FULL_BRIGHT);
             pose.popPose();
         }
-        buffers.endBatch();
     }
 }

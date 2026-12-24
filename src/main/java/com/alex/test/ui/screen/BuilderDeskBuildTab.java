@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.client.BlueprintFiles;
 import com.alex.test.client.CopiedBlueprintSaver;
 import com.alex.test.client.DroppedBlueprintFiles;
@@ -15,7 +21,7 @@ import com.alex.test.village.villagers.builder.blueprint.BlueprintReader;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintRoomGuess;
 import com.alex.test.village.villagers.builder.copy.BuildingCopier;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,8 +34,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
-
 import javax.annotation.Nullable;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -515,7 +519,7 @@ final class BuilderDeskBuildTab {
         BuilderPlanClient.start(new BuilderPlanClient.Carried(menu.villagerId(), selected, loaded.blueprint(),
                 loaded.materials(), loaded.guess(), loaded.preview(), menu.snapshot().border(),
                 menu.snapshot().buildings(), rotation, mirror, origin));
-        PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), loaded.blueprint().name(),
+        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), loaded.blueprint().name(),
                 false));
     }
 
@@ -597,7 +601,7 @@ final class BuilderDeskBuildTab {
         }
         pendingRequest = ++requestCounter;
         sendWait = COPY_SEND_GAP;
-        PacketDistributor.sendToServer(new BuilderDeskPayloads.CopyScan(menu.villagerId(), pendingRequest,
+        ClientPacketDistributor.sendToServer(new BuilderDeskPayloads.CopyScan(menu.villagerId(), pendingRequest,
                 copyBuilding, copyPick, grow.clone()));
     }
 
@@ -760,7 +764,7 @@ final class BuilderDeskBuildTab {
         } catch (Exception e) {
             return;
         }
-        Util.getPlatform().openFile(folder.toFile());
+        net.minecraft.util.Util.getPlatform().openPath(folder);
     }
 
     private void receive(BuilderDeskMenu.CopyInbox.Finished done) {
@@ -1156,11 +1160,11 @@ final class BuilderDeskBuildTab {
                 boolean hover = dragEntry == null && inside(mouseX, mouseY, x, Math.max(y, stripTop()), width,
                         Math.min(y + line.height(), stripBottom()) - Math.max(y, stripTop()));
                 switch (line.kind()) {
-                    case GROUP -> graphics.drawString(font, line.text(), x + 2, y + 3, ACCENT, false);
+                    case GROUP -> LegacyGui.text(graphics, font, line.text(), x + 2, y + 3, ACCENT, false);
                     case TEXT -> {
                         int ty = y + 3;
                         for (FormattedCharSequence part : font.split(Component.literal(line.text()), STRIP_W - 16)) {
-                            graphics.drawString(font, part, x + 2, ty, MUTED, false);
+                            LegacyGui.text(graphics, font, part, x + 2, ty, MUTED, false);
                             ty += 10;
                         }
                     }
@@ -1181,13 +1185,12 @@ final class BuilderDeskBuildTab {
     private void renderDragged(GuiGraphics graphics, BlueprintFiles.Entry entry, int mouseX, int mouseY) {
         String name = StorageUi.trim(font, entry.name(), 110);
         int x = mouseX + 8, y = mouseY + 8, w = 24 + font.width(name), h = 20;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 500);
+        graphics.pose().pushMatrix();
         graphics.fill(x, y, x + w, y + h, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, StorageUi.ROW_SELECTED);
         graphics.renderFakeItem(new net.minecraft.world.item.ItemStack(Items.PAPER), x + 2, y + 2);
-        graphics.drawString(font, name, x + 20, y + 6, TEXT, false);
-        graphics.pose().popPose();
+        LegacyGui.text(graphics, font, name, x + 20, y + 6, TEXT, false);
+        graphics.pose().popMatrix();
     }
 
     private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -1215,11 +1218,11 @@ final class BuilderDeskBuildTab {
                 boolean hover = inside(mouseX, mouseY, x, Math.max(y, listTop()), width,
                         Math.min(y + line.height(), listBottom()) - Math.max(y, listTop()));
                 switch (line.kind()) {
-                    case GROUP -> graphics.drawString(font, line.text(), x + 2, y + 3, ACCENT, false);
+                    case GROUP -> LegacyGui.text(graphics, font, line.text(), x + 2, y + 3, ACCENT, false);
                     case TEXT -> {
                         int ty = y + 3;
                         for (FormattedCharSequence part : font.split(Component.literal(line.text()), LIST_W - 16)) {
-                            graphics.drawString(font, part, x + 2, ty, MUTED, false);
+                            LegacyGui.text(graphics, font, part, x + 2, ty, MUTED, false);
                             ty += 10;
                         }
                     }
@@ -1250,13 +1253,13 @@ final class BuilderDeskBuildTab {
         graphics.fill(ix + 1, iy + 5, ix + 15, iy + 14, FOLDER_BACK);
         graphics.fill(ix + 1, iy + 7, ix + 15, iy + 14, FOLDER_FRONT);
         graphics.fill(ix + 1, iy + 7, ix + 15, iy + 8, FOLDER_EDGE);
-        graphics.drawString(font, label, ix + 20, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, label, ix + 20, y + 6, TEXT, false);
     }
 
     private void renderFileRow(GuiGraphics graphics, BlueprintFiles.Entry entry, int x, int y, int width,
                                boolean hover) {
         StorageUi.row(graphics, x, y, width, ROW_H, entry.equals(selected), hover);
-        graphics.drawString(font, StorageUi.trim(font, entry.name(), width - 8), x + 4, y + 3, TEXT, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, entry.name(), width - 8), x + 4, y + 3, TEXT, false);
         BlueprintFiles.Summary summary = files.summary(entry);
         String detail;
         int color = MUTED;
@@ -1269,17 +1272,17 @@ final class BuilderDeskBuildTab {
             detail = BlueprintRoomGuess.displayName(summary.guess()) + " · " + summary.sizeX() + "×"
                     + summary.sizeZ();
         }
-        graphics.drawString(font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, color, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, color, false);
     }
 
     private void renderBuildingRow(GuiGraphics graphics, @Nullable BuilderDeskMenu.BuildingRow row, int x, int y,
                                    int width, boolean hover) {
         if (row == null) return;
         StorageUi.row(graphics, x, y, width, ROW_H, row.id().equals(copyBuilding), hover);
-        graphics.drawString(font, StorageUi.trim(font, row.name(), width - 8), x + 4, y + 3, TEXT, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, row.name(), width - 8), x + 4, y + 3, TEXT, false);
         int sx = row.shellMax().getX() - row.shellMin().getX() + 1, sz = row.shellMax().getZ() - row.shellMin().getZ() + 1;
         String detail = typeName(row.simpleClass()) + " · room " + sx + "×" + sz;
-        graphics.drawString(font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, MUTED, false);
+        LegacyGui.text(graphics, font, StorageUi.trim(font, detail, width - 8), x + 4, y + 13, MUTED, false);
     }
 
     /** The dashed rows: "Place on the map" and "+ Copy a building" in the lists, "Cancel" while copying. */
@@ -1294,7 +1297,7 @@ final class BuilderDeskBuildTab {
             graphics.fill(x, y + dy, x + 1, end, PANEL_BORDER);
             graphics.fill(x + width - 1, y + dy, x + width, end, PANEL_BORDER);
         }
-        graphics.drawCenteredString(font, label, x + width / 2, y + (ROW_H - 8) / 2, MUTED);
+        LegacyGui.drawCenteredString(graphics, font, label, x + width / 2, y + (ROW_H - 8) / 2, MUTED);
     }
 
     private void renderView(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -1308,8 +1311,7 @@ final class BuilderDeskBuildTab {
             preview.render(graphics);
         }
         // Overlay above the model's depth band, so it never hides behind blocks.
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 400);
+        graphics.pose().pushMatrix();
         if (villageView) {
             renderVillageOverlay(graphics, village(), mouseX, mouseY);
         } else {
@@ -1323,7 +1325,7 @@ final class BuilderDeskBuildTab {
         }
         if (dropMap) renderDropLine(graphics);
         renderFullButton(graphics, mouseX, mouseY);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** Over the drop map, where the switch would be: the help line, or for a while what a drop did. */
@@ -1334,7 +1336,7 @@ final class BuilderDeskBuildTab {
         int width = resetX() - viewLeft() - 12, y = switchY() + 2;
         List<FormattedCharSequence> parts = font.split(Component.literal(text), Math.max(40, width));
         for (int i = 0; i < Math.min(2, parts.size()); i++) {
-            graphics.drawString(font, parts.get(i), viewLeft() + 5, y + i * 10, color, false);
+            LegacyGui.text(graphics, font, parts.get(i), viewLeft() + 5, y + i * 10, color, false);
         }
     }
 
@@ -1352,7 +1354,7 @@ final class BuilderDeskBuildTab {
     private void renderVillageOverlay(GuiGraphics graphics, VillageModelView model, int mouseX, int mouseY) {
         int cx = (viewLeft() + viewRight()) / 2, cy = (viewTop() + viewBottom()) / 2;
         if (!model.ready()) {
-            graphics.drawCenteredString(font, String.format(Locale.ROOT, "Drawing the village... %d%%",
+            LegacyGui.drawCenteredString(graphics, font, String.format(Locale.ROOT, "Drawing the village... %d%%",
                     (int) (model.progress() * 100)), cx, cy - 4, MUTED);
             return;
         }
@@ -1363,7 +1365,7 @@ final class BuilderDeskBuildTab {
         if (copyMode) {
             String hint = copyHeader != null ? "The green box is what gets copied · click another building to copy that one"
                     : "Click a building to copy it";
-            graphics.drawString(font, StorageUi.trim(font, hint, fullX() - viewLeft() - 10), viewLeft() + 5,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, hint, fullX() - viewLeft() - 10), viewLeft() + 5,
                     viewBottom() - 12, MUTED, false);
             drawMapStatus(graphics, model.layerNote());
             return;
@@ -1376,7 +1378,7 @@ final class BuilderDeskBuildTab {
         String hint = "Click the map to pick the spot";
         int hintX = fullX() - 6 - font.width(hint);
         if (hintX > controlX(Control.DOWN) + controlW(Control.DOWN) + 6) {
-            graphics.drawString(font, hint, hintX, controlY() + 4, MUTED, false);
+            LegacyGui.text(graphics, font, hint, hintX, controlY() + 4, MUTED, false);
         }
         BlueprintGhost.Shape shape = model.shape();
         String status = model.busy() ? "Rotating..."
@@ -1391,7 +1393,7 @@ final class BuilderDeskBuildTab {
     /** The map's one notice line, in the top-left corner under the Village / Blueprint switch. */
     private void drawMapStatus(GuiGraphics graphics, @Nullable String status) {
         if (status == null) return;
-        graphics.drawString(font, StorageUi.trim(font, status, resetX() - viewLeft() - 12), viewLeft() + 5,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, status, resetX() - viewLeft() - 12), viewLeft() + 5,
                 switchY() + CONTROL_H + 5, MUTED, false);
     }
 
@@ -1410,7 +1412,7 @@ final class BuilderDeskBuildTab {
     /** A click on the Layers column; true when it took the click. */
     private boolean clickLayers(VillageModelView model, double mouseX, double mouseY) {
         int x = layerX();
-        boolean fine = net.minecraft.client.gui.screens.Screen.hasShiftDown();
+        boolean fine = LegacyGui.hasShiftDown();
         if (inside(mouseX, mouseY, x, layerUpY(), LAYER_W, 18)) {
             model.layerStep(1, fine);
             return true;
@@ -1430,25 +1432,25 @@ final class BuilderDeskBuildTab {
         int cx = (viewLeft() + viewRight()) / 2, cy = (viewTop() + viewBottom()) / 2;
         BlueprintPreviewView.Prepared shown = preview.shown();
         if (selected == null) {
-            graphics.drawCenteredString(font, copyMode ? "Pick a building on the left." : "Pick a building on the left to see it here.",
+            LegacyGui.drawCenteredString(graphics, font, copyMode ? "Pick a building on the left." : "Pick a building on the left to see it here.",
                     cx, cy - 4, MUTED);
         } else if (loading != null) {
-            graphics.drawCenteredString(font, copyMode ? "Reading the copy..." : "Reading the file...", cx, cy - 4,
+            LegacyGui.drawCenteredString(graphics, font, copyMode ? "Reading the copy..." : "Reading the file...", cx, cy - 4,
                     MUTED);
         } else if (shown == null && loaded != null && loaded.error() != null) {
-            graphics.drawCenteredString(font, "No preview", cx, cy - 4, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, "No preview", cx, cy - 4, MUTED);
         }
         if (shown != null) {
             BuilderDeskScreen.headerButton(graphics, font, resetX(), resetY(), resetWidth(), Items.COMPASS,
                     RESET_LABEL, false, inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20));
-            graphics.drawString(font, "Drag to spin it · scroll to zoom", viewLeft() + 5, viewBottom() - 12, MUTED,
+            LegacyGui.text(graphics, font, "Drag to spin it · scroll to zoom", viewLeft() + 5, viewBottom() - 12, MUTED,
                     false);
             preview.renderLayers(graphics, font, mouseX, mouseY);
             String note = preview.layerNote();
             if (note != null || shown.capped()) {
                 // Under the Village / Blueprint switch when it shows; a layer being drawn says so first.
                 int y = switchVisible() || dropMap ? switchY() + CONTROL_H + 5 : viewTop() + 6;
-                graphics.drawString(font, note != null ? note : String.format(Locale.ROOT,
+                LegacyGui.text(graphics, font, note != null ? note : String.format(Locale.ROOT,
                         "Too big: showing %,d of %,d blocks", shown.cells().length, shown.shellCount()),
                         viewLeft() + 5, y, MUTED, false);
             }
@@ -1480,11 +1482,11 @@ final class BuilderDeskBuildTab {
                     : new String[] {"1. Pick a building on the left or in Themes.", "2. Click the map where it should go.",
                             "3. Press Build. The Builder does the rest."};
             for (int i = 0; i < steps.length; i++) {
-                graphics.drawString(font, StorageUi.trim(font, steps[i], textW), textX, y + 6 + i * 12,
+                LegacyGui.text(graphics, font, StorageUi.trim(font, steps[i], textW), textX, y + 6 + i * 12,
                         i == 0 ? TEXT : MUTED, false);
             }
             if (savedMessage != null) {
-                graphics.drawString(font, StorageUi.trim(font, savedMessage, textW), textX, y + 44, ACCENT, false);
+                LegacyGui.text(graphics, font, StorageUi.trim(font, savedMessage, textW), textX, y + 44, ACCENT, false);
             }
             return;
         }
@@ -1493,17 +1495,17 @@ final class BuilderDeskBuildTab {
         String size = blueprint == null ? "" : "  " + blueprint.sizeX() + "×" + blueprint.sizeY() + "×"
                 + blueprint.sizeZ();
         String shownName = StorageUi.trim(font, name, textW - font.width(size));
-        graphics.drawString(font, shownName, textX, y + 6, TEXT, false);
-        graphics.drawString(font, size, textX + font.width(shownName), y + 6, MUTED, false);
+        LegacyGui.text(graphics, font, shownName, textX, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, size, textX + font.width(shownName), y + 6, MUTED, false);
         if (loaded == null) {
-            graphics.drawString(font, "Reading the file...", textX, y + 18, MUTED, false);
+            LegacyGui.text(graphics, font, "Reading the file...", textX, y + 18, MUTED, false);
             return;
         }
         if (loaded.error() != null) {
             int ly = y + 18;
             for (FormattedCharSequence part : font.split(Component.literal(loaded.error()), textW)) {
                 if (ly > y + DETAILS_H - 10) break;
-                graphics.drawString(font, part, textX, ly, DENIED, false);
+                LegacyGui.text(graphics, font, part, textX, ly, DENIED, false);
                 ly += 10;
             }
             return;
@@ -1511,11 +1513,11 @@ final class BuilderDeskBuildTab {
         TokenType guess = loaded.guess();
         String looks = guess == null ? "Doesn't look like a village building"
                 : "Looks like " + article(BlueprintRoomGuess.displayName(guess));
-        graphics.drawString(font, StorageUi.trim(font, looks, textW), textX, y + 18, guess == null ? MUTED : ACCENT,
+        LegacyGui.text(graphics, font, StorageUi.trim(font, looks, textW), textX, y + 18, guess == null ? MUTED : ACCENT,
                 false);
         BlueprintMaterials.Result materials = loaded.materials();
         String count = String.format(Locale.ROOT, "Needs %,d blocks", materials == null ? 0 : materials.total());
-        graphics.drawString(font, count, textX, y + 30, MUTED, false);
+        LegacyGui.text(graphics, font, count, textX, y + 30, MUTED, false);
         if (materials != null && materials.total() > 0 && stockFor != loaded) {
             Object asking = loaded;
             stockFor = asking;
@@ -1528,25 +1530,25 @@ final class BuilderDeskBuildTab {
         if (stock != null && blueprint != null && blueprint.unknownBlockCount() == 0) {
             String have = stock.enough() ? " · storage has them all" : String.format(Locale.ROOT, " · storage has %,d", stock.have());
             String shown = StorageUi.trim(font, have, textX + textW - lineX);
-            graphics.drawString(font, shown, lineX, y + 30, stock.enough() ? ACCENT : GOLD, false);
+            LegacyGui.text(graphics, font, shown, lineX, y + 30, stock.enough() ? ACCENT : GOLD, false);
             lineX += font.width(shown);
         }
         int unknown = blueprint == null ? 0 : blueprint.unknownBlockCount();
         if (unknown > 0) {
             String warning = String.format(Locale.ROOT, " · %,d blocks from other mods left out", unknown);
             String shown = StorageUi.trim(font, warning, textX + textW - lineX);
-            graphics.drawString(font, shown, lineX, y + 30, GOLD, false);
+            LegacyGui.text(graphics, font, shown, lineX, y + 30, GOLD, false);
             lineX += font.width(shown);
         }
         int carry = carry();
         if (carry > 0) {
-            graphics.drawString(font, StorageUi.trim(font, String.format(Locale.ROOT, " · you carry %,d", carry),
+            LegacyGui.text(graphics, font, StorageUi.trim(font, String.format(Locale.ROOT, " · you carry %,d", carry),
                     textX + textW - lineX), lineX, y + 30, TEXT, false);
             StorageUi.tickBox(graphics, font, tickX(), tickY(), BuilderPlanScreen.GIVE_LABEL, give,
                     overTick(mouseX, mouseY));
         }
         if (orderMessage != null && System.currentTimeMillis() < orderMessageUntil) {
-            graphics.drawString(font, StorageUi.trim(font, orderMessage, textW), textX, y + 42,
+            LegacyGui.text(graphics, font, StorageUi.trim(font, orderMessage, textW), textX, y + 42,
                     orderOk ? ACCENT : DENIED, false);
         } else if (villageShown() && village != null) {
             renderPlacementLine(graphics, village, textX, y + 42, textX + textW);
@@ -1561,29 +1563,29 @@ final class BuilderDeskBuildTab {
         StorageUi.button(graphics, font, buildX(), buildY(), BUILD_W, 20, SAVE_LABEL, saveHover, canSave());
         if (copyHeader == null) {
             String first = copyBuilding == null && copyPick == null ? "Pick a building on the left" : "Copying...";
-            graphics.drawString(font, first, textX, y + 8, MUTED, false);
+            LegacyGui.text(graphics, font, first, textX, y + 8, MUTED, false);
             if (copyMessage != null) {
                 int ly = y + 20;
                 for (FormattedCharSequence part : font.split(Component.literal(copyMessage), textW)) {
                     if (ly > y + DETAILS_H - 10) break;
-                    graphics.drawString(font, part, textX, ly, copyMessageColor, false);
+                    LegacyGui.text(graphics, font, part, textX, ly, copyMessageColor, false);
                     ly += 10;
                 }
             }
             return;
         }
-        graphics.drawString(font, NAME_LABEL, textX, y + 8, MUTED, false);
+        LegacyGui.text(graphics, font, NAME_LABEL, textX, y + 8, MUTED, false);
         if (nameBox != null) {
             nameBox.setPosition(nameX(), y + 4);
             nameBox.setWidth(nameWidth());
         }
         String size = copySizeLine(copyHeader);
-        graphics.drawString(font, size, textX, y + 25, TEXT, false);
+        LegacyGui.text(graphics, font, size, textX, y + 25, TEXT, false);
         String note = pendingRequest >= 0 || resend ? "Updating..." : copyMessage;
         int noteColor = pendingRequest >= 0 || resend ? MUTED : copyMessageColor;
         if (note != null) {
             int nx = textX + font.width(size) + 8;
-            graphics.drawString(font, StorageUi.trim(font, note, textX + textW - nx), nx, y + 25, noteColor, false);
+            LegacyGui.text(graphics, font, StorageUi.trim(font, note, textX + textW - nx), nx, y + 25, noteColor, false);
         }
         for (CopyControl control : CopyControl.values()) {
             int cx = copyControlX(control), w = copyControlW(control);
@@ -1596,12 +1598,12 @@ final class BuilderDeskBuildTab {
     /** Facing, border and clash state of the ghost, in one line of coloured parts. */
     private void renderPlacementLine(GuiGraphics graphics, VillageModelView model, int x, int y, int limit) {
         if (!model.ready()) {
-            graphics.drawString(font, "Drawing the village...", x, y, MUTED, false);
+            LegacyGui.text(graphics, font, "Drawing the village...", x, y, MUTED, false);
             return;
         }
         VillageModelView.Check check = model.check();
         if (check == null) {
-            graphics.drawString(font, model.busy() ? "Rotating..." : "Click the map to pick the spot", x, y, MUTED, false);
+            LegacyGui.text(graphics, font, model.busy() ? "Rotating..." : "Click the map to pick the spot", x, y, MUTED, false);
             return;
         }
         String facing = "Faces " + model.facing().getName() + (model.mirrored() ? ", flipped" : "");
@@ -1619,7 +1621,7 @@ final class BuilderDeskBuildTab {
     private int part(GuiGraphics graphics, String text, int x, int y, int limit, int color) {
         if (x >= limit) return x;
         String shown = StorageUi.trim(font, text, limit - x);
-        graphics.drawString(font, shown, x, y, color, false);
+        LegacyGui.text(graphics, font, shown, x, y, color, false);
         return x + font.width(shown);
     }
 
@@ -1970,7 +1972,7 @@ final class BuilderDeskBuildTab {
                     case CANCEL -> leaveCopyMode();
                     case WORLD -> {
                         BuilderPlanClient.startCopy(menu.villagerId());
-                        PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), "Copy", true));
+                        ClientPacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), "Copy", true));
                     }
                     case BUILDING -> {
                         if (line.building() != null) pickBuilding(line.building());
@@ -2024,7 +2026,7 @@ final class BuilderDeskBuildTab {
         if (villageShown()) {
             VillageModelView model = village();
             // Shift + scroll moves the Layers one block; plain scroll zooms.
-            if (net.minecraft.client.gui.screens.Screen.hasShiftDown() && model.ready()
+            if (LegacyGui.hasShiftDown() && model.ready()
                     && model.contains(mouseX, mouseY)) {
                 model.layerStep(scrollY > 0 ? 1 : -1, true);
                 return true;
@@ -2032,7 +2034,7 @@ final class BuilderDeskBuildTab {
             return model.zoomAt(mouseX, mouseY, scrollY);
         }
         // The same on a file or copy: Shift + scroll moves its Layers one layer.
-        if (net.minecraft.client.gui.screens.Screen.hasShiftDown() && preview.shown() != null
+        if (LegacyGui.hasShiftDown() && preview.shown() != null
                 && preview.contains(mouseX, mouseY)) {
             preview.layerStep(scrollY > 0 ? 1 : -1);
             return true;
@@ -2044,10 +2046,10 @@ final class BuilderDeskBuildTab {
     boolean keyPressed(int keyCode) {
         if (copyMode || !villageShown() || village == null || !village.ready()) return false;
         Control control = switch (keyCode) {
-            case GLFW.GLFW_KEY_R -> Control.TURN;
-            case GLFW.GLFW_KEY_M -> Control.MIRROR;
-            case GLFW.GLFW_KEY_PAGE_UP -> Control.UP;
-            case GLFW.GLFW_KEY_PAGE_DOWN -> Control.DOWN;
+            case InputConstants.KEY_R -> Control.TURN;
+            case InputConstants.KEY_M -> Control.MIRROR;
+            case InputConstants.KEY_PAGEUP -> Control.UP;
+            case InputConstants.KEY_PAGEDOWN -> Control.DOWN;
             default -> null;
         };
         if (control == null) return false;

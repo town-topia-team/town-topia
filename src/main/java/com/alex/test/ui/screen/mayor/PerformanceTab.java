@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import com.alex.test.performance.PerformanceOption.Group;
@@ -7,6 +9,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.Items;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
+import net.minecraft.world.item.DyeColor;
 
 /**
  * Settings > Performance (a tab of its own before): Server | This computer, under the Settings tab's own buttons. Server is
@@ -61,9 +64,9 @@ final class PerformanceTab extends MayorPart {
 
     /** Settings saved on this computer: they change only this player's game, at once, and need no server. */
     private void renderThisComputer(GuiGraphics graphics, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_text",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_text",
                 "These change only your own game, on this computer."), width - 4), x + 2, y, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_others",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.performance.client_others",
                 "Other players pick their own."), width - 4), x + 2, y + 11, DIM, false);
         int rowY = y + CLIENT_ROWS_Y;
         ClientConfig.LimbStyle limbs = ClientConfig.limbStyle();

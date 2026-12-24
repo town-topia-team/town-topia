@@ -18,12 +18,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -51,6 +52,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * One Dig Site (redone 12-21 to match {@link RanchRoomScreen}): a view of the real pit that turns, with
@@ -63,7 +66,7 @@ import java.util.Set;
  * ({@link RoomSchematicView#addBuried}). Buttons and hover texts are {@code Hit}s rebuilt every frame, so
  * drawing and clicking cannot disagree.
  */
-public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoomMenu> {
+public final class DigSiteRoomScreen extends SizedContainerScreen<DigSiteRoomMenu> {
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 204, CARD_H = 40, TAB_H = 16;
     private static final int LINE = 10, INFO_H = 27, DEPTH_H = 38, STEP = 16, SLOT = 20, BAR_W = 4, SCROLL_STEP = 14;
 
@@ -388,8 +391,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     private static String mayorLabel() { return Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"); }
 
     private static ItemStack stack(String id) {
-        ResourceLocation key = ResourceLocation.tryParse(id);
-        Item item = key == null ? Items.AIR : BuiltInRegistries.ITEM.get(key);
+        Identifier key = Identifier.tryParse(id);
+        Item item = key == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(key);
         return new ItemStack(item);
     }
 
@@ -409,7 +412,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         int next = DigSiteBook.clampDepth(depth);
         if (next == menu.snapshot().depthLimit()) return;
         menu.showDepthLimit(next);
-        PacketDistributor.sendToServer(new DigSiteRoomPayloads.SetDepth(menu.frameId(), next));
+        ClientPacketDistributor.sendToServer(new DigSiteRoomPayloads.SetDepth(menu.frameId(), next));
     }
 
     // =========================================================================
@@ -438,11 +441,19 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     // =========================================================================
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        // 1.21.11 asks for the background before render(), so what the drawing below reads or fills is
+        // made ready here: a new snapshot's view, and an empty list for this frame's buttons and hover texts
+        // (cleared any later, they would be gone before a hover or a click reads them).
+        if (menu.version() != seenVersion) {
+            seenVersion = menu.version();
+            buildSite();
+        }
+        hits.clear();
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
         graphics.renderFakeItem(new ItemStack(ModItems.DIG_SITE.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
         int resetX = leftPos + imageWidth - PAD - headerWidth(resetLabel());
         headerButton(graphics, resetX, Items.COMPASS, resetLabel(), view::resetCamera, mouseX, mouseY);
         if (menu.mayorId() >= 0) {
@@ -457,7 +468,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             String note = inView(menu.snapshot())
                     ? Tr.s("screen.dynamicvillages.dig_site.no_pit", "No pit to show.")
                     : Tr.s("screen.dynamicvillages.dig_site.not_loaded", "Too far away to see the pit.");
-            graphics.drawCenteredString(font, trim(note, viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2,
+            LegacyGui.drawCenteredString(graphics, font, trim(note, viewRight() - viewLeft() - 8), (viewLeft() + viewRight()) / 2,
                     (viewTop() + viewBottom()) / 2 - 4, StorageUi.MUTED);
         }
         renderKey(graphics);
@@ -473,7 +484,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         graphics.fill(x + 1, y + 1, x + width - 1, y + 19, hover ? StorageUi.ROW_HOVER : StorageUi.ROW);
         int content = x + (width - 20 - font.width(label)) / 2;
         graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + 20, y + 6, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, label, content + 20, y + 6, StorageUi.TEXT, false);
         hit(x, y, width, 20, action, List.of());
     }
 
@@ -482,7 +493,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     /** Back to the Mayor's page of this Dig Site. */
     private void backToMayor() {
         MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-        PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+        ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
     }
 
     /** Whose colour is whose under the view, with the camera controls when there is room. */
@@ -492,14 +503,14 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         x = keyEntry(graphics, x, y, DRUID, Tr.s("screen.dynamicvillages.dig_site.map.druid", "Druid"));
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate \u2022 Right-drag: pan \u2022 Scroll: zoom");
         if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
         }
     }
 
     private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
         if (x + 11 + font.width(label) > viewRight()) return x;
         graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, x + 11, y, StorageUi.MUTED, false);
         return x + 11 + font.width(label) + 10;
     }
 
@@ -515,12 +526,12 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         StorageUi.row(graphics, x, y, width, CARD_H, false, false);
         graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, statusColor(site));
         graphics.renderFakeItem(new ItemStack(Items.BRUSH), x + 8, y + 12);
-        graphics.drawString(font, trim(statusLine(site), width - 36), x + 30, y + 6,
+        LegacyGui.text(graphics, font, trim(statusLine(site), width - 36), x + 30, y + 6,
                 site.valid() ? StorageUi.TEXT : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.places", "Delvers: %1$s of %2$s",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.dig_site.places", "Delvers: %1$s of %2$s",
                 site.hunters(), site.places()), width - 36), x + 30, y + 17, StorageUi.MUTED, false);
         if (site.loaded()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.size", "%1$s tiles, %2$s deep",
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.dig_site.size", "%1$s tiles, %2$s deep",
                     site.pit().size(), blocks(site.deepest())), width - 36), x + 30, y + 28, StorageUi.MUTED, false);
         }
         hit(x, y, width, CARD_H, null, Tr.lines("screen.dynamicvillages.dig_site.card.tip",
@@ -583,15 +594,15 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         StorageUi.row(graphics, x, y, width, DEPTH_H, false, false);
         hit(x, y, width, DEPTH_H, null, depthTip);
         int plusX = x + width - 6 - STEP, valueW = 54, minusX = plusX - valueW - STEP;
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.depth", "Dig down to"), minusX - x - 10),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.dig_site.depth", "Dig down to"), minusX - x - 10),
                 x + 6, y + 8, StorageUi.TEXT, false);
         stepButton(graphics, minusX, y + 4, "-", depth > RelicHunterBalance.MIN_DEPTH, () -> setDepth(depth - 1),
                 depthTip, mouseX, mouseY);
         String value = trim(blocks(depth), valueW - 4);
-        graphics.drawString(font, value, minusX + STEP + (valueW - font.width(value) + 1) / 2, y + 8, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, value, minusX + STEP + (valueW - font.width(value) + 1) / 2, y + 8, StorageUi.TEXT, false);
         stepButton(graphics, plusX, y + 4, "+", depth < site.fullLimit(), () -> setDepth(depth + 1),
                 depthTip, mouseX, mouseY);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.grown_back", "Druids refill it to %s deep",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.dig_site.grown_back", "Druids refill it to %s deep",
                 blocks(site.digLine())), width - 12), x + 6, y + 25, StorageUi.MUTED, false);
         y += DEPTH_H + 3;
 
@@ -615,8 +626,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         for (Worker worker : site.workers()) {
             String role = roleName(worker);
             graphics.fill(x, y, x + 8, y + 8, worker.druid() ? DRUID : HUNTER);
-            graphics.drawString(font, trim(worker.name(), width - 22 - font.width(role)), x + 13, y, StorageUi.TEXT, false);
-            graphics.drawString(font, role, x + width - font.width(role), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, trim(worker.name(), width - 22 - font.width(role)), x + 13, y, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, role, x + width - font.width(role), y, StorageUi.MUTED, false);
             y += LINE + 2;
         }
         return y;
@@ -634,8 +645,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
                          int detailColor, List<Component> tooltip, int mouseX, int mouseY) {
         StorageUi.row(graphics, x, y, width, INFO_H, false, StorageUi.inside(mouseX, mouseY, x, y, width, INFO_H));
         graphics.renderFakeItem(new ItemStack(icon), x + 5, y + 5);
-        graphics.drawString(font, trim(name, width - 32), x + 27, y + 4, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(detail, width - 32), x + 27, y + 15, detailColor, false);
+        LegacyGui.text(graphics, font, trim(name, width - 32), x + 27, y + 4, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, trim(detail, width - 32), x + 27, y + 15, detailColor, false);
         hit(x, y, width, INFO_H, null, tooltip);
         return y + INFO_H + 3;
     }
@@ -661,8 +672,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             ItemStack stack = stack(rare.item());
             StorageUi.row(graphics, x, y, width, INFO_H, false, StorageUi.inside(mouseX, mouseY, x, y, width, INFO_H));
             graphics.renderFakeItem(stack, x + 5, y + 5);
-            graphics.drawString(font, trim(stack.getHoverName().getString(), width - 32), x + 27, y + 4, StorageUi.TEXT, false);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.dig_site.rare.by", "%1$s, %2$s", rare.who(),
+            LegacyGui.text(graphics, font, trim(stack.getHoverName().getString(), width - 32), x + 27, y + 4, StorageUi.TEXT, false);
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.dig_site.rare.by", "%1$s, %2$s", rare.who(),
                     when(site.day() - rare.day())), width - 32), x + 27, y + 15, StorageUi.MUTED, false);
             hit(x, y, width, INFO_H, null, nameLines(stack));
             y += INFO_H + 2;
@@ -680,10 +691,10 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
 
         StorageUi.row(graphics, x, y, width, INFO_H, false, false);
         String share = Tr.s("screen.dynamicvillages.dig_site.collection.share", "%1$s of %2$s", have, all);
-        graphics.drawString(font, trim(have >= all ? Tr.s("screen.dynamicvillages.dig_site.collection.done", "Complete!")
+        LegacyGui.text(graphics, font, trim(have >= all ? Tr.s("screen.dynamicvillages.dig_site.collection.done", "Complete!")
                 : Tr.s("screen.dynamicvillages.dig_site.collection.found", "Found so far"), width - 20 - font.width(share)),
                 x + 6, y + 5, have >= all ? StorageUi.GOLD : StorageUi.TEXT, false);
-        graphics.drawString(font, share, x + width - 6 - font.width(share), y + 5, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, share, x + width - 6 - font.width(share), y + 5, StorageUi.MUTED, false);
         int barWidth = width - 12;
         graphics.fill(x + 6, y + 18, x + 6 + barWidth, y + 22, StorageUi.PANEL_DARK);
         graphics.fill(x + 6, y + 18, x + 6 + barWidth * have / Math.max(1, all), y + 22,
@@ -706,7 +717,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         int have = 0;
         for (Item item : items) if (found.containsKey(id(item))) have++;
         String share = have + "/" + items.size();
-        graphics.drawString(font, share, x + width - font.width(share), y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, share, x + width - font.width(share), y, StorageUi.MUTED, false);
         y = heading(graphics, trim(label, width - 8 - font.width(share)), x, y, List.of());
         int columns = Math.max(1, (width + 1) / (SLOT + 1));
         for (int i = 0; i < items.size(); i++) {
@@ -717,10 +728,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             graphics.renderFakeItem(stack, sx + 2, sy + 2);
             List<Component> tip = nameLines(stack);
             if (first == null) {
-                graphics.pose().pushPose();
-                graphics.pose().translate(0, 0, 200);
+                // Drawn after the item, so it lies over it.
                 graphics.fill(sx + 1, sy + 1, sx + SLOT - 1, sy + SLOT - 1, MISSING);
-                graphics.pose().popPose();
                 tip.add(Tr.c("screen.dynamicvillages.dig_site.collection.missing", "Not found yet").withStyle(ChatFormatting.DARK_GRAY));
                 if (items.get(i) == Items.AMETHYST_SHARD) {
                     tip.add(Tr.c("screen.dynamicvillages.dig_site.collection.in_stone", "Only turns up in stone").withStyle(ChatFormatting.DARK_GRAY));
@@ -780,7 +789,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     }
 
     private int heading(GuiGraphics graphics, String label, int x, int y, List<Component> tooltip) {
-        graphics.drawString(font, label, x, y, StorageUi.GOLD, false);
+        LegacyGui.text(graphics, font, label, x, y, StorageUi.GOLD, false);
         if (!tooltip.isEmpty()) hit(x, y - 1, font.width(label), 10, null, tooltip);
         return y + 12;
     }
@@ -788,7 +797,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color, int bottom) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
             if (y + font.lineHeight > bottom) break;
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += LINE;
         }
         return y;
@@ -799,11 +808,8 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildSite();
-        }
-        hits.clear();
+        // The background, drawn just before this, built the view and this frame's hits. The hover is read after
+        // this pass, when the view is painted.
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
         view.setHovered(view.isDragging() || draggingBar ? null : view.pick(mouseX, mouseY));
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -812,7 +818,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         Hit hit = hitAt(mouseX, mouseY);
         List<Component> lines = hit != null ? hit.tooltip()
                 : view.hovered() == null ? List.of() : viewTips.getOrDefault(view.hovered(), List.of());
-        if (!lines.isEmpty()) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        if (!lines.isEmpty()) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
     }
 
     /** The topmost area under the mouse: a button lies over the row it stands on. */
@@ -825,14 +831,17 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        // Everything is drawn in screen coordinates by renderBg.
+        // Everything is drawn in screen coordinates by renderBackground.
     }
 
     // =========================================================================
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) {
             Hit hit = hitAt(mouseX, mouseY);
             if (hit != null && hit.action() != null) {
@@ -846,7 +855,7 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
             }
         }
         if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     /** Puts the middle of the scrollbar's thumb at the mouse. */
@@ -856,19 +865,25 @@ public final class DigSiteRoomScreen extends AbstractContainerScreen<DigSiteRoom
         scroll = Mth.clamp((int) Math.round(share * scrollMax()), 0, scrollMax());
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingBar) {
             scrollToMouse(mouseY);
             return true;
         }
         if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0) draggingBar = false;
         view.endDrag(button);
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

@@ -297,7 +297,7 @@ public final class LeadDoorways {
         BlockPos partner = RouteDoorHandler.doubleDoorPartner(level, leaf);
         if (partner == null) return feet;
 
-        Direction toPartner = Direction.getNearest(
+        Direction toPartner = Direction.getApproximateNearest(
                 partner.getX() - leaf.getX(), 0, partner.getZ() - leaf.getZ());
         // An open leaf lies against its hinge side; the seam is clear only
         // when both hinges are on the outside, as vanilla hangs a pair.

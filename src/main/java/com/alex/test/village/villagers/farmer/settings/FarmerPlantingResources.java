@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer.settings;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.villagers.farmer.crops.CropDefinition;
 import com.alex.test.village.villagers.farmer.crops.CropDefinitionRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,7 +23,7 @@ public final class FarmerPlantingResources {
 
     public static List<Item> allSupported() {
         Set<Item> candidates = new LinkedHashSet<>();
-        BuiltInRegistries.ITEM.getTag(ItemTags.VILLAGER_PLANTABLE_SEEDS)
+        BuiltInRegistries.ITEM.get(ItemTags.VILLAGER_PLANTABLE_SEEDS)
                 .ifPresent(tag -> tag.forEach(holder -> candidates.add(holder.value())));
         for (Item item : BuiltInRegistries.ITEM) {
             if (isSupported(item)) candidates.add(item);
@@ -35,7 +37,7 @@ public final class FarmerPlantingResources {
             boolean aVanilla = "minecraft".equals(aNamespace);
             boolean bVanilla = "minecraft".equals(bNamespace);
             if (aVanilla != bVanilla) return aVanilla ? -1 : 1;
-            return a.getDescription().getString().compareToIgnoreCase(b.getDescription().getString());
+            return Legacy.itemName(a).getString().compareToIgnoreCase(Legacy.itemName(b).getString());
         });
         return List.copyOf(result);
     }

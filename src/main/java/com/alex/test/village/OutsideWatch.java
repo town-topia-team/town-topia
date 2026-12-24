@@ -78,9 +78,10 @@ final class OutsideWatch {
         DistanceManager tickets = sl.getChunkSource().chunkMap.getDistanceManager();
         for (long chunk : spots.fields()) {
             if (!sl.shouldTickBlocksAt(chunk)) continue;
-            // A chunk loader with ticking on grows the crops with nobody near (ServerChunkCache.tickChunks).
-            if (!serverEmpty && tickets.shouldForceTicks(chunk)) return true;
-            if (watchers.isEmpty() || !sl.isNaturalSpawningAllowed(new ChunkPos(chunk))) continue;
+            // 1.21.11 random-ticks every chunk in entity-ticking range, a player near or not (ServerChunkCache.tickChunks;
+            // 1.21.1 wanted a player within 128 blocks, or a chunk loader with ticking on).
+            if (!serverEmpty && tickets.inEntityTickingRange(chunk)) return true;
+            if (watchers.isEmpty() || !sl.canSpawnEntitiesInChunk(new ChunkPos(chunk))) continue;
             double midX = (ChunkPos.getX(chunk) << 4) + 8.0;
             double midZ = (ChunkPos.getZ(chunk) << 4) + 8.0;
             for (BlockPos watcher : watchers) {
@@ -94,7 +95,7 @@ final class OutsideWatch {
                 || !serverEmpty && ForcedChunkManager.hasForcedChunks(sl);
         if (!runsEntities) return false;
         for (long chunk : spots.pens()) {
-            if (sl.isNaturalSpawningAllowed(new ChunkPos(chunk))) return true;
+            if (sl.canSpawnEntitiesInChunk(new ChunkPos(chunk))) return true;
         }
         return false;
     }

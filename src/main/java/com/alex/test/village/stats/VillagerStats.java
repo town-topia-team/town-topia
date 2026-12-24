@@ -157,7 +157,7 @@ public class VillagerStats {
         wellbeingSystem.load(this, tag);
         diet.load(tag);
         if (tag.contains(TAG_STARVING_HEALS)) {
-            starvingHealsLeft = Math.max(0, Math.min(STARVING_HEALS, tag.getInt(TAG_STARVING_HEALS)));
+            starvingHealsLeft = Math.max(0, Math.min(STARVING_HEALS, tag.getIntOr(TAG_STARVING_HEALS, 0)));
         }
         clamp();
     }

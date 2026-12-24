@@ -8,11 +8,10 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.client.resources.model.QuadCollection;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.BlockItem;
@@ -23,10 +22,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.event.ModelEvent;
+import net.neoforged.neoforge.client.model.standalone.SimpleUnbakedStandaloneModel;
+import net.neoforged.neoforge.client.model.standalone.StandaloneModelKey;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
+import software.bernie.geckolib.cache.model.GeoBone;
 
 import javax.annotation.Nullable;
 import java.util.Arrays;
@@ -57,8 +58,9 @@ final class CartographerProps {
             FEATHER = NAMES.indexOf("feather"), SHEET_MIDDLE = NAMES.indexOf("sheet_2"), SHEET_LAST = NAMES.indexOf("sheet_4"),
             SHOVEL = NAMES.indexOf("shovel"), POST = NAMES.indexOf("post");
 
-    private static final ModelResourceLocation[] LOCATIONS = MODELS.stream().map(name -> ModelResourceLocation.standalone(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "cartographer_prop/" + name))).toArray(ModelResourceLocation[]::new);
+    /** One key per model, in {@link #MODELS}' order, made once: the game finds a model again by the very key it was registered with. */
+    private static final List<StandaloneModelKey<QuadCollection>> KEYS = MODELS.stream()
+            .map(name -> new StandaloneModelKey<QuadCollection>(() -> DynamicVillages.MODID + ":cartographer_prop/" + name)).toList();
 
     /** What is left of a clip that ended or was broken off is gone after this many ticks. */
     private static final float GONE_TICKS = 5f;
@@ -69,8 +71,9 @@ final class CartographerProps {
     private static final int[] NO_TINTS = {};
 
     /** Each model's faces, read when first drawn and again after a resource reload. */
-    private static final CookProps.Shape[] SHAPES = new CookProps.Shape[LOCATIONS.length];
-    private static BakedModel missingModel;
+    private static final CookProps.Shape[] SHAPES = new CookProps.Shape[MODELS.size()];
+    /** Made anew at every resource reload: by it a reload is noticed. */
+    private static Object missingModels;
 
     /** By villager: what it showed last. Only Cartographers are in here, and only while and just after they work. */
     private static final Map<NpcEntity, Shown> SHOWN = new WeakHashMap<>();
@@ -116,13 +119,15 @@ final class CartographerProps {
                 && isShovel(stack) && NpcEntity.isDisplayOnly(stack);
     }
 
-    static void registerModels(ModelEvent.RegisterAdditional event) {
-        for (ModelResourceLocation location : LOCATIONS) event.register(location);
+    static void registerModels(ModelEvent.RegisterStandalone event) {
+        for (int i = 0; i < KEYS.size(); i++)
+            event.register(KEYS.get(i), SimpleUnbakedStandaloneModel.quadCollection(
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "cartographer_prop/" + MODELS.get(i))));
     }
 
     /** Draws every thing of his clip. {@code poseStack} holds {@code clock}'s frame, after both arms were drawn. */
     static void render(PoseStack poseStack, NpcEntity npc, GeoBone clock, @Nullable GeoBone rightArm, @Nullable GeoBone leftArm,
-                       MultiBufferSource buffers, float partialTick, int light, int overlay) {
+                       SubmitNodeCollector buffers, float partialTick, int light, int overlay) {
         boolean working = npc.getAnimation().isCartoWork();
         if (!working && npc.getProfession() != Profession.CARTOGRAPHER || npc.getMocapClip() != 0) return;
         Clip clip = working ? CartographerPropTracks.of(npc.getAnimation()) : null;
@@ -138,26 +143,29 @@ final class CartographerProps {
         readNewModels();
         poseStack.pushPose();
         CookProps.toRoot(poseStack, clock);
+        // Our own models' faces are written into this and handed over at the end (1.21.11; see CookProps.Faces).
+        CookProps.Faces faces = new CookProps.Faces();
         if (clip == null) {
-            drawLeft(poseStack, npc, shown.clip, shown.now, null, 1f - (now - shown.seen) / GONE_TICKS, rightArm, leftArm, buffers, light, overlay);
+            drawLeft(poseStack, npc, shown.clip, shown.now, null, 1f - (now - shown.seen) / GONE_TICKS, rightArm, leftArm, faces, buffers, light, overlay);
         } else {
             float in = follow(shown, clip, clock, now);
-            float frame = in < 1f ? 0f : clock.getPosX() * clip.fps();
+            float frame = in < 1f ? 0f : GeoCompat.posX(clock) * clip.fps();
             for (int i = 0; i < clip.tracks().length; i++) {
                 place(npc, clip, i, frame, in, shown, rightArm, leftArm);
-                draw(poseStack, npc, clip.tracks()[i].model(), shown.now[i], buffers, light, overlay);
+                draw(poseStack, npc, clip.tracks()[i].model(), shown.now[i], faces, buffers, light, overlay);
             }
             float left = 1f - (now - shown.since) / GONE_TICKS;
             if (shown.before != null && left > 0f)
-                drawLeft(poseStack, npc, shown.before, shown.then, clip, left, rightArm, leftArm, buffers, light, overlay);
+                drawLeft(poseStack, npc, shown.before, shown.then, clip, left, rightArm, leftArm, faces, buffers, light, overlay);
             shown.seen = now;
         }
+        faces.submit(poseStack, buffers);
         poseStack.popPose();
     }
 
     /** Notes a new clip, or the same one started over, and says how far the pose has eased in (1: fully). */
     private static float follow(Shown shown, Clip clip, GeoBone clock, float now) {
-        float x = clock.getPosX(), z = clock.getPosZ(), mark = clip.id() * 10f;
+        float x = GeoCompat.posX(clock), z = GeoCompat.posZ(clock), mark = clip.id() * 10f;
         if (shown.clip != clip) {
             takeOver(shown, clip, now);
             shown.fromZ = shown.before == null ? 0f : shown.before.id() * 10f;
@@ -242,7 +250,7 @@ final class CartographerProps {
      */
     private static void drawLeft(PoseStack poseStack, NpcEntity npc, Clip clip, Placed[] things, @Nullable Clip next, float left,
                                  @Nullable GeoBone rightArm, @Nullable GeoBone leftArm,
-                                 MultiBufferSource buffers, int light, int overlay) {
+                                 CookProps.Faces faces, SubmitNodeCollector buffers, int light, int overlay) {
         Placed[] drawn = new Placed[things.length];
         for (int i = 0; i < things.length; i++) {
             Track track = clip.tracks()[i];
@@ -260,7 +268,7 @@ final class CartographerProps {
                 shrink(at, left, track.model() <= SHEET_LAST ? last(clip, things, SHEET_MIDDLE) : null);
                 grip(track, at, arm, npc);
             }
-            draw(poseStack, npc, track.model(), at, buffers, light, overlay);
+            draw(poseStack, npc, track.model(), at, faces, buffers, light, overlay);
         }
     }
 
@@ -281,8 +289,11 @@ final class CartographerProps {
         ARM.translate(grip.position().x, grip.position().y, grip.position().z);
         ARM.mulPose(grip.rotation());
         ARM.mulPose(HeldItemGeoLayer.PLAYER_HAND);
-        Minecraft.getInstance().getItemRenderer().getModel(stack, npc.level(), npc, npc.getId()).getTransforms()
-                .getTransform(ItemDisplayContext.THIRD_PERSON_RIGHT_HAND).apply(false, ARM);
+        // PORT-CHECK: the hand transform is read through CookProps.ask; check in game that the shovel goes between a player's
+        // hold and the clip's without a jump.
+        CookProps.ask(stack, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, npc, npc).transform.apply(false, ARM.last());
+        // 1.21.11's transform ends at the corner of the item's box, a step 1.21.1 left to the drawing itself: taken back.
+        ARM.translate(0.5f, 0.5f, 0.5f);
         Matrix4f pose = ARM.last().pose();
         pose.getTranslation(CARRY.position);
         pose.getNormalizedRotation(CARRY.turn);
@@ -290,13 +301,13 @@ final class CartographerProps {
         return true;
     }
 
-    private static void draw(PoseStack poseStack, NpcEntity npc, int model, Placed at, MultiBufferSource buffers, int light, int overlay) {
+    private static void draw(PoseStack poseStack, NpcEntity npc, int model, Placed at, CookProps.Faces faces,
+                             SubmitNodeCollector buffers, int light, int overlay) {
         if (!at.visible()) return;
-        if (model < LOCATIONS.length) {
+        if (model < MODELS.size()) {
             CookProps.POSE.set(poseStack.last().pose()).translate(at.position).rotate(at.turn).scale(at.scale).translate(-0.5f, -0.5f, -0.5f);
             CookProps.NORMALS.set(poseStack.last().normal()).rotate(at.turn);
-            // The buffer items are drawn into: one of Minecraft's fixed ones, so the body's own stays open.
-            shape(model).write(buffers.getBuffer(Sheets.cutoutBlockSheet()), NO_TINTS, false, light, overlay);
+            shape(model).write(faces, NO_TINTS, false, light, overlay);
             return;
         }
         poseStack.pushPose();
@@ -305,11 +316,10 @@ final class CartographerProps {
         poseStack.scale(at.scale.x, at.scale.y, at.scale.z);
         if (model == POST) {
             poseStack.translate(-0.5f, -0.5f, -0.5f);
-            Minecraft.getInstance().getBlockRenderer().renderSingleBlock(post(npc.getMainHandItem()), poseStack, buffers, light, overlay);
+            CookProps.drawBlock(poseStack, post(npc.getMainHandItem()), buffers, light, overlay);
         } else {
             ItemStack stack = model == SHOVEL ? shovel(npc.getMainHandItem()) : model == SPYGLASS ? spyglass() : feather();
-            Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.NONE, light, overlay, poseStack,
-                    buffers, npc.level(), npc.getId());
+            CookProps.submitItem(poseStack, stack, ItemDisplayContext.NONE, npc, buffers, light, overlay);
         }
         poseStack.popPose();
     }
@@ -370,15 +380,15 @@ final class CartographerProps {
 
     /** Forgets the faces read before a resource reload. */
     private static void readNewModels() {
-        BakedModel missing = Minecraft.getInstance().getModelManager().getMissingModel();
-        if (missing == missingModel) return;
-        missingModel = missing;
+        Object missing = Minecraft.getInstance().getModelManager().getMissingBlockStateModel();
+        if (missing == missingModels) return;
+        missingModels = missing;
         Arrays.fill(SHAPES, null);
     }
 
     private static CookProps.Shape shape(int model) {
         if (SHAPES[model] == null)
-            SHAPES[model] = CookProps.Shape.of(Minecraft.getInstance().getModelManager().getModel(LOCATIONS[model]));
+            SHAPES[model] = CookProps.Shape.of(Minecraft.getInstance().getModelManager().getStandaloneModel(KEYS.get(model)));
         return SHAPES[model];
     }
 }

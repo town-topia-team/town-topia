@@ -207,7 +207,7 @@ public final class ThoughtBubbles {
     private static void recordWeather(NpcEntity npc, ServerLevel level, VillagerMemory memory, long gameTime) {
         if (level.isThundering())      note(npc, level, memory, MemoryTopic.STORM, gameTime);
         else if (level.isRaining())    note(npc, level, memory, MemoryTopic.RAIN, gameTime);
-        else if (level.isDay())        memory.record(MemoryTopic.FINE_WEATHER, gameTime);
+        else if (level.isBrightOutside())        memory.record(MemoryTopic.FINE_WEATHER, gameTime);
     }
 
     /** What a contented villager thinks about when nothing is wrong. */

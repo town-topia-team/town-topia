@@ -1,5 +1,7 @@
 package com.alex.test.entity.visitor;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.visitors.NomadLogic;
 import com.alex.test.village.visitors.NomadRecruitment;
@@ -75,14 +77,14 @@ public final class NomadEntity extends AbstractTravelerEntity {
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (level().isClientSide) return InteractionResult.CONSUME;
+        if (level().isClientSide()) return InteractionResult.CONSUME;
         if (com.alex.test.village.visitors.TravelerNight.isAsleep(this)) {
-            player.sendSystemMessage(Component.literal("This nomad is asleep. Come back in the morning."));
+            player.displayClientMessage(Component.literal("This nomad is asleep. Come back in the morning."), false);
             return InteractionResult.SUCCESS;
         }
         // Village claims 11a: no talk and no hiring for a player the village's owner listed as Hostile.
-        if (player instanceof ServerPlayer serverPlayer && villageId != null && serverPlayer.getServer() != null) {
-            VillageManager village = VillageManagerRegistry.get(serverPlayer.getServer()).get(villageId);
+        if (player instanceof ServerPlayer serverPlayer && villageId != null && serverPlayer.level().getServer() != null) {
+            VillageManager village = VillageManagerRegistry.get(serverPlayer.level().getServer()).get(villageId);
             if (com.alex.test.village.claims.ClaimLock.isHostileIn(serverPlayer, village)) {
                 com.alex.test.village.claims.ClaimLock.tellTravellerRefused(serverPlayer, village, false);
                 return InteractionResult.SUCCESS;
@@ -122,23 +124,23 @@ public final class NomadEntity extends AbstractTravelerEntity {
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
-        if (villageId != null) tag.putUUID(TAG_VILLAGE, villageId);
+    public void saveLegacy(CompoundTag tag) {
+        super.saveLegacy(tag);
+        if (villageId != null) LegacyNbt.putUUID(tag, TAG_VILLAGE, villageId);
     }
 
     @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
+    public void loadLegacy(CompoundTag tag) {
+        super.loadLegacy(tag);
         // A Nomad is a non-member by type. Clear any stale resident link from
         // an older/broken save rather than allowing the generic NPC loader to
         // revive it on the next server start.
         setVillageLink(null);
         setProfession(Profession.NONE);
-        villageId = tag.hasUUID(TAG_VILLAGE) ? tag.getUUID(TAG_VILLAGE) : null;
+        villageId = LegacyNbt.hasUUID(tag, TAG_VILLAGE) ? LegacyNbt.getUUID(tag, TAG_VILLAGE) : null;
         if (tag.contains(LEGACY_TAG_SPAWN_ORIGIN) && level() instanceof ServerLevel serverLevel) {
             setSpawnOrigin(serverLevel,
-                    net.minecraft.core.BlockPos.of(tag.getLong(LEGACY_TAG_SPAWN_ORIGIN)));
+                    net.minecraft.core.BlockPos.of(tag.getLongOr(LEGACY_TAG_SPAWN_ORIGIN, 0L)));
         }
     }
 }

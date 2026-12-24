@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
+import com.alex.test.util.Legacy;
 
 /**
  * Client: what a lumberjack's moves show and sound besides his body ({@link LumberMove.Cue}): thunks and chips, cracks
@@ -29,7 +30,7 @@ final class LumberSights {
     /** How far up the trunk its top is looked for, and how far from it leaves are taken from, in blocks. */
     private static final int CROWN_UP = 24, CROWN_OUT = 3;
     private static final int CROWN_TRIES = 90, CROWN_LEAVES = 36;
-    private static final ParticleOptions DUST = new DustParticleOptions(new Vector3f(0.72f, 0.72f, 0.70f), 0.5f);
+    private static final ParticleOptions DUST = Legacy.dust(new Vector3f(0.72f, 0.72f, 0.70f), 0.5f);
 
     private final NpcEntity npc;
     /** The two lowest logs, cracked (null: not); their crack numbers are this villager's alone. */

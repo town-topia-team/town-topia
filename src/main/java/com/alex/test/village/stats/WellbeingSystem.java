@@ -223,25 +223,25 @@ public final class WellbeingSystem {
     }
 
     public void load(VillagerStats stats, CompoundTag tag) {
-        stats.eveningBonus = Math.clamp(tag.getFloat(TAG_EVENING_BONUS), 0f, EVENING_BONUS_MAX);
-        stats.eveningBardCounted = tag.getBoolean(TAG_EVENING_BARD);
-        stats.sleepGainTotal = Math.max(0f, tag.getFloat(TAG_SLEEP_GAIN_TOTAL));
-        stats.sleepGainLeft = Math.clamp(tag.getFloat(TAG_SLEEP_GAIN_LEFT), 0f, stats.sleepGainTotal);
-        stats.sleepRolledTonight = tag.getBoolean(TAG_SLEEP_ROLLED);
+        stats.eveningBonus = Math.clamp(tag.getFloatOr(TAG_EVENING_BONUS, 0f), 0f, EVENING_BONUS_MAX);
+        stats.eveningBardCounted = tag.getBooleanOr(TAG_EVENING_BARD, false);
+        stats.sleepGainTotal = Math.max(0f, tag.getFloatOr(TAG_SLEEP_GAIN_TOTAL, 0f));
+        stats.sleepGainLeft = Math.clamp(tag.getFloatOr(TAG_SLEEP_GAIN_LEFT, 0f), 0f, stats.sleepGainTotal);
+        stats.sleepRolledTonight = tag.getBooleanOr(TAG_SLEEP_ROLLED, false);
         if (tag.contains(TAG_FOOD_JOY_DAY)) {
-            stats.foodJoyDay = tag.getLong(TAG_FOOD_JOY_DAY);
-            stats.foodJoyToday = tag.getFloat(TAG_FOOD_JOY_TODAY);
+            stats.foodJoyDay = tag.getLongOr(TAG_FOOD_JOY_DAY, 0L);
+            stats.foodJoyToday = tag.getFloatOr(TAG_FOOD_JOY_TODAY, 0f);
         }
         if (tag.contains(TAG_WELLBEING)) {
-            stats.wellbeing = tag.getFloat(TAG_WELLBEING);
+            stats.wellbeing = tag.getFloatOr(TAG_WELLBEING, 0f);
         } else if (tag.contains(LEGACY_HAPPINESS_TAG)
                 && tag.contains(LEGACY_MOTIVATION_TAG)) {
             stats.wellbeing = WellbeingBalance.migrate(
-                    tag.getFloat(LEGACY_HAPPINESS_TAG), tag.getFloat(LEGACY_MOTIVATION_TAG));
+                    tag.getFloatOr(LEGACY_HAPPINESS_TAG, 0f), tag.getFloatOr(LEGACY_MOTIVATION_TAG, 0f));
         } else if (tag.contains(LEGACY_HAPPINESS_TAG)) {
-            stats.wellbeing = tag.getFloat(LEGACY_HAPPINESS_TAG);
+            stats.wellbeing = tag.getFloatOr(LEGACY_HAPPINESS_TAG, 0f);
         } else if (tag.contains(LEGACY_MOTIVATION_TAG)) {
-            stats.wellbeing = tag.getFloat(LEGACY_MOTIVATION_TAG);
+            stats.wellbeing = tag.getFloatOr(LEGACY_MOTIVATION_TAG, 0f);
         }
     }
 }

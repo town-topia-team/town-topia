@@ -136,7 +136,7 @@ public final class EatActivity extends Activity {
 
         boolean seated = arrived
                 && !moveFailed(ctx, chair.approach())
-                && ctx.npc().distanceToSqr(chair.pos().getCenter()) <= SIT_REACH_SQ
+                && ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) <= SIT_REACH_SQ
                 && VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())
                 && ctx.npc().sitOnChair(chair.pos());
         VillageChairs.release(ctx.level(), chair.pos(), ctx.npc().getUUID());
@@ -155,7 +155,7 @@ public final class EatActivity extends Activity {
         for (VillageChairs.Chair c : VillageChairs.findNear(
                 ctx.level(), graph, ctx.npc().blockPosition(), CHAIR_RADIUS)) {
             if (!VillageChairs.isFreeFor(ctx.level(), c.pos(), ctx.npc().getUUID())) continue;
-            double d = ctx.npc().distanceToSqr(c.approach().getBottomCenter());
+            double d = ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atBottomCenterOf(c.approach()));
             if (d < bestDist) { bestDist = d; best = c; }
         }
         return best;

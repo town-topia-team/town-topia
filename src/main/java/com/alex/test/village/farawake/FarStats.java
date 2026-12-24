@@ -89,7 +89,7 @@ final class FarStats {
         ls.book.forEachHeld(chunk -> {
             if (!FarHolds.ready(sl, chunk)) loading[0]++;
         });
-        return sl.dimension().location() + " holds " + ls.book.heldCount() + " chunks ("
+        return sl.dimension().identifier() + " holds " + ls.book.heldCount() + " chunks ("
                 + loading[0] + " still loading, " + ls.book.waitingCount() + " waiting); last minute: new "
                 + ls.added + ", renewed " + ls.renewed + ", let go " + ls.forgotten + ", place waits " + ls.placeWaits
                 + ", extras moved " + ls.extraMoves + " (waited " + ls.extraWaits + ", sent " + ls.extraSynced

@@ -74,7 +74,7 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
      */
     private static final Set<String> BURNING = Stream.of(DamageTypes.IN_FIRE, DamageTypes.CAMPFIRE,
                     DamageTypes.LAVA, DamageTypes.LIGHTNING_BOLT, DamageTypes.ON_FIRE)
-            .map(type -> type.location().toString())
+            .map(type -> type.identifier().toString())
             .collect(Collectors.toUnmodifiableSet());
 
     /** Hits that share this key share one wait between chat messages. */
@@ -172,7 +172,7 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
 
     public static DamageCause of(NpcEntity npc, ServerLevel level, DamageSource source) {
         String key = source.typeHolder().unwrapKey()
-                .map(k -> k.location().toString())
+                .map(k -> k.identifier().toString())
                 .orElse(source.type().msgId());
         Entity who = source.getEntity();
         Entity what = source.getDirectEntity();
@@ -356,7 +356,7 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
                 Mth.floor(box.minX), Mth.floor(box.minY), Mth.floor(box.minZ),
                 Mth.floor(box.maxX), Mth.floor(box.maxY), Mth.floor(box.maxZ))) {
             if (!block.test(level.getBlockState(pos))) continue;
-            double distance = pos.getCenter().distanceToSqr(npc.position());
+            double distance = net.minecraft.world.phys.Vec3.atCenterOf(pos).distanceToSqr(npc.position());
             if (distance < bestDistance) {
                 bestDistance = distance;
                 best = pos.immutable();

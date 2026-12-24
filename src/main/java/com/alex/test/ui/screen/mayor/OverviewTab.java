@@ -33,6 +33,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The Overview tab, first in the row and the one the Mayor opens on: the village at a glance, for everyone who can
@@ -94,7 +96,7 @@ final class OverviewTab extends MayorPart {
 
     private void ask() {
         int mayor = screen.mayorId();
-        PacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
+        ClientPacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
     }
 
     /** The bottom of the page as last drawn, for the screen's page scroll. */
@@ -107,7 +109,7 @@ final class OverviewTab extends MayorPart {
         if (!seenSent) {
             // Told once it is really on screen (coming back from a room lands on Info instead): the mark goes.
             seenSent = true;
-            PacketDistributor.sendToServer(new MayorBookPayloads.SawOverview(menu.mayorId()));
+            ClientPacketDistributor.sendToServer(new MayorBookPayloads.SawOverview(menu.mayorId()));
         }
     }
 
@@ -183,20 +185,20 @@ final class OverviewTab extends MayorPart {
         int textW = width - (customise ? CUSTOMISE_W + 6 : 0);
         int nameY = y + (rowH - textH) / 2;
         Component name = ClientVillageNames.title(villageId);
-        graphics.drawString(font, trim(name == null ? "" : name.getString(), textW), x, nameY, TEXT, false);
+        LegacyGui.text(graphics, font, trim(name == null ? "" : name.getString(), textW), x, nameY, TEXT, false);
         int lineY = nameY + 8 + NAME_GAP;
         LandView land = menu.land();
         String owner = land == null || land.ownerName().isEmpty()
                 ? Tr.s("screen.dynamicvillages.mayor.overview.no_owner", "No owner yet")
                 : Tr.s("screen.dynamicvillages.mayor.overview.owner", "Owner: %s", land.ownerName());
         owner = trim(owner, textW);
-        graphics.drawString(font, owner, x, lineY, DIM, false);
+        LegacyGui.text(graphics, font, owner, x, lineY, DIM, false);
         long foundedAt = ClientVillageNames.foundedAt(villageId);
         boolean dateOnly = ClientVillageNames.foundedDateOnly(villageId);
         int ownerW = font.width(owner);
         if (foundedAt > 0 && textW - ownerW > 20) {
             String age = trim(" · " + FoundedDate.age(foundedAt, dateOnly).getString(), textW - ownerW);
-            graphics.drawString(font, age, x + ownerW, lineY, DIM, false);
+            LegacyGui.text(graphics, font, age, x + ownerW, lineY, DIM, false);
             if (inside(mouseX, mouseY, x, y, textW, rowH)) {
                 screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.overview.tip.founded_on",
                         "Founded on %s.\nThe real-life day a player first claimed this village\nor founded it with a Town Hall token.",
@@ -205,7 +207,7 @@ final class OverviewTab extends MayorPart {
         }
         lineY = y + rowH + 2;
         for (Component line : extra) {
-            graphics.drawString(font, trim(line.getString(), width), x, lineY, GOLD, false);
+            LegacyGui.text(graphics, font, trim(line.getString(), width), x, lineY, GOLD, false);
             lineY += LINE_H;
         }
         if (customise) {
@@ -238,14 +240,14 @@ final class OverviewTab extends MayorPart {
         boolean hovered = inside(mouseX, mouseY, x, y, width, CARD_H);
         if (click) {
             if (hovered) {
-                PacketDistributor.sendToServer(new MayorBookPayloads.Take(menu.mayorId()));
+                ClientPacketDistributor.sendToServer(new MayorBookPayloads.Take(menu.mayorId()));
                 menu.markBookAsked();
                 clicked = true;
             }
             return y + CARD_H;
         }
         if (!menu.bookTaken()) {
-            double wave = 0.5 + 0.5 * Math.sin(net.minecraft.Util.getMillis() / 350.0);
+            double wave = 0.5 + 0.5 * Math.sin(net.minecraft.util.Util.getMillis() / 350.0);
             int glow = (int) (70 + 185 * wave) << 24 | GOLD & 0xFFFFFF;
             graphics.fill(x - 1, y - 1, x + width + 1, y + CARD_H + 1, glow);
         }
@@ -254,10 +256,10 @@ final class OverviewTab extends MayorPart {
         graphics.renderFakeItem(new ItemStack(ModItems.MAYORS_BOOK.get()), x + 4, y + (CARD_H - 16) / 2);
         int textY = y + (CARD_H - 8) / 2;
         String label = Tr.s("screen.dynamicvillages.mayor.overview.take_book", "Take the Mayor's Book");
-        graphics.drawString(font, trim(label, width - 34), x + 24, textY, TEXT, false);
+        LegacyGui.text(graphics, font, trim(label, width - 34), x + 24, textY, TEXT, false);
         String about = Tr.s("screen.dynamicvillages.mayor.overview.take_book.about", "Your village in your pocket");
         int aboutX = x + width - 8 - font.width(about);
-        if (aboutX > x + 24 + font.width(label) + 12) graphics.drawString(font, about, aboutX, textY, MUTED, false);
+        if (aboutX > x + 24 + font.width(label) + 12) LegacyGui.text(graphics, font, about, aboutX, textY, MUTED, false);
         if (hovered) {
             screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.overview.tip.take_book",
                     "Free. It opens this window\nanywhere inside your village.\nLost it? Come back for another."))));
@@ -359,8 +361,8 @@ final class OverviewTab extends MayorPart {
         int textY = y + (CARD_H - 8) / 2;
         String value = trim(card.value(), width / 2);
         int valueW = font.width(value);
-        graphics.drawString(font, value, x + width - 6 - valueW, textY, TEXT, false);
-        graphics.drawString(font, trim(card.label(), width - 24 - valueW - 12), x + 24, textY, MUTED, false);
+        LegacyGui.text(graphics, font, value, x + width - 6 - valueW, textY, TEXT, false);
+        LegacyGui.text(graphics, font, trim(card.label(), width - 24 - valueW - 12), x + 24, textY, MUTED, false);
     }
 
     // ---------------------------------------------------------------------
@@ -428,7 +430,7 @@ final class OverviewTab extends MayorPart {
         List<Problem> problems = problems(villageId);
         if (problems.isEmpty()) return y - SECTION_GAP;
         if (graphics != null) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.overview.attention", "Needs attention"),
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.overview.attention", "Needs attention"),
                     x, y, GOLD, false);
         }
         int rowY = y + 11;
@@ -442,7 +444,7 @@ final class OverviewTab extends MayorPart {
             if (click) {
                 if (onShow) {
                     // Sent before the window closes: the server answers only someone who has it open.
-                    PacketDistributor.sendToServer(problem.show());
+                    ClientPacketDistributor.sendToServer(problem.show());
                     clicked = true;
                     screen.onClose();
                     return rowY;
@@ -455,7 +457,7 @@ final class OverviewTab extends MayorPart {
             } else {
                 graphics.fill(x, rowY, x + width, rowY + ROW_H, hovered ? ROW_HOVER : ROW);
                 int lineW = width - 12 - linkW - (problem.show() == null ? 0 : showW + 4);
-                graphics.drawString(font, trim(problem.line(), lineW), x + 6, rowY + 4, DENIED, false);
+                LegacyGui.text(graphics, font, trim(problem.line(), lineW), x + 6, rowY + 4, DENIED, false);
                 if (problem.show() != null) {
                     drawToggleButton(graphics, showX, rowY + 1, showW, ROW_H - 2, showMe, true, true, onShow);
                 }
@@ -466,7 +468,7 @@ final class OverviewTab extends MayorPart {
                     screen.setDeferredTooltip(tooltipLines(Component.literal(problem.line())));
                 }
                 if (problem.link() != null) {
-                    graphics.drawString(font, problem.link() + " >", x + width - linkW, rowY + 4, DIM, false);
+                    LegacyGui.text(graphics, font, problem.link() + " >", x + width - linkW, rowY + 4, DIM, false);
                 }
             }
             rowY += ROW_H + 2;
@@ -522,8 +524,8 @@ final class OverviewTab extends MayorPart {
                 clicked = true;
             }
         } else {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.overview.lately", "Lately"), x, y, GOLD, false);
-            graphics.drawString(font, all, x + width - allW, y, allHovered ? TEXT : DIM, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.overview.lately", "Lately"), x, y, GOLD, false);
+            LegacyGui.text(graphics, font, all, x + width - allW, y, allHovered ? TEXT : DIM, false);
         }
         int rowY = y + 11;
         // As many lines as fit down to the window's bottom (the 6 under them is what walk adds), never fewer than 3.
@@ -532,7 +534,7 @@ final class OverviewTab extends MayorPart {
         List<VillageLog.Entry> entries = lately(Math.max(MAX_LATELY, room / (ROW_H + 2)));
         if (entries.isEmpty()) {
             if (graphics != null) {
-                graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.overview.nothing_yet", "Nothing has happened yet."),
+                LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.mayor.overview.nothing_yet", "Nothing has happened yet."),
                         x + 6, rowY + 4, DIM, false);
             }
             return rowY + ROW_H;
@@ -545,12 +547,12 @@ final class OverviewTab extends MayorPart {
                 graphics.fill(x, rowY, x + width, rowY + ROW_H, ROW);
                 String day = Tr.s("screen.dynamicvillages.mayor.overview.day", "Day %s", Math.floorDiv(entry.dayTime(), 24000L) + 1);
                 int dayW = Math.max(46, font.width(day) + 8);
-                graphics.drawString(font, day, x + 6, rowY + 4, DIM, false);
+                LegacyGui.text(graphics, font, day, x + 6, rowY + 4, DIM, false);
                 boolean raidEnd = entry.kind() == VillageLog.Kind.RAID_WON || entry.kind() == VillageLog.Kind.RAID_LOST
                         || entry.kind() == VillageLog.Kind.RAID_LEFT;
                 int newW = fresh.stream().anyMatch(each -> each == entry) ? font.width(newWord) + 6 : 0;
-                if (newW > 0) graphics.drawString(font, newWord, x + width - newW, rowY + 4, GOLD, false);
-                graphics.drawString(font, trim(entry.line().getString(), width - 12 - dayW - newW), x + 6 + dayW, rowY + 4,
+                if (newW > 0) LegacyGui.text(graphics, font, newWord, x + width - newW, rowY + 4, GOLD, false);
+                LegacyGui.text(graphics, font, trim(entry.line().getString(), width - 12 - dayW - newW), x + 6 + dayW, rowY + 4,
                         raidEnd ? ACCENT : TEXT, false);
                 if (inside(mouseX, mouseY, x, rowY, width, ROW_H)) {
                     List<Component> tip = new ArrayList<>();

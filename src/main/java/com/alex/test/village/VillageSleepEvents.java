@@ -13,16 +13,17 @@ public final class VillageSleepEvents {
     public static void onSleepFinished(SleepFinishedTimeEvent event) {
         if (DynamicVillages.isServerStopping()
                 || !(event.getLevel() instanceof ServerLevel level)) return;
-        long skippedTicks = event.getNewTime() - level.getDayTime();
+        long newTime = event.getNewTime();
+        long skippedTicks = newTime - level.getDayTime();
         if (skippedTicks <= 0L) return;
 
         VillageManager singleton = VillageManager.INSTANCE;
         if (singleton.getLevel() == level) {
-            singleton.onPlayerSleepFinished(level, skippedTicks, event.getNewTime());
+            singleton.onPlayerSleepFinished(level, skippedTicks, newTime);
         }
         for (VillageManager village : VillageManagerRegistry.get(level.getServer()).all()) {
             if (village.getLevel() == level && !village.isDormantOrReconciling()) {
-                village.onPlayerSleepFinished(level, skippedTicks, event.getNewTime());
+                village.onPlayerSleepFinished(level, skippedTicks, newTime);
             }
         }
     }

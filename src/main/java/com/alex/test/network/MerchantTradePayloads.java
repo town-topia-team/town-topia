@@ -1,11 +1,13 @@
 package com.alex.test.network;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 
@@ -14,7 +16,7 @@ public final class MerchantTradePayloads {
 
     /** Client names only a catalog row and stack size; price is never trusted. */
     public record Sell(int merchantId, int offerIndex, boolean half) implements CustomPacketPayload {
-        public static final Type<Sell> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sell> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_sell"));
         public static final StreamCodec<FriendlyByteBuf, Sell> CODEC = new StreamCodec<>() {
             @Override public Sell decode(FriendlyByteBuf buf) {
@@ -31,7 +33,7 @@ public final class MerchantTradePayloads {
 
     /** A player buys one lot of the merchant's ware {@code wareIndex} (project 2 R7); stock and price checked there. */
     public record Buy(int merchantId, int wareIndex) implements CustomPacketPayload {
-        public static final Type<Buy> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Buy> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_buy"));
         public static final StreamCodec<FriendlyByteBuf, Buy> CODEC = new StreamCodec<>() {
             @Override public Buy decode(FriendlyByteBuf buf) {
@@ -48,21 +50,21 @@ public final class MerchantTradePayloads {
     /** A purchase's outcome: his stock left per ware and his purse. */
     public record BuyResult(int merchantId, boolean success, String message, List<Integer> left, int purse)
             implements CustomPacketPayload {
-        public static final Type<BuyResult> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<BuyResult> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_buy_result"));
         public static final StreamCodec<FriendlyByteBuf, BuyResult> CODEC = new StreamCodec<>() {
             @Override public BuyResult decode(FriendlyByteBuf buf) {
                 int id = buf.readVarInt();
                 boolean success = buf.readBoolean();
                 String message = buf.readUtf(160);
-                List<Integer> left = buf.readList(FriendlyByteBuf::readVarInt);
+                List<Integer> left = Legacy.readList(buf, FriendlyByteBuf::readVarInt);
                 return new BuyResult(id, success, message, List.copyOf(left), buf.readInt());
             }
             @Override public void encode(FriendlyByteBuf buf, BuyResult value) {
                 buf.writeVarInt(value.merchantId());
                 buf.writeBoolean(value.success());
                 buf.writeUtf(value.message(), 160);
-                buf.writeCollection(value.left(), (b, n) -> b.writeVarInt(n));
+                Legacy.writeCollection(buf, value.left(), (b, n) -> b.writeVarInt(n));
                 buf.writeInt(value.purse());
             }
         };
@@ -76,15 +78,15 @@ public final class MerchantTradePayloads {
     public record Result(int merchantId, boolean success, String message,
                          List<Integer> counts, List<Integer> prices, int purse, int credit)
             implements CustomPacketPayload {
-        public static final Type<Result> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Result> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "merchant_result"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Result> CODEC = new StreamCodec<>() {
             @Override public Result decode(RegistryFriendlyByteBuf buf) {
                 int id = buf.readVarInt();
                 boolean success = buf.readBoolean();
                 String message = buf.readUtf(160);
-                List<Integer> counts = buf.readList(FriendlyByteBuf::readVarInt);
-                List<Integer> prices = buf.readList(FriendlyByteBuf::readVarInt);
+                List<Integer> counts = Legacy.readList(buf, FriendlyByteBuf::readVarInt);
+                List<Integer> prices = Legacy.readList(buf, FriendlyByteBuf::readVarInt);
                 int purse = buf.readInt();
                 int credit = buf.readInt();
                 return new Result(id, success, message, List.copyOf(counts), List.copyOf(prices), purse, credit);
@@ -93,8 +95,8 @@ public final class MerchantTradePayloads {
                 buf.writeVarInt(value.merchantId());
                 buf.writeBoolean(value.success());
                 buf.writeUtf(value.message(), 160);
-                buf.writeCollection(value.counts(), (b, count) -> b.writeVarInt(count));
-                buf.writeCollection(value.prices(), (b, price) -> b.writeVarInt(price));
+                Legacy.writeCollection(buf, value.counts(), (b, count) -> b.writeVarInt(count));
+                Legacy.writeCollection(buf, value.prices(), (b, price) -> b.writeVarInt(price));
                 buf.writeInt(value.purse());
                 buf.writeInt(value.credit());
             }

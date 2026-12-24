@@ -1,5 +1,17 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.Tr;
 import com.alex.test.client.BardTrackPreview;
 import com.alex.test.ui.GenericSettingsMenu;
@@ -18,7 +30,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -30,14 +42,12 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.lwjgl.glfw.GLFW;
-
 /**
  * Renders generic profession settings in the same style as the hand-written
  * settings screens. The Tradesman displays its four schema rows together;
  * other professions retain section tabs.
  */
-public final class GenericSettingsScreen extends AbstractContainerScreen<GenericSettingsMenu> {
+public final class GenericSettingsScreen extends SizedContainerScreen<GenericSettingsMenu> {
 
     private static final int WIDTH = 302;
     private static final int HEIGHT = 205;
@@ -117,7 +127,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     private int saleScroll;
     private boolean draggingSaleScrollbar;
     /** The Sale items card whose keep number the bar under the list edits. */
-    @Nullable private ResourceLocation selectedSale;
+    @Nullable private Identifier selectedSale;
     private boolean showingSalesLog;
     private int logScroll;
     private static final int LOG_LIST_TOP = 84;
@@ -165,8 +175,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         addRenderableWidget(saleSearch);
     }
 
-    @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         if (isTradesman()) {
             renderTradesman(graphics, mouseX, mouseY);
             return;
@@ -376,7 +385,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         int infoBottom = y + TRADESMAN_SETTINGS_HEIGHT - 10;
         for (FormattedCharSequence line : font.split(Component.literal(tradesmanInfo()), rowWidth - 8)) {
             if (infoY + 9 > infoBottom) break;
-            graphics.drawString(font, line, rowX + 4, infoY, MUTED, false);
+            LegacyGui.text(graphics, font, line, rowX + 4, infoY, MUTED, false);
             infoY += 10;
         }
 
@@ -396,7 +405,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         if (selected) graphics.fill(x + 1, y + TAB_H - 2,
                 x + TRADESMAN_TAB_WIDTH - 1, y + TAB_H, ACCENT);
         graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 3);
-        graphics.drawString(font, label, x + 27, y + 8, TEXT, false);
+        LegacyGui.text(graphics, font, label, x + 27, y + 8, TEXT, false);
     }
 
     private void renderSaleItems(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -412,10 +421,10 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         if (items.isEmpty()) {
             boolean searching = !saleQuery.trim().isEmpty();
             int middle = y + SALE_LIST_TOP + (saleRows() * SALE_ROW_STEP - 2) / 2;
-            graphics.drawCenteredString(font, searching ? Tr.s("screen.dynamicvillages.trade.no_match", "No matching items") : Tr.s("screen.dynamicvillages.trade.no_items", "No sale items in storage yet"),
+            LegacyGui.drawCenteredString(graphics, font, searching ? Tr.s("screen.dynamicvillages.trade.no_match", "No matching items") : Tr.s("screen.dynamicvillages.trade.no_items", "No sale items in storage yet"),
                     x + TRADESMAN_WIDTH / 2, middle - 10, MUTED);
             // A search for dirt finds nothing: say why.
-            graphics.drawCenteredString(font, searching ? Tr.s("screen.dynamicvillages.trade.no_match.desc", "The merchant only buys what villagers make.")
+            LegacyGui.drawCenteredString(graphics, font, searching ? Tr.s("screen.dynamicvillages.trade.no_match.desc", "The merchant only buys what villagers make.")
                             : Tr.s("screen.dynamicvillages.trade.no_items.desc", "Search above to set an item up ahead of time."),
                     x + TRADESMAN_WIDTH / 2, middle + 2, MUTED);
         } else {
@@ -465,13 +474,13 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
 
         int textX = cardX + SALE_PAD + 20;
         int textWidth = switchX - SALE_PAD - textX;
-        String name = item.getDescription().getString();
-        graphics.drawString(font, fit(name, textWidth), textX, rowY + 3, TEXT, false);
+        String name = Legacy.itemName(item).getString();
+        LegacyGui.text(graphics, font, fit(name, textWidth), textX, rowY + 3, TEXT, false);
         String stored = row.count() > 0 ? Tr.s("screen.dynamicvillages.trade.stored", "%s stored", row.count()) : Tr.s("screen.dynamicvillages.trade.none_stored", "None stored yet");
-        graphics.drawString(font, fit(stored, textWidth), textX, rowY + 13, MUTED, false);
+        LegacyGui.text(graphics, font, fit(stored, textWidth), textX, rowY + 13, MUTED, false);
         if (row.keep() != TradesmanSalePolicy.AUTO && row.allowed()) {
             int ownX = textX + font.width(stored);
-            graphics.drawString(font, fit(isFood(item) ? Tr.s("screen.dynamicvillages.trade.keep_each", " · keep %s each", row.keep())
+            LegacyGui.text(graphics, font, fit(isFood(item) ? Tr.s("screen.dynamicvillages.trade.keep_each", " · keep %s each", row.keep())
                             : Tr.s("screen.dynamicvillages.trade.keep", " · keep %s", row.keep()),
                     textX + textWidth - ownX), ownX, rowY + 13, ACCENT, false);
         }
@@ -505,7 +514,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         String word = sell ? Tr.s("screen.dynamicvillages.trade.sell", "SELL") : Tr.s("screen.dynamicvillages.trade.keep_word", "KEEP");
         int areaX = sell ? x + 2 : knobX + knob;
         int areaW = SALE_SWITCH_W - 4 - knob;
-        graphics.drawString(font, word, areaX + (areaW - font.width(word) + 1) / 2,
+        LegacyGui.text(graphics, font, word, areaX + (areaW - font.width(word) + 1) / 2,
                 y + (SALE_SWITCH_H - 7) / 2, sell ? 0xFF0F3D1C : KEEP, false);
     }
 
@@ -527,7 +536,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         graphics.fill(bx, by, bx + SALE_BAR_WIDTH, by + SALE_BAR_HEIGHT, ROW);
         GenericSettingsMenu.SaleItem row = selectedSaleRow();
         if (row == null) {
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.trade.bar.pick", "Click an item above to set how many to keep."),
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.trade.bar.pick", "Click an item above to set how many to keep."),
                     bx + SALE_BAR_WIDTH / 2, by + (SALE_BAR_HEIGHT - 8) / 2, MUTED);
             return null;
         }
@@ -542,24 +551,24 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         String label = food ? Tr.s("screen.dynamicvillages.trade.bar.keep_per_villager", "Keep per villager") : Tr.s("screen.dynamicvillages.trade.bar.keep_at_least", "Keep at least");
         int labelX = at[0] - 5 - font.width(label);
         int nameX = bx + 26;
-        graphics.drawString(font, fit(item.getDescription().getString(), labelX - 6 - nameX),
+        LegacyGui.text(graphics, font, fit(Legacy.itemName(item).getString(), labelX - 6 - nameX),
                 nameX, cy + 4, TEXT, false);
-        graphics.drawString(font, label, labelX, cy + 4, active ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, label, labelX, cy + 4, active ? TEXT : MUTED, false);
 
         int button = active ? BUTTON : 0xFF2A2A2A;
         int buttonText = active ? TEXT : MUTED;
         graphics.fill(at[0], cy, at[0] + 18, cy + SALE_BUTTON_H, button);
         graphics.fill(at[2], cy, at[2] + 18, cy + SALE_BUTTON_H, button);
-        graphics.drawString(font, "-", at[0] + 7, cy + 4, buttonText, false);
-        graphics.drawString(font, "+", at[2] + 6, cy + 4, buttonText, false);
+        LegacyGui.text(graphics, font, "-", at[0] + 7, cy + 4, buttonText, false);
+        LegacyGui.text(graphics, font, "+", at[2] + 6, cy + 4, buttonText, false);
         graphics.fill(at[1], cy, at[1] + SALE_VALUE_W, cy + SALE_BUTTON_H, INSET);
         String value = Integer.toString(shownKeep(row, item));
-        graphics.drawString(font, value, at[1] + (SALE_VALUE_W - font.width(value) + 1) / 2, cy + 4,
+        LegacyGui.text(graphics, font, value, at[1] + (SALE_VALUE_W - font.width(value) + 1) / 2, cy + 4,
                 active && own ? TEXT : MUTED, false);
         boolean autoOn = active && own;
         graphics.fill(at[3], cy, at[3] + SALE_AUTO_W, cy + SALE_BUTTON_H, autoOn ? BUTTON : 0xFF2A2A2A);
         String auto = Tr.s("screen.dynamicvillages.trade.bar.auto", "Auto");
-        graphics.drawString(font, auto, at[3] + (SALE_AUTO_W - font.width(auto) + 1) / 2, cy + 4,
+        LegacyGui.text(graphics, font, auto, at[3] + (SALE_AUTO_W - font.width(auto) + 1) / 2, cy + 4,
                 autoOn ? TEXT : MUTED, false);
 
         int kept = keptBack(row, item);
@@ -581,7 +590,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         } else {
             summary = Tr.s("screen.dynamicvillages.trade.bar.items", "Keeps %1$s. Up to %2$s of %3$s can be sold.", kept, sellable(row, item), row.count());
         }
-        graphics.drawString(font, fit(summary, SALE_BAR_WIDTH - 12), bx + 6, by + 26, MUTED, false);
+        LegacyGui.text(graphics, font, fit(summary, SALE_BAR_WIDTH - 12), bx + 6, by + 26, MUTED, false);
 
         if (mouseY >= cy && mouseY < cy + SALE_BUTTON_H) {
             if (mouseX >= at[0] && mouseX < at[2] + 18) {
@@ -697,7 +706,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         GenericSettingsMenu.SaleItem row = selectedSaleRow();
         if (row == null || !row.allowed()) return;
         Item item = BuiltInRegistries.ITEM.getOptional(row.id()).orElse(Items.AIR);
-        int step = hasShiftDown() ? 1 : isFood(item) ? 4 : 8;
+        int step = LegacyGui.hasShiftDown() ? 1 : isFood(item) ? 4 : 8;
         int next = TradesmanSalePolicy.clampKeep(item, shownKeep(row, item) + direction * step);
         if (row.keep() != TradesmanSalePolicy.AUTO && next == row.keep()) return;
         setSaleKeep(row, next);
@@ -705,7 +714,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
 
     private void setSaleKeep(GenericSettingsMenu.SaleItem row, int keep) {
         menu.setSaleKeepClient(row.id(), keep);
-        PacketDistributor.sendToServer(new GenericSettingsPayloads.SaleKeepUpdate(
+        ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.SaleKeepUpdate(
                 menu.villagerId(), row.id(), keep));
     }
 
@@ -760,18 +769,18 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
 
         TradesmanLedger.Snapshot ledger = menu.ledger();
         int right = x + SALE_SCROLLBAR_X - 2;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.trade.log.earned", "Earned in total: %s emeralds", ledger.totalEmeralds()),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.trade.log.earned", "Earned in total: %s emeralds", ledger.totalEmeralds()),
                 x + SALE_CARD_X, y + 59, TEXT, false);
         String sold = Tr.s("screen.dynamicvillages.trade.log.sold", "Items sold: %s", ledger.totalItems());
-        graphics.drawString(font, sold, right - font.width(sold), y + 59, MUTED, false);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.trade.log.desc", "Sales to the merchant, newest first."),
+        LegacyGui.text(graphics, font, sold, right - font.width(sold), y + 59, MUTED, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.trade.log.desc", "Sales to the merchant, newest first."),
                 x + SALE_CARD_X, y + 71, MUTED, false);
 
         List<LogRow> rows = salesLogRows();
         if (rows.isEmpty()) {
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.trade.log.none", "No sales yet"),
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.trade.log.none", "No sales yet"),
                     x + TRADESMAN_WIDTH / 2, y + 150, MUTED);
-            graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.trade.log.none.desc", "The tradesman sells when the merchant visits."),
+            LegacyGui.drawCenteredString(graphics, font, Tr.s("screen.dynamicvillages.trade.log.none.desc", "The tradesman sells when the merchant visits."),
                     x + TRADESMAN_WIDTH / 2, y + 162, MUTED);
             return;
         }
@@ -785,11 +794,11 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             int rowY = y + LOG_LIST_TOP + visible * LOG_ROW_STEP;
             if (row.sale() == null) {
                 graphics.fill(left, rowY, right, rowY + LOG_ROW_HEIGHT, TAB_SELECTED);
-                graphics.drawString(font, Tr.s("screen.dynamicvillages.trade.log.day", "Day %s", row.day()), left + 6, rowY + 5, TEXT, false);
+                LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.trade.log.day", "Day %s", row.day()), left + 6, rowY + 5, TEXT, false);
                 String totals = row.daySales() == 1
                         ? Tr.s("screen.dynamicvillages.trade.log.day_one", "1 sale, %s emeralds", row.dayEmeralds())
                         : Tr.s("screen.dynamicvillages.trade.log.day_many", "%1$s sales, %2$s emeralds", row.daySales(), row.dayEmeralds());
-                graphics.drawString(font, totals, right - 6 - font.width(totals), rowY + 5, KEEP, false);
+                LegacyGui.text(graphics, font, totals, right - 6 - font.width(totals), rowY + 5, KEEP, false);
                 continue;
             }
             TradesmanLedger.Entry sale = row.sale();
@@ -798,23 +807,23 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                     && mouseY >= rowY && mouseY < rowY + LOG_ROW_HEIGHT;
             graphics.fill(left, rowY, right, rowY + LOG_ROW_HEIGHT, hovered ? ROW_HOVER : ROW);
             graphics.renderFakeItem(new ItemStack(item), left + 3, rowY + 1);
-            String name = item.getDescription().getString();
+            String name = Legacy.itemName(item).getString();
             // A tag for a sell box sale and for a price away from normal ("Box 70%").
             String tag = sale.percent() != 100
                     ? (sale.sellBox() ? Tr.s("screen.dynamicvillages.trade.log.box_percent", "Box %s%%", sale.percent()) : sale.percent() + "%")
                     : sale.sellBox() ? Tr.s("screen.dynamicvillages.trade.log.sell_box", "Sell box") : "";
             if (!tag.isEmpty()) {
                 int tagColour = sale.percent() < 100 ? 0xFFE07070 : sale.percent() > 100 ? GREEN : KEEP;
-                graphics.drawString(font, fit(name, 92), left + 24, rowY + 5, TEXT, false);
-                graphics.drawString(font, tag, left + 122, rowY + 5, tagColour, false);
+                LegacyGui.text(graphics, font, fit(name, 92), left + 24, rowY + 5, TEXT, false);
+                LegacyGui.text(graphics, font, tag, left + 122, rowY + 5, tagColour, false);
             } else {
-                graphics.drawString(font, fit(name, 140), left + 24, rowY + 5, TEXT, false);
+                LegacyGui.text(graphics, font, fit(name, 140), left + 24, rowY + 5, TEXT, false);
             }
-            graphics.drawString(font, "x" + sale.count(), left + 172, rowY + 5, MUTED, false);
-            graphics.drawString(font, clock(sale.dayTime()), left + 214, rowY + 5, MUTED, false);
+            LegacyGui.text(graphics, font, "x" + sale.count(), left + 172, rowY + 5, MUTED, false);
+            LegacyGui.text(graphics, font, clock(sale.dayTime()), left + 214, rowY + 5, MUTED, false);
             graphics.renderFakeItem(new ItemStack(Items.EMERALD), right - 19, rowY + 1);
             String earned = "+" + sale.emeralds();
-            graphics.drawString(font, earned, right - 22 - font.width(earned), rowY + 5, GREEN, false);
+            LegacyGui.text(graphics, font, earned, right - 22 - font.width(earned), rowY + 5, GREEN, false);
         }
         if (maxScroll > 0) {
             int trackTop = y + LOG_LIST_TOP;
@@ -859,7 +868,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                 continue;
             }
             Item item = BuiltInRegistries.ITEM.getOptional(row.id()).orElse(Items.AIR);
-            if (item.getDescription().getString().toLowerCase(Locale.ROOT).contains(query)
+            if (Legacy.itemName(item).getString().toLowerCase(Locale.ROOT).contains(query)
                     || row.id().toString().toLowerCase(Locale.ROOT).contains(query)) {
                 matches.add(row);
             }
@@ -889,7 +898,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         // Scissored, so a name is uncovered as its tab glides open rather than jumping in.
         graphics.enableScissor(x + TAB_TEXT_X, y, x + width - TAB_TEXT_PAD, y + TAB_H);
         String shown = SettingsText.sectionTitle(menu.schema(), label);
-        graphics.drawString(font, fit(shown, Math.max(textRoom, font.width(shown))), x + TAB_TEXT_X, y + 8,
+        LegacyGui.text(graphics, font, fit(shown, Math.max(textRoom, font.width(shown))), x + TAB_TEXT_X, y + 8,
                 TEXT, false);
         graphics.disableScissor();
     }
@@ -997,7 +1006,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             graphics.renderItem(new ItemStack(icon), x + 4, y + 2);
             labelX = x + 24;
         }
-        graphics.drawString(font, fit(line.label(), width - 78 - (labelX - x - 7)), labelX, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(line.label(), width - 78 - (labelX - x - 7)), labelX, y + 6, TEXT, false);
 
         boolean enabled = line.boolValue();
         // The last entry on in a keep-one list is greyed: it cannot be switched off.
@@ -1007,7 +1016,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         graphics.fill(switchX, y + 4, switchX + 34, y + 16, switchColor);
         int knobX = enabled ? switchX + 22 : switchX + 2;
         graphics.fill(knobX, y + 5, knobX + 10, y + 15, locked ? 0xFFB0B0B0 : 0xFFFFFFFF);
-        graphics.drawString(font, enabled ? Tr.s("screen.dynamicvillages.settings.on", "ON")
+        LegacyGui.text(graphics, font, enabled ? Tr.s("screen.dynamicvillages.settings.on", "ON")
                 : Tr.s("screen.dynamicvillages.settings.off", "OFF"), switchX - 24, y + 6,
                 locked ? 0xFF8A8A8A : enabled ? GREEN : RED, false);
     }
@@ -1035,19 +1044,19 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         int valueX = layout[1];
         int valueWidth = layout[2];
         int plusX = layout[3];
-        graphics.drawString(font, fit(line.label(), minusX - x - 12), x + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, fit(line.label(), minusX - x - 12), x + 7, y + 6, TEXT, false);
 
         graphics.fill(minusX, y + 3, minusX + 18, y + 17, BUTTON);
         graphics.fill(plusX, y + 3, plusX + 18, y + 17, BUTTON);
-        graphics.drawString(font, "-", minusX + 7, y + 6, TEXT, false);
-        graphics.drawString(font, "+", plusX + 6, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, "-", minusX + 7, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, "+", plusX + 6, y + 6, TEXT, false);
 
         String value = line.row().kind() == SettingsSchema.RowKind.CHOICE
                 ? SettingsText.option(menu.schema(), line.row(), line.row().tierNames().get(Math.clamp(line.intValue(),
                         0, line.row().tierNames().size() - 1)))
                 : line.row().ticksAsSeconds() ? seconds(line.intValue())
                 : Integer.toString(line.intValue());
-        graphics.drawString(font, value, valueX + (valueWidth - font.width(value)) / 2, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, value, valueX + (valueWidth - font.width(value)) / 2, y + 6, TEXT, false);
     }
 
     /** Ticks as seconds with at most one decimal: 60 is "3s", 50 is "2.5s". */
@@ -1088,7 +1097,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                 && !com.alex.test.village.villagers.miner.settings.MinerSettingsSchema.WANTED_ORES.equals(setting)) {
             return null;
         }
-        ResourceLocation id = ResourceLocation.tryParse(line.entryId());
+        Identifier id = Identifier.tryParse(line.entryId());
         if (id == null) return null;
         Item item = BuiltInRegistries.ITEM.getOptional(id).orElse(Items.AIR);
         return item == Items.AIR ? null : item;
@@ -1124,17 +1133,23 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         if (saleSearch != null && saleSearch.visible && saleSearch.isFocused()
-                && keyCode != GLFW.GLFW_KEY_ESCAPE) {
-            saleSearch.keyPressed(keyCode, scanCode, modifiers);
+                && keyCode != InputConstants.KEY_ESCAPE) {
+            saleSearch.keyPressed(event);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (isTradesman()) {
             if (button == 0 && mouseY >= topPos + TAB_Y && mouseY < topPos + TAB_Y + TAB_H) {
                 for (int page = 0; page < 3; page++) {
@@ -1175,7 +1190,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                         if (mouseX >= switchX) {
                             boolean allowed = !row.allowed();
                             menu.setSaleItemClient(row.id(), allowed);
-                            PacketDistributor.sendToServer(new GenericSettingsPayloads.SaleItemUpdate(
+                            ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.SaleItemUpdate(
                                     menu.villagerId(), row.id(), allowed));
                         }
                         return true;
@@ -1185,10 +1200,10 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                     if (saleSearch != null) saleSearch.setFocused(false);
                     return true;
                 }
-                return super.mouseClicked(mouseX, mouseY, button);
+                return super.mouseClicked(event, doubleClick);
             }
             if (button == 0 && clickTradesmanRow(mouseX, mouseY)) return true;
-            return super.mouseClicked(mouseX, mouseY, button);
+            return super.mouseClicked(event, doubleClick);
         }
         if (button == 0) {
             int clicked = tabAt(mouseX, mouseY);
@@ -1200,7 +1215,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         // Before the scrollbar: the Music tab's lines are many, but it draws no list or scrollbar.
         if (onBardMusic()) {
             if (button == 0 && bardMusic.mouseClicked(leftPos, topPos, mouseX, mouseY)) return true;
-            return super.mouseClicked(mouseX, mouseY, button);
+            return super.mouseClicked(event, doubleClick);
         }
 
         if (button == 0 && maxScroll() > 0 && insideScrollbar(mouseX, mouseY)) {
@@ -1242,7 +1257,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     private boolean clickTradesmanRow(double mouseX, double mouseY) {
@@ -1305,7 +1320,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
 
     private void sendUpdate(int sectionIndex, int lineIndex) {
         GenericSettingsMenu.RowLine line = menu.line(sectionIndex, lineIndex);
-        PacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
+        ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
                 menu.villagerId(), line.row().settingId(), line.encodeValue()));
     }
 
@@ -1315,8 +1330,10 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     }
 
     @Override
-    public boolean mouseDragged(
-            double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingSaleScrollbar) {
             updateSaleScrollFromMouse(mouseY);
             return true;
@@ -1326,11 +1343,14 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             return true;
         }
         if (button == 0 && onBardMusic() && bardMusic.mouseDragged(topPos, mouseY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingSaleScrollbar) {
             draggingSaleScrollbar = false;
             return true;
@@ -1340,7 +1360,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
             return true;
         }
         if (button == 0 && bardMusic != null && bardMusic.mouseReleased()) return true;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -1389,7 +1409,7 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, title, titleLabelX, titleLabelY, TEXT, false);
+        LegacyGui.text(graphics, font, title, titleLabelX, titleLabelY, TEXT, false);
     }
 
     private int visibleRows() {

@@ -201,7 +201,7 @@ final class DruidSaplings {
             boolean growsTree = state.getValue(SaplingBlock.STAGE) == 1;
             // For a square, vanilla looks for the 2x2 around the sapling it is
             // given, so the corner stands for all four.
-            sapling.advanceTree(level, pos, state, level.random);
+            sapling.advanceTree(level, pos, state, level.getRandom());
             if (growsTree) {
                 return level.getBlockState(pos).getBlock() instanceof SaplingBlock
                         ? Growth.BLOCKED : Growth.TREE;

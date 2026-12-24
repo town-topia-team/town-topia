@@ -204,7 +204,7 @@ final class DetailCull {
     /** A new frame: last frame's heights on screen become the cut-offs this frame ranks by. */
     private static void rank(int frame) {
         rankFrame = frame;
-        rankMillis = net.minecraft.Util.getMillis();
+        rankMillis = net.minecraft.util.Util.getMillis();
         int n = sized;
         int full = budgetFull;
         int mid = budgetMid <= 0 ? Integer.MAX_VALUE : Math.max(full, budgetMid);

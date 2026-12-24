@@ -1,5 +1,11 @@
 package com.alex.test.village.economy;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -47,8 +53,8 @@ import java.util.UUID;
  */
 public final class MarketMemory extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_market";
-    private static final SavedData.Factory<MarketMemory> FACTORY =
-            new SavedData.Factory<>(MarketMemory::new, MarketMemory::load, null);
+    private static final SavedDataType<MarketMemory> FACTORY =
+            LegacySavedData.type(DATA_NAME, MarketMemory::new, MarketMemory::load, MarketMemory::save);
 
     /** Lot counts below this are forgotten. */
     private static final double FORGET_BELOW = 0.02;
@@ -76,7 +82,7 @@ public final class MarketMemory extends SavedData {
     private final Map<UUID, VillageMarket> villages = new HashMap<>();
 
     public static MarketMemory get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     // -------------------------------------------------------------------------
@@ -398,49 +404,48 @@ public final class MarketMemory extends SavedData {
 
     private static MarketMemory load(CompoundTag tag, HolderLookup.Provider registries) {
         MarketMemory memory = new MarketMemory();
-        ListTag list = tag.getList("Villages", Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, "Villages", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            if (!entry.hasUUID("Id")) continue;
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, "Id")) continue;
             VillageMarket market = new VillageMarket();
-            market.day = entry.contains("Day") ? entry.getLong("Day") : Long.MIN_VALUE;
-            market.ranDry = entry.getBoolean("RanDry");
+            market.day = entry.contains("Day") ? entry.getLongOr("Day", 0L) : Long.MIN_VALUE;
+            market.ranDry = entry.getBooleanOr("RanDry", false);
             // Older saves rounded up first and could be below zero: that is forgiven.
-            market.creditCents = Math.clamp(entry.getInt("Credit"), 0, 99);
-            CompoundTag change = entry.getCompound("Change");
-            for (String key : change.getAllKeys()) {
-                int cents = Math.clamp(change.getInt(key), 0, 99);
+            market.creditCents = Math.clamp(entry.getIntOr("Credit", 0), 0, 99);
+            CompoundTag change = entry.getCompoundOrEmpty("Change");
+            for (String key : change.keySet()) {
+                int cents = Math.clamp(change.getIntOr(key, 0), 0, 99);
                 UUID player = parseUuid(key);
                 if (player != null && cents > 0) market.playerChange.put(player, cents);
             }
-            CompoundTag roundedUp = entry.getCompound("RoundedUp");
-            for (String key : roundedUp.getAllKeys()) {
+            CompoundTag roundedUp = entry.getCompoundOrEmpty("RoundedUp");
+            for (String key : roundedUp.keySet()) {
                 UUID player = parseUuid(key);
-                if (player != null && roundedUp.hasUUID(key)) market.roundedUpBy.put(player, roundedUp.getUUID(key));
+                if (player != null && LegacyNbt.hasUUID(roundedUp, key)) market.roundedUpBy.put(player, LegacyNbt.getUUID(roundedUp, key));
             }
-            CompoundTag sold = entry.getCompound("Sold");
-            for (String key : sold.getAllKeys()) {
-                double lots = sold.getDouble(key);
+            CompoundTag sold = entry.getCompoundOrEmpty("Sold");
+            for (String key : sold.keySet()) {
+                double lots = sold.getDoubleOr(key, 0d);
                 if (lots >= FORGET_BELOW) market.sold.put(key, lots);
             }
             // Older saves have no "Paid": other goods simply rise 0 until new sales.
-            CompoundTag paid = entry.getCompound("Paid");
-            for (String key : paid.getAllKeys()) {
-                double cents = paid.getDouble(key);
+            CompoundTag paid = entry.getCompoundOrEmpty("Paid");
+            for (String key : paid.keySet()) {
+                double cents = paid.getDoubleOr(key, 0d);
                 if (cents >= FORGET_BELOW_CENTS) market.paid.put(key, cents);
             }
-            memory.villages.put(entry.getUUID("Id"), market);
+            memory.villages.put(LegacyNbt.getUUID(entry, "Id"), market);
         }
         return memory;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         for (Map.Entry<UUID, VillageMarket> entry : villages.entrySet()) {
             VillageMarket market = entry.getValue();
             CompoundTag saved = new CompoundTag();
-            saved.putUUID("Id", entry.getKey());
+            LegacyNbt.putUUID(saved, "Id", entry.getKey());
             if (market.day != Long.MIN_VALUE) saved.putLong("Day", market.day);
             if (market.ranDry) saved.putBoolean("RanDry", true);
             if (market.creditCents != 0) saved.putInt("Credit", market.creditCents);
@@ -450,7 +455,7 @@ public final class MarketMemory extends SavedData {
             if (!change.isEmpty()) saved.put("Change", change);
             CompoundTag roundedUp = new CompoundTag();
             for (Map.Entry<UUID, UUID> by : market.roundedUpBy.entrySet())
-                roundedUp.putUUID(by.getKey().toString(), by.getValue());
+                LegacyNbt.putUUID(roundedUp, by.getKey().toString(), by.getValue());
             if (!roundedUp.isEmpty()) saved.put("RoundedUp", roundedUp);
             CompoundTag sold = new CompoundTag();
             for (Map.Entry<String, Double> lots : market.sold.entrySet()) sold.putDouble(lots.getKey(), lots.getValue());

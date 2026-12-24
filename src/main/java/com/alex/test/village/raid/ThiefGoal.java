@@ -13,9 +13,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
-import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.npc.villager.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -530,7 +530,7 @@ final class ThiefGoal extends Goal {
         face(foe.getEyePosition());
         if (reach && thief.clip() == ThiefClip.KNIFE_STAND && ThiefMath.cuts(thief.clipTicks())) {
             level.playSound(null, thief, SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.HOSTILE, 0.5F, 1.4F);
-            thief.doHurtTarget(foe);
+            thief.doHurtTarget(level, foe);
         }
     }
 

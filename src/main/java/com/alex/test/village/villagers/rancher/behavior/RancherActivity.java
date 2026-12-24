@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher.behavior;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.LegacyModId;
@@ -43,11 +45,12 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Chicken;
-import net.minecraft.world.entity.animal.Cow;
-import net.minecraft.world.entity.animal.MushroomCow;
-import net.minecraft.world.entity.animal.Pig;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.chicken.Chicken;
+// A mooshroom is no longer a Cow in 1.21.11: AbstractCow is what 1.21.1's Cow covered.
+import net.minecraft.world.entity.animal.cow.AbstractCow;
+import net.minecraft.world.entity.animal.cow.MushroomCow;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -435,7 +438,7 @@ public final class RancherActivity extends WorkActivity {
         switch (job.type) {
             case SHEAR -> performShear(ctx, animal);
             case FEED -> performFeed(ctx, animal);
-            case MILK -> performMilk(ctx, (Cow) target);
+            case MILK -> performMilk(ctx, (AbstractCow) target);
             case EGG -> performLayEgg(ctx, animal);
             case SHED -> performShed(ctx, animal);
         }
@@ -552,7 +555,7 @@ public final class RancherActivity extends WorkActivity {
             case EGG -> Items.EGG;
             // The loose hair is the cow's: a mooshroom's is as red or brown as its mushrooms.
             case SHED -> !(animal instanceof MushroomCow mooshroom) ? Items.LEATHER
-                    : mooshroom.getVariant() == MushroomCow.MushroomType.BROWN
+                    : mooshroom.getVariant() == MushroomCow.Variant.BROWN
                             ? Items.BROWN_MUSHROOM_BLOCK : Items.RED_MUSHROOM_BLOCK;
             case FEED -> job.food == null ? Items.AIR : job.food;
         });
@@ -618,8 +621,8 @@ public final class RancherActivity extends WorkActivity {
         if (room <= 0) return;
         sheep.setSheared(true);
         // Skill adds a chance of one more wool to vanilla's 1-3.
-        int sheared = 1 + ctx.level().random.nextInt(3)
-                + (ctx.level().random.nextDouble() < RancherBalance.extraWoolChance(level(ctx)) ? 1 : 0);
+        int sheared = 1 + ctx.level().getRandom().nextInt(3)
+                + (ctx.level().getRandom().nextDouble() < RancherBalance.extraWoolChance(level(ctx)) ? 1 : 0);
         int wool = Math.min(room, sheared);
         ctx.npc().getInventory().addItem(com.alex.test.village.tokens.VillageItemOwnership.produce(
                 new ItemStack(RanchAnimals.woolFor(sheep), wool), ctx.mgr()));
@@ -648,7 +651,7 @@ public final class RancherActivity extends WorkActivity {
         }
         if (!free) job.food = food;
         target.setInLove(null);
-        ctx.level().playSound(null, target.blockPosition(), SoundEvents.GENERIC_EAT,
+        ctx.level().playSound(null, target.blockPosition(), SoundEvents.GENERIC_EAT.value(),
                 SoundSource.NEUTRAL, 0.8f, 1.0f);
         diary(ctx, "RANCH fed " + target.getType().getDescription().getString()
                 + (free ? " (no food: Master Rancher)" : " with " + food.getDescriptionId()));
@@ -686,7 +689,7 @@ public final class RancherActivity extends WorkActivity {
      * We mirror that exactly instead of inventing a timer — the bucket supply
      * itself is what limits how much a rancher can milk per trip.
      */
-    private void performMilk(Context ctx, Cow cow) {
+    private void performMilk(Context ctx, AbstractCow cow) {
         // Checked before the bucket is spent, or a full pack lost both.
         if (!canMilk(ctx) || !consumeItem(ctx, Items.BUCKET)) return;
         ctx.npc().getInventory().addItem(com.alex.test.village.tokens.VillageItemOwnership.produce(
@@ -746,7 +749,7 @@ public final class RancherActivity extends WorkActivity {
         markShed(cow, ctx.level().getGameTime());
         // Fine Hides: sometimes a second leather, when it fits.
         int hides = 1;
-        if (ctx.level().random.nextDouble() < RancherBalance.secondHideChance(level(ctx))
+        if (ctx.level().getRandom().nextDouble() < RancherBalance.secondHideChance(level(ctx))
                 && ctx.npc().getInventory().addItem(com.alex.test.village.tokens.VillageItemOwnership.produce(
                         new ItemStack(Items.LEATHER), ctx.mgr()))) {
             hides = 2;
@@ -777,7 +780,7 @@ public final class RancherActivity extends WorkActivity {
                 if (!animal.isBaby() || animal.getAge() >= 0) continue;
                 CompoundTag data = animal.getPersistentData();
                 if (data.contains(GROW_NBT_KEY)) {
-                    long span = Math.min(GROW_BOOST_MAX_SPAN, Math.max(0L, now - data.getLong(GROW_NBT_KEY)));
+                    long span = Math.min(GROW_BOOST_MAX_SPAN, Math.max(0L, now - data.getLongOr(GROW_NBT_KEY, 0L)));
                     int boost = (int) Math.round(span * RancherBalance.GROW_BOOST);
                     if (boost > 0) animal.setAge(Math.min(0, animal.getAge() + boost));
                 }
@@ -881,9 +884,9 @@ public final class RancherActivity extends WorkActivity {
                 // fetch-from-storage pattern as breeding food below. Only
                 // while the cook wants milk for a cake: the bucket is used up
                 // in it, and milk nobody bakes with only fills a chest.
-                Cow milkTarget = null;
+                AbstractCow milkTarget = null;
                 for (Animal animal : animals) {
-                    if (animal instanceof Cow cow && !cow.isBaby() && free(ctx, animal)) { milkTarget = cow; break; }
+                    if (animal instanceof AbstractCow cow && !cow.isBaby() && free(ctx, animal)) { milkTarget = cow; break; }
                 }
                 int milkWanted = milkTarget == null ? 0 : BucketNeeds.milkWanted(ctx.mgr(), ctx.level());
                 if (milkWanted > 0 && roomFor(ctx, Items.MILK_BUCKET) > 0) {
@@ -1135,7 +1138,7 @@ public final class RancherActivity extends WorkActivity {
         CompoundTag data = animal.getPersistentData();
         LegacyModId.renameKey(data, LEGACY_EGG_NBT_KEY, EGG_NBT_KEY);
         return !data.contains(EGG_NBT_KEY)
-                || ctx.level().getGameTime() - data.getLong(EGG_NBT_KEY)
+                || ctx.level().getGameTime() - data.getLongOr(EGG_NBT_KEY, 0L)
                         >= RancherBalance.eggIntervalTicks(level(ctx));
     }
 
@@ -1154,7 +1157,7 @@ public final class RancherActivity extends WorkActivity {
     public static Long lastEggTick(Animal chicken) {
         CompoundTag data = chicken.getPersistentData();
         LegacyModId.renameKey(data, LEGACY_EGG_NBT_KEY, EGG_NBT_KEY);
-        return data.contains(EGG_NBT_KEY) ? data.getLong(EGG_NBT_KEY) : null;
+        return data.contains(EGG_NBT_KEY) ? data.getLongOr(EGG_NBT_KEY, 0L) : null;
     }
 
     /** Game time of the cow's last combed hide, or null when it never shed one (ready). For the away calculator. */
@@ -1162,15 +1165,15 @@ public final class RancherActivity extends WorkActivity {
     public static Long lastShedTick(Animal cow) {
         CompoundTag data = cow.getPersistentData();
         LegacyModId.renameKey(data, LEGACY_SHED_NBT_KEY, SHED_NBT_KEY);
-        return data.contains(SHED_NBT_KEY) ? data.getLong(SHED_NBT_KEY) : null;
+        return data.contains(SHED_NBT_KEY) ? data.getLongOr(SHED_NBT_KEY, 0L) : null;
     }
 
     private static boolean readyToShed(Animal animal, long gameTime) {
-        if (!(animal instanceof Cow) || animal.isBaby()) return false;
+        if (!(animal instanceof AbstractCow) || animal.isBaby()) return false;
         CompoundTag data = animal.getPersistentData();
         LegacyModId.renameKey(data, LEGACY_SHED_NBT_KEY, SHED_NBT_KEY);
         if (!data.contains(SHED_NBT_KEY)) return true; // never sheded yet
-        return gameTime - data.getLong(SHED_NBT_KEY) >= SHED_INTERVAL_TICKS;
+        return gameTime - data.getLongOr(SHED_NBT_KEY, 0L) >= SHED_INTERVAL_TICKS;
     }
 
     // =========================================================================
@@ -1328,7 +1331,7 @@ public final class RancherActivity extends WorkActivity {
 
                 boolean hasCow = false;
                 for (Animal animal : animals) {
-                    if (animal instanceof Cow cow && !cow.isBaby() && free(ctx, animal)) { hasCow = true; break; }
+                    if (animal instanceof AbstractCow cow && !cow.isBaby() && free(ctx, animal)) { hasCow = true; break; }
                 }
                 if (hasCow && (countItem(ctx, Items.BUCKET) >= 1 || bucketsFetchable(ctx) > 0)
                         && roomFor(ctx, Items.MILK_BUCKET) > 0
@@ -1382,7 +1385,7 @@ public final class RancherActivity extends WorkActivity {
                     if (!shears && animal instanceof Sheep sheep && sheep.readyForShearing() && free(ctx, animal)) {
                         sheepNoShears = true;
                     }
-                    if (animal instanceof Cow cow && !cow.isBaby() && free(ctx, animal)
+                    if (animal instanceof AbstractCow cow && !cow.isBaby() && free(ctx, animal)
                             && countItem(ctx, Items.BUCKET) < 1 && bucketsFetchable(ctx) <= 0
                             && BucketNeeds.milkWanted(ctx.mgr(), ctx.level()) > 0) {
                         cowNoBucket = true;

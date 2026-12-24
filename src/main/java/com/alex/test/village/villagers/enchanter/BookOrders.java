@@ -1,5 +1,11 @@
 package com.alex.test.village.villagers.enchanter;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageDays;
@@ -55,8 +61,8 @@ import java.util.UUID;
  */
 public final class BookOrders extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_book_orders";
-    private static final SavedData.Factory<BookOrders> FACTORY =
-            new SavedData.Factory<>(BookOrders::new, BookOrders::load, null);
+    private static final SavedDataType<BookOrders> FACTORY =
+            LegacySavedData.type(DATA_NAME, BookOrders::new, BookOrders::load, BookOrders::save);
 
     public static final int MAX_ROWS = 16;
     public static final int MAX_ONCE = 16;
@@ -117,7 +123,7 @@ public final class BookOrders extends SavedData {
     private final Map<UUID, Deque<Done>> history = new HashMap<>();
 
     public static BookOrders get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     // =========================================================================
@@ -153,7 +159,7 @@ public final class BookOrders extends SavedData {
         order.placed = now;
         if (by != null) {
             order.orderedBy = by.getUUID();
-            order.orderedByName = by.getGameProfile().getName();
+            order.orderedByName = by.getGameProfile().name();
         }
         orders.add(order);
         setDirty();
@@ -247,7 +253,7 @@ public final class BookOrders extends SavedData {
 
     /** Marks a book as made for {@code order}, with a line saying who for. */
     private static void mark(ItemStack book, Order order) {
-        CustomData.update(DataComponents.CUSTOM_DATA, book, tag -> tag.putUUID(TAG_ORDER, order.id));
+        CustomData.update(DataComponents.CUSTOM_DATA, book, tag -> LegacyNbt.putUUID(tag, TAG_ORDER, order.id));
         if (!order.orderedByName.isEmpty()) {
             book.set(DataComponents.LORE, new ItemLore(List.of(
                     Component.literal("Made for " + order.orderedByName).withStyle(
@@ -259,13 +265,14 @@ public final class BookOrders extends SavedData {
     public static boolean isOrdered(ItemStack stack) {
         if (!stack.is(Items.ENCHANTED_BOOK)) return false;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.getUnsafe().hasUUID(TAG_ORDER);
+        return data != null && LegacyNbt.hasUUID(data.copyTag(), TAG_ORDER);
     }
 
     @Nullable
     private static UUID orderOf(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data != null && data.getUnsafe().hasUUID(TAG_ORDER) ? data.getUnsafe().getUUID(TAG_ORDER) : null;
+        CompoundTag tag = data == null ? null : data.copyTag();
+        return tag != null && LegacyNbt.hasUUID(tag, TAG_ORDER) ? LegacyNbt.getUUID(tag, TAG_ORDER) : null;
     }
 
     // =========================================================================
@@ -364,18 +371,17 @@ public final class BookOrders extends SavedData {
     // Saving
     // =========================================================================
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag villages = new ListTag();
         Set<UUID> ids = new LinkedHashSet<>(byVillage.keySet());
         ids.addAll(history.keySet());
         for (UUID village : ids) {
             CompoundTag entry = new CompoundTag();
-            entry.putUUID("village", village);
+            LegacyNbt.putUUID(entry, "village", village);
             ListTag rows = new ListTag();
             for (Order order : byVillage.getOrDefault(village, List.of())) {
                 CompoundTag r = new CompoundTag();
-                r.putUUID("id", order.id);
+                LegacyNbt.putUUID(r, "id", order.id);
                 r.putString("kind", order.kind);
                 r.putInt("level", order.level);
                 r.putInt("count", order.count);
@@ -385,7 +391,7 @@ public final class BookOrders extends SavedData {
                 r.putInt("held", order.held);
                 r.putInt("stored", order.stored);
                 r.putBoolean("announced", order.announced);
-                if (order.orderedBy != null) r.putUUID("by", order.orderedBy);
+                if (order.orderedBy != null) LegacyNbt.putUUID(r, "by", order.orderedBy);
                 r.putString("byName", order.orderedByName);
                 r.putLong("placed", order.placed);
                 rows.add(r);
@@ -411,36 +417,36 @@ public final class BookOrders extends SavedData {
 
     private static BookOrders load(CompoundTag tag, HolderLookup.Provider registries) {
         BookOrders orders = new BookOrders();
-        ListTag villages = tag.getList("villages", Tag.TAG_COMPOUND);
+        ListTag villages = LegacyNbt.list(tag, "villages", Tag.TAG_COMPOUND);
         for (int i = 0; i < villages.size(); i++) {
-            CompoundTag entry = villages.getCompound(i);
-            if (!entry.hasUUID("village")) continue;
-            UUID village = entry.getUUID("village");
+            CompoundTag entry = villages.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, "village")) continue;
+            UUID village = LegacyNbt.getUUID(entry, "village");
             List<Order> list = new ArrayList<>();
-            ListTag saved = entry.getList("orders", Tag.TAG_COMPOUND);
+            ListTag saved = LegacyNbt.list(entry, "orders", Tag.TAG_COMPOUND);
             for (int j = 0; j < saved.size(); j++) {
-                CompoundTag r = saved.getCompound(j);
-                if (!r.hasUUID("id") || EnchantBooks.byId(r.getString("kind")) == null) continue;
-                Order order = new Order(r.getUUID("id"), r.getString("kind"), Math.max(1, r.getInt("level")));
-                order.count = Math.max(1, r.getInt("count"));
-                order.once = r.getBoolean("once");
-                order.made = r.getInt("made");
-                order.collected = r.getInt("collected");
-                order.held = r.getInt("held");
-                order.stored = r.getInt("stored");
-                order.announced = r.getBoolean("announced");
-                if (r.hasUUID("by")) order.orderedBy = r.getUUID("by");
-                order.orderedByName = r.getString("byName");
-                order.placed = r.getLong("placed");
+                CompoundTag r = saved.getCompoundOrEmpty(j);
+                if (!LegacyNbt.hasUUID(r, "id") || EnchantBooks.byId(r.getStringOr("kind", "")) == null) continue;
+                Order order = new Order(LegacyNbt.getUUID(r, "id"), r.getStringOr("kind", ""), Math.max(1, r.getIntOr("level", 0)));
+                order.count = Math.max(1, r.getIntOr("count", 0));
+                order.once = r.getBooleanOr("once", false);
+                order.made = r.getIntOr("made", 0);
+                order.collected = r.getIntOr("collected", 0);
+                order.held = r.getIntOr("held", 0);
+                order.stored = r.getIntOr("stored", 0);
+                order.announced = r.getBooleanOr("announced", false);
+                if (LegacyNbt.hasUUID(r, "by")) order.orderedBy = LegacyNbt.getUUID(r, "by");
+                order.orderedByName = r.getStringOr("byName", "");
+                order.placed = r.getLongOr("placed", 0L);
                 list.add(order);
             }
             if (!list.isEmpty()) orders.byVillage.put(village, list);
             Deque<Done> done = new ArrayDeque<>();
-            ListTag finished = entry.getList("history", Tag.TAG_COMPOUND);
+            ListTag finished = LegacyNbt.list(entry, "history", Tag.TAG_COMPOUND);
             for (int j = 0; j < finished.size(); j++) {
-                CompoundTag r = finished.getCompound(j);
-                done.addLast(new Done(r.getString("kind"), r.getInt("level"), r.getInt("count"),
-                        r.getInt("outcome"), r.getString("by"), r.getLong("finished")));
+                CompoundTag r = finished.getCompoundOrEmpty(j);
+                done.addLast(new Done(r.getStringOr("kind", ""), r.getIntOr("level", 0), r.getIntOr("count", 0),
+                        r.getIntOr("outcome", 0), r.getStringOr("by", ""), r.getLongOr("finished", 0L)));
             }
             if (!done.isEmpty()) orders.history.put(village, done);
         }

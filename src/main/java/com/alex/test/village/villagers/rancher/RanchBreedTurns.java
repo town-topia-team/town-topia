@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.rancher;
 
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.village.building.RanchBuilding;
 import net.minecraft.world.entity.EntityType;
 

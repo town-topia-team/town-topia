@@ -39,7 +39,7 @@ public final class TownHallHangers {
         boolean freshInFrame = isTownHall(inFrame) && !VillageTokenBinding.isBound(inFrame);
         if (!hanging && !freshInFrame) return;
         byFrame.values().removeIf(hanger -> nowTick - hanger.atTick() > KEEP_TICKS);
-        byFrame.put(frame.getUUID(), new Hanger(player.getUUID(), player.getGameProfile().getName(), nowTick));
+        byFrame.put(frame.getUUID(), new Hanger(player.getUUID(), player.getGameProfile().name(), nowTick));
     }
 
     /** The player who hung the token in this frame, forgotten once asked. */

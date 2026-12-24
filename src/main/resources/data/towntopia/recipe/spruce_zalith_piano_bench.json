@@ -2,8 +2,11 @@
   "type": "minecraft:crafting_shaped",
   "category": "building",
   "key": {
-    "P": { "item": "minecraft:spruce_planks" },
-    "L": [ { "item": "minecraft:stripped_spruce_log" }, { "item": "minecraft:stripped_spruce_wood" } ]
+    "P": "minecraft:spruce_planks",
+    "L": [
+      "minecraft:stripped_spruce_log",
+      "minecraft:stripped_spruce_wood"
+    ]
   },
   "pattern": [
     "PPP",

@@ -1,5 +1,13 @@
 package com.alex.test.entity;
 
+import net.minecraft.world.level.storage.ValueInput;
+
+import net.minecraft.world.level.storage.ValueOutput;
+
+import com.alex.test.util.Legacy;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.AnimationBlend;
 import com.alex.test.animation.FastController;
@@ -91,9 +99,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animatable.manager.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.object.PlayState;
 import software.bernie.geckolib.animation.RawAnimation;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
@@ -812,7 +820,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // starts at a per-villager offset so a freshly loaded village is not in lockstep.
         walkController = new PhasedLoopController<>(this, "walk_controller", BLEND, state -> {
             noteBuildLoad();
-            if (isInWaterOrBubble() || isChairSeated()) {
+            if (isInWater() || isChairSeated()) {
                 return stopWalk(false);
             }
             // An animation over this one is easing out (OverlayBlend): sit it out,
@@ -836,14 +844,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 return stopWalk(false);
             }
             // Coming back from any of those: blend in from the pose on screen.
-            resumeWalk(state.getController());
+            resumeWalk(track(state));
             reloadWalkWhenLegsHandedBack(state);
             if (anim == VillagerAnimationState.EAT) {
                 // The eat clip keys the upper body, head and both arms. A sad villager
                 // keeps its sad idle underneath for the legs; the eat controller is
                 // registered later and wins on everything it keys.
                 playingSadWalk = false;
-                state.getController().setAnimation(ANIM_SAD_IDLE);
+                track(state).setAnimation(ANIM_SAD_IDLE);
                 return PlayState.CONTINUE;
             }
             if (isWalkingForAnimation(state) || isHurryHop() || walksOnTheSpot()) {
@@ -853,7 +861,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     playingSadWalk = false;
                     playingPacedWalk = false;
                     playingHurry = shownHurryGait();
-                    state.getController().setAnimation(hurry);
+                    track(state).setAnimation(hurry);
                     return PlayState.CONTINUE;
                 }
                 playingHurry = HurryGait.NONE;
@@ -861,7 +869,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     // A block in his arms: sad or not, he walks under its weight, the legs with the ground.
                     playingSadWalk = false;
                     playingPacedWalk = true;
-                    state.getController().setAnimation(ANIM_BUILDER_CARRY);
+                    track(state).setAnimation(ANIM_BUILDER_CARRY);
                     return PlayState.CONTINUE;
                 }
                 playingSadWalk = isSad() && hasSadWalkClip();
@@ -871,7 +879,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                         || anim == VillagerAnimationState.PLAY_VIOLIN
                         || anim == VillagerAnimationState.PLAY_FLUTE
                         || anim == VillagerAnimationState.PLAY_GUITAR);
-                state.getController().setAnimation(playingSadWalk ? ANIM_SAD_WALK : ANIM_WALK);
+                track(state).setAnimation(playingSadWalk ? ANIM_SAD_WALK : ANIM_WALK);
                 return PlayState.CONTINUE;
             }
             // Standing still is a pose too. Without this the villager snapped to its
@@ -880,7 +888,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             playingSadWalk = false;
             playingPacedWalk = false;
             playingHurry = HurryGait.NONE;
-            state.getController().setAnimation(loadUpSince >= 0 ? ANIM_BUILDER_CARRY_STAND
+            track(state).setAnimation(loadUpSince >= 0 ? ANIM_BUILDER_CARRY_STAND
                     : isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE);
             return PlayState.CONTINUE;
         });
@@ -899,47 +907,47 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedWorkAnimationSequence) {
                     // Over the enchanter's next writing move its trance runs on; it does not start afresh.
-                    if (tranceState() == null) state.getController().forceAnimationReset();
+                    if (tranceState() == null) track(state).forceAnimationReset();
                     renderedWorkAnimationSequence = sequence;
                     workClipStartTick = tickCount;
                     if (getAnimation().isBuilderWork()) noteBuilderClip();
                     if (getAnimation().isBongos()
-                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
-                        keep.startLate(bongoClipLate(sequence, state.getPartialTick()));
+                            && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        keep.startLate(bongoClipLate(sequence, state.renderState().getPartialTick()));
                     }
                     if (getAnimation().isDruidWork()
-                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
-                        double late = druidMoveLate(sequence, state.getPartialTick());
+                            && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        double late = druidMoveLate(sequence, state.renderState().getPartialTick());
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
                     }
                     if (getAnimation().isSmithProps() && sequence == seenWorkSequence
-                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
-                        double late = lateInMove(tickCount - seenWorkSequenceTick + state.getPartialTick(),
+                            && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        double late = lateInMove(tickCount - seenWorkSequenceTick + state.renderState().getPartialTick(),
                                 getAnimation() == VillagerAnimationState.SMITH_TEND);
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
                     }
                     if (getAnimation().isTeacherWork()
-                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                            && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
                         seeTeacherMove();
-                        double late = lateInMove(tickCount - teacherMoveSeenTick + state.getPartialTick(),
+                        double late = lateInMove(tickCount - teacherMoveSeenTick + state.renderState().getPartialTick(),
                                 getAnimation().isTeacherLoop(), teacherBlend);
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
-                        teacherMoveStart = tickCount + state.getPartialTick() - late;
+                        teacherMoveStart = tickCount + state.renderState().getPartialTick() - late;
                     }
                     // Not the led walk, which comes without a number of its own; and a preview plays on a track that starts at 0.
                     if ((getAnimation().isRanchWork() || getAnimation().isButcherWork() && getAnimation() != VillagerAnimationState.BUTCHER_LEAD_WALK)
-                            && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                            && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
                         double late = sequence == seenWorkSequence && sawWorkBegin && !isProfessionAnimationPreview()
-                                ? lateInPlay(tickCount - seenWorkSequenceTick + state.getPartialTick()) : 0;
+                                ? lateInPlay(tickCount - seenWorkSequenceTick + state.renderState().getPartialTick()) : 0;
                         keep.startLate(late);
-                        propMoveStart = tickCount + state.getPartialTick() - late;
+                        propMoveStart = tickCount + state.renderState().getPartialTick() - late;
                     }
                 }
-                if (enchanterAnew && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
-                    double late = enchanterClipLate(state.getPartialTick());
+                if (enchanterAnew && track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                    double late = enchanterClipLate(state.renderState().getPartialTick());
                     if (late > 0) {
                         keep.forceAnimationReset();
                         keep.startLate(late);
@@ -954,7 +962,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     : guardClips.shieldUp() ? guardClips.shieldBlend()
                     : getAnimation().isBuilderWork() ? builderBlend
                     : getAnimation().isTeacherWork() ? teacherBlend : BLEND;
-            return workBlend.handle(state.getController(), clip, in, tickCount,
+            return workBlend.handle(track(state), clip, in, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).setAnimationSpeedHandler(npc -> {
             if (npc.workBlend.blendingOut() || npc.guardClips.shieldUp()) return 1.0;
@@ -974,11 +982,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (clip != null) {
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedCastSequence) {
-                    state.getController().forceAnimationReset();
+                    track(state).forceAnimationReset();
                     renderedCastSequence = sequence;
                 }
             }
-            return castBlend.handle(state.getController(), clip, VillagerAnimationState.CAST_BLEND_TICKS,
+            return castBlend.handle(track(state), clip, VillagerAnimationState.CAST_BLEND_TICKS,
                     tickCount, canBlendOut(), () -> baseClip(state));
         }).setAnimationSpeedHandler(npc -> npc.getAnimation() == VillagerAnimationState.CAST
                 ? npc.workClipSpeed() : 1.0));
@@ -996,8 +1004,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     sleepStopped = true;
                     return PlayState.STOP;
                 }
-                resumeSleep(state.getController(), true);
-                state.getController().setAnimation(ANIM_CHAIR_SIT);
+                resumeSleep(track(state), true);
+                track(state).setAnimation(ANIM_CHAIR_SIT);
                 return PlayState.CONTINUE;
             }
             VillagerAnimationState sitState = getAnimation();
@@ -1009,41 +1017,41 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     || sitState.isWallSleep()) {
                 // Getting into bed stays as it was: the body is laid flat at once,
                 // and limbs easing in on a body that has already turned look wrong.
-                resumeSleep(state.getController(), sitState != VillagerAnimationState.SLEEP_LYING_DOWN);
+                resumeSleep(track(state), sitState != VillagerAnimationState.SLEEP_LYING_DOWN);
             } else {
                 sleepStopped = true;
             }
             switch (getAnimation()) {
                 case SITDOWN -> {
-                    state.getController().setAnimation(ANIM_SITDOWN);
+                    track(state).setAnimation(ANIM_SITDOWN);
                     return PlayState.CONTINUE;
                 }
                 case CHAIR_SIT -> {
-                    state.getController().setAnimation(ANIM_CHAIR_SIT);
+                    track(state).setAnimation(ANIM_CHAIR_SIT);
                     return PlayState.CONTINUE;
                 }
                 case SLEEP_SITTING_DOWN -> {
-                    state.getController().setAnimation(ANIM_SLEEP_SITTING_DOWN);
+                    track(state).setAnimation(ANIM_SLEEP_SITTING_DOWN);
                     return PlayState.CONTINUE;
                 }
                 case SITUP -> {
-                    state.getController().setAnimation(ANIM_SITUP);
+                    track(state).setAnimation(ANIM_SITUP);
                     return PlayState.CONTINUE;
                 }
                 case SLEEP_LYING_DOWN -> {
-                    state.getController().setAnimation(ANIM_SLEEP_LYING_DOWN);
+                    track(state).setAnimation(ANIM_SLEEP_LYING_DOWN);
                     return PlayState.CONTINUE;
                 }
                 case WALL_SITDOWN -> {
-                    state.getController().setAnimation(ANIM_WALL_SITDOWN);
+                    track(state).setAnimation(ANIM_WALL_SITDOWN);
                     return PlayState.CONTINUE;
                 }
                 case WALL_SLEEP -> {
-                    state.getController().setAnimation(ANIM_WALL_SLEEP);
+                    track(state).setAnimation(ANIM_WALL_SLEEP);
                     return PlayState.CONTINUE;
                 }
                 case WALL_SITUP -> {
-                    state.getController().setAnimation(ANIM_WALL_SITUP);
+                    track(state).setAnimation(ANIM_WALL_SITUP);
                     return PlayState.CONTINUE;
                 }
                 default -> { return PlayState.STOP; }
@@ -1057,14 +1065,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 int sequence = getEatAnimationSequence();
                 if (sequence != renderedEatAnimationSequence) {
                     renderedEatAnimationSequence = sequence;
-                    state.getController().forceAnimationReset();
+                    track(state).forceAnimationReset();
                     eatClipStartTick = tickCount;
                 } else if (!eatClipRunning) {
                     eatClipStartTick = tickCount;
                 }
             }
             eatClipRunning = clip != null;
-            return eatBlend.handle(state.getController(), clip, FLOURISH, tickCount,
+            return eatBlend.handle(track(state), clip, FLOURISH, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }));
 
@@ -1080,14 +1088,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 if (renderedLibraryMove != libraryMoveNumber) {
                     renderedLibraryMove = libraryMoveNumber;
                     carryStep.reset();
-                    double late = lateInLibraryMove(tickCount - libraryMoveSeenTick + state.getPartialTick());
-                    state.getController().forceAnimationReset();
-                    if (state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) keep.startLate(late);
-                    libraryMoveStart = tickCount + state.getPartialTick() - late;
+                    double late = lateInLibraryMove(tickCount - libraryMoveSeenTick + state.renderState().getPartialTick());
+                    track(state).forceAnimationReset();
+                    if (track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep) keep.startLate(late);
+                    libraryMoveStart = tickCount + state.renderState().getPartialTick() - late;
                 }
             }
             libraryHeldBody = clip != null && getAnimation() != VillagerAnimationState.LIB_CARRY && !isChairSeated();
-            return readBlend.handle(state.getController(), clip, clip != null ? libraryBlend : BLEND, tickCount,
+            return readBlend.handle(track(state), clip, clip != null ? libraryBlend : BLEND, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).ledBy(this::carryStepTicks)
                 .setAnimationSpeedHandler(npc -> npc.readBlend.blendingOut() || npc.libraryMove == null ? 1.0 : npc.workClipSpeed()));
@@ -1099,9 +1107,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // A talk's moves (TalkClips) start afresh with every new number of TALK_STYLE, which also says how fast and how big.
         controllers.add(new FastController<NpcEntity>(this, "gesture_controller", FLOURISH, state -> {
             RawAnimation clip = gestureClip();
-            if (talkClipRestarting()) state.getController().forceAnimationReset();
+            if (talkClipRestarting()) track(state).forceAnimationReset();
             if (getAnimation().isTalk()) renderedTalkStyle = this.entityData.get(TALK_STYLE);
-            return gestureBlend.handle(state.getController(), clip, FLOURISH, tickCount,
+            return gestureBlend.handle(track(state), clip, FLOURISH, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).sizedBy((npc, clip) -> npc.getAnimation().isTalk() && com.alex.test.animation.TalkClips.isTalk(clip)
                 ? com.alex.test.village.social.TalkManner.size(npc.entityData.get(TALK_STYLE)) : 1.0)
@@ -1119,18 +1127,18 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (clip == ANIM_WASH) {
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedWashSequence) {
-                    state.getController().forceAnimationReset();
+                    track(state).forceAnimationReset();
                     renderedWashSequence = sequence;
                 }
             } else if (clip != null && (getAnimation().isCookWork() || getAnimation().isCartoWork())) {
                 int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
                 if (sequence != renderedCookSequence) {
-                    state.getController().forceAnimationReset();
+                    track(state).forceAnimationReset();
                     renderedCookSequence = sequence;
-                    if (getAnimation().isCookProps()) propMoveStart = tickCount + state.getPartialTick();
+                    if (getAnimation().isCookProps()) propMoveStart = tickCount + state.renderState().getPartialTick();
                 }
             }
-            return craftBlend.handle(state.getController(), clip, BLEND, tickCount,
+            return craftBlend.handle(track(state), clip, BLEND, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).setAnimationSpeedHandler(npc -> npc.getAnimation().isCookWork() ? npc.workClipSpeed() : 1.0));
 
@@ -1154,9 +1162,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
             if (clip != renderedMocapClip) {
                 renderedMocapClip = clip;
-                state.getController().forceAnimationReset();
+                track(state).forceAnimationReset();
             }
-            state.getController().setAnimation(MOCAP_ANIMATIONS[clip]);
+            track(state).setAnimation(MOCAP_ANIMATIONS[clip]);
             return PlayState.CONTINUE;
         }));
 
@@ -1164,7 +1172,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // can still rotate the selected nose. Skins without extra nose artwork
         // keep nose_1 through the model's texture-support query.
         controllers.add(new FastController<>(this, "nose_variant_controller", 0, state -> {
-            state.getController().setAnimation(ANIM_NOSE_VARIANTS);
+            track(state).setAnimation(ANIM_NOSE_VARIANTS);
             return PlayState.CONTINUE;
         }));
 
@@ -1182,10 +1190,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             var clip = clips.stream().filter(c -> c.state() == getAnimation()).findFirst().orElse(clips.getFirst());
             int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
             if (sequence != renderedProfessionPreviewSequence) {
-                state.getController().forceAnimationReset();
+                track(state).forceAnimationReset();
                 renderedProfessionPreviewSequence = sequence;
             }
-            state.getController().setAnimation(clip.animation());
+            track(state).setAnimation(clip.animation());
             return PlayState.CONTINUE;
         }).setAnimationSpeedHandler(npc -> (double) npc.entityData.get(WORK_ANIMATION_SPEED) * npc.getAnimation().clipPace()));
     }
@@ -1531,7 +1539,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * handoff needs it); otherwise when {@link AnimationBlend.Group#RESUME} is
      * on. Never out of bed: the body stands up at once, as before.
      */
-    private void resumeWalk(AnimationController<NpcEntity> controller) {
+    private void resumeWalk(FastController<NpcEntity> controller) {
         if (!walkStopped) return;
         boolean reload = walkReloadForOverlay
                 || (AnimationBlend.enabled(AnimationBlend.Group.RESUME) && !walkStoppedForBed);
@@ -1552,10 +1560,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * it blend in from the pose on screen instead. A clip that simply ends is
      * {@link OverlayBlend}'s, as before.
      */
-    private void reloadWalkWhenLegsHandedBack(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private void reloadWalkWhenLegsHandedBack(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         RawAnimation clip = workClip(state);
         boolean holdsLegs = clip != null && clipKeysLegs(clip);
-        if (workClipHeldLegs && !holdsLegs && clip != null) state.getController().forceAnimationReset();
+        if (workClipHeldLegs && !holdsLegs && clip != null) track(state).forceAnimationReset();
         workClipHeldLegs = holdsLegs;
     }
 
@@ -1569,9 +1577,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         String key = file + "#" + name;
         Boolean known = CLIP_KEYS_LEGS.get(key);
         if (known != null) return known;
-        var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
-        var anims = cache == null ? null
-                : cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, file));
+        var anims = villagerAnimations(file);
         var anim = anims == null ? null : anims.getAnimation(name);
         // Not loaded yet: ask again next frame rather than remember a wrong answer.
         if (anim == null) return false;
@@ -1584,7 +1590,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** The sleep controller's version of {@link #resumeWalk}. */
-    private void resumeSleep(AnimationController<NpcEntity> controller, boolean mayReload) {
+    private void resumeSleep(FastController<NpcEntity> controller, boolean mayReload) {
         if (!sleepStopped) return;
         boolean reload = sleepReloadForOverlay
                 || (mayReload && AnimationBlend.enabled(AnimationBlend.Group.RESUME));
@@ -1620,7 +1626,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** Whether any overlay is ending or easing out, so the walk controller sits this frame out. */
-    private boolean overlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean overlaysOwnBase(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         int t = tickCount;
         return workBlend.ownsBase(t, workClip(state) != null)
                 || castBlend.ownsBase(t, getAnimation() == VillagerAnimationState.CAST)
@@ -1628,20 +1634,17 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** The overlays registered after the sleep controller, which a chair sit has to sit out for. */
-    private boolean seatedOverlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean seatedOverlaysOwnBase(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         int t = tickCount;
         return eatBlend.ownsBase(t, eatClip() != null)
                 || readBlend.ownsBase(t, readClip() != null)
                 || gestureBlend.ownsBase(t, gestureClip() != null)
-                || (talkClipRestarting() || readBlend.playing() && readClip() != null && renderedLibraryMove != libraryMoveNumber)
-                        && com.alex.test.animation.FastPose.mode() != com.alex.test.animation.FastPose.Mode.FULL
+                // 1.21.1 had them sit a restarted talk or reader's clip out too, but not with our own posing, which blends
+                // that from what the track itself showed; here it always does (TrackPosing)
                 || craftBlend.ownsBase(t, craftClip() != null);
     }
 
-    /**
-     * gesture_controller goes from one talk move straight to the next this frame. Our own posing blends that from the pose
-     * this track showed (FastController); GeckoLib's from what the base controllers wrote this frame, so there they sit it out.
-     */
+    /** gesture_controller goes from one talk move straight to the next this frame. */
     private boolean talkClipRestarting() {
         return getAnimation().isTalk() && gestureBlend.playing() && this.entityData.get(TALK_STYLE) != renderedTalkStyle;
     }
@@ -1656,17 +1659,17 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Easing out makes no sense asleep in bed or in water, where the base pose is not shown. */
     private boolean canBlendOut() {
-        return !isSleeping() && !isInWaterOrBubble();
+        return !isSleeping() && !isInWater();
     }
 
     /** What an overlay eases out into: the chair sit when seated, otherwise the standing and walking loop. */
-    private RawAnimation baseClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation baseClip(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         return isChairSeated() && !isSleeping() ? ANIM_CHAIR_SIT : baseLoopClip(state);
     }
 
     /** chop_controller's clip: the work clip for the state, or the guard's stance standing still. */
     @Nullable
-    private RawAnimation workClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation workClip(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         VillagerAnimationState trance = tranceState();
         if (trance != null) return ANIM_ENCHANTER.get(trance);
         RawAnimation clip = swingsSword()
@@ -1710,11 +1713,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * clips; else null. Those key where the sword sits in the fist and the shield on the arm; see {@code client.GuardHold}.
      */
     @Nullable
-    public software.bernie.geckolib.animation.AnimationController<?> guardClipTrack() {
+    public FastController<?> guardClipTrack() {
         var tracks = animatableCache.getManagerForId(getId()).getAnimationControllers();
         for (String name : GUARD_CLIP_TRACKS) {
-            var track = tracks.get(name);
-            if (track == null || track.getAnimationState() == AnimationController.State.STOPPED) continue;
+            // Every villager track is a FastController, which keeps GeckoLib 4's state names and playing clip.
+            if (!(tracks.get(name) instanceof FastController<?> track)
+                    || track.getAnimationState() == FastController.State.STOPPED) continue;
             var playing = track.getCurrentAnimation();
             if (playing == null) continue;
             return playing.animation().name().startsWith(com.alex.test.animation.GuardClips.PREFIX) ? track : null;
@@ -1817,7 +1821,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * over; listening ends when nobody calls {@link #keepListening} any more, so a talk that is lost leaves nothing behind.
      */
     public void playTalk(com.alex.test.village.social.TalkMoves.Move move, com.alex.test.village.social.TalkManner manner) {
-        if (level().isClientSide || isPreviewingAnimation()) return;
+        if (level().isClientSide() || isPreviewingAnimation()) return;
         this.entityData.set(TALK_STYLE, manner.next(this.entityData.get(TALK_STYLE)));
         setAnimation(move.state());
         animationTimer = move.kind() == com.alex.test.village.social.TalkMoves.Kind.LISTEN ? LISTEN_LEASE_TICKS
@@ -1868,7 +1872,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Server: the talk is over for him; whatever else he does by now is left alone. */
     public void endTalk() {
-        if (!level().isClientSide && getAnimation().isTalk()) setAnimation(VillagerAnimationState.IDLE);
+        if (!level().isClientSide() && getAnimation().isTalk()) setAnimation(VillagerAnimationState.IDLE);
     }
 
     /** The Tradesman's move, or null while the file lacks it: then he just stands. */
@@ -1886,7 +1890,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** The loop the walk controller shows right now, chosen the way it chooses. */
-    private RawAnimation baseLoopClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private RawAnimation baseLoopClip(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         if (isWalkingForAnimation(state) || isHurryHop() || walksOnTheSpot()) {
             RawAnimation hurry = hurryClip();
             if (hurry != null) return hurry;
@@ -2238,11 +2242,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public NpcEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        this.interpolation = new net.minecraft.world.entity.InterpolationHandler(this, CLIENT_LERP_STEPS);
         this.moveControl = new LadderAwareMoveControl();
         this.cancellableJumpControl = new CancellableJumpControl(this);
         this.jumpControl = cancellableJumpControl;
         setPathfindingMalus(PathType.WATER, 8.0F);
         setPathfindingMalus(PathType.WATER_BORDER, 4.0F);
+        zeroEquipmentDropChances();
     }
 
     /** Round 6: a walk builds up to full pace over this many ticks... */
@@ -2400,7 +2406,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (easeMovingTicks < EASE_START_TICKS) easeMovingTicks++;
             if (!WalkFeel.ease || operation == Operation.JUMPING) return;
             if (speedModifier > EASE_MAX_SPEED_MODIFIER) return;
-            if (!onGround() || isInWaterOrBubble() || stairStepAssistTicks > 0) return;
+            if (!onGround() || isInWater() || stairStepAssistTicks > 0) return;
 
             float start = EASE_START_SLOWEST
                     + (1.0F - EASE_START_SLOWEST) * easeMovingTicks / (float) EASE_START_TICKS;
@@ -2515,7 +2521,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // climb has reached its rung. MoveToCommand owns ladder velocity so it
         // can stop at the selected exit; walking past a ladder stays level.
         BlockPos feet = blockPosition();
-        if (!level().isClientSide && (level().getBlockState(feet).is(Blocks.LADDER)
+        if (!level().isClientSide() && (level().getBlockState(feet).is(Blocks.LADDER)
                 || com.alex.test.village.Hatches.isOverLadder(level(), feet))) {
             // Keep vanilla's fall protection, though. A route cancelled mid-climb
             // (eating, a UI, a stuck re-path) clears the climb target, and the
@@ -2541,10 +2547,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private static final int CLIENT_LERP_STEPS = 4;
 
-    @Override
-    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
-        super.lerpTo(x, y, z, yRot, xRot, Math.max(steps, CLIENT_LERP_STEPS));
-    }
+    // 1.21.11 (1.21.6+) glides through LivingEntity's InterpolationHandler, whose step count is fixed when it is made:
+    // the constructor swaps in one with CLIENT_LERP_STEPS, the same glide 1.21.1's lerpTo override forced. (1.21.11's
+    // stepped handler follows the server's per-tick path and needs neither.)
 
     // -------------------------------------------------------------------------
     // Navigation — enable door opening so NPCs can pass through doors
@@ -2580,7 +2585,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             }
         };
         nav.setCanOpenDoors(true);
-        nav.setCanPassDoors(true);
+        nav.getNodeEvaluator().setCanPassDoors(true);   // 1.21.11: the navigation's own setter is gone; this is what it did
         nav.setCanFloat(true);
         return nav;
     }
@@ -2675,7 +2680,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 }
                 float before = yBodyRot;
                 super.clientTick();
-                if (level().isClientSide) easeDrawnBodyTurn(before);
+                if (level().isClientSide()) easeDrawnBodyTurn(before);
             }
         };
     }
@@ -2751,7 +2756,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public InventoryManager getInventory() {
         inventory.setOwner(villageLink == null ? null
                 : new com.alex.test.village.tokens.VillageTokenBinding(
-                        villageLink.villageId(), level().dimension().location().toString()));
+                        villageLink.villageId(), level().dimension().identifier().toString()));
         return inventory;
     }
 
@@ -2801,7 +2806,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void setProfession(Profession p) {
         Profession previous = getProfession();
         this.entityData.set(PROFESSION_DATA, p.ordinal());
-        if (!level().isClientSide) getInventory();
+        if (!level().isClientSide()) getInventory();
         if (level() instanceof ServerLevel serverLevel) {
             if (p == Profession.LUMBERJACK && this.entityData.get(LUMBERJACK_SKIN) < 0) {
                 this.entityData.set(LUMBERJACK_SKIN, LumberjackSkinSequence.nextSkin(serverLevel));
@@ -2831,7 +2836,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 com.alex.test.village.villagers.relichunter.DigSites.release(getNpcId());
             }
         }
-        if (!level().isClientSide && professionSkillsInitialized) {
+        if (!level().isClientSide() && professionSkillsInitialized) {
             ensureAssignedProfessionSkill();
         }
     }
@@ -2849,7 +2854,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * stored skin {@code skin} (lumberjack, farmer, bard, miner), as the server would sync it. Not on the server.
      */
     public void setPreviewSkin(int skin) {
-        if (!level().isClientSide) return;
+        if (!level().isClientSide()) return;
         switch (getProfession()) {
             case LUMBERJACK -> this.entityData.set(LUMBERJACK_SKIN, skin);
             case FARMER -> this.entityData.set(FARMER_SKIN, skin);
@@ -2871,7 +2876,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** GeckoLib's clock: the age in ticks, as its own default, or a preview villager's own clock. */
-    @Override
+    // 1.21.11: GeckoLib 5 takes the age from the render state; the renderer asks this for a preview's own clock.
     public double getTick(Object entity) {
         if (entity == this && !Double.isNaN(previewClock)) return previewClock;
         return ((net.minecraft.world.entity.Entity) entity).tickCount;
@@ -2885,7 +2890,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Sets dirt, clamped to 0-100, and syncs the stage if it changed. Server only. */
     public void setDirt(float value) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         dirt = DirtLevel.clamp(value);
         byte stage = (byte) DirtLevel.stageFor(dirt);
         if (stage != this.entityData.get(DIRT_STAGE)) this.entityData.set(DIRT_STAGE, stage);
@@ -2910,7 +2915,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Keep the level displayed in the profession slot in step with work XP. */
     public void setProfessionSkillLevel(Profession profession, int level) {
-        if (level().isClientSide || this instanceof MayorEntity) return;
+        if (level().isClientSide() || this instanceof MayorEntity) return;
         ensureProfessionSkillsInitialized();
         // Called every sync for every villager; copy only when a level changes.
         for (int i = 0; i < professionSkills.size(); i++) {
@@ -2936,7 +2941,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * assigned profession keeps that roll; an unrolled one is deliberately started at one.
      */
     public void inheritNomadProfessionSkills(List<ProfessionSkill> skills) {
-        if (level().isClientSide || this instanceof MayorEntity) return;
+        if (level().isClientSide() || this instanceof MayorEntity) return;
         professionSkills = List.copyOf(skills);
         professionSkillsInitialized = true;
         pendingAssignedProfessionLevel = ProfessionSkills.MIN_LEVEL;
@@ -2944,7 +2949,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Safe migration point for legacy entities and the one-time initializer for new entities. */
     public void ensureProfessionSkillsInitialized() {
-        if (level().isClientSide || this instanceof MayorEntity) return;
+        if (level().isClientSide() || this instanceof MayorEntity) return;
         if (!professionSkillsInitialized) {
             professionSkills = ProfessionSkills.rollInitial(
                     skillRandom(), VillagerJobManager.eligibleProfessions(),
@@ -2991,12 +2996,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         IntUnaryOperator random = getRandom()::nextInt;
         String old = name;
         if (name == null) {
-            String suggested = brainData.getString(TAG_SUGGESTED_NAME).trim();
+            String suggested = brainData.getStringOr(TAG_SUGGESTED_NAME, "").trim();
             if (!suggested.isEmpty() && book.isFreeFor(suggested, npcId)) {
                 name = suggested;
                 brainData.putBoolean(TAG_NAME_CHOSEN, true);
             }
-        } else if (!brainData.getBoolean(TAG_NAME_CHOSEN) && !VillagerNames.hasLastName(name)) {
+        } else if (!brainData.getBooleanOr(TAG_NAME_CHOSEN, false) && !VillagerNames.hasLastName(name)) {
             name = book.withLastName(name, random);
         }
         if (name != null && !book.claim(name, npcId)) {
@@ -3039,7 +3044,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         VillageManager claimed = player instanceof ServerPlayer ? resolveVillageManager(sl) : null;
         if (claimed != null && !com.alex.test.village.claims.ClaimLock.mayIn((ServerPlayer) player, claimed,
                 com.alex.test.village.claims.ClaimLock.Act.USE)) {
-            player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.claim.rename_locked",
+            Legacy.message(player, com.alex.test.Tr.c("chat.dynamicvillages.claim.rename_locked",
                     "Only people %s trusts may rename villagers here.", claimed.claim().ownerName()), true);
             return true;
         }
@@ -3050,11 +3055,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (wanted.isEmpty()) return false;
         VillagerNameBook book = VillagerNameBook.get(sl.getServer());
         if (wanted.equals(old)) {
-            player.displayClientMessage(Component.literal("Already called " + wanted), true);
+            Legacy.message(player, Component.literal("Already called " + wanted), true);
             return true;
         }
         if (!book.isFreeFor(wanted, npcId)) {
-            player.displayClientMessage(Component.literal("Another villager is already called " + wanted), true);
+            Legacy.message(player, Component.literal("Another villager is already called " + wanted), true);
             return true;
         }
         book.release(old, npcId);
@@ -3063,7 +3068,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         brainData.putBoolean(TAG_NAME_CHOSEN, true);
         showGivenName();
         if (!player.getAbilities().instabuild) held.shrink(1);
-        player.displayClientMessage(Component.literal(old + " is now called " + wanted), true);
+        Legacy.message(player, Component.literal(old + " is now called " + wanted), true);
         return true;
     }
 
@@ -3076,7 +3081,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (previewAnimal != null) com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.discard(previewAnimal);
         if (previewTree != null && reason.shouldDestroy()) previewTree.clear(level());
         // Killed, not unloaded: the block a preview put in front of him goes with him.
-        if (previewStationPos != null && reason.shouldDestroy() && !level().isClientSide) removePreviewStation();
+        if (previewStationPos != null && reason.shouldDestroy() && !level().isClientSide()) removePreviewStation();
         super.remove(reason);
     }
 
@@ -3099,7 +3104,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** The villager's own name, or null for one without (travellers, previews, the client side). */
     @Nullable
     public String givenName() {
-        String name = brainData.getString(TAG_GIVEN_NAME);
+        String name = brainData.getStringOr(TAG_GIVEN_NAME, "");
         return name.isEmpty() ? null : name;
     }
 
@@ -3177,12 +3182,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Starting intelligence stored on this entity, for carrying a nomad's roll to its resident. */
     public float storedIntelligence() {
-        return brainData.getFloat(VillagerSkills.TAG_INTELLIGENCE);
+        return brainData.getFloatOr(VillagerSkills.TAG_INTELLIGENCE, 0f);
     }
 
     /** Carries a recruited nomad's intelligence onto the resident created for it. */
     public void inheritNomadIntelligence(float intelligence) {
-        if (level().isClientSide || this instanceof MayorEntity) return;
+        if (level().isClientSide() || this instanceof MayorEntity) return;
         brainData.putFloat(VillagerSkills.TAG_INTELLIGENCE, intelligence);
     }
 
@@ -3194,15 +3199,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * have already met, and the badges on its screen stay the same.
      */
     public com.alex.test.village.brain.Personality personality() {
-        if (brainData.contains(TAG_PERSONALITY, Tag.TAG_COMPOUND)) {
-            CompoundTag saved = brainData.getCompound(TAG_PERSONALITY);
+        if (LegacyNbt.contains(brainData, TAG_PERSONALITY, Tag.TAG_COMPOUND)) {
+            CompoundTag saved = brainData.getCompoundOrEmpty(TAG_PERSONALITY);
             return new com.alex.test.village.brain.Personality(
-                    saved.getFloat("WorkDrive"), saved.getFloat("Sociability"),
-                    saved.getFloat("Appetite"), saved.getFloat("WorkSpeed"),
-                    saved.getFloat("WorkFatigue"), saved.getFloat("WorkFraction"));
+                    saved.getFloatOr("WorkDrive", 0f), saved.getFloatOr("Sociability", 0f),
+                    saved.getFloatOr("Appetite", 0f), saved.getFloatOr("WorkSpeed", 0f),
+                    saved.getFloatOr("WorkFatigue", 0f), saved.getFloatOr("WorkFraction", 0f));
         }
         com.alex.test.village.brain.Personality rolled = new com.alex.test.village.brain.Personality(npcId);
-        if (!level().isClientSide) savePersonality(rolled);
+        if (!level().isClientSide()) savePersonality(rolled);
         return rolled;
     }
 
@@ -3219,7 +3224,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Carries a recruited nomad's personality onto the resident created for it. */
     public void inheritNomadPersonality(NpcEntity nomad) {
-        if (level().isClientSide || this instanceof MayorEntity) return;
+        if (level().isClientSide() || this instanceof MayorEntity) return;
         savePersonality(nomad.personality());
     }
 
@@ -3247,9 +3252,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private void applyFavouriteJobHeadStart() {
         if (getProfession() == Profession.CHILD) return;
         Profession job = com.alex.test.village.villagers.teacher.PupilRecord.favouriteJob(brainData);
-        if (job == null || brainData.getBoolean(
-                com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START_APPLIED)) return;
-        int bonus = Math.max(0, brainData.getInt(com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START));
+        if (job == null || brainData.getBooleanOr(
+                com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START_APPLIED, false)) return;
+        int bonus = Math.max(0, brainData.getIntOr(com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START, 0));
         List<ProfessionSkill> skills = ProfessionSkills.appendAssignedProfession(professionSkills, job, skillRandom());
         for (int i = 0; i < skills.size(); i++) {
             ProfessionSkill slot = skills.get(i);
@@ -3270,13 +3275,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Levels school put this grown-up ahead in its favourite job. */
     public int schoolHeadStart() {
-        return brainData.getInt(com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START);
+        return brainData.getIntOr(com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START, 0);
     }
 
     /** The head start has not reached the favourite job's skill yet (all four slots were taken). */
     public boolean schoolHeadStartPending() {
-        return schoolFavouriteJob() != null && !brainData.getBoolean(
-                com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START_APPLIED);
+        return schoolFavouriteJob() != null && !brainData.getBooleanOr(
+                com.alex.test.village.villagers.teacher.PupilRecord.TAG_HEAD_START_APPLIED, false);
     }
 
     private ProfessionSkills.RandomValues skillRandom() {
@@ -3596,7 +3601,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private void tickHandOrbSparkles() {
         if (!isHoldingOrb() || handOrbAt == null || tickCount - handOrbAtTick > 2) return;
         net.minecraft.util.RandomSource r = getRandom();
-        level().addParticle(new net.minecraft.core.particles.DustParticleOptions(HAND_ORB_GREEN, 0.7f),
+        level().addParticle(com.alex.test.util.Legacy.dust(HAND_ORB_GREEN, 0.7f),
                 handOrbAt.x + (r.nextDouble() - 0.5) * 0.3, handOrbAt.y + (r.nextDouble() - 0.5) * 0.3,
                 handOrbAt.z + (r.nextDouble() - 0.5) * 0.3, 0, 0.02, 0);
         if (r.nextInt(3) == 0) {
@@ -3633,6 +3638,25 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private boolean playingPacedWalk;
     /** Client: walk_controller, for where its loop is during a hop. */
     @Nullable private PhasedLoopController<NpcEntity> walkController;
+
+    /**
+     * Test probe (client/TestShots, dev render client only): the walk track in one line, for checking on 1.21.11 that
+     * the legs move whenever the villager does.
+     */
+    /** Client: {@link #tickCount} when a renderer last built this villager's render state (GeckoLib poses it then). */
+    public int lastDrawnTick = Integer.MIN_VALUE / 2;
+    /** Client test probe: the hand flags the held-item layer last read (client/TestShots). */
+    public String handProbe = "";
+
+    public String walkProbe() {
+        if (walkController == null) return "no walk track";
+        var point = walkController.getCurrentAnimationPoint();
+        return String.format(java.util.Locale.ROOT, "seen=%d speed=%.3f swing=%.3f state=%s clip=%s t=%.3f",
+                tickCount - lastDrawnTick,
+                Math.sqrt((getX() - xo) * (getX() - xo) + (getZ() - zo) * (getZ() - zo)) * 20, walkAnimation.speed(),
+                walkController.getAnimationState(), point == null ? "-" : point.animation().name(),
+                walkController.getCurrentAnimationTime());
+    }
     /** Client: the hurry loop's playback speed, set each tick (eased on the ground). */
     private double hurryRate = 1.0;
     private static final double HURRY_RATE_RISE = 0.35;
@@ -3747,7 +3771,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         clientGroundSpeed += (now - clientGroundSpeed)
                 * (now < clientGroundSpeed ? GROUND_SPEED_FALL : GROUND_SPEED_RISE);
 
-        boolean off = !onGround() && !isInWaterOrBubble() && !isPassenger() && !onClimbable();
+        boolean off = !onGround() && !isInWater() && !isPassenger() && !onClimbable();
         if (off) {
             if (Double.isNaN(takeoffY)) takeoffY = yo;
             boolean rising = getY() - yo > HOP_RISE;
@@ -3887,7 +3911,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * {@code ticks}, replacing whatever was there.
      */
     public void showBubble(ThoughtIcon icon, boolean speech, int ticks) {
-        if (level().isClientSide || icon == null) return;
+        if (level().isClientSide() || icon == null) return;
         if (!this.entityData.get(BUBBLE_ITEM).isEmpty()) this.entityData.set(BUBBLE_ITEM, ItemStack.EMPTY);
         bubbleSequence = (bubbleSequence + 1) & BUBBLE_SEQ_MASK;
         int packed = (icon.networkId() & BUBBLE_ICON_MASK)
@@ -3902,7 +3926,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * {@code ticks}: something being shown off, asked about or priced.
      */
     public void showItemBubble(ItemStack item, int ticks) {
-        if (level().isClientSide || item.isEmpty()) return;
+        if (level().isClientSide() || item.isEmpty()) return;
         showBubble(ThoughtIcon.EMOTE_TALKING, true, ticks);
         this.entityData.set(BUBBLE_ITEM, item.copyWithCount(1));
     }
@@ -3912,7 +3936,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Server-side: take the bubble down now. */
     public void clearBubble() {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         if (!this.entityData.get(BUBBLE_ITEM).isEmpty()) this.entityData.set(BUBBLE_ITEM, ItemStack.EMPTY);
         bubbleTicks = 0;
         if ((this.entityData.get(BUBBLE) & BUBBLE_ICON_MASK) != 0) {
@@ -4016,7 +4040,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public void setAnimation(VillagerAnimationState state) {
         if (previewAnimation != null || isProfessionAnimationPreview()) return;
-        if (!level().isClientSide && state != getAnimation())
+        if (!level().isClientSide() && state != getAnimation())
             com.alex.test.village.brain.TavernLife.counted(this, state);   // /vtest tavern info: what played tonight
         applyAnimation(state);
     }
@@ -4034,7 +4058,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * the blade behind the blow (see {@code GuardBalance.STRIKE_POINT}).
      */
     public void startAttackAnimation(int swingTicks) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         int ticks = Math.max(1, swingTicks);
         if (getProfession().isGuardLike()) {
             // A drill: cut after cut, right then back from the left, slower while sad.
@@ -4075,7 +4099,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public void startSwordSwing(com.alex.test.animation.GuardSwing swing, boolean stepsIn, int strikeTicks, int lastsTicks,
                                 boolean slowerWhenSad) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         float pace = com.alex.test.animation.GuardSwing.speed(strikeTicks);
         if (!slowerWhenSad) pace /= sadWorkPace();
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(pace, 0.25f, 4f));
@@ -4089,7 +4113,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Server: a blow landed on the raised shield; clients play the jolt (a new work sequence while the shield is up). */
     public void joltShield() {
-        if (level().isClientSide || !isShieldRaised() || getAnimation() == VillagerAnimationState.ATTACK) return;
+        if (level().isClientSide() || !isShieldRaised() || getAnimation() == VillagerAnimationState.ATTACK) return;
         this.entityData.set(WORK_ANIMATION_SEQUENCE, this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
     }
 
@@ -4109,7 +4133,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * fit inside {@code swingTicks} and restart from frame zero every blow.
      */
     public void startChopAnimation(int swingTicks) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         int ticks = Math.max(1, swingTicks);
         float animationTicks = VillagerAnimationState.ATTACK_DOWN_TICKS + VillagerAnimationState.WORK_BLEND_TICKS;
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(animationTicks / ticks, 0.25f, 4f));
@@ -4139,7 +4163,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Whether to draw this villager with its shield up: raised for real, or the client preview. */
     public boolean showsShieldUp() {
         return isShieldRaised()
-                || (clientShieldPosePreview && level().isClientSide && getProfession().isGuardLike());
+                || (clientShieldPosePreview && level().isClientSide() && getProfession().isGuardLike());
     }
 
     /**
@@ -4210,7 +4234,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Start a complete paced work bout as a distinct client animation event. */
     public void startWorkAnimation(VillagerAnimationState state, float speed) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
         int next = this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1;
         // A smith's clip is one whole job: whoever comes by halfway must see it from there, so its sequence says when it began.
@@ -4228,7 +4252,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * Drawn only: nothing is taken from or put into the cook's hands or pack.
      */
     public void setCookProp(ItemStack stack) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         ItemStack shown = stack.isEmpty() ? ItemStack.EMPTY : stack.copyWithCount(1);
         if (!ItemStack.matches(shown, this.entityData.get(COOK_PROP))) this.entityData.set(COOK_PROP, shown);
     }
@@ -4246,7 +4270,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (!COOK_PROP.equals(key) || !level().isClientSide) return;
+        if (!COOK_PROP.equals(key) || !level().isClientSide()) return;
         ItemStack shown = getCookProp();
         if (!shown.isEmpty() && !ItemStack.isSameItem(shown, cookPropShown)) cookPropSince = tickCount;
         cookPropShown = shown;
@@ -4254,7 +4278,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Server-side: the block the Builder's moves show, and the cell it goes in; null for none. Drawn only. */
     public void setBuildLoad(@Nullable BlockState load, @Nullable BlockPos cell) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         this.entityData.set(BUILD_LOAD, Optional.ofNullable(load));
         this.entityData.set(BUILD_CELL, Optional.ofNullable(cell).map(BlockPos::immutable));
     }
@@ -4264,9 +4288,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public BlockState getBuildLoad() { return this.entityData.get(BUILD_LOAD).orElse(null); }
 
     /** Client: a block or tool the Builder threw is drawn with him, so it still shows once he himself is out of view. */
-    @Override
+    // 1.21.11 took this off Entity and asks the renderer instead: VillagerGeoRenderer.getBoundingBoxForCulling hands it on.
     public net.minecraft.world.phys.AABB getBoundingBoxForCulling() {
-        net.minecraft.world.phys.AABB box = super.getBoundingBoxForCulling();
+        net.minecraft.world.phys.AABB box = getBoundingBox();   // what 1.21.1's Entity gave
         // The things a worker has on the block in front of him (client CookProps) reach 1.5 blocks ahead of him.
         if (getAnimation().propJob() != null) box = box.inflate(1, 0, 1);
         BlockPos cell = getBuildCell();
@@ -4281,7 +4305,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** R8 tavern dice (TavernDice, server side): the number the next throw shows and the seat at the table. */
     public void setTavernDie(int roll, int seat) {
-        if (!level().isClientSide) this.entityData.set(TAVERN_DIE, roll + 8 * seat);
+        if (!level().isClientSide()) this.entityData.set(TAVERN_DIE, roll + 8 * seat);
     }
 
     /** The number its throw shows, 1-6 (HeldItemGeoLayer turns that face up); 0 for none. */
@@ -4302,7 +4326,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * slaps stay on the beat ({@link #bongoClipLate}).
      */
     public void startBongoClip(VillagerAnimationState state) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         this.entityData.set(WORK_ANIMATION_SPEED, 1f);
         setBongoSequence();
         setAnimation(state);
@@ -4373,7 +4397,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * the game time of the start, so that somebody who comes into view later still sees it in time with the hits.
      */
     public void startMinerSwing(float speed) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE, (int) level().getGameTime());
         setAnimation(VillagerAnimationState.MINE);
@@ -4386,11 +4410,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * chop_controller, each drawn frame: a miner's swing that began a while ago (he was not drawn, or not even
      * loaded here) is shown that far on, so the pickaxe still lands with the hits the server counts (MinerActivity).
      */
-    private void startMinerClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state, boolean playing) {
-        if (!(state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep)) return;
+    private void startMinerClip(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state, boolean playing) {
+        if (!(track(state) instanceof com.alex.test.animation.PhaseKeepingController<?> keep)) return;
         boolean mining = playing && isMinerAtRock();
         int sequence = workSequence();
-        keep.blendWith(mining ? software.bernie.geckolib.animation.EasingType.EASE_IN_OUT_SINE : null);   // the pickaxe goes up in one move
+        keep.blendWith(mining ? software.bernie.geckolib.animation.object.EasingType.EASE_IN_OUT_SINE : null);   // the pickaxe goes up in one move
         if (!mining || sequence == drawnMinerSequence) return;
         drawnMinerSequence = sequence;
         // the game clock here runs ahead of a server that lags, so it only counts for a swing he already was at when he came into view
@@ -4399,7 +4423,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         int late = !sawItBegin ? (int) level().getGameTime() - sequence : ticked ? tickCount - seenWorkSequenceTick : 0;
         if (late > MINER_LATE_TICKS && late < 24000) {
             workClipStartTick = tickCount - late;
-            keep.startLate(late + state.getPartialTick());
+            keep.startLate(late + state.renderState().getPartialTick());
         }
     }
 
@@ -4427,7 +4451,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * {@link #setAnimation} while it runs; only a change of plan (he stopped, or got sad) needs a new show.
      */
     public void startLumberShow(int number, float axeSpeed) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(axeSpeed, 0.25f, 3f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE, number);
         setAnimation(VillagerAnimationState.LUMBER_CHOP);
@@ -4662,7 +4686,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** A detached, persistent command puppet; its job animations never perform work. */
     public void startProfessionAnimationPreview(float speed) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         previewAnimation = null;
         entityData.set(ANIM_PREVIEW, false);
         entityData.set(PROFESSION_ANIMATION_PREVIEW, true);
@@ -5002,7 +5026,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * bongos play the band song's drum part, and their clip starts again with it.
      */
     public void startInstrumentPreview(VillagerAnimationState clip) {
-        if (level().isClientSide) return;
+        if (level().isClientSide()) return;
         professionPreviewOnly = clip;
         previewMusicTicks = clip.isFlute() || clip.isGuitar() ? -1 : 0;
         startProfessionAnimationPreview(1f);
@@ -5101,7 +5125,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * so consecutive EAT states remain separate client animation events.
      */
     public boolean startEatAnimation() {
-        if (level().isClientSide || !isAlive()) return false;
+        if (level().isClientSide() || !isAlive()) return false;
 
         int nextSequence = this.entityData.get(EAT_ANIMATION_SEQUENCE) + 1;
         this.entityData.set(EAT_ANIMATION_SEQUENCE, nextSequence);
@@ -5233,7 +5257,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * plus the position change this tick, and holds the walk for
      * {@value #WALK_GRACE_TICKS} ticks after the last movement.
      */
-    private boolean isWalkingForAnimation(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+    private boolean isWalkingForAnimation(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
         double dx = getX() - xo;
         double dz = getZ() - zo;
         if (state.isMoving() || walkAnimation.speed() > WALK_SWING_THRESHOLD
@@ -5258,11 +5282,27 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     private boolean hasClip(String name) {
-        var cache = software.bernie.geckolib.cache.GeckoLibCache.getBakedAnimations();
-        if (cache == null) return false;
-        var anims = cache.get(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID,
-                clipFile(name)));
+        var anims = villagerAnimations(clipFile(name));
         return anims != null && anims.getAnimation(name) != null;
+    }
+
+    /**
+     * The clips of one villager animation file as GeckoLib loaded them, or null before the first resource load.
+     * GeckoLib 5 keys files by their stripped id ({@code geckolib/animations/base_villager.animation.json} =
+     * {@code towntopia:base_villager}), so the folder and the ending of {@link #clipFile}'s names come off here.
+     */
+    @Nullable
+    private static software.bernie.geckolib.loading.object.BakedAnimations villagerAnimations(String file) {
+        var cache = software.bernie.geckolib.cache.GeckoLibResources.getBakedAnimations();
+        if (cache == null) return null;
+        String id = file.startsWith("animations/") ? file.substring("animations/".length()) : file;
+        if (id.endsWith(".animation.json")) id = id.substring(0, id.length() - ".animation.json".length());
+        return cache.cache().get(net.minecraft.resources.Identifier.fromNamespaceAndPath(DynamicVillages.MODID, id));
+    }
+
+    /** The villager track a GeckoLib 5 handler runs for (every NpcEntity track is a FastController). */
+    private static FastController<NpcEntity> track(software.bernie.geckolib.animation.state.AnimationTest<NpcEntity> state) {
+        return (FastController<NpcEntity>) state.controller();
     }
 
     /** The animation file a clip is in: the guard's moves, the lumberjack's, the butcher's, the smith's, the Tradesman's and the Teacher's have their own. */
@@ -5325,10 +5365,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (existing.isVehicle()) return false;
             existing.discard();
         }
-        ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(serverLevel);
+        ChairSeatEntity seat = Legacy.create(DynamicVillages.CHAIR_SEAT.get(), serverLevel);
         if (seat == null) return false;
         float yaw = state.getValue(WoodenChairBlock.FACING).toYRot();
-        seat.moveTo(pos.getX() + 0.5, pos.getY() + chair.seatMountHeight(), pos.getZ() + 0.5, yaw, 0.0F);
+        seat.snapTo(pos.getX() + 0.5, pos.getY() + chair.seatMountHeight(), pos.getZ() + 0.5, yaw, 0.0F);
         if (!serverLevel.addFreshEntity(seat)) return false;
 
         getNavigation().stop();
@@ -5338,7 +5378,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         setDeltaMovement(Vec3.ZERO);
         // Forced: dismounting starts a boarding cooldown that would otherwise
         // stop a villager sitting back down within three seconds.
-        if (!startRiding(seat, true)) {
+        if (!startRiding(seat, true, true)) {
             seat.discard();
             return false;
         }
@@ -5356,7 +5396,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         stopRiding();
         // The empty seat removes itself on its next tick, but past the simulation distance it never
         // ticks (FarAwake): removed here.
-        if (!level().isClientSide && !seat.isVehicle()) seat.discard();
+        if (!level().isClientSide() && !seat.isVehicle()) seat.discard();
         setDeltaMovement(Vec3.ZERO);
         if (getAnimation() == VillagerAnimationState.CHAIR_SIT) setAnimation(VillagerAnimationState.IDLE);
         if (level() instanceof ServerLevel serverLevel) VillageChairs.release(serverLevel, chair, getUUID());
@@ -5394,7 +5434,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     @Override
     protected float getFlyingSpeed() {
-        if (!level().isClientSide && isRunning() && !isInWaterOrBubble() && !onClimbable()) {
+        if (!level().isClientSide() && isRunning() && !isInWater() && !onClimbable()) {
             return getSpeed() * AIR_RUN_PUSH;
         }
         return super.getFlyingSpeed();
@@ -5409,16 +5449,16 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public void jumpFromGround() {
         if (stairStepAssistTicks > 0 && isOnOrNearStair()) {
-            if (!level().isClientSide) moveProbe.jumpRefused(level().getGameTime());
+            if (!level().isClientSide()) moveProbe.jumpRefused(level().getGameTime());
             return;
         }
-        if (!level().isClientSide) {
+        if (!level().isClientSide()) {
             BlockPos gate = fenceGateBeside();
             if (gate != null) logGateHop("jumped", gate);
         }
         super.jumpFromGround();
-        if (!level().isClientSide) moveProbe.jumped(level().getGameTime());
-        if (!level().isClientSide && isRunning()) carryRunIntoJump();
+        if (!level().isClientSide()) moveProbe.jumped(level().getGameTime());
+        if (!level().isClientSide() && isRunning()) carryRunIntoJump();
     }
 
     /** Stuck catcher: the last move asked of the body, what it got and what stopped it. */
@@ -5429,7 +5469,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Override
     public void move(net.minecraft.world.entity.MoverType type, Vec3 movement) {
-        if (level().isClientSide || type != net.minecraft.world.entity.MoverType.SELF
+        if (level().isClientSide() || type != net.minecraft.world.entity.MoverType.SELF
                 || !com.alex.test.village.stuckwatch.StuckWatch.recording()) {
             super.move(type, movement);
             return;
@@ -5463,7 +5503,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * villager; this names any other.
      */
     void logGateHop(String what, BlockPos gate) {
-        if (level().isClientSide || tickCount - lastGateHopLogTick < 40) return;
+        if (level().isClientSide() || tickCount - lastGateHopLogTick < 40) return;
         lastGateHopLogTick = tickCount;
         BlockState state = level().getBlockState(gate);
         boolean open = state.getBlock() instanceof FenceGateBlock && state.getValue(FenceGateBlock.OPEN);
@@ -5668,7 +5708,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Whether the body is down where it waits. */
     public boolean isBelowWorld() {
-        return getY() < level().getMinBuildHeight();
+        return getY() < level().getMinY();
     }
 
     /** Down under the spot it stands on, out of everybody's way. */
@@ -5677,7 +5717,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         getNavigation().stop();
         setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
         fallDistance = 0f;
-        moveTo(getX(), level().getMinBuildHeight() - TRIP_DEPTH, getZ(), getYRot(), 0f);
+        snapTo(getX(), level().getMinY() - TRIP_DEPTH, getZ(), getYRot(), 0f);
     }
 
     private void tickOnTrip() {
@@ -5709,14 +5749,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Override
     public void tick() {
-        if (!level().isClientSide) bodyTickTime = level().getGameTime();
+        if (!level().isClientSide()) bodyTickTime = level().getGameTime();
         // One killed by a command while away falls over and goes like any other.
-        if (!level().isClientSide && isOnTrip() && isAlive()) {
+        if (!level().isClientSide() && isOnTrip() && isAlive()) {
             tickOnTrip();
             return;
         }
-        if (!level().isClientSide && isProfessionAnimationPreview()) holdProfessionPreviewInPlace();
-        boolean chairPreview = !level().isClientSide && getTags().contains(CHAIR_PREVIEW_TAG);
+        if (!level().isClientSide() && isProfessionAnimationPreview()) holdProfessionPreviewInPlace();
+        boolean chairPreview = !level().isClientSide() && getTags().contains(CHAIR_PREVIEW_TAG);
         if (chairPreview) {
             if (!(getVehicle() instanceof ChairSeatEntity)) {
                 discard();
@@ -5727,24 +5767,24 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             if (getAnimation() != VillagerAnimationState.CHAIR_SIT && !getAnimation().isTalk() && !getAnimation().isLibraryMove()
                     && !com.alex.test.village.brain.TavernLife.isTavernDoing(getAnimation()))
                 setAnimation(VillagerAnimationState.CHAIR_SIT);
-        } else if (!level().isClientSide && !isChairSeated()
+        } else if (!level().isClientSide() && !isChairSeated()
                 && getAnimation() == VillagerAnimationState.CHAIR_SIT) {
             // Thrown off the seat without standing up (the chair was broken):
             // the sit pose would otherwise walk around with it.
             setAnimation(VillagerAnimationState.IDLE);
         }
-        if (!level().isClientSide) expireDisplayItem();
-        if (!level().isClientSide) expireWatching();
-        if (!level().isClientSide && villageLink != null) rejectDisallowedEquipment();
-        if (!level().isClientSide && villageLink != null
+        if (!level().isClientSide()) expireDisplayItem();
+        if (!level().isClientSide()) expireWatching();
+        if (!level().isClientSide() && villageLink != null) rejectDisallowedEquipment();
+        if (!level().isClientSide() && villageLink != null
                 && (tickCount + getId()) % ARMOR_STOW_CHECK_TICKS == 0) {
             stowArmorUnlessGuard();
             com.alex.test.village.villagers.lumberjack.PendingSaplings.check(this);
         }
-        if (!level().isClientSide && isSleeping()) holdStillWhileSleeping();
-        if (!level().isClientSide && isEating()) holdStillWhileEating();
+        if (!level().isClientSide() && isSleeping()) holdStillWhileSleeping();
+        if (!level().isClientSide() && isEating()) holdStillWhileEating();
         super.tick();
-        if (level().isClientSide) {
+        if (level().isClientSide()) {
             tickClientHurryPace();
             tickBubbleRenderState();
             if (getProfession() == Profession.CAPTAIN) moveCloak();
@@ -5770,7 +5810,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             com.alex.test.client.CookSmoke.tick(this);
             com.alex.test.client.TradeDust.tick(this);
         }
-        if (!level().isClientSide) {
+        if (!level().isClientSide()) {
             if (isProfessionAnimationPreview()) {
                 tickProfessionAnimationPreview();
                 return;
@@ -5821,6 +5861,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     // -------------------------------------------------------------------------
 
     private static final String DISPLAY_ONLY_KEY = "dynamicvillages_display_only";
+    /** {@code CustomData.matchedBy} reads the flag in place (1.21.11 has no getUnsafe; copyTag copies every tick). */
+    private static final CompoundTag DISPLAY_ONLY_MATCH = net.minecraft.util.Util.make(new CompoundTag(), t -> t.putBoolean(DISPLAY_ONLY_KEY, true));
     /** Game time a display item may stay in hand. Transient: after a reload it is gone at once. */
     private long displayHeldUntil;
 
@@ -5849,13 +5891,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Nods once: a "yes" played over whatever else the villager is doing. Server side. */
     public void nod() {
-        if (!level().isClientSide) triggerAnim("nod_controller", "nod");
+        if (!level().isClientSide()) triggerAnim("nod_controller", "nod");
     }
 
     /** On the client a nod is left out over a talk's own clip: that has its own head, and the two would jerk. */
+    // GeckoLib 5.5.7's client calls this method on the entity when the server's trigger packet comes in
+    // (EntityAnimTriggerPacket), as GeckoLib 4 did.
     @Override
     public void triggerAnim(@Nullable String controllerName, String animName) {
-        if (level().isClientSide && "nod_controller".equals(controllerName) && makesTalkMove()) return;
+        if (level().isClientSide() && "nod_controller".equals(controllerName) && makesTalkMove()) return;
         GeoEntity.super.triggerAnim(controllerName, animName);
     }
 
@@ -5869,7 +5913,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (stack.isEmpty()) return false;
         var data = stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
         // Read in place: this runs every tick, and copyTag() copied the whole tag for one flag.
-        return data != null && data.getUnsafe().getBoolean(DISPLAY_ONLY_KEY);
+        return data != null && data.matchedBy(DISPLAY_ONLY_MATCH);
     }
 
     private void expireDisplayItem() {
@@ -5911,7 +5955,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * the next check. Called on the job change and every {@link #ARMOR_STOW_CHECK_TICKS}.
      */
     public void stowArmorUnlessGuard() {
-        if (level().isClientSide || getProfession().isGuardLike()) return;
+        if (level().isClientSide() || getProfession().isGuardLike()) return;
         for (EquipmentSlot slot : WORN_ARMOR_SLOTS) {
             ItemStack worn = getItemBySlot(slot);
             if (worn.isEmpty() || isDisplayOnly(worn)) continue;
@@ -5925,10 +5969,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * clip one, and farmers now tend whole rows of them.
      */
     @Override
-    public boolean isInvulnerableTo(DamageSource source) {
+    public boolean isInvulnerableTo(ServerLevel level, DamageSource source) {
         return source.is(net.minecraft.world.damagesource.DamageTypes.SWEET_BERRY_BUSH)
                 || isOnTrip() && !source.is(net.minecraft.world.damagesource.DamageTypes.GENERIC_KILL)
-                || super.isInvulnerableTo(source);
+                || super.isInvulnerableTo(level, source);
     }
 
     /**
@@ -5942,7 +5986,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     @Override
-    public boolean canChangeDimensions(net.minecraft.world.level.Level from, net.minecraft.world.level.Level to) {
+    public boolean canTeleport(net.minecraft.world.level.Level from, net.minecraft.world.level.Level to) {
         return false;
     }
 
@@ -5995,7 +6039,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Vanilla's armor wear for one hit, through PlayerGear.wear, breaking it the vanilla way. */
     private void wearPlayerArmor(ServerLevel server, DamageSource source, float amount,
                                  EquipmentSlot slot, ItemStack worn) {
-        if (amount <= 0f || !(worn.getItem() instanceof net.minecraft.world.item.ArmorItem)
+        if (amount <= 0f || !com.alex.test.util.Legacy.isArmor(worn)
                 || !worn.canBeHurtBy(source) || !worn.isDamageableItem()) return;
         int points = (int) Math.max(1f, amount / 4f);
         int damage = com.alex.test.village.tokens.PlayerGear.wear(server, worn, points);
@@ -6068,7 +6112,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 ExperienceOrb.class, getBoundingBox().inflate(0.25))) {
             if (orb.isRemoved()) continue;
             int remaining = orb.getValue()
-                    * Math.max(1, orb.saveWithoutId(new CompoundTag()).getInt("Count"));
+                    * Math.max(1, ((com.alex.test.mixin.ExperienceOrbAccessor) orb).towntopia$count());
             int original = remaining;
             while (remaining > 0) {
                 var candidate = EnchantmentHelper.getRandomItemWith(
@@ -6104,13 +6148,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * display item, so that roll dropped a free second one; worn armour is real and
      * is dropped whole below, with the pack. An override, because the saved
      * {@code HandDropChances} / {@code ArmorDropChances} would undo a chance set in
-     * the constructor.
+     * the constructor. 1.21.11: the chances are one saved {@code drop_chances} field with no getter to override, so
+     * they are zeroed after every load (and at spawn) instead.
      */
-    @Override
-    protected float getEquipmentDropChance(EquipmentSlot slot) {
-        EquipmentSlot.Type type = slot.getType();
-        if (type == EquipmentSlot.Type.HAND || type == EquipmentSlot.Type.HUMANOID_ARMOR) return 0f;
-        return super.getEquipmentDropChance(slot);
+    private void zeroEquipmentDropChances() {
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            EquipmentSlot.Type type = slot.getType();
+            if (type == EquipmentSlot.Type.HAND || type == EquipmentSlot.Type.HUMANOID_ARMOR) setDropChance(slot, 0f);
+        }
     }
 
     @Override
@@ -6138,7 +6183,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * is safe; it used to vanish after five minutes.
      */
     private void dropForPickup(ItemStack stack) {
-        net.minecraft.world.entity.item.ItemEntity dropped = spawnAtLocation(stack);
+        net.minecraft.world.entity.item.ItemEntity dropped = spawnAtLocation((net.minecraft.server.level.ServerLevel) level(), stack);
         if (dropped != null && villageLink != null) {
             com.alex.test.village.villagers.archer.behavior.FieldPickup.mark(dropped, villageLink.villageId());
         }
@@ -6150,7 +6195,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-        if (!level().isClientSide) {
+        if (!level().isClientSide()) {
             // A water bucket rinses a dirty villager instead of opening the menu;
             // with no dirt the click falls through to the menu as usual.
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;
@@ -6171,7 +6216,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             }
 
             if (player instanceof ServerPlayer serverPlayer) {
-                VillagerModel model = resolveVillageModel(serverPlayer.serverLevel());
+                VillagerModel model = resolveVillageModel(serverPlayer.level());
                 if (model != null && model.brain().suppressesUiAttention()) {
                     clearUiInteractionLock();
                 } else {
@@ -6268,7 +6313,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public Vec3 getRopeHoldPosition(float partialTicks) {
         float yaw = Mth.lerp(partialTicks, yBodyRotO, yBodyRot) * Mth.DEG_TO_RAD;
         double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
-        boolean drawn = level().isClientSide && tickCount - leadDrawnTick <= 2;
+        boolean drawn = level().isClientSide() && tickCount - leadDrawnTick <= 2;
         double right = drawn ? leadX : 0.35, forward = drawn ? -leadZ : 0.25;
         Vec3 pos = getPosition(partialTicks);
         return new Vec3(
@@ -6281,7 +6326,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public Component getDisplayName() {
         // On the server (chat, screen titles) from the name itself; on the client
         // the custom name, which holds the same name (showGivenName).
-        String name = level().isClientSide ? null : givenName();
+        String name = level().isClientSide() ? null : givenName();
         if (name != null) return Component.literal(nameWithTitle(name));
         Component custom = getCustomName();
         return custom != null ? custom : Component.literal("Villager");
@@ -6319,12 +6364,26 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final String TAG_GLOW_CLEANED = "WatchGlowCleaned";
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        CompoundTag tag = new CompoundTag();
+        saveLegacy(tag);
+        output.store(LegacyNbt.ROOT, tag);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        zeroEquipmentDropChances();
+        loadLegacy(input.read(LegacyNbt.ROOT).orElseGet(CompoundTag::new));
+    }
+
+
+    public void saveLegacy(CompoundTag tag) {
         ensureProfessionSkillsInitialized();
-        tag.putUUID("NpcId", npcId);
+        LegacyNbt.putUUID(tag, "NpcId", npcId);
         tag.putBoolean(TAG_GLOW_CLEANED, true);
-        if (!level().isClientSide && villageLink != null) {
+        if (!level().isClientSide() && villageLink != null) {
             try {
                 VillageManagerRegistry.flushBrainForSave(this);
             } catch (Exception | LinkageError e) {
@@ -6364,45 +6423,43 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
     }
 
-    @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
+    public void loadLegacy(CompoundTag tag) {
         loadedFromSave = true;
-        if (tag.hasUUID("NpcId")) npcId = tag.getUUID("NpcId");
+        if (LegacyNbt.hasUUID(tag, "NpcId")) npcId = LegacyNbt.getUUID(tag, "NpcId");
         // Once per villager from an older save: a stuck watch glow left on. A summoned one has no NpcId and keeps its own.
-        if (tag.hasUUID("NpcId") && !tag.getBoolean(TAG_GLOW_CLEANED)) setGlowingTag(false);
-        if (tag.contains("BrainData")) brainData = tag.getCompound("BrainData");
-        if (tag.getBoolean("OnTrip")) setOnTrip(true);
-        lieDownFrom = tag.contains("LieDownFrom", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("LieDownFrom")) : null;
-        if (tag.contains("LumberjackSkin", Tag.TAG_INT)) {
-            int skin = tag.getInt("LumberjackSkin");
+        if (LegacyNbt.hasUUID(tag, "NpcId") && !tag.getBooleanOr(TAG_GLOW_CLEANED, false)) setGlowingTag(false);
+        if (tag.contains("BrainData")) brainData = tag.getCompoundOrEmpty("BrainData");
+        if (tag.getBooleanOr("OnTrip", false)) setOnTrip(true);
+        lieDownFrom = LegacyNbt.contains(tag, "LieDownFrom", Tag.TAG_LONG) ? BlockPos.of(tag.getLongOr("LieDownFrom", 0L)) : null;
+        if (LegacyNbt.contains(tag, "LumberjackSkin", Tag.TAG_INT)) {
+            int skin = tag.getIntOr("LumberjackSkin", 0);
             if (skin >= 0 && skin < 3) this.entityData.set(LUMBERJACK_SKIN, skin);
         }
         // Set before the profession below, so setProfession sees a skin and
         // does not roll a new one. A farmer saved before skins were stored
         // keeps the face it was already wearing.
-        if (tag.contains("FarmerSkin", Tag.TAG_INT)) {
-            int skin = tag.getInt("FarmerSkin");
+        if (LegacyNbt.contains(tag, "FarmerSkin", Tag.TAG_INT)) {
+            int skin = tag.getIntOr("FarmerSkin", 0);
             if (skin >= 0 && skin < FarmerSkinSequence.SKIN_COUNT) this.entityData.set(FARMER_SKIN, skin);
         } else if (tag.contains("Profession")
-                && Profession.byName(tag.getString("Profession")) == Profession.FARMER) {
+                && Profession.byName(tag.getStringOr("Profession", "")) == Profession.FARMER) {
             this.entityData.set(FARMER_SKIN, legacyFarmerSkin());
         }
         // Bards saved before skins were stored all wore the one old skin, so
         // there is no face to keep: setProfession below deals them the next one.
-        if (tag.contains("BardSkin", Tag.TAG_INT)) {
-            int skin = tag.getInt("BardSkin");
+        if (LegacyNbt.contains(tag, "BardSkin", Tag.TAG_INT)) {
+            int skin = tag.getIntOr("BardSkin", 0);
             if (skin >= 0 && skin < BardSkinSequence.SKIN_COUNT) this.entityData.set(BARD_SKIN, skin);
         }
         // Likewise miners: they all wore the one tabard before.
         // "MinerSkin3" counts the three skins left after the modern hard-hat miner was
         // removed (10-17). The old "MinerSkin" counted four: 0 coal, 1 hard hat, 2 goggles,
         // 3 prospector. A hard-hat miner gets the next skin in the rotation instead.
-        if (tag.contains("MinerSkin3", Tag.TAG_INT)) {
-            int skin = tag.getInt("MinerSkin3");
+        if (LegacyNbt.contains(tag, "MinerSkin3", Tag.TAG_INT)) {
+            int skin = tag.getIntOr("MinerSkin3", 0);
             if (skin >= 0 && skin < MinerSkinSequence.SKIN_COUNT) this.entityData.set(MINER_SKIN, skin);
-        } else if (tag.contains("MinerSkin", Tag.TAG_INT)) {
-            int old = tag.getInt("MinerSkin");
+        } else if (LegacyNbt.contains(tag, "MinerSkin", Tag.TAG_INT)) {
+            int old = tag.getIntOr("MinerSkin", 0);
             if (old == 0 || old == 2 || old == 3) {
                 this.entityData.set(MINER_SKIN, old == 0 ? 0 : old - 1);
             } else if (old == 1 && level() instanceof ServerLevel serverLevel) {
@@ -6410,15 +6467,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             }
         }
         if (tag.contains("Profession"))
-            setProfession(Profession.byName(tag.getString("Profession")));
+            setProfession(Profession.byName(tag.getStringOr("Profession", "")));
         // After the profession: setting it counts as a job change and wipes dirt.
-        setDirt(tag.getFloat("Dirt"));
+        setDirt(tag.getFloatOr("Dirt", 0f));
         villageLink = VillagerVillageLink.load(tag);
 
         List<Tag> invTags = new ArrayList<>();
         professionSkills = ProfessionSkills.load(tag, "ProfessionSkills");
-        professionSkillsInitialized = tag.getBoolean("ProfessionSkillsInitialized")
-                || tag.contains("ProfessionSkills", Tag.TAG_LIST);
+        professionSkillsInitialized = tag.getBooleanOr("ProfessionSkillsInitialized", false)
+                || LegacyNbt.contains(tag, "ProfessionSkills", Tag.TAG_LIST);
 
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             if (tag.contains("npc_inv" + i)) invTags.add(tag.get("npc_inv" + i));
@@ -6432,16 +6489,16 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             showGivenName();
             setCustomNameVisible(false);
         }
-        if (tag.contains("ProfessionAnimationPreviewSpeed", Tag.TAG_FLOAT)) {
-            if (tag.contains("ProfessionAnimationPreviewOnly", Tag.TAG_INT))
-                professionPreviewOnly = VillagerAnimationState.byId(tag.getInt("ProfessionAnimationPreviewOnly"));
-            if (tag.getBoolean("ProfessionAnimationPreviewMusic")) previewMusicTicks = 0;
-            if (tag.contains("ProfessionAnimationPreviewStation", Tag.TAG_LONG))
-                previewStationPos = BlockPos.of(tag.getLong("ProfessionAnimationPreviewStation"));
-            if (tag.contains("ProfessionAnimationPreviewTree", Tag.TAG_COMPOUND))
+        if (LegacyNbt.contains(tag, "ProfessionAnimationPreviewSpeed", Tag.TAG_FLOAT)) {
+            if (LegacyNbt.contains(tag, "ProfessionAnimationPreviewOnly", Tag.TAG_INT))
+                professionPreviewOnly = VillagerAnimationState.byId(tag.getIntOr("ProfessionAnimationPreviewOnly", 0));
+            if (tag.getBooleanOr("ProfessionAnimationPreviewMusic", false)) previewMusicTicks = 0;
+            if (LegacyNbt.contains(tag, "ProfessionAnimationPreviewStation", Tag.TAG_LONG))
+                previewStationPos = BlockPos.of(tag.getLongOr("ProfessionAnimationPreviewStation", 0L));
+            if (LegacyNbt.contains(tag, "ProfessionAnimationPreviewTree", Tag.TAG_COMPOUND))
                 previewTree = com.alex.test.village.villagers.lumberjack.LumberPreviewTree.load(
-                        tag.getCompound("ProfessionAnimationPreviewTree"));
-            startProfessionAnimationPreview(tag.getFloat("ProfessionAnimationPreviewSpeed"));
+                        tag.getCompoundOrEmpty("ProfessionAnimationPreviewTree"));
+            startProfessionAnimationPreview(tag.getFloatOr("ProfessionAnimationPreviewSpeed", 0f));
         }
     }
 

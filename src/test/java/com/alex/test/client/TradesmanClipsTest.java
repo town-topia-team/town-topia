@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TradesmanClipsTest {
 
     private static final Path ASSETS = Path.of("src/main/resources/assets/towntopia");
-    private static final Path CLIPS = ASSETS.resolve("animations/tradesman_animations.animation.json");
+    private static final Path CLIPS = ASSETS.resolve("geckolib/animations/tradesman_animations.animation.json");
 
     /** The moves in the order of their ids, from 300 on, with their length in ticks (moves-spec.md). */
     private static final Map<String, Integer> MOVES = new LinkedHashMap<>();

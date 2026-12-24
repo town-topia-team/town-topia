@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.ModItems;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -20,7 +22,7 @@ public final class VillageOwnershipRecoveryCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("ownership")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .then(Commands.literal("recover")
                         .then(Commands.argument("villageId", StringArgumentType.word())
                                 .executes(ctx -> recover(ctx.getSource(),
@@ -37,7 +39,7 @@ public final class VillageOwnershipRecoveryCommands {
             return 0;
         }
         VillageManager village = VillageManagerRegistry.get(source.getServer()).get(id);
-        if (village == null || village.getLevel() != player.serverLevel()) {
+        if (village == null || village.getLevel() != player.level()) {
             source.sendFailure(Component.literal("That village is not active in this dimension."));
             return 0;
         }

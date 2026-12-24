@@ -36,7 +36,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
@@ -55,7 +55,7 @@ public final class MayorBuildingPayloads {
 
     /** Outline one building of the overview; {@code pos} names a guard post, which has no id. */
     public record Locate(int mayorId, UUID buildingId, BlockPos pos) implements CustomPacketPayload {
-        public static final Type<Locate> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Locate> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_locate_building"));
         public static final StreamCodec<FriendlyByteBuf, Locate> CODEC = new StreamCodec<>() {
             @Override public Locate decode(FriendlyByteBuf buf) {
@@ -72,7 +72,7 @@ public final class MayorBuildingPayloads {
 
     /** Client: draw a box around {@code min}..{@code max} and a beam over {@code door}. */
     public record Highlight(BlockPos min, BlockPos max, BlockPos door, int ticks) implements CustomPacketPayload {
-        public static final Type<Highlight> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Highlight> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_building_highlight"));
         public static final StreamCodec<FriendlyByteBuf, Highlight> CODEC = new StreamCodec<>() {
             @Override public Highlight decode(FriendlyByteBuf buf) {
@@ -90,7 +90,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a house's bed screen from the Mayor, wherever the house is. */
     public record OpenHouse(int mayorId, UUID houseId) implements CustomPacketPayload {
-        public static final Type<OpenHouse> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenHouse> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_house"));
         public static final StreamCodec<FriendlyByteBuf, OpenHouse> CODEC = new StreamCodec<>() {
             @Override public OpenHouse decode(FriendlyByteBuf buf) {
@@ -106,7 +106,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a storage room's screen from the Mayor, wherever the room is. */
     public record OpenStorage(int mayorId, UUID storageId) implements CustomPacketPayload {
-        public static final Type<OpenStorage> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenStorage> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_storage"));
         public static final StreamCodec<FriendlyByteBuf, OpenStorage> CODEC = new StreamCodec<>() {
             @Override public OpenStorage decode(FriendlyByteBuf buf) {
@@ -122,7 +122,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a mine's Mine screen from the Mayor, wherever the mine is. */
     public record OpenMine(int mayorId, UUID mineId) implements CustomPacketPayload {
-        public static final Type<OpenMine> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenMine> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_mine"));
         public static final StreamCodec<FriendlyByteBuf, OpenMine> CODEC = new StreamCodec<>() {
             @Override public OpenMine decode(FriendlyByteBuf buf) {
@@ -138,7 +138,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a Butchery's window from the Mayor, wherever the Butchery is (10-24). */
     public record OpenButchery(int mayorId, UUID butcheryId) implements CustomPacketPayload {
-        public static final Type<OpenButchery> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenButchery> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_butchery"));
         public static final StreamCodec<FriendlyByteBuf, OpenButchery> CODEC = new StreamCodec<>() {
             @Override public OpenButchery decode(FriendlyByteBuf buf) {
@@ -154,7 +154,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a Ranch's window from the Mayor, wherever the pen is (10-24). */
     public record OpenRanch(int mayorId, UUID ranchId) implements CustomPacketPayload {
-        public static final Type<OpenRanch> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenRanch> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_ranch"));
         public static final StreamCodec<FriendlyByteBuf, OpenRanch> CODEC = new StreamCodec<>() {
             @Override public OpenRanch decode(FriendlyByteBuf buf) {
@@ -170,7 +170,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a Dig Site's window from the Mayor, wherever the pit is (12-21). */
     public record OpenDigSite(int mayorId, UUID siteId) implements CustomPacketPayload {
-        public static final Type<OpenDigSite> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenDigSite> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_dig_site"));
         public static final StreamCodec<FriendlyByteBuf, OpenDigSite> CODEC = new StreamCodec<>() {
             @Override public OpenDigSite decode(FriendlyByteBuf buf) {
@@ -186,7 +186,7 @@ public final class MayorBuildingPayloads {
 
     /** Open a Tavern's window from the Mayor, wherever the Tavern is (12-21). */
     public record OpenTavern(int mayorId, UUID tavernId) implements CustomPacketPayload {
-        public static final Type<OpenTavern> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenTavern> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_tavern"));
         public static final StreamCodec<FriendlyByteBuf, OpenTavern> CODEC = new StreamCodec<>() {
             @Override public OpenTavern decode(FriendlyByteBuf buf) {
@@ -202,7 +202,7 @@ public final class MayorBuildingPayloads {
 
     /** Open the village's map from the Mayor: for a Map Room of the Buildings list, or from the Land tab (no room). */
     public record OpenMap(int mayorId, java.util.Optional<UUID> roomId) implements CustomPacketPayload {
-        public static final Type<OpenMap> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<OpenMap> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_open_map"));
         public static final StreamCodec<FriendlyByteBuf, OpenMap> CODEC = new StreamCodec<>() {
             @Override public OpenMap decode(FriendlyByteBuf buf) {
@@ -218,7 +218,7 @@ public final class MayorBuildingPayloads {
 
     /** From a house, storage, mine, Butchery, Ranch, Dig Site, Tavern or map screen the Mayor opened: go back to the Mayor's screen. */
     public record BackToMayor(int mayorId) implements CustomPacketPayload {
-        public static final Type<BackToMayor> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<BackToMayor> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_back_from_house"));
         public static final StreamCodec<FriendlyByteBuf, BackToMayor> CODEC = new StreamCodec<>() {
             @Override public BackToMayor decode(FriendlyByteBuf buf) {

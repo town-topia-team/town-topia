@@ -10,7 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -26,7 +26,7 @@ public final class HouseRoomPayloads {
 
     /** Give {@code bed} to this villager. */
     public record Assign(UUID frameId, BlockPos bed, UUID villagerId) implements CustomPacketPayload {
-        public static final Type<Assign> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Assign> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "house_assign_bed"));
         public static final StreamCodec<FriendlyByteBuf, Assign> CODEC = new StreamCodec<>() {
             @Override public Assign decode(FriendlyByteBuf buf) {
@@ -43,7 +43,7 @@ public final class HouseRoomPayloads {
 
     /** Take this villager's bed in the house away; it picks a free bed at bedtime. */
     public record Unassign(UUID frameId, UUID villagerId) implements CustomPacketPayload {
-        public static final Type<Unassign> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Unassign> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "house_unassign_bed"));
         public static final StreamCodec<FriendlyByteBuf, Unassign> CODEC = new StreamCodec<>() {
             @Override public Unassign decode(FriendlyByteBuf buf) {
@@ -60,7 +60,7 @@ public final class HouseRoomPayloads {
     /** The house as the server sees it after a change; {@code refusal} is empty when it went through. */
     public record Sync(UUID frameId, HouseRoomMenu.Snapshot snapshot, String refusal)
             implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "house_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {

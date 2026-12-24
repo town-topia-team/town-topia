@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.villagers.farmer.FarmerManager;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -17,7 +19,7 @@ public final class TillShareCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("tillshare")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> show(ctx.getSource()))
                 .then(Commands.argument("plots", IntegerArgumentType.integer(0, 64))
                         .executes(ctx -> set(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "plots"))));

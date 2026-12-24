@@ -1,5 +1,13 @@
 package com.alex.test.village.economy;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
@@ -16,7 +24,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -65,8 +73,8 @@ import java.util.UUID;
  */
 public final class StockReserves extends SavedData {
     private static final String DATA_NAME = "dynamicvillages_stock_reserves";
-    private static final SavedData.Factory<StockReserves> FACTORY =
-            new SavedData.Factory<>(StockReserves::new, StockReserves::load, null);
+    private static final SavedDataType<StockReserves> FACTORY =
+            LegacySavedData.type(DATA_NAME, StockReserves::new, StockReserves::load, StockReserves::save);
 
     /** Most an always row keeps, and most a once order asks for. */
     public static final int MAX_ALWAYS = 512;
@@ -170,7 +178,7 @@ public final class StockReserves extends SavedData {
     private long cacheTick = Long.MIN_VALUE;
 
     public static StockReserves get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     // =========================================================================
@@ -179,7 +187,7 @@ public final class StockReserves extends SavedData {
 
     /** True for the blacksmith's products (its Products tab). */
     public static boolean isForgeItem(Item item) {
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         return "minecraft".equals(id.getNamespace())
                 && BlacksmithSettingsSchema.PRODUCT_IDS.contains(id.getPath());
     }
@@ -188,7 +196,7 @@ public final class StockReserves extends SavedData {
     public static List<Item> forgeItems() {
         List<Item> items = new ArrayList<>();
         for (String path : BlacksmithSettingsSchema.PRODUCT_IDS) {
-            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.withDefaultNamespace(path));
+            Item item = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(path));
             if (item != Items.AIR) items.add(item);
         }
         return items;
@@ -308,7 +316,7 @@ public final class StockReserves extends SavedData {
         row.placed = now;
         if (by != null) {
             row.orderedBy = by.getUUID();
-            row.orderedByName = by.getGameProfile().getName();
+            row.orderedByName = by.getGameProfile().name();
         }
         rows.add(row);
         invalidate();
@@ -548,7 +556,7 @@ public final class StockReserves extends SavedData {
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(row.orderedBy);
         if (player == null) return;
         player.sendSystemMessage(Component.literal("Your order is in storage for the villagers: "
-                + row.count + " " + row.item.getDescription().getString() + "."));
+                + row.count + " " + Legacy.itemName(row.item).getString() + "."));
     }
 
     /** Called when the player's order has all been delivered; see {@link #notifyDone}. */
@@ -557,7 +565,7 @@ public final class StockReserves extends SavedData {
         ServerPlayer player = level.getServer().getPlayerList().getPlayer(row.orderedBy);
         if (player == null) return;
         player.sendSystemMessage(Component.literal("Your order is ready in the storage room: "
-                + row.count + " " + row.item.getDescription().getString() + "."));
+                + row.count + " " + Legacy.itemName(row.item).getString() + "."));
     }
 
     private static boolean makersLoaded(VillageManager village) {
@@ -734,18 +742,17 @@ public final class StockReserves extends SavedData {
     // Saving
     // =========================================================================
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag villages = new ListTag();
         Set<UUID> ids = new LinkedHashSet<>(byVillage.keySet());
         ids.addAll(history.keySet());
         for (UUID village : ids) {
             CompoundTag entry = new CompoundTag();
-            entry.putUUID("village", village);
+            LegacyNbt.putUUID(entry, "village", village);
             ListTag rows = new ListTag();
             for (Row row : byVillage.getOrDefault(village, List.of())) {
                 CompoundTag r = new CompoundTag();
-                r.putUUID("id", row.id);
+                LegacyNbt.putUUID(r, "id", row.id);
                 r.putString("item", BuiltInRegistries.ITEM.getKey(row.item).toString());
                 r.putInt("count", row.count);
                 r.putBoolean("once", row.once);
@@ -754,7 +761,7 @@ public final class StockReserves extends SavedData {
                 r.putInt("delivered", row.delivered);
                 r.putInt("collected", row.collected);
                 r.putBoolean("announced", row.announced);
-                if (row.orderedBy != null) r.putUUID("by", row.orderedBy);
+                if (row.orderedBy != null) LegacyNbt.putUUID(r, "by", row.orderedBy);
                 r.putString("byName", row.orderedByName);
                 r.putLong("placed", row.placed);
                 rows.add(r);
@@ -781,64 +788,64 @@ public final class StockReserves extends SavedData {
 
     @Nullable
     private static Item readItem(CompoundTag tag) {
-        ResourceLocation id = ResourceLocation.tryParse(tag.getString("item"));
-        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+        Identifier id = Identifier.tryParse(tag.getStringOr("item", ""));
+        Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(id);
         return item == Items.AIR ? null : item;
     }
 
     private static StockReserves load(CompoundTag tag, HolderLookup.Provider registries) {
         StockReserves reserves = new StockReserves();
-        ListTag villages = tag.getList("villages", Tag.TAG_COMPOUND);
+        ListTag villages = LegacyNbt.list(tag, "villages", Tag.TAG_COMPOUND);
         for (int i = 0; i < villages.size(); i++) {
-            CompoundTag entry = villages.getCompound(i);
-            if (!entry.hasUUID("village")) continue;
-            UUID village = entry.getUUID("village");
+            CompoundTag entry = villages.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, "village")) continue;
+            UUID village = LegacyNbt.getUUID(entry, "village");
             List<Row> rows = new ArrayList<>();
-            ListTag saved = entry.getList("rows", Tag.TAG_COMPOUND);
+            ListTag saved = LegacyNbt.list(entry, "rows", Tag.TAG_COMPOUND);
             for (int j = 0; j < saved.size(); j++) {
-                CompoundTag r = saved.getCompound(j);
+                CompoundTag r = saved.getCompoundOrEmpty(j);
                 Item item = readItem(r);
-                if (item == null || producerOf(item) == null || !r.hasUUID("id")) continue;
-                Row row = new Row(r.getUUID("id"), item);
-                row.once = r.getBoolean("once");
-                row.forPlayer = r.getBoolean("forPlayer");
-                row.count = Math.max(1, r.getInt("count"));
-                row.made = r.getInt("made");
-                row.delivered = r.getInt("delivered");
-                row.collected = r.getInt("collected");
-                row.announced = r.getBoolean("announced");
-                if (r.hasUUID("by")) row.orderedBy = r.getUUID("by");
-                row.orderedByName = r.getString("byName");
-                row.placed = r.getLong("placed");
+                if (item == null || producerOf(item) == null || !LegacyNbt.hasUUID(r, "id")) continue;
+                Row row = new Row(LegacyNbt.getUUID(r, "id"), item);
+                row.once = r.getBooleanOr("once", false);
+                row.forPlayer = r.getBooleanOr("forPlayer", false);
+                row.count = Math.max(1, r.getIntOr("count", 0));
+                row.made = r.getIntOr("made", 0);
+                row.delivered = r.getIntOr("delivered", 0);
+                row.collected = r.getIntOr("collected", 0);
+                row.announced = r.getBooleanOr("announced", false);
+                if (LegacyNbt.hasUUID(r, "by")) row.orderedBy = LegacyNbt.getUUID(r, "by");
+                row.orderedByName = r.getStringOr("byName", "");
+                row.placed = r.getLongOr("placed", 0L);
                 rows.add(row);
             }
             // Before orders: "dishes" was a plain keep list. Blacksmith items were kept for
             // the player; dishes held their ingredients for the cook, now "always, for villagers".
-            ListTag old = entry.getList("dishes", Tag.TAG_COMPOUND);
+            ListTag old = LegacyNbt.list(entry, "dishes", Tag.TAG_COMPOUND);
             for (int j = 0; j < old.size(); j++) {
-                CompoundTag r = old.getCompound(j);
+                CompoundTag r = old.getCompoundOrEmpty(j);
                 Item item = readItem(r);
-                if (item == null || producerOf(item) == null || r.getInt("count") <= 0) continue;
+                if (item == null || producerOf(item) == null || r.getIntOr("count", 0) <= 0) continue;
                 Row row = new Row(UUID.randomUUID(), item);
                 row.forPlayer = isForgeItem(item);
-                row.count = Math.min(MAX_ALWAYS, r.getInt("count"));
+                row.count = Math.min(MAX_ALWAYS, r.getIntOr("count", 0));
                 rows.add(row);
             }
             if (!rows.isEmpty()) reserves.byVillage.put(village, rows);
-            ListTag done = entry.getList("history", Tag.TAG_COMPOUND);
+            ListTag done = LegacyNbt.list(entry, "history", Tag.TAG_COMPOUND);
             Deque<Done> list = new ArrayDeque<>();
             for (int j = 0; j < done.size(); j++) {
-                CompoundTag r = done.getCompound(j);
+                CompoundTag r = done.getCompoundOrEmpty(j);
                 Item item = readItem(r);
                 if (item == null) continue;
                 Outcome outcome;
                 try {
-                    outcome = Outcome.valueOf(r.getString("outcome"));
+                    outcome = Outcome.valueOf(r.getStringOr("outcome", ""));
                 } catch (IllegalArgumentException e) {
                     outcome = Outcome.DELIVERED;
                 }
-                list.addLast(new Done(item, r.getInt("count"), r.getInt("delivered"), outcome,
-                        r.getBoolean("forPlayer"), r.getString("by"), r.getLong("finished")));
+                list.addLast(new Done(item, r.getIntOr("count", 0), r.getIntOr("delivered", 0), outcome,
+                        r.getBooleanOr("forPlayer", false), r.getStringOr("by", ""), r.getLongOr("finished", 0L)));
             }
             if (!list.isEmpty()) reserves.history.put(village, list);
         }

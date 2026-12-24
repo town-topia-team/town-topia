@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import net.neoforged.neoforge.event.level.BlockEvent;
+
 import com.alex.test.block.TravelerCampfireBlock;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -62,7 +64,7 @@ public final class TravelerCampEvents {
     public static void onClone(net.neoforged.neoforge.event.entity.player.PlayerEvent.Clone event) {
         String key = VisitorSpawnManager.TRADESMAN_TIP_KEY;
         var old = event.getOriginal().getPersistentData();
-        if (old.contains(key)) event.getEntity().getPersistentData().putInt(key, old.getInt(key));
+        if (old.contains(key)) event.getEntity().getPersistentData().putInt(key, old.getIntOr(key, 0));
     }
 
     /**
@@ -91,8 +93,8 @@ public final class TravelerCampEvents {
             for (Building building : village.getBuildings()) {
                 if (building instanceof TavernBuilding tavern && tavern.isValid()
                         && tavern.holdsGuestBed(event.getPos())) {
-                    player.sendSystemMessage(Component.literal("This bed is now a guest bed for travelers. "
-                            + "With a free one, they are likelier to stay the night.").withStyle(ChatFormatting.GRAY));
+                    player.displayClientMessage(Component.literal("This bed is now a guest bed for travelers. "
+                            + "With a free one, they are likelier to stay the night.").withStyle(ChatFormatting.GRAY), false);
                     return;
                 }
             }

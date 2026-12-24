@@ -7,6 +7,7 @@ import net.minecraft.world.item.Item;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import com.alex.test.util.Legacy;
 
 /**
  * Item names as someone would write them in a sentence (diary characters round 5): "cookies", "24 oak logs", "three
@@ -33,13 +34,13 @@ final class DiaryNames {
 
     /** The name for "some ...": "cookies", "bread", "rabbit stew". */
     static String some(Item item) {
-        String name = item.getDescription().getString();
+        String name = Legacy.itemName(item).getString();
         return english() ? plural(name.toLowerCase(Locale.ROOT)) : name;
     }
 
     /** An amount of it, small numbers in words: "24 steaks", "one steak", "three loaves of bread". */
     static String amount(Item item, int count) {
-        String name = item.getDescription().getString();
+        String name = Legacy.itemName(item).getString();
         if (!english()) return count + " " + name;
         name = name.toLowerCase(Locale.ROOT);
         String number = number(count);

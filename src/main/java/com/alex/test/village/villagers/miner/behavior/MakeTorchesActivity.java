@@ -396,7 +396,7 @@ public final class MakeTorchesActivity extends Activity {
         BlockPos pos = furnace.table();
         ctx.level().sendParticles(ParticleTypes.SMOKE,
                 pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, 3, 0.2, 0.1, 0.2, 0.0);
-        if (ctx.level().random.nextInt(3) == 0) {
+        if (ctx.level().getRandom().nextInt(3) == 0) {
             ctx.level().playSound(null, pos, SoundEvents.FURNACE_FIRE_CRACKLE,
                     SoundSource.BLOCKS, 0.5f, 1.0f);
         }

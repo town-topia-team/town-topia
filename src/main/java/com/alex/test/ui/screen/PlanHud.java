@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -127,9 +129,9 @@ final class PlanHud {
         float scale = Math.min(1F, Math.min(graphics.guiWidth() * MAX_W / width, graphics.guiHeight() * MAX_H / height));
         int x = 4;
         float y = Math.max(4, (graphics.guiHeight() - height * scale) / 2);
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(scale, scale);
 
         graphics.fill(0, 0, width, height, BACK);
         graphics.fill(0, 0, width, 1, PANEL_BORDER);
@@ -139,10 +141,10 @@ final class PlanHud {
         graphics.fill(1, 1, width - 1, 2, ACCENT);
 
         int ty = PAD;
-        graphics.drawString(font, title, PAD, ty, ACCENT, false);
+        LegacyGui.text(graphics, font, title, PAD, ty, ACCENT, false);
         ty += 11;
         for (FormattedCharSequence line : status) {
-            graphics.drawString(font, line, PAD, ty, MUTED, false);
+            LegacyGui.text(graphics, font, line, PAD, ty, MUTED, false);
             ty += 10;
         }
         ty += 3;
@@ -150,22 +152,22 @@ final class PlanHud {
             int cx = PAD;
             for (int i = 0; i < row.keys().size(); i++) {
                 if (i > 0 && row.together()) {
-                    graphics.drawString(font, "+", cx + 1, ty + 3, MUTED, false);
+                    LegacyGui.text(graphics, font, "+", cx + 1, ty + 3, MUTED, false);
                     cx += font.width("+") + 3;
                 }
                 cx = keyCap(graphics, font, cx, ty, row.keys().get(i)) + CAP_GAP;
             }
-            graphics.drawString(font, row.label(), PAD + capsW + 6, ty + 3, row.color(), false);
+            LegacyGui.text(graphics, font, row.label(), PAD + capsW + 6, ty + 3, row.color(), false);
             ty += ROW_H;
         }
         if (!notes.isEmpty()) {
             ty += 3;
             for (FormattedCharSequence note : notes) {
-                graphics.drawString(font, note, PAD, ty, MUTED, false);
+                LegacyGui.text(graphics, font, note, PAD, ty, MUTED, false);
                 ty += 10;
             }
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     private static int capsWidth(Font font, Row row) {
@@ -192,7 +194,7 @@ final class PlanHud {
         graphics.fill(x, y, x + w, y + CAP_H, CAP_EDGE);
         graphics.fill(x + 1, y + 1, x + w - 1, y + CAP_H - 2, CAP_FILL);
         graphics.fill(x + 1, y + CAP_H - 2, x + w - 1, y + CAP_H - 1, PANEL_BORDER);
-        graphics.drawString(font, key, x + (w - font.width(key)) / 2, y + 2, TEXT, false);
+        LegacyGui.text(graphics, font, key, x + (w - font.width(key)) / 2, y + 2, TEXT, false);
         return x + w;
     }
 

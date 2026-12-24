@@ -18,14 +18,14 @@ import net.neoforged.neoforge.client.event.RegisterItemDecorationsEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /** The Mayor's Book on the player's own game: its key, the small mark on its icon, and its guide-only window. */
 public final class MayorBookClient {
 
     /** Not B: that is "new waypoint" in Xaero's Minimap and JourneyMap, and one press would open both windows. */
     private static final KeyMapping OPEN = new KeyMapping("key.dynamicvillages.mayors_book", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_I, "key.categories.dynamicvillages");
+            InputConstants.Type.KEYSYM, InputConstants.KEY_I, com.alex.test.ui.screen.BuilderPlanClient.CATEGORY);
 
     /** The mark's size, its dark edge included. */
     private static final int MARK_SIZE = 6;
@@ -67,10 +67,8 @@ public final class MayorBookClient {
     /** One bead at a time: a problem comes before good news. */
     private static boolean drawOnIcon(GuiGraphics graphics, Font font, ItemStack stack, int x, int y) {
         if (!mark.problem() && !mark.step()) return false;
-        graphics.pose().pushPose();
-        graphics.pose().translate(0.0F, 0.0F, 200.0F); // in front of the item, as vanilla does with the count
+        // 1.21.11 draws in the order asked for: this runs after the item, so the mark is in front of it without a lift.
         drawMark(graphics, x + 16 - MARK_SIZE, y, !mark.problem());
-        graphics.pose().popPose();
         return false;
     }
 
@@ -89,7 +87,7 @@ public final class MayorBookClient {
         Minecraft game = Minecraft.getInstance();
         while (OPEN.consumeClick()) {
             if (game.player != null && game.screen == null && MayorBook.carries(game.player)) {
-                PacketDistributor.sendToServer(new MayorBookPayloads.Open());
+                ClientPacketDistributor.sendToServer(new MayorBookPayloads.Open());
             }
         }
     }

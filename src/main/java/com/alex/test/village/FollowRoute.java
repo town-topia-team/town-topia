@@ -305,7 +305,7 @@ final class FollowRoute {
     private static int joinTile(PathfinderMob npc, List<RouteTile> tiles, byte[] kind, OpenArea area) {
         double x = npc.getX(), y = npc.getY(), z = npc.getZ();
         int bx = Mth.floor(x), bz = Mth.floor(z);
-        boolean ground = npc.onGround() && !npc.isInWaterOrBubble();
+        boolean ground = npc.onGround() && !npc.isInWater();
         int look = Math.min(JOIN_TILES, tiles.size());
         int best = -1;
         double bestDy = Double.POSITIVE_INFINITY;

@@ -21,9 +21,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.animal.SnowGolem;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.animal.golem.SnowGolem;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -170,10 +170,10 @@ public final class ClericCare {
      * Badly Hurt, 10 to 12 Nearly Dead.
      */
     static int startHealing(NpcEntity cleric, ProfessionSettings settings) {
-        CompoundTag saved = cleric.getBrainData().getCompound(ClericSettingsSchema.SCHEMA.tagName());
+        CompoundTag saved = cleric.getBrainData().getCompoundOrEmpty(ClericSettingsSchema.SCHEMA.tagName());
         if (!saved.contains(ClericSettingsSchema.START_HEALING)
                 && saved.contains(ClericSettingsSchema.LEGACY_HEAL_THRESHOLD)) {
-            int old = saved.getInt(ClericSettingsSchema.LEGACY_HEAL_THRESHOLD);
+            int old = saved.getIntOr(ClericSettingsSchema.LEGACY_HEAL_THRESHOLD, 0);
             int choice = old <= 1 ? ClericSettingsSchema.START_ANY_SCRATCH
                     : old <= 5 ? ClericSettingsSchema.START_A_LITTLE_HURT
                     : old <= 9 ? ClericSettingsSchema.START_BADLY_HURT

@@ -1,7 +1,7 @@
 package com.alex.test.village.social;
 
 import com.alex.test.DynamicVillages;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
@@ -17,7 +17,7 @@ import java.util.Map;
  *
  * <p>Lives in the common source set rather than {@code client}: the server picks
  * which icon a villager shows and only the {@link #texture()} accessor is
- * client-relevant. The {@link ResourceLocation} is built on first use, not in
+ * client-relevant. The {@link Identifier} is built on first use, not in
  * the constructor, so the enum still loads without Minecraft on the classpath
  * (the plain JUnit tests).
  *
@@ -114,7 +114,7 @@ public enum ThoughtIcon {
 
     private final String           id;
     private final Valence          valence;
-    private       ResourceLocation texture;
+    private       Identifier texture;
 
     ThoughtIcon(String id, Valence valence) {
         this.id      = id;
@@ -128,9 +128,9 @@ public enum ThoughtIcon {
 
     public boolean isNegative() { return valence == Valence.NEGATIVE; }
 
-    public ResourceLocation texture() {
+    public Identifier texture() {
         if (texture == null) {
-            texture = ResourceLocation.fromNamespaceAndPath(
+            texture = Identifier.fromNamespaceAndPath(
                     DynamicVillages.MODID, "textures/thought/" + id + ".png");
         }
         return texture;

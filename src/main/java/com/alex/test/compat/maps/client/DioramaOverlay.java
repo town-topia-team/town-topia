@@ -137,11 +137,11 @@ public final class DioramaOverlay {
             return;
         }
         var pose = g.pose();
-        pose.pushPose();
-        pose.translate(sx, sy, 0);
-        pose.scale(scale, scale, 1);
+        pose.pushMatrix();
+        pose.translate(sx, sy);
+        pose.scale(scale, scale);
         g.renderItem(stack, -8, -8);
-        pose.popPose();
+        pose.popMatrix();
         icons.add(new Icon(sx, sy, 8 * scale + 1, lines));
     }
 
@@ -171,9 +171,7 @@ public final class DioramaOverlay {
             }
         }
         if (lines == null) return;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
-        g.renderComponentTooltip(mc.font, lines, (int) mx, (int) my);
-        g.pose().popPose();
+        // 1.21.11 draws a tooltip after everything else by itself: no lift needed.
+        g.setComponentTooltipForNextFrame(mc.font, lines, (int) mx, (int) my);
     }
 }

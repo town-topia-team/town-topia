@@ -15,6 +15,7 @@ import net.minecraft.world.item.Item;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The roads on the village map for the window: how far each is, what storage has for them (by {@link MapRoads.Kind};
@@ -91,7 +92,7 @@ public record MapRoadView(List<Drawn> roads, int[] stock, Crew crew) {
     }
 
     public void write(FriendlyByteBuf buf) {
-        buf.writeCollection(roads, (b, road) -> {
+        Legacy.writeCollection(buf, roads, (b, road) -> {
             b.writeVarInt(road.id());
             b.writeEnum(road.kind());
             b.writeVarInt(road.wide());
@@ -107,7 +108,7 @@ public record MapRoadView(List<Drawn> roads, int[] stock, Crew crew) {
     }
 
     public static MapRoadView read(FriendlyByteBuf buf) {
-        List<Drawn> roads = buf.readList(b -> new Drawn(b.readVarInt(), b.readEnum(MapRoads.Kind.class), b.readVarInt(), b.readBoolean(),
+        List<Drawn> roads = Legacy.readList(buf, b -> new Drawn(b.readVarInt(), b.readEnum(MapRoads.Kind.class), b.readVarInt(), b.readBoolean(),
                 b.readBoolean(), b.readVarInt(), b.readVarInt(), b.readVarInt(), unzigzag(b.readVarIntArray())));
         return new MapRoadView(roads, buf.readVarIntArray(), buf.readEnum(Crew.class));
     }

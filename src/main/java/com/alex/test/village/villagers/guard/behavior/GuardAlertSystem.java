@@ -1194,7 +1194,7 @@ public final class GuardAlertSystem {
                 - threat.threatScore * THREAT_TIE_BREAK_WEIGHT;
         Entity entity = ctx.level().getEntity(threat.monsterId);
         if (entity instanceof net.minecraft.world.entity.monster.RangedAttackMob) score -= ARCHER_SHOOTER_BONUS;
-        if (entity instanceof net.minecraft.world.entity.FlyingMob
+        if (entity instanceof net.minecraft.world.entity.monster.Ghast
                 || entity instanceof net.minecraft.world.entity.monster.Phantom
                 || entity instanceof net.minecraft.world.entity.monster.Blaze) {
             score -= ARCHER_FLYER_BONUS;
@@ -1965,7 +1965,7 @@ public final class GuardAlertSystem {
     }
 
     private static boolean isFlyer(LivingEntity monster) {
-        return monster instanceof net.minecraft.world.entity.FlyingMob
+        return monster instanceof net.minecraft.world.entity.monster.Ghast
                 || monster instanceof net.minecraft.world.entity.monster.Phantom
                 || monster instanceof net.minecraft.world.entity.monster.Blaze
                 || monster instanceof net.minecraft.world.entity.monster.Vex;
@@ -1977,8 +1977,8 @@ public final class GuardAlertSystem {
         if (health >= 60.0f) return 5;
         if (health >= 25.0f
                 || monster instanceof net.minecraft.world.entity.monster.Witch
-                || monster instanceof net.minecraft.world.entity.monster.SpellcasterIllager
-                || monster instanceof net.minecraft.world.entity.monster.Vindicator) return 3;
+                || monster instanceof net.minecraft.world.entity.monster.illager.SpellcasterIllager
+                || monster instanceof net.minecraft.world.entity.monster.illager.Vindicator) return 3;
         return 2;
     }
 

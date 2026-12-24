@@ -9,38 +9,50 @@ import com.alex.test.village.villagers.blacksmith.ForgeRecycling;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.model.geom.builders.UVPair;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.special.SpecialModelRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.block.model.ItemTransform;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.resources.model.QuadCollection;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelManager;
-import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.ItemOwner;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.event.ModelEvent;
-import net.neoforged.neoforge.client.model.IQuadTransformer;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.client.model.quad.BakedNormals;
+import net.neoforged.neoforge.client.model.standalone.SimpleUnbakedStandaloneModel;
+import net.neoforged.neoforge.client.model.standalone.StandaloneModelKey;
 import net.neoforged.neoforge.common.Tags;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.cache.object.GeoBone;
+import org.joml.Vector3fc;
+import software.bernie.geckolib.cache.model.GeoBone;
 import software.bernie.geckolib.util.RenderUtil;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
+import com.alex.test.ui.render.ViewBlocks;
+import net.minecraft.client.renderer.LightTexture;
 
 /**
  * The things a villager works with in its new clips, for every job that has some (first the cook, hence the name): the
@@ -108,14 +120,14 @@ final class CookProps {
      * leather an old piece falls apart into; an ingot is itself), and the raw metal an ingot is smelted from ({@code raw}).
      */
     private static final int MATERIAL = ITEM + 6, RAW = ITEM + 7;
-    private static final ItemStack PAY = new ItemStack(Items.EMERALD);
     /** Ticks a good takes to grow into his hand when he takes one out in the middle of a talk. */
     private static final float GOOD_GROWS = 4f;
     /** Turns an upright item onto its back so: the picture's x to -x, its y to z, its front to y. */
     private static final Quaternionf LAID = new Quaternionf().setFromNormalized(new Matrix3f(-1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f));
 
-    private static final ModelResourceLocation[] LOCATIONS = MODELS.stream().map(name -> ModelResourceLocation.standalone(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name))).toArray(ModelResourceLocation[]::new);
+    /** One key per model, in {@link #MODELS}' order, made once: the game finds a model again by the very key it was registered with. */
+    private static final List<StandaloneModelKey<QuadCollection>> KEYS = MODELS.stream()
+            .map(name -> new StandaloneModelKey<QuadCollection>(() -> DynamicVillages.MODID + ":" + name)).toList();
 
     /** The food's main colour and its light one (tint 0 and 1), by dish; the rabbit stew's for anything else. */
     private static final int[] BEETROOT_SOUP = {0xFF9E2B3C, 0xFFD8707A}, MUSHROOM_STEW = {0xFF8A6246, 0xFFD9BE9C},
@@ -138,8 +150,9 @@ final class CookProps {
     private static final float CLOCK_SLACK = 0.01f;
 
     /** Each model's faces, read when first drawn and again after a resource reload. */
-    private static final Shape[] SHAPES = new Shape[LOCATIONS.length];
-    private static BakedModel missingModel;
+    private static final Shape[] SHAPES = new Shape[MODELS.size()];
+    /** Made anew at every resource reload: by it a reload is noticed. */
+    private static Object missingModels;
 
     /** Where each prop of the villager being drawn is this frame, in the clip's order; grows to the longest clip. */
     private static CookPropTracks.Placed[] placed = {};
@@ -169,8 +182,10 @@ final class CookProps {
         return state.propJob() != null;
     }
 
-    static void registerModels(ModelEvent.RegisterAdditional event) {
-        for (ModelResourceLocation location : LOCATIONS) event.register(location);
+    static void registerModels(ModelEvent.RegisterStandalone event) {
+        for (int i = 0; i < KEYS.size(); i++)
+            event.register(KEYS.get(i), SimpleUnbakedStandaloneModel.quadCollection(
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, MODELS.get(i))));
     }
 
     /** The number a track keeps for {@code job}'s prop {@code name}; below 0 when there is no such prop. */
@@ -193,7 +208,7 @@ final class CookProps {
      * {@code partialTick} is the one he was posed with (it stands still under /tick freeze, {@link #partialTick()} does not).
      */
     static void render(PoseStack poseStack, NpcEntity worker, GeoBone clock, float partialTick, @Nullable GeoBone rightArm,
-                       @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
+                       @Nullable GeoBone leftArm, SubmitNodeCollector buffers, int light, int overlay) {
         boolean teacher = worker.getAnimation().isTeacherWork();
         boolean library = "library".equals(worker.getAnimation().propJob());
         // a new move, but the bones still show the one before
@@ -205,36 +220,36 @@ final class CookProps {
         boolean enchanter = state.isEnchanterWork();
         CookPropTracks.Clip clip = library ? CookPropTracks.library(state, worker.isLibrarySeated()) : CookPropTracks.of(state);
         if (clip == null) return;
-        float mark = clip.id() * 10f, frame = clock.getPosX() * clip.fps(), grown = 1f;
+        float mark = clip.id() * 10f, frame = GeoCompat.posX(clock) * clip.fps(), grown = 1f;
         PropEase ease = null;
         if (teacher) {
             // By his own count of ticks: the same move twice in a row has the same mark, and its clock runs back to 0 in the blend.
             float into = worker.teacherMoveTicks(partialTick), blend = worker.teacherBlend();
             boolean oldPose = into < blend + 4f && frame > into - blend + 3f;       // replayed bones may still be in the blend
-            if (into < blend || oldPose || Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) frame = 0f;
+            if (into < blend || oldPose || Math.abs(GeoCompat.posZ(clock) - mark) > CLOCK_SLACK) frame = 0f;
             ease = PropEase.of(worker);
             ease.running(worker.workSequence(), clip.props(), frame, worker.getCookProp(), into, blend, worker.tickCount + partialTick, false);
         } else if (library) {
             // As the Teacher's: the book goes over from move to move in his hands.
             float into = worker.libraryMoveTicks(partialTick), blend = worker.libraryBlend();
             boolean oldPose = into < blend + 4f && frame > into - blend + 3f;
-            if (into < blend || oldPose || Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) frame = 0f;
+            if (into < blend || oldPose || Math.abs(GeoCompat.posZ(clock) - mark) > CLOCK_SLACK) frame = 0f;
             ease = PropEase.of(worker);
             ease.running(worker.libraryMoveNumber(), clip.props(), frame, ItemStack.EMPTY, into, blend, worker.tickCount + partialTick, true);
         } else if (state.isSmithProps()) {
             // Two pieces in a row are one clip twice, so this goes by ticks as well. Each of his clips ends with nothing in hand.
             float into = worker.smithClipTicks(partialTick), blend = VillagerAnimationState.WORK_BLEND_TICKS;
-            boolean oldPose = into < blend + 4f && clock.getPosX() * 20f > into - blend + 3f;
-            if (into < blend || oldPose || Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) frame = 0f;
-            grown = Mth.clamp(Math.min(into / blend, clock.getPosZ() / mark), 0f, 1f);
-        } else if (Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) {      // still easing in: the clip's first frame, growing
+            boolean oldPose = into < blend + 4f && GeoCompat.posX(clock) * 20f > into - blend + 3f;
+            if (into < blend || oldPose || Math.abs(GeoCompat.posZ(clock) - mark) > CLOCK_SLACK) frame = 0f;
+            grown = Mth.clamp(Math.min(into / blend, GeoCompat.posZ(clock) / mark), 0f, 1f);
+        } else if (Math.abs(GeoCompat.posZ(clock) - mark) > CLOCK_SLACK) {      // still easing in: the clip's first frame, growing
             frame = 0f;
-            if (!enchanter) grown = Mth.clamp(clock.getPosZ() / mark, 0f, 1f);     // his go over from clip to clip, below
+            if (!enchanter) grown = Mth.clamp(GeoCompat.posZ(clock) / mark, 0f, 1f);     // his go over from clip to clip, below
         } else if (state.isCookProps() || state.isButcherProps() || state.isRanchWork()) {
             // The same move again and nothing drawn in between (the player looked away): the same mark, so by ticks here too.
             // Full size at once: a tool that was in his hand stays there. Further on than the ticks say = still blending.
             float into = worker.propMoveTicks(partialTick), blend = VillagerAnimationState.WORK_BLEND_TICKS;
-            if (into < blend || into < blend + 4f && clock.getPosX() * 20f > into - blend + 0.1f) frame = 0f;
+            if (into < blend || into < blend + 4f && GeoCompat.posX(clock) * 20f > into - blend + 0.1f) frame = 0f;
         }
         EnchanterPropEase over = enchanter ? EnchanterPropEase.of(worker) : null;
         float again = over == null ? 1f : over.again(worker, state, partialTick());
@@ -252,12 +267,13 @@ final class CookProps {
         toRoot(poseStack, clock);
         Matrix4f root = poseStack.last().pose();
         Matrix3f rootNormals = poseStack.last().normal();
+        Faces faces = new Faces();
         CookPropTracks.Prop[] props = clip.props();
         if (ease != null && ease.going().length > 0) {
             CookPropTracks.Prop[] going = ease.going();
             float[] left = new float[going.length];
             for (int i = 0; i < going.length; i++) left[i] = ease.goingSize(i);
-            drawGoing(poseStack, going, ease.lastFrame(), ease.goingHeld(), left, ease.lastItem(), worker, leftArm, rightArm, buffers, light, overlay);
+            drawGoing(poseStack, going, ease.lastFrame(), ease.goingHeld(), left, ease.lastItem(), worker, leftArm, rightArm, faces, buffers, light, overlay);
         }
         float good = Mth.clamp((worker.tickCount + partialTick() - worker.cookPropSince()) / GOOD_GROWS, 0f, 1f);
         MerchantTalk deal = grown < 1f ? null : TradeFlight.deal(worker.getAnimation());
@@ -268,9 +284,9 @@ final class CookProps {
         place(props, frame, grown, good, leftArm, rightArm, rawLimbs, ease, null, null);
         if (state.isTrade() && hasHandle(item, worker)) byHandle(props, frame);
         if (enchanter) {
-            over.ease(worker, state, clock.getPosZ(), mark, again >= 1f && Math.abs(clock.getPosZ() - mark) <= CLOCK_SLACK, again,
+            over.ease(worker, state, GeoCompat.posZ(clock), mark, again >= 1f && Math.abs(GeoCompat.posZ(clock) - mark) <= CLOCK_SLACK, again,
                     props, placed);
-            drawLeaving(root, rootNormals, over, food, buffers, light, overlay);
+            drawLeaving(root, rootNormals, over, food, faces, light, overlay);
         }
         if (deal != null) inDeal(root, worker, deal, props, frame / clip.fps(), item);
         // A butcher or rancher putting the lead on or hauling on it: the rope starts in the fist that has it (the front one hauls).
@@ -279,7 +295,8 @@ final class CookProps {
             boolean left = hauling && fist(leftArm, rawLimbs);
             worker.leadDrawnAt(FIST.x, FIST.y, FIST.z, left, partialTick());
         }
-        draw(poseStack, props, item, food, cooking, worker, buffers, light, overlay);
+        draw(poseStack, props, item, food, cooking, worker, faces, buffers, light, overlay);
+        faces.submit(poseStack, buffers);
         poseStack.popPose();
     }
 
@@ -321,12 +338,12 @@ final class CookProps {
      */
     static boolean hasHandle(ItemStack item, net.minecraft.world.entity.LivingEntity holder) {
         if (item.isEmpty()) return false;
-        BakedModel model = Minecraft.getInstance().getItemRenderer().getModel(item, holder.level(), null, holder.getId());
-        Vector3f hand = model.getTransforms().thirdPersonRightHand.rotation;
-        return HandleGrip.of(!model.isGui3d() && !model.isCustomRenderer(), item.is(Tags.Items.TOOLS),
+        Asked model = ask(item, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, holder, null);
+        Vector3fc hand = model.transform.rotation();
+        return HandleGrip.of(!model.hasBody(), item.is(Tags.Items.TOOLS),
                 item.is(Tags.Items.RANGED_WEAPON_TOOLS) || item.is(Tags.Items.TOOLS_BOW) || item.is(Tags.Items.TOOLS_CROSSBOW)
                         || item.is(Tags.Items.TOOLS_SHIELD) || item.is(Tags.Items.TOOLS_SHEAR) || item.is(Tags.Items.TOOLS_IGNITER),
-                hand.x, hand.y, hand.z);
+                hand.x(), hand.y(), hand.z());
     }
 
     private static void copy(CookPropTracks.Placed from, CookPropTracks.Placed into) {
@@ -337,7 +354,7 @@ final class CookProps {
 
     /** The things of the enchanter's last clip that the one easing in has no use for: they shrink away where they were. */
     private static void drawLeaving(Matrix4f root, Matrix3f rootNormals, EnchanterPropEase over, int[] tints,
-                                    MultiBufferSource buffers, int light, int overlay) {
+                                    Faces faces, int light, int overlay) {
         for (int i = 0; i < over.leavingCount(); i++) {
             EnchanterPropEase.Thing gone = over.leaving(i);
             float size = gone == null || gone.model >= ITEM ? 0f : gone.size * over.leavingSize();
@@ -346,14 +363,14 @@ final class CookProps {
             POSE.set(root).translate(gone.position).rotate(gone.turn).scale(size * wide.x, size * wide.y, size * wide.z)
                     .translate(-0.5f, -0.5f, -0.5f);
             NORMALS.set(rootNormals).rotate(gone.turn).scale(1f / wide.x, 1f / wide.y, 1f / wide.z);
-            shape(gone.model).write(buffers.getBuffer(Sheets.cutoutBlockSheet()), tints, gone.glow,
+            shape(gone.model).write(faces, tints, gone.glow,
                     gone.glow ? LightTexture.FULL_BRIGHT : light, overlay);
         }
     }
 
     /** The Teacher's moves are over and what he held shrinks in his hands; {@code waiting}: the next move is only not on his bones yet. */
     static void renderOver(PoseStack poseStack, NpcEntity worker, GeoBone clock, float partialTick, boolean waiting, @Nullable GeoBone rightArm,
-                           @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
+                           @Nullable GeoBone leftArm, SubmitNodeCollector buffers, int light, int overlay) {
         if (!(worker.propEase instanceof PropEase ease)) return;
         CookPropTracks.Prop[] props = ease.over();
         float size = ease.overSize(worker.tickCount + partialTick);
@@ -365,7 +382,9 @@ final class CookProps {
         Arrays.fill(left, size);
         poseStack.pushPose();
         toRoot(poseStack, clock);
-        drawGoing(poseStack, props, ease.overFrame(), ease.lastHeld(), left, ease.overItem(), worker, leftArm, rightArm, buffers, light, overlay);
+        Faces faces = new Faces();
+        drawGoing(poseStack, props, ease.overFrame(), ease.lastHeld(), left, ease.overItem(), worker, leftArm, rightArm, faces, buffers, light, overlay);
+        faces.submit(poseStack, buffers);
         poseStack.popPose();
     }
 
@@ -374,9 +393,9 @@ final class CookProps {
      * {@code held}: a reader's book, as it was last drawn (null: by its path).
      */
     private static void drawGoing(PoseStack poseStack, CookPropTracks.Prop[] props, float frame, @Nullable BookHold[] held, float[] left, ItemStack item, NpcEntity worker,
-                                  @Nullable GeoBone leftArm, @Nullable GeoBone rightArm, MultiBufferSource buffers, int light, int overlay) {
+                                  @Nullable GeoBone leftArm, @Nullable GeoBone rightArm, Faces faces, SubmitNodeCollector buffers, int light, int overlay) {
         place(props, frame, 1f, 1f, leftArm, rightArm, worker.hasRawLimbs(), null, held, left);
-        draw(poseStack, props, item, WHITE, false, worker, buffers, light, overlay);
+        draw(poseStack, props, item, WHITE, false, worker, faces, buffers, light, overlay);
     }
 
     /** The registry path of {@code item}, as the tracks name it. */
@@ -389,14 +408,15 @@ final class CookProps {
         return model >= ITEM;
     }
 
-    /** Draws {@code props} where {@link #place} put them; {@code poseStack} holds the villager's root frame. */
+    /**
+     * Draws {@code props} where {@link #place} put them; {@code poseStack} holds the villager's root frame. Our own models'
+     * faces go into {@code faces}, for the caller to hand over.
+     */
     private static void draw(PoseStack poseStack, CookPropTracks.Prop[] props, ItemStack item, int[] food, boolean cooking, NpcEntity worker,
-                             MultiBufferSource buffers, int light, int overlay) {
+                             Faces faces, SubmitNodeCollector buffers, int light, int overlay) {
         Matrix4f root = poseStack.last().pose();
         Matrix3f rootNormals = poseStack.last().normal();
         String path = path(item);
-        // The buffer items are drawn into: one of Minecraft's fixed ones, so the body's own stays open.
-        VertexConsumer out = buffers.getBuffer(Sheets.cutoutBlockSheet());
         for (int i = 0; i < props.length; i++) {
             CookPropTracks.Prop prop = props[i];
             CookPropTracks.Placed at = placed[i];
@@ -405,9 +425,9 @@ final class CookProps {
             POSE.set(root).translate(at.position).rotate(at.turn).scale(at.size * wide.x, at.size * wide.y, at.size * wide.z)
                     .translate(-0.5f, -0.5f, -0.5f);
             NORMALS.set(rootNormals).rotate(at.turn).scale(1f / wide.x, 1f / wide.y, 1f / wide.z);
-            shape(prop).write(out, cooking && prop.model() != STEW ? WHITE : food, prop.glow(), prop.glow() ? LightTexture.FULL_BRIGHT : light, overlay);
+            shape(prop).write(faces, cooking && prop.model() != STEW ? WHITE : food, prop.glow(), prop.glow() ? LightTexture.FULL_BRIGHT : light, overlay);
         }
-        // Items last: Minecraft's own drawing asks for buffers of its own.
+        // Items last, as on 1.21.1 (there Minecraft's own drawing asked for buffers of its own).
         for (int i = 0; i < props.length; i++) {
             CookPropTracks.Placed at = placed[i];
             if (props[i].model() < ITEM || at.size <= 0f || !props[i].shows(path)) continue;
@@ -420,7 +440,7 @@ final class CookProps {
             else if (props[i].model() == LYING_BEFORE) drawLying(poseStack, before(item), worker, buffers, light, overlay);
             else if (props[i].model() == MATERIAL) drawLying(poseStack, material(item), worker, buffers, light, overlay);
             else if (props[i].model() == RAW) drawLying(poseStack, raw(item), worker, buffers, light, overlay);
-            else if (props[i].model() == EMERALD) drawItem(poseStack, PAY, worker, buffers, light, overlay);
+            else if (props[i].model() == EMERALD) drawItem(poseStack, DisplayStacks.of(Items.EMERALD), worker, buffers, light, overlay);
             else drawItem(poseStack, item, worker, buffers, light, overlay);
             poseStack.popPose();
         }
@@ -429,7 +449,7 @@ final class CookProps {
     /** False for the one of the two entries of a Tradesman's good that this item is not; true for every other prop. */
     private static boolean isThatGood(int model, ItemStack item, NpcEntity worker) {
         if (model != GOOD_BLOCK && model != GOOD_FLAT) return true;
-        boolean block = Minecraft.getInstance().getItemRenderer().getModel(item, worker.level(), null, worker.getId()).isGui3d();
+        boolean block = ask(item, ItemDisplayContext.NONE, worker, null).hasBody();
         return block == (model == GOOD_BLOCK);
     }
 
@@ -444,7 +464,7 @@ final class CookProps {
      * one between them, also while it stands still for a player.
      * {@code poseStack} holds {@code arm}'s frame, after the arm was drawn.
      */
-    static void renderLead(PoseStack poseStack, NpcEntity villager, GeoBone arm, MultiBufferSource buffers, int light,
+    static void renderLead(PoseStack poseStack, NpcEntity villager, GeoBone arm, SubmitNodeCollector buffers, int light,
                            int overlay) {
         if (!fist(arm, villager.hasRawLimbs())) return;
         villager.leadDrawnAt(FIST.x, FIST.y, FIST.z, false, partialTick());
@@ -453,33 +473,147 @@ final class CookProps {
         toRoot(poseStack, arm);
         POSE.set(poseStack.last().pose()).translate(FIST).rotate(COIL_TURN).translate(-0.5f, -0.5f, -0.5f);
         NORMALS.set(poseStack.last().normal()).rotate(COIL_TURN);
-        shape(COIL).write(buffers.getBuffer(Sheets.cutoutBlockSheet()), WHITE, false, light, overlay);
+        Faces faces = new Faces();
+        shape(COIL).write(faces, WHITE, false, light, overlay);
+        faces.submit(poseStack, buffers);
         poseStack.popPose();
     }
 
     private static float partialTick() {
-        return Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
+        return ViewBlocks.partialTick();
     }
 
     /** A shield is 22 px high; at this size it is about as big as an item's picture. */
     private static final float SHIELD_SIZE = 0.65f;
 
     /** The item upright with its middle at {@code poseStack}'s origin, 16 px wide. */
-    static void drawItem(PoseStack poseStack, ItemStack item, net.minecraft.world.entity.LivingEntity worker, MultiBufferSource buffers,
+    static void drawItem(PoseStack poseStack, ItemStack item, net.minecraft.world.entity.LivingEntity worker, SubmitNodeCollector buffers,
                          int light, int overlay) {
-        var items = Minecraft.getInstance().getItemRenderer();
-        if (items.getModel(item, worker.level(), null, worker.getId()).isCustomRenderer()) {
+        if (ask(item, ItemDisplayContext.NONE, worker, null).special) {
             // A shield draws itself round a corner of the item's box, 22 px high: back to the middle and to a picture's size.
             poseStack.scale(SHIELD_SIZE, SHIELD_SIZE, SHIELD_SIZE);
             poseStack.translate(0.5f, 0.5f, 0.5f);
         }
-        items.renderStatic(item, ItemDisplayContext.NONE, light, overlay, poseStack, buffers, worker.level(), worker.getId());
+        submitItem(poseStack, item, ItemDisplayContext.NONE, worker, buffers, light, overlay);
+    }
+
+    /**
+     * Minecraft's own drawing of an item where {@code poseStack} stands, for no one in particular: 1.21.1's
+     * {@code renderStatic}. A new state each time, as {@link GeoCompat#submitItem} has it.
+     */
+    static void submitItem(PoseStack poseStack, ItemStack item, ItemDisplayContext context, LivingEntity worker,
+                           SubmitNodeCollector buffers, int light, int overlay) {
+        if (item.isEmpty()) return;
+        ItemStackRenderState state = new ItemStackRenderState();
+        Minecraft.getInstance().getItemModelResolver().updateForTopItem(state, item, context, worker.level(), null, worker.getId());
+        state.submit(poseStack, buffers, light, overlay, 0);
+    }
+
+    /**
+     * A block's own model as one piece where {@code poseStack} stands, in the light given: 1.21.1's
+     * {@code renderSingleBlock}. As {@link ViewBlocks#submitBlock}, which is always full bright.
+     */
+    static void drawBlock(PoseStack poseStack, BlockState state, SubmitNodeCollector buffers, int light, int overlay) {
+        buffers.submitBlock(poseStack, state, light, overlay, 0);
+    }
+
+    /** Under this (blocks, front to back) a thing is a flat picture: Minecraft's own measure for a dropped item on 1.21.11. */
+    private static final float FLAT_DEPTH = 0.0625f;
+    private static final Asked ASKED = new Asked();
+
+    /**
+     * Has Minecraft lay {@code item} out as it would to draw it in {@code context}, and notes what it says of it.
+     * {@code owner}: whom it is drawn for, where 1.21.1 named someone (null where it named no one). The answer holds until
+     * the next question.
+     */
+    // Stands in for 1.21.1's ItemRenderer.getModel (isGui3d, isCustomRenderer, getTransforms). Seen 12-24: a
+    // Tradesman's block lies on his palm and a tool is held by its handle, a shield good is centred, a flat thing lies flat.
+    static Asked ask(ItemStack item, ItemDisplayContext context, LivingEntity holder, @Nullable ItemOwner owner) {
+        Minecraft.getInstance().getItemModelResolver().updateForTopItem(ASKED, item, context, holder.level(), owner, holder.getId());
+        return ASKED;
+    }
+
+    /**
+     * What Minecraft says of an item while it lays it out to be drawn. 1.21.1 had one model per item to ask (has it a body,
+     * does it draw itself, how is it turned in a hand); 1.21.11 only says so to the thing it lays the item out into, so this
+     * stands in for that and notes it. Never drawn itself.
+     */
+    static final class Asked extends ItemStackRenderState {
+        /** It draws itself (a shield, a chest, a banner): 1.21.1's custom renderer. */
+        boolean special;
+        /** How the context asked for moves and turns it: its first part's. */
+        ItemTransform transform = ItemTransform.NO_TRANSFORM;
+        private final List<Part> parts = new ArrayList<>();
+        private int used;
+
+        @Override
+        public LayerRenderState newLayer() {
+            if (used == parts.size()) parts.add(new Part());
+            Part part = parts.get(used++);
+            part.clear();
+            return part;
+        }
+
+        @Override
+        public void clear() {
+            super.clear();
+            used = 0;
+            special = false;
+            transform = ItemTransform.NO_TRANSFORM;
+        }
+
+        /**
+         * A block or another thing with a body, not a flat picture: 1.21.1's {@code isGui3d}. 1.21.11 itself tells the two apart
+         * by how deep the model is (a dropped item); what draws itself counted as a body before, and still does.
+         */
+        boolean hasBody() {
+            if (special) return true;
+            float near = Float.MAX_VALUE, far = -Float.MAX_VALUE;
+            for (int i = 0; i < used; i++) {
+                Part part = parts.get(i);
+                for (Vector3fc at : part.corners.get()) {
+                    float z = at.z();
+                    near = Math.min(near, z);
+                    far = Math.max(far, z);
+                }
+            }
+            return far - near > FLAT_DEPTH;
+        }
+
+        /** One part of the item as it is laid out: notes what {@link Asked} is asked for. */
+        private final class Part extends LayerRenderState {
+            private Supplier<Vector3fc[]> corners = NO_EXTENTS_SUPPLIER;
+
+            @Override
+            public void clear() {
+                super.clear();
+                corners = NO_EXTENTS_SUPPLIER;
+            }
+
+            @Override
+            public void setExtents(Supplier<Vector3fc[]> extents) {
+                super.setExtents(extents);
+                corners = extents;
+            }
+
+            @Override
+            public void setTransform(ItemTransform transform) {
+                super.setTransform(transform);
+                if (this == parts.get(0)) Asked.this.transform = transform;
+            }
+
+            @Override
+            public <T> void setupSpecialModel(SpecialModelRenderer<T> renderer, @Nullable T argument) {
+                super.setupSpecialModel(renderer, argument);
+                special = true;
+            }
+        }
     }
 
     /** The diamond piece this netherite one was, for {@link #LYING_BEFORE}; anything else as it is. */
     private static ItemStack before(ItemStack item) {
         return BEFORE.computeIfAbsent(item.getItem(), made -> {
-            ResourceLocation id = BuiltInRegistries.ITEM.getKey(made);
+            Identifier id = BuiltInRegistries.ITEM.getKey(made);
             return BuiltInRegistries.ITEM.getOptional(id.withPath(id.getPath().replace("netherite_", "diamond_")))
                     .map(ItemStack::new).orElseGet(() -> new ItemStack(made));
         });
@@ -496,41 +630,38 @@ final class CookProps {
     }
 
     private static final java.util.Map<net.minecraft.world.item.Item, ItemStack> MATERIALS = new java.util.IdentityHashMap<>();
-    private static final ItemStack RAW_IRON = new ItemStack(Items.RAW_IRON), RAW_GOLD = new ItemStack(Items.RAW_GOLD),
-            RAW_COPPER = new ItemStack(Items.RAW_COPPER);
 
-    /** See {@link #RAW}; the smith smelts these three. */
+    /** See {@link #RAW}; the smith smelts these three. Made when first drawn: this class is read while the game still starts. */
     private static ItemStack raw(ItemStack ingot) {
-        return ingot.is(Items.IRON_INGOT) ? RAW_IRON : ingot.is(Items.GOLD_INGOT) ? RAW_GOLD : ingot.is(Items.COPPER_INGOT) ? RAW_COPPER : ingot;
+        return ingot.is(Items.IRON_INGOT) ? DisplayStacks.of(Items.RAW_IRON) : ingot.is(Items.GOLD_INGOT) ? DisplayStacks.of(Items.RAW_GOLD)
+                : ingot.is(Items.COPPER_INGOT) ? DisplayStacks.of(Items.RAW_COPPER) : ingot;
     }
 
     /** See {@link #LYING}; {@code poseStack} is at the middle of its underside. */
-    private static void drawLying(PoseStack poseStack, ItemStack item, NpcEntity worker, MultiBufferSource buffers,
+    private static void drawLying(PoseStack poseStack, ItemStack item, NpcEntity worker, SubmitNodeCollector buffers,
                                   int light, int overlay) {
-        Minecraft game = Minecraft.getInstance();
         if (item.is(Items.CAKE)) {
             poseStack.scale(0.5f, 0.5f, 0.5f);
             poseStack.translate(-0.5f, 0f, -0.5f);
-            game.getBlockRenderer().renderSingleBlock(Blocks.CAKE.defaultBlockState(), poseStack, buffers, light, overlay,
-                    ModelData.EMPTY, null);
+            drawBlock(poseStack, Blocks.CAKE.defaultBlockState(), buffers, light, overlay);
             return;
         }
-        var model = game.getItemRenderer().getModel(item, worker.level(), null, worker.getId());
-        if (model.isCustomRenderer()) {   // a shield: on its back, the front up, its handle down in what it lies on
+        Asked model = ask(item, ItemDisplayContext.NONE, worker, null);
+        boolean body = model.hasBody();     // read now: the answer is gone once the item is drawn
+        if (model.special) {   // a shield: on its back, the front up, its handle down in what it lies on
             poseStack.mulPose(LAID);
             poseStack.translate(0f, 0f, -SHIELD_SIZE / 16f);
             drawItem(poseStack, item, worker, buffers, light, overlay);
             return;
         }
-        if (model.isGui3d()) {
+        if (body) {
             poseStack.scale(0.5f, 0.5f, 0.5f);
             poseStack.translate(0f, 0.5f, 0f);
         } else {
             poseStack.mulPose(LAID);
             poseStack.translate(0f, 0f, 1f / 32f);   // half its thickness up
         }
-        game.getItemRenderer().renderStatic(item, ItemDisplayContext.NONE, light, overlay, poseStack, buffers,
-                worker.level(), worker.getId());
+        submitItem(poseStack, item, ItemDisplayContext.NONE, worker, buffers, light, overlay);
     }
 
     /**
@@ -596,12 +727,12 @@ final class CookProps {
      * the clock's far-off move goes with it.
      */
     static void toRoot(PoseStack poseStack, GeoBone bone) {
-        for (GeoBone b = bone; b != null; b = b.getParent()) {
-            RenderUtil.translateToPivotPoint(poseStack, b);
-            poseStack.scale(1f / b.getScaleX(), 1f / b.getScaleY(), 1f / b.getScaleZ());
-            poseStack.mulPose(new Quaternionf().rotateZ(b.getRotZ()).rotateY(b.getRotY()).rotateX(b.getRotX()).invert());
-            RenderUtil.translateAwayFromPivotPoint(poseStack, b);
-            poseStack.translate(b.getPosX() / 16f, -b.getPosY() / 16f, -b.getPosZ() / 16f);   // GeckoLib moves x the other way
+        for (GeoBone b = bone; b != null; b = b.parent()) {
+            b.translateToPivotPoint(poseStack);
+            poseStack.scale(1f / GeoCompat.scaleX(b), 1f / GeoCompat.scaleY(b), 1f / GeoCompat.scaleZ(b));
+            poseStack.mulPose(new Quaternionf().rotateZ(GeoCompat.rotZ(b)).rotateY(GeoCompat.rotY(b)).rotateX(GeoCompat.rotX(b)).invert());
+            b.translateAwayFromPivotPoint(poseStack);
+            poseStack.translate(GeoCompat.posX(b) / 16f, -GeoCompat.posY(b) / 16f, -GeoCompat.posZ(b) / 16f);   // GeckoLib moves x the other way
         }
     }
 
@@ -627,7 +758,7 @@ final class CookProps {
 
     /** From the root frame into {@code bone}'s, parents first, as GeckoLib walks the rig. */
     static void enter(PoseStack poseStack, GeoBone bone) {
-        if (bone.getParent() != null) enter(poseStack, bone.getParent());
+        if (bone.parent() != null) enter(poseStack, bone.parent());
         RenderUtil.prepMatrixForBone(poseStack, bone);
     }
 
@@ -647,9 +778,9 @@ final class CookProps {
 
     /** Forgets the faces read before a resource reload. */
     private static void readNewModels() {
-        BakedModel missing = Minecraft.getInstance().getModelManager().getMissingModel();
-        if (missing == missingModel) return;
-        missingModel = missing;
+        Object missing = Minecraft.getInstance().getModelManager().getMissingBlockStateModel();
+        if (missing == missingModels) return;
+        missingModels = missing;
         Arrays.fill(SHAPES, null);
         SLICES.clear();
     }
@@ -663,44 +794,83 @@ final class CookProps {
     private static Shape shape(int model) {
         if (SHAPES[model] == null) {
             ModelManager models = Minecraft.getInstance().getModelManager();
-            SHAPES[model] = Shape.of(models.getModel(LOCATIONS[model]));
+            SHAPES[model] = Shape.of(models.getStandaloneModel(KEYS.get(model)));
         }
         return SHAPES[model];
     }
 
-    /** A model's faces ready to write: x y z u v and normal per corner in the model's own frame, and each face's tint (-1: none). */
-    record Shape(float[] corners, int[] tints) {
+    /**
+     * The faces of one villager's props, written now and handed to the game in one go ({@link #submit}): 1.21.11 draws what it
+     * is handed later in the frame. Its item pictures are on a sheet of their own, apart from the block pictures, so each
+     * face goes with those of the sheet its picture is on. One per draw: the game reads it once, later the same frame.
+     */
+    static final class Faces {
+        private RecordedVertices blocks, items;
+
+        /** Where a face is written whose picture is on the items' sheet ({@code item}) or on the blocks'. */
+        VertexConsumer sheet(boolean item) {
+            if (item) return items == null ? items = new RecordedVertices() : items;
+            return blocks == null ? blocks = new RecordedVertices() : blocks;
+        }
+
+        /** Hands over what was written; the faces already are where {@code poseStack} had them then. */
+        void submit(PoseStack poseStack, SubmitNodeCollector buffers) {
+            submit(poseStack, buffers, blocks, TextureAtlas.LOCATION_BLOCKS);
+            submit(poseStack, buffers, items, TextureAtlas.LOCATION_ITEMS);
+        }
+
+        private static void submit(PoseStack poseStack, SubmitNodeCollector buffers, @Nullable RecordedVertices faces, Identifier sheet) {
+            if (faces == null || faces.size() == 0) return;
+            // 1.21.1's Sheets.cutoutBlockSheet(): cut out, lit as an entity, and no faces seen from behind (a cut slice is
+            // closed for that, see Shape.part).
+            // On the block or the item sheet, seen from the front only, as on 1.21.1 (every prop looked at on 12-24).
+            buffers.submitCustomGeometry(poseStack, RenderTypes.entityCutout(sheet), (pose, buffer) -> faces.replay(buffer));
+        }
+    }
+
+    /**
+     * A model's faces ready to write: x y z u v and normal per corner in the model's own frame, each face's tint (-1: none),
+     * and whether its picture is on the items' sheet ({@code items}) or the blocks'.
+     */
+    record Shape(float[] corners, int[] tints, boolean[] items) {
 
         private static final int CORNER = 8;
         /** Under this (blocks) two corners stand side by side. */
         private static final float THIN = 1e-3f;
 
-        /** Nothing for a model or sheet that is not there: Minecraft has named it in the log and gives its purple cube. */
-        static Shape of(BakedModel model) {
-            RandomSource random = RandomSource.create(42L);
-            List<BakedQuad> quads = new ArrayList<>(model.getQuads(null, null, random));
-            for (Direction side : Direction.values()) quads.addAll(model.getQuads(null, side, random));
+        /**
+         * Nothing for a model or sheet that is not there: Minecraft has named it in the log and gives its purple cube
+         * ({@code model} is null when even that could not be made).
+         */
+        static Shape of(@Nullable QuadCollection model) {
+            if (model == null) return new Shape(new float[0], new int[0], new boolean[0]);
+            List<BakedQuad> quads = new ArrayList<>(model.getQuads(null));
+            for (Direction side : Direction.values()) quads.addAll(model.getQuads(side));
             for (BakedQuad quad : quads)
-                if (quad.getSprite().contents().name().equals(MissingTextureAtlasSprite.getLocation()))
-                    return new Shape(new float[0], new int[0]);
+                if (quad.sprite().contents().name().equals(MissingTextureAtlasSprite.getLocation()))
+                    return new Shape(new float[0], new int[0], new boolean[0]);
             float[] corners = new float[quads.size() * 4 * CORNER];
             int[] tints = new int[quads.size()];
+            boolean[] items = new boolean[quads.size()];
             for (int q = 0, k = 0; q < tints.length; q++) {
                 BakedQuad quad = quads.get(q);
-                tints[q] = quad.getTintIndex();
-                int[] data = quad.getVertices();
+                tints[q] = quad.tintIndex();
+                items[q] = TextureAtlas.LOCATION_ITEMS.equals(quad.sprite().atlasLocation());
                 for (int v = 0; v < 4; v++, k += CORNER) {
-                    int from = v * IQuadTransformer.STRIDE;
-                    for (int i = 0; i < 3; i++) corners[k + i] = Float.intBitsToFloat(data[from + IQuadTransformer.POSITION + i]);
-                    for (int i = 0; i < 2; i++) corners[k + 3 + i] = Float.intBitsToFloat(data[from + IQuadTransformer.UV0 + i]);
-                    int packed = data[from + IQuadTransformer.NORMAL];           // three signed bytes; none baked: the face's side
-                    boolean baked = (packed & 0xFFFFFF) != 0;
-                    corners[k + 5] = baked ? (byte) packed / 127f : quad.getDirection().getStepX();
-                    corners[k + 6] = baked ? (byte) (packed >> 8) / 127f : quad.getDirection().getStepY();
-                    corners[k + 7] = baked ? (byte) (packed >> 16) / 127f : quad.getDirection().getStepZ();
+                    Vector3fc at = quad.position(v);
+                    corners[k] = at.x();
+                    corners[k + 1] = at.y();
+                    corners[k + 2] = at.z();
+                    corners[k + 3] = UVPair.unpackU(quad.packedUV(v));
+                    corners[k + 4] = UVPair.unpackV(quad.packedUV(v));
+                    int packed = quad.bakedNormals().normal(v);           // none baked: the face's side
+                    boolean baked = !BakedNormals.isUnspecified(packed);
+                    corners[k + 5] = baked ? BakedNormals.unpackX(packed) : quad.direction().getStepX();
+                    corners[k + 6] = baked ? BakedNormals.unpackY(packed) : quad.direction().getStepY();
+                    corners[k + 7] = baked ? BakedNormals.unpackZ(packed) : quad.direction().getStepZ();
                 }
             }
-            return new Shape(corners, tints);
+            return new Shape(corners, tints, items);
         }
 
         /**
@@ -710,6 +880,7 @@ final class CookProps {
         Shape part(float from, float to) {
             float[] cut = new float[corners.length + 2 * 4 * CORNER];
             int[] kept = new int[tints.length + 2];
+            boolean[] sheets = new boolean[tints.length + 2];
             int n = 0;
             for (int q = 0; q < tints.length; q++) {
                 int at = q * 4 * CORNER;
@@ -738,12 +909,20 @@ final class CookProps {
                         break;
                     }
                 }
+                sheets[n] = items[q];
                 kept[n++] = tints[q];
             }
             int picture = picture();
-            if (picture >= 0 && from > THIN) kept[n] = close(cut, n++, picture, from, false);
-            if (picture >= 0 && to < 1 - THIN) kept[n] = close(cut, n++, picture, to, true);
-            return new Shape(Arrays.copyOf(cut, n * 4 * CORNER), Arrays.copyOf(kept, n));
+            // A cut's face shows the picture's own pixels, so it is on the picture's sheet.
+            if (picture >= 0 && from > THIN) {
+                sheets[n] = items[picture];
+                kept[n] = close(cut, n++, picture, from, false);
+            }
+            if (picture >= 0 && to < 1 - THIN) {
+                sheets[n] = items[picture];
+                kept[n] = close(cut, n++, picture, to, true);
+            }
+            return new Shape(Arrays.copyOf(cut, n * 4 * CORNER), Arrays.copyOf(kept, n), Arrays.copyOf(sheets, n));
         }
 
         /** The face with the whole picture on it, across x and y; -1 for a model that is no flat item (a pack's own): it stays open. */
@@ -793,9 +972,10 @@ final class CookProps {
         }
 
         /** Writes the faces under {@link #POSE} and {@link #NORMALS}; {@code glow}: every side as bright as a top. */
-        void write(VertexConsumer out, int[] food, boolean glow, int light, int overlay) {
+        void write(Faces faces, int[] food, boolean glow, int light, int overlay) {
             if (glow) NORMAL.set(0f, 1f, 0f);
             for (int q = 0, k = 0; q < tints.length; q++) {
+                VertexConsumer out = faces.sheet(items[q]);
                 int colour = tints[q] >= 0 && tints[q] < food.length ? food[tints[q]] : -1;
                 for (int v = 0; v < 4; v++, k += CORNER) {
                     POSE.transformPosition(corners[k], corners[k + 1], corners[k + 2], POS);

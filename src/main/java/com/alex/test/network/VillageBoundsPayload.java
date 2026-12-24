@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
@@ -17,7 +17,7 @@ import java.util.List;
 public record VillageBoundsPayload(List<AABB> bounds) implements CustomPacketPayload {
 
     public static final Type<VillageBoundsPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "village_bounds"));
+            new Type<>(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "village_bounds"));
 
     public static final StreamCodec<FriendlyByteBuf, VillageBoundsPayload> STREAM_CODEC =
             new StreamCodec<>() {

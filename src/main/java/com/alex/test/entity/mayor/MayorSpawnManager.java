@@ -1,5 +1,7 @@
 package com.alex.test.entity.mayor;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -127,11 +129,11 @@ public final class MayorSpawnManager {
             BlockPos spawnPos = village.getTownHallSpawnPos(hall.getItemFrameId());
             if (spawnPos == null) return;
 
-            keeper = DynamicVillages.MAYOR.get().create(level);
+            keeper = Legacy.create(DynamicVillages.MAYOR.get(), level);
             if (keeper == null) return;
             keeper.linkToTownHall(new MayorTownHallLink(
                     village.getVillageId(), hall.getItemFrameId()));
-            keeper.moveTo(spawnPos.getX() + 0.5, spawnPos.getY(),
+            keeper.snapTo(spawnPos.getX() + 0.5, spawnPos.getY(),
                     spawnPos.getZ() + 0.5, 0.0F, 0.0F);
             level.addFreshEntity(keeper);
             DynamicVillages.LOGGER.info("[VillageManager {}] Spawned Mayor {} for Town Hall {}.",

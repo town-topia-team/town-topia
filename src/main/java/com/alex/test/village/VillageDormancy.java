@@ -177,24 +177,24 @@ final class VillageDormancy {
             dormantSinceGameTime.put(villageId, dormantSince);
         }
         // Older saves have none: their whole time away counts (still at most the cap).
-        if (extra.contains(TAG_SINCE_EMPTY)) dormantSinceEmpty.put(villageId, extra.getLong(TAG_SINCE_EMPTY));
+        if (extra.contains(TAG_SINCE_EMPTY)) dormantSinceEmpty.put(villageId, extra.getLongOr(TAG_SINCE_EMPTY, 0L));
         if (extra.contains(TAG_SINCE_VILLAGE_TIME)) {
-            dormantSinceVillageTime.put(villageId, extra.getLong(TAG_SINCE_VILLAGE_TIME));
+            dormantSinceVillageTime.put(villageId, extra.getLongOr(TAG_SINCE_VILLAGE_TIME, 0L));
         }
-        if (extra.getLong(TAG_WATCHED) > 0L) watchedTicks.put(villageId, extra.getLong(TAG_WATCHED));
-        if (extra.getLong(TAG_OWNER_AWAY) > 0L) ownerAwayTicks.put(villageId, extra.getLong(TAG_OWNER_AWAY));
+        if (extra.getLongOr(TAG_WATCHED, 0L) > 0L) watchedTicks.put(villageId, extra.getLongOr(TAG_WATCHED, 0L));
+        if (extra.getLongOr(TAG_OWNER_AWAY, 0L) > 0L) ownerAwayTicks.put(villageId, extra.getLongOr(TAG_OWNER_AWAY, 0L));
         if (reconciling && extra.contains(TAG_AWAY_RUN)) {
-            catchUps.put(villageId, AwayRun.load(villageId, extra.getCompound(TAG_AWAY_RUN)));
+            catchUps.put(villageId, AwayRun.load(villageId, extra.getCompoundOrEmpty(TAG_AWAY_RUN)));
         } else if (reconciling && extra.contains(TAG_CATCH_UP)) {
             // It paid as it went: closed, never run again. One that had not begun: none, the new one runs.
-            CatchUp old = OldCatchUpClosed.load(villageId, extra.getCompound(TAG_CATCH_UP));
+            CatchUp old = OldCatchUpClosed.load(villageId, extra.getCompoundOrEmpty(TAG_CATCH_UP));
             if (old != null) catchUps.put(villageId, old);
         }
-        CompoundTag skips = extra.getCompound(TAG_OWED_SKIPS);
-        for (String key : skips.getAllKeys()) {
+        CompoundTag skips = extra.getCompoundOrEmpty(TAG_OWED_SKIPS);
+        for (String key : skips.keySet()) {
             try {
                 owedSkips.computeIfAbsent(villageId, id -> new HashMap<>())
-                        .put(UUID.fromString(key), skips.getLong(key));
+                        .put(UUID.fromString(key), skips.getLongOr(key, 0L));
             } catch (IllegalArgumentException ignored) {
                 // A damaged entry: that child ages through the time, as before.
             }

@@ -1,5 +1,11 @@
 package com.alex.test.testkit;
 
+import com.alex.test.util.LegacyTime;
+
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.ModItems;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
@@ -222,7 +228,7 @@ public final class ShowcaseVillage {
         // Morning, so every profession starts the day in work rather than in
         // bed. Without it the command lands whenever the world happens to be
         // and the first thing an observer sees is everyone asleep.
-        level.setDayTime(1000L);
+        LegacyTime.setDayTime(level, 1000L);
 
         int buildings = mgr.getBuildings().size();
         int valid = (int) mgr.getBuildings().stream().filter(Building::isValid).count();
@@ -274,7 +280,7 @@ public final class ShowcaseVillage {
         int minZ = ((oz + FOREST_NEAR_Z - (FOREST_ROWS * FOREST_SPACING) - 12) >> 4) << 4;
         int maxZ = (((oz + MOUNTAIN_NORTH_Z + (MOUNTAIN_RADIUS_Z * 2) + 8) >> 4) << 4) + 16;
         net.minecraft.world.phys.AABB site = new net.minecraft.world.phys.AABB(
-                minX, level.getMinBuildHeight(), minZ, maxX, level.getMaxBuildHeight(), maxZ);
+                minX, level.getMinY(), minZ, maxX, (level.getMaxY() + 1), maxZ);
         for (net.minecraft.world.entity.decoration.ItemFrame frame
                 : level.getEntitiesOfClass(net.minecraft.world.entity.decoration.ItemFrame.class, site)) {
             ItemStack token = frame.getItem();
@@ -522,9 +528,9 @@ public final class ShowcaseVillage {
     private static void stockPen(ServerLevel level, int minX, int feetY, int minZ,
                                  EntityType<?> type, int count, int rowOffset) {
         for (int i = 0; i < count; i++) {
-            Entity animal = type.create(level);
+            Entity animal = Legacy.create(type, level);
             if (animal == null) continue;
-            animal.moveTo(minX + 1.5 + (i % 4) * 2, feetY,
+            animal.snapTo(minX + 1.5 + (i % 4) * 2, feetY,
                     minZ + 1.5 + rowOffset + (i / 4) * 2, 0, 0);
             level.addFreshEntity(animal);
         }

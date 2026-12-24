@@ -1,7 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.village.villagers.builder.blueprint.BlueprintLimits;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;

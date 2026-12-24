@@ -1,7 +1,9 @@
 package com.alex.test.village.villagers.guard.settings;
 
+import net.minecraft.world.entity.EntityType;
+
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -22,7 +24,7 @@ import java.util.Set;
 /** Guard mob allow-list metadata built from the entity registry. */
 public final class GuardMobPolicy {
 
-    public record MobOption(ResourceLocation id, String displayName, boolean defaultAllowed) {}
+    public record MobOption(Identifier id, String displayName, boolean defaultAllowed) {}
 
     private static final Set<String> VANILLA_OVERWORLD_MONSTERS = Set.of(
             "bogged",
@@ -51,18 +53,18 @@ public final class GuardMobPolicy {
             "zombie",
             "zombie_villager");
 
-    private static final Set<ResourceLocation> DEFAULT_DISABLED = Set.of(
-            EntityType.CREEPER.builtInRegistryHolder().key().location(),
-            EntityType.ENDERMAN.builtInRegistryHolder().key().location());
+    private static final Set<Identifier> DEFAULT_DISABLED = Set.of(
+            EntityType.CREEPER.builtInRegistryHolder().key().identifier(),
+            EntityType.ENDERMAN.builtInRegistryHolder().key().identifier());
 
     private GuardMobPolicy() {}
 
     public static List<MobOption> options() {
         List<MobOption> options = new ArrayList<>();
-        Set<ResourceLocation> seen = new HashSet<>();
+        Set<Identifier> seen = new HashSet<>();
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
             if (type.getCategory() != MobCategory.MONSTER) continue;
-            ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+            Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
             if (!isConfigurableOverworldMonster(id)) continue;
             if (!seen.add(id)) continue;
             options.add(new MobOption(id, displayName(id), !DEFAULT_DISABLED.contains(id)));
@@ -71,18 +73,18 @@ public final class GuardMobPolicy {
         return options;
     }
 
-    public static boolean isKnownConfigurableMonster(ResourceLocation id) {
+    public static boolean isKnownConfigurableMonster(Identifier id) {
         if (!isConfigurableOverworldMonster(id)) return false;
-        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.get(id);
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(id);
         return type != null && type.getCategory() == MobCategory.MONSTER;
     }
 
     /** Mobs guards leave alone unless a player ticks them on (creeper, enderman). */
-    public static Set<ResourceLocation> defaultDisabled() {
+    public static Set<Identifier> defaultDisabled() {
         return DEFAULT_DISABLED;
     }
 
-    public static boolean defaultAllowed(ResourceLocation id) {
+    public static boolean defaultAllowed(Identifier id) {
         return isKnownConfigurableMonster(id) && !DEFAULT_DISABLED.contains(id);
     }
 
@@ -97,18 +99,18 @@ public final class GuardMobPolicy {
     private static int flags(EntityType<?> type) {
         Integer known = TYPE_FLAGS.get(type);
         if (known != null) return known;
-        ResourceLocation id = EntityType.getKey(type);
+        Identifier id = EntityType.getKey(type);
         int flags = (isKnownConfigurableMonster(id) ? KNOWN : 0) | (defaultAllowed(id) ? DEFAULT_ON : 0);
         TYPE_FLAGS.put(type, flags);
         return flags;
     }
 
-    /** {@link #isKnownConfigurableMonster(ResourceLocation)} for a mob type, remembered. */
+    /** {@link #isKnownConfigurableMonster(Identifier)} for a mob type, remembered. */
     public static boolean isKnownConfigurableMonster(EntityType<?> type) {
         return (flags(type) & KNOWN) != 0;
     }
 
-    /** {@link #defaultAllowed(ResourceLocation)} for a mob type, remembered. */
+    /** {@link #defaultAllowed(Identifier)} for a mob type, remembered. */
     public static boolean defaultAllowed(EntityType<?> type) {
         return (flags(type) & DEFAULT_ON) != 0;
     }
@@ -145,16 +147,16 @@ public final class GuardMobPolicy {
     /** Vanilla-like proactive targeting: aggressive monsters may choose village NPCs; neutral mobs do not. */
     public static boolean canVanillaMonsterProactivelyTargetNpc(Monster monster) {
         if (monster instanceof Creeper || monster instanceof EnderMan) return false;
-        ResourceLocation id = EntityType.getKey(monster.getType());
+        Identifier id = EntityType.getKey(monster.getType());
         return defaultAllowed(id);
     }
 
-    private static boolean isConfigurableOverworldMonster(ResourceLocation id) {
+    private static boolean isConfigurableOverworldMonster(Identifier id) {
         if (!"minecraft".equals(id.getNamespace())) return true;
         return VANILLA_OVERWORLD_MONSTERS.contains(id.getPath());
     }
 
-    private static String displayName(ResourceLocation id) {
+    private static String displayName(Identifier id) {
         String base = id.getPath().replace('_', ' ');
         StringBuilder out = new StringBuilder();
         for (String part : base.split(" ")) {

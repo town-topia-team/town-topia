@@ -1,5 +1,7 @@
 package com.alex.test.town;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.ModItems;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -22,7 +24,7 @@ import com.alex.test.village.building.TownHallBuilding;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -351,7 +353,7 @@ public final class MayorShop {
         UUID realmId = village.realmId();
         takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
         ItemStack charter = com.alex.test.village.tokens.Charter.make(village, player.getUUID());
-        if (!player.getInventory().add(charter)) player.drop(charter, false);
+        if (!player.getInventory().add(charter)) Legacy.drop(player, charter, false);
         return new Purchase(true, "Bought a Charter for " + price + " emeralds. Hang it in a new Town Hall"
                 + " away from your towns to found one.", price, held - price);
     }
@@ -546,13 +548,13 @@ public final class MayorShop {
         // The realm's emeralds (for a village not founded with a Charter: its own), as villageEmeralds counted.
         UUID realmId = village.realmId();
         takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
-        if (!player.getInventory().add(bought)) player.drop(bought, false);
+        if (!player.getInventory().add(bought)) Legacy.drop(player, bought, false);
         // Every Barracks comes with the captain who will lead it.
         boolean withCaptain = entry.item().get() == ModItems.BARRACKS.get();
         if (withCaptain) {
             ItemStack captain = new ItemStack(ModItems.CAPTAIN_TOKEN.get());
             VillageTokenBinding.bind(captain, village);
-            if (!player.getInventory().add(captain)) player.drop(captain, false);
+            if (!player.getInventory().add(captain)) Legacy.drop(player, captain, false);
         }
 
         return new Purchase(true,
@@ -574,10 +576,10 @@ public final class MayorShop {
                                                   @Nullable BlockPos townHall, boolean withEmeralds) {
         Inventory inventory = player.getInventory();
         int held = countCurrency(inventory);
-        if (village == null || player.getServer() == null) {
+        if (village == null || player.level().getServer() == null) {
             return new Purchase(false, "Your village is running again, so it needs no new token.", 0, held);
         }
-        VillageManagerRegistry registry = VillageManagerRegistry.get(player.getServer());
+        VillageManagerRegistry registry = VillageManagerRegistry.get(player.level().getServer());
         if (!registry.canWakeUp(village)) {
             return new Purchase(false, "Another village now stands here, so this one cannot wake up.", 0, held);
         }
@@ -614,7 +616,7 @@ public final class MayorShop {
             takeMatching(inventory, stack -> stack.is(Items.CRAFTING_TABLE)
                     && payableForReplacement(stack, realmId), 1);
         }
-        if (!inventory.add(token)) player.drop(token, false);
+        if (!inventory.add(token)) Legacy.drop(player, token, false);
         String where = townHall != null ? "at " + townHall.toShortString() : "at the Town Hall";
         return new Purchase(true, "Here is your new token. Hang it in a frame " + where + ".",
                 withEmeralds ? REPLACEMENT_TOWN_HALL_EMERALDS : 0, countCurrency(inventory));
@@ -687,7 +689,7 @@ public final class MayorShop {
 
     @Nullable
     private static CatalogueEntry find(String itemId) {
-        ResourceLocation id = ResourceLocation.tryParse(itemId);
+        Identifier id = Identifier.tryParse(itemId);
         if (id == null) return null;
         for (CatalogueEntry entry : CATALOGUE) {
             if (BuiltInRegistries.ITEM.getKey(entry.item().get()).equals(id)) return entry;

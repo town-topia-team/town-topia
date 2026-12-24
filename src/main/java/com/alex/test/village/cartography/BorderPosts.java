@@ -27,6 +27,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /**
  * Growing the village by order ({@link BorderOrder}): who may order it and what it costs, the moment it grows, the money
@@ -77,7 +78,7 @@ public final class BorderPosts {
                     "That costs %1$s of this village's emeralds, you carry %2$s.", price, MayorShop.villageEmeralds(player.getInventory(), village)));
         }
         BlockPos hall = village.getBellPos();
-        order.begin(hall.getX() >> 4, hall.getZ() >> 4, now, size, price, player.getUUID(), player.getGameProfile().getName(),
+        order.begin(hall.getX() >> 4, hall.getZ() >> 4, now, size, price, player.getUUID(), player.getGameProfile().name(),
                 village.getLevel().getGameTime());
         village.markPersistentDataDirty();
         return MapDrawing.Answer.yes(price == 0
@@ -183,7 +184,7 @@ public final class BorderPosts {
                 ItemStack stack = VillageItemOwnership.produce(new ItemStack(Items.EMERALD, Math.min(64, left)), village);
                 if (stack.isEmpty()) return; // no village to stamp them with just now
                 left -= stack.getCount();
-                if (!player.getInventory().add(stack)) player.drop(stack, false);
+                if (!player.getInventory().add(stack)) Legacy.drop(player, stack, false);
             }
             order.paidBack(debt.getKey());
             village.markPersistentDataDirty();

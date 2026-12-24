@@ -680,7 +680,7 @@ public final class VillagerModel {
      * ground are walked through.
      */
     public boolean needsWaterRescue() {
-        if (puppet == null || !puppet.isInWaterOrBubble()) return false;
+        if (puppet == null || !puppet.isInWater()) return false;
         Level level = puppet.level();
         BlockPos feet = BlockPos.containing(puppet.getX(), puppet.getY() + 0.1D, puppet.getZ());
         BlockPos waist = BlockPos.containing(puppet.getX(), puppet.getY() + WAIST_HEIGHT, puppet.getZ());
@@ -1051,7 +1051,7 @@ public final class VillagerModel {
 
     /** Marks the step from the villager's tile to the walk's next tile failed in the map; says what it did. */
     private String blameStepAhead(NavGraph graph) {
-        if (graph == null || puppet == null || puppet.isInWaterOrBubble()) return "no step marked (no map, or in water)";
+        if (graph == null || puppet == null || puppet.isInWater()) return "no step marked (no map, or in water)";
         BlockPos feet = NavGraph.feetCell(puppet);
         NavNode from = graph.nodeAt(feet.getX(), feet.getY(), feet.getZ());
         if (from == null) from = graph.nodeAt(feet.getX(), feet.getY() - 1, feet.getZ());
@@ -1390,7 +1390,7 @@ public final class VillagerModel {
                 : waterEscapeGoal != null ? "dry tile " + fmt(waterEscapeGoal) : "nothing";
         String route = activeMove != null ? "walking" : pendingPath != null ? "pathing" : "idle";
         LOGGER.info("[VillagerModel {}] Swim-out {} s at {}: inWater={} onGround={} touchingWater={} toward {}; route to {} {}; settle {}.",
-                shortId(), elapsed / 20, fmtNpc(), inWater, puppet.onGround(), puppet.isInWaterOrBubble(),
+                shortId(), elapsed / 20, fmtNpc(), inWater, puppet.onGround(), puppet.isInWater(),
                 toward, fmt(pendingGoal), route, waterEscapeSettleTicks);
     }
 
@@ -1435,7 +1435,7 @@ public final class VillagerModel {
      */
     private void rememberFailedStep(NavGraph graph, BlockPos waypoint) {
         if (graph == null || puppet == null || waypoint == null
-                || puppet.isInWaterOrBubble()) return;
+                || puppet.isInWater()) return;
         // It may well be mid-attempt, its feet a cell above the floor it jumped from.
         BlockPos feet = NavGraph.feetCell(puppet);
         NavNode from = graph.nodeAt(feet.getX(), feet.getY(), feet.getZ());
@@ -1481,7 +1481,7 @@ public final class VillagerModel {
         BlockPos feet = NavGraph.feetCell(puppet);
         line.append(" feet ").append(fmt(feet));
         line.append(puppet.onGround() ? " on ground" : " in air");
-        if (puppet.isInWaterOrBubble()) line.append(" in water");
+        if (puppet.isInWater()) line.append(" in water");
         if (puppet.horizontalCollision) line.append(" pressed");
         BlockPos wp = activeMove.currentWaypoint();
         line.append(" wp ").append(activeMove.currentWaypointIndex() + 1).append('/').append(activeMove.waypointCount())

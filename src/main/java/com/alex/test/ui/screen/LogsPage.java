@@ -17,6 +17,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The villager screen's Logs tab, for operators only (tabs round B of
@@ -62,7 +64,7 @@ final class LogsPage {
     /** Asks the server for the logs (tab opened, Refresh). */
     void request() {
         asked = true;
-        PacketDistributor.sendToServer(new VillagerLogsPayloads.Request(villagerId));
+        ClientPacketDistributor.sendToServer(new VillagerLogsPayloads.Request(villagerId));
     }
 
     void render(GuiGraphics graphics, int x, int y, int width, int height, int mouseX, int mouseY) {
@@ -96,21 +98,21 @@ final class LogsPage {
         refreshX = copyX - 3 - refreshW;
         drawButton(graphics, refreshX, buttonY, refreshW, refresh, mouseX, mouseY);
         drawButton(graphics, copyX, buttonY, copyW, copy, mouseX, mouseY);
-        graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.title", "Logs (operators only)"),
+        LegacyGui.text(graphics, font, Tr.c("screen.dynamicvillages.logs.title", "Logs (operators only)"),
                 x + PAD, y + PAD + 1, VillagerScreen.COL_MUTED, false);
 
         int small = Math.round(font.lineHeight * SCALE);
         if (searchW > 0) drawSearch(graphics, mouseX, mouseY);
         int top = y + PAD + BUTTON_H + 3;
         if (!fresh) {
-            graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.asking", "Asking the server..."),
+            LegacyGui.text(graphics, font, Tr.c("screen.dynamicvillages.logs.asking", "Asking the server..."),
                     x + PAD, top, VillagerScreen.COL_MUTED, false);
             return;
         }
         top = drawSmall(graphics, nowLines, 0, nowLines.size(), x + PAD, top, small) + 3;
         if (!builtQuery.isBlank() && matches == 0) {
             graphics.fill(x + PAD, top - 2, x + width - PAD, top - 1, VillagerScreen.COL_SLOT_OUTLINE);
-            graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.no_match", "No lines match."),
+            LegacyGui.text(graphics, font, Tr.c("screen.dynamicvillages.logs.no_match", "No lines match."),
                     x + PAD, top + 2, VillagerScreen.COL_MUTED, false);
             return;
         }
@@ -153,20 +155,20 @@ final class LogsPage {
         graphics.fill(searchX + 1, searchY + 1, searchX + searchW - 1, searchY + BUTTON_H - 1, VillagerScreen.COL_SLOT);
         int textX = searchX + 4, textY = searchY + 3, room = searchW - 8;
         if (query.isEmpty() && !searchFocused) {
-            graphics.drawString(font, Tr.c("screen.dynamicvillages.logs.search", "Search the logs..."), textX, textY, VillagerScreen.COL_MUTED, false);
+            LegacyGui.text(graphics, font, Tr.c("screen.dynamicvillages.logs.search", "Search the logs..."), textX, textY, VillagerScreen.COL_MUTED, false);
             return;
         }
         String shown = query;
         // A long search shows its end, where the typing is.
         while (shown.length() > 0 && font.width(shown + "_") > room) shown = shown.substring(1);
-        graphics.drawString(font, shown, textX, textY, VillagerScreen.COL_TEXT, false);
+        LegacyGui.text(graphics, font, shown, textX, textY, VillagerScreen.COL_TEXT, false);
         if (searchFocused && (System.currentTimeMillis() / 500) % 2 == 0) {
-            graphics.drawString(font, "_", textX + font.width(shown), textY, VillagerScreen.COL_TEXT, false);
+            LegacyGui.text(graphics, font, "_", textX + font.width(shown), textY, VillagerScreen.COL_TEXT, false);
         }
         if (!query.isBlank() && ClientVillagerLogs.villagerId() == villagerId) {
             String count = matches + " / " + ClientVillagerLogs.lines().size();
             int countX = searchX + searchW - 4 - font.width(count);
-            if (countX > textX + font.width(shown) + 8) graphics.drawString(font, count, countX, textY, VillagerScreen.COL_MUTED, false);
+            if (countX > textX + font.width(shown) + 8) LegacyGui.text(graphics, font, count, countX, textY, VillagerScreen.COL_MUTED, false);
         }
     }
 
@@ -179,14 +181,15 @@ final class LogsPage {
             return true;
         }
         if (keyCode == InputConstants.KEY_BACKSPACE) {
-            if (!query.isEmpty()) query = Screen.hasControlDown() ? "" : query.substring(0, query.length() - 1);
+            if (!query.isEmpty()) query = LegacyGui.hasControlDown() ? "" : query.substring(0, query.length() - 1);
             return true;
         }
         if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
             searchFocused = false;
             return true;
         }
-        if (Screen.isPaste(keyCode)) {
+        // Ctrl+V alone, as the game's own paste test (the screen hands over the key only, so the held keys are asked now).
+        if (keyCode == InputConstants.KEY_V && LegacyGui.hasControlDown() && !LegacyGui.hasShiftDown() && !LegacyGui.hasAltDown()) {
             add(Minecraft.getInstance().keyboardHandler.getClipboard());
             return true;
         }
@@ -206,13 +209,13 @@ final class LogsPage {
 
     /** Draws lines {@code from} to {@code to} at {@link #SCALE}; returns the y under the last. */
     private int drawSmall(GuiGraphics graphics, List<FormattedCharSequence> list, int from, int to, int x, int y, int step) {
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0.0F);
-        graphics.pose().scale(SCALE, SCALE, 1.0F);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x, y);
+        graphics.pose().scale(SCALE, SCALE);
         for (int i = from; i < to; i++) {
-            graphics.drawString(font, list.get(i), 0, Math.round((i - from) * step / SCALE), VillagerScreen.COL_TEXT, false);
+            LegacyGui.text(graphics, font, list.get(i), 0, Math.round((i - from) * step / SCALE), VillagerScreen.COL_TEXT, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
         return y + (to - from) * step;
     }
 
@@ -220,7 +223,7 @@ final class LogsPage {
         boolean hovered = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + BUTTON_H;
         graphics.fill(x, y, x + width, y + BUTTON_H, hovered ? 0xFF666666 : VillagerScreen.COL_OUTLINE);
         graphics.fill(x + 1, y + 1, x + width - 1, y + BUTTON_H - 1, hovered ? VillagerScreen.COL_SLOT_HOVER : VillagerScreen.COL_ROW);
-        graphics.drawCenteredString(font, label, x + width / 2, y + 3, VillagerScreen.COL_TEXT);
+        LegacyGui.drawCenteredString(graphics, font, label, x + width / 2, y + 3, VillagerScreen.COL_TEXT);
     }
 
     /** True when the click hit Refresh, Copy or the search box (a click anywhere else leaves the box). */

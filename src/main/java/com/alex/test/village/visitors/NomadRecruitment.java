@@ -1,5 +1,7 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
@@ -39,32 +41,32 @@ public final class NomadRecruitment {
 
         VillageManager village = resolveVillage(nomad, level);
         if (village == null) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.no_village",
-                    "This nomad is not inside an active village."));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.nomad.no_village",
+                    "This nomad is not inside an active village."), false);
             return InteractionResult.SUCCESS;
         }
         if (village.nomads().isOffended(nomad.getUUID())) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.offended",
-                    "This nomad is upset with the village and won't join."));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.nomad.offended",
+                    "This nomad is upset with the village and won't join."), false);
             return InteractionResult.SUCCESS;
         }
         Component refusal = admissionFailure(village, level);
         if (refusal != null) {
-            player.sendSystemMessage(refusal);
+            player.displayClientMessage(refusal, false);
             return InteractionResult.SUCCESS;
         }
 
         NpcEntity recruited = convert(nomad, level, village, profession);
         if (recruited == null) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.failed",
-                    "Recruitment failed; the nomad and profession token were preserved."));
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.nomad.failed",
+                    "Recruitment failed; the nomad and profession token were preserved."), false);
             return InteractionResult.SUCCESS;
         }
         player.getItemInHand(hand).shrink(1);
         VillagerJobManager.requestImmediateWorkStart(recruited);
-        player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.joined",
+        player.displayClientMessage(Tr.c("chat.dynamicvillages.nomad.joined",
                 "The nomad joined the village as its new %s.",
-                Component.translatableWithFallback(profession.translationKey(), profession.displayName())));
+                Component.translatableWithFallback(profession.translationKey(), profession.displayName())), false);
         return InteractionResult.SUCCESS;
     }
 
@@ -72,9 +74,9 @@ public final class NomadRecruitment {
     @Nullable
     private static NpcEntity convert(NomadEntity nomad, ServerLevel level,
                                      VillageManager village, Profession profession) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return null;
-        npc.moveTo(nomad.getX(), nomad.getY(), nomad.getZ(), nomad.getYRot(), nomad.getXRot());
+        npc.snapTo(nomad.getX(), nomad.getY(), nomad.getZ(), nomad.getYRot(), nomad.getXRot());
         npc.setYHeadRot(nomad.getYHeadRot());
         // A nomad a player named with a name tag keeps that name if no villager has it.
         npc.suggestName(nomad.getCustomName());

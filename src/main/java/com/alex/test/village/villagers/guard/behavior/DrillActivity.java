@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillagerModel;
@@ -277,7 +279,7 @@ public final class DrillActivity extends Activity {
 
     /** Whether this captain has had its daily visit -- at its own drill or as an inspection -- on {@code day}. */
     static boolean visitedOn(NpcEntity captain, long day) {
-        return captain.getBrainData().contains(TAG_VISIT_DAY) && captain.getBrainData().getLong(TAG_VISIT_DAY) == day;
+        return captain.getBrainData().contains(TAG_VISIT_DAY) && captain.getBrainData().getLongOr(TAG_VISIT_DAY, 0L) == day;
     }
 
     @Override
@@ -716,7 +718,7 @@ public final class DrillActivity extends Activity {
         NpcEntity npc = ctx.npc();
         // A bout that just ended may have left the shield up; raising it cuts a slash, so it is down first.
         if (npc.isShieldRaised()) npc.setShieldRaised(false);
-        npc.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, InteractionHand.MAIN_HAND);
         npc.startAttackAnimation(drillSlashTicks);
         int onScreen = npc.attackAnimationTicks(drillSlashTicks);
         slashEndsAt = Math.max(slashEndsAt, now + onScreen);
@@ -939,7 +941,7 @@ public final class DrillActivity extends Activity {
                         int id = pair.exchange * BarracksDrills.Pair.BLOWS + blow;
                         if (lastBoutSwung < id && now >= pair.swingAt[blow]) {
                             lastBoutSwung = id;
-                            npc.swing(InteractionHand.MAIN_HAND);
+                            Legacy.swing(npc, InteractionHand.MAIN_HAND);
                             npc.startAttackAnimation(drillSlashTicks);
                             slashEndsAt = now + npc.attackAnimationTicks(drillSlashTicks);
                         }
@@ -1035,7 +1037,7 @@ public final class DrillActivity extends Activity {
         if (!playerNear(ctx, blocker)) return;
         boolean shield = blocker.isShieldRaised();
         ctx.level().playSound(null, blocker.getX(), blocker.getY(), blocker.getZ(),
-                shield ? SoundEvents.SHIELD_BLOCK : SoundEvents.PLAYER_ATTACK_NODAMAGE,
+                shield ? SoundEvents.SHIELD_BLOCK.value() : SoundEvents.PLAYER_ATTACK_NODAMAGE,
                 blocker.getSoundSource(), shield ? 0.5F : 0.35F,
                 0.9F + ctx.npc().getRandom().nextFloat() * 0.2F);
     }
@@ -1257,7 +1259,7 @@ public final class DrillActivity extends Activity {
         NpcEntity npc = ctx.npc();
         UUID self = ctx.model().npcId;
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        if (npc.getBrainData().contains(TAG_VISIT_DAY) && npc.getBrainData().getLong(TAG_VISIT_DAY) == day) return false;
+        if (npc.getBrainData().contains(TAG_VISIT_DAY) && npc.getBrainData().getLongOr(TAG_VISIT_DAY, 0L) == day) return false;
         if (!inspection) {
             // Its own drill: at the day's rolled moment. An inspection has
             // already picked its moment by coming over.
@@ -1310,7 +1312,7 @@ public final class DrillActivity extends Activity {
         NpcEntity npc = ctx.npc();
         UUID self = ctx.model().npcId;
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        if (npc.getBrainData().contains(TAG_KICK_TEST_DAY) && npc.getBrainData().getLong(TAG_KICK_TEST_DAY) == day) {
+        if (npc.getBrainData().contains(TAG_KICK_TEST_DAY) && npc.getBrainData().getLongOr(TAG_KICK_TEST_DAY, 0L) == day) {
             return false;
         }
         double at = KICK_TEST_EARLIEST
@@ -1438,7 +1440,7 @@ public final class DrillActivity extends Activity {
                 if (visit.kick) {
                     npc.setAnimation(VillagerAnimationState.KICK);
                 } else {
-                    npc.swing(InteractionHand.MAIN_HAND);
+                    Legacy.swing(npc, InteractionHand.MAIN_HAND);
                     npc.startAttackAnimation(attackTicks);
                 }
             }

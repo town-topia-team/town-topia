@@ -1,5 +1,7 @@
 package com.alex.test.village.economy.away;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.economy.AwayClock;
@@ -49,7 +51,7 @@ public final class AwayPreview {
     /** Under {@code /villager}. */
     public static LiteralArgumentBuilder<CommandSourceStack> switchNode() {
         return Commands.literal("awaycalc")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> reportSwitch(ctx.getSource()))
                 .then(Commands.literal("old").executes(ctx -> setSwitch(ctx.getSource(), false)))
                 .then(Commands.literal("new").executes(ctx -> setSwitch(ctx.getSource(), true)));

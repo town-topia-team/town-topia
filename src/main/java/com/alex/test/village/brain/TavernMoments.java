@@ -464,7 +464,7 @@ public final class TavernMoments {
         double x = (npc.getX() + other.getX()) / 2, z = (npc.getZ() + other.getZ()) / 2;
         double y = Math.min(npc.getY(), other.getY()) + CLINK_HEIGHT;
         level.playSound(null, x, y, z, SoundEvents.WOOD_HIT, SoundSource.NEUTRAL, volume, CLINK_PITCH);
-        level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, new ItemStack(Items.SNOWBALL)), x, y + 0.15, z,
+        level.sendParticles(new ItemParticleOption(ParticleTypes.ITEM, new net.minecraft.world.item.ItemStack(Items.SNOWBALL)), x, y + 0.15, z,
                 FOAM_DROPS, 0.06, 0.04, 0.06, 0.05);
     }
 

@@ -1,5 +1,17 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.Tr;
 import com.alex.test.block.WoodenChairBlock;
 import com.alex.test.network.MayorBuildingPayloads;
@@ -7,31 +19,27 @@ import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.ui.StorageRoomMenu;
 import com.alex.test.ui.screen.mayor.MayorStatsScreen;
 import com.alex.test.village.building.StorageBuilding;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.alex.test.ui.render.GuiScene;
+import com.alex.test.ui.render.TintedCollector;
+import com.alex.test.ui.render.UiRender;
+import com.alex.test.ui.render.ViewBlocks;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
-import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -41,8 +49,7 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
-import net.neoforged.neoforge.client.RenderTypeHelper;
-import net.neoforged.neoforge.client.model.data.ModelData;
+import net.neoforged.neoforge.model.data.ModelData;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -68,7 +75,7 @@ import java.util.Set;
  * camera moves and drawn as one depth-tested quad batch, so shapes stay solid at every angle
  * and a frame costs a single draw call.
  */
-public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoomMenu> {
+public final class StorageRoomScreen extends SizedContainerScreen<StorageRoomMenu> {
     // Palette shared with the other management screens (see mayor/MayorLook).
     private static final int OUTER = 0xFF080808;
     private static final int PANEL_BORDER = 0xFF454545;
@@ -373,7 +380,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             positions.add(marker.pos());
             menu.setLockedLocally(marker.pos(), lock);
         }
-        PacketDistributor.sendToServer(new StorageRoomPayloads.SetLocked(menu.frameId(), positions, lock));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.SetLocked(menu.frameId(), positions, lock));
     }
 
     /** Picks or drops {@code item} for every unlocked selected container. */
@@ -402,9 +409,9 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
     private void sendPicked(BlockPos pos, List<Item> chosen) {
         menu.setChosenLocally(pos, chosen);
-        List<net.minecraft.resources.ResourceLocation> ids = new ArrayList<>();
+        List<net.minecraft.resources.Identifier> ids = new ArrayList<>();
         for (Item item : chosen) ids.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item));
-        PacketDistributor.sendToServer(new StorageRoomPayloads.SetItems(menu.frameId(), List.of(pos), ids));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.SetItems(menu.frameId(), List.of(pos), ids));
     }
 
     @Nullable private StorageRoomMenu.ContainerMarker marker(@Nullable BlockPos pos) {
@@ -484,7 +491,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     }
 
     private static String framedNames(StorageRoomMenu.ContainerMarker marker) {
-        String first = marker.framed().getFirst().getDescription().getString();
+        String first = Legacy.itemName(marker.framed().getFirst()).getString();
         int more = marker.framed().size() - 1;
         return more > 0 ? Tr.s("screen.dynamicvillages.storage.and_more", "%1$s +%2$s more", first, more) : first;
     }
@@ -510,7 +517,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 menu.setFiltersLocally(marker.pos(), choice.taken(), choice.keptOut());
                 menu.setChosenLocally(marker.pos(), List.of());
             }
-            PacketDistributor.sendToServer(new StorageRoomPayloads.SetRoomFilter(
+            ClientPacketDistributor.sendToServer(new StorageRoomPayloads.SetRoomFilter(
                     menu.frameId(), StorageBuilding.DepositFilter.packed(choice.taken(), choice.keptOut())));
             pickerDirty = true;
             return;
@@ -524,7 +531,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         int state = StorageBuilding.DepositFilter.nextState(filter, current);
         List<BlockPos> positions = unlockedPositions(unlocked);
         for (BlockPos pos : positions) menu.setFilterStateLocally(pos, filter, state);
-        PacketDistributor.sendToServer(new StorageRoomPayloads.SetFilter(menu.frameId(), positions, filter.ordinal(), state));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.SetFilter(menu.frameId(), positions, filter.ordinal(), state));
     }
 
     private static Item filterIcon(StorageBuilding.DepositFilter filter) {
@@ -745,7 +752,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         for (BlockPos wall : walls) {
             BlockState state = world.getBlockState(wall);
             // An opening in the wall stays open; block entities are not cropped.
-            if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) continue;
+            if (state.isAir() || state.getRenderShape() != RenderShape.MODEL
+                    || ViewBlocks.hasRenderer(world.getBlockEntity(wall))) continue;
             boolean base = addDraw(world, wall.below(), 0, null);
             // Other doorways and chairs are not wall: they stand whole, a door with its top half.
             if (state.getBlock() instanceof DoorBlock || state.getBlock() instanceof WoodenChairBlock) {
@@ -805,7 +813,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         RenderShape shape = state.getRenderShape();
         if (state.isAir() || shape == RenderShape.INVISIBLE) return false;
         blockDraws.add(new BlockDraw(pos.immutable(), state, dy, target,
-                shape == RenderShape.ENTITYBLOCK_ANIMATED, 1f));
+                ViewBlocks.hasRenderer(world.getBlockEntity(pos)), 1f));
         return true;
     }
 
@@ -931,7 +939,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         Set<Item> picked = new HashSet<>();
         for (StorageRoomMenu.ContainerMarker marker : selectedMarkers()) picked.addAll(marker.chosen());
         for (Item item : menu.villageItems()) {
-            String name = itemNames.computeIfAbsent(item, key -> key.getDescription().getString());
+            String name = itemNames.computeIfAbsent(item, key -> Legacy.itemName(key).getString());
             if (query.isEmpty() || name.toLowerCase(java.util.Locale.ROOT).contains(query)
                     || net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString().contains(query)) {
                 pickerItems.add(item);
@@ -1201,7 +1209,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, PANEL);
         graphics.renderFakeItem(new ItemStack(Items.CHEST), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, TEXT, false);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, TEXT, false);
         drawTab(graphics, Page.OVERVIEW, Tr.s("screen.dynamicvillages.storage.tab.overview", "Overview"), Items.SPYGLASS, mouseX, mouseY);
         drawTab(graphics, Page.CONTAINERS, Tr.s("screen.dynamicvillages.storage.tab.containers", "Containers"), Items.CHEST, mouseX, mouseY);
         drawTab(graphics, Page.STOCK, Tr.s("screen.dynamicvillages.storage.tab.stock", "Stock"), Items.PUMPKIN_PIE, mouseX, mouseY);
@@ -1229,7 +1237,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint.long", "Drag to rotate  •  Right/middle-drag to pan  •  Scroll to zoom  •  Shift+click to multi-select");
         if (font.width(hint) > hintWidth) hint = Tr.s("screen.dynamicvillages.storage.view_hint.medium", "Drag: rotate • Right-drag: pan • Scroll: zoom • Shift+click: multi-select");
         if (font.width(hint) > hintWidth) hint = Tr.s("screen.dynamicvillages.storage.view_hint.short", "Rotate: drag • Pan: right-drag • Zoom: scroll • Multi: shift+click");
-        graphics.drawString(font, trimAt(hint, hintWidth, viewLeft(), viewBottom() + 5), viewLeft(), viewBottom() + 5, MUTED, false);
+        LegacyGui.text(graphics, font, trimAt(hint, hintWidth, viewLeft(), viewBottom() + 5), viewLeft(), viewBottom() + 5, MUTED, false);
 
         graphics.fill(sideLeft(), sideTop(), sideLeft() + SIDE_W, sideBottom(), PANEL_DARK);
         renderSidePanel(graphics, mouseX, mouseY);
@@ -1260,7 +1268,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         if (selected) graphics.fill(x + 1, y + 17, x + width - 1, y + 19, ACCENT);
         int content = x + (width - 20 - font.width(label)) / 2;
         graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + 20, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, label, content + 20, y + 6, TEXT, false);
     }
 
     private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -1302,9 +1310,9 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         graphics.fill(x, y, x + width, y + CARD_H, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + width - 1, y + CARD_H - 1, roomMode() ? ROW_SELECTED : ROW);
         graphics.renderFakeItem(new ItemStack(icon), x + 7, y + 12);
-        graphics.drawString(font, trimAt(name, width - 36, x + 30, y + 6), x + 30, y + 6, marker != null && marker.discard() ? KEPT_OUT : TEXT, false);
-        graphics.drawString(font, trimAt(detail, width - 36, x + 30, y + 17), x + 30, y + 17, MUTED, false);
-        graphics.drawString(font, trimAt(extra, width - 36, x + 30, y + 28), x + 30, y + 28, MUTED, false);
+        LegacyGui.text(graphics, font, trimAt(name, width - 36, x + 30, y + 6), x + 30, y + 6, marker != null && marker.discard() ? KEPT_OUT : TEXT, false);
+        LegacyGui.text(graphics, font, trimAt(detail, width - 36, x + 30, y + 17), x + 30, y + 17, MUTED, false);
+        LegacyGui.text(graphics, font, trimAt(extra, width - 36, x + 30, y + 28), x + 30, y + 28, MUTED, false);
         // A Discard Bin (round 7) has no storage settings: its panel only says what happens to it.
         if (binSelected()) {
             drawNote(graphics, Tr.s("screen.dynamicvillages.storage.discard.desc2",
@@ -1315,7 +1323,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
 
         if (roomMode()) {
             if (!filtersShown()) return;
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.set_every", "Set every container to"), x, gridTop() - 12, TEXT, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.set_every", "Set every container to"), x, gridTop() - 12, TEXT, false);
             renderGridBand(graphics, roomTargets(), !mayChange(), !mayChange() ? lookOnlyNote() : Tr.s("screen.dynamicvillages.storage.set_every.desc", "Overrides the categories and picked items of every chest and barrel here; click several to combine them. Locked ones and ones with an item frame keep their own."),
                     mouseX, mouseY);
             return;
@@ -1326,7 +1334,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         boolean allLocked = picked.stream().allMatch(StorageRoomMenu.ContainerMarker::locked);
         boolean anyLocked = picked.stream().anyMatch(StorageRoomMenu.ContainerMarker::locked);
         int lockY = sideTop() + LOCK_Y;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.lock", "Lock settings"), x, lockY + 4, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.lock", "Lock settings"), x, lockY + 4, TEXT, false);
         int toggleX = x + width - 44;
         StorageUi.toggle(graphics, font, toggleX, lockY, 44, 16,
                 allLocked ? Tr.s("screen.dynamicvillages.storage.lock.on", "On") : anyLocked ? Tr.s("screen.dynamicvillages.storage.lock.some", "Some") : Tr.s("screen.dynamicvillages.storage.lock.off", "Off"), allLocked,
@@ -1419,11 +1427,11 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 // How many containers the door reaches use this category (or keep it out) now.
                 if (users > 0 || keptOut > 0) {
                     String text = Integer.toString(users > 0 ? users : keptOut);
-                    graphics.drawString(font, text, cx + cellWidth - 4 - font.width(text), cy + 5, MUTED, false);
+                    LegacyGui.text(graphics, font, text, cx + cellWidth - 4 - font.width(text), cy + 5, MUTED, false);
                     labelWidth -= font.width(text) + 3;
                 }
             }
-            graphics.drawString(font, trimAt(filters[i].shown(), labelWidth, cx + 19, cy + 5), cx + 19, cy + 5,
+            LegacyGui.text(graphics, font, trimAt(filters[i].shown(), labelWidth, cx + 19, cy + 5), cx + 19, cy + 5,
                     chosen || some || allOut || someOut || hover ? TEXT : MUTED, false);
         }
     }
@@ -1441,7 +1449,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         itemScroll = Mth.clamp(itemScroll, 0, Math.max(0, totalRows - rows));
         int top = pickerTop();
         if (pickerItems.isEmpty()) {
-            graphics.drawString(font, menu.villageItems().isEmpty() ? Tr.s("screen.dynamicvillages.storage.empty", "Storage is empty") : Tr.s("screen.dynamicvillages.storage.no_item_matches", "No item matches"),
+            LegacyGui.text(graphics, font, menu.villageItems().isEmpty() ? Tr.s("screen.dynamicvillages.storage.empty", "Storage is empty") : Tr.s("screen.dynamicvillages.storage.no_item_matches", "No item matches"),
                     x, top + 4, MUTED, false);
         }
         for (int row = 0; row < rows; row++) {
@@ -1469,7 +1477,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         String summary = !mayChange() ? Tr.s("screen.dynamicvillages.storage.claim_look", "Look only")
                 : locked ? Tr.s("screen.dynamicvillages.storage.locked", "Locked") : count == 0 ? Tr.s("screen.dynamicvillages.storage.takes_category", "Takes its category")
                 : Tr.s("screen.dynamicvillages.storage.picked", "%s picked", count);
-        graphics.drawString(font, summary, x, footerY + 3, locked ? StorageUi.GOLD : MUTED, false);
+        LegacyGui.text(graphics, font, summary, x, footerY + 3, locked ? StorageUi.GOLD : MUTED, false);
         int clearX = x + width - 36;
         StorageUi.button(graphics, font, clearX, footerY, 36, 13, Tr.s("screen.dynamicvillages.storage.clear", "Clear"),
                 inside(mouseX, mouseY, clearX, footerY, 36, 13), !locked && count > 0);
@@ -1478,19 +1486,19 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     /** A container with an item frame takes only the framed items; categories do not apply. */
     private void renderFramedItems(GuiGraphics graphics, StorageRoomMenu.ContainerMarker marker, int x, int width) {
         int y = sideTop() + SEGMENT_Y + 12;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.framed", "Only accepts (item frame)"), x, y - 12, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.framed", "Only accepts (item frame)"), x, y - 12, TEXT, false);
         int shown = 0;
         for (Item item : marker.framed()) {
             if (y + CELL_H > sideBottom() - 40) break;
             StorageUi.row(graphics, x, y, width, CELL_H, true, false);
             graphics.renderFakeItem(new ItemStack(item), x + 1, y + 1);
-            graphics.drawString(font, trimAt(item.getDescription().getString(), width - 24, x + 20, y + 5), x + 20, y + 5,
+            LegacyGui.text(graphics, font, trimAt(Legacy.itemName(item).getString(), width - 24, x + 20, y + 5), x + 20, y + 5,
                     TEXT, false);
             y += CELL_H + CELL_GAP;
             shown++;
         }
         if (shown < marker.framed().size()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.more", "+%s more", marker.framed().size() - shown), x, y + 2, MUTED, false);
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.more", "+%s more", marker.framed().size() - shown), x, y + 2, MUTED, false);
             y += 12;
         }
         drawNote(graphics, Tr.s("screen.dynamicvillages.storage.framed.desc", "Set by the item frame on this container. Take the item out of the frame to use a category or picked items again."), x, y + 6, width, sideBottom() - 4);
@@ -1500,7 +1508,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int bottom) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
             if (y + font.lineHeight > bottom) break;
-            graphics.drawString(font, line, x, y, MUTED, false);
+            LegacyGui.text(graphics, font, line, x, y, MUTED, false);
             y += font.lineHeight + 1;
         }
         return y;
@@ -1509,34 +1517,52 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     private void renderSchematic(GuiGraphics graphics) {
         updateView();
         graphics.enableScissor(viewLeft(), viewTop(), viewRight(), viewBottom());
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer buffer = graphics.bufferSource().getBuffer(RenderType.gui());
-        for (int face = 0; face < faceCount; face++) {
-            int color = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
-            int end = face * 12 + 12;
-            for (int v = face * 12; v < end; v += 3) {
-                buffer.addVertex(pose, faceVertices[v], faceVertices[v + 1], faceVertices[v + 2]).setColor(color);
-            }
-        }
-        renderBlocks(graphics);
-        graphics.flush();
-        Lighting.setupFor3DItems();
-        // Chest shadows go on after the floor is down, so they blend over it.
-        if (shadowCount > 0) {
-            VertexConsumer shadow = graphics.bufferSource().getBuffer(RenderType.gui());
-            for (int i = 0; i < shadowCount * 4; i++) {
-                shadow.addVertex(pose, shadowVertices[i * 3], shadowVertices[i * 3 + 1], shadowVertices[i * 3 + 2])
-                        .setColor(0f, 0f, 0f, shadowAlphas[i]);
-            }
-            graphics.flush();
-        }
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, LABEL_Z);
+        // The room is a 3D picture with its own depth (GuiScene), drawn after this pass; the labels go over it.
+        GuiScene.draw(graphics, viewLeft(), viewTop(), viewRight(), viewBottom(), schematicPainter);
         for (Label label : labels) {
-            graphics.drawCenteredString(font, label.text(), label.x(), label.y() - 4, 0xFFFFFFFF);
+            LegacyGui.drawCenteredString(graphics, font, label.text(), label.x(), label.y() - 4, 0xFFFFFFFF);
         }
-        graphics.pose().popPose();
         graphics.disableScissor();
+    }
+
+    /** One object, so a still view keeps its texture's renderer frame to frame. */
+    private final GuiScene.Painter schematicPainter = new GuiScene.Painter() {
+        @Override
+        public void submit(GuiScene.Frame frame) {
+            submitSchematic(frame);
+        }
+    };
+
+    private void submitSchematic(GuiScene.Frame frame) {
+        int faces = faceCount;
+        int[] colors = new int[faces];
+        for (int face = 0; face < faces; face++) {
+            colors[face] = shade(boxColor(boxes.get(faceBoxes[face])), faceShades[face]);
+        }
+        float[] vertices = faceVertices;
+        if (faces > 0) {
+            frame.collector.submitCustomGeometry(frame.pose, UiRender.FLAT, (pose, buffer) -> {
+                for (int face = 0; face < faces; face++) {
+                    int end = face * 12 + 12;
+                    for (int v = face * 12; v < end; v += 3) {
+                        buffer.addVertex(pose, vertices[v], vertices[v + 1], vertices[v + 2]).setColor(colors[face]);
+                    }
+                }
+            });
+        }
+        submitBlocks(frame);
+        // Chest shadows go on after the floor is down (blended features follow the solid ones), so they blend over it.
+        if (shadowCount > 0) {
+            int count = shadowCount;
+            float[] shadow = shadowVertices.clone();
+            float[] alphas = shadowAlphas.clone();
+            frame.collector.submitCustomGeometry(frame.pose, UiRender.FLAT_BLENDED, (pose, buffer) -> {
+                for (int i = 0; i < count * 4; i++) {
+                    buffer.addVertex(pose, shadow[i * 3], shadow[i * 3 + 1], shadow[i * 3 + 2])
+                            .setColor(0f, 0f, 0f, alphas[i]);
+                }
+            });
+        }
     }
 
     /**
@@ -1544,80 +1570,46 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
      * one depth range. Chests go through their block-entity renderer, which also joins the
      * halves of a double chest; everything else through its block model.
      */
-    private void renderBlocks(GuiGraphics graphics) {
+    private void submitBlocks(GuiScene.Frame frame) {
         ClientLevel world = Minecraft.getInstance().level;
         if (blockDraws.isEmpty() || world == null) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        MultiBufferSource buffers = graphics.bufferSource();
-        PoseStack pose = graphics.pose();
+        PoseStack pose = frame.pose;
         pose.pushPose();
         pose.translate(originX, originY, Z_MID);
         pose.scale((float) viewScale, (float) viewScale, (float) zScale);
         pose.mulPose(viewRotation);
         // Chests are lit like entities. Aim that light the way the world's is, rather than the
         // GUI's fixed item light, so they shade like the blocks around them as the room turns.
-        // Restored by renderSchematic once the batch is drawn.
         org.joml.Matrix3f normal = pose.last().normal();
-        RenderSystem.setShaderLights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
+        frame.lights(new Vector3f(WORLD_LIGHT_0).mul(normal).normalize(),
                 new Vector3f(WORLD_LIGHT_1).mul(normal).normalize());
         // Block models: shaded once, replayed through the current view.
         if (recordings == null) recordBlocks(world);
-        Matrix4f view = pose.last().pose();
-        org.joml.Matrix3f viewNormal = pose.last().normal();
         for (Recording recording : recordings) {
-            recording.vertices().replay(buffers.getBuffer(recording.type()), view, viewNormal,
-                    tint(recording.target()));
+            float[] tint = tint(recording.target());
+            frame.collector.submitCustomGeometry(pose, recording.type(),
+                    (at, buffer) -> recording.vertices().replay(buffer, at.pose(), at.normal(), tint));
         }
         // Chests: live, so lids animate and a double chest joins its halves.
+        float partialTick = ViewBlocks.partialTick();
         for (BlockDraw draw : blockDraws) {
             if (!draw.entity()) continue;
             float[] tint = tint(draw.target());
-            MultiBufferSource source = type -> new ViewConsumer(buffers.getBuffer(type), tint[0], tint[1], tint[2]);
             pose.pushPose();
             pose.translate(draw.pos().getX() - roomX, draw.pos().getY() - roomY + draw.dy(),
                     draw.pos().getZ() - roomZ);
             BlockEntity entity = world.getBlockEntity(draw.pos());
-            if (entity == null || minecraft.getBlockEntityRenderDispatcher().renderItem(entity, pose, source,
-                    LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY)) {
-                minecraft.getBlockRenderer().renderSingleBlock(draw.state(), pose, source,
-                        LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, world.getModelData(draw.pos()), null);
+            if (entity != null) {
+                ViewBlocks.submitBlockEntity(entity, pose, TintedCollector.of(frame.collector, tint[0], tint[1], tint[2]),
+                        partialTick);
             }
             pose.popPose();
         }
         pose.popPose();
     }
 
-    // The world's block render types without mipmaps, as inventory icons draw. Mip levels
-    // switch with the viewing angle, which made patterned textures shimmer as the room turned.
-    private static final RenderType VIEW_SOLID = viewType("solid", RenderStateShard.RENDERTYPE_SOLID_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_CUTOUT = viewType("cutout", RenderStateShard.RENDERTYPE_CUTOUT_SHADER,
-            RenderStateShard.NO_TRANSPARENCY);
-    private static final RenderType VIEW_TRANSLUCENT = viewType("translucent",
-            RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER, RenderStateShard.TRANSLUCENT_TRANSPARENCY);
-
-    private static RenderType viewType(String name, RenderStateShard.ShaderStateShard shader,
-                                       RenderStateShard.TransparencyStateShard transparency) {
-        return RenderType.create("dynamicvillages_storage_view_" + name, DefaultVertexFormat.BLOCK,
-                VertexFormat.Mode.QUADS, 262144, false, transparency != RenderStateShard.NO_TRANSPARENCY,
-                RenderType.CompositeState.builder()
-                        .setLightmapState(RenderStateShard.LIGHTMAP)
-                        .setShaderState(shader)
-                        .setTextureState(RenderStateShard.BLOCK_SHEET)
-                        .setTransparencyState(transparency)
-                        .createCompositeState(true));
-    }
-
-    /** The un-mipmapped view type for a chunk layer; anything unusual keeps its moving-block type. */
-    private static RenderType viewRenderType(RenderType chunkLayer) {
-        if (chunkLayer == RenderType.solid()) return VIEW_SOLID;
-        if (chunkLayer == RenderType.cutout() || chunkLayer == RenderType.cutoutMipped()) return VIEW_CUTOUT;
-        if (chunkLayer == RenderType.translucent()) return VIEW_TRANSLUCENT;
-        return RenderTypeHelper.getMovingBlockRenderType(chunkLayer);
-    }
-
     /** One render type's worth of shaded block vertices for one tint target. */
-    private record Recording(RenderType type, @Nullable BlockPos target, Recorder vertices) {}
+    private record Recording(RenderType type, @Nullable BlockPos target, RoomSchematicView.Recorder vertices) {}
     private record RecordingKey(RenderType type, @Nullable BlockPos target) {}
     @Nullable private List<Recording> recordings;
 
@@ -1626,17 +1618,12 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
      * shading and ambient occlusion from the real neighbours, the soft contact shadows blocks
      * have in game. Faces against another drawn block are culled as in the world -- buried
      * faces flickered through the seams as the view turned -- while faces against anything
-     * the cutaway leaves out stay.
+     * the cutaway leaves out stay. The un-mipmapped view types: mip levels switch with the
+     * viewing angle, which made patterned textures shimmer as the room turned.
      */
-    private static ModelData modelData(ClientLevel world, BakedModel model, BlockDraw draw) {
-        ModelData data = world.getModelData(draw.pos());
-        return model.getModelData(world, draw.pos(), draw.state(), data == null ? ModelData.EMPTY : data);
-    }
-
     private void recordBlocks(ClientLevel world) {
-        Minecraft minecraft = Minecraft.getInstance();
-        ModelBlockRenderer tesselator = minecraft.getBlockRenderer().getModelRenderer();
-        Map<RecordingKey, Recorder> byKey = new java.util.LinkedHashMap<>();
+        ModelBlockRenderer tesselator = ViewBlocks.tesselator();
+        Map<RecordingKey, RoomSchematicView.Recorder> byKey = new java.util.LinkedHashMap<>();
         Set<BlockPos> shown = new HashSet<>();
         Set<BlockPos> fullHeight = new HashSet<>();
         for (BlockDraw draw : blockDraws) {
@@ -1648,32 +1635,29 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         // full blocks are shaded against a world where the cut walls are not there.
         CutawayLevel withWalls = new CutawayLevel(world, shown);
         CutawayLevel withoutWalls = new CutawayLevel(world, fullHeight);
-        PoseStack pose = new PoseStack();
         for (BlockDraw draw : blockDraws) {
-            if (draw.entity()) continue;
-            pose.pushPose();
-            pose.translate(draw.pos().getX() - roomX, draw.pos().getY() - roomY + draw.dy(),
-                    draw.pos().getZ() - roomZ);
-            BakedModel model = minecraft.getBlockRenderer().getBlockModel(draw.state());
-            long seed = draw.state().getSeed(draw.pos());
-            // The block entity's model data, as the world draws it: Sophisticated barrels take
-            // their wood and trim from it.
-            ModelData data = modelData(world, model, draw);
-            for (RenderType type : model.getRenderTypes(draw.state(), RandomSource.create(seed), data)) {
-                Recorder recorder = byKey.computeIfAbsent(new RecordingKey(viewRenderType(type), draw.target()),
-                        key -> new Recorder());
+            // A chest's own model is empty (its renderer draws it).
+            float x = (float) (draw.pos().getX() - roomX);
+            float y = (float) (draw.pos().getY() - roomY + draw.dy());
+            float z = (float) (draw.pos().getZ() - roomZ);
+            // The block entity's model data goes in as the world's (CutawayLevel passes it on): Sophisticated
+            // barrels take their wood and trim from it.
+            try {
                 if (draw.cropTop() >= 1f) {
-                    tesselator.tesselateBlock(withoutWalls, model, draw.state(), draw.pos(), pose, recorder, true,
-                            RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, data, type);
+                    ViewBlocks.tesselate(tesselator, withoutWalls, draw.pos(), draw.state(), x, y, z,
+                            layer -> byKey.computeIfAbsent(new RecordingKey(UiRender.viewType(layer), draw.target()),
+                                    key -> new RoomSchematicView.Recorder()));
                 } else {
-                    Recorder whole = new Recorder();
-                    tesselator.tesselateBlock(withWalls, model, draw.state(), draw.pos(), pose, whole, true,
-                            RandomSource.create(), seed, OverlayTexture.NO_OVERLAY, data, type);
-                    recorder.appendCropped(whole,
-                            (float) (draw.pos().getY() - roomY + draw.dy()) + draw.cropTop());
+                    Map<ChunkSectionLayer, RoomSchematicView.Recorder> whole = new EnumMap<>(ChunkSectionLayer.class);
+                    ViewBlocks.tesselate(tesselator, withWalls, draw.pos(), draw.state(), x, y, z,
+                            layer -> whole.computeIfAbsent(layer, key -> new RoomSchematicView.Recorder()));
+                    whole.forEach((layer, recorder) -> byKey.computeIfAbsent(
+                            new RecordingKey(UiRender.viewType(layer), draw.target()),
+                            key -> new RoomSchematicView.Recorder()).appendCropped(recorder, y + draw.cropTop()));
                 }
+            } catch (RuntimeException e) {
+                // A modded model that needs more of a world than the cutaway has: leave that block out.
             }
-            pose.popPose();
         }
         recordings = new ArrayList<>();
         byKey.forEach((key, recorder) -> recordings.add(new Recording(key.type(), key.target(), recorder)));
@@ -1697,7 +1681,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         @Nullable @Override public BlockEntity getBlockEntity(BlockPos pos) {
             return shown.contains(pos) ? world.getBlockEntity(pos) : null;
         }
-        @Override public float getShade(Direction direction, boolean shade) {
+        @Override public ModelData getModelData(BlockPos pos) {
+            return shown.contains(pos) ? world.getModelData(pos) : ModelData.EMPTY;
+        }
+        @Override public float getShade(net.minecraft.core.Direction direction, boolean shade) {
             return world.getShade(direction, shade);
         }
         @Override public net.minecraft.world.level.lighting.LevelLightEngine getLightEngine() {
@@ -1709,101 +1696,8 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         @Override public int getHeight() {
             return world.getHeight();
         }
-        @Override public int getMinBuildHeight() {
-            return world.getMinBuildHeight();
-        }
-    }
-
-    /** Stores vertices as the tesselator emits them, and replays them through a view. */
-    private static final class Recorder implements VertexConsumer {
-        // Per vertex: x y z u v nx ny nz, and colour + overlay.
-        private float[] floats = new float[256 * 8];
-        private int[] ints = new int[256 * 2];
-        private int size;
-
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            if ((size + 1) * 8 > floats.length) {
-                floats = java.util.Arrays.copyOf(floats, floats.length * 2);
-                ints = java.util.Arrays.copyOf(ints, ints.length * 2);
-            }
-            int f = size * 8;
-            floats[f] = x;
-            floats[f + 1] = y;
-            floats[f + 2] = z;
-            ints[size * 2] = 0xFFFFFFFF;
-            ints[size * 2 + 1] = OverlayTexture.NO_OVERLAY;
-            size++;
-            return this;
-        }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            ints[(size - 1) * 2] = a << 24 | r << 16 | g << 8 | b;
-            return this;
-        }
-        @Override public VertexConsumer setUv(float u, float v) {
-            floats[(size - 1) * 8 + 3] = u;
-            floats[(size - 1) * 8 + 4] = v;
-            return this;
-        }
-        @Override public VertexConsumer setUv1(int u, int v) {
-            ints[(size - 1) * 2 + 1] = u | v << 16;
-            return this;
-        }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            return this; // replayed full-bright
-        }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            int f = (size - 1) * 8;
-            floats[f + 5] = x;
-            floats[f + 6] = y;
-            floats[f + 7] = z;
-            return this;
-        }
-
-        /**
-         * Appends {@code source} cut off at height {@code cutY}: vertices above it come down to
-         * the cut, and on a side face the texture is cropped with them rather than squashed.
-         */
-        void appendCropped(Recorder source, float cutY) {
-            for (int quad = 0; quad + 3 < source.size; quad += 4) {
-                for (int i = quad; i < quad + 4; i++) {
-                    int f = i * 8;
-                    addVertex(source.floats[f], source.floats[f + 1], source.floats[f + 2]);
-                    int to = (size - 1) * 8;
-                    System.arraycopy(source.floats, f + 3, floats, to + 3, 5);
-                    ints[(size - 1) * 2] = source.ints[i * 2];
-                    ints[(size - 1) * 2 + 1] = source.ints[i * 2 + 1];
-                    if (source.floats[f + 1] <= cutY) continue;
-                    // The vertex below this one on the same vertical edge sets the crop.
-                    for (int j = quad; j < quad + 4; j++) {
-                        int g = j * 8;
-                        if (j == i || source.floats[g + 1] > cutY
-                                || Math.abs(source.floats[g] - source.floats[f]) > 1e-4f
-                                || Math.abs(source.floats[g + 2] - source.floats[f + 2]) > 1e-4f) continue;
-                        float t = (cutY - source.floats[g + 1]) / (source.floats[f + 1] - source.floats[g + 1]);
-                        floats[to + 3] = source.floats[g + 3] + (source.floats[f + 3] - source.floats[g + 3]) * t;
-                        floats[to + 4] = source.floats[g + 4] + (source.floats[f + 4] - source.floats[g + 4]) * t;
-                        break;
-                    }
-                    floats[to + 1] = cutY;
-                }
-            }
-        }
-
-        void replay(VertexConsumer out, Matrix4f pose, org.joml.Matrix3f normal, float[] tint) {
-            Vector3f position = new Vector3f(), direction = new Vector3f();
-            for (int i = 0; i < size; i++) {
-                int f = i * 8, color = ints[i * 2];
-                pose.transformPosition(floats[f], floats[f + 1], floats[f + 2], position);
-                normal.transform(floats[f + 5], floats[f + 6], floats[f + 7], direction);
-                if (direction.lengthSquared() > 0) direction.normalize();
-                out.addVertex(position.x, position.y, position.z)
-                        .setColor((int) (((color >> 16) & 255) * tint[0]), (int) (((color >> 8) & 255) * tint[1]),
-                                (int) ((color & 255) * tint[2]), color >>> 24)
-                        .setUv(floats[f + 3], floats[f + 4])
-                        .setOverlay(ints[i * 2 + 1])
-                        .setLight(LightTexture.FULL_BRIGHT)
-                        .setNormal(direction.x, direction.y, direction.z);
-            }
+        @Override public int getMinY() {
+            return world.getMinY();
         }
     }
 
@@ -1823,37 +1717,6 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         if (chosen) return hover ? SELECTED_HOVER_TINT : SELECTED_TINT;
         if (hover) return HOVER_TINT;
         return isBin(target) ? BIN_TINT : NO_TINT;
-    }
-
-    /**
-     * Tints a real block for selection and forces full brightness: a double chest otherwise
-     * picks up the world's light and turns dark in an unlit room.
-     */
-    private record ViewConsumer(VertexConsumer inner, float red, float green, float blue) implements VertexConsumer {
-        @Override public VertexConsumer addVertex(float x, float y, float z) {
-            inner.addVertex(x, y, z);
-            return this;
-        }
-        @Override public VertexConsumer setColor(int r, int g, int b, int a) {
-            inner.setColor((int) (r * red), (int) (g * green), (int) (b * blue), a);
-            return this;
-        }
-        @Override public VertexConsumer setUv(float u, float v) {
-            inner.setUv(u, v);
-            return this;
-        }
-        @Override public VertexConsumer setUv1(int u, int v) {
-            inner.setUv1(u, v);
-            return this;
-        }
-        @Override public VertexConsumer setUv2(int u, int v) {
-            inner.setLight(LightTexture.FULL_BRIGHT);
-            return this;
-        }
-        @Override public VertexConsumer setNormal(float x, float y, float z) {
-            inner.setNormal(x, y, z);
-            return this;
-        }
     }
 
     private int boxColor(Box box) {
@@ -1912,17 +1775,17 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         renderTooltip(graphics, mouseX, mouseY);
         if (overviewShown()) {
             List<Component> lines = overviewPage.tooltip(mouseX, mouseY, mayChange());
-            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            if (lines != null) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
         if (orderPage()) {
             List<Component> lines = stockPage.tooltip(mouseX, mouseY);
-            if (lines != null) graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+            if (lines != null) graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
             return;
         }
         String cut = cutAt(mouseX, mouseY);
         if (cut != null) {
-            graphics.renderComponentTooltip(font, List.of(Component.literal(cut)), mouseX, mouseY);
+            graphics.setComponentTooltipForNextFrame(font, List.of(Component.literal(cut)), mouseX, mouseY);
             return;
         }
         int pick = pickerItemAt(mouseX, mouseY);
@@ -1930,7 +1793,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             Item item = pickerItems.get(pick);
             boolean all = !selection.isEmpty()
                     && selectedMarkers().stream().allMatch(marker -> marker.chosen().contains(item));
-            graphics.renderComponentTooltip(font, List.of(Component.literal(itemNames.get(item)),
+            graphics.setComponentTooltipForNextFrame(font, List.of(Component.literal(itemNames.get(item)),
                     (!mayChange() ? Tr.c("screen.dynamicvillages.storage.claim_locked", "%s has not let you pick items here.",
                                     menu.rights().ownerName())
                             : all ? Tr.c("screen.dynamicvillages.storage.picked.remove", "Picked: click to remove")
@@ -1940,7 +1803,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         }
         if (hovered == null) return;
         if (hovered.equals(menu.doorPos())) {
-            graphics.renderComponentTooltip(font, List.of(Tr.c("screen.dynamicvillages.room.door", "Door"),
+            graphics.setComponentTooltipForNextFrame(font, List.of(Tr.c("screen.dynamicvillages.room.door", "Door"),
                     Tr.c("screen.dynamicvillages.storage.door.desc", "Click to set every container at once").withStyle(ChatFormatting.GRAY)),
                     mouseX, mouseY);
             return;
@@ -1948,7 +1811,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         StorageRoomMenu.ContainerMarker marker = marker(hovered);
         if (marker == null) return;
         if (marker.discard()) {
-            graphics.renderComponentTooltip(font, List.of(Component.literal(containerName(marker)),
+            graphics.setComponentTooltipForNextFrame(font, List.of(Component.literal(containerName(marker)),
                     Tr.c("screen.dynamicvillages.storage.discard.hover", "Thrown away at dawn").withStyle(ChatFormatting.RED),
                     Tr.c("screen.dynamicvillages.storage.items", "%s items", marker.items()).withStyle(ChatFormatting.GRAY)),
                     mouseX, mouseY);
@@ -1963,23 +1826,27 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 Tr.c("screen.dynamicvillages.storage.items", "%s items", marker.items()).withStyle(ChatFormatting.GRAY)));
         if (marker.locked()) lines.add(Tr.c("screen.dynamicvillages.storage.locked", "Locked").withStyle(ChatFormatting.GOLD));
         if (!roomMode()) lines.add(Tr.c("screen.dynamicvillages.storage.shift_click_more", "Shift+click to select more").withStyle(ChatFormatting.DARK_GRAY));
-        graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
     }
 
-    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    @Override public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
         // Typing in a search box must not close the screen (E) or trigger other keys.
         if (getFocused() instanceof EditBox box && box.isVisible()
-                && keyCode != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+                && keyCode != com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
             // Enter in the Overview's limit box sets the limit.
-            if ((keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER)
+            if ((keyCode == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN
+                    || keyCode == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER)
                     && overviewPage != null && overviewPage.isLimitBox(box)) {
                 if (mayChange()) overviewPage.applyLimit();
                 return true;
             }
-            box.keyPressed(keyCode, scanCode, modifiers);
+            box.keyPressed(event);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -1990,13 +1857,16 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         // Clicking anywhere else takes the focus off a search box.
         if (getFocused() instanceof EditBox box && !box.isMouseOver(mouseX, mouseY)) setFocused(null);
         if (button == 0) {
             if (fromMayor() && inside(mouseX, mouseY, mayorX(), topPos + 4, mayorWidth(), 20)) {
                 MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-                PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+                ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
                 return true;
             }
             for (Page target : Page.values()) {
@@ -2010,11 +1880,11 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             }
             if (overviewShown()) {
                 if (overviewPage.mouseClicked(mouseX, mouseY, mayChange())) return true;
-                return super.mouseClicked(mouseX, mouseY, button);
+                return super.mouseClicked(event, doubleClick);
             }
             if (orderPage()) {
-                if (stockPage.mouseClicked(mouseX, mouseY, hasShiftDown())) return true;
-                return super.mouseClicked(mouseX, mouseY, button);
+                if (stockPage.mouseClicked(mouseX, mouseY, LegacyGui.hasShiftDown())) return true;
+                return super.mouseClicked(event, doubleClick);
             }
             if (inside(mouseX, mouseY, resetX(), resetY(), resetWidth(), 20)) {
                 yaw = DEFAULT_YAW;
@@ -2037,7 +1907,7 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             dragDistance = 0;
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     /** Clicks on the side panel of the Containers page. */
@@ -2083,13 +1953,15 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         return false;
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button,
-                                           double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingGridBar) {
             scrollGridToMouse(mouseY);
             return true;
         }
-        if (button != dragButton) return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        if (button != dragButton) return super.mouseDragged(event, dragX, dragY);
         dragDistance += Math.abs(dragX) + Math.abs(dragY);
         if (button == 0) {
             yaw += dragX * 0.012;
@@ -2102,7 +1974,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
         return true;
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (draggingGridBar && button == 0) {
             draggingGridBar = false;
             return true;
@@ -2112,10 +1987,10 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
             // A click rather than a drag selects.
             if (button == 0 && dragDistance < 4) {
                 BlockPos hit = pick(mouseX, mouseY);
-                if (hit != null) select(hit, hasShiftDown());
+                if (hit != null) select(hit, LegacyGui.hasShiftDown());
             }
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

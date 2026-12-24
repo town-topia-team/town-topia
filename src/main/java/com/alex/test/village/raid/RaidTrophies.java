@@ -70,11 +70,11 @@ final class RaidTrophies {
      * the village's storage instead.
      */
     static void dropOrDeliver(VillageManager village, ServerLevel level, net.minecraft.world.entity.Entity at, ItemStack stack) {
-        if (at.isInLava() || at.getY() < level.getMinBuildHeight() + 1) {
+        if (at.isInLava() || at.getY() < level.getMinY() + 1) {
             deliver(village, level, List.of(stack));
             return;
         }
-        ItemEntity item = at.spawnAtLocation(stack, 0.5F);
+        ItemEntity item = at.spawnAtLocation((net.minecraft.server.level.ServerLevel) at.level(), stack, 0.5F);
         if (item != null) item.setUnlimitedLifetime();
     }
 

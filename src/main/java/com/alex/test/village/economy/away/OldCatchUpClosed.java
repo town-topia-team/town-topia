@@ -1,5 +1,7 @@
 package com.alex.test.village.economy.away;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.economy.CatchUp;
 import com.alex.test.village.economy.ReconciliationSummary;
@@ -7,7 +9,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import org.slf4j.Logger;
@@ -48,12 +50,12 @@ public final class OldCatchUpClosed implements CatchUp {
         this.villageId = villageId;
         this.saved = saved.copy();
         // The old calculator's tag names (economy/AwayCatchUp, copy in backups/away-calculator-2026-10-22/round-12).
-        this.phase = saved.getString("phase");
-        this.awayTicks = Math.max(0L, saved.getLong("away"));
-        this.countedTicks = Math.max(0L, saved.getLong("counted"));
-        this.villageElapsedTicks = Math.max(0L, saved.getLong("villageElapsed"));
-        readCounts(saved.getCompound("produced"), produced);
-        readCounts(saved.getCompound("consumed"), consumed);
+        this.phase = saved.getStringOr("phase", "");
+        this.awayTicks = Math.max(0L, saved.getLongOr("away", 0L));
+        this.countedTicks = Math.max(0L, saved.getLongOr("counted", 0L));
+        this.villageElapsedTicks = Math.max(0L, saved.getLongOr("villageElapsed", 0L));
+        readCounts(saved.getCompoundOrEmpty("produced"), produced);
+        readCounts(saved.getCompoundOrEmpty("consumed"), consumed);
     }
 
     /**
@@ -62,7 +64,7 @@ public final class OldCatchUpClosed implements CatchUp {
      */
     @Nullable
     public static OldCatchUpClosed load(UUID villageId, CompoundTag tag) {
-        String phase = tag.getString("phase");
+        String phase = tag.getStringOr("phase", "");
         if (phase.isEmpty() || phase.equals("START")) {
             LOGGER.info("[AwayRun] village {}: the old calculator's saved catch-up had not begun; the new one runs",
                     AwayRun.shortId(villageId));
@@ -87,7 +89,7 @@ public final class OldCatchUpClosed implements CatchUp {
     @Override public Set<UUID> notLoaded() { return notLoaded; }
     @Override public Map<Item, Integer> made() { return AwayRun.net(produced, consumed); }
     /** Out of food at the old meals step, if it got that far. */
-    @Override public int starvingNow() { return saved.getInt("hungry"); }
+    @Override public int starvingNow() { return saved.getIntOr("hungry", 0); }
 
     @Override
     public boolean claimUncountedSkip() {
@@ -99,18 +101,18 @@ public final class OldCatchUpClosed implements CatchUp {
     @Override
     public ReconciliationSummary summary() {
         List<String> notes = new ArrayList<>();
-        for (Tag note : saved.getList("notes", Tag.TAG_STRING)) notes.add(note.getAsString());
+        for (Tag note : LegacyNbt.list(saved, "notes", Tag.TAG_STRING)) notes.add(note.asString().orElse(""));
         notes.add("Old calculator's catch-up closed as done at " + phase + " (round 12).");
-        return new ReconciliationSummary(countedTicks, saved.getInt("processed"), saved.getFloat("hunger"),
-                saved.getInt("meals"), saved.getInt("starvation"), byRegistryKey(produced), byRegistryKey(consumed),
-                0, List.copyOf(notes), awayTicks, saved.getInt("hungry"));
+        return new ReconciliationSummary(countedTicks, saved.getIntOr("processed", 0), saved.getFloatOr("hunger", 0f),
+                saved.getIntOr("meals", 0), saved.getIntOr("starvation", 0), byRegistryKey(produced), byRegistryKey(consumed),
+                0, List.copyOf(notes), awayTicks, saved.getIntOr("hungry", 0));
     }
 
     private static void readCounts(CompoundTag tag, Map<Item, Integer> into) {
-        for (String key : tag.getAllKeys()) {
-            ResourceLocation id = ResourceLocation.tryParse(key);
+        for (String key : tag.keySet()) {
+            Identifier id = Identifier.tryParse(key);
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
-                into.merge(BuiltInRegistries.ITEM.get(id), tag.getInt(key), Integer::sum);
+                into.merge(BuiltInRegistries.ITEM.getValue(id), tag.getIntOr(key, 0), Integer::sum);
             }
         }
     }

@@ -1,5 +1,9 @@
 package com.alex.test.village.building;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import com.alex.test.network.MuddyCauldronPayload;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -30,13 +34,13 @@ public final class MuddyCauldrons extends SavedData {
     public static final int SWEEP_TICKS = 200;
 
     private static final String DATA_NAME = "dynamicvillages_muddy_cauldrons";
-    private static final SavedData.Factory<MuddyCauldrons> FACTORY =
-            new SavedData.Factory<>(MuddyCauldrons::new, MuddyCauldrons::load, null);
+    private static final SavedDataType<MuddyCauldrons> FACTORY =
+            LegacySavedData.type(DATA_NAME, MuddyCauldrons::new, MuddyCauldrons::load, MuddyCauldrons::save);
 
     private final LongOpenHashSet marked = new LongOpenHashSet();
 
     private static MuddyCauldrons get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
     /** Mark the cauldron's water muddy and tell the players who can see it. */
@@ -89,7 +93,7 @@ public final class MuddyCauldrons extends SavedData {
 
     /** The whole set for the player's current dimension. */
     public static void sendAll(ServerPlayer player) {
-        MuddyCauldrons data = get(player.serverLevel());
+        MuddyCauldrons data = get(player.level());
         PacketDistributor.sendToPlayer(player,
                 new MuddyCauldronPayload(MuddyCauldronPayload.REPLACE, data.marked.toLongArray()));
     }
@@ -98,7 +102,6 @@ public final class MuddyCauldrons extends SavedData {
         return !state.is(Blocks.WATER_CAULDRON) || state.getValue(LayeredCauldronBlock.LEVEL) >= 3;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLongArray("Marked", marked.toLongArray());
         return tag;
@@ -106,7 +109,7 @@ public final class MuddyCauldrons extends SavedData {
 
     private static MuddyCauldrons load(CompoundTag tag, HolderLookup.Provider registries) {
         MuddyCauldrons data = new MuddyCauldrons();
-        for (long packed : tag.getLongArray("Marked")) data.marked.add(packed);
+        for (long packed : tag.getLongArray("Marked").orElse(new long[0])) data.marked.add(packed);
         return data;
     }
 }

@@ -139,7 +139,7 @@ final class FarBodyTicker {
             LOGGER.error("[FarAwake] switched off: {} errors in a minute while moving far villagers (last: {} {}).",
                     FarAwake.BREAKER_ERRORS, id.toString().substring(0, 8), e.toString());
             // Logged first: the chat line it sends the server owners says "see the log".
-            FarAwake.stopAfterErrors(npc.getServer());
+            FarAwake.stopAfterErrors(npc.level().getServer());
         }
     }
 

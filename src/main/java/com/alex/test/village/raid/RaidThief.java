@@ -18,16 +18,19 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
-import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.monster.illager.AbstractIllager;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animatable.manager.AnimatableManager;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import javax.annotation.Nullable;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The Raiding Thief (docs/features/raids/2026-12-22-raiding-thief.plan.md): a warband's quiet one. It waits at the camp,
@@ -155,20 +158,31 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
     }
 
     @Override
-    public void addAdditionalSaveData(CompoundTag tag) {
-        super.addAdditionalSaveData(tag);
+    protected void addAdditionalSaveData(ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        CompoundTag tag = new CompoundTag();
+        saveLegacy(tag);
+        output.store(LegacyNbt.ROOT, tag);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
+        loadLegacy(input.read(LegacyNbt.ROOT).orElseGet(CompoundTag::new));
+    }
+
+    /** Its own keys, written at the top of its save as on 1.21.1. */
+    public void saveLegacy(CompoundTag tag) {
         tag.putString("ThiefMood", mood.name());
         tag.putLong("ThiefSetOffAt", setOffAt);
         BlockPos lid = goal == null ? null : goal.openLid();
         if (lid != null) tag.putLong("ThiefOpenLid", lid.asLong());
     }
 
-    @Override
-    public void readAdditionalSaveData(CompoundTag tag) {
-        super.readAdditionalSaveData(tag);
-        mood = ThiefMood.byName(tag.getString("ThiefMood"));
-        setOffAt = tag.getLong("ThiefSetOffAt");
-        if (goal != null && tag.contains("ThiefOpenLid", Tag.TAG_LONG)) goal.leftOpen(BlockPos.of(tag.getLong("ThiefOpenLid")));
+    public void loadLegacy(CompoundTag tag) {
+        mood = ThiefMood.byName(tag.getStringOr("ThiefMood", ""));
+        setOffAt = tag.getLongOr("ThiefSetOffAt", 0L);
+        if (goal != null && LegacyNbt.contains(tag, "ThiefOpenLid", Tag.TAG_LONG)) goal.leftOpen(BlockPos.of(tag.getLongOr("ThiefOpenLid", 0L)));
         setFullBag(RaidLoot.isCarrying(this));
     }
 
@@ -188,12 +202,26 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        boolean hurt = super.hurt(source, amount);
-        if (hurt && goal != null && !posing && isAlive() && level() instanceof ServerLevel server) {
+    public boolean hurtServer(ServerLevel server, DamageSource source, float amount) {
+        boolean hurt = super.hurtServer(server, source, amount);
+        if (hurt && goal != null && !posing && isAlive()) {
             goal.onHurt(server, source.getEntity());
         }
         return hurt;
+    }
+
+    /**
+     * Like any monster it goes on Peaceful. 1.21.1 asked {@code shouldDespawnInPeaceful}, which a monster answers with
+     * yes; 1.21.11 asks the entity type, and ours is not marked as one that leaves.
+     */
+    @Override
+    public void checkDespawn() {
+        if (level().getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL
+                && !net.neoforged.neoforge.event.EventHooks.checkMobDespawn(this)) {
+            discard();
+            return;
+        }
+        super.checkDespawn();
     }
 
     /** Killed or sent away: no lid stays open, and what is still in the bag goes back. */

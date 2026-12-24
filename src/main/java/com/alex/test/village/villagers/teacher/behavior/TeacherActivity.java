@@ -1060,7 +1060,7 @@ public final class TeacherActivity extends WorkActivity {
         if (Math.floorMod(day + key.lectern().asLong(), 7L) != 0) return false;
         boolean villageNeeds = settings(ctx).getBool(TeacherSettingsSchema.VILLAGE_NEEDS);
         Map<Profession, Integer> workers = SchoolSubjects.workerCounts(ctx.mgr());
-        Profession last = Profession.byName(ctx.npc().getBrainData().getString(TAG_LAST_TRIP));
+        Profession last = Profession.byName(ctx.npc().getBrainData().getStringOr(TAG_LAST_TRIP, ""));
         List<TripPlan> plans = new ArrayList<>();
         List<Integer> weights = new ArrayList<>();
         int total = 0;
@@ -1283,7 +1283,7 @@ public final class TeacherActivity extends WorkActivity {
         // From the middle of its tile: it may still have a step to go to it.
         BlockPos at = NavGraph.feetCell(ctx.npc()), lectern = key.lectern();
         if (at.distManhattan(lectern) != 1 || at.getY() != lectern.getY()) return yawTo(ctx, Vec3.atCenterOf(lectern));
-        return Direction.getNearest(lectern.getX() - at.getX(), 0, lectern.getZ() - at.getZ()).toYRot();
+        return Direction.getApproximateNearest(lectern.getX() - at.getX(), 0, lectern.getZ() - at.getZ()).toYRot();
     }
 
     /** To the class: square to its lectern when they sit beyond it. */

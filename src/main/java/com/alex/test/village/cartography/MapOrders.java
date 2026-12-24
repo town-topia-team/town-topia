@@ -14,6 +14,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * Everything the players drew on a village's map. Saved with the village's rules, so it stays when the Cartographer
@@ -151,7 +153,7 @@ public final class MapOrders {
         ListTag mains = new ListTag();
         mainFields.forEach((farmer, soil) -> {
             CompoundTag one = new CompoundTag();
-            one.putUUID(TAG_FARMER, farmer);
+            LegacyNbt.putUUID(one, TAG_FARMER, farmer);
             one.putLong(TAG_SPOT, soil.asLong());
             mains.add(one);
         });
@@ -167,7 +169,7 @@ public final class MapOrders {
         ListTag guards = new ListTag();
         patrols.walkers().forEach((guard, route) -> {
             CompoundTag one = new CompoundTag();
-            one.putUUID(TAG_GUARD, guard);
+            LegacyNbt.putUUID(one, TAG_GUARD, guard);
             one.putInt(TAG_ID, route);
             guards.add(one);
         });
@@ -191,7 +193,7 @@ public final class MapOrders {
             tag.putString(TAG_STAGE, border.stage().name());
             tag.putInt(TAG_TO, border.to());
             tag.putInt(TAG_PRICE, border.price());
-            tag.putUUID(TAG_PAYER, border.payer());
+            LegacyNbt.putUUID(tag, TAG_PAYER, border.payer());
             tag.putString(TAG_PAYER_NAME, border.payerName());
             tag.putLong(TAG_UNTIL, border.until());
             int[] spots = new int[border.spots().size() * 3];
@@ -203,12 +205,12 @@ public final class MapOrders {
             }
             tag.putIntArray(TAG_SPOTS, spots);
         }
-        tag.putLongArray(TAG_POSTS, new ArrayList<>(border.posts()));
-        tag.putLongArray(TAG_LEAVING, new ArrayList<>(border.leaving()));
+        tag.putLongArray(TAG_POSTS, border.posts().stream().mapToLong(Long::longValue).toArray());
+        tag.putLongArray(TAG_LEAVING, border.leaving().stream().mapToLong(Long::longValue).toArray());
         ListTag owed = new ListTag();
         border.owed().forEach((player, emeralds) -> {
             CompoundTag one = new CompoundTag();
-            one.putUUID(TAG_PAYER, player);
+            LegacyNbt.putUUID(one, TAG_PAYER, player);
             one.putInt(TAG_PRICE, emeralds);
             owed.add(one);
         });
@@ -218,8 +220,8 @@ public final class MapOrders {
 
     private static void load(BorderOrder border, CompoundTag tag) {
         BorderOrder.Stage stage = BorderOrder.Stage.NONE;
-        for (BorderOrder.Stage one : BorderOrder.Stage.values()) if (one.name().equals(tag.getString(TAG_STAGE))) stage = one;
-        int[] places = tag.getIntArray(TAG_SPOTS);
+        for (BorderOrder.Stage one : BorderOrder.Stage.values()) if (one.name().equals(tag.getStringOr(TAG_STAGE, ""))) stage = one;
+        int[] places = tag.getIntArray(TAG_SPOTS).orElse(new int[0]);
         List<BorderOrder.Spot> spots = new ArrayList<>();
         for (int i = 0; i + 2 < places.length; i += 3) {
             BorderOrder.Mark mark = places[i + 2] >= 0 && places[i + 2] < BorderOrder.Mark.values().length
@@ -227,14 +229,14 @@ public final class MapOrders {
             spots.add(new BorderOrder.Spot(places[i], places[i + 1], mark));
         }
         Map<UUID, Integer> owed = new HashMap<>();
-        ListTag debts = tag.getList(TAG_OWED, Tag.TAG_COMPOUND);
+        ListTag debts = LegacyNbt.list(tag, TAG_OWED, Tag.TAG_COMPOUND);
         for (int i = 0; i < debts.size(); i++) {
-            CompoundTag one = debts.getCompound(i);
-            if (one.hasUUID(TAG_PAYER)) owed.put(one.getUUID(TAG_PAYER), one.getInt(TAG_PRICE));
+            CompoundTag one = debts.getCompoundOrEmpty(i);
+            if (LegacyNbt.hasUUID(one, TAG_PAYER)) owed.put(LegacyNbt.getUUID(one, TAG_PAYER), one.getIntOr(TAG_PRICE, 0));
         }
-        border.restore(stage, tag.getInt(TAG_TO), tag.getInt(TAG_PRICE), tag.hasUUID(TAG_PAYER) ? tag.getUUID(TAG_PAYER) : null,
-                tag.getString(TAG_PAYER_NAME), tag.getLong(TAG_UNTIL), spots, longs(tag.getLongArray(TAG_POSTS)),
-                longs(tag.getLongArray(TAG_LEAVING)), tag.getInt(TAG_REACHED), owed);
+        border.restore(stage, tag.getIntOr(TAG_TO, 0), tag.getIntOr(TAG_PRICE, 0), LegacyNbt.hasUUID(tag, TAG_PAYER) ? LegacyNbt.getUUID(tag, TAG_PAYER) : null,
+                tag.getStringOr(TAG_PAYER_NAME, ""), tag.getLongOr(TAG_UNTIL, 0L), spots, longs(tag.getLongArray(TAG_POSTS).orElse(new long[0])),
+                longs(tag.getLongArray(TAG_LEAVING).orElse(new long[0])), tag.getIntOr(TAG_REACHED, 0), owed);
     }
 
     private static CompoundTag save(MapTrip trip) {
@@ -242,11 +244,11 @@ public final class MapOrders {
         if (trip.stage() != MapTrip.Stage.HOME && trip.goal() != null) {
             tag.putString(TAG_STAGE, trip.stage().name());
             tag.putString(TAG_GOAL, trip.goal().name());
-            if (trip.orderedBy() != null) tag.putUUID(TAG_BY, trip.orderedBy());
+            if (trip.orderedBy() != null) LegacyNbt.putUUID(tag, TAG_BY, trip.orderedBy());
         }
         if (trip.stage() == MapTrip.Stage.AWAY && trip.who() != null && trip.body() != null) {
-            tag.putUUID(TAG_WHO, trip.who());
-            tag.putUUID(TAG_BODY, trip.body());
+            LegacyNbt.putUUID(tag, TAG_WHO, trip.who());
+            LegacyNbt.putUUID(tag, TAG_BODY, trip.body());
             tag.putString(TAG_NAME, trip.whoName());
             tag.putLong(TAG_LEFT_AT, trip.leftAt());
             tag.putLong(TAG_DUE, trip.dueAt());
@@ -280,32 +282,32 @@ public final class MapOrders {
     /** A place of a kind this version does not know is left out; a trip for one ends at home. */
     private static void load(MapTrip trip, CompoundTag tag) {
         MapTrip.Stage stage = MapTrip.Stage.HOME;
-        for (MapTrip.Stage one : MapTrip.Stage.values()) if (one.name().equals(tag.getString(TAG_STAGE))) stage = one;
+        for (MapTrip.Stage one : MapTrip.Stage.values()) if (one.name().equals(tag.getStringOr(TAG_STAGE, ""))) stage = one;
         List<MapTrip.Find> finds = new ArrayList<>();
-        ListTag list = tag.getList(TAG_FINDS, Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, TAG_FINDS, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag one = list.getCompound(i);
-            MapTrip.Goal goal = MapTrip.Goal.byName(one.getString(TAG_GOAL));
-            int[] at = one.getIntArray(TAG_AT);
+            CompoundTag one = list.getCompoundOrEmpty(i);
+            MapTrip.Goal goal = MapTrip.Goal.byName(one.getStringOr(TAG_GOAL, ""));
+            int[] at = one.getIntArray(TAG_AT).orElse(new int[0]);
             if (goal != null && at.length == 2) {
-                finds.add(new MapTrip.Find(one.getInt(TAG_ID), goal, at[0], at[1], one.getLong(TAG_DAY), one.getString(TAG_NAME),
-                        one.getBoolean(TAG_MAP_TAKEN)));
+                finds.add(new MapTrip.Find(one.getIntOr(TAG_ID, 0), goal, at[0], at[1], one.getLongOr(TAG_DAY, 0L), one.getStringOr(TAG_NAME, ""),
+                        one.getBooleanOr(TAG_MAP_TAKEN, false)));
             }
         }
         MapTrip.Last last = null;
         if (tag.contains(TAG_LAST)) {
-            CompoundTag one = tag.getCompound(TAG_LAST);
-            MapTrip.Goal goal = MapTrip.Goal.byName(one.getString(TAG_GOAL));
-            if (goal != null) last = new MapTrip.Last(goal, one.getInt(TAG_ID), one.getLong(TAG_DAY));
+            CompoundTag one = tag.getCompoundOrEmpty(TAG_LAST);
+            MapTrip.Goal goal = MapTrip.Goal.byName(one.getStringOr(TAG_GOAL, ""));
+            if (goal != null) last = new MapTrip.Last(goal, one.getIntOr(TAG_ID, 0), one.getLongOr(TAG_DAY, 0L));
         }
-        int[] at = tag.getIntArray(TAG_AT);
-        trip.restore(stage, MapTrip.Goal.byName(tag.getString(TAG_GOAL)), id(tag, TAG_BY), id(tag, TAG_WHO), id(tag, TAG_BODY),
-                tag.getString(TAG_NAME), tag.getLong(TAG_LEFT_AT), tag.getLong(TAG_DUE), tag.getLong(TAG_EDGE), tag.getLong(TAG_WAITS),
-                tag.getBoolean(TAG_SEARCHED), at.length == 2 ? at : null, finds, last);
+        int[] at = tag.getIntArray(TAG_AT).orElse(new int[0]);
+        trip.restore(stage, MapTrip.Goal.byName(tag.getStringOr(TAG_GOAL, "")), id(tag, TAG_BY), id(tag, TAG_WHO), id(tag, TAG_BODY),
+                tag.getStringOr(TAG_NAME, ""), tag.getLongOr(TAG_LEFT_AT, 0L), tag.getLongOr(TAG_DUE, 0L), tag.getLongOr(TAG_EDGE, 0L), tag.getLongOr(TAG_WAITS, 0L),
+                tag.getBooleanOr(TAG_SEARCHED, false), at.length == 2 ? at : null, finds, last);
     }
 
     @Nullable
-    private static UUID id(CompoundTag tag, String key) { return tag.hasUUID(key) ? tag.getUUID(key) : null; }
+    private static UUID id(CompoundTag tag, String key) { return LegacyNbt.hasUUID(tag, key) ? LegacyNbt.getUUID(tag, key) : null; }
 
     private static List<Long> longs(long[] numbers) {
         List<Long> list = new ArrayList<>(numbers.length);
@@ -355,26 +357,26 @@ public final class MapOrders {
     /** Null for a road of a kind this version does not know, or a broken one. */
     @Nullable
     private static MapRoads.Road loadRoad(CompoundTag one) {
-        MapRoads.Kind kind = MapRoads.Kind.byName(one.getString(TAG_KIND));
-        int[] places = one.getIntArray(TAG_TILES);
-        byte[] states = one.getByteArray(TAG_STATES), before = one.getByteArray(TAG_BEFORE), lies = one.getByteArray(TAG_LIES);
-        ListTag blocks = one.getList(TAG_BLOCKS, Tag.TAG_STRING);
+        MapRoads.Kind kind = MapRoads.Kind.byName(one.getStringOr(TAG_KIND, ""));
+        int[] places = one.getIntArray(TAG_TILES).orElse(new int[0]);
+        byte[] states = one.getByteArray(TAG_STATES).orElse(new byte[0]), before = one.getByteArray(TAG_BEFORE).orElse(new byte[0]), lies = one.getByteArray(TAG_LIES).orElse(new byte[0]);
+        ListTag blocks = LegacyNbt.list(one, TAG_BLOCKS, Tag.TAG_STRING);
         if (kind == null || places.length != states.length * 3 || before.length != states.length) return null;
         List<MapRoads.Tile> tiles = new ArrayList<>(states.length);
         for (int i = 0; i < states.length; i++) {
             MapRoads.State state = states[i] >= 0 && states[i] < MapRoads.State.values().length ? MapRoads.State.values()[states[i]] : MapRoads.State.OPEN;
             // An index past the list reads as an empty name.
-            MapRoads.Tile tile = new MapRoads.Tile(places[i * 3], places[i * 3 + 2], places[i * 3 + 1], state, blocks.getString(before[i] & 0xFF));
+            MapRoads.Tile tile = new MapRoads.Tile(places[i * 3], places[i * 3 + 2], places[i * 3 + 1], state, blocks.getStringOr(before[i] & 0xFF, ""));
             int more = i < lies.length ? lies[i] : 0, older = (more & 15) - 1;
             tiles.add(tile.with(older >= 0 && older < MapRoads.Kind.values().length ? MapRoads.Kind.values()[older] : null, (more & 16) != 0));
         }
-        return new MapRoads.Road(one.getInt(TAG_ID), kind, one.getInt(TAG_WIDE), one.getBoolean(TAG_FOUND), one.getBoolean(TAG_LEAVING), tiles);
+        return new MapRoads.Road(one.getIntOr(TAG_ID, 0), kind, one.getIntOr(TAG_WIDE, 0), one.getBooleanOr(TAG_FOUND, false), one.getBooleanOr(TAG_LEAVING, false), tiles);
     }
 
     /** Reads what was drawn; an area of a kind this version does not know is left out. */
     public void load(CompoundTag tag) {
-        load(border, tag.getCompound(TAG_BORDER));
-        load(trip, tag.getCompound(TAG_TRIP));
+        load(border, tag.getCompoundOrEmpty(TAG_BORDER));
+        load(trip, tag.getCompoundOrEmpty(TAG_TRIP));
         if (!CartographerSwitch.ON) {
             resting = tag.copy();
             resting.remove(TAG_BORDER);
@@ -382,37 +384,37 @@ public final class MapOrders {
             return;
         }
         List<MapAreas.Area> saved = new ArrayList<>();
-        ListTag list = tag.getList(TAG_AREAS, Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, TAG_AREAS, Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag one = list.getCompound(i);
-            int[] box = one.getIntArray(TAG_BOX);
-            MapAreas.Kind kind = kind(one.getString(TAG_KIND));
+            CompoundTag one = list.getCompoundOrEmpty(i);
+            int[] box = one.getIntArray(TAG_BOX).orElse(new int[0]);
+            MapAreas.Kind kind = kind(one.getStringOr(TAG_KIND, ""));
             if (kind != null && box.length == 5) saved.add(new MapAreas.Area(box[0], kind, box[1], box[2], box[3], box[4]));
         }
         areas.restore(saved);
         mainFields.clear();
-        ListTag mains = tag.getList(TAG_MAIN_FIELDS, Tag.TAG_COMPOUND);
+        ListTag mains = LegacyNbt.list(tag, TAG_MAIN_FIELDS, Tag.TAG_COMPOUND);
         for (int i = 0; i < mains.size(); i++) {
-            CompoundTag one = mains.getCompound(i);
-            if (one.hasUUID(TAG_FARMER)) mainFields.put(one.getUUID(TAG_FARMER), BlockPos.of(one.getLong(TAG_SPOT)));
+            CompoundTag one = mains.getCompoundOrEmpty(i);
+            if (LegacyNbt.hasUUID(one, TAG_FARMER)) mainFields.put(LegacyNbt.getUUID(one, TAG_FARMER), BlockPos.of(one.getLongOr(TAG_SPOT, 0L)));
         }
         List<PatrolRoutes.Route> routes = new ArrayList<>();
-        ListTag drawn = tag.getList(TAG_PATROLS, Tag.TAG_COMPOUND);
+        ListTag drawn = LegacyNbt.list(tag, TAG_PATROLS, Tag.TAG_COMPOUND);
         for (int i = 0; i < drawn.size(); i++) {
-            MapLine line = MapLine.of(drawn.getCompound(i).getIntArray(TAG_LINE));
-            if (line != null) routes.add(new PatrolRoutes.Route(drawn.getCompound(i).getInt(TAG_ID), line));
+            MapLine line = MapLine.of(drawn.getCompoundOrEmpty(i).getIntArray(TAG_LINE).orElse(new int[0]));
+            if (line != null) routes.add(new PatrolRoutes.Route(drawn.getCompoundOrEmpty(i).getIntOr(TAG_ID, 0), line));
         }
         Map<UUID, Integer> guards = new HashMap<>();
-        ListTag given = tag.getList(TAG_WALKERS, Tag.TAG_COMPOUND);
+        ListTag given = LegacyNbt.list(tag, TAG_WALKERS, Tag.TAG_COMPOUND);
         for (int i = 0; i < given.size(); i++) {
-            CompoundTag one = given.getCompound(i);
-            if (one.hasUUID(TAG_GUARD)) guards.put(one.getUUID(TAG_GUARD), one.getInt(TAG_ID));
+            CompoundTag one = given.getCompoundOrEmpty(i);
+            if (LegacyNbt.hasUUID(one, TAG_GUARD)) guards.put(LegacyNbt.getUUID(one, TAG_GUARD), one.getIntOr(TAG_ID, 0));
         }
         patrols.restore(routes, guards);
         List<MapRoads.Road> laid = new ArrayList<>();
-        ListTag savedRoads = tag.getList(TAG_ROADS, Tag.TAG_COMPOUND);
+        ListTag savedRoads = LegacyNbt.list(tag, TAG_ROADS, Tag.TAG_COMPOUND);
         for (int i = 0; i < savedRoads.size(); i++) {
-            MapRoads.Road road = loadRoad(savedRoads.getCompound(i));
+            MapRoads.Road road = loadRoad(savedRoads.getCompoundOrEmpty(i));
             if (road != null) laid.add(road);
         }
         roads.restore(laid);
@@ -429,7 +431,7 @@ public final class MapOrders {
     // =========================================================================
 
     public static void writeAreas(FriendlyByteBuf buf, List<MapAreas.Area> areas) {
-        buf.writeCollection(areas, (b, area) -> {
+        Legacy.writeCollection(buf, areas, (b, area) -> {
             b.writeVarInt(area.id());
             b.writeEnum(area.kind());
             b.writeInt(area.minX());
@@ -440,7 +442,7 @@ public final class MapOrders {
     }
 
     public static List<MapAreas.Area> readAreas(FriendlyByteBuf buf) {
-        return buf.readList(b -> new MapAreas.Area(b.readVarInt(), b.readEnum(MapAreas.Kind.class),
+        return Legacy.readList(buf, b -> new MapAreas.Area(b.readVarInt(), b.readEnum(MapAreas.Kind.class),
                 b.readInt(), b.readInt(), b.readInt(), b.readInt()));
     }
 }

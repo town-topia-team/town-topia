@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerLevel;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * The world outside the village as the map window shows it: every place a trip found, and how the trip of now stands.
@@ -52,7 +53,7 @@ public record WorldView(List<MapTrip.Find> finds, MapTrip.Stage stage, @Nullable
     }
 
     public void write(FriendlyByteBuf buf) {
-        buf.writeCollection(finds, (b, find) -> {
+        Legacy.writeCollection(buf, finds, (b, find) -> {
             b.writeVarInt(find.id());
             b.writeEnum(find.goal());
             b.writeInt(find.x());
@@ -78,7 +79,7 @@ public record WorldView(List<MapTrip.Find> finds, MapTrip.Stage stage, @Nullable
     }
 
     public static WorldView read(FriendlyByteBuf buf) {
-        List<MapTrip.Find> finds = buf.readCollection(ArrayList::new, b -> new MapTrip.Find(b.readVarInt(), b.readEnum(MapTrip.Goal.class),
+        List<MapTrip.Find> finds = Legacy.readList(buf, b -> new MapTrip.Find(b.readVarInt(), b.readEnum(MapTrip.Goal.class),
                 b.readInt(), b.readInt(), b.readVarLong(), b.readUtf(), b.readBoolean()));
         MapTrip.Stage stage = buf.readEnum(MapTrip.Stage.class);
         MapTrip.Goal goal = buf.readBoolean() ? buf.readEnum(MapTrip.Goal.class) : null;

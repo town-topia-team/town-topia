@@ -1,5 +1,9 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.item.DyeColor;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageManager;
@@ -18,7 +22,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import com.alex.test.village.building.StorageInventory;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -90,8 +93,8 @@ public final class MerchantCatalog {
     }
 
     public static Item item(MerchantOffer offer) {
-        var id = net.minecraft.resources.ResourceLocation.tryParse(offer.itemId());
-        return id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
+        var id = net.minecraft.resources.Identifier.tryParse(offer.itemId());
+        return id == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(id);
     }
 
     public static List<MerchantOffer> create(ServerLevel level, VillageManager village) {
@@ -133,7 +136,7 @@ public final class MerchantCatalog {
             }
         });
 
-        Random random = new Random(level.random.nextLong());
+        Random random = new Random(level.getRandom().nextLong());
         Map<Profession, List<Item>> stockedByProfession = new EnumMap<>(Profession.class);
         Map<Profession, List<Item>> extrasByProfession = new EnumMap<>(Profession.class);
         for (Profession profession : professionCounts.keySet()) {
@@ -234,7 +237,7 @@ public final class MerchantCatalog {
      */
     public static boolean sellable(Item item) {
         if (item == Items.AIR || item == Items.EMERALD || item == Items.STICK
-                || item instanceof ArmorItem || NEVER_BOUGHT.contains(item)) return false;
+                || Legacy.isArmor(new ItemStack(item)) || NEVER_BOUGHT.contains(item)) return false;
         ItemStack sample = new ItemStack(item);
         if (isUnprocessedOre(sample)) return false;
         int max = sample.getMaxStackSize();

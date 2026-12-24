@@ -1,5 +1,7 @@
 package com.alex.test.village.building;
 
+import com.alex.test.util.Legacy;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -156,7 +158,7 @@ public final class EnclosureScanner {
         BlockState below = level.getBlockState(ground);
         if (!below.getFluidState().isEmpty()) return false;
         if (isFenceLike(below)) return false;
-        boolean solidBelow = below.blocksMotion()
+        boolean solidBelow = Legacy.blocksMotion(below)
                 || !below.getCollisionShape(level, ground).isEmpty();
         return solidBelow && isClear(level, feet) && isClear(level, feet.above());
     }

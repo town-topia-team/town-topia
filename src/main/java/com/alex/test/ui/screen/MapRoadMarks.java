@@ -44,6 +44,7 @@ final class MapRoadMarks {
     }
 
     static void render(GuiGraphics graphics, VillageMapCanvas canvas, MapRoadView view, int picked, @Nullable MapRoadView.Drawn under) {
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
         for (MapRoadView.Drawn road : view.roads()) {
             boolean lit = road == under || road.id() == picked;
             for (int pass = 0; pass < 2; pass++) {
@@ -52,11 +53,12 @@ final class MapRoadMarks {
                     double x1 = canvas.screenX(x), y1 = canvas.screenY(z), x2 = canvas.screenX(x + length), y2 = canvas.screenY(z + 1);
                     if (x2 < canvas.left() || x1 > canvas.right() || y2 < canvas.top() || y1 > canvas.bottom()) continue;
                     // First a line round the whole road, then its blocks over it.
-                    if (pass == 0) VillageMapCanvas.quad(graphics, x1 - 1, y1 - 1, x2 + 1, y2 + 1, lit ? LIT : EDGE);
-                    else VillageMapCanvas.quad(graphics, x1, y1, x2, y2, shade(road, MapRoadView.Drawn.state(road.runs()[i + 2])));
+                    if (pass == 0) shapes.quad(x1 - 1, y1 - 1, x2 + 1, y2 + 1, lit ? LIT : EDGE);
+                    else shapes.quad(x1, y1, x2, y2, shade(road, MapRoadView.Drawn.state(road.runs()[i + 2])));
                 }
             }
         }
+        shapes.draw();
     }
 
     private static int shade(MapRoadView.Drawn road, MapRoads.State state) {
@@ -73,10 +75,12 @@ final class MapRoadMarks {
     /** The road being drawn. */
     static void renderDrag(GuiGraphics graphics, VillageMapCanvas canvas, MapLine line, MapRoads.Kind kind, int wide) {
         int[] blocks = line.strip(wide);
+        VillageMapCanvas.Shapes shapes = new VillageMapCanvas.Shapes(graphics);
         for (int i = 0; i < blocks.length; i += 2) {
-            canvas.box(graphics, blocks[i], blocks[i + 1], blocks[i] + 1, blocks[i + 1] + 1, colour(kind) & 0xFFFFFF | 0xD0000000);
+            canvas.box(shapes, blocks[i], blocks[i + 1], blocks[i] + 1, blocks[i + 1] + 1, colour(kind) & 0xFFFFFF | 0xD0000000);
         }
-        MapPatrolMarks.line(graphics, canvas, line, false, 1, 0, LIT);
+        MapPatrolMarks.line(shapes, canvas, line, false, 1, 0, LIT);
+        shapes.draw();
     }
 
     /** The road under the mouse, or null. */

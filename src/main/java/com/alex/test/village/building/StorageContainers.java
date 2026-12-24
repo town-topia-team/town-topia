@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -20,7 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
 
 import javax.annotation.Nullable;
 import java.util.UUID;
@@ -36,10 +37,10 @@ import java.util.UUID;
  */
 public final class StorageContainers {
     public static final TagKey<Block> STORAGE_CONTAINERS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "storage_containers"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "storage_containers"));
     /** Tagged containers that open and sound like a barrel rather than a chest. */
     public static final TagKey<Block> STORAGE_BARRELS = TagKey.create(Registries.BLOCK,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "storage_barrels"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "storage_barrels"));
 
     /**
      * Stands in for chests while an away step runs ({@code economy/away/AwayBook}): the
@@ -90,7 +91,7 @@ public final class StorageContainers {
      */
     @Nullable
     public static StorageInventory inventory(Level level, BlockPos pos) {
-        if (override != null && !level.isClientSide) {
+        if (override != null && !level.isClientSide()) {
             StorageInventory copy = override.at(level, pos);
             if (copy != null) return copy;
         }
@@ -99,7 +100,7 @@ public final class StorageContainers {
         BlockEntity entity = level.getBlockEntity(pos);
         if (entity == null) return null;
         if (entity instanceof Container container) return new StorageInventory.OfContainer(container);
-        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, entity, null);
+        ResourceHandler<ItemResource> handler = level.getCapability(Capabilities.Item.BLOCK, pos, state, entity, null);
         if (handler == null) return null;
         return new StorageInventory.OfHandler(handler, sharedKey(level, pos, entity));
     }
@@ -167,6 +168,6 @@ public final class StorageContainers {
         level.playSound(null, pos, barrel
                         ? (open ? SoundEvents.BARREL_OPEN : SoundEvents.BARREL_CLOSE)
                         : (open ? SoundEvents.CHEST_OPEN : SoundEvents.CHEST_CLOSE),
-                SoundSource.BLOCKS, 0.5f, level.random.nextFloat() * 0.1f + 0.9f);
+                SoundSource.BLOCKS, 0.5f, level.getRandom().nextFloat() * 0.1f + 0.9f);
     }
 }

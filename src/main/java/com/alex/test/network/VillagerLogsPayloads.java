@@ -12,7 +12,7 @@ import com.alex.test.village.brain.VillagerDiary;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -101,7 +101,7 @@ public final class VillagerLogsPayloads {
 
     /** "Send me this villager's logs" (its entity id; that villager's screen must be open). */
     public record Request(int villagerId) implements CustomPacketPayload {
-        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Request> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "villager_logs_request"));
         public static final StreamCodec<FriendlyByteBuf, Request> CODEC = new StreamCodec<>() {
             @Override public Request decode(FriendlyByteBuf buffer) {
@@ -116,7 +116,7 @@ public final class VillagerLogsPayloads {
 
     /** The "Now" line and the diary's last lines, oldest first. */
     public record Logs(int villagerId, String now, List<String> lines) implements CustomPacketPayload {
-        public static final Type<Logs> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Logs> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "villager_logs"));
         public static final StreamCodec<FriendlyByteBuf, Logs> CODEC = new StreamCodec<>() {
             @Override public Logs decode(FriendlyByteBuf buffer) {

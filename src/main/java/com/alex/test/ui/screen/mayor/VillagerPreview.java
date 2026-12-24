@@ -6,22 +6,26 @@ import com.alex.test.client.VillagerGeoModel;
 import com.alex.test.client.VillagerTheme;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
-import com.mojang.blaze3d.platform.Lighting;
+import com.alex.test.ui.render.GuiScene;
+import com.alex.test.ui.render.ViewBlocks;
+import software.bernie.geckolib.renderer.base.GeoRenderState;
+import software.bernie.geckolib.renderer.base.GeoRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.logging.LogUtils;
-import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.state.CameraRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -36,6 +40,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import net.minecraft.client.renderer.LightTexture;
 
 /**
  * Villagers made on this computer for the Theme tab and never put in a world: one per job and skin
@@ -333,8 +338,14 @@ final class VillagerPreview {
     /** The set the clothes under an armor here are from in the world now: asked of the villager shown itself. */
     private VillagerTheme clothesSet(Entry armor) {
         NpcEntity npc = villager(armor);
-        return npc == null ? VillagerTheme.current()
-                : VillagerTheme.setOf(Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(npc).getTextureLocation(npc));
+        if (npc == null) return VillagerTheme.current();
+        try {
+            return VillagerTheme.setOf(texture(npc));
+        } catch (RuntimeException e) {
+            // On 1.21.11 the picture is read from a render state, which can fail like a drawing can.
+            fail(e);
+            return VillagerTheme.current();
+        }
     }
 
     /**
@@ -349,13 +360,23 @@ final class VillagerPreview {
         return false;
     }
 
-    private static ResourceLocation texture(NpcEntity npc, VillagerTheme set) {
+    /** The picture the villager wears in {@code set}. */
+    private static Identifier texture(NpcEntity npc, VillagerTheme set) {
         VillagerTheme.drawAs(set);
         try {
-            return Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(npc).getTextureLocation(npc);
+            return texture(npc);
         } finally {
             VillagerTheme.drawAs(null);
         }
+    }
+
+    /** The picture the villager wears as things stand: GeckoLib 5 picks it from the villager's render state. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Identifier texture(NpcEntity npc) {
+        EntityRenderer renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(npc);
+        if (!(renderer instanceof GeoRenderer geo)) throw new IllegalStateException("not a GeckoLib renderer: " + renderer);
+        EntityRenderState state = renderer.createRenderState(npc, 1F);
+        return geo.getTextureLocation((GeoRenderState) state);
     }
 
     /** The villagers on a set's card: jobs it has painted first, then the others in strip order, one of each job. */
@@ -435,7 +456,6 @@ final class VillagerPreview {
                          int x1, int y1, int x2, int y2, float turn, float tilt) {
         NpcEntity npc = villager(entry);
         if (npc == null) return false;
-        Minecraft minecraft = Minecraft.getInstance();
         // A pixel of air over the highest hat, and a little room for the tilt.
         float drawn = (drawnHeightPx(entry) + 1F) / 16F;
         int scale = Math.max(1, (int) ((y2 - y1) * 0.92F / drawn));
@@ -443,69 +463,110 @@ final class VillagerPreview {
         float yOffset = (drawn - npc.getBbHeight()) / 2F;
         // Vanilla passes a whole tick: the frame's part of a tick goes in the villager's own clock instead
         // (true: still moving while /tick freeze holds the world).
-        npc.setPreviewClock(ticks + minecraft.getTimer().getGameTimeDeltaPartialTick(true) - 1F);
-        PoseStack.Pose before = graphics.pose().last();
-        GraphicsStatus graphicsMode = minecraft.options.graphicsMode().get();
+        npc.setPreviewClock(ticks + ViewBlocks.partialTick() - 1F);
+        // 1.21.11 draws the GUI after this pass (a 3D picture per villager, GuiScene): the villager is read into its
+        // render state now and handed in, both wearing the clothes and the armor this drawing forces.
+        EntityRenderState state;
         VillagerTheme.drawAs(set, armor);
         try {
-            renderTurned(graphics, x1, y1, x2, y2, scale, yOffset, turn, tilt, npc);
-            return true;
+            state = extractTurned(npc, turn);
         } catch (RuntimeException e) {
             fail(e);
-            // Put back what the half-done drawing left: its pose steps, its clip box, the graphics mode vanilla
-            // sets to Fancy around it under Fabulous (it would be saved to options.txt), lighting and shadows.
-            PoseStack pose = graphics.pose();
-            while (pose.last() != before && !pose.clear()) pose.popPose();
-            graphics.disableScissor();
-            if (minecraft.options.graphicsMode().get() != graphicsMode) minecraft.options.graphicsMode().set(graphicsMode);
-            Lighting.setupFor3DItems();
-            minecraft.getEntityRenderDispatcher().setRenderShadow(true);
             return false;
         } finally {
             VillagerTheme.drawAs(null);
         }
+        graphics.enableScissor(x1, y1, x2, y2);
+        GuiScene.draw(graphics, x1, y1, x2, y2, new Turned(this, state, set, armor, (x1 + x2) / 2F, (y1 + y2) / 2F,
+                scale, yOffset, tilt, npc.getBbHeight(), npc.getScale()));
+        graphics.disableScissor();
+        return true;
     }
 
     /**
-     * NeoForge's {@link InventoryScreen#renderEntityInInventoryFollowsAngle} with the player's turn in place of the
-     * mouse's: body, head and eyes all face {@code turn}, and the tip goes round the villager's middle rather than
-     * its feet, so it stays in the middle of the box and never sinks behind the window. Like vanilla, nothing is put
-     * back after an error: {@link #drawTurned} does that.
+     * The villager's render state with body, head and eyes all facing {@code turn} (NeoForge's
+     * {@code renderEntityInInventoryFollowsAngle} with the player's turn in place of the mouse's). The villager's own
+     * angles are put back at once.
      */
-    private static void renderTurned(GuiGraphics graphics, int x1, int y1, int x2, int y2, int scale, float yOffset,
-                                     float turn, float tilt, NpcEntity npc) {
-        graphics.enableScissor(x1, y1, x2, y2);
-        // Vanilla tips the villager back for a mouse above it, so "seen from above" is the other way round.
-        float tip = -tilt * Mth.DEG_TO_RAD;
-        Quaternionf tipped = new Quaternionf().rotateX(tip);
-        Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI).mul(tipped);
+    private static EntityRenderState extractTurned(NpcEntity npc, float turn) {
         float bodyRot = npc.yBodyRot;
         float yRot = npc.getYRot();
         float xRot = npc.getXRot();
         float headRotO = npc.yHeadRotO;
         float headRot = npc.yHeadRot;
+        float bodyRotO = npc.yBodyRotO;
+        float yRotO = npc.yRotO;
+        float xRotO = npc.xRotO;
         float facing = 180F + turn;
         npc.yBodyRot = facing;
+        npc.yBodyRotO = facing;
         npc.setYRot(facing);
+        npc.yRotO = facing;
         npc.setXRot(0F);
+        npc.xRotO = 0F;
         npc.yHeadRot = facing;
         npc.yHeadRotO = facing;
-        float entityScale = npc.getScale();
-        // Vanilla puts the feet this far under the box's middle; turned with the tip, it keeps the villager's middle there.
-        float lift = npc.getBbHeight() / 2F + yOffset * entityScale;
-        // Toward the player by half its height: tipped back, a tall hat would otherwise go behind the window's
-        // background (drawn at depth 0) and vanish. Still far under the hover text's 400.
-        graphics.pose().pushPose();
-        graphics.pose().translate(0F, 0F, lift * scale);
-        InventoryScreen.renderEntityInInventory(graphics, (x1 + x2) / 2F, (y1 + y2) / 2F, scale / entityScale,
-                new Vector3f(0F, lift * Mth.cos(tip), -lift * Mth.sin(tip)), pose, tipped, npc);
-        graphics.pose().popPose();
-        npc.yBodyRot = bodyRot;
-        npc.setYRot(yRot);
-        npc.setXRot(xRot);
-        npc.yHeadRotO = headRotO;
-        npc.yHeadRot = headRot;
-        graphics.disableScissor();
+        try {
+            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+            // GeckoLib 5 takes the clip's time from the age in the render state (age in ticks + this part of a tick);
+            // 1.21.1 gave it through getTick. The frame's own part keeps the clip smooth; a whole tick, as vanilla's
+            // window drawing passes, would move it 20 times a second. Last tick's angles are set too, so the part of a
+            // tick turns nothing.
+            EntityRenderState state = dispatcher.extractEntity(npc, ViewBlocks.partialTick());
+            state.shadowPieces.clear();
+            state.nameTag = null;
+            state.outlineColor = 0;
+            state.lightCoords = LightTexture.FULL_BRIGHT;
+            return state;
+        } finally {
+            npc.yBodyRot = bodyRot;
+            npc.yBodyRotO = bodyRotO;
+            npc.setYRot(yRot);
+            npc.yRotO = yRotO;
+            npc.setXRot(xRot);
+            npc.xRotO = xRotO;
+            npc.yHeadRotO = headRotO;
+            npc.yHeadRot = headRot;
+        }
+    }
+
+    /**
+     * One turned villager as a 3D picture: vanilla's inventory entity drawing (scale, flip, light, camera turn), with
+     * the tip going round the villager's middle rather than its feet, so it stays in the middle of the box. It has its
+     * own depth now, so a villager tipped back no longer sinks behind the window.
+     */
+    private record Turned(VillagerPreview owner, EntityRenderState state, @Nullable VillagerTheme set,
+                          @Nullable VillagerTheme armor, float centerX, float centerY,
+                          int scale, float yOffset, float tilt, float height, float entityScale)
+            implements GuiScene.Painter {
+        @Override
+        public void submit(GuiScene.Frame frame) {
+            // Vanilla tips the villager back for a mouse above it, so "seen from above" is the other way round.
+            float tip = -tilt * Mth.DEG_TO_RAD;
+            Quaternionf tipped = new Quaternionf().rotateX(tip);
+            Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI).mul(tipped);
+            // Vanilla puts the feet this far under the box's middle; turned with the tip, it keeps the villager's middle there.
+            float lift = height / 2F + yOffset * entityScale;
+            float size = scale / entityScale;
+            PoseStack pose = frame.pose;
+            pose.pushPose();
+            pose.translate(centerX, centerY, 50F);
+            pose.scale(size, size, -size);
+            pose.translate(0F, lift * Mth.cos(tip), -lift * Mth.sin(tip));
+            pose.mulPose(rotation);
+            frame.entityLights();
+            CameraRenderState camera = new CameraRenderState();
+            camera.orientation = tipped.conjugate(new Quaternionf()).rotateY((float) Math.PI);
+            VillagerTheme.drawAs(set, armor);
+            try {
+                Minecraft.getInstance().getEntityRenderDispatcher().submit(state, camera, 0, 0, 0, pose, frame.collector);
+            } catch (RuntimeException e) {
+                owner.fail(e);
+            } finally {
+                VillagerTheme.drawAs(null);
+                pose.popPose();
+            }
+        }
     }
 
     private void fail(RuntimeException e) {

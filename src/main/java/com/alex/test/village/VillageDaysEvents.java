@@ -1,5 +1,9 @@
 package com.alex.test.village;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
 import com.alex.test.DynamicVillages;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -60,26 +64,25 @@ public final class VillageDaysEvents {
     /** The calendar's save, kept with the overworld. */
     static final class Data extends SavedData {
         private static final String DATA_NAME = "dynamicvillages_village_days";
-        private static final SavedData.Factory<Data> FACTORY =
-                new SavedData.Factory<>(Data::new, Data::load, null);
+        private static final SavedDataType<Data> FACTORY =
+            LegacySavedData.type(DATA_NAME, Data::new, Data::load, Data::save);
 
         final VillageDays days = new VillageDays();
 
         static Data get(ServerLevel overworld) {
-            return overworld.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+            return LegacySavedData.get(overworld, FACTORY);
         }
 
         private static Data load(CompoundTag tag, HolderLookup.Provider registries) {
             Data data = new Data();
             if (tag.contains("Offset")) {
-                data.days.restore(tag.getLong("Offset"), tag.getLong("DayStart"),
-                        tag.getLong("StillSince"), tag.getLong("StillSinceTime"),
-                        tag.getLong("Furthest"), tag.getLong("Run"));
+                data.days.restore(tag.getLongOr("Offset", 0L), tag.getLongOr("DayStart", 0L),
+                        tag.getLongOr("StillSince", 0L), tag.getLongOr("StillSinceTime", 0L),
+                        tag.getLongOr("Furthest", 0L), tag.getLongOr("Run", 0L));
             }
             return data;
         }
 
-        @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             tag.putLong("Offset", days.offset());
             tag.putLong("DayStart", days.dayStartGameTime());

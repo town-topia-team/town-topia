@@ -100,7 +100,7 @@ abstract class WorldSearch {
         long ticks() {
             if (reading == null) return known;
             // A chunk that can't be read is one nobody has been to, as far as anybody can tell.
-            return !reading.isCompletedExceptionally() && fields.getResult() instanceof CompoundTag tag ? tag.getLong("InhabitedTime") : 0;
+            return !reading.isCompletedExceptionally() && fields.getResult() instanceof CompoundTag tag ? tag.getLongOr("InhabitedTime", 0L) : 0;
         }
     }
 
@@ -274,8 +274,10 @@ abstract class WorldSearch {
             lowest = spot == 0 ? height : Math.min(lowest, height);
             highest = spot == 0 ? height : Math.max(highest, height);
             // Water counts as ground here: land at the height of the sea is the sea, or its beach.
+            // 1.21.11 keeps no ready climate sampler on RandomState: the world's own look-up asks this generator's biome
+            // source with this random state, as the line here did on 1.21.1.
             boolean good = height > generator.getSeaLevel() && highest - lowest < bestRange
-                    && (spot > 0 || isPleasant(generator.getBiomeSource().getNoiseBiome(x >> 2, height >> 2, z >> 2, random.sampler())));
+                    && (spot > 0 || isPleasant(level.getUncachedNoiseBiome(x >> 2, height >> 2, z >> 2)));
             if (!good) {
                 spot = SPOTS.length;
                 return;

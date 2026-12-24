@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen.mayor;
 
+import net.minecraft.world.item.DyeColor;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.ClientVillageLog;
 import com.alex.test.network.VillageLogPayloads;
@@ -86,7 +92,7 @@ final class LogTab extends MayorPart {
 
     private void ask() {
         int mayor = screen.mayorId();
-        PacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
+        ClientPacketDistributor.sendToServer(new VillageLogPayloads.RequestLog(mayor, ClientVillageLog.version(mayor)));
     }
 
     // ---------------------------------------------------------------------
@@ -191,8 +197,8 @@ final class LogTab extends MayorPart {
     private void renderRow(GuiGraphics graphics, VillageLog.Entry entry, int x, int y, int width, boolean hovered) {
         graphics.fill(x, y, x + width, y + LOG_ROW_H, hovered ? ROW_HOVER : ROW);
         graphics.renderFakeItem(new ItemStack(icon(entry.kind())), x + 5, y + 6);
-        graphics.drawString(font, trim(entry.line().getString(), width - 30), x + 26, y + 5, TEXT, false);
-        graphics.drawString(font, when(entry.dayTime()), x + 26, y + 16, MUTED, false);
+        LegacyGui.text(graphics, font, trim(entry.line().getString(), width - 30), x + 26, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, when(entry.dayTime()), x + 26, y + 16, MUTED, false);
     }
 
     private static Item icon(VillageLog.Kind kind) {
@@ -288,7 +294,7 @@ final class LogTab extends MayorPart {
         String label = trim(filterLabel(target), w - 4 - iconW - 4);
         int contentX = x + (w - (iconW + font.width(label))) / 2;
         if (iconW > 0) graphics.renderFakeItem(new ItemStack(filterIcon(target)), contentX, y + 4);
-        graphics.drawString(font, label, contentX + iconW, y + 8, selected ? TEXT : MUTED, false);
+        LegacyGui.text(graphics, font, label, contentX + iconW, y + 8, selected ? TEXT : MUTED, false);
     }
 
     /** "Day 41, evening": the day as the world counts it, and a rough time of day. */

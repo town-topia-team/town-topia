@@ -4,56 +4,80 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.entity.merchant.HeadLook;
 import com.alex.test.entity.merchant.MerchantAnimator;
 import com.alex.test.entity.merchant.MerchantFigure;
+import com.alex.test.entity.merchant.MerchantKind;
 import com.alex.test.entity.merchant.MerchantShow;
 import com.alex.test.entity.merchant.StallRoutine;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import software.bernie.geckolib.animatable.GeoEntity;
-import software.bernie.geckolib.animation.AnimationState;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.constant.DataTickets;
+import software.bernie.geckolib.cache.model.GeoBone;
+import software.bernie.geckolib.constant.dataticket.DataTicket;
 import software.bernie.geckolib.model.GeoModel;
-import software.bernie.geckolib.model.data.EntityModelData;
+import software.bernie.geckolib.renderer.base.BoneSnapshots;
+import software.bernie.geckolib.renderer.base.GeoRenderState;
+import software.bernie.geckolib.renderer.base.RenderPassInfo;
 
 /**
- * A merchant's model ({@code geo/entity/<model>.geo.json}, its texture and clips), by his kind: one model for the test
- * figures and the real merchant alike. GeckoLib's own head turning is off: it would replace the head's keyed turn.
- * Here the look at the player is added on top of the clip's head, eased out while he acts (a beat, unpack, pack-up,
- * a night clip, an answer to a seller: the clip's head wins) and back in after ({@link HeadLook}). The {@code x_}
- * pieces (flat rugs, open lids, item spots, the watch) draw only as {@link MerchantShow} says, every render: models
- * of one geo share their bones.
+ * A merchant's model ({@code geckolib/models/entity/<model>.geo.json}, its texture and clips), by his kind: one model
+ * for the test figures and the real merchant alike. GeckoLib's own head turning is off: it would replace the head's
+ * keyed turn. Here the look at the player is added on top of the clip's head, eased out while he acts (a beat, unpack,
+ * pack-up, a night clip, an answer to a seller: the clip's head wins) and back in after ({@link HeadLook}). The
+ * {@code x_} pieces (flat rugs, open lids, item spots, the watch) draw only as {@link MerchantShow} says, every draw.
+ *
+ * <p>1.21.11 (GeckoLib 5): a draw is made from a render state with no entity at hand, so the merchant goes into it
+ * ({@link #FIGURE}); the head and the pieces are set per draw in {@link #adjustModelBonesForRender}, which his
+ * renderer hands on (GeckoLib 5 asks the renderer, 1.21.1 ran the model's {@code setCustomAnimations}).
  */
 public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & MerchantFigure> extends GeoModel<T> {
 
-    private static ResourceLocation at(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+    /** The merchant a render state was made from; read back while drawing in the same frame, on the render thread. */
+    static final DataTicket<LivingEntity> FIGURE = DataTicket.create("towntopia_merchant", LivingEntity.class);
+
+    private static Identifier at(String path) {
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, path);
+    }
+
+    /** The merchant of this render state, or null when nobody put one in. */
+    @SuppressWarnings("unchecked")
+    static <M extends LivingEntity> M figure(GeoRenderState renderState) {
+        return (M) renderState.getGeckolibData(FIGURE);
     }
 
     @Override
-    public ResourceLocation getModelResource(T m) {
-        return at("geo/entity/" + m.kind().model() + ".geo.json");
+    public void addAdditionalStateData(T animatable, @javax.annotation.Nullable Object relatedObject, GeoRenderState renderState) {
+        renderState.addGeckolibData(FIGURE, animatable);
+    }
+
+    /** His kind; the Mini's files for a render state without a merchant (never drawn, but GeckoLib wants an answer). */
+    private static MerchantKind kind(GeoRenderState renderState) {
+        return renderState.getGeckolibData(FIGURE) instanceof MerchantFigure m ? m.kind() : MerchantKind.MINI;
     }
 
     @Override
-    public ResourceLocation getTextureResource(T m) {
-        return at("textures/entity/" + m.kind().model() + ".png");
+    public Identifier getModelResource(GeoRenderState renderState) {
+        return at("entity/" + kind(renderState).model());
     }
 
     @Override
-    public ResourceLocation getAnimationResource(T m) {
-        return at("animations/entity/" + m.kind().model() + ".animation.json");
-    }
-
-    /** Posed on every draw: his stall display shares these bones ({@link SharedRigPosing}). */
-    @Override
-    public void handleAnimations(T m, long instanceId, AnimationState<T> state, float partialTick) {
-        SharedRigPosing.alwaysPose(this);
-        super.handleAnimations(m, instanceId, state, partialTick);
+    public Identifier getTextureResource(GeoRenderState renderState) {
+        return at("textures/entity/" + kind(renderState).model() + ".png");
     }
 
     @Override
-    public void setCustomAnimations(T m, long instanceId, AnimationState<T> state) {
+    public Identifier getAnimationResource(T m) {
+        return at("entity/" + m.kind().model());
+    }
+
+    /**
+     * The head's look and the shown pieces of this draw. Called by the merchant renderers from their own
+     * {@code adjustModelBonesForRender}, after the clips have posed the model.
+     */
+    public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
+        LivingEntityRenderState state = renderPassInfo.renderState();
+        T m = figure(state);
+        if (m == null) return;
         var manager = m.getAnimatableInstanceCache().getManagerForId(m.getId());
         String beat = null;
         boolean answering = false;
@@ -65,9 +89,11 @@ public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & Merchan
         StallRoutine.Phase phase = m.phase();
         // lying in a guest bed his pack is set down (plan part C): shown as while his goods are out with nothing staying on him
         boolean packDown = "night_lie".equals(m.restClip());
-        for (GeoBone bone : getAnimationProcessor().getRegisteredBones()) {
-            bone.setHidden(packDown ? !MerchantShow.visible(bone.getName(), StallRoutine.Phase.TRADING, null, m.kind(), null)
-                    : !MerchantShow.visible(bone.getName(), phase, beat, m.kind(), m.layout()));
+        for (GeoBone bone : renderPassInfo.model().boneLookup().get().values()) {
+            boolean hidden = packDown ? !MerchantShow.visible(bone.name(), StallRoutine.Phase.TRADING, null, m.kind(), null)
+                    : !MerchantShow.visible(bone.name(), phase, beat, m.kind(), m.layout());
+            // with everything under it, as GeckoLib 4's setHidden did (GeckoLib 5's skipRender is the bone's own cubes only)
+            if (hidden) snapshots.get(bone).skipRender(true).skipChildrenRender(true);
         }
 
         boolean acting = beat != null || answering || m.restClip() != null || switch (phase) {
@@ -80,10 +106,9 @@ public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & Merchan
             clock.since = m.tickCount;
         }
         float w = HeadLook.lookWeight(acting, clock.since < 0 ? -1 : m.tickCount - clock.since);
-        GeoBone head = getAnimationProcessor().getBone("head");
-        EntityModelData data = state.getData(DataTickets.ENTITY_MODEL_DATA);
-        if (head == null || data == null) return;
-        head.setRotX(head.getRotX() + w * data.headPitch() * Mth.DEG_TO_RAD);
-        head.setRotY(head.getRotY() + w * data.netHeadYaw() * Mth.DEG_TO_RAD);
+        // on top of the clip's head: a snapshot holds the clip's part of the turn
+        snapshots.ifPresent("head", head -> head
+                .setRotX(head.getRotX() + w * GeoCompat.headPitch(state) * Mth.DEG_TO_RAD)
+                .setRotY(head.getRotY() + w * GeoCompat.netHeadYaw(state) * Mth.DEG_TO_RAD));
     }
 }

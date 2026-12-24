@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.client.BardTrackPreview;
 import com.alex.test.network.GenericSettingsPayloads;
@@ -9,7 +13,7 @@ import com.alex.test.village.villagers.bard.settings.BardSettingsSchema;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.SettingsSchema;
 import com.alex.test.village.villagers.settings.SettingsText;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.FormattedText;
@@ -257,7 +261,7 @@ final class BardMusicPage {
 
     private void send(int lineIndex) {
         GenericSettingsMenu.RowLine line = menu.line(section, lineIndex);
-        PacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
+        ClientPacketDistributor.sendToServer(new GenericSettingsPayloads.Update(
                 menu.villagerId(), line.row().settingId(), line.encodeValue()));
     }
 
@@ -322,10 +326,10 @@ final class BardMusicPage {
         if (played) {
             String plays = Tr.s("screen.dynamicvillages.bard.music.plays", "plays");
             int playsX = x + LEFT_W - 4 - font.width(plays);
-            graphics.drawString(font, plays, playsX, textY, GREEN, false);
+            LegacyGui.text(graphics, font, plays, playsX, textY, GREEN, false);
             room = playsX - 3 - (x + 7);
         }
-        graphics.drawString(font, fit(font, choiceName(choice), room), x + 7, textY, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, choiceName(choice), room), x + 7, textY, TEXT, false);
     }
 
     private void playButton(GuiGraphics graphics, Font font, int x, int y, int played, int mouseX, int mouseY) {
@@ -339,7 +343,7 @@ final class BardMusicPage {
         boolean hovered = !inUse && inside(mouseX, mouseY, x, y, LEFT_W, BUTTON_H);
         graphics.fill(x, y, x + LEFT_W, y + BUTTON_H, inUse ? SELECTED : hovered ? BUTTON_HOVER : BUTTON);
         String shown = fit(font, label, LEFT_W - 8);
-        graphics.drawString(font, shown, x + (LEFT_W - font.width(shown)) / 2, y + (BUTTON_H - 8) / 2,
+        LegacyGui.text(graphics, font, shown, x + (LEFT_W - font.width(shown)) / 2, y + (BUTTON_H - 8) / 2,
                 inUse ? MUTED : TEXT, false);
     }
 
@@ -378,12 +382,12 @@ final class BardMusicPage {
         if (seconds > 0) {
             String length = seconds + "s";
             labelRight -= font.width(length);
-            graphics.drawString(font, length, labelRight, y + 5, MUTED, false);
+            LegacyGui.text(graphics, font, length, labelRight, y + 5, MUTED, false);
             labelRight -= 3;
         }
         // An OFF track's name is greyed, so the list reads at a glance without the word.
         int nameX = x + PLAY_HIT_W + 2;
-        graphics.drawString(font, fit(font, line.label(), labelRight - nameX), nameX, y + 5,
+        LegacyGui.text(graphics, font, fit(font, line.label(), labelRight - nameX), nameX, y + 5,
                 on ? TEXT : OFF_TEXT, false);
     }
 
@@ -416,7 +420,7 @@ final class BardMusicPage {
                         + "It only plays tracks that are ON. Click an instrument to choose its tracks.");
         for (String paragraph : text.split("\n")) {
             for (FormattedCharSequence part : font.split(FormattedText.of(paragraph), RIGHT_W - 8)) {
-                graphics.drawString(font, part, x, y, MUTED, false);
+                LegacyGui.text(graphics, font, part, x, y, MUTED, false);
                 y += 10;
             }
             y += 6;
@@ -434,13 +438,13 @@ final class BardMusicPage {
         int minusX = layout[0];
         int valueX = layout[1];
         int plusX = layout[2];
-        graphics.drawString(font, fit(font, label, minusX - x - 11), x + 7, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, fit(font, label, minusX - x - 11), x + 7, y + 5, TEXT, false);
         graphics.fill(minusX, y + 2, minusX + 16, y + 16, BUTTON);
         graphics.fill(plusX, y + 2, plusX + 16, y + 16, BUTTON);
-        graphics.drawString(font, "-", minusX + 6, y + 5, TEXT, false);
-        graphics.drawString(font, "+", plusX + 5, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, "-", minusX + 6, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, "+", plusX + 5, y + 5, TEXT, false);
         String value = Integer.toString(line.intValue());
-        graphics.drawString(font, value, valueX + (30 - font.width(value)) / 2, y + 5, TEXT, false);
+        LegacyGui.text(graphics, font, value, valueX + (30 - font.width(value)) / 2, y + 5, TEXT, false);
     }
 
     /** {minusX, valueX, plusX}: two 16 px buttons around a 30 px value, at the row's right end. */

@@ -26,7 +26,7 @@ class SmithClipsTest {
     @Test
     void theClipsAreAsLongAsTheGameThinks() throws Exception {
         String file;
-        try (var in = SmithClipsTest.class.getResourceAsStream("/assets/towntopia/animations/smith.animation.json")) {
+        try (var in = SmithClipsTest.class.getResourceAsStream("/assets/towntopia/geckolib/animations/smith.animation.json")) {
             assertNotNull(in);
             file = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }

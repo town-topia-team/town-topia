@@ -3,7 +3,7 @@ package com.alex.test.village.villagers.lumberjack.data;
 import com.alex.test.village.WalkFeel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
@@ -23,7 +23,7 @@ import java.util.function.Predicate;
 public record TreeStructure(
         BlockPos base,
         Block sourceLog,
-        ResourceLocation treeTypeId,
+        Identifier treeTypeId,
         Set<BlockPos> logs,
         Set<BlockPos> leaves,
         BlockPos replantAnchor,
@@ -206,7 +206,7 @@ public record TreeStructure(
 
     @Nullable
     public Block sapling(ServerLevel level) {
-        if (treeTypeId.equals(ResourceLocation.withDefaultNamespace("azalea"))) {
+        if (treeTypeId.equals(Identifier.withDefaultNamespace("azalea"))) {
             for (BlockPos leaf : leaves) {
                 if (level.getBlockState(leaf).is(Blocks.FLOWERING_AZALEA_LEAVES)) {
                     return Blocks.FLOWERING_AZALEA;
@@ -218,14 +218,14 @@ public record TreeStructure(
     }
 
     /** Tree kinds that can grow a big 2x2 trunk: big spruce, big jungle and every dark oak. */
-    public static boolean canGrowTwoByTwo(ResourceLocation treeType) {
-        return treeType.equals(ResourceLocation.withDefaultNamespace("spruce"))
-                || treeType.equals(ResourceLocation.withDefaultNamespace("jungle"))
+    public static boolean canGrowTwoByTwo(Identifier treeType) {
+        return treeType.equals(Identifier.withDefaultNamespace("spruce"))
+                || treeType.equals(Identifier.withDefaultNamespace("jungle"))
                 || alwaysTwoByTwo(treeType);
     }
 
     /** Dark oak only ever grows as a 2x2 trunk. */
-    public static boolean alwaysTwoByTwo(ResourceLocation treeType) {
-        return treeType.equals(ResourceLocation.withDefaultNamespace("dark_oak"));
+    public static boolean alwaysTwoByTwo(Identifier treeType) {
+        return treeType.equals(Identifier.withDefaultNamespace("dark_oak"));
     }
 }

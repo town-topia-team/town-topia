@@ -1,5 +1,7 @@
 package com.alex.test.village.tokens;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.LegacyModId;
 import com.alex.test.village.VillageManager;
 import net.minecraft.core.component.DataComponents;
@@ -37,7 +39,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
      */
     public static VillageTokenBinding of(VillageManager village) {
         return new VillageTokenBinding(village.realmId(),
-                village.getLevel().dimension().location().toString());
+                village.getLevel().dimension().identifier().toString());
     }
 
     /**
@@ -47,7 +49,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
      */
     public static VillageTokenBinding ofVillage(VillageManager village) {
         return new VillageTokenBinding(village.getVillageId(),
-                village.getLevel().dimension().location().toString());
+                village.getLevel().dimension().identifier().toString());
     }
 
     /** Which stamp {@code stack} takes from, or is checked against, this village: the one rule for Town Hall tokens. */
@@ -69,12 +71,12 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
     private static VillageTokenBinding read(CompoundTag data) {
         // A binding still under the old mod id counts as the new key, as migrated() would make it.
         String key = data.contains(KEY) || !data.contains(LEGACY_KEY) ? KEY : LEGACY_KEY;
-        if (!data.contains(key, Tag.TAG_COMPOUND)) return null;
-        CompoundTag binding = data.getCompound(key);
-        if (!binding.hasUUID(TAG_ID) || !binding.contains(TAG_DIMENSION, Tag.TAG_STRING)) return null;
-        String dimension = binding.getString(TAG_DIMENSION);
-        if (dimension.isBlank() || net.minecraft.resources.ResourceLocation.tryParse(dimension) == null) return null;
-        return new VillageTokenBinding(binding.getUUID(TAG_ID), dimension);
+        if (!LegacyNbt.contains(data, key, Tag.TAG_COMPOUND)) return null;
+        CompoundTag binding = data.getCompoundOrEmpty(key);
+        if (!LegacyNbt.hasUUID(binding, TAG_ID) || !LegacyNbt.contains(binding, TAG_DIMENSION, Tag.TAG_STRING)) return null;
+        String dimension = binding.getStringOr(TAG_DIMENSION, "");
+        if (dimension.isBlank() || net.minecraft.resources.Identifier.tryParse(dimension) == null) return null;
+        return new VillageTokenBinding(LegacyNbt.getUUID(binding, TAG_ID), dimension);
     }
 
     public static boolean isBound(ItemStack stack) {
@@ -118,7 +120,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
      * compare bindings, and must keep matching across replacements.
      */
     public static int townHallGeneration(ItemStack stack) {
-        return view(stack).getInt(GENERATION_KEY);
+        return view(stack).getIntOr(GENERATION_KEY, 0);
     }
 
     /** Callers own the village's count; see the registry's Town Hall token issue. */
@@ -130,7 +132,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
 
     /** Set on the server once a newer Town Hall token exists, so the tooltip can say so. */
     public static boolean isMarkedReplaced(ItemStack stack) {
-        return view(stack).getBoolean(REPLACED_KEY);
+        return view(stack).getBooleanOr(REPLACED_KEY, false);
     }
 
     public static void markReplaced(ItemStack stack) {
@@ -216,7 +218,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
      */
     private static CompoundTag view(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        return data == null ? NO_DATA : data.getUnsafe();
+        return data == null ? NO_DATA : data.copyTag();
     }
 
     private static CompoundTag data(ItemStack stack) {
@@ -231,7 +233,7 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
 
     private CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.putUUID(TAG_ID, townHallId);
+        LegacyNbt.putUUID(tag, TAG_ID, townHallId);
         tag.putString(TAG_DIMENSION, dimension);
         return tag;
     }

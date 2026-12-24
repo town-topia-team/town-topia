@@ -159,9 +159,9 @@ public final class ModPayloads {
                     StorageRoomMenu menu = openStorageMenuToManage(ctx, payload.frameId());
                     if (menu == null) return;
                     java.util.List<net.minecraft.world.item.Item> items = new java.util.ArrayList<>();
-                    for (net.minecraft.resources.ResourceLocation id : payload.items()) {
+                    for (net.minecraft.resources.Identifier id : payload.items()) {
                         net.minecraft.world.item.Item item =
-                                net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+                                net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id);
                         if (item != net.minecraft.world.item.Items.AIR && !items.contains(item)) items.add(item);
                     }
                     for (net.minecraft.core.BlockPos pos : payload.positions()) {
@@ -185,7 +185,7 @@ public final class ModPayloads {
                 StorageRoomPayloads.StockAdd.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> editStock(ctx, payload.frameId(), (reserves, village, level) ->
                         reserves.addRow(village.getVillageId(),
-                                net.minecraft.core.registries.BuiltInRegistries.ITEM.get(payload.item()),
+                                net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(payload.item()),
                                 payload.once(), payload.forPlayer(), payload.count(),
                                 (ServerPlayer) ctx.player(), level.getGameTime()))));
         registrar.playToServer(
@@ -241,8 +241,9 @@ public final class ModPayloads {
                     // Storage plan 12-21 round 9: a limit is when the Discard Bin becomes useful, so its recipe unlocks
                     // here (vanilla's "New recipe" toast). Vanilla skips a recipe the player already knows.
                     if (saved && payload.limit() >= 0 && ctx.player() instanceof ServerPlayer player) {
-                        player.awardRecipesByKey(java.util.List.of(net.minecraft.resources.ResourceLocation
-                                .fromNamespaceAndPath(com.alex.test.DynamicVillages.MODID, "discard_bin")));
+                        player.awardRecipesByKey(java.util.List.of(net.minecraft.resources.ResourceKey.create(
+                                net.minecraft.core.registries.Registries.RECIPE, net.minecraft.resources.Identifier
+                                        .fromNamespaceAndPath(com.alex.test.DynamicVillages.MODID, "discard_bin"))));
                     }
                     sendOverview(ctx, menu);
                 }));
@@ -415,7 +416,7 @@ public final class ModPayloads {
                         } else {
                             net.minecraft.world.item.Item plantingItem =
                                     net.minecraft.core.registries.BuiltInRegistries.ITEM
-                                            .get(payload.settingId());
+                                            .getValue(payload.settingId());
                             if (payload.mode() >= FarmerSettings.PLANT_LEAVE
                                     && payload.mode() <= FarmerSettings.PLANT_CUT_ONLY
                                     && plantingItem != null
@@ -814,16 +815,16 @@ public final class ModPayloads {
         MerchantTransactions.Outcome outcome = MerchantTransactions.sell(
                 player, merchant, payload.offerIndex(), payload.half());
         VillageManager village = merchant.getVillageId() == null ? null
-                : VillageManagerRegistry.get(player.serverLevel().getServer()).get(merchant.getVillageId());
+                : VillageManagerRegistry.get(player.level().getServer()).get(merchant.getVillageId());
         var storage = village == null ? java.util.List.<com.alex.test.village.building.StorageInventory>of()
-                : MerchantCatalog.containers(player.serverLevel(), village);
+                : MerchantCatalog.containers(player.level(), village);
         PacketDistributor.sendToPlayer(player, new MerchantTradePayloads.Result(
                 merchant.getId(), outcome.success(), outcome.message(),
                 MerchantCatalog.counts(merchant.getOffers(), storage, village),
-                com.alex.test.village.visitors.MerchantPricing.liveCentsList(player.serverLevel(), village, merchant),
+                com.alex.test.village.visitors.MerchantPricing.liveCentsList(player.level(), village, merchant),
                 merchant.purse(),
                 village == null ? 0 : com.alex.test.village.visitors.MerchantPricing.playerChange(
-                        player.serverLevel(), village, player.getUUID())));
+                        player.level(), village, player.getUUID())));
     }
 
     /** A player buys from the merchant (project 2 R7): only with his screen open, checked again in MerchantShop. */
@@ -946,7 +947,7 @@ public final class ModPayloads {
                                      @javax.annotation.Nullable StorageRoomMenu menu) {
         if (menu == null || !(ctx.player() instanceof ServerPlayer player)) return;
         PacketDistributor.sendToPlayer(player, com.alex.test.village.building.StorageOverview.build(
-                player.serverLevel(), menu.serverStorage(), menu.frameId()));
+                player.level(), menu.serverStorage(), menu.frameId()));
     }
 
     private interface StockChange {
@@ -1002,7 +1003,7 @@ public final class ModPayloads {
             return;
         }
         if (villager == null || !villager.isAlive() || villager.isRemoved()
-                || villager.level() != player.serverLevel()
+                || villager.level() != player.level()
                 || !payload.villagerId().equals(villager.getNpcId())) {
             player.sendSystemMessage(Tr.c("screen.dynamicvillages.title.this_villager_is_not_currently_in", "This villager is not currently in the world."));
             return;
@@ -1121,20 +1122,22 @@ public final class ModPayloads {
                     replyPeople(player, mayor, village, com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_FOUND, name);
                     return;
                 }
-                ServerPlayer online = player.server.getPlayerList().getPlayerByName(name);
+                ServerPlayer online = player.level().getServer().getPlayerList().getPlayerByName(name);
                 if (online != null) {
-                    String found = online.getGameProfile().getName();
+                    String found = online.getGameProfile().name();
                     reply = com.alex.test.village.claims.VillageClaims.addPerson(player, village, online.getUUID(), found, rank);
                     replyPeople(player, mayor, village, reply, found);
                     return;
                 }
-                var cache = player.server.getProfileCache();
+                var cache = player.level().getServer().services().nameToIdCache();
                 if (cache == null) {
                     replyPeople(player, mayor, village, com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_FOUND, name);
                     return;
                 }
                 int mayorId = payload.mayorId();
-                cache.getAsync(name).thenAcceptAsync(profile -> {
+                // 1.21.11's cache has no getAsync: look the name up off the server thread, as 1.21.1's did.
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> cache.get(name), net.minecraft.util.Util.backgroundExecutor())
+                        .thenAcceptAsync(profile -> {
                     // The window may have closed, or the village changed hands, while the name was looked up.
                     if (player.hasDisconnected()) return;
                     MayorEntity again = MayorBook.changing(mayorId, player);
@@ -1150,16 +1153,16 @@ public final class ModPayloads {
                     }
                     var found = profile.get();
                     replyPeople(player, again, stillHere, com.alex.test.village.claims.VillageClaims.addPerson(
-                            player, stillHere, found.getId(), found.getName(), rank), found.getName());
-                }, player.server);
+                            player, stillHere, found.id(), found.name(), rank), found.name());
+                }, player.level().getServer());
                 return;
             }
             case ADD_ONLINE -> {
-                ServerPlayer online = target == null ? null : player.server.getPlayerList().getPlayer(target);
+                ServerPlayer online = target == null ? null : player.level().getServer().getPlayerList().getPlayer(target);
                 if (online == null) {
                     reply = com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_FOUND;
                 } else {
-                    targetName = online.getGameProfile().getName();
+                    targetName = online.getGameProfile().name();
                     reply = com.alex.test.village.claims.VillageClaims.addPerson(player, village, target, targetName, rank);
                 }
             }
@@ -1187,7 +1190,7 @@ public final class ModPayloads {
     /** Realms: after a claim or give-up, the other towns that went with this one; nothing for a realm of one. */
     private static void sayRealmTowns(ServerPlayer player, @javax.annotation.Nullable VillageManager village) {
         if (village == null) return;
-        var towns = com.alex.test.village.claims.VillageClaims.realmTowns(player.server, village);
+        var towns = com.alex.test.village.claims.VillageClaims.realmTowns(player.level().getServer(), village);
         if (towns.size() <= 1) return;
         java.util.List<String> names = new java.util.ArrayList<>();
         for (VillageManager town : towns) {
@@ -1241,7 +1244,7 @@ public final class ModPayloads {
 
     private static void replyPeople(ServerPlayer player, MayorEntity mayor, @javax.annotation.Nullable VillageManager village,
                                     com.alex.test.village.claims.VillageClaims.PeopleReply reply, String name) {
-        var land = com.alex.test.village.claims.LandView.of(player.serverLevel(), village);
+        var land = com.alex.test.village.claims.LandView.of(player.level(), village);
         PacketDistributor.sendToPlayer(player, new MayorTradePayloads.ClaimPeopleResult(
                 mayor.getId(), reply.ordinal(), name == null ? "" : name, java.util.Optional.ofNullable(land)));
     }

@@ -4,17 +4,19 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.village.cartography.MapLayers;
 import com.alex.test.village.cartography.VillageMap;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.render.state.GuiElementRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FastColor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.material.MapColor;
-import org.joml.Matrix4f;
+import org.joml.Vector2f;
 
 import javax.annotation.Nullable;
 
@@ -37,7 +39,7 @@ final class VillageMapCanvas {
 
     private static int numbers;
 
-    private final ResourceLocation groundId, coverId;
+    private final Identifier groundId, coverId;
     @Nullable private DynamicTexture ground, cover;
     /** The land shown, in chunks {minX, minZ, maxX, maxZ}. */
     private int[] land = {0, 0, 0, 0};
@@ -50,8 +52,8 @@ final class VillageMapCanvas {
     VillageMapCanvas() {
         // One window can open right after another: each has pictures of its own.
         int number = numbers++;
-        groundId = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "dynamic/village_map_ground_" + number);
-        coverId = ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "dynamic/village_map_cover_" + number);
+        groundId = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "dynamic/village_map_ground_" + number);
+        coverId = Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "dynamic/village_map_cover_" + number);
     }
 
     void close() {
@@ -176,8 +178,9 @@ final class VillageMapCanvas {
                 int px = (cx - land[0]) * 16, pz = (cz - land[1]) * 16;
                 for (int z = 0; z < 16; z++) {
                     for (int x = 0; x < 16; x++) {
+                        // The game's map colours come as ARGB now, like the paper's: setPixel takes both as they are.
                         int colour = ink == null ? 0 : MapColor.getColorFromPackedId(ink[z << 4 | x]);
-                        image.setPixelRGBA(px + x, pz + z, colour != 0 ? colour : FastColor.ABGR32.fromArgb32(paper(x, z, ink == null)));
+                        image.setPixel(px + x, pz + z, colour != 0 ? colour : paper(x, z, ink == null));
                     }
                 }
             }
@@ -269,12 +272,12 @@ final class VillageMapCanvas {
     private void set(NativeImage image, int x, int z, int argb) {
         int px = x - minX(), pz = z - minZ();
         if (px < 0 || pz < 0 || px >= image.getWidth() || pz >= image.getHeight()) return;
-        image.setPixelRGBA(px, pz, FastColor.ABGR32.fromArgb32(argb));
+        image.setPixel(px, pz, argb);
     }
 
-    private DynamicTexture picture(@Nullable DynamicTexture old, ResourceLocation id) {
+    private DynamicTexture picture(@Nullable DynamicTexture old, Identifier id) {
         if (old != null && old.getPixels() != null && old.getPixels().getWidth() == width() && old.getPixels().getHeight() == depth()) return old;
-        DynamicTexture fresh = new DynamicTexture(width(), depth(), false);
+        DynamicTexture fresh = new DynamicTexture(id::toString, width(), depth(), false);
         // Registering over the old one closes it.
         Minecraft.getInstance().getTextureManager().register(id, fresh);
         return fresh;
@@ -288,22 +291,22 @@ final class VillageMapCanvas {
         draw(graphics, cover, coverId);
     }
 
-    private void draw(GuiGraphics graphics, @Nullable DynamicTexture picture, ResourceLocation id) {
+    private void draw(GuiGraphics graphics, @Nullable DynamicTexture picture, Identifier id) {
         if (picture == null || picture.getPixels() == null) return;
         int w = picture.getPixels().getWidth(), h = picture.getPixels().getHeight();
-        graphics.flush();
-        graphics.pose().pushPose();
-        graphics.pose().translate(screenX(minX()), screenY(minZ()), 0);
-        graphics.pose().scale((float) scale, (float) scale, 1f);
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        graphics.blit(id, 0, 0, 0f, 0f, w, h, w, h);
-        graphics.pose().popPose();
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) screenX(minX()), (float) screenY(minZ()));
+        graphics.pose().scale((float) scale, (float) scale);
+        // GUI_TEXTURED lets the picture's see-through parts show what is under it, as the blend switched on here did.
+        // PORT-CHECK: a picture made here, drawn by its size through a moved and scaled pose, was never seen on 26.3:
+        // the ground and the cover lie where the land is, sharp at every zoom, the cover see-through where it is empty.
+        graphics.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, 0f, 0f, w, h, w, h);
+        graphics.pose().popMatrix();
     }
 
     // =========================================================================
-    // Shapes in block places. None of them is on screen before graphics.flush(): call it before a picture or an item
-    // is drawn over them.
+    // Shapes in block places. They lie over what was drawn before them and under what is drawn after them: the
+    // screen is a list of pieces on 1.21.11, and a later piece covers the earlier ones it touches.
     // =========================================================================
 
     /** A filled box, its far corner past the last block. */
@@ -311,41 +314,138 @@ final class VillageMapCanvas {
         quad(graphics, screenX(x1), screenY(z1), screenX(x2), screenY(z2), argb);
     }
 
+    void box(Shapes shapes, double x1, double z1, double x2, double z2, int argb) {
+        shapes.quad(screenX(x1), screenY(z1), screenX(x2), screenY(z2), argb);
+    }
+
     /** A box's edge, {@code wide} screen pixels thick, drawn inside it. */
     void frame(GuiGraphics graphics, double x1, double z1, double x2, double z2, double wide, int argb) {
+        Shapes shapes = new Shapes(graphics);
+        frame(shapes, x1, z1, x2, z2, wide, argb);
+        shapes.draw();
+    }
+
+    void frame(Shapes shapes, double x1, double z1, double x2, double z2, double wide, int argb) {
         double a = screenX(x1), b = screenY(z1), c = screenX(x2), d = screenY(z2);
-        quad(graphics, a, b, c, b + wide, argb);
-        quad(graphics, a, d - wide, c, d, argb);
-        quad(graphics, a, b + wide, a + wide, d - wide, argb);
-        quad(graphics, c - wide, b + wide, c, d - wide, argb);
+        shapes.quad(a, b, c, b + wide, argb);
+        shapes.quad(a, d - wide, c, d, argb);
+        shapes.quad(a, b + wide, a + wide, d - wide, argb);
+        shapes.quad(c - wide, b + wide, c, d - wide, argb);
     }
 
     /** A straight line between two places, {@code wide} screen pixels thick; {@code dash} pixels on and off, 0 for solid. */
     void line(GuiGraphics graphics, double x1, double z1, double x2, double z2, double wide, double dash, int argb) {
+        Shapes shapes = new Shapes(graphics);
+        line(shapes, x1, z1, x2, z2, wide, dash, argb);
+        shapes.draw();
+    }
+
+    void line(Shapes shapes, double x1, double z1, double x2, double z2, double wide, double dash, int argb) {
         double a = screenX(x1), b = screenY(z1), c = screenX(x2), d = screenY(z2);
         double length = Math.hypot(c - a, d - b);
         if (length < 0.01) return;
         double ux = (c - a) / length, uy = (d - b) / length, nx = -uy * wide / 2, ny = ux * wide / 2;
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer to = graphics.bufferSource().getBuffer(RenderType.gui());
         double step = dash <= 0 ? length : dash * 2;
         for (double at = 0; at < length; at += step) {
             double end = Math.min(length, dash <= 0 ? length : at + dash);
             double sx = a + ux * at, sy = b + uy * at, ex = a + ux * end, ey = b + uy * end;
             // The corners go round the way fill() does: the other way round is a back side and stays unseen.
-            to.addVertex(pose, (float) (sx - nx), (float) (sy - ny), 0).setColor(argb);
-            to.addVertex(pose, (float) (sx + nx), (float) (sy + ny), 0).setColor(argb);
-            to.addVertex(pose, (float) (ex + nx), (float) (ey + ny), 0).setColor(argb);
-            to.addVertex(pose, (float) (ex - nx), (float) (ey - ny), 0).setColor(argb);
+            shapes.corners(sx - nx, sy - ny, sx + nx, sy + ny, ex + nx, ey + ny, ex - nx, ey - ny, argb);
         }
     }
 
+    /** One box between two screen places, a piece of its own. Many at once: collect them in {@link Shapes}. */
     static void quad(GuiGraphics graphics, double x1, double y1, double x2, double y2, int argb) {
-        Matrix4f pose = graphics.pose().last().pose();
-        VertexConsumer to = graphics.bufferSource().getBuffer(RenderType.gui());
-        to.addVertex(pose, (float) x1, (float) y1, 0).setColor(argb);
-        to.addVertex(pose, (float) x1, (float) y2, 0).setColor(argb);
-        to.addVertex(pose, (float) x2, (float) y2, 0).setColor(argb);
-        to.addVertex(pose, (float) x2, (float) y1, 0).setColor(argb);
+        new Shapes(graphics).quad(x1, y1, x2, y2, argb).draw();
+    }
+
+    /**
+     * Flat coloured shapes that go on screen as one piece, in the order they were added: over all that was drawn
+     * before {@link #draw} and under all that is drawn after it. 1.21.1 wrote such shapes straight into the screen's
+     * buffer; 1.21.11 takes them as a piece of its own kind. Many shapes share a piece because the game finds every
+     * piece its place among all the others, and a long road alone is some thousand boxes.
+     */
+    static final class Shapes {
+        private static final float[] NO_PLACES = {};
+        private static final int[] NO_COLOURS = {};
+
+        private final GuiGraphics graphics;
+        private final Vector2f at = new Vector2f();
+        /** Where the corners are on screen, four a shape: x, y, x, y and so on. */
+        private float[] places = NO_PLACES;
+        private int[] colours = NO_COLOURS;
+        private int count;
+        private float minX, minY, maxX, maxY;
+
+        Shapes(GuiGraphics graphics) {
+            this.graphics = graphics;
+        }
+
+        /** A box between two places, moved, turned and sized as the graphics' pose is right now. */
+        Shapes quad(double x1, double y1, double x2, double y2, int argb) {
+            // The corners go round the way fill() does: the other way round is a back side and stays unseen.
+            return corners(x1, y1, x1, y2, x2, y2, x2, y1, argb);
+        }
+
+        /** Any four corners, going round the way a box's do. */
+        Shapes corners(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy, int argb) {
+            if (count == colours.length) {
+                int room = Math.max(4, count * 2);
+                places = java.util.Arrays.copyOf(places, room * 8);
+                colours = java.util.Arrays.copyOf(colours, room);
+            }
+            colours[count] = argb;
+            corner(count * 8, ax, ay);
+            corner(count * 8 + 2, bx, by);
+            corner(count * 8 + 4, cx, cy);
+            corner(count * 8 + 6, dx, dy);
+            count++;
+            return this;
+        }
+
+        private void corner(int slot, double x, double y) {
+            graphics.pose().transformPosition((float) x, (float) y, at);
+            places[slot] = at.x;
+            places[slot + 1] = at.y;
+            boolean first = count == 0 && slot == 0;
+            minX = first ? at.x : Math.min(minX, at.x);
+            minY = first ? at.y : Math.min(minY, at.y);
+            maxX = first ? at.x : Math.max(maxX, at.x);
+            maxY = first ? at.y : Math.max(maxY, at.y);
+        }
+
+        /** Puts the shapes on screen, cut off where the graphics cuts off right now. What is added next is a new piece. */
+        void draw() {
+            if (count == 0) return;
+            ScreenRectangle scissor = graphics.peekScissorStack();
+            // The box round all of them: by it the game knows which earlier pieces these lie over.
+            ScreenRectangle bounds = new ScreenRectangle(Mth.floor(minX), Mth.floor(minY),
+                    Mth.ceil(maxX) - Mth.floor(minX), Mth.ceil(maxY) - Mth.floor(minY));
+            if (scissor != null) bounds = scissor.intersection(bounds);
+            // PORT-CHECK: a piece of our own (GuiElementRenderState) was never seen on 26.3: every shape of the map
+            // shows, slanted lines and the turned arrows too, in the order drawn, and nothing leaves the map's box.
+            if (bounds != null) graphics.submitGuiElementRenderState(new Piece(places, colours, count, scissor, bounds));
+            // The piece keeps the lists until the frame is built: the next shapes get their own.
+            places = NO_PLACES;
+            colours = NO_COLOURS;
+            count = 0;
+        }
+    }
+
+    /** The shapes as the game asks for them when it builds the frame: plain coloured corners, blended like fill(). */
+    private record Piece(float[] places, int[] colours, int count, @Nullable ScreenRectangle scissorArea,
+                         @Nullable ScreenRectangle bounds) implements GuiElementRenderState {
+
+        @Override public void buildVertices(VertexConsumer to) {
+            for (int i = 0; i < count * 8; i += 2) to.addVertex(places[i], places[i + 1], 0f).setColor(colours[i >> 3]);
+        }
+
+        @Override public RenderPipeline pipeline() {
+            return RenderPipelines.GUI;
+        }
+
+        @Override public TextureSetup textureSetup() {
+            return TextureSetup.noTexture();
+        }
     }
 }

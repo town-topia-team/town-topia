@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.nav.StepPrice;
 import com.alex.test.village.villagers.cartographer.CartographerSwitch;
@@ -121,7 +123,7 @@ public final class WalkFeelCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("walkfeel")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> report(ctx.getSource()))
                 .then(toggle("spylog", on -> WalkFeel.spyLog = on))
                 .then(toggle("legstart", on -> WalkFeel.legStart = on))

@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.archer.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -25,7 +27,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -417,7 +419,7 @@ final class ArcheryPractice {
         if (!infinite) npc.getInventory().reduceSlot(slot, 1);
         // Practice wears the bow like any shot.
         BowWear.afterShot(ctx);
-        npc.swing(InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, InteractionHand.MAIN_HAND);
     }
 
     /** Scores the arrows of this end that have landed; a bullseye shows the proud icon at once. */

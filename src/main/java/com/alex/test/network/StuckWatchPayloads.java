@@ -7,7 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 import java.util.ArrayList;
@@ -35,7 +35,7 @@ public final class StuckWatchPayloads {
                        List<Route> routes, List<Frame> frames) implements CustomPacketPayload {
 
         public static final Type<Show> TYPE = new Type<>(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_show"));
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_show"));
 
         public static final StreamCodec<FriendlyByteBuf, Show> CODEC = new StreamCodec<>() {
             @Override
@@ -131,7 +131,7 @@ public final class StuckWatchPayloads {
     /** Moves the ghost to {@code offset} ticks from the catch (0 = the catch, -40 = two seconds before). */
     public record Cursor(int offset) implements CustomPacketPayload {
         public static final Type<Cursor> TYPE = new Type<>(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_cursor"));
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_cursor"));
         public static final StreamCodec<FriendlyByteBuf, Cursor> CODEC = new StreamCodec<>() {
             @Override
             public Cursor decode(FriendlyByteBuf buf) {
@@ -158,7 +158,7 @@ public final class StuckWatchPayloads {
     public record Snap(int entityId, double x, double y, double z, float yRot, float bodyRot, float headRot)
             implements CustomPacketPayload {
         public static final Type<Snap> TYPE = new Type<>(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_snap"));
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_snap"));
         public static final StreamCodec<FriendlyByteBuf, Snap> CODEC = new StreamCodec<>() {
             @Override
             public Snap decode(FriendlyByteBuf buf) {
@@ -186,7 +186,7 @@ public final class StuckWatchPayloads {
 
     public record Clear() implements CustomPacketPayload {
         public static final Type<Clear> TYPE = new Type<>(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_clear"));
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "stuckwatch_clear"));
         public static final StreamCodec<FriendlyByteBuf, Clear> CODEC = StreamCodec.unit(new Clear());
 
         @Override

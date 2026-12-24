@@ -31,8 +31,8 @@ public final class ItemFrameTokenCleanupEvents {
         if (player.level().isClientSide() || player.tickCount % 20 != 0) return;
 
         Inventory inventory = player.getInventory();
-        VillageManagerRegistry registry = player.getServer() == null ? null
-                : VillageManagerRegistry.get(player.getServer());
+        VillageManagerRegistry registry = player.level().getServer() == null ? null
+                : VillageManagerRegistry.get(player.level().getServer());
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
             ItemStack cleaned = ItemFrameTokenRegistry.withoutRegistrationGlint(stack);

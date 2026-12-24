@@ -94,7 +94,7 @@ public final class MerchantStallRun {
         if (stall != null) return StallSpaceReader.read(level, stall, bell);
         if (standPos == null) return null;
         int dx = bell.getX() - standPos.getX(), dz = bell.getZ() - standPos.getZ();
-        Direction toBell = dx == 0 && dz == 0 ? Direction.NORTH : Direction.getNearest(dx, 0, dz);
+        Direction toBell = dx == 0 && dz == 0 ? Direction.NORTH : Direction.getApproximateNearest(dx, 0, dz);
         return StallSpaceReader.openSquare(level, standPos, StallSpaceReader.dir(toBell));
     }
 

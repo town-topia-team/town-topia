@@ -1,5 +1,9 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
@@ -29,10 +33,9 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.Unbreakable;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -94,7 +97,7 @@ public final class StressTestCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("stresstest")
-                .requires(source -> source.hasPermission(2))
+                .requires(source -> Legacy.hasPermission(source, 2))
                 .executes(ctx -> run(ctx, 300, 200, Mode.FIGHT))
                 .then(Commands.literal("clear").executes(StressTestCommands::clear))
                 .then(Commands.argument("guards", IntegerArgumentType.integer(0, MAX))
@@ -145,8 +148,8 @@ public final class StressTestCommands {
         }
 
         static Field load(ServerLevel level, CompoundTag tag) {
-            return new Field(level, tag.getInt("x"), tag.getInt("y"), tag.getInt("z"),
-                    Direction.from2DDataValue(tag.getInt("facing")));
+            return new Field(level, tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0),
+                    Direction.from2DDataValue(tag.getIntOr("facing", 0)));
         }
     }
 
@@ -191,7 +194,7 @@ public final class StressTestCommands {
         ItemFrame hallFrame = findHall(level, player.position());
         if (hallFrame != null) {
             village = registry.findVillageAt(level, hallFrame.blockPosition());
-            if (village != null) field = Field.load(level, hallFrame.getPersistentData().getCompound(ORIGIN_KEY));
+            if (village != null) field = Field.load(level, hallFrame.getPersistentData().getCompoundOrEmpty(ORIGIN_KEY));
         }
 
         double zombieRow = FRONT + rowsLength(guards) + GAP;
@@ -233,7 +236,7 @@ public final class StressTestCommands {
         }
 
         Vec3 watch = field.at(TOWER_AHEAD, 0);
-        player.teleportTo(level, watch.x, field.feetY() + TOWER_HEIGHT, watch.z, guardYaw, 17.0F);
+        Legacy.teleport(player, level, watch.x, field.feetY() + TOWER_HEIGHT, watch.z, guardYaw, 17.0F);
 
         long ms = (System.nanoTime() - started) / 1_000_000L;
         DynamicVillages.LOGGER.info("[StressTest] {} guards and {} zombies, mode {}, {} cleared first, {} ms.",
@@ -247,7 +250,7 @@ public final class StressTestCommands {
         source.sendSuccess(() -> Component.literal("Stress test: " + g + " guards and " + z + " zombies, " + how
                 + " (" + ms + " ms on the server)."), true);
         source.sendSuccess(() -> Component.literal("Cost log: /villagerfps log on. Remove the crowd: /villager stresstest clear"), false);
-        if (!level.isDay() && mode != Mode.STILL) {
+        if (!level.isBrightOutside() && mode != Mode.STILL) {
             source.sendSuccess(() -> Component.literal("It is night: guards may head for bed. /time set day first."), false);
         }
         return guardsMade + zombiesMade;
@@ -333,9 +336,9 @@ public final class StressTestCommands {
     // -------------------------------------------------------------------------
 
     private static boolean spawnGuard(ServerLevel level, VillageManager village, Vec3 spot, float yaw, Mode mode) {
-        NpcEntity npc = DynamicVillages.NPC.get().create(level);
+        NpcEntity npc = Legacy.create(DynamicVillages.NPC.get(), level);
         if (npc == null) return false;
-        npc.moveTo(spot.x, spot.y, spot.z, yaw, 0.0F);
+        npc.snapTo(spot.x, spot.y, spot.z, yaw, 0.0F);
         npc.setYHeadRot(yaw);
         npc.setYBodyRot(yaw);
         npc.addTag(TAG);
@@ -388,14 +391,14 @@ public final class StressTestCommands {
     }
 
     private static boolean spawnZombie(ServerLevel level, Vec3 spot, float yaw, Mode mode) {
-        Zombie zombie = EntityType.ZOMBIE.create(level);
+        Zombie zombie = Legacy.create(EntityType.ZOMBIE, level);
         if (zombie == null) return false;
-        zombie.moveTo(spot.x, spot.y, spot.z, yaw, 0.0F);
+        zombie.snapTo(spot.x, spot.y, spot.z, yaw, 0.0F);
         zombie.setYHeadRot(yaw);
         zombie.setYBodyRot(yaw);
         // A zombie's helmet wears out in the sun (about 16 s for iron); this one never does.
         ItemStack helmet = new ItemStack(Items.IRON_HELMET);
-        helmet.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
+        helmet.set(DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE);
         zombie.setItemSlot(EquipmentSlot.HEAD, helmet);
         zombie.setDropChance(EquipmentSlot.HEAD, 0.0F);
         zombie.setPersistenceRequired();
@@ -434,7 +437,7 @@ public final class StressTestCommands {
             entity.discard();
         }
         for (ItemFrame frame : hallFrames(level)) {
-            Field field = Field.load(level, frame.getPersistentData().getCompound(ORIGIN_KEY));
+            Field field = Field.load(level, frame.getPersistentData().getCompoundOrEmpty(ORIGIN_KEY));
             Vec3 a = field.at(-20, -30), b = field.at(110, 30);
             AABB area = new AABB(a.x, field.feetY() - 3, a.z, b.x, field.feetY() + 20, b.z);
             for (Entity drop : level.getEntitiesOfClass(Entity.class, area,

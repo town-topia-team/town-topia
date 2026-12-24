@@ -6,13 +6,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -27,6 +27,8 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.LightTexture;
 
 /**
  * Floats what a villager is making above the station it works at: a big
@@ -89,6 +91,8 @@ public final class CraftingBubbles {
     private static long clock;
     /** The world the bubbles belong to. */
     @Nullable private static ClientLevel shownIn;
+    /** The item of the bubble being handed over, laid out as the game draws it (as {@link ThoughtBubbleRenderer}'s). */
+    private static final ItemStackRenderState ITEM_STATE = new ItemStackRenderState();
 
     private CraftingBubbles() {}
 
@@ -183,7 +187,7 @@ public final class CraftingBubbles {
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int up = 0; up <= MAX_CLIMB; up++) {
             at.setWithOffset(station, 0, up + 1, 0);
-            if (!level.getBlockState(at).isSolidRender(level, at)) return up;
+            if (!level.getBlockState(at).isSolidRender()) return up;
         }
         return 0;
     }
@@ -218,21 +222,22 @@ public final class CraftingBubbles {
         shownIn = null;
     }
 
+    /** Drawn right after the mobs, as on 1.21.1 (AFTER_ENTITIES): under water and glass, sorted by depth among the villagers' bubbles. */
     @SubscribeEvent
-    public static void onRenderLevel(RenderLevelStageEvent event) {
-        // With the mobs, before water and glass, which are then drawn over it.
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || BUBBLES.isEmpty()) return;
-        // Iris's shadow pass runs this stage too, from the sun.
+    public static void onAfterEntities(RenderLevelStageEvent.AfterEntities event) {
+        if (BUBBLES.isEmpty()) return;
+        // Iris's shadow pass may run this too, from the sun.
         if (IrisShadowPass.active()) return;
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
         if (level == null || level != shownIn || minecraft.options.hideGui) return;
 
-        Vec3 camera = event.getCamera().getPosition();
-        float partialTick = minecraft.isPaused() ? 0f : event.getPartialTick().getGameTimeDeltaPartialTick(false);
+        CameraRenderState cameraState = event.getLevelRenderState().cameraRenderState;
+        Vec3 camera = cameraState.pos;
+        float partialTick = minecraft.isPaused() ? 0f : minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         float time = clock + partialTick;
         PoseStack pose = event.getPoseStack();
-        MultiBufferSource.BufferSource buffers = null;
+        SubmitNodeCollector buffers = minecraft.gameRenderer.getSubmitNodeStorage();
         for (Map.Entry<BlockPos, Bubble> entry : BUBBLES.entrySet()) {
             BlockPos station = entry.getKey();
             Bubble bubble = entry.getValue();
@@ -241,8 +246,7 @@ public final class CraftingBubbles {
             double z = station.getZ() + 0.5;
             if (camera.distanceToSqr(x, y, z) > MAX_RENDER_DIST_SQ) continue;
             float height = BUBBLE_WIDTH * BUBBLE_ASPECT;
-            if (!event.getFrustum().isVisible(new AABB(x - BUBBLE_WIDTH, y - 0.5, z - BUBBLE_WIDTH,
-                    x + BUBBLE_WIDTH, y + height + 0.5, z + BUBBLE_WIDTH))) continue;
+            // 1.21.11 hands out no frustum here: those behind the camera are drawn too, the range keeps that cheap.
 
             float alpha;
             float scale;
@@ -258,23 +262,20 @@ public final class CraftingBubbles {
             }
             if (alpha <= 0.02f) continue;
 
-            // The game's own buffers, as a mob's renderer gets: an enchanted item draws to two at once
-            // (itself and its glint), which only they are set up for.
-            if (buffers == null) buffers = minecraft.renderBuffers().bufferSource();
             float bob = BOB_AMPLITUDE * Mth.sin(time / BOB_PERIOD * Mth.TWO_PI);
             pose.pushPose();
             pose.translate(x - camera.x, y - camera.y + bob, z - camera.z);
-            pose.mulPose(minecraft.getEntityRenderDispatcher().cameraOrientation());
+            pose.mulPose(cameraState.orientation);
             scale *= bubble.size;
             pose.scale(scale, scale, scale);
             draw(minecraft, level, pose, buffers, bubble, height, (int) (alpha * 255f), station);
             pose.popPose();
         }
-        if (buffers != null) buffers.endLastBatch();
+        minecraft.gameRenderer.getFeatureRenderDispatcher().renderAllFeatures();   // the mobs' own are drawn already
     }
 
     /** The bubble with its tail on the origin, and the item in its body. */
-    private static void draw(Minecraft minecraft, ClientLevel level, PoseStack pose, MultiBufferSource buffers,
+    private static void draw(Minecraft minecraft, ClientLevel level, PoseStack pose, SubmitNodeCollector buffers,
                              Bubble bubble, float height, int alpha, BlockPos station) {
         quad(pose, buffers, ThoughtBubbleRenderer.bubbleTexture(bubble.made),
                 -BUBBLE_WIDTH / 2f, 0f, BUBBLE_WIDTH / 2f, height, alpha);
@@ -287,22 +288,24 @@ public final class CraftingBubbles {
         // Item shaders shade by the way a face points, and a face turned with the camera went dull
         // from most sides. Every face is lit as if the item lay face up under the sky instead: the
         // side towards the player is the bright one, from every angle.
+        // The turned normals are handed on with the pose as on 1.21.1, so a block is evenly bright (12-24: seen with food only).
         pose.last().normal().rotationX(-Mth.HALF_PI);
         // As it looks in an inventory slot: tools and food flat, blocks from their corner.
-        minecraft.getItemRenderer().renderStatic(bubble.item, ItemDisplayContext.GUI, LightTexture.FULL_BRIGHT,
-                OverlayTexture.NO_OVERLAY, pose, buffers, level, (int) station.asLong());
+        minecraft.getItemModelResolver().updateForTopItem(ITEM_STATE, bubble.item, ItemDisplayContext.GUI, level, null,
+                (int) station.asLong());
+        ITEM_STATE.submit(pose, buffers, LightTexture.FULL_BRIGHT, OverlayTexture.NO_OVERLAY, 0);
         pose.popPose();
     }
 
     /** One flatly-lit, camera-facing quad on the text render type (see {@link ThoughtBubbleRenderer}). */
-    private static void quad(PoseStack poseStack, MultiBufferSource buffers, ResourceLocation texture,
+    private static void quad(PoseStack poseStack, SubmitNodeCollector buffers, Identifier texture,
                              float x0, float y0, float x1, float y1, int alpha) {
-        VertexConsumer buffer = buffers.getBuffer(RenderType.text(texture));
-        PoseStack.Pose pose = poseStack.last();
-        vertex(buffer, pose, x0, y0, 0f, 1f, alpha);
-        vertex(buffer, pose, x1, y0, 1f, 1f, alpha);
-        vertex(buffer, pose, x1, y1, 1f, 0f, alpha);
-        vertex(buffer, pose, x0, y1, 0f, 0f, alpha);
+        buffers.submitCustomGeometry(poseStack, RenderTypes.text(texture), (pose, buffer) -> {
+            vertex(buffer, pose, x0, y0, 0f, 1f, alpha);
+            vertex(buffer, pose, x1, y0, 1f, 1f, alpha);
+            vertex(buffer, pose, x1, y1, 1f, 0f, alpha);
+            vertex(buffer, pose, x0, y1, 0f, 0f, alpha);
+        });
     }
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose pose, float x, float y, float u, float v, int alpha) {

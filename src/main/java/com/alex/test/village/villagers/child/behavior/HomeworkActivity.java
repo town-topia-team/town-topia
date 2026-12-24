@@ -44,7 +44,7 @@ public final class HomeworkActivity extends Activity {
     public static boolean due(Context ctx) {
         CompoundTag data = ctx.npc().getBrainData();
         long day = EveningSchedule.dayIndex(ctx.level().getDayTime());
-        return PupilRecord.wentToSchool(data) && !(data.contains(TAG_DAY) && data.getLong(TAG_DAY) == day);
+        return PupilRecord.wentToSchool(data) && !(data.contains(TAG_DAY) && data.getLongOr(TAG_DAY, 0L) == day);
     }
 
     @Override
@@ -75,7 +75,7 @@ public final class HomeworkActivity extends Activity {
         if (!arrived) {
             if (!moveTo(ctx, target, VillagerModel.WALK_SPEED)) return Status.RUNNING;
             if (moveFailed(ctx, target)) return Status.DONE;
-            if (chair != null && ctx.npc().distanceToSqr(chair.pos().getCenter()) <= SIT_REACH_SQ
+            if (chair != null && ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) <= SIT_REACH_SQ
                     && VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())) {
                 ctx.npc().sitOnChair(chair.pos());
             } else {

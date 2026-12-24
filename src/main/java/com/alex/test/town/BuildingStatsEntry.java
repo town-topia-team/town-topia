@@ -1,5 +1,7 @@
 package com.alex.test.town;
 
+import com.alex.test.util.Legacy;
+
 import net.minecraft.network.RegistryFriendlyByteBuf;
 
 import java.util.List;
@@ -35,7 +37,7 @@ public record BuildingStatsEntry(
         buffer.writeVarInt(roomTiles);
         buffer.writeVarInt(functionalBlocks);
         buffer.writeUtf(iconItemId, 128);
-        buffer.writeCollection(acceptedFeatures, (buf, feature) -> buf.writeUtf(feature, 256));
+        Legacy.writeCollection(buffer, acceptedFeatures, (buf, feature) -> buf.writeUtf(feature, 256));
     }
 
     public static BuildingStatsEntry read(RegistryFriendlyByteBuf buffer) {
@@ -46,6 +48,6 @@ public record BuildingStatsEntry(
                 buffer.readVarInt(),
                 buffer.readVarInt(),
                 buffer.readUtf(128),
-                buffer.readList(buf -> buf.readUtf(256)));
+                Legacy.readList(buffer, buf -> buf.readUtf(256)));
     }
 }

@@ -38,7 +38,7 @@ public final class VillageTokenItem extends Item {
     public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
         if (!(entity.level() instanceof ServerLevel level)) return false;
         if (entity.getAge() != NEVER_DESPAWNS) entity.setUnlimitedLifetime();
-        if (entity.getY() < level.getMinBuildHeight() - VOID_RESCUE_DEPTH) rescueFromVoid(level, entity);
+        if (entity.getY() < level.getMinY() - VOID_RESCUE_DEPTH) rescueFromVoid(level, entity);
         return false;
     }
 
@@ -47,10 +47,10 @@ public final class VillageTokenItem extends Item {
      * player. With neither, it waits where it is, held up, until a player comes.
      */
     private static void rescueFromVoid(ServerLevel level, ItemEntity entity) {
-        BlockPos column = BlockPos.containing(entity.getX(), level.getMinBuildHeight(), entity.getZ());
+        BlockPos column = BlockPos.containing(entity.getX(), level.getMinY(), entity.getZ());
         BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, column);
         Vec3 to = null;
-        if (top.getY() > level.getMinBuildHeight()) {
+        if (top.getY() > level.getMinY()) {
             to = Vec3.atBottomCenterOf(top);
         } else {
             Player player = level.getNearestPlayer(entity, -1.0D);

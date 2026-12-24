@@ -270,7 +270,7 @@ public final class SocializeActivity extends Activity {
     }
 
     private boolean sitDown(Context ctx) {
-        if (ctx.npc().distanceToSqr(chair.pos().getCenter()) > SIT_REACH_SQ) return false;
+        if (ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair.pos())) > SIT_REACH_SQ) return false;
         if (!chair.pos().equals(ctx.npc().seatedChairPos())
                 && !VillageChairs.isFreeFor(ctx.level(), chair.pos(), ctx.npc().getUUID())) return false;
         return ctx.npc().sitOnChair(chair.pos());

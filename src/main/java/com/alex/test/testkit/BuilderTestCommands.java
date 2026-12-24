@@ -18,12 +18,12 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -58,20 +58,20 @@ final class BuilderTestCommands {
     static List<LiteralArgumentBuilder<CommandSourceStack>> nodes() {
         return List.of(
                 Commands.literal("builder_order").then(Commands.argument("pos", BlockPosArgument.blockPos())
-                        .then(Commands.argument("block", ResourceLocationArgument.id())
+                        .then(Commands.argument("block", IdentifierArgument.id())
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
                                         .executes(ctx -> order(ctx, BlockPosArgument.getBlockPos(ctx, "pos"),
-                                                ResourceLocationArgument.getId(ctx, "block"),
+                                                IdentifierArgument.getId(ctx, "block"),
                                                 IntegerArgumentType.getInteger(ctx, "count")))))),
                 Commands.literal("builder_give").then(Commands.argument("villager", StringArgumentType.word())
-                        .then(Commands.argument("item", ResourceLocationArgument.id())
+                        .then(Commands.argument("item", IdentifierArgument.id())
                                 .then(Commands.argument("count", IntegerArgumentType.integer(1, 64))
                                         .executes(ctx -> give(ctx, StringArgumentType.getString(ctx, "villager"),
-                                                ResourceLocationArgument.getId(ctx, "item"),
+                                                IdentifierArgument.getId(ctx, "item"),
                                                 IntegerArgumentType.getInteger(ctx, "count")))))));
     }
 
-    private static int order(CommandContext<CommandSourceStack> ctx, BlockPos pos, ResourceLocation blockId, int count) {
+    private static int order(CommandContext<CommandSourceStack> ctx, BlockPos pos, Identifier blockId, int count) {
         ServerLevel level = ctx.getSource().getLevel();
         MinecraftServer server = ctx.getSource().getServer();
         VillageManager village = VillageManagerRegistry.get(server).findVillageAt(level, pos);
@@ -87,7 +87,7 @@ final class BuilderTestCommands {
             return err(ctx, "blueprint not written: " + e);
         }
         UUID villageId = village.getVillageId();
-        String dimension = level.dimension().location().toString();
+        String dimension = level.dimension().identifier().toString();
         BlueprintStore.save(server, bytes).whenCompleteAsync((hash, error) -> {
             if (error != null) {
                 DynamicVillages.LOGGER.warn("[TestKit] builder order not saved: {}", error.toString());
@@ -103,7 +103,7 @@ final class BuilderTestCommands {
         return ok(ctx, "ordering " + count + " " + blockId + " at " + pos.toShortString());
     }
 
-    private static int give(CommandContext<CommandSourceStack> ctx, String villagerId, ResourceLocation itemId, int count) {
+    private static int give(CommandContext<CommandSourceStack> ctx, String villagerId, Identifier itemId, int count) {
         MinecraftServer server = ctx.getSource().getServer();
         NpcEntity builder = null;
         VillageManager village = null;
@@ -120,7 +120,7 @@ final class BuilderTestCommands {
         if (item == Items.AIR) return err(ctx, "unknown item " + itemId);
         net.neoforged.neoforge.common.util.FakePlayer giver =
                 net.neoforged.neoforge.common.util.FakePlayerFactory.get(level, GIVER);
-        giver.moveTo(builder.getX(), builder.getY(), builder.getZ());
+        giver.snapTo(builder.getX(), builder.getY(), builder.getZ());
         giver.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(item, count));
         boolean took = BuildOrders.giveFromHand(builder, giver, InteractionHand.MAIN_HAND);
         int left = giver.getMainHandItem().is(item) ? giver.getMainHandItem().getCount() : 0;

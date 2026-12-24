@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.mojang.logging.LogUtils;
@@ -141,7 +143,7 @@ public final class WalkDebug {
     /** What is showing on the legs of a moving villager instead of its walk; null when the walk shows. */
     @Nullable
     private static String legOwner(NpcEntity npc, Track track, long now) {
-        if (npc.isInWaterOrBubble()) return "in water (the walk is off while swimming)";
+        if (npc.isInWater()) return "in water (the walk is off while swimming)";
         if (npc.isSleeping()) return "asleep";
         if (npc.isChairSeated()) return "seated on a chair";
         if (npc.showsShieldUp()) return "shield up (the block pose holds the legs)";
@@ -213,7 +215,7 @@ public final class WalkDebug {
     private static void report(LocalPlayer player, NpcEntity npc, String reason, long forTicks) {
         String line = String.format(Locale.ROOT, "%s moving %.1f b/s with no walk for %.1f s: %s",
                 who(npc), npc.clientGroundSpeed(), forTicks / 20.0, reason);
-        player.displayClientMessage(Component.literal("[walk] " + line).withStyle(ChatFormatting.GRAY), false);
+        Legacy.message(player, Component.literal("[walk] " + line).withStyle(ChatFormatting.GRAY), false);
         LOGGER.info("[WalkDebug] {} | anim={} shieldUp={} ready={} hurry={} at {} {} {}",
                 line, name(npc.getAnimation()), npc.showsShieldUp(), npc.isCombatReady(), npc.hurryGait(),
                 npc.getBlockX(), npc.getBlockY(), npc.getBlockZ());

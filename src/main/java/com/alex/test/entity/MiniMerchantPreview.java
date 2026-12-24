@@ -38,7 +38,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
-import software.bernie.geckolib.animation.AnimatableManager;
+import software.bernie.geckolib.animatable.manager.AnimatableManager;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
 import java.util.Map;
@@ -46,7 +46,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * A stand-in that shows a merchant model (Mini, Mid or Large: {@code geo/entity/<model>.geo.json}, one entity type
+ * A stand-in that shows a merchant model (Mini, Mid or Large: {@code geckolib/models/entity/<model>.geo.json}, one entity type
  * each, all this class) in the world, with his moves (docs/features/visitors/2026-12-07-merchant-animations.plan.md
  * and 2026-12-07-merchant-stall-layouts.plan.md). It cannot be hurt or pushed, and {@code /villager preview clear}
  * removes it.
@@ -100,7 +100,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
         setPersistenceRequired();
         if (getNavigation() instanceof GroundPathNavigation ground) {      // a room stall is behind a door
             ground.setCanOpenDoors(true);
-            ground.setCanPassDoors(true);
+            ground.getNodeEvaluator().setCanPassDoors(true);     // 1.21.11: the navigation's own setter is gone
         }
     }
 
@@ -175,7 +175,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (DATA_TALK.equals(key) && level().isClientSide) answers.heard();
+        if (DATA_TALK.equals(key) && level().isClientSide()) answers.heard();
     }
 
     @Override
@@ -194,7 +194,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     @Override
     public void tick() {
         super.tick();
-        if (!level().isClientSide && answers.tick()) entityData.set(DATA_TALK_GOOD, ItemStack.EMPTY);
+        if (!level().isClientSide() && answers.tick()) entityData.set(DATA_TALK_GOOD, ItemStack.EMPTY);
     }
 
     @Override
@@ -282,7 +282,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     @Override
     public void aiStep() {
         super.aiStep();
-        if (level().isClientSide) {
+        if (level().isClientSide()) {
             signClock.note(phase(), tickCount);
             return;
         }
@@ -301,8 +301,8 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     /** A peek's look wins over the look goals: this runs after them and before the look control. */
     @Override
-    protected void customServerAiStep() {
-        super.customServerAiStep();
+    protected void customServerAiStep(net.minecraft.server.level.ServerLevel level) {
+        super.customServerAiStep(level);
         Vec3 peekAt = visit.peekAt();
         if (peekAt != null) getLookControl().setLookAt(peekAt.x, peekAt.y, peekAt.z);
     }
@@ -331,6 +331,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     @Override
     public void stopBeats() {
+        // No clip name: whatever was triggered on the track, on GeckoLib 5.5.7 too (here and in stopBodyClip).
         stopTriggeredAnim(MerchantAnimator.BODY, null);
         stopTriggeredAnim(MerchantAnimator.BEAT, null);
         stopTicks = 0;
@@ -344,7 +345,7 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     @Override
     public void remove(Entity.RemovalReason reason) {
-        if (!level().isClientSide) visit.takeDownAll();
+        if (!level().isClientSide()) visit.takeDownAll();
         super.remove(reason);
     }
 
@@ -353,13 +354,10 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
 
     /** While he stands at his stall or hangs his sign, his body keeps its facing (else the body follows the head). */
     @Override
-    protected float tickHeadTurn(float yRot, float animStep) {
+    protected void tickHeadTurn(float yBodyRotT) {
         switch (phase()) {
-            case UNPACK, TRADING, PACK_UP, RISE, SIGN_UP, SIGN_DOWN -> {
-                yBodyRot = getYRot();
-                return animStep;
-            }
-            default -> { return super.tickHeadTurn(yRot, animStep); }
+            case UNPACK, TRADING, PACK_UP, RISE, SIGN_UP, SIGN_DOWN -> yBodyRot = getYRot();
+            default -> super.tickHeadTurn(yBodyRotT);
         }
     }
 
@@ -378,8 +376,8 @@ public class MiniMerchantPreview extends PathfinderMob implements GeoEntity, Sta
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        return source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY) && super.hurt(source, amount);
+    public boolean hurtServer(net.minecraft.server.level.ServerLevel level, DamageSource source, float amount) {
+        return source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY) && super.hurtServer(level, source, amount);
     }
 
     @Override

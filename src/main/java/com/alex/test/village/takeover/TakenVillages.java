@@ -1,5 +1,11 @@
 package com.alex.test.village.takeover;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.villagers.core.Profession;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -43,8 +49,8 @@ final class TakenVillages extends SavedData {
      * good, so the villages it tried would never have been tried again.
      */
     private static final String DATA_NAME = "dynamicvillages_generated_villages";
-    private static final SavedData.Factory<TakenVillages> FACTORY =
-            new SavedData.Factory<>(TakenVillages::new, TakenVillages::load, null);
+    private static final SavedDataType<TakenVillages> FACTORY =
+            LegacySavedData.type(DATA_NAME, TakenVillages::new, TakenVillages::load, TakenVillages::save);
 
     /** The ground of one taken village and the village that now owns it. */
     /**
@@ -79,7 +85,7 @@ final class TakenVillages extends SavedData {
     private final List<Area> areas = new ArrayList<>();
 
     static TakenVillages get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
     boolean isFresh(ChunkPos start) {
@@ -196,7 +202,6 @@ final class TakenVillages extends SavedData {
         return null;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLongArray("Fresh", fresh.toLongArray());
         tag.putLongArray("Old", old.toLongArray());
@@ -212,7 +217,7 @@ final class TakenVillages extends SavedData {
             BoundingBox box = area.box();
             entry.putIntArray("Box", new int[] {
                     box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()});
-            entry.putUUID("Village", area.villageId());
+            LegacyNbt.putUUID(entry, "Village", area.villageId());
             StringBuilder jobs = new StringBuilder();
             for (Profession job : area.jobs()) {
                 if (!jobs.isEmpty()) jobs.append(',');
@@ -234,29 +239,29 @@ final class TakenVillages extends SavedData {
     }
 
     private static void loadCounts(CompoundTag tag, Long2IntOpenHashMap counts, String keysName, String valuesName) {
-        long[] keys = tag.getLongArray(keysName);
-        int[] values = tag.getIntArray(valuesName);
+        long[] keys = tag.getLongArray(keysName).orElse(new long[0]);
+        int[] values = tag.getIntArray(valuesName).orElse(new int[0]);
         for (int i = 0; i < Math.min(keys.length, values.length); i++) counts.put(keys[i], values[i]);
     }
 
     private static TakenVillages load(CompoundTag tag, HolderLookup.Provider registries) {
         TakenVillages data = new TakenVillages();
-        for (long packed : tag.getLongArray("Fresh")) data.fresh.add(packed);
-        for (long packed : tag.getLongArray("Old")) data.old.add(packed);
-        for (long packed : tag.getLongArray("Handled")) data.handled.add(packed);
-        for (long packed : tag.getLongArray("LeftAlone")) data.leftAlone.add(packed);
+        for (long packed : tag.getLongArray("Fresh").orElse(new long[0])) data.fresh.add(packed);
+        for (long packed : tag.getLongArray("Old").orElse(new long[0])) data.old.add(packed);
+        for (long packed : tag.getLongArray("Handled").orElse(new long[0])) data.handled.add(packed);
+        for (long packed : tag.getLongArray("LeftAlone").orElse(new long[0])) data.leftAlone.add(packed);
         loadCounts(tag, data.failures, "FailureVillages", "Failures");
         loadCounts(tag, data.settlers, "SettlerVillages", "SettlerCounts");
         loadCounts(tag, data.sizes, "SizeVillages", "Sizes");
         loadCounts(tag, data.wealth, "WealthVillages", "Wealth");
-        for (Tag element : tag.getList("Areas", Tag.TAG_COMPOUND)) {
+        for (Tag element : LegacyNbt.list(tag, "Areas", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) element;
-            int[] box = entry.getIntArray("Box");
-            if (box.length != 6 || !entry.hasUUID("Village")) continue;
+            int[] box = entry.getIntArray("Box").orElse(new int[0]);
+            if (box.length != 6 || !LegacyNbt.hasUUID(entry, "Village")) continue;
             // Saved before jobs were kept: the starter jobs of the time.
             List<Profession> jobs = new ArrayList<>();
             if (entry.contains("Jobs")) {
-                for (String name : entry.getString("Jobs").split(",")) {
+                for (String name : entry.getStringOr("Jobs", "").split(",")) {
                     if (name.isEmpty()) continue;
                     Profession job = Profession.byName(name);
                     if (job != Profession.NONE) jobs.add(job);
@@ -266,7 +271,7 @@ final class TakenVillages extends SavedData {
                 jobs.add(Profession.LUMBERJACK);
             }
             data.areas.add(new Area(new BoundingBox(box[0], box[1], box[2], box[3], box[4], box[5]),
-                    entry.getUUID("Village"), List.copyOf(jobs)));
+                    LegacyNbt.getUUID(entry, "Village"), List.copyOf(jobs)));
         }
         return data;
     }

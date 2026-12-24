@@ -6,7 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -19,7 +19,7 @@ public final class TavernRoomPayloads {
 
     /** The player picked the note block or jukebox the band plays round; {@code instrument} null = automatic again. */
     public record ChooseStage(UUID frameId, @Nullable BlockPos instrument) implements CustomPacketPayload {
-        public static final Type<ChooseStage> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<ChooseStage> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "tavern_choose_stage"));
         public static final StreamCodec<FriendlyByteBuf, ChooseStage> CODEC = new StreamCodec<>() {
             @Override public ChooseStage decode(FriendlyByteBuf buf) {
@@ -35,7 +35,7 @@ public final class TavernRoomPayloads {
     }
 
     public record Sync(UUID frameId, TavernRoomMenu.Snapshot snapshot) implements CustomPacketPayload {
-        public static final Type<Sync> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Sync> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "tavern_sync"));
         public static final StreamCodec<FriendlyByteBuf, Sync> CODEC = new StreamCodec<>() {
             @Override public Sync decode(FriendlyByteBuf buf) {

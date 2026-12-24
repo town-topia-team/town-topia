@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer;
 
+import net.minecraft.world.level.block.FarmBlock;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.farmer.crops.CropDefinition;

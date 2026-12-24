@@ -151,7 +151,7 @@ public final class WarlordUnstuck {
         Vec3 across = new Vec3(-toCentre.z, 0, toCentre.x);
         for (int attempt = 0; attempt < 8; attempt++) {
             double side = (attempt % 2 == 0) ? 1 : -1;
-            double off = 8 + level.random.nextDouble() * 4;
+            double off = 8 + level.getRandom().nextDouble() * 4;
             Vec3 p = pos.add(across.scale(side * off)).add(toCentre.scale(4));
             BlockPos feet = surface(level, p);
             if (feet != null && openGround(level, village, feet)) return feet;
@@ -269,7 +269,7 @@ public final class WarlordUnstuck {
         double up = upwardSpeedToLand(to.y - pos.y, flight);
         Vec3 dir = flatDirection(pos, to);
         warlord.setDeltaMovement(dir.x * sideways, up, dir.z * sideways);
-        warlord.hasImpulse = true;
+        warlord.needsSync = true;
     }
 
     /** The upward push that ends {@code rise} higher after {@code ticks} of gravity and drag. */

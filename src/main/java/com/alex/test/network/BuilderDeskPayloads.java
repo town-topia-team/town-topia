@@ -18,7 +18,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -52,7 +52,7 @@ public final class BuilderDeskPayloads {
 
     /** Open the desk of this Builder, from its villager screen. */
     public record Open(int villagerId) implements CustomPacketPayload {
-        public static final Type<Open> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Open> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "open_builder_desk"));
         public static final StreamCodec<FriendlyByteBuf, Open> CODEC = new StreamCodec<>() {
             @Override public Open decode(FriendlyByteBuf buffer) {
@@ -67,7 +67,7 @@ public final class BuilderDeskPayloads {
 
     /** The Settings tab's Free Building switch; taken only from a player in Creative ({@code FreeBuild}). */
     public record FreeBuilding(int villagerId, boolean on) implements CustomPacketPayload {
-        public static final Type<FreeBuilding> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<FreeBuilding> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_free_building"));
         public static final StreamCodec<FriendlyByteBuf, FreeBuilding> CODEC = new StreamCodec<>() {
             @Override public FreeBuilding decode(FriendlyByteBuf buffer) {
@@ -88,7 +88,7 @@ public final class BuilderDeskPayloads {
      */
     public record CopyScan(int villagerId, int requestId, @Nullable UUID buildingId, @Nullable BlockPos pick,
                            int[] grow) implements CustomPacketPayload {
-        public static final Type<CopyScan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyScan> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_copy_scan"));
         public static final StreamCodec<FriendlyByteBuf, CopyScan> CODEC = new StreamCodec<>() {
             @Override public CopyScan decode(FriendlyByteBuf buffer) {
@@ -125,7 +125,7 @@ public final class BuilderDeskPayloads {
                              int blocks, String cut, boolean noFloor, String label, int[] grow, int chunks,
                              int totalBytes)
             implements CustomPacketPayload {
-        public static final Type<CopyResult> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyResult> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_copy_result"));
         public static final StreamCodec<FriendlyByteBuf, CopyResult> CODEC = new StreamCodec<>() {
             @Override public CopyResult decode(FriendlyByteBuf buffer) {
@@ -166,7 +166,7 @@ public final class BuilderDeskPayloads {
 
     /** One piece of a copy's file (gzipped structure NBT), in order. */
     public record CopyChunk(int requestId, int index, byte[] data) implements CustomPacketPayload {
-        public static final Type<CopyChunk> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<CopyChunk> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_copy_chunk"));
         public static final StreamCodec<FriendlyByteBuf, CopyChunk> CODEC = new StreamCodec<>() {
             @Override public CopyChunk decode(FriendlyByteBuf buffer) {
@@ -190,7 +190,7 @@ public final class BuilderDeskPayloads {
     public record MapFloors(int containerId, int minY, int[] counts) implements CustomPacketPayload {
         /** Heights sent at most (a world is 384 tall). */
         static final int MAX_HEIGHTS = 4096;
-        public static final Type<MapFloors> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<MapFloors> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "builder_map_floors"));
         public static final StreamCodec<FriendlyByteBuf, MapFloors> CODEC = new StreamCodec<>() {
             @Override public MapFloors decode(FriendlyByteBuf buffer) {
@@ -216,8 +216,8 @@ public final class BuilderDeskPayloads {
     private static MapFloors coveredWalkHeights(int containerId, ServerPlayer player, NpcEntity villager) {
         VillageManager village = TradesmanSalePolicy.villageOf(villager);
         NavGraph graph = village == null ? null : village.graph();
-        ServerLevel level = player.serverLevel();
-        int minY = level.getMinBuildHeight();
+        ServerLevel level = player.level();
+        int minY = level.getMinY();
         int[] counts = new int[Math.min(MapFloors.MAX_HEIGHTS, level.getHeight())];
         if (graph != null) {
             for (NavNode node : graph.allNodes()) {
@@ -284,16 +284,16 @@ public final class BuilderDeskPayloads {
             }
             FreeBuild.set(villager, payload.on() ? player : null);
             DynamicVillages.LOGGER.info("[Builder] {}: free building {} by {}", villager.getDisplayName().getString(),
-                    payload.on() ? "on" : "off", player.getGameProfile().getName());
+                    payload.on() ? "on" : "off", player.getGameProfile().name());
             UUID villageId = desk.snapshot().villageId();
             if (payload.on() && villageId != null) {
                 // Orders waiting for blocks look again now, not after their 30 s wait.
-                for (BuildProjects.Project project : BuildProjects.get(player.server).forVillage(villageId)) {
+                for (BuildProjects.Project project : BuildProjects.get(player.level().getServer()).forVillage(villageId)) {
                     if (project.waitUntil != Long.MAX_VALUE) project.waitUntil = 0;
                     project.builderWaits.clear();
                 }
             }
-            if (villageId != null) BuildOrders.changed(player.server, villageId);
+            if (villageId != null) BuildOrders.changed(player.level().getServer(), villageId);
             else BuildOrders.sendProjects(player, desk);
         }));
         registrar.playToClient(MapFloors.TYPE, MapFloors.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
@@ -345,7 +345,7 @@ public final class BuilderDeskPayloads {
     /** With {@code corner}: a box copy from {@code pick} to {@code corner} (the Builder's plan). */
     public static void copyAndSend(ServerPlayer player, NpcEntity villager, int requestId, @Nullable UUID buildingId,
                                    @Nullable BlockPos pick, int[] growIn, @Nullable BlockPos corner) {
-        long now = player.serverLevel().getGameTime();
+        long now = player.level().getGameTime();
         Long last = LAST_COPY.get(player.getUUID());
         if (last != null && now >= last && now - last < COPY_COOLDOWN_TICKS) {
             sendFailure(player, requestId, "Copying too fast. Try again.");
@@ -353,14 +353,14 @@ public final class BuilderDeskPayloads {
         }
         LAST_COPY.put(player.getUUID(), now);
         VillageManager village = TradesmanSalePolicy.villageOf(villager);
-        if (village == null || village.getLevel() != player.serverLevel()) {
+        if (village == null || village.getLevel() != player.level()) {
             sendFailure(player, requestId, "This Builder has no village to copy from.");
             return;
         }
         int[] grow = Arrays.copyOf(growIn, BuildingCopier.SIDES);
         BuildingCopier.Result result = corner != null && pick != null
-                ? BuildingCopier.copyBox(player.serverLevel(), village, pick, corner, grow)
-                : BuildingCopier.copy(player.serverLevel(), village, buildingId, pick, grow);
+                ? BuildingCopier.copyBox(player.level(), village, pick, corner, grow)
+                : BuildingCopier.copy(player.level(), village, buildingId, pick, grow);
         if (result.error() != null) {
             sendFailure(player, requestId, result.error());
             return;

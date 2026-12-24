@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
@@ -16,11 +18,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.commands.arguments.ResourceLocationArgument;
+import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -49,17 +51,17 @@ public final class CraftCheckCommands {
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("craftcheck")
-                .requires(source -> source.hasPermission(2))
-                .then(Commands.argument("item", ResourceLocationArgument.id())
+                .requires(source -> Legacy.hasPermission(source, 2))
+                .then(Commands.argument("item", IdentifierArgument.id())
                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggestResource(
                                 BuiltInRegistries.ITEM.keySet(), builder))
-                        .executes(ctx -> check(ctx.getSource(), ResourceLocationArgument.getId(ctx, "item"), 64))
+                        .executes(ctx -> check(ctx.getSource(), IdentifierArgument.getId(ctx, "item"), 64))
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 1024))
-                                .executes(ctx -> check(ctx.getSource(), ResourceLocationArgument.getId(ctx, "item"),
+                                .executes(ctx -> check(ctx.getSource(), IdentifierArgument.getId(ctx, "item"),
                                         IntegerArgumentType.getInteger(ctx, "count")))));
     }
 
-    private static int check(CommandSourceStack source, ResourceLocation key, int count) {
+    private static int check(CommandSourceStack source, Identifier key, int count) {
         Item item = BuiltInRegistries.ITEM.getOptional(key).orElse(null);
         if (item == null || item == net.minecraft.world.item.Items.AIR) {
             source.sendFailure(Component.literal("No item called " + key + "."));
@@ -149,7 +151,7 @@ public final class CraftCheckCommands {
         for (VillagerModel model : village.getVillagers()) {
             NpcEntity npc = model.puppet();
             if (npc == null || !npc.isAlive() || npc.getProfession() != Profession.BUILDER) continue;
-            if (best == null || npc.distanceToSqr(pos.getCenter()) < best.distanceToSqr(pos.getCenter())) best = npc;
+            if (best == null || npc.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos)) < best.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(pos))) best = npc;
         }
         return best;
     }

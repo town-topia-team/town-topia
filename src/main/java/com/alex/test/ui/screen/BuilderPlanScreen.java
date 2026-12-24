@@ -1,13 +1,19 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.KeyEvent;
+
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+
+import com.mojang.blaze3d.platform.InputConstants;
 import com.alex.test.network.BuilderPlanPayloads;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
-
 import java.util.List;
 import java.util.Locale;
 
@@ -93,19 +99,19 @@ final class BuilderPlanScreen extends Screen {
         graphics.fill(x - 1, y - 1, x + W + 1, y + h + 1, OUTER);
         graphics.fill(x, y, x + W, y + h, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + W - 1, y + h - 1, PANEL);
-        graphics.drawCenteredString(font, StorageUi.trim(font, "Put " + ghost.name() + " here?", W - 16),
+        LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, "Put " + ghost.name() + " here?", W - 16),
                 x + W / 2, y + 8, TEXT);
         BlueprintGhost.Shape shape = ghost.shape();
         String facing = "Faces " + ghost.facing().getName()
                 + (ghost.mirror() != net.minecraft.world.level.block.Mirror.NONE ? ", flipped" : "")
                 + (shape == null ? "" : String.format(Locale.ROOT, " · %d×%d×%d", shape.sizeX(), shape.sizeY(),
                 shape.sizeZ()));
-        graphics.drawCenteredString(font, StorageUi.trim(font, facing, W - 16), x + W / 2, y + 22, MUTED);
+        LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, facing, W - 16), x + W / 2, y + 22, MUTED);
         int blocked = ghost.inTheWay();
         String ground = blocked < 0 ? "Checking the ground..."
                 : blocked == 0 ? "Nothing in the way"
                 : blocked + (blocked == 1 ? " block" : " blocks") + " in the way. The Builder clears them.";
-        graphics.drawCenteredString(font, StorageUi.trim(font, ground, W - 16), x + W / 2, y + 34,
+        LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, ground, W - 16), x + W / 2, y + 34,
                 blocked > 0 ? GOLD : blocked == 0 ? ACCENT : MUTED);
         var materials = ghost.carried().materials();
         String cost = materials == null ? "Counting the blocks..."
@@ -113,16 +119,16 @@ final class BuilderPlanScreen extends Screen {
                 + (stock == null ? ", checking storage..." : stock.enough() ? ", storage has them all"
                 : String.format(Locale.ROOT, ", storage has %,d", stock.have()));
         int costColor = stock != null && stock.enough() ? ACCENT : stock != null ? GOLD : TEXT;
-        graphics.drawCenteredString(font, StorageUi.trim(font, cost, W - 16), x + W / 2, y + 48, costColor);
+        LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, cost, W - 16), x + W / 2, y + 48, costColor);
         String missing = stock == null ? null : stock.missingLine();
         if (missing != null) {
-            graphics.drawCenteredString(font, StorageUi.trim(font, missing, W - 16), x + W / 2, y + 58, GOLD);
+            LegacyGui.drawCenteredString(graphics, font, StorageUi.trim(font, missing, W - 16), x + W / 2, y + 58, GOLD);
         }
         int carry = carry();
         int ly = y + 70;
         String help = "The Builder takes the blocks from the village storage. If some are missing, it waits until you add them.";
         if (carry > 0) {
-            graphics.drawCenteredString(font, String.format(Locale.ROOT, "You carry %,d of them", carry), x + W / 2,
+            LegacyGui.drawCenteredString(graphics, font, String.format(Locale.ROOT, "You carry %,d of them", carry), x + W / 2,
                     y + 70, TEXT);
             StorageUi.tickBox(graphics, font, tickX(), tickY(), GIVE_LABEL, give, overTick(mouseX, mouseY));
             help = "The Builder uses the village's blocks from storage. Tick Give my blocks to hand it yours too; "
@@ -131,7 +137,7 @@ final class BuilderPlanScreen extends Screen {
         }
         for (FormattedCharSequence part : font.split(Component.literal(help), W - 20)) {
             if (ly > buttonY() - 10) break;
-            graphics.drawCenteredString(font, part, x + W / 2, ly, MUTED);
+            LegacyGui.drawCenteredString(graphics, font, part, x + W / 2, ly, MUTED);
             ly += 10;
         }
         for (String label : new String[] {BUILD, DESK, MOVE}) {
@@ -139,7 +145,7 @@ final class BuilderPlanScreen extends Screen {
             StorageUi.button(graphics, font, bx, buttonY(), buttonW(label), BUTTON_H, label,
                     inside(mouseX, mouseY, bx, buttonY(), buttonW(label), BUTTON_H), !label.equals(BUILD) || canBuild());
         }
-        if (overTick(mouseX, mouseY)) graphics.renderComponentTooltip(font, giveTooltip(), mouseX, mouseY);
+        if (overTick(mouseX, mouseY)) graphics.setComponentTooltipForNextFrame(font, giveTooltip(), mouseX, mouseY);
     }
 
     /** The "Give my blocks" tick box's tooltip (the desk's Build tab shows it too). */
@@ -156,8 +162,11 @@ final class BuilderPlanScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
+        if (button != 0) return super.mouseClicked(event, doubleClick);
         if (overTick(mouseX, mouseY)) {
             give = !give;
             return true;
@@ -177,15 +186,18 @@ final class BuilderPlanScreen extends Screen {
             ghost.togglePin();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && canBuild()) {
+    public boolean keyPressed(KeyEvent event) {
+        int keyCode = event.key();
+        int scanCode = event.scancode();
+        int modifiers = LegacyGui.mods(event.modifiers());
+        if ((keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) && canBuild()) {
             order();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event);
     }
 }

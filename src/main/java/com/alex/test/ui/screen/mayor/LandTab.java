@@ -1,5 +1,9 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.village.claims.ClaimLock;
@@ -446,12 +450,12 @@ final class LandTab extends MayorPart {
         drawFace(graphics, land.ownerId(), x + 6, y + 10, 16);
         int tx = x + 28;
         int tw = w - 32;
-        graphics.drawString(font, trim(rankWord(ClaimRank.OWNER), tw), tx, y + 5, MUTED, false);
-        graphics.drawString(font, trim(owned ? land.ownerName()
+        LegacyGui.text(graphics, font, trim(rankWord(ClaimRank.OWNER), tw), tx, y + 5, MUTED, false);
+        LegacyGui.text(graphics, font, trim(owned ? land.ownerName()
                 : Tr.s("screen.dynamicvillages.mayor.land.nobody", "Nobody yet"), tw), tx, y + 15, owned ? TEXT : MUTED, false);
         if (owned && me != null) {
             ClaimRank mine = land.rankOf(me);
-            graphics.drawString(font, trim(youAre(mine), tw), tx, y + 25, rankColour(mine), false);
+            LegacyGui.text(graphics, font, trim(youAre(mine), tw), tx, y + 25, rankColour(mine), false);
             if (land.isVisitor(me) && inside(mouseX, mouseY, x, y, w, OWNER_CARD_H)) {
                 screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.visiting_tip",
                         "Only the owner can change this village.\nYou can look at Info, Land and Log."))));
@@ -462,7 +466,7 @@ final class LandTab extends MayorPart {
         int ly = y + OWNER_CARD_H + 6;
         String size = Tr.s("screen.dynamicvillages.mayor.land.size", "Land: %s x %s chunks",
                 land.border().widthChunks(), land.border().depthChunks());
-        graphics.drawString(font, trim(size, w), x, ly, TEXT, false);
+        LegacyGui.text(graphics, font, trim(size, w), x, ly, TEXT, false);
         if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
             screen.setDeferredTooltip(tooltipLines(linesOf(land.hasWorkedRing()
                     ? Tr.s("screen.dynamicvillages.mayor.land.size_tip_worked",
@@ -472,7 +476,7 @@ final class LandTab extends MayorPart {
         }
         ly += LINE_H;
         if (land.hasWorkedRing()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.protected", "Protected: %s x %s chunks",
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.protected", "Protected: %s x %s chunks",
                     land.square().widthChunks(), land.square().depthChunks()), w), x, ly, MUTED, false);
             if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
                 screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.protected_tip",
@@ -480,13 +484,13 @@ final class LandTab extends MayorPart {
             }
             ly += LINE_H;
         }
-        graphics.drawString(font, trim(whereYouAre(land, player), w), x, ly, MUTED, false);
+        LegacyGui.text(graphics, font, trim(whereYouAre(land, player), w), x, ly, MUTED, false);
         ly += LINE_H;
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.people_count", "People listed: %s",
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.people_count", "People listed: %s",
                 land.people().size()), w), x, ly, MUTED, false);
         ly += LINE_H;
         if (!land.claimsOn()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.claims_off", "Claims are off"), w),
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.claims_off", "Claims are off"), w),
                     x, ly, DENIED, false);
             if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
                 screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.claims_off_tip",
@@ -545,22 +549,22 @@ final class LandTab extends MayorPart {
 
     private void drawKey(GuiGraphics graphics, int x, int y, int w, boolean worked) {
         keySquare(graphics, x, y, GOLD);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_village", "This village"), w - 14),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_village", "This village"), w - 14),
                 x + 14, y, MUTED, false);
         if (worked) {
             y += LINE_H;
             keySquare(graphics, x, y, WORKED_EDGE);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_worked", "Worked, not protected"),
+            LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_worked", "Worked, not protected"),
                     w - 14), x + 14, y, MUTED, false);
         }
         keySquare(graphics, x, y + LINE_H, NEIGHBOUR_EDGE);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_other", "Another village"), w - 14),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_other", "Another village"), w - 14),
                 x + 14, y + LINE_H, MUTED, false);
         drawMarker(graphics, x + 4, y + 2 * LINE_H + 3, GOLD);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.tip_town_hall", "Town Hall"), w - 14),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.tip_town_hall", "Town Hall"), w - 14),
                 x + 14, y + 2 * LINE_H, MUTED, false);
         drawMarker(graphics, x + 4, y + 3 * LINE_H + 3, TEXT);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_you", "You"), w - 14),
+        LegacyGui.text(graphics, font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_you", "You"), w - 14),
                 x + 14, y + 3 * LINE_H, MUTED, false);
     }
 
@@ -629,11 +633,11 @@ final class LandTab extends MayorPart {
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection != null) {
             List<PlayerInfo> online = new ArrayList<>(connection.getOnlinePlayers());
-            online.sort(Comparator.comparing(info -> info.getProfile().getName(), String.CASE_INSENSITIVE_ORDER));
+            online.sort(Comparator.comparing(info -> info.getProfile().name(), String.CASE_INSENSITIVE_ORDER));
             for (PlayerInfo info : online) {
-                UUID id = info.getProfile().getId();
+                UUID id = info.getProfile().id();
                 if (land.rankOf(id) != ClaimRank.VISITOR) continue;
-                out.add(new Row(Kind.ONLINE, id, info.getProfile().getName(), ClaimRank.VISITOR));
+                out.add(new Row(Kind.ONLINE, id, info.getProfile().name(), ClaimRank.VISITOR));
             }
         }
         if (out.size() == before) {
@@ -699,7 +703,7 @@ final class LandTab extends MayorPart {
             colour = reply.success() ? ACCENT : DENIED;
         }
         String text = trim(line, innerW());
-        graphics.drawString(font, text, centred ? x + (innerW() - font.width(text)) / 2 : x, y, colour, false);
+        LegacyGui.text(graphics, font, text, centred ? x + (innerW() - font.width(text)) / 2 : x, y, colour, false);
     }
 
     // ---------------------------------------------------------------------
@@ -742,7 +746,7 @@ final class LandTab extends MayorPart {
             ClaimRank rank = GRID_RANKS.get(column);
             int cx = x + labelW + column * colW;
             String word = trim(rankWord(rank), colW - 2);
-            graphics.drawString(font, word, cx + (colW - font.width(word)) / 2, y + 2, MUTED, false);
+            LegacyGui.text(graphics, font, word, cx + (colW - font.width(word)) / 2, y + 2, MUTED, false);
             if (inside(mouseX, mouseY, cx, y, colW, GRID_HEADER_H)) screen.setDeferredTooltip(tooltipLines(rankTip(rank)));
         }
         int rowsY = y + GRID_HEADER_H;
@@ -754,7 +758,7 @@ final class LandTab extends MayorPart {
             int ry = rowsY + row * step;
             graphics.fill(x, ry, x + innerW(), ry + h, PANEL_BORDER);
             graphics.fill(x + 1, ry + 1, x + innerW() - 1, ry + h - 1, ROW);
-            graphics.drawString(font, trim(actLabel(act), labelW - 10), x + 6, ry + (h - 8) / 2, TEXT, false);
+            LegacyGui.text(graphics, font, trim(actLabel(act), labelW - 10), x + 6, ry + (h - 8) / 2, TEXT, false);
             if (inside(mouseX, mouseY, x, ry, labelW, h)) {
                 screen.setDeferredTooltip(tooltipLines(join(new Component[] {
                         Component.literal(actLabel(act)).withStyle(ChatFormatting.WHITE)}, linesOf(actTip(act)))));
@@ -833,8 +837,8 @@ final class LandTab extends MayorPart {
             graphics.renderFakeItem(new ItemStack(guardIcon(kind)), x + GUARD_EDGE, cy + (cardH - 16) / 2);
             // Title and line as one block (18 high to the line's baseline), the same space above and below.
             int titleY = cy + (cardH - 18) / 2;
-            graphics.drawString(font, trim(guardTitle(kind), textW), x + GUARD_TEXT_X, titleY, TEXT, false);
-            graphics.drawString(font, trim(guardLine(kind), textW), x + GUARD_TEXT_X, titleY + 11, MUTED, false);
+            LegacyGui.text(graphics, font, trim(guardTitle(kind), textW), x + GUARD_TEXT_X, titleY, TEXT, false);
+            LegacyGui.text(graphics, font, trim(guardLine(kind), textW), x + GUARD_TEXT_X, titleY + 11, MUTED, false);
             boolean on = land.guards(kind);
             int by = guardButtonY(kind);
             boolean over = inside(mouseX, mouseY, bx, by, GUARD_BUTTON_W, GUARD_BUTTON_H);
@@ -863,12 +867,12 @@ final class LandTab extends MayorPart {
         boolean over = mouseInList && inside(mouseX, mouseY, x, y, w, ROW_H);
         switch (row.kind()) {
             case HEADER -> {
-                graphics.drawString(font, trim(row.name(), w - 8), x + 4, y + 7, MUTED, false);
+                LegacyGui.text(graphics, font, trim(row.name(), w - 8), x + 4, y + 7, MUTED, false);
                 graphics.fill(x + 4, y + ROW_H - 3, x + w - 4, y + ROW_H - 2, PANEL_BORDER);
                 return;
             }
             case NOTE -> {
-                graphics.drawString(font, trim(row.name(), w - 8), x + 4, y + 6, DIM, false);
+                LegacyGui.text(graphics, font, trim(row.name(), w - 8), x + 4, y + 6, DIM, false);
                 return;
             }
             default -> { }
@@ -882,7 +886,7 @@ final class LandTab extends MayorPart {
         switch (row.kind()) {
             case OWNER -> {
                 String word = rankWord(ClaimRank.OWNER);
-                graphics.drawString(font, word, right - font.width(word), y + 6, GOLD, false);
+                LegacyGui.text(graphics, font, word, right - font.width(word), y + 6, GOLD, false);
                 nameRoom = right - font.width(word) - 6 - (x + 24);
                 if (over) screen.setDeferredTooltip(tooltipLines(rankTip(ClaimRank.OWNER)));
             }
@@ -910,7 +914,7 @@ final class LandTab extends MayorPart {
                     }
                 } else {
                     String word = rankWord(row.rank());
-                    graphics.drawString(font, word, right - font.width(word), y + 6, rankColour(row.rank()), false);
+                    LegacyGui.text(graphics, font, word, right - font.width(word), y + 6, rankColour(row.rank()), false);
                     nameRoom = right - font.width(word) - 6 - (x + 24);
                     if (over) screen.setDeferredTooltip(tooltipLines(rankTip(row.rank())));
                 }
@@ -928,7 +932,7 @@ final class LandTab extends MayorPart {
                 }
             }
         }
-        graphics.drawString(font, trim(row.name(), nameRoom), x + 24, y + 6, TEXT, false);
+        LegacyGui.text(graphics, font, trim(row.name(), nameRoom), x + 24, y + 6, TEXT, false);
     }
 
     /** The owner's controls: a typed name and Add, then Hand over and Give up. */
@@ -1007,7 +1011,7 @@ final class LandTab extends MayorPart {
         graphics.fill(x, y, x + w, y + h, PANEL_BORDER);
         graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, !enabled ? 0xFF1A1A1A : hovered ? ROW_HOVER : 0xFF222222);
         String text = trim(label, w - 6);
-        graphics.drawString(font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2, enabled ? colour : DIM, false);
+        LegacyGui.text(graphics, font, text, x + (w - font.width(text)) / 2, y + (h - 8) / 2, enabled ? colour : DIM, false);
     }
 
     // ---------------------------------------------------------------------
@@ -1209,7 +1213,7 @@ final class LandTab extends MayorPart {
         if (section == Section.PROTECT) return clickGuards(land, x, mouseX, mouseY);
         if (section == Section.MAP && land.mapped() && !menu.byBook()
                 && inside(mouseX, mouseY, mapButton[0], mapButton[1], mapButton[2], mapButton[3])) {
-            net.neoforged.neoforge.network.PacketDistributor.sendToServer(
+            ClientPacketDistributor.sendToServer(
                     new com.alex.test.network.MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.empty()));
             return true;
         }
@@ -1290,7 +1294,7 @@ final class LandTab extends MayorPart {
         waiting = true;
         waitingSince = ticks;
         replyPage = Section.PEOPLE;
-        PacketDistributor.sendToServer(new MayorTradePayloads.ClaimPeople(screen.mayorId(), action.ordinal(),
+        ClientPacketDistributor.sendToServer(new MayorTradePayloads.ClaimPeople(screen.mayorId(), action.ordinal(),
                 Optional.ofNullable(target), name, rank.ordinal()));
     }
 
@@ -1302,7 +1306,7 @@ final class LandTab extends MayorPart {
                 waiting = true;
                 waitingSince = ticks;
                 replyPage = Section.PROTECT;
-                PacketDistributor.sendToServer(new MayorTradePayloads.ClaimGuard(screen.mayorId(), kind.ordinal(),
+                ClientPacketDistributor.sendToServer(new MayorTradePayloads.ClaimGuard(screen.mayorId(), kind.ordinal(),
                         !land.guards(kind)));
             }
             return true;
@@ -1326,7 +1330,7 @@ final class LandTab extends MayorPart {
             waiting = true;
             waitingSince = ticks;
             replyPage = Section.RIGHTS;
-            PacketDistributor.sendToServer(new MayorTradePayloads.ClaimRight(screen.mayorId(), act.ordinal(),
+            ClientPacketDistributor.sendToServer(new MayorTradePayloads.ClaimRight(screen.mayorId(), act.ordinal(),
                     rank.ordinal(), !land.rights().allows(rank, act)));
             return true;
         }

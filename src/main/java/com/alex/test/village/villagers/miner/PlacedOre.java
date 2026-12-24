@@ -11,9 +11,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import com.alex.test.util.LegacySavedData;
 
 /**
  * Ore a player placed, one saved set per dimension. Silk-touched ore put into a mine came back as
@@ -31,22 +34,21 @@ public final class PlacedOre extends SavedData {
     private static final String DATA_NAME = LegacyModId.SAVE_PREFIX + "_placed_ore";
     private static final String TAG_POSITIONS = "positions";
 
-    private static final SavedData.Factory<PlacedOre> FACTORY =
-            new SavedData.Factory<>(PlacedOre::new, PlacedOre::load, null);
+    private static final SavedDataType<PlacedOre> FACTORY =
+            LegacySavedData.type(DATA_NAME, PlacedOre::new, PlacedOre::load, PlacedOre::save);
 
     private final LongOpenHashSet positions = new LongOpenHashSet();
 
     public static PlacedOre get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
     private static PlacedOre load(CompoundTag tag, HolderLookup.Provider registries) {
         PlacedOre memory = new PlacedOre();
-        for (long pos : tag.getLongArray(TAG_POSITIONS)) memory.positions.add(pos);
+        for (long pos : tag.getLongArray(TAG_POSITIONS).orElse(new long[0])) memory.positions.add(pos);
         return memory;
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putLongArray(TAG_POSITIONS, positions.toLongArray());
         return tag;

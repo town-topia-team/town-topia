@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TeacherClipsTest {
 
     private static final Path ASSETS = Path.of("src/main/resources/assets/towntopia");
-    private static final Path CLIPS = ASSETS.resolve("animations/teacher_animations.animation.json");
+    private static final Path CLIPS = ASSETS.resolve("geckolib/animations/teacher_animations.animation.json");
     /** What a lesson can be about (SchoolSubjects.PROPS), by registry path. */
     private static final List<String> THINGS = List.of("iron_hoe", "iron_axe", "iron_pickaxe", "bread", "iron_ingot", "iron_sword", "bow",
             "golden_apple", "note_block", "wheat", "beef", "oak_sapling", "book", "emerald", "brick");
@@ -189,7 +189,7 @@ class TeacherClipsTest {
         String listed = code.substring(code.indexOf("TEACHER_CLIPS = "), code.indexOf(".map(", code.indexOf("TEACHER_CLIPS = ")));
         for (String move : moves()) assertTrue(listed.matches("(?s).*\\." + move.toUpperCase(Locale.ROOT) + "\\b.*"), move + " is not in TEACHER_CLIPS");
         for (String file : List.of("client/VillagerGeoModel.java", "entity/NpcEntity.java"))
-            assertTrue(Files.readString(Path.of("src/main/java/com/alex/test/" + file)).contains("animations/teacher_animations.animation.json"), file);
+            assertTrue(Files.readString(Path.of("src/main/java/com/alex/test/" + file)).contains("teacher_animations"), file);
         String subjects = Files.readString(Path.of("src/main/java/com/alex/test/village/villagers/teacher/SchoolSubjects.java"));
         for (String thing : THINGS) assertTrue(subjects.contains("Items." + thing.toUpperCase(Locale.ROOT) + ")"), thing);
         assertEquals(THINGS.size(), subjects.split("PROPS\\.put\\(", -1).length - 1, "a new subject: is its thing held right, and how does he act it out?");

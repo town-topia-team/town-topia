@@ -6,16 +6,11 @@ import com.alex.test.entity.NpcEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import software.bernie.geckolib.animation.Animation;
-import software.bernie.geckolib.animation.AnimationController;
-import software.bernie.geckolib.animation.keyframe.BoneAnimation;
-import software.bernie.geckolib.animation.keyframe.Keyframe;
-import software.bernie.geckolib.cache.object.GeoBone;
-import software.bernie.geckolib.loading.math.MathValue;
+import software.bernie.geckolib.cache.model.GeoBone;
 
 import javax.annotation.Nullable;
-import java.util.List;
 import java.util.WeakHashMap;
+import software.bernie.geckolib.cache.animation.Keyframe;
 
 /**
  * Where a guard's or captain's sword sits in the fist, and the shield on the arm (12-22). The guard's own clips
@@ -50,7 +45,7 @@ final class GuardHold {
     private static final class Shown {
         final Vector3f position = new Vector3f(), fromPosition = new Vector3f();
         final Quaternionf rotation = new Quaternionf(), fromRotation = new Quaternionf();
-        /** The clip on screen (GeckoLib makes a new one of these for every start), or null while carried. */
+        /** The start of the clip on screen (GeckoLib makes a new one of these for every start), or null while carried. */
         @Nullable Object playing;
         float easeStart, easeTicks, drawnAt = Float.NEGATIVE_INFINITY;
     }
@@ -73,8 +68,10 @@ final class GuardHold {
     void apply(PoseStack poseStack, NpcEntity guard, @Nullable GeoBone bone, float partialTick) {
         Shown now = shown.computeIfAbsent(guard, g -> new Shown());
         float time = guard.tickCount + partialTick;
-        AnimationController<?> track = guard.guardClipTrack();
-        Object playing = track == null ? null : track.getCurrentAnimation();
+        FastController<?> track = guard.guardClipTrack();
+        // What GeckoLib 4 made anew for every start was the playing clip itself. GeckoLib 5's is new with every frame
+        // (it carries the clip's time); what it makes once per start is the track's timeline.
+        Object playing = track == null ? null : track.clipStart();
         boolean fresh = time - now.drawnAt > FORGOTTEN_AFTER || time < now.drawnAt - 1f;
         if (fresh || playing != now.playing) {
             now.playing = playing;
@@ -98,30 +95,36 @@ final class GuardHold {
     }
 
     /** The clip's blend in, in ticks on the clock. */
-    private static float blendTicks(AnimationController<?> track) {
-        double length = track instanceof FastController<?> fast ? fast.blendInTicks() : 0;
-        return (float) (length / Math.max(0.05, track.getAnimationSpeed()));
+    private static float blendTicks(FastController<?> track) {
+        return (float) (track.blendInTicks() / Math.max(0.05, track.getAnimationSpeed()));
     }
 
-    private void target(@Nullable AnimationController<?> track, @Nullable GeoBone bone) {
+    private void target(@Nullable FastController<?> track, @Nullable GeoBone bone) {
         var playing = track == null ? null : track.getCurrentAnimation();
-        BoneAnimation keys = playing == null ? null : keysOf(playing.animation());
-        if (keys == null || bone == null) {
-            targetPosition.set(carryPosition).div(16f);
-            targetRotation.set(carryRotation);
-            return;
+        if (playing != null && bone != null) {
+            for (var keys : playing.animation().boneAnimations()) {
+                if (!keys.boneName().equals(boneName)) continue;
+                if (track.getAnimationState() == FastController.State.TRANSITIONING) {
+                    // Blending in: where the clip starts, not the bone, which GeckoLib is turning angle by angle.
+                    // This bone's first key of the move (px) and of the turn, as GeckoLib lays them on the bone: radians,
+                    // the x and y turns negated (the same in GeckoLib 5.5.7, read in its jar).
+                    var turn = keys.rotationKeyFrames();
+                    var move = keys.positionKeyFrames();
+                    Vector3f moved = first(move.xKeyframes(), move.yKeyframes(), move.zKeyframes());
+                    Vector3f turned = first(turn.xKeyframes(), turn.yKeyframes(), turn.zKeyframes());
+                    // keys are added to the bone's own turn: the shield's has a quarter turn
+                    set(moved.x, moved.y, moved.z,
+                            turned.x + bone.baseRotX(), turned.y + bone.baseRotY(), turned.z + bone.baseRotZ());
+                } else {
+                    // The bone as this draw has it: both callers draw from a per-bone step, while the model is posed.
+                    set(GeoCompat.posX(bone), GeoCompat.posY(bone), GeoCompat.posZ(bone),
+                            GeoCompat.rotX(bone), GeoCompat.rotY(bone), GeoCompat.rotZ(bone));
+                }
+                return;
+            }
         }
-        if (track.getAnimationState() == AnimationController.State.TRANSITIONING) {
-            // Blending in: where the clip starts, not the bone, which GeckoLib is turning angle by angle.
-            var turn = keys.rotationKeyFrames();
-            var move = keys.positionKeyFrames();
-            var rest = bone.getInitialSnapshot();   // keys are added to the bone's own turn: the shield's has a quarter turn
-            set(first(move.xKeyframes()), first(move.yKeyframes()), first(move.zKeyframes()),
-                    first(turn.xKeyframes()) + rest.getRotX(), first(turn.yKeyframes()) + rest.getRotY(),
-                    first(turn.zKeyframes()) + rest.getRotZ());
-        } else {
-            set(bone.getPosX(), bone.getPosY(), bone.getPosZ(), bone.getRotX(), bone.getRotY(), bone.getRotZ());
-        }
+        targetPosition.set(carryPosition).div(16f);
+        targetRotation.set(carryRotation);
     }
 
     /** As GeckoLib applies a bone's own keys: move (x mirrored), then turn Z, Y, X. */
@@ -130,13 +133,15 @@ final class GuardHold {
         targetRotation.identity().rotateZ(turnZ).rotateY(turnY).rotateX(turnX);
     }
 
-    private static float first(List<Keyframe<MathValue>> keys) {
-        return keys.isEmpty() ? 0f : (float) keys.getFirst().startValue().get();
+    /**
+     * The first key of each of a channel's three lists, 0 where a list is empty. The keys' own type is left to the
+     * compiler ({@code K}); {@code value} reads one key's starting value.
+     */
+    private static Vector3f first(Keyframe[] x, Keyframe[] y, Keyframe[] z) {
+        return new Vector3f(first(x), first(y), first(z));
     }
 
-    @Nullable
-    private BoneAnimation keysOf(Animation clip) {
-        for (BoneAnimation bone : clip.boneAnimations()) if (bone.boneName().equals(boneName)) return bone;
-        return null;
+    private static float first(Keyframe[] keys) {
+        return keys.length == 0 ? 0f : (float) FastController.plain(keys[0].startValue());
     }
 }

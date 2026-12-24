@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.village.building.StorageContainers;
@@ -82,7 +84,7 @@ public final class StorageChestButton {
         int y = sophisticated ? Math.max(0, container.getGuiTop() - 15) : container.getGuiTop() + 3;
         button = Button.builder(label, ignored -> {
             if (minecraft.screen == screen) {
-                PacketDistributor.sendToServer(new StorageRoomPayloads.OpenContainer(pos));
+                ClientPacketDistributor.sendToServer(new StorageRoomPayloads.OpenContainer(pos));
             }
         }).bounds(x, y, width, 13)
                 .tooltip(Tooltip.create(Tr.c("screen.dynamicvillages.storage.manage_chest.desc",
@@ -90,7 +92,7 @@ public final class StorageChestButton {
                 .build();
         button.visible = false;
         event.addListener(button);
-        PacketDistributor.sendToServer(new StorageRoomPayloads.Probe(pos));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.Probe(pos));
     }
 
     /** Whether {@code screen} is a container the server confirmed belongs to a storage room. */

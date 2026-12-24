@@ -1,5 +1,7 @@
 package com.alex.test.client;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.network.SellBoxNotePayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -117,21 +119,21 @@ public final class SellBoxNote {
         int height = cardHeight(rows.size());
         int x = Math.max(4, Math.min(centre - width / 2, screenWidth - 4 - width));
 
-        graphics.pose().pushPose();
+        graphics.pose().pushMatrix();
         // In front of the window's slots and items when it has to sit over them.
-        if (overWindow) graphics.pose().translate(0, 0, 400);
+        if (overWindow) graphics.nextStratum();
         // Same card as the storage token hint: dark border, grey rim, green rule.
         graphics.fill(x - 1, y - 1, x + width + 1, y + height + 1, 0xFF080808);
         graphics.fill(x, y, x + width, y + height, 0xFF454545);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xF0202020);
         graphics.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, 0xFF6BAF72);
         graphics.renderFakeItem(new ItemStack(Items.EMERALD), x + PAD - 1, y + 3);
-        graphics.drawString(font, rows.get(0), x + PAD + ICON, y + 7, 0xFFE8B84A, false);
+        LegacyGui.text(graphics, font, rows.get(0), x + PAD + ICON, y + 7, 0xFFE8B84A, false);
         for (int i = 1; i < rows.size(); i++) {
-            graphics.drawString(font, rows.get(i), x + PAD, y + ICON + 3 + (i - 1) * LINE_HEIGHT,
+            LegacyGui.text(graphics, font, rows.get(i), x + PAD, y + ICON + 3 + (i - 1) * LINE_HEIGHT,
                     0xFFF3F3F3, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** The heading on its own row beside the emerald, then each line wrapped to {@code inner}. */

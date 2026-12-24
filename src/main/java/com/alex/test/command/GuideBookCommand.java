@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.DynamicVillages;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
@@ -7,7 +9,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -24,7 +26,7 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
  */
 public final class GuideBookCommand {
     private static final ResourceKey<LootTable> GUIDE_BOOK = ResourceKey.create(Registries.LOOT_TABLE,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "guide_book"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "guide_book"));
 
     private GuideBookCommand() {}
 
@@ -38,14 +40,14 @@ public final class GuideBookCommand {
             source.sendFailure(Component.literal("Only a player can receive the guide book."));
             return 0;
         }
-        LootParams params = new LootParams.Builder(player.serverLevel())
+        LootParams params = new LootParams.Builder(player.level())
                 .withParameter(LootContextParams.THIS_ENTITY, player)
                 .withParameter(LootContextParams.ORIGIN, player.position())
                 .create(LootContextParamSets.ADVANCEMENT_REWARD);
         int given = 0;
-        for (ItemStack stack : player.server.reloadableRegistries().getLootTable(GUIDE_BOOK)
+        for (ItemStack stack : player.level().getServer().reloadableRegistries().getLootTable(GUIDE_BOOK)
                 .getRandomItems(params)) {
-            if (!player.addItem(stack)) player.drop(stack, false);
+            if (!player.addItem(stack)) Legacy.drop(player, stack, false);
             given++;
         }
         if (given == 0) {

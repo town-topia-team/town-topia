@@ -1,5 +1,7 @@
 package com.alex.test.village.economy;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.claims.VillageClaims;
@@ -90,7 +92,7 @@ public final class AwayReport {
         MutableComponent list = Component.empty();
         for (int i = 0; i < top.size(); i++) {
             if (i > 0) list.append(", ");
-            list.append(top.get(i).getValue() + " ").append(top.get(i).getKey().getDescription());
+            list.append(top.get(i).getValue() + " ").append(Legacy.itemName(top.get(i).getKey()));
         }
         return list;
     }

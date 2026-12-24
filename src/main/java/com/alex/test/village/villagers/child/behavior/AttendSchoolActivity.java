@@ -582,7 +582,7 @@ public final class AttendSchoolActivity extends WorkActivity {
     private SchoolSeats.Seat pickSeat(Context ctx, boolean standingOnly) {
         CompoundTag data = ctx.npc().getBrainData();
         boolean hasOwn = data.contains(SchoolClasses.TAG_PUPIL_SEAT);
-        long own = hasOwn ? data.getLong(SchoolClasses.TAG_PUPIL_SEAT) : 0L;
+        long own = hasOwn ? data.getLongOr(SchoolClasses.TAG_PUPIL_SEAT, 0L) : 0L;
         SchoolSeats.Seat first = null;
         SchoolSeats.Seat back = null;
         SchoolSeats.Seat ownBack = null;
@@ -638,7 +638,7 @@ public final class AttendSchoolActivity extends WorkActivity {
 
     private boolean sitDown(Context ctx) {
         BlockPos chair = seat.chair().pos();
-        if (ctx.npc().distanceToSqr(chair.getCenter()) > SIT_REACH_SQ) return false;
+        if (ctx.npc().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(chair)) > SIT_REACH_SQ) return false;
         if (!chair.equals(ctx.npc().seatedChairPos())
                 && !VillageChairs.isFreeFor(ctx.level(), chair, ctx.npc().getUUID())) return false;
         return ctx.npc().sitOnChair(chair);

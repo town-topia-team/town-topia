@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import com.alex.test.util.Legacy;
 
 /** The patrols on the village map for the window: which stops can be reached, and what each guard does. Friends only. */
 public record MapPatrols(List<Drawn> patrols, List<Watch> guards) {
@@ -54,12 +55,12 @@ public record MapPatrols(List<Drawn> patrols, List<Watch> guards) {
     }
 
     public void write(FriendlyByteBuf buf) {
-        buf.writeCollection(patrols, (b, drawn) -> {
+        Legacy.writeCollection(buf, patrols, (b, drawn) -> {
             b.writeVarInt(drawn.route().id());
             writeLine(b, drawn.route().line());
             for (boolean good : drawn.reached()) b.writeBoolean(good);
         });
-        buf.writeCollection(guards, (b, watch) -> {
+        Legacy.writeCollection(buf, guards, (b, watch) -> {
             b.writeUUID(watch.id());
             b.writeUtf(watch.name());
             b.writeVarInt(watch.patrol());
@@ -68,14 +69,14 @@ public record MapPatrols(List<Drawn> patrols, List<Watch> guards) {
     }
 
     public static MapPatrols read(FriendlyByteBuf buf) {
-        List<Drawn> patrols = buf.readList(b -> {
+        List<Drawn> patrols = Legacy.readList(buf, b -> {
             int id = b.readVarInt();
             PatrolRoutes.Route route = new PatrolRoutes.Route(id, readLine(b));
             boolean[] reached = new boolean[route.stops()];
             for (int i = 0; i < reached.length; i++) reached[i] = b.readBoolean();
             return new Drawn(route, reached);
         });
-        return new MapPatrols(patrols, buf.readList(b -> new Watch(b.readUUID(), b.readUtf(), b.readVarInt(), b.readBoolean())));
+        return new MapPatrols(patrols, Legacy.readList(buf, b -> new Watch(b.readUUID(), b.readUtf(), b.readVarInt(), b.readBoolean())));
     }
 
     static void writeLine(FriendlyByteBuf buf, MapLine line) {

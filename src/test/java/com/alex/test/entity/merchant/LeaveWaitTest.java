@@ -114,7 +114,7 @@ class LeaveWaitTest {
     void afterTheLongestWaitHeStillPacksUpInTimeIfNoWalkTakesLongerThanTenSeconds() throws IOException {
         for (MerchantKind kind : MerchantKind.values()) {
             Map<String, Integer> clips = MerchantClipLengths.parse(Files.readString(Path.of(
-                    "src/main/resources/assets/towntopia/animations/entity/" + kind.model() + ".animation.json")));
+                    "src/main/resources/assets/towntopia/geckolib/animations/entity/" + kind.model() + ".animation.json")));
             int packing = clips.get(StallLayouts.packClip(StallLayouts.FALLBACK, null));
             for (StallLayout layout : StallLayouts.of(kind)) {
                 List<String> variants = layout.variants().isEmpty() ? Collections.singletonList(null) : layout.variants();

@@ -2,12 +2,8 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "key": {
-    "L": {
-      "tag": "minecraft:logs"
-    },
-    "C": {
-      "item": "minecraft:crafting_table"
-    }
+    "L": "#minecraft:logs",
+    "C": "minecraft:crafting_table"
   },
   "pattern": [
     "LLL",

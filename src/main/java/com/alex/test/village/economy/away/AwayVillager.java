@@ -161,8 +161,8 @@ final class AwayVillager {
         }
         VillagerBrain brain = brain();
         CompoundTag live = body.getBrainData();
-        Set<String> keys = new HashSet<>(start.data.getAllKeys());
-        keys.addAll(away.data.getAllKeys());
+        Set<String> keys = new HashSet<>(start.data.keySet());
+        keys.addAll(away.data.keySet());
         for (String key : keys) {
             Tag was = start.data.get(key);
             Tag now = away.data.get(key);
@@ -194,8 +194,8 @@ final class AwayVillager {
     private void writeBowls() {
         if (away.bowls.equals(start.bowls)) return;
         CompoundTag live = MealLeftovers.counts(body);
-        Set<String> kinds = new HashSet<>(start.bowls.getAllKeys());
-        kinds.addAll(away.bowls.getAllKeys());
+        Set<String> kinds = new HashSet<>(start.bowls.keySet());
+        kinds.addAll(away.bowls.keySet());
         for (String kind : kinds) {
             Tag was = start.bowls.get(kind);
             Tag now = away.bowls.get(kind);
@@ -293,7 +293,7 @@ final class AwayVillager {
         void put(NpcEntity npc, VillagerBrain brain) {
             CompoundTag live = npc.getBrainData();
             if (!live.equals(data)) {
-                for (String key : List.copyOf(live.getAllKeys())) live.remove(key);
+                for (String key : List.copyOf(live.keySet())) live.remove(key);
                 live.merge(data);
             }
             brain.needs().load(live);

@@ -4,6 +4,7 @@ import com.alex.test.Tr;
 import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.network.StorageRoomPayloads.OverviewRow;
 import com.alex.test.ui.StorageRoomMenu;
+import com.alex.test.util.Legacy;
 import com.alex.test.village.building.StorageLimits;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
@@ -11,7 +12,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Item;
@@ -28,6 +29,8 @@ import java.util.Locale;
 import java.util.Map;
 
 import static com.alex.test.ui.screen.StorageUi.*;
+import com.alex.test.client.gui.LegacyGui;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
 /**
  * The storage window's Overview tab (storage plan 12-21 rounds 1 and 2): every item in the village's
@@ -56,6 +59,9 @@ final class StorageOverviewPage {
     private final Map<Item, String> names = new HashMap<>();
     /** The rows drawn last frame, in grid order: clicks and tooltips read the same list. */
     private final List<OverviewRow> shown = new ArrayList<>();
+    /** The limit box's text when it last held digits only, and where its cursor stood then. */
+    private String limitDigits = "";
+    private int limitCursor;
 
     StorageOverviewPage(StorageRoomMenu menu, Font font, EditBox search, EditBox limitBox) {
         this.menu = menu;
@@ -63,8 +69,24 @@ final class StorageOverviewPage {
         this.search = search;
         this.limitBox = limitBox;
         search.setHint(Tr.c("screen.dynamicvillages.storage.overview.search", "Search items..."));
-        limitBox.setFilter(value -> value.matches("\\d{0,5}"));
         limitBox.setMaxLength(5);
+    }
+
+    /**
+     * Digits only in the limit box. 1.21.11's text box has no filter that refuses an edit, so an edit that left
+     * anything but up to five digits (a typed letter, a pasted word) is taken back here, before the box is drawn
+     * or its number is used: the text and the cursor are as before the edit, as when the filter refused it.
+     */
+    // A letter typed or a word pasted into the limit box must leave it unchanged (never seen for a frame).
+    private void keepLimitDigits() {
+        String value = limitBox.getValue();
+        if (value.matches("\\d{0,5}")) {
+            limitDigits = value;
+            limitCursor = limitBox.getCursorPosition();
+            return;
+        }
+        limitBox.setValue(limitDigits);
+        limitBox.moveCursorTo(limitCursor, false);
     }
 
     void layout(int left, int top, int right, int bottom) {
@@ -131,25 +153,25 @@ final class StorageOverviewPage {
     /** Asks the server for fresh counts. */
     void refresh() {
         refreshTimer = 0;
-        PacketDistributor.sendToServer(new StorageRoomPayloads.OverviewRequest(menu.frameId()));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.OverviewRequest(menu.frameId()));
     }
 
     void tick() {
         if (++refreshTimer >= REFRESH_TICKS) refresh();
     }
 
-    private static Item item(ResourceLocation id) {
+    private static Item item(Identifier id) {
         return BuiltInRegistries.ITEM.getOptional(id).orElse(Items.AIR);
     }
 
     private String name(Item item) {
-        return names.computeIfAbsent(item, key -> key.getDescription().getString());
+        return names.computeIfAbsent(item, key -> Legacy.itemName(key).getString());
     }
 
     @Nullable
     private OverviewRow row(@Nullable Item item) {
         if (item == null) return null;
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
+        Identifier id = BuiltInRegistries.ITEM.getKey(item);
         for (OverviewRow row : menu.overview().rows()) if (row.item().equals(id)) return row;
         return null;
     }
@@ -197,6 +219,7 @@ final class StorageOverviewPage {
     // =========================================================================
 
     void render(GuiGraphics graphics, int mouseX, int mouseY, boolean mayChange, String lookOnly) {
+        keepLimitDigits();
         cuts.clear();
         meters.clear();
         recipeSlots.clear();
@@ -212,7 +235,7 @@ final class StorageOverviewPage {
         graphics.fill(gridLeft - 1, gridTop - 1, gridRight() + 1, bottom + 1, PANEL_BORDER);
         graphics.fill(gridLeft, gridTop, gridRight(), bottom, VIEW);
         if (!menu.hasOverview()) {
-            graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.overview.counting", "Counting..."),
+            LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.overview.counting", "Counting..."),
                     gridLeft + 6, gridTop + 6, MUTED, false);
             return;
         }
@@ -221,7 +244,7 @@ final class StorageOverviewPage {
                     ? Tr.s("screen.dynamicvillages.storage.no_item_matches", "No item matches")
                     : thisRoom ? Tr.s("screen.dynamicvillages.storage.overview.room_empty", "This room is empty")
                     : Tr.s("screen.dynamicvillages.storage.empty", "Storage is empty");
-            graphics.drawString(font, empty, gridLeft + 6, gridTop + 6, MUTED, false);
+            LegacyGui.text(graphics, font, empty, gridLeft + 6, gridTop + 6, MUTED, false);
             return;
         }
         int columns = columns(), rows = visibleRows();
@@ -242,12 +265,9 @@ final class StorageOverviewPage {
                 if (row.limit() >= 0 && !over(row)) graphics.fill(x + 1, y + 1, x + 4, y + 4, GOLD);
                 // The icon a little up and left of the middle, so the count has its corner.
                 graphics.renderFakeItem(new ItemStack(item), x + (w - 16) / 2 - 1, y + (h - 16) / 2 - 1);
-                // The count inside the square's bottom right, above the icon (vanilla draws counts at z 200).
+                // The count inside the square's bottom right, above the icon: drawn after it, so it lies over it.
                 String count = shortCount(count(row));
-                graphics.pose().pushPose();
-                graphics.pose().translate(0, 0, 200);
-                graphics.drawString(font, count, x + w - 1 - font.width(count), y + h - 9, 0xFFFFFFFF, true);
-                graphics.pose().popPose();
+                LegacyGui.text(graphics, font, count, x + w - 1 - font.width(count), y + h - 9, 0xFFFFFFFF, true);
             }
         }
         if (maxScroll() > 0) {
@@ -263,7 +283,7 @@ final class StorageOverviewPage {
         graphics.fill(sideLeft(), top, right, bottom, PANEL_DARK);
 
         int y = top + 6;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.overview.space", "Storage space"), x, y, TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.storage.overview.space", "Storage space"), x, y, TEXT, false);
         y += 13;
         y = fullness(graphics, x, y, width, Tr.s("screen.dynamicvillages.storage.overview.this_room", "This room"),
                 status.roomUsed(), status.roomSlots());
@@ -299,26 +319,26 @@ final class StorageOverviewPage {
             graphics.fill(x, pickY, x + width, pickY + 40, PANEL_BORDER);
             graphics.fill(x + 1, pickY + 1, x + width - 1, pickY + 39, ROW);
             graphics.renderFakeItem(new ItemStack(picked), x + 6, pickY + 12);
-            graphics.drawString(font, trimAt(name(picked), width - 30, x + 28, pickY + 6), x + 28, pickY + 6, TEXT, false);
+            LegacyGui.text(graphics, font, trimAt(name(picked), width - 30, x + 28, pickY + 6), x + 28, pickY + 6, TEXT, false);
             int stored = row == null ? 0 : row.village();
-            graphics.drawString(font, trim(font, Tr.s("screen.dynamicvillages.storage.overview.stored", "%s stored", exact(stored)), width - 30),
+            LegacyGui.text(graphics, font, trim(font, Tr.s("screen.dynamicvillages.storage.overview.stored", "%s stored", exact(stored)), width - 30),
                     x + 28, pickY + 17, MUTED, false);
             String limitLine = row == null || row.limit() < 0
                     ? Tr.s("screen.dynamicvillages.storage.overview.no_limit", "No limit")
                     : over(row) ? Tr.s("screen.dynamicvillages.storage.overview.over_by", "Limit %1$s, %2$s over", exact(row.limit()), exact(row.village() - row.limit()))
                     : Tr.s("screen.dynamicvillages.storage.overview.limit_is", "Limit %s", exact(row.limit()));
-            graphics.drawString(font, trimAt(limitLine, width - 30, x + 28, pickY + 28), x + 28, pickY + 28,
+            LegacyGui.text(graphics, font, trimAt(limitLine, width - 30, x + 28, pickY + 28), x + 28, pickY + 28,
                     row != null && over(row) ? OVER : row != null && row.limit() >= 0 ? GOLD : MUTED, false);
 
             int boxY = limitRowY();
             String keepLabel = Tr.s("screen.dynamicvillages.storage.overview.keep_at_most", "Keep at most");
-            graphics.drawString(font, keepLabel, x, boxY - 11, TEXT, false);
+            LegacyGui.text(graphics, font, keepLabel, x, boxY - 11, TEXT, false);
             // "(?)": hovering it (or the label, the box or Set) explains what the limit does.
             boolean helpHover = keepHelpHit(mouseX, mouseY);
-            graphics.drawString(font, "(?)", x + font.width(keepLabel) + 4, boxY - 11, helpHover ? TEXT : ACCENT, false);
+            LegacyGui.text(graphics, font, "(?)", x + font.width(keepLabel) + 4, boxY - 11, helpHover ? TEXT : ACCENT, false);
             limitBox.visible = mayChange;
             if (!mayChange) {
-                graphics.drawString(font, row == null || row.limit() < 0 ? "-" : exact(row.limit()), x + 2, boxY + 4, MUTED, false);
+                LegacyGui.text(graphics, font, row == null || row.limit() < 0 ? "-" : exact(row.limit()), x + 2, boxY + 4, MUTED, false);
             }
             int setX = x + 56, removeX = setX + 40;
             button(graphics, font, setX, boxY + 1, 36, 14, Tr.s("screen.dynamicvillages.storage.overview.set", "Set"),
@@ -329,7 +349,7 @@ final class StorageOverviewPage {
                     mayChange && row != null && row.limit() >= 0);
             int noteY = boxY + 20;
             if (!feedback.isEmpty() && noteY + 9 <= notesEnd) {
-                graphics.drawString(font, trim(font, feedback, width), x, noteY, ACCENT, false);
+                LegacyGui.text(graphics, font, trim(font, feedback, width), x, noteY, ACCENT, false);
                 noteY += 12;
             }
             drawWrapped(graphics, !mayChange ? lookOnly
@@ -347,9 +367,9 @@ final class StorageOverviewPage {
         String bins = status.bins() == 0
                 ? Tr.s("screen.dynamicvillages.storage.overview.no_bins", "No Discard bin yet")
                 : Tr.s("screen.dynamicvillages.storage.overview.bins", "Discard bins: %s items", exact(status.binItems()));
-        graphics.drawString(font, trimAt(bins, width, x, footerTop + 5), x, footerTop + 5, status.bins() == 0 ? MUTED : TEXT, false);
+        LegacyGui.text(graphics, font, trimAt(bins, width, x, footerTop + 5), x, footerTop + 5, status.bins() == 0 ? MUTED : TEXT, false);
         if (status.bins() > 0) {
-            graphics.drawString(font, trim(font, Tr.s("screen.dynamicvillages.storage.overview.bins_when", "Thrown away at dawn"), width),
+            LegacyGui.text(graphics, font, trim(font, Tr.s("screen.dynamicvillages.storage.overview.bins_when", "Thrown away at dawn"), width),
                     x, footerTop + 17, MUTED, false);
         }
     }
@@ -365,8 +385,8 @@ final class StorageOverviewPage {
         int share = (int) Math.round(part * 100);
         int color = share >= 90 ? OVER : share >= 70 ? AMBER : ACCENT;
         String percent = slots > 0 ? share + "%" : "-";
-        graphics.drawString(font, trimAt(label, width - font.width(percent) - 6, x, y), x, y, TEXT, false);
-        graphics.drawString(font, percent, x + width - font.width(percent), y, slots > 0 ? color : MUTED, false);
+        LegacyGui.text(graphics, font, trimAt(label, width - font.width(percent) - 6, x, y), x, y, TEXT, false);
+        LegacyGui.text(graphics, font, percent, x + width - font.width(percent), y, slots > 0 ? color : MUTED, false);
 
         int barY = y + 11, barH = 8;
         graphics.fill(x, barY, x + width, barY + barH, PANEL_BORDER);
@@ -435,10 +455,10 @@ final class StorageOverviewPage {
         graphics.fill(x, y, x + width, y + 1, PANEL_BORDER);
         y += 6;
         String title = Tr.s("screen.dynamicvillages.storage.overview.no_bin_title", "No Discard Bin yet");
-        graphics.drawString(font, trimAt(title, width, x, y), x, y, TEXT, false);
+        LegacyGui.text(graphics, font, trimAt(title, width, x, y), x, y, TEXT, false);
         y += 13;
         for (FormattedCharSequence line : binHelpLines(width)) {
-            graphics.drawString(font, line, x, y, MUTED, false);
+            LegacyGui.text(graphics, font, line, x, y, MUTED, false);
             y += 10;
         }
         recipeRow(graphics, x, y + 4, width);
@@ -449,9 +469,9 @@ final class StorageOverviewPage {
         int plus = font.width("+"), equals = font.width("=");
         int slotX = x;
         slotX = recipeSlot(graphics, slotX, y, Items.BARREL) + 4;
-        graphics.drawString(font, "+", slotX, y + 5, MUTED, false);
+        LegacyGui.text(graphics, font, "+", slotX, y + 5, MUTED, false);
         slotX = recipeSlot(graphics, slotX + plus + 4, y, Items.LAVA_BUCKET) + 4;
-        graphics.drawString(font, "=", slotX, y + 5, MUTED, false);
+        LegacyGui.text(graphics, font, "=", slotX, y + 5, MUTED, false);
         recipeSlot(graphics, slotX + equals + 4, y, com.alex.test.ModItems.DISCARD_BIN.get());
     }
 
@@ -509,7 +529,7 @@ final class StorageOverviewPage {
     private int drawWrapped(GuiGraphics graphics, String text, int x, int y, int width, int maxY, int color) {
         for (FormattedCharSequence line : font.split(Component.literal(text), width)) {
             if (y + 9 > maxY) break;
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += 10;
         }
         return y;
@@ -519,7 +539,7 @@ final class StorageOverviewPage {
     List<Component> tooltip(int mouseX, int mouseY, boolean mayChange) {
         if (keepHelpHit(mouseX, mouseY)) return keepHelp();
         for (RecipeSlot slot : recipeSlots) {
-            if (inside(mouseX, mouseY, slot.x(), slot.y(), SLOT, SLOT)) return List.of(slot.item().getDescription());
+            if (inside(mouseX, mouseY, slot.x(), slot.y(), SLOT, SLOT)) return List.of(Legacy.itemName(slot.item()));
         }
         List<Component> meterLines = meterTooltip(mouseX, mouseY);
         if (meterLines != null) return meterLines;
@@ -613,6 +633,7 @@ final class StorageOverviewPage {
 
     /** The limit box's number, sent as the picked item's limit. */
     void applyLimit() {
+        keepLimitDigits();
         if (picked == null || limitBox.getValue().isEmpty()) return;
         int value;
         try {
@@ -625,9 +646,9 @@ final class StorageOverviewPage {
 
     private void send(int limit) {
         if (picked == null) return;
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(picked);
+        Identifier id = BuiltInRegistries.ITEM.getKey(picked);
         menu.setLimitLocally(id, limit);
-        PacketDistributor.sendToServer(new StorageRoomPayloads.SetLimit(menu.frameId(), id, limit));
+        ClientPacketDistributor.sendToServer(new StorageRoomPayloads.SetLimit(menu.frameId(), id, limit));
         feedback = limit < 0 ? Tr.s("screen.dynamicvillages.storage.overview.removed", "Limit removed")
                 : Tr.s("screen.dynamicvillages.storage.overview.saved", "Limit saved");
     }

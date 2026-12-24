@@ -11,7 +11,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.FireBlock;
@@ -148,7 +148,8 @@ public final class LandGuard {
      */
     public static void tameFireTick(FireBlock fire, BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         level.scheduleTick(pos, fire, 30 + random.nextInt(10));
-        if (!level.getGameRules().getBoolean(GameRules.RULE_DOFIRETICK)) return;
+        // 1.21.1's doFireTick check; 1.21.11's fire asks the spread radius around players instead (FireBlock.tick).
+        if (!level.canSpreadFireAround(pos)) return;
         if (!state.canSurvive(level, pos)) {
             level.removeBlock(pos, false);
             return;

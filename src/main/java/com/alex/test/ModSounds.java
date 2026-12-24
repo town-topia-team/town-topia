@@ -1,7 +1,7 @@
 package com.alex.test;
 
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -12,15 +12,15 @@ public final class ModSounds {
             DeferredRegister.create(Registries.SOUND_EVENT, DynamicVillages.MODID);
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_PIANO = SOUNDS.register(
             "bard_piano", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_piano")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "bard_piano")));
     /** The short violin piece a bard plays for the unhappiest villager nearby. */
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_SHOWOFF_VIOLIN = SOUNDS.register(
             "bard_showoff_violin", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_violin")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_violin")));
     /** A second violin serenade piece (showoff_violin_2.ogg, 6.875 s, mono), played through twice. */
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_SHOWOFF_VIOLIN_2 = SOUNDS.register(
             "bard_showoff_violin_2", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_violin_2")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_violin_2")));
     /** Three more short violin serenade pieces (showoff_violin_1/3/4.ogg, 6.875 s each, mono), each played through twice. */
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_SHOWOFF_VIOLIN_1 = simple("bard_showoff_violin_1");
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_SHOWOFF_VIOLIN_3 = simple("bard_showoff_violin_3");
@@ -41,7 +41,7 @@ public final class ModSounds {
     /** The bard's other serenade piece, on the upright bass (showoff_bass.ogg, 10.0 s, mono). */
     public static final DeferredHolder<SoundEvent, SoundEvent> BARD_SHOWOFF_BASS = SOUNDS.register(
             "bard_showoff_bass", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_bass")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "bard_showoff_bass")));
     /**
      * The tavern band's song, "Long Road Ahead": four parts of one 48.0 s piece
      * (long_road_ahead_*.ogg, mono, streamed), started on the same tick so they play together.
@@ -53,11 +53,11 @@ public final class ModSounds {
     /** The soft loop an enchanter's spell-weaving makes while it writes a book, heard by anyone near. */
     public static final DeferredHolder<SoundEvent, SoundEvent> ENCHANTER_ENCHANTING = SOUNDS.register(
             "enchanter_enchanting", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_enchanting")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_enchanting")));
     /** The ominous loop a player hears up close while an enchanter is in its trance (stereo, not placed). */
     public static final DeferredHolder<SoundEvent, SoundEvent> ENCHANTER_TRANCE = SOUNDS.register(
             "enchanter_trance", () -> SoundEvent.createVariableRangeEvent(
-                    ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_trance")));
+                    Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "enchanter_trance")));
     /** The soft magic a druid starts a tree with, once, faded out after 4 s (druid_casting_tree.ogg, 9.69 s, mono, heard 12 blocks). */
     public static final DeferredHolder<SoundEvent, SoundEvent> DRUID_CASTING_TREE = simple("druid_casting_tree");
     /** Played just before a druid's tree appears (druid_casting_tree_finish.ogg, 1.44 s, mono, loudest at 0.85 s). */
@@ -93,7 +93,7 @@ public final class ModSounds {
 
     private static DeferredHolder<SoundEvent, SoundEvent> simple(String id) {
         return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(
-                ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, id)));
+                Identifier.fromNamespaceAndPath(DynamicVillages.MODID, id)));
     }
 
     private ModSounds() {}

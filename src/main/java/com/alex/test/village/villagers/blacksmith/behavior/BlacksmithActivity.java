@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.blacksmith.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.NavGraph;
@@ -185,7 +187,7 @@ public final class BlacksmithActivity extends WorkActivity {
 
         String label() {
             return recipe != null
-                    ? recipe.result().getDescription().getString()
+                    ? Legacy.itemName(recipe.result()).getString()
                     : "recycle " + recycle.stack().getHoverName().getString();
         }
 
@@ -1625,10 +1627,10 @@ public final class BlacksmithActivity extends WorkActivity {
         int level = level(ctx);
         ItemStack made = VillageItemOwnership.produce(new ItemStack(recipe.result(), recipe.count()), ctx.mgr());
         boolean tempered = made.isDamageableItem()
-                && ctx.level().random.nextFloat() < BlacksmithBalance.temperedChance(level);
+                && ctx.level().getRandom().nextFloat() < BlacksmithBalance.temperedChance(level);
         if (tempered) {
             Holder<Enchantment> unbreaking = ctx.level().registryAccess()
-                    .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.UNBREAKING);
+                    .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.UNBREAKING);
             made.enchant(unbreaking, 1);
         }
         ctx.npc().getInventory().addItem(made);
@@ -1666,7 +1668,7 @@ public final class BlacksmithActivity extends WorkActivity {
         if (back > 0) CraftingBubble.made(ctx.level(), station, new ItemStack(salvage.material()), HEAD_TOP);
         diary(ctx, String.format("SMITH recycled %s at %d%% -> %d %s",
                 old.getHoverName().getString(), Math.round(ForgeRecycling.durabilityLeft(old) * 100),
-                back, salvage.material().getDescription().getString()));
+                back, Legacy.itemName(salvage.material()).getString()));
         ctx.brain().onBlacksmithExperience(ctx, BlacksmithBalance.RECYCLE_POINTS);
         workedThisSession = true;
     }
@@ -1676,9 +1678,9 @@ public final class BlacksmithActivity extends WorkActivity {
     /** Adds to the smith's running total of {@code material} and hands out the whole items. */
     private static int credit(Context ctx, Item material, float amount) {
         CompoundTag data = ctx.npc().getBrainData();
-        CompoundTag scrap = data.getCompound(TAG_SCRAP);
+        CompoundTag scrap = data.getCompoundOrEmpty(TAG_SCRAP);
         String key = BuiltInRegistries.ITEM.getKey(material).toString();
-        float total = scrap.getFloat(key) + amount;
+        float total = scrap.getFloatOr(key, 0f) + amount;
         int whole = (int) Math.floor(total + 1e-4f);
         scrap.putFloat(key, Math.max(0f, total - whole));
         data.put(TAG_SCRAP, scrap);
@@ -2046,9 +2048,9 @@ public final class BlacksmithActivity extends WorkActivity {
             pay.count();
 
             if (product.isDamageableItem()
-                    && ctx.level().random.nextFloat() < BlacksmithBalance.temperedChance(level)) {
+                    && ctx.level().getRandom().nextFloat() < BlacksmithBalance.temperedChance(level)) {
                 Holder<Enchantment> unbreaking = ctx.level().registryAccess()
-                        .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.UNBREAKING);
+                        .lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.UNBREAKING);
                 product.enchant(unbreaking, 1);
             }
             made.merge(recipe.result(), recipe.count(), Integer::sum);

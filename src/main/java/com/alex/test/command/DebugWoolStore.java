@@ -1,5 +1,7 @@
 package com.alex.test.command;
 
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -10,6 +12,8 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import com.alex.test.util.LegacySavedData;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -33,14 +37,13 @@ final class DebugWoolStore extends SavedData {
     /** Replaced by {@code /villager building wool}: room floors, doors, frames. */
     final Map<BlockPos, BlockState> buildings = new HashMap<>();
 
+    private static final SavedDataType<DebugWoolStore> FACTORY =
+            LegacySavedData.type(DATA_NAME, DebugWoolStore::new, DebugWoolStore::load, DebugWoolStore::save);
+
     static DebugWoolStore get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(DebugWoolStore::new,
-                        (tag, registries) -> load(tag, registries), null),
-                DATA_NAME);
+        return LegacySavedData.get(level, FACTORY);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.put(TAG_NODES, write(nodes));
         tag.put(TAG_BUILDINGS, write(buildings));
@@ -51,8 +54,8 @@ final class DebugWoolStore extends SavedData {
         DebugWoolStore store = new DebugWoolStore();
         HolderLookup.RegistryLookup<net.minecraft.world.level.block.Block> blocks =
                 registries.lookupOrThrow(Registries.BLOCK);
-        read(tag.getList(TAG_NODES, Tag.TAG_COMPOUND), blocks, store.nodes);
-        read(tag.getList(TAG_BUILDINGS, Tag.TAG_COMPOUND), blocks, store.buildings);
+        read(LegacyNbt.list(tag, TAG_NODES, Tag.TAG_COMPOUND), blocks, store.nodes);
+        read(LegacyNbt.list(tag, TAG_BUILDINGS, Tag.TAG_COMPOUND), blocks, store.buildings);
         return store;
     }
 
@@ -71,9 +74,9 @@ final class DebugWoolStore extends SavedData {
                              HolderLookup<net.minecraft.world.level.block.Block> blocks,
                              Map<BlockPos, BlockState> into) {
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag item = list.getCompound(i);
-            into.put(BlockPos.of(item.getLong("Pos")),
-                    NbtUtils.readBlockState(blocks, item.getCompound("State")));
+            CompoundTag item = list.getCompoundOrEmpty(i);
+            into.put(BlockPos.of(item.getLongOr("Pos", 0L)),
+                    com.alex.test.util.LegacyNbt.readBlockState(blocks, item.getCompoundOrEmpty("State")));
         }
     }
 }

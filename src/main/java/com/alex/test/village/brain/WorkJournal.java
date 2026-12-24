@@ -7,13 +7,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * The villager's Diary book (round 4 of
@@ -56,15 +57,15 @@ public final class WorkJournal {
         long today = EveningSchedule.dayIndex(dayTime);
         int part = partOf(dayTime);
         CompoundTag data = npc.getBrainData();
-        ListTag lines = data.getList(TAG, Tag.TAG_COMPOUND);
+        ListTag lines = LegacyNbt.list(data, TAG, Tag.TAG_COMPOUND);
         // Older than yesterday goes first: the book only ever shows two days.
         for (int i = lines.size() - 1; i >= 0; i--) {
-            if (lines.getCompound(i).getLong("d") < today - 1) lines.remove(i);
+            if (lines.getCompoundOrEmpty(i).getLongOr("d", 0L) < today - 1) lines.remove(i);
         }
         for (int i = 0; i < lines.size(); i++) {
-            CompoundTag line = lines.getCompound(i);
-            if (line.getLong("d") == today && line.getByte("p") == part && reason.name().equals(line.getString("r"))) {
-                line.putInt("n", Math.min(999, line.getInt("n") + 1));
+            CompoundTag line = lines.getCompoundOrEmpty(i);
+            if (line.getLongOr("d", 0L) == today && line.getByteOr("p", (byte) 0) == part && reason.name().equals(line.getStringOr("r", ""))) {
+                line.putInt("n", Math.min(999, line.getIntOr("n", 0) + 1));
                 data.put(TAG, lines);
                 return;
             }
@@ -82,14 +83,14 @@ public final class WorkJournal {
     /** Today's and yesterday's lines, oldest first. */
     public static List<Line> read(NpcEntity npc, long dayTime) {
         long today = EveningSchedule.dayIndex(dayTime);
-        ListTag lines = npc.getBrainData().getList(TAG, Tag.TAG_COMPOUND);
+        ListTag lines = LegacyNbt.list(npc.getBrainData(), TAG, Tag.TAG_COMPOUND);
         List<Line> out = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
-            CompoundTag line = lines.getCompound(i);
-            long ago = today - line.getLong("d");
-            WorkReason reason = WorkReason.byName(line.getString("r"));
+            CompoundTag line = lines.getCompoundOrEmpty(i);
+            long ago = today - line.getLongOr("d", 0L);
+            WorkReason reason = WorkReason.byName(line.getStringOr("r", ""));
             if (ago < 0 || ago > 1 || reason == WorkReason.NONE) continue;
-            out.add(new Line(reason, (int) ago, Math.floorMod(line.getByte("p"), 4), Math.max(1, line.getInt("n"))));
+            out.add(new Line(reason, (int) ago, Math.floorMod(line.getByteOr("p", (byte) 0), 4), Math.max(1, line.getIntOr("n", 0))));
         }
         return out;
     }
@@ -130,13 +131,13 @@ public final class WorkJournal {
         DiaryBook.add(npc, dayTime, "BANK", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString(), Integer.toString(count));
         long today = EveningSchedule.dayIndex(dayTime);
         CompoundTag data = npc.getBrainData();
-        ListTag days = data.getList(TAG_GOOD, Tag.TAG_COMPOUND);
+        ListTag days = LegacyNbt.list(data, TAG_GOOD, Tag.TAG_COMPOUND);
         for (int i = days.size() - 1; i >= 0; i--) {
-            if (days.getCompound(i).getLong("d") < today - 1) days.remove(i);
+            if (days.getCompoundOrEmpty(i).getLongOr("d", 0L) < today - 1) days.remove(i);
         }
         CompoundTag day = null;
         for (int i = 0; i < days.size(); i++) {
-            if (days.getCompound(i).getLong("d") == today) day = days.getCompound(i);
+            if (days.getCompoundOrEmpty(i).getLongOr("d", 0L) == today) day = days.getCompoundOrEmpty(i);
         }
         if (day == null) {
             day = new CompoundTag();
@@ -144,11 +145,11 @@ public final class WorkJournal {
             day.put("i", new CompoundTag());
             days.add(day);
         }
-        day.putInt("t", Math.min(99_999, day.getInt("t") + count));
-        CompoundTag items = day.getCompound("i");
+        day.putInt("t", Math.min(99_999, day.getIntOr("t", 0) + count));
+        CompoundTag items = day.getCompoundOrEmpty("i");
         String id = BuiltInRegistries.ITEM.getKey(item).toString();
         if (items.contains(id) || items.size() < GOOD_KINDS) {
-            items.putInt(id, Math.min(99_999, items.getInt(id) + count));
+            items.putInt(id, Math.min(99_999, items.getIntOr(id, 0) + count));
         }
         day.put("i", items);
         data.put(TAG_GOOD, days);
@@ -157,23 +158,23 @@ public final class WorkJournal {
     /** Today's and yesterday's good line, today first; a day with nothing banked has none. */
     public static List<Good> readGood(NpcEntity npc, long dayTime) {
         long today = EveningSchedule.dayIndex(dayTime);
-        ListTag days = npc.getBrainData().getList(TAG_GOOD, Tag.TAG_COMPOUND);
+        ListTag days = LegacyNbt.list(npc.getBrainData(), TAG_GOOD, Tag.TAG_COMPOUND);
         List<Good> out = new ArrayList<>();
         for (int ago = 0; ago <= 1; ago++) {
             for (int i = 0; i < days.size(); i++) {
-                CompoundTag day = days.getCompound(i);
-                if (today - day.getLong("d") != ago) continue;
-                CompoundTag items = day.getCompound("i");
+                CompoundTag day = days.getCompoundOrEmpty(i);
+                if (today - day.getLongOr("d", 0L) != ago) continue;
+                CompoundTag items = day.getCompoundOrEmpty("i");
                 Item best = null;
                 int bestCount = 0;
-                for (String key : items.getAllKeys()) {
-                    ResourceLocation id = ResourceLocation.tryParse(key);
-                    Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.get(id);
-                    if (item == Items.AIR || items.getInt(key) <= bestCount) continue;
+                for (String key : items.keySet()) {
+                    Identifier id = Identifier.tryParse(key);
+                    Item item = id == null ? Items.AIR : BuiltInRegistries.ITEM.getValue(id);
+                    if (item == Items.AIR || items.getIntOr(key, 0) <= bestCount) continue;
                     best = item;
-                    bestCount = items.getInt(key);
+                    bestCount = items.getIntOr(key, 0);
                 }
-                if (best != null) out.add(new Good(ago, best, bestCount, Math.max(bestCount, day.getInt("t"))));
+                if (best != null) out.add(new Good(ago, best, bestCount, Math.max(bestCount, day.getIntOr("t", 0))));
             }
         }
         return out;

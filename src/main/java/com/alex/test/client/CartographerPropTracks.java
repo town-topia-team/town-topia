@@ -2,14 +2,15 @@ package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.FileToIdConverter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.util.ExtraCodecs;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.Mth;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -26,7 +27,7 @@ import java.util.Map;
  * written by tools/cartographer). Read once per resource reload into plain numbers; {@link CartographerProps} draws along
  * them. A clip whose file is missing or wrong is named once in the log and draws no things.
  */
-final class CartographerPropTracks extends SimpleJsonResourceReloadListener {
+final class CartographerPropTracks extends SimpleJsonResourceReloadListener<JsonElement> {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -91,7 +92,7 @@ final class CartographerPropTracks extends SimpleJsonResourceReloadListener {
     }
 
     CartographerPropTracks() {
-        super(new Gson(), "cartographer_props");
+        super(ExtraCodecs.JSON, FileToIdConverter.json("cartographer_props"));
     }
 
     /** The things of {@code state}'s clip, or null when it has none. */
@@ -101,12 +102,12 @@ final class CartographerPropTracks extends SimpleJsonResourceReloadListener {
     }
 
     @Override
-    protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
+    protected void apply(Map<Identifier, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
         Clip[] read = new Clip[VillagerAnimationState.values().length];
         for (VillagerAnimationState state : VillagerAnimationState.values()) {
             if (!state.isCartoWork()) continue;
             String name = state.name().toLowerCase(Locale.ROOT);
-            JsonElement file = files.get(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
+            JsonElement file = files.get(Identifier.fromNamespaceAndPath(DynamicVillages.MODID, name));
             try {
                 if (file == null) throw new IllegalArgumentException("no readable file");
                 read[state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state);

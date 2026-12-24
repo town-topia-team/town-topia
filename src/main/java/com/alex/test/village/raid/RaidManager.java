@@ -1,5 +1,11 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.util.Legacy;
+
+import com.alex.test.util.LegacyNbt;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.village.VillageDays;
@@ -1089,7 +1095,7 @@ public final class RaidManager {
         BlockPos centre = RaidCamp.builtCentre(village);
         if (centre == null) return new boolean[]{false, false};
         var biome = level.getBiome(centre);
-        boolean snowy = biome.value().coldEnoughToSnow(centre);
+        boolean snowy = biome.value().coldEnoughToSnow(centre, level.getSeaLevel());
         boolean swamp = biome.is(net.minecraft.world.level.biome.Biomes.SWAMP)
                 || biome.is(net.minecraft.world.level.biome.Biomes.MANGROVE_SWAMP);
         return new boolean[]{snowy, swamp};
@@ -1218,7 +1224,7 @@ public final class RaidManager {
             // every 10 s, until the give-up deadline says so in chat. Calling it off here
             // made a warned raid vanish without a word.
             if (campTries > CAMP_TRIES_MAX && campTries % 10 != 0) return;
-            findSides(level, HORDE_SIDES_MIN + level.random.nextInt(HORDE_SIDES_MAX - HORDE_SIDES_MIN + 1));
+            findSides(level, HORDE_SIDES_MIN + level.getRandom().nextInt(HORDE_SIDES_MAX - HORDE_SIDES_MIN + 1));
             if (sides.isEmpty()) {
                 if (campTries == CAMP_TRIES_MAX) {
                     LOGGER.info("[Raid {}] no side for the horde after {} tries; still looking", shortId(), campTries);
@@ -1256,7 +1262,7 @@ public final class RaidManager {
     }
 
     private double sideAngle(ServerLevel level, int side, int count) {
-        return campAngle + side * (Math.PI * 2 / count) + (level.random.nextDouble() - 0.5) * 0.6;
+        return campAngle + side * (Math.PI * 2 / count) + (level.getRandom().nextDouble() - 0.5) * 0.6;
     }
 
     /** Where the camp is, or will be, seen from the village: one way, or two for a raid from several sides. */
@@ -1780,7 +1786,7 @@ public final class RaidManager {
         if (!com.alex.test.Config.raidsEnabled()) return refuseOmen(player, Tr.c("chat.dynamicvillages.raid.omen_refused.server_off",
                 "Raids are turned off on this server."));
         if (level.getDifficulty() == Difficulty.PEACEFUL
-                || level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DISABLE_RAIDS)) {
+                || !level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.RAIDS)) {
             return refuseOmen(player, null);
         }
         if (RaidCamp.builtCentre(village) == null || grownVillagers() < OMEN_MIN_VILLAGERS) {
@@ -2169,9 +2175,9 @@ public final class RaidManager {
             raider.goalSelector.addGoal(2, new RaidWitchHealGoal(witch, this));
         }
         // Riders shoot the village's farm animals too.
-        if (faction == RaidFaction.RIDERS && raider instanceof net.minecraft.world.entity.monster.AbstractSkeleton) {
+        if (faction == RaidFaction.RIDERS && raider instanceof net.minecraft.world.entity.monster.skeleton.AbstractSkeleton) {
             raider.targetSelector.addGoal(4, new net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal<>(
-                    raider, net.minecraft.world.entity.animal.Animal.class, 10, true, false, this::isFarmAnimal));
+                    raider, net.minecraft.world.entity.animal.Animal.class, 10, true, false, (target, lvl) -> isFarmAnimal(target)));
         }
         // Wooden doors open for them, as for vanilla raiders in a raid (they leave them open).
         // A ravager is too big for doorways and stays outside.
@@ -2386,10 +2392,10 @@ public final class RaidManager {
         if (gold > 0) names.add(Tr.c("chat.dynamicvillages.raid.spoils.gold", "%s gold", gold));
         if (RaidOmenMath.enchantedBook(omenLevel)) {
             // An enchanting table's choice of enchantments, at level 20 for III and 5 more for each level after.
-            ItemStack book = net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(level.random,
+            ItemStack book = net.minecraft.world.item.enchantment.EnchantmentHelper.enchantItem(level.getRandom(),
                     new ItemStack(Items.BOOK), 20 + 5 * (omenLevel - 3), level.registryAccess(),
-                    level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
-                            .getTag(net.minecraft.tags.EnchantmentTags.IN_ENCHANTING_TABLE));
+                    level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+                            .get(net.minecraft.tags.EnchantmentTags.IN_ENCHANTING_TABLE));
             stacks.add(book);
             names.add(Tr.c("chat.dynamicvillages.raid.spoils.book", "a book"));
         }
@@ -2828,7 +2834,7 @@ public final class RaidManager {
             double worth = kind == RaiderKind.WARLORD ? 1.0
                     : RaidMath.dropWorth(kind.cost(), twists.contains(RaidTwist.ELITE_GEAR), challenge);
             int dropped = RaidMath.rollDrop(worth, raider.getRandom().nextDouble());
-            for (ItemStack emeralds : RaidEmeralds.make(village, dropped)) raider.spawnAtLocation(emeralds, 0.5F);
+            for (ItemStack emeralds : RaidEmeralds.make(village, dropped)) raider.spawnAtLocation((net.minecraft.server.level.ServerLevel) raider.level(), emeralds, 0.5F);
         }
         missingSince.remove(raiderId);
         if (RaidLoot.isCarrying(raider)) {
@@ -2866,7 +2872,7 @@ public final class RaidManager {
         }
         return entity instanceof net.minecraft.world.entity.player.Player
                 || entity instanceof com.alex.test.entity.NpcEntity
-                || entity instanceof net.minecraft.world.entity.animal.IronGolem;
+                || entity instanceof net.minecraft.world.entity.animal.golem.IronGolem;
     }
 
     /**
@@ -3209,7 +3215,7 @@ public final class RaidManager {
      */
     void trampleUnder(PathfinderMob rider) {
         if (faction != RaidFaction.RIDERS || !(rider.level() instanceof ServerLevel level)) return;
-        if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)) return;
+        if (!level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.MOB_GRIEFING)) return;
         Entity mount = rider.getVehicle() != null ? rider.getVehicle() : rider;
         BlockPos feet = mount.blockPosition();
         int broken = 0;
@@ -3239,11 +3245,11 @@ public final class RaidManager {
 
     /** Farm animals a rider goes for, inside the village. */
     private boolean isFarmAnimal(net.minecraft.world.entity.LivingEntity entity) {
-        return (entity instanceof net.minecraft.world.entity.animal.Cow
-                || entity instanceof net.minecraft.world.entity.animal.Sheep
-                || entity instanceof net.minecraft.world.entity.animal.Pig
-                || entity instanceof net.minecraft.world.entity.animal.Chicken
-                || entity instanceof net.minecraft.world.entity.animal.Rabbit
+        return (entity instanceof net.minecraft.world.entity.animal.cow.Cow
+                || entity instanceof net.minecraft.world.entity.animal.sheep.Sheep
+                || entity instanceof net.minecraft.world.entity.animal.pig.Pig
+                || entity instanceof net.minecraft.world.entity.animal.chicken.Chicken
+                || entity instanceof net.minecraft.world.entity.animal.rabbit.Rabbit
                 || entity instanceof net.minecraft.world.entity.animal.goat.Goat)
                 && village.contains(entity.blockPosition());
     }
@@ -3259,7 +3265,7 @@ public final class RaidManager {
         if (wins != 1 && wins % 5 != 0) return;
         BlockPos at = RaidTrophies.give(village, level, kind);
         if (at == null) return;
-        Component name = RaidTrophies.itemFor(kind).getDescription();
+        Component name = Legacy.itemName(RaidTrophies.itemFor(kind));
         RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GOLD,
                 Tr.c("chat.dynamicvillages.raid.trophy", "A trophy for the Town Hall: the %s is waiting for you. "
                         + "Hang it in an item frame there.", name), at);
@@ -3280,7 +3286,7 @@ public final class RaidManager {
             fame = Math.min(RaidMath.MAX_FAME, fame + 2);
             RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GOLD,
                     Tr.c("chat.dynamicvillages.raid.trophy_hung", "The %s hangs in the Town Hall. The village is prouder: +2 fame.",
-                            RaidTrophies.itemFor(kind).getDescription()), null);
+                            Legacy.itemName(RaidTrophies.itemFor(kind))), null);
             dirty();
         }
     }
@@ -3300,7 +3306,7 @@ public final class RaidManager {
         net.minecraft.world.entity.raid.Raid raid = raider.getCurrentRaid();
         // A raid already over (celebrating, or reloaded within its last 30 s) was scored already.
         if (raid == null || raid.isOver() || raid.isStopped()) return;
-        if (!challengeActive || challengeVanillaId != raid.getId()) startChallenge(level, raid);
+        if (!challengeActive || challengeVanillaId != vanillaId(level, raid)) startChallenge(level, raid);
         UUID id = raider.getUUID();
         if (challengeRaiders.add(id)) {
             RaidSpawner.Tagged tag = RaidSpawner.tagOf(raider);
@@ -3313,13 +3319,18 @@ public final class RaidManager {
         ensureOrders(raider, CHALLENGE_GOAL_PRIORITY);
     }
 
+    /** 1.21.1 {@code raid.getId()}: its number in the level's raid list (1.21.11 keeps it only there); -1 if not in it. */
+    private static int vanillaId(ServerLevel level, net.minecraft.world.entity.raid.Raid raid) {
+        return level.getRaids().getId(raid).orElse(-1);
+    }
+
     private void startChallenge(ServerLevel level, net.minecraft.world.entity.raid.Raid raid) {
         long day = currentDay(level);
         // One raid at a time: ours, if any, makes way quietly and comes later.
         if (stage != Stage.IDLE) cancel(level, day, null);
         schedule.postponeTo(day + 2);
         challengeActive = true;
-        challengeVanillaId = raid.getId();
+        challengeVanillaId = vanillaId(level, raid);
         challengeTag = UUID.randomUUID();
         challengeCamp = null;
         challengeRaiders.clear();
@@ -3860,7 +3871,7 @@ public final class RaidManager {
         tag.put("trophiesHung", hung);
         tag.putBoolean("challengeActive", challengeActive);
         tag.putInt("challengeVanillaId", challengeVanillaId);
-        if (challengeTag != null) tag.putUUID("challengeTag", challengeTag);
+        if (challengeTag != null) LegacyNbt.putUUID(tag, "challengeTag", challengeTag);
         if (challengeCamp != null) tag.putLong("challengeCamp", challengeCamp.asLong());
         if (challengeActive) {
             tag.putInt("villagersAtStart", villagersAtStart);
@@ -3905,7 +3916,7 @@ public final class RaidManager {
         tag.put("record", records);
         if (stage == Stage.IDLE || raidId == null) return tag;
 
-        tag.putUUID("raidId", raidId);
+        LegacyNbt.putUUID(tag, "raidId", raidId);
         tag.putLong("attackDay", attackDay);
         tag.putInt("budget", budget);
         tag.putInt("tier", tier);
@@ -3927,9 +3938,9 @@ public final class RaidManager {
         tag.putInt("beaten", beaten);
         tag.putInt("deaths", deaths);
         tag.putInt("escaped", escaped);
-        if (leaderId != null) tag.putUUID("leader", leaderId);
+        if (leaderId != null) LegacyNbt.putUUID(tag, "leader", leaderId);
         tag.putBoolean("leaderDown", leaderDown);
-        if (warlordId != null) tag.putUUID("warlord", warlordId);
+        if (warlordId != null) LegacyNbt.putUUID(tag, "warlord", warlordId);
         tag.putBoolean("warlordDown", warlordDown);
         tag.putBoolean("pulledBack", pulledBack);
         tag.putBoolean("retreatBeaten", retreatBeaten);
@@ -3941,7 +3952,7 @@ public final class RaidManager {
         tag.putDouble("stolenValue", stolenValue);
         tag.putInt("stacksLost", stacksLost);
         tag.putBoolean("lootAlarmSent", lootAlarmSent);
-        if (scoutId != null) tag.putUUID("scout", scoutId);
+        if (scoutId != null) LegacyNbt.putUUID(tag, "scout", scoutId);
         if (scoutPost != null) tag.putLong("scoutPost", scoutPost.asLong());
         tag.putBoolean("scoutDown", scoutDown);
         ListTag twistList = new ListTag();
@@ -3952,8 +3963,8 @@ public final class RaidManager {
         tag.putInt("totalSpawned", totalSpawned);
         tag.putInt("animalsKilled", animalsKilled);
         tag.putInt("cropsLost", cropsLost);
-        if (snatcherId != null) tag.putUUID("snatcher", snatcherId);
-        if (captiveId != null) tag.putUUID("captive", captiveId);
+        if (snatcherId != null) LegacyNbt.putUUID(tag, "snatcher", snatcherId);
+        if (captiveId != null) LegacyNbt.putUUID(tag, "captive", captiveId);
         tag.putBoolean("captiveAtCamp", captiveAtCamp);
         tag.putLong("capturedAt", capturedAt);
         tag.putInt("taken", taken);
@@ -3964,15 +3975,15 @@ public final class RaidManager {
         tag.putLong("omenHornAt", omenHornAt);
         tag.putLong("waveClearedAt", waveClearedAt);
         ListTag omenList = new ListTag();
-        for (UUID id : omenPlayers) omenList.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (UUID id : omenPlayers) omenList.add(com.alex.test.util.LegacyNbt.createUUID(id));
         tag.put("omenPlayers", omenList);
         ListTag fighterList = new ListTag();
-        for (UUID id : fighters) fighterList.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (UUID id : fighters) fighterList.add(com.alex.test.util.LegacyNbt.createUUID(id));
         tag.put("fighters", fighterList);
         ListTag raiders = new ListTag();
         for (Map.Entry<UUID, RaiderKind> entry : alive.entrySet()) {
             CompoundTag raider = new CompoundTag();
-            raider.putUUID("id", entry.getKey());
+            LegacyNbt.putUUID(raider, "id", entry.getKey());
             raider.putString("kind", entry.getValue().name());
             raiders.add(raider);
         }
@@ -3984,155 +3995,155 @@ public final class RaidManager {
     public void load(@Nullable CompoundTag tag) {
         loaded = true;
         if (tag == null || tag.isEmpty()) return;
-        schedule.restore(tag.contains("firstDay") ? tag.getLong("firstDay") : -1,
-                tag.contains("nextRaidDay") ? tag.getLong("nextRaidDay") : -1);
-        lastSeenDay = tag.contains("lastSeenDay") ? tag.getLong("lastSeenDay") : Long.MIN_VALUE;
-        mayorUsed = tag.getBoolean("mayorUsed");
-        fame = tag.getInt("fame");
-        fameDecayDay = tag.contains("fameDecayDay") ? tag.getLong("fameDecayDay") : Long.MIN_VALUE;
+        schedule.restore(tag.contains("firstDay") ? tag.getLongOr("firstDay", 0L) : -1,
+                tag.contains("nextRaidDay") ? tag.getLongOr("nextRaidDay", 0L) : -1);
+        lastSeenDay = tag.contains("lastSeenDay") ? tag.getLongOr("lastSeenDay", 0L) : Long.MIN_VALUE;
+        mayorUsed = tag.getBooleanOr("mayorUsed", false);
+        fame = tag.getIntOr("fame", 0);
+        fameDecayDay = tag.contains("fameDecayDay") ? tag.getLongOr("fameDecayDay", 0L) : Long.MIN_VALUE;
         factionWins.clear();
-        CompoundTag wins = tag.getCompound("factionWins");
-        for (String key : wins.getAllKeys()) factionWins.put(RaidFaction.byName(key), wins.getInt(key));
+        CompoundTag wins = tag.getCompoundOrEmpty("factionWins");
+        for (String key : wins.keySet()) factionWins.put(RaidFaction.byName(key), wins.getIntOr(key, 0));
         trophiesHung.clear();
-        ListTag hung = tag.getList("trophiesHung", Tag.TAG_STRING);
-        for (int i = 0; i < hung.size(); i++) trophiesHung.add(RaidFaction.byName(hung.getString(i)));
-        challengeActive = tag.getBoolean("challengeActive");
-        challengeVanillaId = tag.contains("challengeVanillaId") ? tag.getInt("challengeVanillaId") : -1;
-        challengeTag = tag.hasUUID("challengeTag") ? tag.getUUID("challengeTag") : null;
-        challengeCamp = tag.contains("challengeCamp") ? BlockPos.of(tag.getLong("challengeCamp")) : null;
+        ListTag hung = LegacyNbt.list(tag, "trophiesHung", Tag.TAG_STRING);
+        for (int i = 0; i < hung.size(); i++) trophiesHung.add(RaidFaction.byName(hung.getStringOr(i, "")));
+        challengeActive = tag.getBooleanOr("challengeActive", false);
+        challengeVanillaId = tag.contains("challengeVanillaId") ? tag.getIntOr("challengeVanillaId", 0) : -1;
+        challengeTag = LegacyNbt.hasUUID(tag, "challengeTag") ? LegacyNbt.getUUID(tag, "challengeTag") : null;
+        challengeCamp = tag.contains("challengeCamp") ? BlockPos.of(tag.getLongOr("challengeCamp", 0L)) : null;
         if (challengeActive) {
-            villagersAtStart = tag.getInt("villagersAtStart");
-            lootCap = tag.getDouble("lootCap");
-            stolenValue = tag.getDouble("stolenValue");
-            stacksLost = tag.getInt("stacksLost");
-            beaten = tag.getInt("beaten");
-            deaths = tag.getInt("deaths");
-            escaped = tag.getInt("escaped");
+            villagersAtStart = tag.getIntOr("villagersAtStart", 0);
+            lootCap = tag.getDoubleOr("lootCap", 0d);
+            stolenValue = tag.getDoubleOr("stolenValue", 0d);
+            stacksLost = tag.getIntOr("stacksLost", 0);
+            beaten = tag.getIntOr("beaten", 0);
+            deaths = tag.getIntOr("deaths", 0);
+            escaped = tag.getIntOr("escaped", 0);
         }
-        raidsSeen = tag.getInt("raidsSeen");
-        raidsWon = tag.getInt("raidsWon");
-        bestOmenWon = tag.getInt("bestOmenWon");
-        lastOmenSpoilsDay = tag.contains("lastOmenSpoilsDay") ? tag.getLong("lastOmenSpoilsDay") : Long.MIN_VALUE;
-        generation = tag.getInt("generation");
+        raidsSeen = tag.getIntOr("raidsSeen", 0);
+        raidsWon = tag.getIntOr("raidsWon", 0);
+        bestOmenWon = tag.getIntOr("bestOmenWon", 0);
+        lastOmenSpoilsDay = tag.contains("lastOmenSpoilsDay") ? tag.getLongOr("lastOmenSpoilsDay", 0L) : Long.MIN_VALUE;
+        generation = tag.getIntOr("generation", 0);
         campBlocks.clear();
         campBlocks.addAll(RaidCamp.load(tag, "campBlocks"));
-        trace.load(tag.getCompound("trace"));
-        packUpDay = tag.contains("packUpDay") ? tag.getLong("packUpDay") : Long.MIN_VALUE;
-        camp = tag.contains("camp") ? BlockPos.of(tag.getLong("camp")) : null;
+        trace.load(tag.getCompoundOrEmpty("trace"));
+        packUpDay = tag.contains("packUpDay") ? tag.getLongOr("packUpDay", 0L) : Long.MIN_VALUE;
+        camp = tag.contains("camp") ? BlockPos.of(tag.getLongOr("camp", 0L)) : null;
         record.clear();
-        ListTag records = tag.getList("record", Tag.TAG_COMPOUND);
+        ListTag records = LegacyNbt.list(tag, "record", Tag.TAG_COMPOUND);
         for (int i = 0; i < records.size(); i++) {
-            CompoundTag entry = records.getCompound(i);
-            RaidResult result = RaidResult.byName(entry.getString("result"));
+            CompoundTag entry = records.getCompoundOrEmpty(i);
+            RaidResult result = RaidResult.byName(entry.getStringOr("result", ""));
             if (result == null) continue;
-            record.add(new Record(entry.getLong("day"), RaidFaction.byName(entry.getString("faction")), result,
-                    entry.getInt("beaten"), entry.getInt("deaths"), entry.getInt("escaped"), entry.getInt("stacksLost"),
-                    entry.getInt("omenLevel")));
+            record.add(new Record(entry.getLongOr("day", 0L), RaidFaction.byName(entry.getStringOr("faction", "")), result,
+                    entry.getIntOr("beaten", 0), entry.getIntOr("deaths", 0), entry.getIntOr("escaped", 0), entry.getIntOr("stacksLost", 0),
+                    entry.getIntOr("omenLevel", 0)));
         }
-        faction = RaidFaction.byName(tag.getString("faction"));
+        faction = RaidFaction.byName(tag.getStringOr("faction", ""));
         omenLevel = 0;
         omenHornAt = 0;
         waveClearedAt = -1;
         omenPlayers.clear();
         recentFactions.clear();
-        ListTag recent = tag.getList("recentFactions", Tag.TAG_STRING);
+        ListTag recent = LegacyNbt.list(tag, "recentFactions", Tag.TAG_STRING);
         for (int i = 0; i < recent.size() && i < RECENT_FACTIONS; i++) {
-            recentFactions.add(RaidFaction.byName(recent.getString(i)));
+            recentFactions.add(RaidFaction.byName(recent.getStringOr(i, "")));
         }
         sides.clear();
-        ListTag sideList = tag.getList("sides", Tag.TAG_LONG);
+        ListTag sideList = LegacyNbt.list(tag, "sides", Tag.TAG_LONG);
         for (int i = 0; i < sideList.size(); i++) {
-            if (sideList.get(i) instanceof net.minecraft.nbt.LongTag side) sides.add(BlockPos.of(side.getAsLong()));
+            if (sideList.get(i) instanceof net.minecraft.nbt.LongTag side) sides.add(BlockPos.of(side.longValue()));
         }
 
         Stage saved;
         try {
-            saved = Stage.valueOf(tag.getString("stage"));
+            saved = Stage.valueOf(tag.getStringOr("stage", ""));
         } catch (IllegalArgumentException e) {
             saved = Stage.IDLE;
         }
-        if (saved == Stage.IDLE || !tag.hasUUID("raidId")) {
+        if (saved == Stage.IDLE || !LegacyNbt.hasUUID(tag, "raidId")) {
             stage = Stage.IDLE;
             return;
         }
         stage = saved;
-        raidId = tag.getUUID("raidId");
-        attackDay = tag.getLong("attackDay");
-        budget = tag.getInt("budget");
-        tier = Math.max(1, tag.getInt("tier"));
-        defense = tag.getDouble("defense");
-        villagersAtStart = tag.getInt("villagersAtStart");
-        defendersAtStart = tag.getInt("defendersAtStart");
-        campAngle = tag.getDouble("campAngle");
-        sizeWord = tag.getString("sizeWord");
+        raidId = LegacyNbt.getUUID(tag, "raidId");
+        attackDay = tag.getLongOr("attackDay", 0L);
+        budget = tag.getIntOr("budget", 0);
+        tier = Math.max(1, tag.getIntOr("tier", 0));
+        defense = tag.getDoubleOr("defense", 0d);
+        villagersAtStart = tag.getIntOr("villagersAtStart", 0);
+        defendersAtStart = tag.getIntOr("defendersAtStart", 0);
+        campAngle = tag.getDoubleOr("campAngle", 0d);
+        sizeWord = tag.getStringOr("sizeWord", "");
         waves = new ArrayList<>();
-        ListTag waveList = tag.getList("waves", Tag.TAG_STRING);
+        ListTag waveList = LegacyNbt.list(tag, "waves", Tag.TAG_STRING);
         for (int i = 0; i < waveList.size(); i++) {
             List<RaiderKind> wave = new ArrayList<>();
-            for (String name : waveList.getString(i).split(",")) {
+            for (String name : waveList.getStringOr(i, "").split(",")) {
                 RaiderKind kind = RaiderKind.byName(name);
                 if (kind != null) wave.add(kind);
             }
             if (!wave.isEmpty()) waves.add(wave);
         }
-        wavesSent = Math.min(tag.getInt("wavesSent"), waves.size());
-        totalPlanned = tag.getInt("totalPlanned");
-        lastWaveSize = tag.getInt("lastWaveSize");
-        beaten = tag.getInt("beaten");
-        deaths = tag.getInt("deaths");
-        escaped = tag.getInt("escaped");
-        leaderId = tag.hasUUID("leader") ? tag.getUUID("leader") : null;
-        leaderDown = tag.getBoolean("leaderDown");
-        warlordId = tag.hasUUID("warlord") ? tag.getUUID("warlord") : null;
-        warlordDown = tag.getBoolean("warlordDown");
-        pulledBack = tag.getBoolean("pulledBack");
-        retreatBeaten = tag.getBoolean("retreatBeaten");
-        campBuiltAt = tag.getLong("campBuiltAt");
-        hornAt = tag.getLong("hornAt");
-        lastWaveAt = tag.getLong("lastWaveAt");
-        retreatSince = tag.getLong("retreatSince");
-        lootCap = tag.getDouble("lootCap");
-        stolenValue = tag.getDouble("stolenValue");
-        stacksLost = tag.getInt("stacksLost");
-        lootAlarmSent = tag.getBoolean("lootAlarmSent");
-        scoutId = tag.hasUUID("scout") ? tag.getUUID("scout") : null;
-        scoutPost = tag.contains("scoutPost") ? BlockPos.of(tag.getLong("scoutPost")) : null;
-        scoutDown = tag.getBoolean("scoutDown");
+        wavesSent = Math.min(tag.getIntOr("wavesSent", 0), waves.size());
+        totalPlanned = tag.getIntOr("totalPlanned", 0);
+        lastWaveSize = tag.getIntOr("lastWaveSize", 0);
+        beaten = tag.getIntOr("beaten", 0);
+        deaths = tag.getIntOr("deaths", 0);
+        escaped = tag.getIntOr("escaped", 0);
+        leaderId = LegacyNbt.hasUUID(tag, "leader") ? LegacyNbt.getUUID(tag, "leader") : null;
+        leaderDown = tag.getBooleanOr("leaderDown", false);
+        warlordId = LegacyNbt.hasUUID(tag, "warlord") ? LegacyNbt.getUUID(tag, "warlord") : null;
+        warlordDown = tag.getBooleanOr("warlordDown", false);
+        pulledBack = tag.getBooleanOr("pulledBack", false);
+        retreatBeaten = tag.getBooleanOr("retreatBeaten", false);
+        campBuiltAt = tag.getLongOr("campBuiltAt", 0L);
+        hornAt = tag.getLongOr("hornAt", 0L);
+        lastWaveAt = tag.getLongOr("lastWaveAt", 0L);
+        retreatSince = tag.getLongOr("retreatSince", 0L);
+        lootCap = tag.getDoubleOr("lootCap", 0d);
+        stolenValue = tag.getDoubleOr("stolenValue", 0d);
+        stacksLost = tag.getIntOr("stacksLost", 0);
+        lootAlarmSent = tag.getBooleanOr("lootAlarmSent", false);
+        scoutId = LegacyNbt.hasUUID(tag, "scout") ? LegacyNbt.getUUID(tag, "scout") : null;
+        scoutPost = tag.contains("scoutPost") ? BlockPos.of(tag.getLongOr("scoutPost", 0L)) : null;
+        scoutDown = tag.getBooleanOr("scoutDown", false);
         twists.clear();
-        ListTag twistList = tag.getList("twists", Tag.TAG_STRING);
+        ListTag twistList = LegacyNbt.list(tag, "twists", Tag.TAG_STRING);
         for (int i = 0; i < twistList.size(); i++) {
-            RaidTwist twist = RaidTwist.byName(twistList.getString(i));
+            RaidTwist twist = RaidTwist.byName(twistList.getStringOr(i, ""));
             if (twist != null && !twists.contains(twist)) twists.add(twist);
         }
-        twistsRevealed = tag.getBoolean("twistsRevealed");
-        curfewSent = tag.getBoolean("curfewSent");
-        totalSpawned = tag.getInt("totalSpawned");
-        animalsKilled = tag.getInt("animalsKilled");
-        cropsLost = tag.getInt("cropsLost");
-        snatcherId = tag.hasUUID("snatcher") ? tag.getUUID("snatcher") : null;
-        captiveId = tag.hasUUID("captive") ? tag.getUUID("captive") : null;
-        captiveAtCamp = tag.getBoolean("captiveAtCamp");
-        capturedAt = tag.getLong("capturedAt");
-        taken = tag.getInt("taken");
-        rescued = tag.getBoolean("rescued");
-        captiveFreed = tag.getBoolean("captiveFreed");
-        omenLevel = tag.getInt("omenLevel");
-        omenSpoilsHeld = tag.getBoolean("omenSpoilsHeld");
-        omenHornAt = tag.getLong("omenHornAt");
-        waveClearedAt = tag.contains("waveClearedAt") ? tag.getLong("waveClearedAt") : -1;
-        ListTag omenList = tag.getList("omenPlayers", Tag.TAG_INT_ARRAY);
-        for (int i = 0; i < omenList.size(); i++) omenPlayers.add(net.minecraft.nbt.NbtUtils.loadUUID(omenList.get(i)));
+        twistsRevealed = tag.getBooleanOr("twistsRevealed", false);
+        curfewSent = tag.getBooleanOr("curfewSent", false);
+        totalSpawned = tag.getIntOr("totalSpawned", 0);
+        animalsKilled = tag.getIntOr("animalsKilled", 0);
+        cropsLost = tag.getIntOr("cropsLost", 0);
+        snatcherId = LegacyNbt.hasUUID(tag, "snatcher") ? LegacyNbt.getUUID(tag, "snatcher") : null;
+        captiveId = LegacyNbt.hasUUID(tag, "captive") ? LegacyNbt.getUUID(tag, "captive") : null;
+        captiveAtCamp = tag.getBooleanOr("captiveAtCamp", false);
+        capturedAt = tag.getLongOr("capturedAt", 0L);
+        taken = tag.getIntOr("taken", 0);
+        rescued = tag.getBooleanOr("rescued", false);
+        captiveFreed = tag.getBooleanOr("captiveFreed", false);
+        omenLevel = tag.getIntOr("omenLevel", 0);
+        omenSpoilsHeld = tag.getBooleanOr("omenSpoilsHeld", false);
+        omenHornAt = tag.getLongOr("omenHornAt", 0L);
+        waveClearedAt = tag.contains("waveClearedAt") ? tag.getLongOr("waveClearedAt", 0L) : -1;
+        ListTag omenList = LegacyNbt.list(tag, "omenPlayers", Tag.TAG_INT_ARRAY);
+        for (int i = 0; i < omenList.size(); i++) omenPlayers.add(com.alex.test.util.LegacyNbt.loadUUID(omenList.get(i)));
         fighters.clear();
-        ListTag fighterList = tag.getList("fighters", Tag.TAG_INT_ARRAY);
-        for (int i = 0; i < fighterList.size(); i++) fighters.add(net.minecraft.nbt.NbtUtils.loadUUID(fighterList.get(i)));
+        ListTag fighterList = LegacyNbt.list(tag, "fighters", Tag.TAG_INT_ARRAY);
+        for (int i = 0; i < fighterList.size(); i++) fighters.add(com.alex.test.util.LegacyNbt.loadUUID(fighterList.get(i)));
         alive.clear();
-        ListTag raiders = tag.getList("alive", Tag.TAG_COMPOUND);
+        ListTag raiders = LegacyNbt.list(tag, "alive", Tag.TAG_COMPOUND);
         for (int i = 0; i < raiders.size(); i++) {
-            CompoundTag raider = raiders.getCompound(i);
-            RaiderKind kind = RaiderKind.byName(raider.getString("kind"));
-            if (raider.hasUUID("id") && kind != null) alive.put(raider.getUUID("id"), kind);
+            CompoundTag raider = raiders.getCompoundOrEmpty(i);
+            RaiderKind kind = RaiderKind.byName(raider.getStringOr("kind", ""));
+            if (LegacyNbt.hasUUID(raider, "id") && kind != null) alive.put(LegacyNbt.getUUID(raider, "id"), kind);
         }
-        thieves.load(tag.getCompound("thieves"));
+        thieves.load(tag.getCompoundOrEmpty("thieves"));
         // Announced before the Raiding Thief came, when looters were the hungry ones: nobody in this raid steals.
         if ((stage == Stage.WARNING || stage == Stage.CAMP) && thieves.none()) twists.remove(RaidTwist.HUNGRY);
         // A camp-stage raid without a camp (lost to an old save) goes back to its warning.

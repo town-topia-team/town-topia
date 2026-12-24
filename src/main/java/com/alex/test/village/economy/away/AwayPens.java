@@ -1,5 +1,9 @@
 package com.alex.test.village.economy.away;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.RanchBuilding;
@@ -18,7 +22,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.ChunkPos;
@@ -605,10 +609,10 @@ public final class AwayPens {
 
         @Override
         public void apply(ServerLevel level) {
-            Entity made = beast.type.create(level);
+            Entity made = Legacy.create(beast.type, level);
             if (!(made instanceof Animal animal)) return;
             Vec3 spot = spot();
-            animal.moveTo(spot.x, spot.y, spot.z, level.random.nextFloat() * 360f, 0f);
+            animal.snapTo(spot.x, spot.y, spot.z, level.getRandom().nextFloat() * 360f, 0f);
             animal.setAge(beast.finalAge(endTicks));
             if (animal instanceof Sheep sheep) {
                 if (beast.color != null) sheep.setColor(beast.color);

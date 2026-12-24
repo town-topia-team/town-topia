@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.builder.plan;
 
+import java.util.function.Consumer;
+
+import net.minecraft.world.item.component.TooltipDisplay;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,29 +41,32 @@ public final class BuilderPlanItem extends Item {
     }
 
     @Override
-    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
-        if (level.isClientSide || !(entity instanceof ServerPlayer player)) return;
-        BuilderPlans.tickStack(stack, player, selected || player.getOffhandItem() == stack);
+    public void inventoryTick(ItemStack stack, net.minecraft.server.level.ServerLevel level, Entity entity,
+                              @javax.annotation.Nullable net.minecraft.world.entity.EquipmentSlot slot) {
+        // 1.21.11 ticks on the server only, the held stack with MAINHAND (1.21.1's "selected").
+        if (!(entity instanceof ServerPlayer player)) return;
+        BuilderPlans.tickStack(stack, player, slot == net.minecraft.world.entity.EquipmentSlot.MAINHAND || player.getOffhandItem() == stack);
     }
 
     /** Thrown, dropped on death or spat out of anything: the plan is put away. */
     @Override
     public boolean onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
-        if (!entity.level().isClientSide) BuilderPlans.dropped(stack);
+        if (!entity.level().isClientSide()) BuilderPlans.dropped(stack);
         entity.discard();
         return true;
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> lines, TooltipFlag flag) {
+    public void appendHoverText(ItemStack stack, TooltipContext context, TooltipDisplay display,
+                                Consumer<Component> lines, TooltipFlag flag) {
         if (BuilderPlans.isCopyPlan(stack)) {
-            lines.add(Component.literal("Right click a building to copy it.").withStyle(ChatFormatting.GRAY));
-            lines.add(Component.literal("Gone once the copy is saved.").withStyle(ChatFormatting.GRAY));
+            lines.accept(Component.literal("Right click a building to copy it.").withStyle(ChatFormatting.GRAY));
+            lines.accept(Component.literal("Gone once the copy is saved.").withStyle(ChatFormatting.GRAY));
             return;
         }
         String name = BuilderPlans.blueprintName(stack);
-        if (name != null) lines.add(Component.literal("Blueprint: " + name).withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Hold it to see the building where you look.").withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Gone once you confirm a spot.").withStyle(ChatFormatting.GRAY));
+        if (name != null) lines.accept(Component.literal("Blueprint: " + name).withStyle(ChatFormatting.GRAY));
+        lines.accept(Component.literal("Hold it to see the building where you look.").withStyle(ChatFormatting.GRAY));
+        lines.accept(Component.literal("Gone once you confirm a spot.").withStyle(ChatFormatting.GRAY));
     }
 }

@@ -38,6 +38,9 @@ abstract class DioramaRadarMixin {
     @Unique private static boolean towntopia$underTakesView;
     @Unique private static boolean towntopia$underMissing;
 
+    // Checked with javap against Diorama 0.15.1 (26.3) on 12-24: dev.diorama.render.Radar, both static:
+    // describe(Ldev/diorama/render/Radar$Blip;Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/network/chat/Component;
+    // draw(Lnet/minecraft/client/gui/GuiGraphics;Ldev/diorama/render/MapViewport$View;Ljava/util/List;ZZ)V
     @Inject(method = "describe", at = @At("RETURN"), cancellable = true, remap = false, require = 0)
     private static void towntopia$describe(@Coerce Object blip, Entity entity, CallbackInfoReturnable<Component> cir) {
         try {

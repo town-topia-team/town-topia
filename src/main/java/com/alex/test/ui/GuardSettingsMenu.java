@@ -6,7 +6,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.guard.settings.GuardMobPolicy;
 import com.alex.test.village.villagers.guard.settings.GuardSettings;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -19,20 +19,20 @@ import java.util.List;
 /** Server menu plus opening snapshot for one Guard settings screen. */
 public final class GuardSettingsMenu extends AbstractContainerMenu implements NpcUiMenu {
 
-    public record SwordSetting(ResourceLocation id, String name, boolean enabled) {}
-    public record MobSetting(ResourceLocation id, String name, boolean enabled) {}
-    public record BehaviorSetting(ResourceLocation id, String name, boolean enabled) {}
+    public record SwordSetting(Identifier id, String name, boolean enabled) {}
+    public record MobSetting(Identifier id, String name, boolean enabled) {}
+    public record BehaviorSetting(Identifier id, String name, boolean enabled) {}
 
-    public static final ResourceLocation PROTECT_PLAYER_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "protect_player");
-    public static final ResourceLocation FOLLOW_PLAYER_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "follow_player");
-    public static final ResourceLocation ATTACK_HOSTILE_MOBS_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "attack_hostile_mobs");
-    public static final ResourceLocation PATROL_AT_NIGHT_ONLY_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "patrol_at_night_only");
-    public static final ResourceLocation USE_GUARD_POSTS_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "use_guard_posts");
+    public static final Identifier PROTECT_PLAYER_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "protect_player");
+    public static final Identifier FOLLOW_PLAYER_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "follow_player");
+    public static final Identifier ATTACK_HOSTILE_MOBS_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "attack_hostile_mobs");
+    public static final Identifier PATROL_AT_NIGHT_ONLY_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "patrol_at_night_only");
+    public static final Identifier USE_GUARD_POSTS_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "use_guard_posts");
 
     private final int villagerId;
     @Nullable private final NpcEntity villager;
@@ -60,7 +60,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         this.swords = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             swords.add(new SwordSetting(
-                    buffer.readResourceLocation(),
+                    buffer.readIdentifier(),
                     buffer.readUtf(128),
                     buffer.readBoolean()));
         }
@@ -68,7 +68,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         this.mobs = new ArrayList<>(mobCount);
         for (int i = 0; i < mobCount; i++) {
             mobs.add(new MobSetting(
-                    buffer.readResourceLocation(),
+                    buffer.readIdentifier(),
                     buffer.readUtf(128),
                     buffer.readBoolean()));
         }
@@ -76,7 +76,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         this.behaviors = new ArrayList<>(behaviorCount);
         for (int i = 0; i < behaviorCount; i++) {
             behaviors.add(new BehaviorSetting(
-                    buffer.readResourceLocation(),
+                    buffer.readIdentifier(),
                     buffer.readUtf(128),
                     buffer.readBoolean()));
         }
@@ -91,19 +91,19 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         buffer.writeVarInt(villager.getId());
         buffer.writeVarInt(swords.size());
         for (SwordSetting sword : swords) {
-            buffer.writeResourceLocation(sword.id());
+            buffer.writeIdentifier(sword.id());
             buffer.writeUtf(sword.name(), 128);
             buffer.writeBoolean(sword.enabled());
         }
         buffer.writeVarInt(mobs.size());
         for (MobSetting mob : mobs) {
-            buffer.writeResourceLocation(mob.id());
+            buffer.writeIdentifier(mob.id());
             buffer.writeUtf(mob.name(), 128);
             buffer.writeBoolean(mob.enabled());
         }
         buffer.writeVarInt(behaviors.size());
         for (BehaviorSetting behavior : behaviors) {
-            buffer.writeResourceLocation(behavior.id());
+            buffer.writeIdentifier(behavior.id());
             buffer.writeUtf(behavior.name(), 128);
             buffer.writeBoolean(behavior.enabled());
         }
@@ -159,14 +159,14 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         return behaviorEnabled(FOLLOW_PLAYER_ID, false);
     }
 
-    private boolean behaviorEnabled(ResourceLocation id, boolean fallback) {
+    private boolean behaviorEnabled(Identifier id, boolean fallback) {
         for (BehaviorSetting behavior : behaviors) {
             if (id.equals(behavior.id())) return behavior.enabled();
         }
         return fallback;
     }
 
-    public void setSwordClient(ResourceLocation id, boolean enabled) {
+    public void setSwordClient(Identifier id, boolean enabled) {
         for (int i = 0; i < swords.size(); i++) {
             SwordSetting sword = swords.get(i);
             if (sword.id().equals(id)) {
@@ -176,7 +176,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         }
     }
 
-    public void setMobClient(ResourceLocation id, boolean enabled) {
+    public void setMobClient(Identifier id, boolean enabled) {
         for (int i = 0; i < mobs.size(); i++) {
             MobSetting mob = mobs.get(i);
             if (mob.id().equals(id)) {
@@ -186,7 +186,7 @@ public final class GuardSettingsMenu extends AbstractContainerMenu implements Np
         }
     }
 
-    public void setBehaviorClient(ResourceLocation id, boolean enabled) {
+    public void setBehaviorClient(Identifier id, boolean enabled) {
         for (int i = 0; i < behaviors.size(); i++) {
             BehaviorSetting behavior = behaviors.get(i);
             if (behavior.id().equals(id)) {

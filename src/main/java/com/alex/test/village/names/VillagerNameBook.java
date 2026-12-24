@@ -1,5 +1,11 @@
 package com.alex.test.village.names;
 
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import com.alex.test.util.LegacySavedData;
+
+import com.alex.test.util.LegacyNbt;
+
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -25,8 +31,8 @@ import java.util.function.IntUnaryOperator;
 public final class VillagerNameBook extends SavedData {
 
     private static final String DATA_NAME = "dynamicvillages_names";
-    private static final SavedData.Factory<VillagerNameBook> FACTORY =
-            new SavedData.Factory<>(VillagerNameBook::new, VillagerNameBook::load, null);
+    private static final SavedDataType<VillagerNameBook> FACTORY =
+            LegacySavedData.type(DATA_NAME, VillagerNameBook::new, VillagerNameBook::load, VillagerNameBook::save);
 
     /** {@link VillagerNames#key} of a name to the npcId holding it. */
     private final Map<String, UUID> owners = new HashMap<>();
@@ -34,7 +40,7 @@ public final class VillagerNameBook extends SavedData {
     private final Map<String, Integer> firstNames = new HashMap<>();
 
     public static VillagerNameBook get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
+        return LegacySavedData.get(server.overworld(), FACTORY);
     }
 
     public boolean isTaken(String name) {
@@ -84,7 +90,6 @@ public final class VillagerNameBook extends SavedData {
         return VillagerNames.withLastName(first, this::isTaken, random);
     }
 
-    @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         // The names as given (with capitals) are not kept here, only the key; the
         // villager keeps its own spelling, and only the key is ever compared.
@@ -92,7 +97,7 @@ public final class VillagerNameBook extends SavedData {
         owners.forEach((key, id) -> {
             CompoundTag entry = new CompoundTag();
             entry.putString("Name", key);
-            entry.putUUID("Id", id);
+            LegacyNbt.putUUID(entry, "Id", id);
             list.add(entry);
         });
         tag.put("Names", list);
@@ -101,12 +106,12 @@ public final class VillagerNameBook extends SavedData {
 
     private static VillagerNameBook load(CompoundTag tag, HolderLookup.Provider registries) {
         VillagerNameBook book = new VillagerNameBook();
-        ListTag list = tag.getList("Names", Tag.TAG_COMPOUND);
+        ListTag list = LegacyNbt.list(tag, "Names", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            if (!entry.hasUUID("Id") || entry.getString("Name").isEmpty()) continue;
-            String key = entry.getString("Name");
-            book.owners.put(key, entry.getUUID("Id"));
+            CompoundTag entry = list.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, "Id") || entry.getStringOr("Name", "").isEmpty()) continue;
+            String key = entry.getStringOr("Name", "");
+            book.owners.put(key, LegacyNbt.getUUID(entry, "Id"));
             book.firstNames.merge(VillagerNames.key(VillagerNames.firstName(key)), 1, Integer::sum);
         }
         return book;

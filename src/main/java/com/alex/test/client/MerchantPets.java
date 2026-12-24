@@ -11,19 +11,23 @@ import com.alex.test.entity.merchant.stall.StallLayout;
 import com.alex.test.entity.visitor.VisitorEntity;
 import com.alex.test.mixin.CatLieAccessor;
 import com.alex.test.mixin.FoxSleepInvoker;
+import com.alex.test.util.Legacy;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.animal.Cat;
-import net.minecraft.world.entity.animal.CatVariant;
-import net.minecraft.world.entity.animal.Fox;
-import net.minecraft.world.entity.animal.Parrot;
+import net.minecraft.world.entity.animal.feline.Cat;
+import net.minecraft.world.entity.animal.feline.CatVariants;
+import net.minecraft.world.entity.animal.fox.Fox;
+import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -36,12 +40,14 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import net.minecraft.world.entity.EntityType;
 
 /**
  * The merchants' pets (docs/features/visitors/2026-12-19-merchant-coin-flip-pets.plan.md B): the Mini's tabby cat, the
  * Mid's parrot, the Large's fox. Drawn with Minecraft's own models from a client-only animal that is never added to
  * the world nor ticked by it: nothing to feed, lose, push or leave behind; it comes and goes with him. Its place and
  * pose are worked out here once a client tick; {@code /merchantpets on|off} (a client command) hides them.
+ * 1.21.11: Minecraft makes a picture of the animal as it is now (its render state) and hands that on to be drawn.
  *
  * <p>At his stall its spot is taken from his stall (his goods' display: where it stands and its facing), never from
  * his own facing, so it stays put while he turns to the door and back. In a guest bed it lies on the floor beside it.
@@ -70,8 +76,13 @@ public final class MerchantPets {
     /** Lets every kept pet go; each merchant still drawn gets a new one. */
     static void forget() { PETS.clear(); }
 
-    /** From {@link VisitorMerchantRenderer#render}, after him: his pet, where it is. */
-    public static void render(VisitorEntity m, float pt, PoseStack pose, MultiBufferSource buffers, int light) {
+    /**
+     * From {@link VisitorMerchantRenderer#postRenderPass}, after him: his pet, where it is. {@code light},
+     * {@code outline}: the merchant's own, as his pet was drawn into his buffers on 1.21.1 (lit as he is, and inside
+     * his outline while he glows).
+     */
+    public static void render(VisitorEntity m, float pt, PoseStack pose, SubmitNodeCollector out, CameraRenderState camera,
+                              int light, int outline) {
         if (!MerchantPetSettings.enabled || failed || m.isInvisible() || !m.hasMerchantKind() || !m.isAlive()) return;
         Pet pet = PETS.computeIfAbsent(m, Pet::create);
         if (pet == null) return;
@@ -95,7 +106,14 @@ public final class MerchantPets {
             b.yRotO = yaw;
             b.yBodyRot = b.yBodyRotO = yaw;
             b.yHeadRot = b.yHeadRotO = Mth.rotLerp(pt, pet.oheadYaw, pet.headYaw);
-            Minecraft.getInstance().getEntityRenderDispatcher().render(b, ox, oy, oz, yaw, pt, pose, buffers, light);
+            // Minecraft's own drawing of the animal (1.21.1: the dispatcher's render): its shadow is part of the state
+            // These animals are not in the world: they need a number of their own first (Legacy.create), or the game stops the
+            // first drawing. All three seen on 12-24.
+            EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+            EntityRenderState state = dispatcher.extractEntity(b, pt);
+            state.lightCoords = light;
+            state.outlineColor = outline;
+            dispatcher.submit(state, camera, ox, oy, oz, pose, out);
         } catch (RuntimeException e) {
             failed = true;                                       // never take the game down for a pet
             DynamicVillages.LOGGER.warn("[MerchantPets] drawing a pet failed; pets are off until restart", e);
@@ -143,19 +161,21 @@ public final class MerchantPets {
             MerchantKind kind = m.kind();
             LivingEntity body = switch (kind) {
                 case MINI -> {
-                    Cat cat = EntityType.CAT.create(level);
-                    if (cat != null) level.registryAccess().registryOrThrow(Registries.CAT_VARIANT)
-                            .getHolder(CatVariant.TABBY).ifPresent(cat::setVariant);
+                    Cat cat = Legacy.create(EntityType.CAT, level);
+                    // 1.21.11: an animal's look is set through its component (its own setter is private now)
+                    if (cat != null) level.registryAccess().lookupOrThrow(Registries.CAT_VARIANT)
+                            .get(CatVariants.TABBY).ifPresent(tabby -> cat.setComponent(DataComponents.CAT_VARIANT, tabby));
                     yield cat;
                 }
                 case MID -> {
-                    Parrot p = EntityType.PARROT.create(level);
-                    if (p != null) p.setVariant(Parrot.Variant.byId(Math.floorMod(m.getUUID().hashCode(), 5)));
+                    Parrot p = Legacy.create(EntityType.PARROT, level);
+                    if (p != null) p.setComponent(DataComponents.PARROT_VARIANT,
+                            Parrot.Variant.byId(Math.floorMod(m.getUUID().hashCode(), 5)));
                     yield p;
                 }
                 case LARGE -> {
-                    Fox f = EntityType.FOX.create(level);
-                    if (f != null) f.setVariant(Fox.Type.RED);
+                    Fox f = Legacy.create(EntityType.FOX, level);
+                    if (f != null) f.setComponent(DataComponents.FOX_VARIANT, Fox.Variant.RED);
                     yield f;
                 }
             };
@@ -334,7 +354,7 @@ public final class MerchantPets {
             double sx = (m.getX() - m.xo) + (ox - oox), sz = (m.getZ() - m.zo) + (oz - ooz);
             double speed = Math.sqrt(sx * sx + sz * sz);
             boolean onFoot = kind != MerchantKind.MID && !asleep;     // lying or asleep: no steps, no turning to them
-            body.walkAnimation.update(onFoot ? (float) Math.min(1.0, speed * 4.0) : 0f, 0.4f);
+            body.walkAnimation.update(onFoot ? (float) Math.min(1.0, speed * 4.0) : 0f, 0.4f, 1.0f);   // 1: a grown animal's stride
             if (speed > 0.02 && onFoot) wantYaw = (float) (Mth.atan2(sz, sx) * Mth.RAD_TO_DEG) - 90f;
             yaw = yaw + Mth.clamp(Mth.wrapDegrees(wantYaw - yaw), -25f, 25f);
             float wantHead = yaw;

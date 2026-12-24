@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.Tr;
 import com.alex.test.ui.GuardSettingsMenu;
 import com.alex.test.network.GuardSettingsPayloads;
@@ -13,7 +19,7 @@ import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /** Compact Guard-only settings screen with the same manually rendered toggle style. */
-public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSettingsMenu> {
+public final class GuardSettingsScreen extends SizedContainerScreen<GuardSettingsMenu> {
 
     private static final int WIDTH = 302;
     private static final int HEIGHT = 205;
@@ -68,8 +74,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         inventoryLabelY = -1000;
     }
 
-    @Override
-    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         panel(graphics, leftPos, topPos, WIDTH, HEIGHT);
         tab(graphics, leftPos + CONTENT_X, topPos + TAB_Y, TAB_W, Tr.s("screen.dynamicvillages.guard_settings.tab.swords", "Swords"), Items.IRON_SWORD,
                 activeTab == 0, mouseX, mouseY);
@@ -148,7 +153,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         graphics.fill(x + 1, y + 1, x + width - 1, y + TAB_H, color);
         if (selected) graphics.fill(x + 1, y + TAB_H - 2, x + width - 1, y + TAB_H, ACCENT);
         graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 3);
-        graphics.drawString(font, label, x + 27, y + 8, TEXT, false);
+        LegacyGui.text(graphics, font, label, x + 27, y + 8, TEXT, false);
     }
 
     private void row(
@@ -177,7 +182,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
                 && mouseY >= y && mouseY < y + 20;
         graphics.fill(x, y, x + width, y + 20,
                 !active ? DISABLED_ROW : hovered ? 0xFF303030 : 0xFF282828);
-        graphics.drawString(font, fit(label, width - 78), x + 7, y + 6,
+        LegacyGui.text(graphics, font, fit(label, width - 78), x + 7, y + 6,
                 active ? TEXT : MUTED, false);
 
         int switchX = x + width - 43;
@@ -186,7 +191,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         int knobX = enabled ? switchX + 22 : switchX + 2;
         graphics.fill(knobX, y + 5, knobX + 10, y + 15,
                 active ? 0xFFFFFFFF : 0xFF777777);
-        graphics.drawString(
+        LegacyGui.text(graphics, 
                 font, enabled ? SettingNames.on() : SettingNames.off(), switchX - 24, y + 6,
                 !active ? MUTED : enabled ? GREEN : RED, false);
     }
@@ -204,7 +209,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         graphics.fill(x, y, x + width, y + 20,
                 !enabled ? DISABLED_ROW : hovered ? 0xFF303030 : 0xFF282828);
         int textColor = enabled ? TEXT : MUTED;
-        graphics.drawString(font, fit(Tr.s("screen.dynamicvillages.guard_settings.post_time", "Time at each guard post"), width - 110),
+        LegacyGui.text(graphics, font, fit(Tr.s("screen.dynamicvillages.guard_settings.post_time", "Time at each guard post"), width - 110),
                 x + 7, y + 6, textColor, false);
 
         int minusX = x + width - 83;
@@ -213,16 +218,19 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         int buttonColor = enabled ? 0xFF3B3B3B : 0xFF2A2A2A;
         graphics.fill(minusX, y + 3, minusX + 18, y + 17, buttonColor);
         graphics.fill(plusX, y + 3, plusX + 18, y + 17, buttonColor);
-        graphics.drawString(font, "-", minusX + 7, y + 6, textColor, false);
-        graphics.drawString(font, "+", plusX + 6, y + 6, textColor, false);
+        LegacyGui.text(graphics, font, "-", minusX + 7, y + 6, textColor, false);
+        LegacyGui.text(graphics, font, "+", plusX + 6, y + 6, textColor, false);
 
         String value = Tr.s("screen.dynamicvillages.settings.seconds", "%ss", menu.guardPostTimeSeconds());
-        graphics.drawString(font, value, valueX + (30 - font.width(value)) / 2,
+        LegacyGui.text(graphics, font, value, valueX + (30 - font.width(value)) / 2,
                 y + 6, textColor, false);
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && maxScroll() > 0 && insideScrollbar(mouseX, mouseY)) {
             draggingScrollbar = true;
             updateScrollFromMouse(mouseY);
@@ -254,7 +262,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
                 GuardSettingsMenu.SwordSetting sword = menu.swords().get(index);
                 boolean enabled = !sword.enabled();
                 menu.setSwordClient(sword.id(), enabled);
-                PacketDistributor.sendToServer(
+                ClientPacketDistributor.sendToServer(
                         GuardSettingsPayloads.Update.sword(menu.villagerId(), sword.id(), enabled));
                 return true;
             }
@@ -262,7 +270,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
                 GuardSettingsMenu.MobSetting mob = menu.mobs().get(index);
                 boolean enabled = !mob.enabled();
                 menu.setMobClient(mob.id(), enabled);
-                PacketDistributor.sendToServer(
+                ClientPacketDistributor.sendToServer(
                         GuardSettingsPayloads.Update.mob(menu.villagerId(), mob.id(), enabled));
                 return true;
             }
@@ -272,7 +280,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
                 if (!behaviorEnabled(behavior)) return true;
                 boolean enabled = !behavior.enabled();
                 menu.setBehaviorClient(behavior.id(), enabled);
-                PacketDistributor.sendToServer(
+                ClientPacketDistributor.sendToServer(
                         GuardSettingsPayloads.Update.behavior(
                                 menu.villagerId(), behavior.id(), enabled));
                 return true;
@@ -291,33 +299,38 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
                 }
                 if (next != current) {
                     menu.setGuardPostTimeSecondsClient(next);
-                    PacketDistributor.sendToServer(
+                    ClientPacketDistributor.sendToServer(
                             new GuardSettingsPayloads.UpdateGuardPostTime(
                                     menu.villagerId(), menu.guardPostTimeSeconds()));
                     return true;
                 }
             }
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override
-    public boolean mouseDragged(
-            double mouseX, double mouseY, int button, double dragX, double dragY) {
+    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             updateScrollFromMouse(mouseY);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && draggingScrollbar) {
             draggingScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override
@@ -353,7 +366,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
         if (entry.kind() == BehaviourLayout.Kind.STEPPER) {
             return Tr.s("screen.dynamicvillages.guard_settings.post_time.desc", "How long it waits at each post\nbefore walking to the next.");
         }
-        net.minecraft.resources.ResourceLocation id = menu.behaviors().get(entry.setting()).id();
+        net.minecraft.resources.Identifier id = menu.behaviors().get(entry.setting()).id();
         if (GuardSettingsMenu.PROTECT_PLAYER_ID.equals(id)) {
             return Tr.s("setting.dynamicvillages.protect_player.desc", "ON: runs to help when a mob hurts\nyou, even off shift.\nOFF: ignores your fights.");
         }
@@ -380,7 +393,7 @@ public final class GuardSettingsScreen extends AbstractContainerScreen<GuardSett
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, title, titleLabelX, titleLabelY, TEXT, false);
+        LegacyGui.text(graphics, font, title, titleLabelX, titleLabelY, TEXT, false);
     }
 
     private int visibleRows() {

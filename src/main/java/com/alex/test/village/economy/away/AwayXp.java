@@ -59,19 +59,19 @@ public final class AwayXp {
         if (slot(npc, Profession.COOK) == null) return;
         CompoundTag data = npc.getBrainData();
         long day = ctx.day.calendarDay();
-        if (!data.contains(VillagerBrain.TAG_COOK_DISH_DAY) || data.getLong(VillagerBrain.TAG_COOK_DISH_DAY) != day) {
+        if (!data.contains(VillagerBrain.TAG_COOK_DISH_DAY) || data.getLongOr(VillagerBrain.TAG_COOK_DISH_DAY, 0L) != day) {
             data.putLong(VillagerBrain.TAG_COOK_DISH_DAY, day);
             data.put(VillagerBrain.TAG_COOK_DISH_COUNTS, new CompoundTag());
         }
         String key = BuiltInRegistries.ITEM.getKey(result).toString();
-        CompoundTag counts = data.getCompound(VillagerBrain.TAG_COOK_DISH_COUNTS);
-        int madeToday = counts.getInt(key);
+        CompoundTag counts = data.getCompoundOrEmpty(VillagerBrain.TAG_COOK_DISH_COUNTS);
+        int madeToday = counts.getIntOr(key, 0);
         counts.putInt(key, madeToday + 1);
         data.put(VillagerBrain.TAG_COOK_DISH_COUNTS, counts);
         double lessons = CookPlanner.lessons(result)
                 * (madeToday < CookBalance.REPEAT_FULL_BATCHES ? 1.0 : CookBalance.REPEAT_SHARE);
         boolean dish = VillageFood.isDish(result);
-        CompoundTag learned = data.getCompound(VillagerBrain.TAG_COOK_DISHES_LEARNED);
+        CompoundTag learned = data.getCompoundOrEmpty(VillagerBrain.TAG_COOK_DISHES_LEARNED);
         if (dish && !learned.contains(key)) {
             learned.putBoolean(key, true);
             data.put(VillagerBrain.TAG_COOK_DISHES_LEARNED, learned);

@@ -43,7 +43,7 @@ public final class BattleBlessing {
         long now = world.getGameTime();
         CompoundTag data = cleric.getBrainData();
         if (data.contains(TAG_LAST)) {
-            long last = data.getLong(TAG_LAST);
+            long last = data.getLongOr(TAG_LAST, 0L);
             if (last <= now && now - last < ClericBalance.BLESSING_COOLDOWN_TICKS) return false;
         }
         if (!GuardAlertSystem.isVillageAlarmed(ctx.mgr(), world) && !ctx.mgr().raids().inProgress()) return false;
@@ -60,7 +60,7 @@ public final class BattleBlessing {
         data.putLong(TAG_LAST, now);
         int ticks = ClericBalance.blessingTicks(level);
         for (NpcEntity guard : guards) {
-            guard.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, ticks, 0));
+            guard.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, ticks, 0));
             guard.addEffect(new MobEffectInstance(MobEffects.REGENERATION, ticks, 0));
             ClericCare.countHeal(ctx.mgr(), guard, "battle blessing from " + ClericCare.nameOf(cleric), world);
             world.sendParticles(ParticleTypes.ENCHANT, guard.getX(), guard.getY(1.0), guard.getZ(),

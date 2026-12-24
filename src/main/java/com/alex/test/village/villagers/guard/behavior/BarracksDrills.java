@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
@@ -685,7 +687,7 @@ public final class BarracksDrills {
         long now = ctx.level().getGameTime();
         pruneHalls(hall, now);
         UUID self = ctx.model().npcId;
-        RandomSource random = ctx.level().random;
+        RandomSource random = ctx.level().getRandom();
         List<BarracksBuilding.Post> posts = barracks.getPosts();
 
         if (!wantShadow && !posts.isEmpty()) {
@@ -702,7 +704,7 @@ public final class BarracksDrills {
                 BlockPos cell = standingCell(barracks, graph, hall, post, self, now);
                 if (cell == null) continue;
                 hall.claim(cell, self, now, post.standId(), Set.of());
-                if (captain) ctx.npc().getBrainData().putUUID(TAG_CAPTAIN_STAND, post.standId());
+                if (captain) LegacyNbt.putUUID(ctx.npc().getBrainData(), TAG_CAPTAIN_STAND, post.standId());
                 return new Spot(cell, post, Vec3.atCenterOf(post.standPos()).add(0.0, 0.5, 0.0), null, Set.of());
             }
         }
@@ -746,7 +748,7 @@ public final class BarracksDrills {
     @Nullable
     private static UUID ownStand(NpcEntity captain) {
         CompoundTag data = captain.getBrainData();
-        return data.hasUUID(TAG_CAPTAIN_STAND) ? data.getUUID(TAG_CAPTAIN_STAND) : null;
+        return LegacyNbt.hasUUID(data, TAG_CAPTAIN_STAND) ? LegacyNbt.getUUID(data, TAG_CAPTAIN_STAND) : null;
     }
 
     /**

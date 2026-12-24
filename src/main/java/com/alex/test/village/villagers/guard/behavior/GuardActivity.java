@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.guard.behavior;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.animation.GuardSwing;
 import com.alex.test.animation.HurryGait;
 import com.alex.test.animation.VillagerAnimationState;
@@ -44,7 +46,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -1162,7 +1163,7 @@ public final class GuardActivity extends WorkActivity {
             double edge = GuardCombatRules.edgeDistance(npc, currentTarget);
             counterSwing = edge > swingReach;
             pursuitSwing = GuardShieldTactics.isShooter(currentTarget) || isBackingAway(npc, currentTarget);
-            npc.swing(InteractionHand.MAIN_HAND);
+            Legacy.swing(npc, InteractionHand.MAIN_HAND);
             // Which blow it looks like: the damage, the reach and the hit tick are the same for all.
             npc.startSwordSwing(nextSwing(ctx, npc, currentTarget, rank, skill), edge > swingReach,
                     strikeTicks, swingTicks, false);
@@ -1292,7 +1293,7 @@ public final class GuardActivity extends WorkActivity {
      */
     public static HurryGait runGait(NpcEntity npc) {
         ItemStack held = npc.getMainHandItem();
-        return held.is(ItemTags.SWORDS) || held.getItem() instanceof AxeItem
+        return held.is(ItemTags.SWORDS) || held.is(ItemTags.AXES)
                 ? HurryGait.SWORD_RUN : HurryGait.RUN;
     }
 
@@ -1363,7 +1364,7 @@ public final class GuardActivity extends WorkActivity {
         // Vanilla knockback on the target, as from a player's unsprinted hit.
         // A player's sword: Looting on the kill at its share (PlayerGear).
         boolean landed = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(npc,
-                () -> currentTarget.hurt(npc.damageSources().mobAttack(npc), damage));
+                () -> currentTarget.hurtOrSimulate(npc.damageSources().mobAttack(npc), damage));
         // Only a blow that landed sweeps on into the mobs beside it.
         int sweepKills = landed && rank.hasSweep(skill)
                 ? GuardSkillEffects.sweep(ctx.level(), npc, currentTarget, damage, rank.sweepFraction()) : 0;

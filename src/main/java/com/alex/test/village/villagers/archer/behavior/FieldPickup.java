@@ -1,5 +1,9 @@
 package com.alex.test.village.villagers.archer.behavior;
 
+import com.alex.test.util.Legacy;
+
+import com.alex.test.util.LegacyNbt;
+
 import com.alex.test.village.VillagerModel;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.brain.Activity;
@@ -76,12 +80,12 @@ public final class FieldPickup {
 
     /** Marks a dropped item as this village's to gather. */
     public static void mark(ItemEntity item, UUID villageId) {
-        item.getPersistentData().putUUID(TAG_VILLAGE, villageId);
+        LegacyNbt.putUUID(item.getPersistentData(), TAG_VILLAGE, villageId);
     }
 
     private static boolean isFor(ItemEntity item, UUID villageId) {
         var data = item.getPersistentData();
-        return data.hasUUID(TAG_VILLAGE) && villageId.equals(data.getUUID(TAG_VILLAGE));
+        return LegacyNbt.hasUUID(data, TAG_VILLAGE) && villageId.equals(LegacyNbt.getUUID(data, TAG_VILLAGE));
     }
 
     // =========================================================================
@@ -185,7 +189,7 @@ public final class FieldPickup {
         }
         item.discard();
         carryingLoot = true;
-        npc.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        Legacy.swing(npc, net.minecraft.world.InteractionHand.MAIN_HAND);
         ctx.level().playSound(null, npc.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.NEUTRAL,
                 0.2f, 1.4f + npc.getRandom().nextFloat() * 0.4f);
         ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " ARCHER picked up " + stack.getCount()

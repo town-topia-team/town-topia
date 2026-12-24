@@ -10,7 +10,7 @@ import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.client.sounds.FloatSampleSource;
 import net.minecraft.client.sounds.SoundBufferLibrary;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
@@ -114,7 +114,7 @@ public final class BandSongSound extends AbstractTickableSoundInstance {
         @SuppressWarnings("unchecked")
         CompletableFuture<AudioStream>[] opening = new CompletableFuture[PART_FILES.length];
         for (int i = 0; i < PART_FILES.length; i++) {
-            opening[i] = soundBuffers.getStream(ResourceLocation.fromNamespaceAndPath(
+            opening[i] = soundBuffers.getStream(Identifier.fromNamespaceAndPath(
                     DynamicVillages.MODID, "sounds/bard/" + PART_FILES[i] + ".ogg"), false);
         }
         return CompletableFuture.allOf(opening).thenApply(done -> {

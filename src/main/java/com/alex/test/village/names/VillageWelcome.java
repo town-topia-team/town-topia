@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -204,7 +204,7 @@ public final class VillageWelcome {
 
     private static void note(net.minecraft.world.entity.player.Player entity) {
         if (!(entity instanceof ServerPlayer player)) return;
-        VillageManager here = villageAt(VillageManagerRegistry.get(player.server), player);
+        VillageManager here = villageAt(VillageManagerRegistry.get(player.level().getServer()), player);
         if (here == null) INSIDE.remove(player.getUUID());
         else INSIDE.put(player.getUUID(), here.getVillageId());
     }
@@ -219,7 +219,7 @@ public final class VillageWelcome {
 
     /** The line to show above the hotbar (entering or leaving): never in chat. */
     public record Shown(Component line) implements CustomPacketPayload {
-        public static final Type<Shown> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Shown> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "village_welcome"));
         private static final StreamCodec<RegistryFriendlyByteBuf, Component> TEXT = ComponentSerialization.TRUSTED_STREAM_CODEC;
         public static final StreamCodec<RegistryFriendlyByteBuf, Shown> CODEC = new StreamCodec<>() {

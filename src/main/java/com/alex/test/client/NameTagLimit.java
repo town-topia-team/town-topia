@@ -3,7 +3,7 @@ package com.alex.test.client;
 import com.alex.test.entity.NpcEntity;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap;
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 
 import java.util.Arrays;
 

@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
+import com.alex.test.client.gui.LegacyGui;
+
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
 import com.alex.test.client.VillagerTheme;
@@ -241,15 +243,15 @@ final class ThemeTab extends MayorPart {
         graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, hovered ? ROW_HOVER : ROW);
         graphics.renderFakeItem(new ItemStack(set == null ? ThemeSets.LOOK_ICON : ThemeSets.icon(set)), x + 6, y + 6);
         String name = set == null ? ThemeSets.lookName() : ThemeSets.name(set, w - 34);
-        graphics.drawString(font, trim(name, w - 34), x + 28, y + 10, TEXT, false);
+        LegacyGui.text(graphics, font, trim(name, w - 34), x + 28, y + 10, TEXT, false);
         if (set == null) {
             List<String> tagline = lookTaglineRows();
             for (int row = 0; row < tagline.size(); row++) {
-                graphics.drawString(font, tagline.get(row), x + 6, y + TAGLINE_Y + row * LINE_H, MUTED, false);
+                LegacyGui.text(graphics, font, tagline.get(row), x + 6, y + TAGLINE_Y + row * LINE_H, MUTED, false);
             }
         } else {
             String credit = ThemeSets.creditLine(set, w - 12);
-            if (credit != null) graphics.drawString(font, trim(credit, w - 12), x + 6, y + TAGLINE_Y, GOLD, false);
+            if (credit != null) LegacyGui.text(graphics, font, trim(credit, w - 12), x + 6, y + TAGLINE_Y, GOLD, false);
         }
 
         int by = buttonTop(y);
@@ -258,13 +260,13 @@ final class ThemeTab extends MayorPart {
             // Which set villagers wear, and the player's changes to it where a set has its Use button.
             VillagerTheme inUse = VillagerTheme.current();
             boolean changed = VillagerTheme.changeCount(inUse) > 0;
-            graphics.drawString(font, trim(ThemeSets.lookSetLine(inUse, w - 12), w - 12), x + 6, textY, MUTED, false);
-            graphics.drawString(font, trim(ThemeSets.lookChangesLine(inUse), w - 12), x + 6, by + 5,
+            LegacyGui.text(graphics, font, trim(ThemeSets.lookSetLine(inUse, w - 12), w - 12), x + 6, textY, MUTED, false);
+            LegacyGui.text(graphics, font, trim(ThemeSets.lookChangesLine(inUse), w - 12), x + 6, by + 5,
                     changed ? GOLD : DIM, false);
         } else {
             String painted = ThemeSets.paintedLine(set);
             if (font.width(painted) > w - 12) painted = ThemeSets.paintedLineShort(set);
-            graphics.drawString(font, trim(painted, w - 12), x + 6, textY, MUTED, false);
+            LegacyGui.text(graphics, font, trim(painted, w - 12), x + 6, textY, MUTED, false);
             ThemeSets.drawButton(graphics, set, buttonLeft(x), by, buttonW(), mouseX, mouseY);
         }
         if (stripShown()) drawStrip(graphics, set, x, y);

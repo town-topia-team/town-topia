@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import com.alex.test.util.LegacyNbt;
 
 /**
  * What each Dig Site of one village remembers, by its token frame id (12-19):
@@ -163,7 +164,7 @@ public final class DigSiteBook {
             Site site = entry.getValue();
             if (!keep.contains(entry.getKey()) || site.isDefault()) continue;
             CompoundTag tag = new CompoundTag();
-            tag.putUUID(TAG_ID, entry.getKey());
+            LegacyNbt.putUUID(tag, TAG_ID, entry.getKey());
             tag.putInt(TAG_DEPTH, site.depth);
             tag.putLong(TAG_DAY, site.day);
             tag.put(TAG_TODAY, counts(site.today));
@@ -198,31 +199,31 @@ public final class DigSiteBook {
     public void load(CompoundTag tag) {
         bySite.clear();
         collection.clear();
-        ListTag sites = tag.getList(TAG_SITES, Tag.TAG_COMPOUND);
+        ListTag sites = LegacyNbt.list(tag, TAG_SITES, Tag.TAG_COMPOUND);
         for (int i = 0; i < sites.size(); i++) {
-            CompoundTag entry = sites.getCompound(i);
-            if (!entry.hasUUID(TAG_ID)) continue;
+            CompoundTag entry = sites.getCompoundOrEmpty(i);
+            if (!LegacyNbt.hasUUID(entry, TAG_ID)) continue;
             Site site = new Site();
-            site.depth = entry.contains(TAG_DEPTH) ? clampDepth(entry.getInt(TAG_DEPTH)) : RelicHunterBalance.DIG_LIMIT;
-            site.day = entry.contains(TAG_DAY) ? entry.getLong(TAG_DAY) : Long.MIN_VALUE;
-            readCounts(entry.getList(TAG_TODAY, Tag.TAG_COMPOUND), site.today);
-            readCounts(entry.getList(TAG_YESTERDAY, Tag.TAG_COMPOUND), site.yesterday);
-            ListTag rare = entry.getList(TAG_RARE, Tag.TAG_COMPOUND);
+            site.depth = entry.contains(TAG_DEPTH) ? clampDepth(entry.getIntOr(TAG_DEPTH, 0)) : RelicHunterBalance.DIG_LIMIT;
+            site.day = entry.contains(TAG_DAY) ? entry.getLongOr(TAG_DAY, 0L) : Long.MIN_VALUE;
+            readCounts(LegacyNbt.list(entry, TAG_TODAY, Tag.TAG_COMPOUND), site.today);
+            readCounts(LegacyNbt.list(entry, TAG_YESTERDAY, Tag.TAG_COMPOUND), site.yesterday);
+            ListTag rare = LegacyNbt.list(entry, TAG_RARE, Tag.TAG_COMPOUND);
             for (int r = 0; r < rare.size() && r < RARE_KEPT; r++) {
-                CompoundTag one = rare.getCompound(r);
-                site.rare.addLast(new Rare(one.getLong(TAG_DAY), one.getString(TAG_ITEM), one.getString(TAG_WHO)));
+                CompoundTag one = rare.getCompoundOrEmpty(r);
+                site.rare.addLast(new Rare(one.getLongOr(TAG_DAY, 0L), one.getStringOr(TAG_ITEM, ""), one.getStringOr(TAG_WHO, "")));
             }
-            bySite.put(entry.getUUID(TAG_ID), site);
+            bySite.put(LegacyNbt.getUUID(entry, TAG_ID), site);
         }
-        if (!tag.contains(TAG_COLLECTION, Tag.TAG_LIST)) {
+        if (!LegacyNbt.contains(tag, TAG_COLLECTION, Tag.TAG_LIST)) {
             collectFromLists();
             return;
         }
-        ListTag found = tag.getList(TAG_COLLECTION, Tag.TAG_COMPOUND);
+        ListTag found = LegacyNbt.list(tag, TAG_COLLECTION, Tag.TAG_COMPOUND);
         for (int i = 0; i < found.size(); i++) {
-            CompoundTag one = found.getCompound(i);
-            String item = one.getString(TAG_ITEM);
-            if (!item.isEmpty()) collect(item, one.getLong(TAG_DAY), one.getString(TAG_WHO), one.getInt(TAG_COUNT));
+            CompoundTag one = found.getCompoundOrEmpty(i);
+            String item = one.getStringOr(TAG_ITEM, "");
+            if (!item.isEmpty()) collect(item, one.getLongOr(TAG_DAY, 0L), one.getStringOr(TAG_WHO, ""), one.getIntOr(TAG_COUNT, 0));
         }
     }
 
@@ -258,9 +259,9 @@ public final class DigSiteBook {
 
     private static void readCounts(ListTag list, Map<String, Integer> into) {
         for (int i = 0; i < list.size(); i++) {
-            CompoundTag one = list.getCompound(i);
-            String item = one.getString(TAG_ITEM);
-            if (!item.isEmpty()) into.merge(item, one.getInt(TAG_COUNT), Integer::sum);
+            CompoundTag one = list.getCompoundOrEmpty(i);
+            String item = one.getStringOr(TAG_ITEM, "");
+            if (!item.isEmpty()) into.merge(item, one.getIntOr(TAG_COUNT, 0), Integer::sum);
         }
     }
 

@@ -3,7 +3,7 @@ package com.alex.test.village.raid;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.WalkFeel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -38,8 +38,8 @@ final class RaidLegs {
     private static final double NARROW = Math.PI / 10;
     private static final double WIDE = Math.PI / 2;
     /** Only for the length of one ask: never saved. */
-    private static final ResourceLocation REACH_ID =
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "raid_leg_reach");
+    private static final Identifier REACH_ID =
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "raid_leg_reach");
 
     private RaidLegs() {}
 
@@ -87,7 +87,7 @@ final class RaidLegs {
         boolean restricted = GoalUtils.mobRestricted(raider, LEG_XZ);
         double angle = wide ? WIDE : NARROW;
         return RandomPos.generateRandomPos(() -> {
-            BlockPos dir = RandomPos.generateRandomDirectionWithinRadians(raider.getRandom(), LEG_XZ, LEG_Y, 0,
+            BlockPos dir = RandomPos.generateRandomDirectionWithinRadians(raider.getRandom(), 0.0, LEG_XZ, LEG_Y, 0,
                     toward.x, toward.z, angle);
             if (dir == null) return null;
             BlockPos pos = RandomPos.generateRandomPosTowardDirection(raider, LEG_XZ, raider.getRandom(), dir);

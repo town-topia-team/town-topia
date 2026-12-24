@@ -5,7 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -22,8 +22,8 @@ public final class MapPayloads {
 
     private MapPayloads() {}
 
-    private static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, path);
+    private static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(DynamicVillages.MODID, path);
     }
 
     /** One village as a player's map shows it. Land is in chunks (inclusive). rank: 0 owner, 1 officer, 2 friend, 3 visitor, 4 hostile */

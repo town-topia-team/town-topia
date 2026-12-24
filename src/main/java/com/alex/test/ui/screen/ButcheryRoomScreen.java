@@ -1,5 +1,11 @@
 package com.alex.test.ui.screen;
 
+import net.minecraft.client.input.MouseButtonEvent;
+
+import com.alex.test.client.gui.LegacyGui;
+
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+
 import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.ui.ButcheryRoomMenu;
@@ -22,7 +28,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
@@ -54,7 +60,7 @@ import java.util.Set;
  * The last give-ups (round 2) are crosses where the animal stood, in the room or by the door, and
  * a "Recent trouble" list on the side; hovering either says what helps.
  */
-public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRoomMenu> {
+public final class ButcheryRoomScreen extends SizedContainerScreen<ButcheryRoomMenu> {
     private static final int PAD = 8, HEADER_H = 28, FOOTER_H = 16, SIDE_W = 176, CARD_H = 40;
     private static String resetLabel() { return Tr.s("screen.dynamicvillages.storage.reset_view", "Reset view"); }
     private static String mayorLabel() { return Tr.s("screen.dynamicvillages.storage.back_to_mayor", "Back to Mayor"); }
@@ -327,11 +333,17 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
     // =========================================================================
 
     @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        // 1.21.11 asks for the background before render(): a new snapshot is built into the view here,
+        // or the view would lag one frame behind the side panel.
+        if (menu.version() != seenVersion) {
+            seenVersion = menu.version();
+            buildRoom();
+        }
         int x = leftPos, y = topPos;
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, StorageUi.OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, StorageUi.PANEL);
         graphics.renderFakeItem(new ItemStack(ModItems.BUTCHERY.get()), x + PAD, y + 6);
-        graphics.drawString(font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, title, x + PAD + 20, y + 10, StorageUi.TEXT, false);
         headerButton(graphics, resetX(), resetWidth(), Items.COMPASS, resetLabel(),
                 inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20));
         if (fromMayor()) {
@@ -362,13 +374,13 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         }
         String hint = Tr.s("screen.dynamicvillages.storage.view_hint", "Drag: rotate • Right-drag: pan • Scroll: zoom");
         if (x + 8 + font.width(hint) <= viewRight()) {
-            graphics.drawString(font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
+            LegacyGui.text(graphics, font, hint, viewRight() - font.width(hint), y, StorageUi.MUTED, false);
         }
     }
 
     private int keyEntry(GuiGraphics graphics, int x, int y, int color, String label) {
         graphics.fill(x, y, x + 8, y + 8, color);
-        graphics.drawString(font, label, x + 11, y, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, x + 11, y, StorageUi.MUTED, false);
         return x + 11 + font.width(label) + 10;
     }
 
@@ -391,7 +403,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         int iconWidth = icon == null ? 0 : 20;
         int content = x + (width - iconWidth - font.width(label)) / 2;
         if (icon != null) graphics.renderFakeItem(new ItemStack(icon), content, y + 2);
-        graphics.drawString(font, label, content + iconWidth, y + 6, enabled ? StorageUi.TEXT : StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, label, content + iconWidth, y + 6, enabled ? StorageUi.TEXT : StorageUi.MUTED, false);
     }
 
     private void renderSidePanel(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -411,10 +423,10 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         StorageUi.row(graphics, x, y, width, CARD_H, false, false);
         graphics.fill(x + 1, y + 1, x + 3, y + CARD_H - 1, room.ready() && !paused ? StorageUi.ACCENT : NOT_READY);
         graphics.renderFakeItem(new ItemStack(Items.IRON_SWORD), x + 8, y + 12);
-        graphics.drawString(font, trim(title.getString(), width - 36), x + 30, y + 6, StorageUi.TEXT, false);
-        graphics.drawString(font, trim(detail, width - 36), x + 30, y + 17,
+        LegacyGui.text(graphics, font, trim(title.getString(), width - 36), x + 30, y + 6, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, trim(detail, width - 36), x + 30, y + 17,
                 room.ready() && !paused ? StorageUi.MUTED : StorageUi.DENIED, false);
-        graphics.drawString(font, trim(extra, width - 36), x + 30, y + 28, StorageUi.MUTED, false);
+        LegacyGui.text(graphics, font, trim(extra, width - 36), x + 30, y + 28, StorageUi.MUTED, false);
 
         y += CARD_H + 8;
         tryAgainY = -1;
@@ -493,7 +505,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
      */
     private int renderToday(GuiGraphics graphics, Snapshot room, int x, int y, int width) {
         if (y + font.lineHeight > sideBottom() - 4) return y;
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.butchery.today.header", "Today"), x, y, StorageUi.TEXT, false);
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.butchery.today.header", "Today"), x, y, StorageUi.TEXT, false);
         y += font.lineHeight + 3;
         for (ButcheryChecks.Butcher butcher : room.checks().butchers()) {
             String work = Tr.s("screen.dynamicvillages.butchery.today.culled", "%s: %s culled", butcher.name(), butcher.kills());
@@ -555,7 +567,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         for (Check check : checks) {
             if (y + font.lineHeight > sideBottom() - 4) break;
             if (check.color() == 0) {
-                graphics.drawString(font, trim(check.text(), width), x, y + 3, StorageUi.TEXT, false);
+                LegacyGui.text(graphics, font, trim(check.text(), width), x, y + 3, StorageUi.TEXT, false);
                 y += font.lineHeight + 6;
                 continue;
             }
@@ -710,7 +722,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
 
     /** The "Recent trouble" list, newest first: what went wrong, where and how long ago. Returns the y below it. */
     private int renderTroubles(GuiGraphics graphics, Snapshot room, int x, int y, int width, int mouseX, int mouseY) {
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.butchery.trouble.header", "Recent trouble"),
+        LegacyGui.text(graphics, font, Tr.s("screen.dynamicvillages.butchery.trouble.header", "Recent trouble"),
                 x, y, StorageUi.TEXT, false);
         y += font.lineHeight + 3;
         int height = 2 * (font.lineHeight + 1) + 3;
@@ -719,9 +731,9 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
             boolean roomTrouble = trouble.kind().roomTrouble();
             StorageUi.row(graphics, x, y, width, height, false, inside(mouseX, mouseY, x, y, width, height));
             graphics.fill(x + 1, y + 1, x + 3, y + height - 1, roomTrouble ? TROUBLE : TROUBLE_OTHER);
-            graphics.drawString(font, trim(title(trouble), width - 10), x + 7, y + 3,
+            LegacyGui.text(graphics, font, trim(title(trouble), width - 10), x + 7, y + 3,
                     roomTrouble ? StorageUi.DENIED : StorageUi.TEXT, false);
-            graphics.drawString(font, trim(when(trouble), width - 10), x + 7, y + 4 + font.lineHeight,
+            LegacyGui.text(graphics, font, trim(when(trouble), width - 10), x + 7, y + 4 + font.lineHeight,
                     StorageUi.MUTED, false);
             troubleRows.add(new TroubleRow(x, y, width, height, trouble));
             y += height + 2;
@@ -782,7 +794,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
 
     /** The kind's own name ("Pig"), from its entity type id. */
     private static String animalName(String id) {
-        ResourceLocation key = ResourceLocation.tryParse(id);
+        Identifier key = Identifier.tryParse(id);
         if (key == null) return id;
         return BuiltInRegistries.ENTITY_TYPE.getOptional(key).map(type -> type.getDescription().getString()).orElse(id);
     }
@@ -791,7 +803,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
     private int drawNote(GuiGraphics graphics, String note, int x, int y, int width, int color) {
         for (FormattedCharSequence line : font.split(Component.literal(note), width)) {
             if (y + font.lineHeight > sideBottom() - 4) break;
-            graphics.drawString(font, line, x, y, color, false);
+            LegacyGui.text(graphics, font, line, x, y, color, false);
             y += font.lineHeight + 1;
         }
         return y;
@@ -802,13 +814,10 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
     }
 
     @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (menu.version() != seenVersion) {
-            seenVersion = menu.version();
-            buildRoom();
-        }
-        // super.render draws the background, and with it the view, once.
+        // The background, drawn just before this, built the view and the trouble rows. The hover is read after
+        // this pass, when the view is painted.
         view.setViewport(viewLeft(), viewTop(), viewRight(), viewBottom());
-        // A hovered trouble row lights up its cross (last frame's rows).
+        // A hovered trouble row lights up its cross.
         ButcheryTrouble row = troubleRowAt(mouseX, mouseY);
         BlockPos picked = view.isDragging() ? null : view.pick(mouseX, mouseY);
         view.setHovered(row != null && row.place() != ButcheryTrouble.Place.WAY ? row.where() : picked);
@@ -837,7 +846,7 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
             for (Component line : tooltipFor(picked)) tip.add(line.getVisualOrderText());
             addTroubleTips(tip, picked);
         }
-        if (!tip.isEmpty()) graphics.renderTooltip(font, tip, mouseX, mouseY);
+        if (!tip.isEmpty()) graphics.setTooltipForNextFrame(font, tip, mouseX, mouseY);
     }
 
     @Nullable
@@ -923,14 +932,17 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
     // Input
     // =========================================================================
 
-    @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (button == 0 && inside(mouseX, mouseY, resetX(), headerY(), resetWidth(), 20)) {
             view.resetCamera();
             return true;
         }
         if (button == 0 && fromMayor() && inside(mouseX, mouseY, mayorX(), headerY(), mayorWidth(), 20)) {
             MayorStatsScreen.returnToBuilding(menu.mayorId(), menu.frameId());
-            PacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
+            ClientPacketDistributor.sendToServer(new MayorBuildingPayloads.BackToMayor(menu.mayorId()));
             return true;
         }
         if (button == 0 && room().valid()) {
@@ -943,37 +955,43 @@ public final class ButcheryRoomScreen extends AbstractContainerScreen<ButcheryRo
         }
         if (button == 0 && tryAgainY >= 0 && inside(mouseX, mouseY, contentX(), tryAgainY, contentWidth(), 20)) {
             if (!menu.rights().mayChange()) return true;
-            PacketDistributor.sendToServer(new ButcheryRoomPayloads.TryAgain(menu.frameId()));
+            ClientPacketDistributor.sendToServer(new ButcheryRoomPayloads.TryAgain(menu.frameId()));
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             return true;
         }
         if (button == 0 && automaticY >= 0 && inside(mouseX, mouseY, contentX(), automaticY, contentWidth(), 20)) {
             if (!menu.rights().mayChange()) return true;
-            PacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), null));
+            ClientPacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), null));
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             return true;
         }
         if (view.beginDrag(mouseX, mouseY, button)) return true;
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(event, doubleClick);
     }
 
-    @Override public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+    @Override public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (view.drag(button, dragX, dragY)) return true;
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        return super.mouseDragged(event, dragX, dragY);
     }
 
-    @Override public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    @Override public boolean mouseReleased(MouseButtonEvent event) {
+        double mouseX = event.x();
+        double mouseY = event.y();
+        int button = LegacyGui.button(event);
         if (view.endDrag(button)) {
             // A click, not a drag: a tile the butcher can stand on becomes its spot (round 8).
             BlockPos hit = view.pick(mouseX, mouseY);
             Snapshot room = room();
             if (hit != null && room.valid() && room.standSpots().contains(hit) && !hit.equals(room.chosen())
                     && menu.rights().mayChange()) {
-                PacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), hit));
+                ClientPacketDistributor.sendToServer(new ButcheryRoomPayloads.ChooseSpot(menu.frameId(), hit));
                 Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             }
         }
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {

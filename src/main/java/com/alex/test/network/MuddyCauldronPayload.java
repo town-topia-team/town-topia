@@ -4,7 +4,7 @@ import com.alex.test.DynamicVillages;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Which cauldrons hold muddy wash water, so the client can tint them brown.
@@ -18,7 +18,7 @@ public record MuddyCauldronPayload(int mode, long[] positions) implements Custom
     public static final int REMOVE = 2;
 
     public static final Type<MuddyCauldronPayload> TYPE = new Type<>(
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "muddy_cauldrons"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "muddy_cauldrons"));
 
     public static final StreamCodec<FriendlyByteBuf, MuddyCauldronPayload> CODEC =
             new StreamCodec<>() {

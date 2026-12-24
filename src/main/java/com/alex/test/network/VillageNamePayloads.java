@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -64,7 +64,7 @@ public final class VillageNamePayloads {
                     "chat.dynamicvillages.name.no_village", "This Mayor has no village to rename.")));
             return;
         }
-        Component refused = VillageNames.rename(player.server, player, village, payload.reset() ? null : payload.name());
+        Component refused = VillageNames.rename(player.level().getServer(), player, village, payload.reset() ? null : payload.name());
         Component message = refused != null ? refused : payload.reset()
                 ? com.alex.test.Tr.c("chat.dynamicvillages.name.reset_done", "The village is called %s again.",
                         VillageNames.get(village, VillageNames.Form.TITLE))
@@ -75,7 +75,7 @@ public final class VillageNamePayloads {
 
     /** "Name the village this" ({@code reset}: back to its first name, the name is ignored). */
     public record Rename(int mayorId, String name, boolean reset) implements CustomPacketPayload {
-        public static final Type<Rename> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<Rename> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "village_rename"));
         public static final StreamCodec<FriendlyByteBuf, Rename> CODEC = new StreamCodec<>() {
             @Override
@@ -100,7 +100,7 @@ public final class VillageNamePayloads {
 
     /** The answer: done, and the line the panel shows (the new name, or why not). */
     public record RenameReply(int mayorId, boolean done, Component message) implements CustomPacketPayload {
-        public static final Type<RenameReply> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+        public static final Type<RenameReply> TYPE = new Type<>(Identifier.fromNamespaceAndPath(
                 DynamicVillages.MODID, "village_rename_reply"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RenameReply> CODEC = new StreamCodec<>() {
             @Override

@@ -1,5 +1,7 @@
 package com.alex.test.ui;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.Tr;
 import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
@@ -9,7 +11,7 @@ import com.alex.test.village.villagers.farmer.settings.FarmerPlantingResources;
 import com.alex.test.village.villagers.farmer.settings.FarmerSettings;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -23,7 +25,7 @@ import java.util.List;
 /** Server menu and authoritative opening snapshot for Farmer settings. */
 public final class FarmerSettingsMenu extends AbstractContainerMenu implements NpcUiMenu {
 
-    public record Setting(ResourceLocation id, String name, int mode) {
+    public record Setting(Identifier id, String name, int mode) {
         public boolean enabled() { return mode != 0; }
     }
 
@@ -84,7 +86,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         List<Setting> rows = new ArrayList<>();
         for (Item item : FarmerPlantingResources.allSupported()) {
             rows.add(new Setting(BuiltInRegistries.ITEM.getKey(item),
-                    item.getDescription().getString(), settings.plantMode(item)));
+                    Legacy.itemName(item).getString(), settings.plantMode(item)));
         }
         return rows;
     }
@@ -94,8 +96,8 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
      * of a live {@link FarmerSettings}) so placement/order can be unit
      * tested without a live {@code NpcEntity}.
      */
-    public static List<ResourceLocation> equipmentSettingIds() {
-        List<ResourceLocation> ids = new ArrayList<>();
+    public static List<Identifier> equipmentSettingIds() {
+        List<Identifier> ids = new ArrayList<>();
         ids.add(FarmerSettings.SHEARS_SETTING_ID);
         for (FarmerSettings.HoeTier tier : FarmerSettings.HoeTier.DISPLAY_ORDER) ids.add(tier.settingId);
         for (FarmerSettings.AxeTier tier : FarmerSettings.AxeTier.DISPLAY_ORDER) ids.add(tier.settingId);
@@ -106,7 +108,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
      * Behaviour-tab setting ids in on-screen order, not counting Working or the
      * headings; {@code FarmerSettingsScreen}'s layout points into this list.
      */
-    public static List<ResourceLocation> behaviorSettingIds() {
+    public static List<Identifier> behaviorSettingIds() {
         return List.of(FarmerSettings.TURN_OFF_PLANTING_SETTING_ID,
                 FarmerSettings.HARVESTING_SETTING_ID,
                 FarmerSettings.TILLING_SETTING_ID,
@@ -182,7 +184,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
     private static void writeSettings(RegistryFriendlyByteBuf buffer, List<Setting> rows) {
         buffer.writeVarInt(rows.size());
         for (Setting row : rows) {
-            buffer.writeResourceLocation(row.id());
+            buffer.writeIdentifier(row.id());
             buffer.writeUtf(row.name(), 128);
             buffer.writeVarInt(row.mode());
         }
@@ -192,7 +194,7 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
         int count = buffer.readVarInt();
         List<Setting> rows = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            rows.add(new Setting(buffer.readResourceLocation(), buffer.readUtf(128),
+            rows.add(new Setting(buffer.readIdentifier(), buffer.readUtf(128),
                     buffer.readVarInt()));
         }
         return rows;
@@ -207,13 +209,13 @@ public final class FarmerSettingsMenu extends AbstractContainerMenu implements N
 
     public void setWorksClient(boolean enabled) { works = enabled; }
 
-    public void setClient(ResourceLocation id, int mode) {
+    public void setClient(Identifier id, int mode) {
         if (replace(plants, id, mode)) return;
         if (replace(equipment, id, mode)) return;
         replace(behavior, id, mode);
     }
 
-    private static boolean replace(List<Setting> rows, ResourceLocation id, int mode) {
+    private static boolean replace(List<Setting> rows, Identifier id, int mode) {
         for (int i = 0; i < rows.size(); i++) {
             Setting row = rows.get(i);
             if (row.id().equals(id)) {

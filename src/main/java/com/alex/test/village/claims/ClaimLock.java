@@ -1,5 +1,9 @@
 package com.alex.test.village.claims;
 
+import net.minecraft.tags.ItemTags;
+
+import net.neoforged.neoforge.event.level.BlockEvent;
+
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
@@ -12,7 +16,7 @@ import com.alex.test.village.names.VillageNames;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,20 +25,19 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.animal.SnowGolem;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.animal.golem.SnowGolem;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.vehicle.ChestBoat;
+import net.minecraft.world.entity.vehicle.boat.ChestBoat;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.item.ArmorStandItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BoneMealItem;
 import net.minecraft.world.item.BrushItem;
 import net.minecraft.world.item.BucketItem;
-import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.EndCrystalItem;
 import net.minecraft.world.item.FireChargeItem;
 import net.minecraft.world.item.FlintAndSteelItem;
@@ -73,7 +76,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.util.FakePlayer;
-import net.neoforged.neoforge.common.util.TriState;
+import net.minecraft.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -180,10 +183,10 @@ public final class ClaimLock {
     // ---------------------------------------------------------------------
 
     private static volatile List<Locked> clientLocked = List.of();
-    @Nullable private static volatile ResourceLocation clientDimension;
+    @Nullable private static volatile Identifier clientDimension;
 
     /** From {@link ClaimLandPayload}, in a game: replaces the whole list. */
-    public static void setClientLocked(@Nullable ResourceLocation dimension, List<Locked> squares) {
+    public static void setClientLocked(@Nullable Identifier dimension, List<Locked> squares) {
         clientDimension = dimension;
         clientLocked = List.copyOf(squares);
     }
@@ -246,7 +249,7 @@ public final class ClaimLock {
     public static boolean mayIn(ServerPlayer player, @Nullable VillageManager village, Act act) {
         if (village == null || player instanceof FakePlayer || !village.claim().hasOwner()
                 || bypass.contains(player.getUUID())
-                || !VillageManagerRegistry.get(player.server).claimsEnabled()) return true;
+                || !VillageManagerRegistry.get(player.level().getServer()).claimsEnabled()) return true;
         return village.claim().allows(player.getUUID(), act);
     }
 
@@ -258,7 +261,7 @@ public final class ClaimLock {
         return village != null && !(player instanceof FakePlayer) && village.claim().hasOwner()
                 && village.claim().rankOf(player.getUUID()) == ClaimRank.HOSTILE
                 && !bypass.contains(player.getUUID())
-                && VillageManagerRegistry.get(player.server).claimsEnabled();
+                && VillageManagerRegistry.get(player.level().getServer()).claimsEnabled();
     }
 
     /** A traveller of that village turned a Hostile player away (round 11a): said in chat. */
@@ -354,8 +357,8 @@ public final class ClaimLock {
         if (player == null) return null;
         if (level.isClientSide()) {
             List<Locked> squares = clientLocked;
-            ResourceLocation dimension = clientDimension;
-            if (squares.isEmpty() || dimension == null || !level.dimension().location().equals(dimension)) return null;
+            Identifier dimension = clientDimension;
+            if (squares.isEmpty() || dimension == null || !level.dimension().identifier().equals(dimension)) return null;
             for (Locked square : squares) {
                 if (square.contains(pos)) return square.refuses(act) ? square.ownerName() : null;
             }
@@ -378,7 +381,7 @@ public final class ClaimLock {
     /** Above the hotbar, at most once a second per player. */
     private static void tellLine(@Nullable Player player, Component line) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        int now = serverPlayer.server.getTickCount();
+        int now = serverPlayer.level().getServer().getTickCount();
         Integer last = lastTold.get(serverPlayer.getUUID());
         if (last != null && now >= last && now - last < TELL_EVERY) return;
         lastTold.put(serverPlayer.getUUID(), now);
@@ -425,7 +428,8 @@ public final class ClaimLock {
     /** The server's last word on a player's break (any other way a break comes). */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onBreak(BlockEvent.BreakEvent event) {
-        if (!(event.getLevel() instanceof Level level)) return;
+        // Server only (1.21.11 fires it from ServerPlayerGameMode; 26.3 also on the client, where it would tell twice).
+        if (!(event.getLevel() instanceof Level level) || level.isClientSide()) return;
         String owner = lockedOwner(event.getPlayer(), level, event.getPos(), Act.BUILD);
         if (owner == null) return;
         event.setCanceled(true);
@@ -480,11 +484,16 @@ public final class ClaimLock {
                 || block instanceof RespawnAnchorBlock;
     }
 
+    /** 1.21.1's {@code DiggerItem}: pickaxes, shovels, axes and hoes (the class is gone; their tags hold them). */
+    private static boolean isDiggingTool(ItemStack stack) {
+        return stack.is(ItemTags.PICKAXES) || stack.is(ItemTags.SHOVELS) || stack.is(ItemTags.AXES) || stack.is(ItemTags.HOES);
+    }
+
     /** Items whose use on a block changes the land: worth the line, so a door opened with a sword in hand says nothing. */
     private static boolean changesBlocks(ItemStack stack) {
         Item item = stack.getItem();
         return item instanceof BlockItem || item instanceof HangingEntityItem || item instanceof ArmorStandItem
-                || item instanceof DiggerItem || item instanceof FlintAndSteelItem || item instanceof FireChargeItem
+                || isDiggingTool(stack) || item instanceof FlintAndSteelItem || item instanceof FireChargeItem
                 || item instanceof BoneMealItem || item instanceof SpawnEggItem || item instanceof EndCrystalItem
                 || item instanceof MinecartItem || item instanceof ShearsItem || item instanceof HoneycombItem
                 || item instanceof BrushItem || item instanceof BucketItem;
@@ -690,13 +699,13 @@ public final class ClaimLock {
 
     /** The squares where this player is refused something, in the dimension they are in. */
     static List<Locked> lockedSquaresFor(ServerPlayer player) {
-        VillageManagerRegistry registry = VillageManagerRegistry.get(player.server);
+        VillageManagerRegistry registry = VillageManagerRegistry.get(player.level().getServer());
         if (!registry.claimsEnabled() || bypass.contains(player.getUUID())) return List.of();
         List<Locked> out = new ArrayList<>();
         // Every village's square first, then the building boxes: a list cut short at the payload's cap then drops
         // boxes, never a whole village.
         List<Locked> boxes = new ArrayList<>();
-        ServerLevel level = player.serverLevel();
+        ServerLevel level = player.level();
         for (VillageManager village : registry.all()) {
             if (!village.claim().hasOwner() || village.getLevel() == null
                     || !village.getLevel().dimension().equals(level.dimension())) continue;
@@ -718,7 +727,7 @@ public final class ClaimLock {
     public static void syncTo(ServerPlayer player) {
         List<Locked> squares = lockedSquaresFor(player);
         lastSent.put(player.getUUID(), squares);
-        PacketDistributor.sendToPlayer(player, new ClaimLandPayload(player.serverLevel().dimension().location(), squares));
+        PacketDistributor.sendToPlayer(player, new ClaimLandPayload(player.level().dimension().identifier(), squares));
     }
 
     @SubscribeEvent

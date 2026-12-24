@@ -8,7 +8,7 @@ import com.alex.test.village.villagers.builder.copy.PlacedLand;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
@@ -23,6 +23,7 @@ import net.neoforged.neoforge.common.Tags;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * Which ground may become road: the land itself, and dirt, sand or gravel somebody put down (a levelled yard is where
@@ -72,8 +73,8 @@ public final class RoadGround {
 
     /** The block a saved name means; air for one that is gone from the game. */
     public static Block byName(String name) {
-        ResourceLocation id = name.isEmpty() ? null : ResourceLocation.tryParse(name);
-        return id == null ? Blocks.AIR : BuiltInRegistries.BLOCK.get(id);
+        Identifier id = name.isEmpty() ? null : Identifier.tryParse(name);
+        return id == null ? Blocks.AIR : BuiltInRegistries.BLOCK.getValue(id);
     }
 
     public static String nameOf(BlockState state) {
@@ -135,7 +136,7 @@ public final class RoadGround {
     public static boolean clears(BlockState state) {
         if (state.getBlock() instanceof SnowLayerBlock) return state.getValue(SnowLayerBlock.LAYERS) <= 2;
         if (!state.getFluidState().isEmpty()) return false;
-        return state.is(BlockTags.SMALL_FLOWERS) || state.is(BlockTags.TALL_FLOWERS) || state.is(Blocks.SHORT_GRASS)
+        return state.is(BlockTags.SMALL_FLOWERS) || Legacy.isTallFlower(state) || state.is(Blocks.SHORT_GRASS)
                 || state.is(Blocks.TALL_GRASS) || state.is(Blocks.FERN) || state.is(Blocks.LARGE_FERN) || state.is(Blocks.DEAD_BUSH)
                 || state.is(Blocks.PINK_PETALS) || state.is(Blocks.BROWN_MUSHROOM) || state.is(Blocks.RED_MUSHROOM);
     }

@@ -7,7 +7,7 @@ import com.alex.test.village.villagers.butcher.lead.LeadWalk;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.chicken.Chicken;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -16,6 +16,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import javax.annotation.Nullable;
+import net.minecraft.world.entity.EntityType;
 
 /**
  * The still animal of {@code /villager preview butcher}, and of the rancher's moves with the lead, one at a time,
@@ -81,7 +82,7 @@ public final class ButcherPreviewAnimal {
         int into = (int) (clipTicks * speed);
         boolean roped = leading || leadOn && into >= VillagerAnimationState.BUTCHER_LEAD_ON_ROPE;
         if (roped && !animal.isLeashed()) animal.setLeashedTo(butcher, true);
-        else if (!roped && animal.isLeashed()) animal.dropLeash(true, false);
+        else if (!roped && animal.isLeashed()) animal.removeLeash();
         if (clip.isButcherBlow() && into >= VillagerAnimationState.BUTCHER_BLOW_HIT
                 && (int) ((clipTicks - 1) * speed) < VillagerAnimationState.BUTCHER_BLOW_HIT) {
             animal.level().broadcastDamageEvent(animal, butcher.damageSources().mobAttack(butcher));   // the red flash only
@@ -91,7 +92,7 @@ public final class ButcherPreviewAnimal {
 
     /** Away with it, its rope too: nothing drops. */
     public static void discard(Animal animal) {
-        if (animal.isLeashed()) animal.dropLeash(true, false);
+        if (animal.isLeashed()) animal.removeLeash();
         animal.discard();
     }
 
@@ -102,10 +103,10 @@ public final class ButcherPreviewAnimal {
 
     @Nullable
     private static Animal place(NpcEntity butcher, EntityType<? extends Animal> kind, double ahead, float yaw) {
-        Animal animal = kind.create(butcher.level());
+        Animal animal = com.alex.test.util.Legacy.create(kind, butcher.level());
         if (animal == null) return null;
         Vec3 at = spot(butcher, animal, ahead);
-        animal.moveTo(at.x, at.y, at.z, yaw, 0f);
+        animal.snapTo(at.x, at.y, at.z, yaw, 0f);
         animal.setYBodyRot(yaw);
         animal.setYHeadRot(yaw);
         animal.setNoAi(true);

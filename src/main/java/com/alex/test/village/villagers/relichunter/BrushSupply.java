@@ -7,7 +7,7 @@ import com.alex.test.village.brain.Activity;
 import com.alex.test.village.villagers.tools.ProfessionToolRequirement;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -26,7 +26,7 @@ public final class BrushSupply {
     private BrushSupply() {}
 
     public static final TagKey<Item> BRUSHES = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "brushes"));
+            Identifier.fromNamespaceAndPath(DynamicVillages.MODID, "brushes"));
 
     /** Ladders kept back from a deposit: enough to hang a fresh pit. */
     public static final int LADDERS_KEPT = 24;

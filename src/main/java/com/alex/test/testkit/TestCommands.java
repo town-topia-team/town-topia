@@ -1,5 +1,9 @@
 package com.alex.test.testkit;
 
+import com.alex.test.util.Legacy;
+
+import net.minecraft.world.entity.EntityType;
+
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
@@ -93,7 +97,7 @@ public final class TestCommands {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("vtest")
-                .requires(source -> source.hasPermission(2));
+                .requires(source -> Legacy.hasPermission(source, 2));
 
         // The player-emulation half of the surface lives in its own class; this
         // file was already long enough that a misplaced bracket was a recurring
@@ -356,14 +360,14 @@ public final class TestCommands {
 
     /** {@code /vtest stock <x> <y> <z> <item> <count>} — fill village storage. */
     private static LiteralArgumentBuilder<CommandSourceStack> stockNode() {
-        // ResourceLocationArgument, not string(): a quoted-string argument
+        // IdentifierArgument, not string(): a quoted-string argument
         // chokes on the ':' in "minecraft:bread".
         return Commands.literal("stock").then(xyz(z -> z
                 .then(Commands.argument("item",
-                                net.minecraft.commands.arguments.ResourceLocationArgument.id())
+                                net.minecraft.commands.arguments.IdentifierArgument.id())
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 512))
                                 .executes(ctx -> stock(ctx, readXyz(ctx),
-                                        net.minecraft.commands.arguments.ResourceLocationArgument
+                                        net.minecraft.commands.arguments.IdentifierArgument
                                                 .getId(ctx, "item").toString(),
                                         IntegerArgumentType.getInteger(ctx, "count")))))));
     }
@@ -584,7 +588,7 @@ public final class TestCommands {
         ServerLevel level = ctx.getSource().getLevel();
         TestKit.setSimulatedPlayer(pos, level.dimension());
         return ok(ctx, String.format("simulate_player at=%s dim=%s",
-                pos.toShortString(), level.dimension().location()));
+                pos.toShortString(), level.dimension().identifier()));
     }
 
     private static int villageSimulatePlayerClear(CommandContext<CommandSourceStack> ctx) {
@@ -699,8 +703,8 @@ public final class TestCommands {
         } else if (settingId.equals("allowed_crops") || settingId.equals("plant_mode")) {
             int split = value.lastIndexOf(':');
             if (split < 0) return err(ctx, "value '" + value + "' must be '<item>:<mode>'");
-            net.minecraft.resources.ResourceLocation itemId =
-                    net.minecraft.resources.ResourceLocation.tryParse(value.substring(0, split));
+            net.minecraft.resources.Identifier itemId =
+                    net.minecraft.resources.Identifier.tryParse(value.substring(0, split));
             net.minecraft.world.item.Item item = itemId == null ? null
                     : net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
             if (item == null
@@ -816,13 +820,13 @@ public final class TestCommands {
                     .findVillageAt((ServerLevel) npc.level(), npc.blockPosition());
             if (village == null) return err(ctx, "villager '" + id + "' is in no village to bind to");
         }
-        net.minecraft.resources.ResourceLocation key =
-                net.minecraft.resources.ResourceLocation.tryParse(itemId);
+        net.minecraft.resources.Identifier key =
+                net.minecraft.resources.Identifier.tryParse(itemId);
         if (key == null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(key)) {
             return err(ctx, "unknown item '" + itemId + "'");
         }
         net.minecraft.world.item.Item item =
-                net.minecraft.core.registries.BuiltInRegistries.ITEM.get(key);
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(key);
 
         int given = 0;
         while (given < count) {
@@ -838,15 +842,16 @@ public final class TestCommands {
     }
 
     private static int recipe(CommandContext<CommandSourceStack> ctx, String id) {
-        net.minecraft.resources.ResourceLocation key =
-                net.minecraft.resources.ResourceLocation.tryParse(id);
+        net.minecraft.resources.Identifier key =
+                net.minecraft.resources.Identifier.tryParse(id);
         if (key == null) return err(ctx, "'" + id + "' is not a resource location");
 
-        var holder = ctx.getSource().getServer().getRecipeManager().byKey(key);
+        var holder = ctx.getSource().getServer().getRecipeManager().byKey(
+                net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE, key));
         if (holder.isEmpty()) return ok(ctx, "recipe=" + id + " found=false");
 
-        net.minecraft.world.item.ItemStack result = holder.get().value()
-                .getResultItem(ctx.getSource().getServer().registryAccess());
+        net.minecraft.world.item.ItemStack result = com.alex.test.util.LegacyRecipes.result(holder.get().value(),
+                com.alex.test.util.LegacyRecipes.displayContext(ctx.getSource().getServer().registryAccess()));
         return ok(ctx, String.format("recipe=%s found=true type=%s result=%s x%d",
                 id, holder.get().value().getType(),
                 net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(result.getItem()),
@@ -879,7 +884,7 @@ public final class TestCommands {
         if (mgr == null) return err(ctx, "no village contains " + pos.toShortString());
 
         List<BlockPos> sites = com.alex.test.village.visitors.NomadArrivalSites
-                .candidates(level, mgr, level.random, java.util.Set.of());
+                .candidates(level, mgr, level.getRandom(), java.util.Set.of());
         StringBuilder at = new StringBuilder();
         for (int i = 0; i < Math.min(4, sites.size()); i++) {
             if (i > 0) at.append(';');
@@ -951,14 +956,14 @@ public final class TestCommands {
 
     private static int creativeGrab(CommandContext<CommandSourceStack> ctx, BlockPos pos, String itemId) {
         ServerLevel level = ctx.getSource().getLevel();
-        net.minecraft.resources.ResourceLocation id = net.minecraft.resources.ResourceLocation.tryParse(itemId);
+        net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(itemId);
         if (id == null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id))
             return err(ctx, "unknown item " + itemId);
         net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(
-                net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id));
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(id));
 
         ServerPlayer player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(level, TEST_CREATIVE);
-        player.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        player.snapTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         player.setGameMode(net.minecraft.world.level.GameType.CREATIVE);
         try {
             com.alex.test.village.tokens.CreativeItemBinding.bindToNearestVillage(player, stack);
@@ -1372,8 +1377,8 @@ public final class TestCommands {
                 .findVillageAt(level, pos);
         if (mgr == null) return err(ctx, "no village contains " + pos.toShortString());
 
-        net.minecraft.resources.ResourceLocation id =
-                net.minecraft.resources.ResourceLocation.tryParse(itemId);
+        net.minecraft.resources.Identifier id =
+                net.minecraft.resources.Identifier.tryParse(itemId);
         net.minecraft.world.item.Item item = id == null ? null
                 : net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
         if (item == null) return err(ctx, "unknown item '" + itemId + "'");

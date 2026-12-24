@@ -29,6 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import com.alex.test.util.Legacy;
 
 /**
  * Synchronized information for regular villagers and Nomads. Village members show
@@ -199,7 +200,7 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
 
     /** Who may read a villager's raw diary (the Logs tab): players allowed cheats. Asked again on every request. */
     public static boolean mayReadLogs(Player player) {
-        return player.hasPermissions(2);
+        return Legacy.hasPermission(player, 2);
     }
 
     /**
@@ -248,7 +249,7 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
 
     private static int safeBrainValue(NpcEntity villager, String key) {
         if (!villager.getBrainData().contains(key)) return 0;
-        return safeValue(villager.getBrainData().getFloat(key), 100f);
+        return safeValue(villager.getBrainData().getFloatOr(key, 0f), 100f);
     }
 
     private static int safePercent(float value, float maximum) {

@@ -379,7 +379,7 @@ public final class BlackBox {
         if (npc.onGround()) f.flags |= GROUND;
         if (npc.horizontalCollision) f.flags |= PRESSED;
         if (npc.verticalCollision && !npc.onGround()) f.flags |= HEAD_BUMP;
-        if (npc.isInWaterOrBubble()) f.flags |= WATER;
+        if (npc.isInWater()) f.flags |= WATER;
         MoveProbe probe = npc.moveProbe();
         if (probe.moveTick == now) {
             f.moved = true;

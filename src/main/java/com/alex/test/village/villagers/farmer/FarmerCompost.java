@@ -1,5 +1,7 @@
 package com.alex.test.village.villagers.farmer;
 
+import com.alex.test.util.Legacy;
+
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
@@ -66,7 +68,7 @@ public final class FarmerCompost {
     /** Whether a farmer may ever put {@code item} in a composter. */
     public static boolean mayCompost(Item item) {
         ItemStack stack = new ItemStack(item);
-        if (ComposterBlock.getValue(stack) <= 0f) return false;
+        if (Legacy.compostChance(stack) <= 0f) return false;
         if (NEVER.contains(item) || CookActivity.INGREDIENTS.contains(item)) return false;
         // raw food data: Minecraft food is never composted, whether or not villagers eat it.
         return item == Items.POISONOUS_POTATO || !stack.has(DataComponents.FOOD);
@@ -136,7 +138,7 @@ public final class FarmerCompost {
      * empty one: 1 + 6 / 0.3 = 21.
      */
     public static int itemsToFill(int fill, Item item) {
-        float chance = ComposterBlock.getValue(new ItemStack(item));
+        float chance = Legacy.compostChance(new ItemStack(item));
         if (chance <= 0f) return 0;
         int layers = Math.max(0, ComposterBlock.MAX_LEVEL - fill);
         if (layers == 0) return 1;
