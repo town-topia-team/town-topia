@@ -5,7 +5,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.alex.test.ui.render.GpuMesh;
 import com.alex.test.ui.render.UiRender;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -294,7 +294,7 @@ final class VillageTerrainMesh {
     // =========================================================================
 
     /** Opaque, depth tested and written, both sides: as 1.21.1 drew it. Inside the desk view's pass. */
-    void draw(RenderPass pass, Matrix4f modelView) {
+    void draw(MeshPass pass, Matrix4f modelView) {
         GpuMesh.draw(buffer, pass, UiRender.QUADS_OPAQUE, modelView);
     }
 

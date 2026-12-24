@@ -2,7 +2,6 @@ package com.alex.test.ui.render;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 
@@ -19,15 +18,12 @@ public final class WorldPass {
     private WorldPass() {
     }
 
-    public static void draw(String label, Consumer<RenderPass> body) {
+    public static void draw(String label, Consumer<MeshPass> body) {
         RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
         GpuTextureView color = target.getColorTextureView();
         GpuTextureView depth = target.getDepthTextureView();
         if (color == null || depth == null) return;
-        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> label, color,
-                OptionalInt.empty(), depth, OptionalDouble.empty())) {
-            RenderSystem.bindDefaultUniforms(pass);
-            body.accept(pass);
-        }
+        MeshPass.run(body, () -> RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> label, color,
+                OptionalInt.empty(), depth, OptionalDouble.empty()));
     }
 }

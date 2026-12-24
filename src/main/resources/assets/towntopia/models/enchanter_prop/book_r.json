@@ -1,6 +1,6 @@
 {
   "credit": "Minecraft's entity/enchanting_table_book, cut out by tools/enchanter/VanillaProps.java",
-  "textures": {"0": "minecraft:entity/enchantment/enchanting_table_book", "particle": "minecraft:entity/enchantment/enchanting_table_book"},
+  "textures": {"0": "minecraft:entity/enchanting_table_book", "particle": "minecraft:entity/enchanting_table_book"},
   "elements": [
     {"from": [8, 6.4, 2.88], "to": [14.72, 6.54, 13.12], "faces": {
       "up": {"uv": [4, 0, 5.5, 5], "texture": "#0"},

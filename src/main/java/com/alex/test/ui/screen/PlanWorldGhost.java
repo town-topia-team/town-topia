@@ -9,7 +9,7 @@ import com.alex.test.ui.render.UiRender;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -355,7 +355,7 @@ final class PlanWorldGhost {
      * Draws the ghost over the finished world ({@link com.alex.test.ui.render.WorldPass}); {@code viewRotation} is
      * the level's model-view, {@code cameraPos} where the camera stands.
      */
-    void draw(RenderPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
+    void draw(MeshPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
         if (ghost.shape() == null || origin == null) return;
         Matrix4f modelView = new Matrix4f(viewRotation).translate(
                 (float) (origin.getX() - cameraPos.x), (float) (origin.getY() - cameraPos.y),

@@ -1,6 +1,7 @@
 package com.alex.test.ui.render;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -19,7 +20,7 @@ import java.util.List;
 /**
  * A static vertex buffer on the GPU, drawn many frames: 1.21.1's {@code VertexBuffer} for the mod's cached meshes
  * (the desk's land and blocks, the ghosts, the boxes). Uploaded outside any render pass, drawn inside one with a
- * pipeline from {@link UiRender}. Free it with {@link #close}.
+ * pipeline from {@link UiRender} ({@link MeshPass}). Free it with {@link #close}.
  */
 public final class GpuMesh implements AutoCloseable {
     private static final Vector4fc WHITE = new Vector4f(1F, 1F, 1F, 1F);
@@ -63,18 +64,26 @@ public final class GpuMesh implements AutoCloseable {
     }
 
     /** Draws it with {@code pipeline}, white colour modulator, no textures. */
-    public void draw(RenderPass pass, RenderPipeline pipeline, Matrix4fc modelView) {
+    public void draw(MeshPass pass, RenderPipeline pipeline, Matrix4fc modelView) {
         draw(pass, pipeline, modelView, WHITE, List.of());
     }
 
     /** Draws it with {@code pipeline}: the model-view, the shader's colour modulator and the samplers it reads. */
-    public void draw(RenderPass pass, RenderPipeline pipeline, Matrix4fc modelView, Vector4fc color,
+    public void draw(MeshPass pass, RenderPipeline pipeline, Matrix4fc modelView, Vector4fc color,
                      List<UiRender.Texture> textures) {
         if (isClosed() || vertexCount == 0) return;
+        // Written now, before the pass opens: 1.21.11 refuses it inside one.
+        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
+                .writeTransform(new Matrix4f(modelView), new Vector4f(color), new Vector3f(), new Matrix4f());
+        pass.add(open -> drawIn(open, pipeline, transforms, textures));
+    }
+
+    private void drawIn(RenderPass pass, RenderPipeline pipeline, GpuBufferSlice transforms,
+                        List<UiRender.Texture> textures) {
+        if (isClosed()) return;
         pass.setPipeline(pipeline);
         RenderSystem.bindDefaultUniforms(pass);
-        pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms()
-                .writeTransform(new Matrix4f(modelView), new Vector4f(color), new Vector3f(), new Matrix4f()));
+        pass.setUniform("DynamicTransforms", transforms);
         for (UiRender.Texture texture : textures) {
             pass.bindTexture(texture.name(), texture.textureView(), texture.sampler());
         }
@@ -95,7 +104,7 @@ public final class GpuMesh implements AutoCloseable {
     }
 
     /** Draws a nullable mesh. */
-    public static void draw(@Nullable GpuMesh mesh, RenderPass pass, RenderPipeline pipeline, Matrix4fc modelView) {
+    public static void draw(@Nullable GpuMesh mesh, MeshPass pass, RenderPipeline pipeline, Matrix4fc modelView) {
         if (mesh != null) mesh.draw(pass, pipeline, modelView);
     }
 

@@ -99,7 +99,10 @@ public final class ConstructionSiteOutline {
         drawTape(level, pose, event.getLevelRenderState().cameraRenderState);
     }
 
-    /** The names last, through walls, after the translucent things (as 1.21.1). */
+    /**
+     * The names last, after the translucent things. Walls hide them, as on 1.21.1: its see-through text left the depth
+     * test on here, while this version's really shows through walls (hence NORMAL).
+     */
     @SubscribeEvent
     public static void onAfterTranslucent(RenderLevelStageEvent.AfterTranslucentBlocks event) {
         if (sites.isEmpty()) return;
@@ -320,7 +323,7 @@ public final class ConstructionSiteOutline {
             pose.scale(scale, -scale, scale);
             String text = site.name();
             font.drawInBatch(text, -font.width(text) / 2.0F, 0, 0xFFE8B040, false, pose.last().pose(), buffers,
-                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, 0x50000000, LightTexture.FULL_BRIGHT);
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL, 0x50000000, LightTexture.FULL_BRIGHT);
             pose.popPose();
         }
     }

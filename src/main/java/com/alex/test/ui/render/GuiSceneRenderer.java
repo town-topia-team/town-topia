@@ -101,9 +101,7 @@ final class GuiSceneRenderer extends PictureInPictureRenderer<GuiScene> {
             Phased collector = new Phased(dispatcher.getSubmitNodeStorage());
             GuiScene.Frame frame = new GuiScene.Frame(this, pose, collector, guiScale);
             state.painter().submit(frame);
-            try (RenderPass pass = openPass(device)) {
-                state.painter().drawBefore(frame, pass);
-            }
+            MeshPass.run(pass -> state.painter().drawBefore(frame, pass), () -> openPass(device));
             // The features draw through the shared buffers into the override textures (vanilla's PiP way): the
             // opaque ones first, all flushed (chests, beds and signs wait in fixed buffers until then), then the
             // blended custom geometry held back (glass, water, shadows), so it lies over them as in the world.
@@ -113,9 +111,7 @@ final class GuiSceneRenderer extends PictureInPictureRenderer<GuiScene> {
                 dispatcher.renderAllFeatures();
                 bufferSource.endBatch();
             }
-            try (RenderPass pass = openPass(device)) {
-                state.painter().drawAfter(frame, pass);
-            }
+            MeshPass.run(pass -> state.painter().drawAfter(frame, pass), () -> openPass(device));
         } finally {
             RenderSystem.outputColorTextureOverride = null;
             RenderSystem.outputDepthTextureOverride = null;
@@ -195,10 +191,8 @@ final class GuiSceneRenderer extends PictureInPictureRenderer<GuiScene> {
     }
 
     private RenderPass openPass(GpuDevice device) {
-        RenderPass pass = device.createCommandEncoder().createRenderPass(() -> "TownTopia 3D view", textureView,
+        return device.createCommandEncoder().createRenderPass(() -> "TownTopia 3D view", textureView,
                 OptionalInt.empty(), depthTextureView, OptionalDouble.empty());
-        RenderSystem.bindDefaultUniforms(pass);
-        return pass;
     }
 
     private void ensureTextures(int width, int height) {

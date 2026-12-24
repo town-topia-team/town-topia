@@ -13,7 +13,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -930,7 +930,7 @@ final class VillageModelView {
         }
 
         @Override
-        public void drawBefore(GuiScene.Frame frame, RenderPass pass) {
+        public void drawBefore(GuiScene.Frame frame, MeshPass pass) {
             Matrix4f modelView = modelView(frame);
             // The view matrix is a mirror (see updateView), so winding flips: these draw both sides.
             if (blocks != null && blocks.shown()) {
@@ -941,7 +941,7 @@ final class VillageModelView {
         }
 
         @Override
-        public void drawAfter(GuiScene.Frame frame, RenderPass pass) {
+        public void drawAfter(GuiScene.Frame frame, MeshPass pass) {
             Matrix4f modelView = modelView(frame);
             // See-through: depth tested, not written, blended.
             // Under a cut the shells would float over the opened rooms; their names stay.

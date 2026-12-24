@@ -13,7 +13,7 @@ import com.alex.test.ui.render.UiRender;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import net.minecraft.ChatFormatting;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
@@ -332,7 +332,7 @@ final class PlanCopyTool {
     }
 
     /** Draws over the finished world; {@code viewRotation} is the level's model-view. */
-    void draw(RenderPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
+    void draw(MeshPass pass, Matrix4fc viewRotation, Vec3 cameraPos) {
         // The box from the first corner shows through walls; it is already camera-relative.
         GpuMesh.draw(cornerBox, pass, UiRender.LINES_ON_TOP, viewRotation);
         BuilderDeskPayloads.CopyResult shown = header;

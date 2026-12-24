@@ -3,7 +3,6 @@ package com.alex.test.ui.render;
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.systems.RenderPass;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -36,11 +35,11 @@ public record GuiScene(Painter painter, int x0, int y0, int x1, int y1, Matrix3x
         }
 
         /** Direct draws before the features (the mod's own static meshes: land, blocks). */
-        default void drawBefore(Frame frame, RenderPass pass) {
+        default void drawBefore(Frame frame, MeshPass pass) {
         }
 
         /** Direct draws after the features (see-through boxes and lines over the blocks). */
-        default void drawAfter(Frame frame, RenderPass pass) {
+        default void drawAfter(Frame frame, MeshPass pass) {
         }
     }
 

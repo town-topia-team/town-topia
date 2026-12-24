@@ -8,7 +8,7 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -239,7 +239,7 @@ final class BlueprintGhost {
     }
 
     /** The column boxes of a big ghost; {@code modelView} already moved to the ghost's corner. */
-    void drawBoxes(RenderPass pass, Matrix4f modelView) {
+    void drawBoxes(MeshPass pass, Matrix4f modelView) {
         GpuMesh.draw(boxes, pass, UiRender.QUADS_SEE_THROUGH, modelView);
     }
 

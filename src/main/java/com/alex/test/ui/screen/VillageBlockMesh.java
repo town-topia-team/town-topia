@@ -9,7 +9,7 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.alex.test.ui.render.MeshPass;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.BlockAndTintGetter;
@@ -523,7 +523,7 @@ final class VillageBlockMesh {
     // =========================================================================
 
     /** Draws every built piece, layer by layer, in the desk view's pass (no culling, depth on, as the view expects). */
-    void draw(RenderPass pass, Matrix4f modelView) {
+    void draw(MeshPass pass, Matrix4f modelView) {
         List<UiRender.Texture> textures = UiRender.blockTextures(true);
         for (int i = 0; i < LAYERS.length; i++) {
             for (Piece piece : pieces) {
