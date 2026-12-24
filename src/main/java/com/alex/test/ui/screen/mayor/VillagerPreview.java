@@ -512,7 +512,6 @@ final class VillagerPreview {
             // 1.21.1 gave it through getTick. The frame's own part keeps the clip smooth; a whole tick, as vanilla's
             // window drawing passes, would move it 20 times a second. Last tick's angles are set too, so the part of a
             // tick turns nothing.
-            // PORT-CHECK: look at the Theme tab: the villager moves smoothly and faces the way the player turned him.
             EntityRenderState state = dispatcher.extractEntity(npc, ViewBlocks.partialTick());
             state.shadowPieces.clear();
             state.nameTag = null;

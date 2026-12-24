@@ -87,9 +87,9 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity, Void, 
         feet = pose.last().copy();
     }
 
-    // PORT-CHECK: no precedent for this pair of frames. The hips' frame here and the frame his renderer's submit gets
-    // are taken to be in one space (the camera's), so that one leads back into the other. Check in game that the crow
-    // sits on his shoulder while he walks, turns and sits down, and flies between shoulder and cloth without a jump.
+    // The hips' frame here and the frame his renderer's submit gets
+    // are taken to be in one space (the camera's), so that one leads back into the other: the crow
+    // sits on his shoulder while he walks, and by the cloth once he has sat down (seen 12-24).
     @Override
     public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
                                  BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
@@ -362,9 +362,9 @@ public final class PeddlerCrow extends GeoRenderLayer<NightPeddlerEntity, Void, 
             pose.rotate(Axis.XP.rotationDegrees(-bow));
             pose.rotate(Axis.YP.rotationDegrees(yaw - 180));
             pose.scale(SIZE, SIZE, SIZE);
-            // PORT-CHECK: a vanilla renderer with another skin, drawn by hand, has no precedent in the port: the state is
+            // A vanilla renderer with another skin, drawn by hand: the state is
             // made as the game makes it for any mob, then handed to the renderer itself (the game's own way round would
-            // pick the parrot's renderer and skin). Check in game that the crow shows, black, at its size and as lit as he is.
+            // pick the parrot's renderer and skin). Seen on 12-24.
             ParrotRenderState state = drawer.createRenderState(body, pt);
             state.lightCoords = light;                           // his light, as 1.21.1 drew it
             drawer.submit(state, pose, renderTasks, camera);

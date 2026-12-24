@@ -35,8 +35,7 @@ import org.jspecify.annotations.Nullable;
  * right away into {@link RecordedVertices} and copied into the frame's buffer later: the held-item, shield and armor
  * layers run right after and place themselves on the bend BentLimb just worked out, as on 1.21.1.
  *
- * <p>Not yet on 26.3 (were GeckoLib 4.8.4 internals): the archer's walk-while-aiming legs ({@code AimWalkLegs}), and
- * the crowd speed-ups (fast cube writer, stand-ins, pose rate, face masks, crowd batching).
+ * <p>Not yet on 26.3 (were GeckoLib 4.8.4 internals): the crowd speed-ups (fast cube writer, stand-ins, pose rate, face masks, crowd batching).
  */
 public class VillagerGeoRenderer<T extends NpcEntity> extends GeoEntityRenderer<T, LivingEntityRenderState> {
 
@@ -74,6 +73,12 @@ public class VillagerGeoRenderer<T extends NpcEntity> extends GeoEntityRenderer<
             heightScale *= CHILD_SCALE;
         }
         super.scaleModelForRender(renderPassInfo, widthScale, heightScale);
+    }
+
+    /** Blended by the rules of 1.21.1: {@link com.alex.test.animation.TrackPosing}. */
+    @Override
+    public void applyAnimationControllers(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots boneSnapshots) {
+        if (!com.alex.test.animation.TrackPosing.apply(renderPassInfo, boneSnapshots)) super.applyAnimationControllers(renderPassInfo, boneSnapshots);
     }
 
     /**

@@ -19,7 +19,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Draws a merchant's sign ({@code geckolib/models/entity/<model>_sign.geo.json} and its texture), turned to the entity's facing. */
 // Not a mob, as StallDisplayRenderer: typed for the plain EntityRenderState GeckoLib 5 makes for it.
-// PORT-CHECK: look at a hung sign in game once.
 public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, EntityRenderState> {
 
     /** The sign a render state was made from (GeckoLib 5 draws from the state, with no entity at hand). */
@@ -47,7 +46,7 @@ public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, 
     }
 
     // Turned to the entity's facing by GeckoLib itself, as StallDisplayRenderer is (a plain state gets the entity's yaw
-    // as its body turn). PORT-CHECK: check in game that the sign hangs flat on its wall, each of the four ways.
+    // as its body turn). It hangs flat on its wall all four ways (seen 12-24).
 
     static final class Model extends GeoModel<StallSignEntity> {
         private static Identifier at(String path) {

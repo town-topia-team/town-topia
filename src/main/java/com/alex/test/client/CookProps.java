@@ -535,7 +535,7 @@ final class CookProps {
      * {@code owner}: whom it is drawn for, where 1.21.1 named someone (null where it named no one). The answer holds until
      * the next question.
      */
-    // PORT-CHECK: stands in for 1.21.1's ItemRenderer.getModel (isGui3d, isCustomRenderer, getTransforms); check in game that a
+    // Stands in for 1.21.1's ItemRenderer.getModel (isGui3d, isCustomRenderer, getTransforms). Seen 12-24: a
     // Tradesman's block lies on his palm and a tool is held by its handle, a shield good is centred, a flat thing lies flat.
     static Asked ask(ItemStack item, ItemDisplayContext context, LivingEntity holder, @Nullable ItemOwner owner) {
         Minecraft.getInstance().getItemModelResolver().updateForTopItem(ASKED, item, context, holder.level(), owner, holder.getId());
@@ -841,8 +841,7 @@ final class CookProps {
             if (faces == null || faces.size() == 0) return;
             // 1.21.1's Sheets.cutoutBlockSheet(): cut out, lit as an entity, and no faces seen from behind (a cut slice is
             // closed for that, see Shape.part).
-            // PORT-CHECK: entityCutoutCull on the block and the item sheet; check in game that every prop shows from all sides
-            // (none inside out) and that those with an item picture (a flat sword, a book's pages) are not purple or blank.
+            // On the block or the item sheet, seen from the front only, as on 1.21.1 (every prop looked at on 12-24).
             buffers.submitCustomGeometry(poseStack, RenderTypes.entityCutoutCull(sheet), (pose, buffer) -> faces.replay(buffer));
         }
     }

@@ -523,7 +523,7 @@ public final class MerchantScreen extends SizedContainerScreen<MerchantMenu> {
         R lotSlot = new R(ax + 6, py + 18, 36, 36);
         graphics.fill(lotSlot.x() - 1, lotSlot.y() - 1, lotSlot.x() + lotSlot.w() + 1, lotSlot.y() + lotSlot.h() + 1, RARE_GOLD);
         slot(graphics, lotSlot, SLOT_FILL);
-        // PORT-CHECK: the lot is the game's 16 px item picture drawn twice as big here; look whether it is still sharp.
+        // The lot is the game's 16 px item picture drawn twice as big; still sharp (seen 12-24).
         smallItem(graphics, lot, lotSlot.x() + 2, lotSlot.y() + 2, 2F);
         if (lotSlot.has(mouseX, mouseY))
             tip = String.join("\n", getTooltipFromItem(minecraft, lot).stream().map(Component::getString).toList());

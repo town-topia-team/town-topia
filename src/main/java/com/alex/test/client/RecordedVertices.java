@@ -114,31 +114,34 @@ final class RecordedVertices implements VertexConsumer {
         return this;
     }
 
-    /** Writes every recorded vertex into {@code out}, as entity vertices. */
     /**
      * Leaves out every quad (four vertices in a row) whose front faces away from the camera, which sits at the origin
      * of these positions in the world's entity pass. 1.21.1 left out the back faces of closed, solid boxes
      * (SkinFaces, W5); on 26.3 villagers are drawn with no culling, so those faces drew, and where they lie flat on
      * another face (eyebrows and beard on the face, the fold of a bent elbow) they flickered (QA 11-29). A flat piece
-     * keeps showing from both sides: each side is a quad of its own. The normal is the quad's average, so a bent
-     * limb's smoothed normals judge as a whole. Call only with world-pass, camera-relative positions.
+     * keeps showing from both sides: each side is a quad of its own. Call only with world-pass, camera-relative
+     * positions.
      */
     void cullBackFaces() {
         int quads = (count + 1) / 4;
         if (quads * 4 != count + 1) return; // not all quads: leave it as it is
         int kept = 0;
         for (int q = 0; q < quads; q++) {
-            float nx = 0, ny = 0, nz = 0, cx = 0, cy = 0, cz = 0;
+            float cx = 0, cy = 0, cz = 0;
             for (int k = 0; k < 4; k++) {
                 int f = (q * 4 + k) * FLOATS;
                 cx += floats[f];
                 cy += floats[f + 1];
                 cz += floats[f + 2];
-                nx += floats[f + 5];
-                ny += floats[f + 6];
-                nz += floats[f + 7];
             }
-            if (nx * cx + ny * cy + nz * cz > 1.0E-6f) continue; // facing away
+            // Which way it faces comes from its corners' order (as the graphics card decides it), never from the stored
+            // normal: GeckoLib mirrors the normals of paper-thin cubes at some headings (fixInvertedFlatCube), and the
+            // Warlord's banner cloth was gone from behind at two of eight headings (12-24).
+            int a = q * 4 * FLOATS, b = a + FLOATS, c = b + FLOATS, d = c + FLOATS;
+            float ux = floats[c] - floats[a], uy = floats[c + 1] - floats[a + 1], uz = floats[c + 2] - floats[a + 2];
+            float vx = floats[d] - floats[b], vy = floats[d + 1] - floats[b + 1], vz = floats[d + 2] - floats[b + 2];
+            float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            if (nx * cx + ny * cy + nz * cz > 1.0E-9f && !foldedBand(a, c, nx, ny, nz)) continue; // facing away
             if (kept != q) {
                 System.arraycopy(floats, q * 4 * FLOATS, floats, kept * 4 * FLOATS, 4 * FLOATS);
                 System.arraycopy(ints, q * 4 * INTS, ints, kept * 4 * INTS, 4 * INTS);
@@ -148,6 +151,16 @@ final class RecordedVertices implements VertexConsumer {
         count = kept * 4 - 1;
     }
 
+    /**
+     * A band of a bent limb that the bend folded inside out: its corners' order goes against its first corner's normal, and
+     * its corners' normals differ (a flat face has one for all four). Always drawn, as {@code BentLimb} did on 1.21.1.
+     */
+    private boolean foldedBand(int a, int c, float nx, float ny, float nz) {
+        return nx * floats[a + 5] + ny * floats[a + 6] + nz * floats[a + 7] <= 0
+                && (floats[a + 5] != floats[c + 5] || floats[a + 6] != floats[c + 6] || floats[a + 7] != floats[c + 7]);
+    }
+
+    /** Writes every recorded vertex into {@code out}, as entity vertices. */
     void replay(VertexConsumer out) {
         for (int n = 0; n <= count; n++) {
             int f = n * FLOATS, i = n * INTS;

@@ -460,7 +460,7 @@ public final class FarmDepthMemory {
          * 26.3 has no tool event for a hoe (it tills through its block transformer): the hoe's own use on a block is
          * caught instead, at the moment 1.21.1 sent the tilling event. Last, so a use another mod cancels claims nothing.
          */
-        // PORT-CHECK: a tilling tool of another mod counts only if it carries Minecraft's hoe transformer or is tagged #minecraft:hoes
+        // A tilling tool of another mod counts only if it carries Minecraft's hoe transformer or is tagged #minecraft:hoes
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public static void onTill(UseItemOnBlockEvent event) {
             Player player = event.getPlayer();

@@ -53,7 +53,7 @@ public final class RaidThiefModel extends DefaultedEntityGeoModel<RaidThief> {
         // run have the head to themselves: there it looks round for trouble, or where it runs.
         if (clip == ThiefClip.STUFF || clip == ThiefClip.RUN) return;
         LivingEntityRenderState state = renderPassInfo.renderState();
-        // PORT-CHECK: check in game that the head turns toward what the thief looks at, not away from it.
+        // The head turns toward what the thief looks at: sideways and down as on 1.21.1 (seen 12-24).
         float pitch = Mth.clamp(GeoCompat.headPitch(state), -MAX_PITCH, MAX_PITCH) * Mth.DEG_TO_RAD;
         float yaw = Mth.clamp(Mth.wrapDegrees(GeoCompat.netHeadYaw(state)), -MAX_YAW, MAX_YAW) * Mth.DEG_TO_RAD;
         snapshots.ifPresent("head", head -> head.setRotX(head.getRotX() + pitch).setRotY(head.getRotY() + yaw));

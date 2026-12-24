@@ -107,8 +107,8 @@ public final class MerchantPets {
             b.yBodyRot = b.yBodyRotO = yaw;
             b.yHeadRot = b.yHeadRotO = Mth.rotLerp(pt, pet.oheadYaw, pet.headYaw);
             // Minecraft's own drawing of the animal (1.21.1: the dispatcher's render): its shadow is part of the state
-            // PORT-CHECK: no animal that is not in the world was drawn on 26.3 before; check that cat, parrot and fox
-            // show with their shadow, lit as the merchant is, and move as on 1.21.1.
+            // These animals are not in the world: they need a number of their own first (Legacy.create), or the game stops the
+            // first drawing. All three seen on 12-24.
             EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
             EntityRenderState state = dispatcher.extractEntity(b, pt);
             state.lightCoords = light;

@@ -792,7 +792,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * A villager's bones for this draw, after its clips: what is laid over the pose by hand, then which pieces show
      * ({@link #applyVisibility}). On 1.21.1 that was {@code setCustomAnimations} and the visibility pass, written onto
      * the shared bones; GeckoLib 5 keeps the pose of one draw in its bone snapshots and asks the renderer, which hands
-     * the question on to this. The archer's walking legs ({@link AimWalkLegs}) are not drawn on 26.3 yet.
+     * the question on to this.
      */
     public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
         T entity = VillagerRenderData.entity(renderPassInfo.renderState());
@@ -801,8 +801,10 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         if (entity instanceof NpcEntity npc) {
             float partialTick = renderPassInfo.renderState().partialTick;
             java.util.function.Function<String, GeoBone> bones = name -> GeoCompat.bone(model, name);
-            // The three below read and write the pose, and that is in this draw's snapshots now (the clips are already
+            // These read and write the pose, and that is in this draw's snapshots now (the clips are already
             // in them here), so the snapshots are handed in after the bone lookup.
+            // An archer backing off mid-draw walks its legs rather than gliding in its stance.
+            AimWalkLegs.apply(npc, this, (com.geckolib.renderer.base.GeoRenderState) renderPassInfo.renderState(), snapshots, partialTick);
             // An enchanter in its trance turns its head to this client's player.
             EnchanterTranceLook.apply(npc, bones, snapshots, partialTick);
             // Two who talk, and whoever watches them, look at the one they listen to.

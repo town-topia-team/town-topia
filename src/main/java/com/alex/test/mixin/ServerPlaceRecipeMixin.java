@@ -25,7 +25,7 @@ public abstract class ServerPlaceRecipeMixin {
      * plain items nor village goods does 26.3's own answer count: it also takes stacks that carry other data, such
      * as a filled shulker box for the dyeing recipes, which 1.21.1's recipe book did not have.
      */
-    // PORT-CHECK: in game, with plain and village items of one ingredient in the inventory, the recipe book takes
+    // Tried in game on 12-24 (but the shulker box): with plain and village items of one ingredient in the inventory, the recipe book takes
     // the plain ones first, a grid slot begun with village goods is only topped up with the same goods, and a
     // filled shulker box still goes into the grid for a dyeing recipe.
     @WrapOperation(method = "moveItemToGrid", at = @At(value = "INVOKE",

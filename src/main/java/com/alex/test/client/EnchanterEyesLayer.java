@@ -29,9 +29,9 @@ final class EnchanterEyesLayer<T extends NpcEntity> extends GeoRenderLayer<T, Vo
      * Plain white, bright in the dark. Minecraft's own {@code textures/misc/white.png} is gone on 26.3; NeoForge ships
      * a white picture of its own (16 by 16, every pixel white), which is the one used here.
      */
-    // PORT-CHECK: on 1.21.1 this render type added its colour onto the face (the strength was the colour); on 26.3 it
+    // On 1.21.1 this render type added its colour onto the face (the strength was the colour); on 26.3 it
     // lays it over by its alpha, so the strength is the alpha now (in corner). Full strength is the same plain
-    // white; check the fade in and out by eye, and the eyes with shaders (Iris) and with improved transparency on.
+    // white (seen 12-24 through a whole trance; not yet with Iris shaders).
     private static final RenderType WHITE = RenderTypes.eyes(Identifier.fromNamespaceAndPath("neoforge", "textures/white.png"));
     /** Model pixels: the eyes' inner and outer edge, their height, and just before the pupils (z -4.1). */
     private static final float IN = 1f, OUT = 3f, LOW = 27f, HIGH = 28f, FRONT = -4.13f;

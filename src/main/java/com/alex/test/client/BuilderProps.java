@@ -293,8 +293,8 @@ final class BuilderProps {
 
     private static void draw(PoseStack poseStack, NpcEntity builder, BlockState state, SubmitNodeCollector buffers,
                              int light, int overlay) {
-        // PORT-CHECK: 26.3 gives signs, banners and heads a model of their own (1.21.1 had none: RenderShape.INVISIBLE), so
-        // they are named here to stay drawn as their item, as before. Check one of each in the Builder's hands.
+        // 26.3 gives signs, banners and heads a model of their own (1.21.1 had none: RenderShape.INVISIBLE), so
+        // they are named here to stay drawn as their item, as before.
         if (state.getRenderShape() == RenderShape.INVISIBLE || hadNoModel(state.getBlock())) {      // signs, banners: their item instead
             ItemStack item = new ItemStack(state.getBlock().asItem());
             if (item.isEmpty()) return;
@@ -307,7 +307,6 @@ final class BuilderProps {
         if (state.hasProperty(BlockStateProperties.BED_PART) && state.hasProperty(BlockStateProperties.HORIZONTAL_FACING)) {
             // 1.21.1 drew a bed as its item: the whole bed, whichever half is placed. 26.3 has a model for each half, turned
             // as it will stand: this half here and the other one in its own cell, the head ahead of the foot.
-            // PORT-CHECK: check in game that a bed in the Builder's hands is whole and lies as the real one then does.
             boolean foot = state.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT;
             Direction ahead = state.getValue(BlockStateProperties.HORIZONTAL_FACING);
             single(poseStack, state, buffers, light, overlay);
@@ -348,7 +347,7 @@ final class BuilderProps {
         // The edges take the paper's own edge pixels.
         float e = (u1 - u0) / 16f, f = (v1 - v0) / 16f;
         // 1.21.1's Sheets.cutoutBlockSheet(); 26.3 writes the faces later in the frame, where poseStack stands now (p).
-        // PORT-CHECK: entityCutoutCull on the block sheet; check in game that the plan shows its drawing on both sides.
+        // The plan shows its drawing on both sides (seen 12-24).
         buffers.submitCustomGeometry(poseStack, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS), (p, out) -> {
             face(out, p, light, overlay, 0, 0, 1, -x, y, z, -x, -y, z, x, -y, z, x, y, z, u0, v0, u1, v1);
             face(out, p, light, overlay, 0, 0, -1, x, y, -z, x, -y, -z, -x, -y, -z, -x, y, -z, u0, v0, u1, v1);

@@ -31,6 +31,12 @@ public final class MiniMerchantRenderer extends GeoEntityRenderer<MiniMerchantPr
         return (MerchantGeoModel<MiniMerchantPreview>) getGeoModel();
     }
 
+    /** Blended by the rules of 1.21.1: {@link com.alex.test.animation.TrackPosing}. */
+    @Override
+    public void applyAnimationControllers(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots boneSnapshots) {
+        if (!com.alex.test.animation.TrackPosing.apply(renderPassInfo, boneSnapshots)) super.applyAnimationControllers(renderPassInfo, boneSnapshots);
+    }
+
     /**
      * The head's look and the unpacked pieces, set per draw by the merchant model (on 1.21.1 its
      * {@code setCustomAnimations}, which GeckoLib ran itself; GeckoLib 5 asks the renderer).

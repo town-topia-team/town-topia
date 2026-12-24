@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  */
 // The mod's first hook into an interface (Mixin allows it from Java 9 on, handler private static). It applies:
 // seen in the 26.3 test server's log on 12-24.
-// PORT-CHECK: in game, a led animal dying leaves no lead item.
+// A led animal dying leaves no lead item; one a player leads still does (tried 12-24).
 @Mixin(Leashable.class)
 public interface VillagerLeadNoDropMixin {
 

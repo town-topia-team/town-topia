@@ -22,8 +22,8 @@ public final class WarlordEyesLayer extends SafeGlowLayer<RaidWarlord> {
     }
 
     @Override
-    protected Identifier getTextureResource(LivingEntityRenderState renderState) {
+    protected Identifier skin(LivingEntityRenderState renderState) {
         return Boolean.TRUE.equals(renderState.getGeckolibData(RaidWarlordRenderer.ENRAGED))
-                ? ENRAGED : super.getTextureResource(renderState);
+                ? ENRAGED : super.skin(renderState);
     }
 }

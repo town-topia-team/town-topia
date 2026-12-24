@@ -216,7 +216,7 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T, V
         if (entity == null || entity.isInvisible()) return;
         LivingEntityRenderState renderState = renderPassInfo.renderState();
         // The alert outline goes round the armor too (12-22), or its line runs across the helmet instead of round it.
-        // PORT-CHECK: see an alerting guard in game: the outline must run round the helmet and plates, not across them.
+        // The outline runs round the helmet and plates, not across them (seen 12-24).
         int outline = VillageAlertOutlineLayer.outlineColor(renderPassInfo);
         for (String name : new String[]{"head", "hips", "body", "left_arm", "right_arm", "left_leg", "right_leg"}) {
             GeoBone bone = GeoCompat.bone(renderPassInfo.model(), name);

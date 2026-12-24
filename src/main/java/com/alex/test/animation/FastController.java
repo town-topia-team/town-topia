@@ -7,8 +7,16 @@ import com.geckolib.animation.RawAnimation;
 import com.geckolib.animation.object.LoopType;
 import com.geckolib.animation.object.PlayState;
 import com.geckolib.animation.state.AnimationPoint;
+import com.geckolib.animation.state.AnimationTimeline;
 import com.geckolib.model.GeoModel;
 import com.geckolib.renderer.base.GeoRenderState;
+import com.geckolib.animation.state.ControllerState;
+import com.geckolib.cache.animation.Animation;
+import com.geckolib.loading.math.MolangQueries.Actor;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
@@ -28,12 +36,12 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@link #getAnimationState}: GeckoLib 4's state names, for the debug commands.</li>
  *   <li>A triggered clip that has played out gives the track back to its handler, as on GeckoLib 4
  *       ({@link #handingBack}); GeckoLib 5 keeps a trigger until it is stopped from outside.</li>
- *   <li>{@link #sizedBy}: how big a talk's moves are drawn. Remembered here, not drawn yet (see there).</li>
+ *   <li>{@link #sizedBy}: how big a talk's moves are drawn.</li>
  * </ul>
  * Clip lengths and times in GeckoLib 5 are seconds; {@link #clipTicks} gives ticks as GeckoLib 4 did.
  *
- * <p>A clip that follows another on the same track blends in from what this track itself showed last: on 1.21.1 that
- * took a memory of its own in the copied posing step, GeckoLib 5 does it by itself.
+ * <p>How the tracks are blended and laid over each other is {@link TrackPosing}'s, by the rules of 1.21.1; this class keeps
+ * what each track showed last for it.
  */
 public class FastController<T extends GeoAnimatable> extends AnimationController<T> {
 
@@ -48,15 +56,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     /** How far from the rest pose this track draws a clip's upper body, by the clip's name (talk moves); null: as the clip is. */
     private java.util.function.@Nullable ToDoubleBiFunction<T, String> sizer;
 
-    /**
-     * See {@link #sizer}. Done on the clip's own angles, before any blend, so blends in and out start from what was shown.
-     *
-     * <p>26.3: only remembered ({@link #clipSize}). On 1.21.1 the sizing sat in this class's copy of GeckoLib 4's posing
-     * step: each key of a bone {@code TalkMoves.sized} names was drawn that part of the way from the channel's last key
-     * (the rest pose), its place too for {@code TalkMoves.sizedPlace}. GeckoLib 5 gives a track no say in a clip's
-     * angles, so every talk move shows at full size, as on 1.21.1 with fast posing off.
-     */
-    // PORT-CHECK: a quiet talker's moves are not drawn smaller; needs a place in GeckoLib 5 to scale a clip's keys per bone.
+    /** See {@link #sizer}. Done on the clip's own angles, before any blend, so blends in and out start from what was shown. */
     public FastController<T> sizedBy(java.util.function.ToDoubleBiFunction<T, String> sizer) {
         this.sizer = sizer;
         return this;
@@ -85,8 +85,6 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
      * triggered clips, and this answers in the handler's place until the clip is over: GeckoLib 4 did not ask it
      * then either.
      */
-    // PORT-CHECK: watch a merchant's coin flip and a Warlord's swing end in game: straight on into his idle or walk,
-    // blended from the move's last pose, no dip through the rest pose.
     private static <T extends GeoAnimatable> AnimationStateHandler<T> handingBack(AnimationStateHandler<T> handler) {
         return test -> {
             if (test.controller() instanceof FastController<?> track && track.triggeredAnimTime >= 0) {
@@ -192,10 +190,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
                 setAnimationSpeed(speed);
         }
         boolean wasStopped = this.playState == PlayState.STOP;
-        // PORT-CHECK: 1.21.1 rewrote the start of a blend into or out of a guard_, smith_, lib_ or talk clip to the
-        // nearest way of writing the same pose (EulerForms.nearest on the three angles), so an arm that had swung
-        // right round did not whirl back. GeckoLib 5 blends from this track's last clip with no place seen to do
-        // that: watch those blends in game.
+        this.model = geoModel;
         boolean animating = super.checkControllerState(animatable, renderState, manager, geoModel);
         if (this.playState == PlayState.STOP && !wasStopped) {
             // GeckoLib 4: a track its handler stopped started its clip afresh (blending in) when asked for it again.
@@ -204,5 +199,107 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             this.currentRawAnimation = null;
         }
         return animating;
+    }
+
+    // ---- what TrackPosing needs of a track: what it shows this frame, what it showed last, where its blend started
+
+    private @Nullable GeoModel<T> model;
+    /** The pose (see {@link TrackPosing}) this track last gave each bone. */
+    private final Map<String, float[]> shown = new HashMap<>();
+    /** The bones it moved in the frame before this one, and in this one so far (two sets swapped, no garbage). */
+    private Set<String> movedLast = new HashSet<>(), movedNow = new HashSet<>();
+    private double lastAge = Double.NEGATIVE_INFINITY;
+    /** Where the blend in now on started, by bone, and which blend that is: a clip start and a stage of its timeline. */
+    private Map<String, float[]> blendFrom = new HashMap<>();
+    private @Nullable Object blendStart;
+    private int blendStage = -1;
+    /** The clip that ran last (not one still blending in). */
+    private @Nullable String ranLast;
+
+    @Override
+    public @Nullable ControllerState extractControllerState(T animatable, GeoRenderState renderState, AnimatableManager<T> manager,
+                                                            Actor<T> actor, GeoModel<T> geoModel) {
+        ControllerState state = super.extractControllerState(animatable, renderState, manager, actor, geoModel);
+        TrackPosing.note(renderState, manager, this, posed(state));
+        return state;
+    }
+
+    /** What to show of {@code state}: nothing for a stopped track or a clip that has played out, as on GeckoLib 4. */
+    private TrackPosing.@Nullable Posed posed(@Nullable ControllerState state) {
+        if (state == null || this.playState == PlayState.STOP || this.timeline == null || this.animationPoint == null) return null;
+        int stage = this.timeline.getStageIndex(this.timelineTime);
+        AnimationTimeline.Stage now = this.timeline.stages()[stage];
+        double blend = now.isTransition() ? Math.clamp((this.timelineTime - now.startTime()) / (now.endTime() - now.startTime()), 0, 1) : -1;
+        if (blend >= 0 && stage == this.timeline.stages().length - 1) {
+            // GeckoLib 5's way back to rest, at the end of every timeline. A clip that holds its last frame stands at its start.
+            LoopType loop = this.animationPoint.loopType();
+            if (loop == LoopType.DEFAULT) loop = this.animationPoint.animation().loopType();
+            if (loop != LoopType.HOLD_ON_LAST_FRAME) return null;
+            blend = -1;
+        }
+        return new TrackPosing.Posed(state, this.timeline, stage, blend, clipSize());
+    }
+
+    /** A frame begins. Drawn twice at the same time (two views of one villager) is one frame. */
+    final void nextFrame(double age) {
+        if (age == this.lastAge) return;
+        Set<String> swap = this.movedLast;
+        this.movedLast = this.movedNow;
+        this.movedNow = swap;
+        this.movedNow.clear();
+        if (age - this.lastAge > 2 || age < this.lastAge) this.movedLast.clear();    // not drawn for a while: that pose is old
+        this.lastAge = age;
+    }
+
+    final void applied(String bone, float[] pose) {
+        this.movedNow.add(bone);
+        System.arraycopy(pose, 0, this.shown.computeIfAbsent(bone, b -> new float[9]), 0, 9);
+    }
+
+    /** What this track itself put on {@code bone} in the frame before this one; null when it did not. */
+    final float @Nullable [] shownLast(String bone) {
+        return this.movedLast.contains(bone) ? this.shown.get(bone) : null;
+    }
+
+    final boolean blendsAnew(@Nullable Object clipStart, int stage) {
+        return clipStart != this.blendStart || stage != this.blendStage;
+    }
+
+    final Map<String, float[]> newBlend(@Nullable Object clipStart, int stage) {
+        this.blendStart = clipStart;
+        this.blendStage = stage;
+        this.blendFrom = new HashMap<>();
+        return this.blendFrom;
+    }
+
+    final float @Nullable [] blendFrom(String bone) {
+        return this.blendFrom.get(bone);
+    }
+
+    final void runs(String clip) {
+        this.ranLast = clip;
+    }
+
+    /**
+     * Whether the blend into {@code clip} starts from the same pose written in the angles nearest to where it goes. One pose
+     * can be written as three angles in more than one way (x + 180, 180 - y, z + 180, and whole turns more); clips that swing
+     * an arm right round end in another way of writing than the next one starts in, and the arm whirled round on its way.
+     */
+    protected boolean turnsShortWay(String clip) {
+        return wideSwings(clip) || this.ranLast != null && wideSwings(this.ranLast);
+    }
+
+    /** The guard's, the smith's, the readers' and the talk clips: their arms go right round over the shoulder. */
+    private static boolean wideSwings(String clip) {
+        return clip.startsWith(GuardClips.PREFIX) || clip.startsWith("smith_") || clip.startsWith("lib_") || TalkClips.isTalk(clip);
+    }
+
+    /** A blend in begins: {@code from} has each bone's start (turn x, y, z first, radians, off the model's own), to be changed here. */
+    protected void readyBlend(Map<String, float[]> from) {
+    }
+
+    /** Another clip of this track's model, or null before the first frame. */
+    protected final @Nullable Animation clip(String name) {
+        return this.model == null ? null : this.model.getBakedAnimation(this.animatable, name);
     }
 }

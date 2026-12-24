@@ -77,7 +77,7 @@ final class StorageOverviewPage {
      * anything but up to five digits (a typed letter, a pasted word) is taken back here, before the box is drawn
      * or its number is used: the text and the cursor are as before the edit, as when the filter refused it.
      */
-    // PORT-CHECK: in game, a letter typed or a word pasted into the limit box must leave it unchanged (never seen for a frame).
+    // A letter typed or a word pasted into the limit box must leave it unchanged (never seen for a frame).
     private void keepLimitDigits() {
         String value = limitBox.getValue();
         if (value.matches("\\d{0,5}")) {

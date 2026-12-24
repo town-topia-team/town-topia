@@ -72,10 +72,19 @@ public final class Legacy {
     /**
      * 1.21.1 {@code EntityType.create(level)}: no spawn checks (26.3's {@code create(level, reason)} returns null
      * for a monster in peaceful, which 1.21.1 never did).
+     *
+     * <p>On 26.3 only a server's world hands out entity numbers, and asking an entity without one for it throws; on
+     * 1.21.1 every entity had one from birth. An animal made on the client (a merchant's pet, the peddler's crow) gets
+     * one here, below every other: drawing it asks for it.
      */
     public static <T extends Entity> @Nullable T create(EntityType<T> type, Level level) {
-        return type.create(level, new EntitySpawnRequest(EntitySpawnReason.MOB_SUMMONED, true));
+        T entity = type.create(level, new EntitySpawnRequest(EntitySpawnReason.MOB_SUMMONED, true));
+        if (entity != null && level.isClientSide()) entity.setId(nextClientId--);
+        return entity;
     }
+
+    /** Well below {@code VillagerPreview}'s own numbers. Render thread only. */
+    private static int nextClientId = -1_000_000_000;
 
     /** 1.21.1 {@code BlockState.blocksMotion()}, which villagers' walking map relies on. */
     public static boolean blocksMotion(BlockState state) {

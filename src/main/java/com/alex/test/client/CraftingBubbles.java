@@ -291,8 +291,7 @@ public final class CraftingBubbles {
         // Item shaders shade by the way a face points, and a face turned with the camera went dull
         // from most sides. Every face is lit as if the item lay face up under the sky instead: the
         // side towards the player is the bright one, from every angle.
-        // PORT-CHECK: the turned normals are handed on with the pose as on 1.21.1; check in game that a block in a
-        // crafting bubble is evenly bright from every side, and that an enchanted item shimmers.
+        // The turned normals are handed on with the pose as on 1.21.1, so a block is evenly bright (12-24: seen with food only).
         pose.last().normal().rotationX(-Mth.HALF_PI);
         // As it looks in an inventory slot: tools and food flat, blocks from their corner.
         minecraft.getItemModelResolver().updateForTopItem(ITEM_STATE, bubble.item, ItemDisplayContext.GUI, level, null,

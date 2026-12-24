@@ -88,8 +88,8 @@ public final class PeddlerBlanketLayer extends GeoRenderLayer<NightPeddlerEntity
      * From a spot on the cloth to where Minecraft's item frame view (FIXED) of {@code ware} sits right on it. That view looks
      * toward the customer (-z): a quarter turn lays it down face up, its top toward him, upright to the customer.
      */
-    // PORT-CHECK: the skull's and the banner's numbers were measured on 1.21.1's item frame view of them; 26.3 draws
-    // both through its new item models. Check in game that the skull stands on the cloth and the banner lies on its pole.
+    // The skull's and the banner's numbers were measured on 1.21.1's item frame view of them; 26.3 draws
+    // both through its new item models. They still lie right (seen 12-24).
     private static void lay(PoseStack pose, ItemStack ware) {
         if (ware.getItem() instanceof BlockItem b && b.getBlock() instanceof AbstractSkullBlock) {
             pose.translate(0, SKULL / 4, 0);                            // stands: that view centres the half-block skull

@@ -1609,8 +1609,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * The druid's moves, the Builder's, the Teacher's and the cook's follow each other the same way.
      */
     private boolean farmClipRestarting() {
-        // 26.3: GeckoLib 5 blends a restart from the track's own last clip, so this is off with OverlayBlend's.
-        if (!com.alex.test.animation.OverlayBlend.BASE_SITS_OUT) return false;
         return workBlend.playing() && (isMinerAtRock() || getAnimation().isFarmWork() || getAnimation().isDruidWork()
                 || getAnimation().isBuilderWork() || getAnimation().isTeacherWork()
                 || workClipHeldLegs && getProfession().isGuardLike())
@@ -1641,18 +1639,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return eatBlend.ownsBase(t, eatClip() != null)
                 || readBlend.ownsBase(t, readClip() != null)
                 || gestureBlend.ownsBase(t, gestureClip() != null)
-                // 26.3: GeckoLib 5 blends a restart from the track's own last clip, as our own posing did, so the
-                // base does not sit these out either (off with OverlayBlend's).
-                || com.alex.test.animation.OverlayBlend.BASE_SITS_OUT
-                        && (talkClipRestarting() || readBlend.playing() && readClip() != null && renderedLibraryMove != libraryMoveNumber)
-                        && com.alex.test.animation.FastPose.mode() != com.alex.test.animation.FastPose.Mode.FULL
+                // 1.21.1 had them sit a restarted talk or reader's clip out too, but not with our own posing, which blends
+                // that from what the track itself showed; here it always does (TrackPosing)
                 || craftBlend.ownsBase(t, craftClip() != null);
     }
 
-    /**
-     * gesture_controller goes from one talk move straight to the next this frame. Our own posing blends that from the pose
-     * this track showed (FastController); GeckoLib's from what the base controllers wrote this frame, so there they sit it out.
-     */
+    /** gesture_controller goes from one talk move straight to the next this frame. */
     private boolean talkClipRestarting() {
         return getAnimation().isTalk() && gestureBlend.playing() && this.entityData.get(TALK_STYLE) != renderedTalkStyle;
     }
@@ -1662,10 +1654,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * sits this one frame out, and so blends in from the pose on screen instead of being there at once.
      */
     private boolean libraryClipLetsGoOfTheLegs() {
-        // PORT-CHECK: off on 26.3 with the other sit-outs (see OverlayBlend.BASE_SITS_OUT). Look in game at a reader
-        // setting off with a book: if the legs jump into the walk, this one frame is needed again.
-        return com.alex.test.animation.OverlayBlend.BASE_SITS_OUT
-                && libraryHeldBody && readBlend.playing() && getAnimation() == VillagerAnimationState.LIB_CARRY;
+        return libraryHeldBody && readBlend.playing() && getAnimation() == VillagerAnimationState.LIB_CARRY;
     }
 
     /** Easing out makes no sense asleep in bed or in water, where the base pose is not shown. */

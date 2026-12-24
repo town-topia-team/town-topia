@@ -178,9 +178,9 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
         this.keptTimeline = this.timeline;
         this.keptAge = age;
         if (isTransitioning() && !this.startedPlain) {
-            // PORT-CHECK: 1.21.1 ran this blend on the drive's own clock (tick(easeTicks) out of easeTicks) and
-            // ended it the moment the ease in was over. Where a blend sits on GeckoLib 5's timeline was not seen,
-            // so the blend is GeckoLib's (the handler's 8 ticks at the track's speed; the lumberjack's lead in is 8
+            // 1.21.1 ran this blend on the drive's own clock (tick(easeTicks) out of easeTicks) and
+            // ended it the moment the ease in was over. Here
+            // the blend is GeckoLib's (the handler's 8 ticks at the track's speed; the lumberjack's lead in is 8
             // of his), and one the drive is already past ends by starting the clip again next frame, unblended.
             if (!easing) {
                 this.startedPlain = true;

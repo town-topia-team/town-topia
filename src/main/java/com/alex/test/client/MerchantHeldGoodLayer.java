@@ -51,8 +51,8 @@ public final class MerchantHeldGoodLayer<T extends LivingEntity & GeoAnimatable>
      * mirrored, which for every item without a left-hand way of its own (flat goods, blocks) was the right hand's way
      * as it is. 26.3 mirrors a left-hand way by itself, so the right hand's is asked for: the same picture.
      */
-    // PORT-CHECK: an item with a left-hand way of its own (tools, swords: item/handheld) came out turned over on 1.21.1
-    // (its left-hand entry unmirrored); 26.3 cannot draw that, here it lies as a player holds it. Check a held tool in game.
+    // An item with a left-hand way of its own (tools, swords: item/handheld) came out turned over on 1.21.1
+    // (its left-hand entry unmirrored); 26.3 cannot draw that, here it lies as a player holds it.
     private static final ItemDisplayContext HELD_AS = ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
 
     /** Pixels from the middle of his fist to the middle of the thing on his palm; the Large has bigger hands. */

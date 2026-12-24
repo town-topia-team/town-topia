@@ -47,11 +47,16 @@ public final class RaidWarlordRenderer extends GeoEntityRenderer<RaidWarlord, Li
         renderState.addGeckolibData(ENRAGED, animatable.isEnraged());
     }
 
+    /** Blended by the rules of 1.21.1: {@link com.alex.test.animation.TrackPosing}. */
+    @Override
+    public void applyAnimationControllers(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots boneSnapshots) {
+        if (!com.alex.test.animation.TrackPosing.apply(renderPassInfo, boneSnapshots)) super.applyAnimationControllers(renderPassInfo, boneSnapshots);
+    }
+
     /**
      * The head turn, clamped: the helmet would swing into the banner standing 3 pixels off its back (looking down
      * only swings it away). As 1.21.1 it reads GeckoLib 4's head angles, which are minus the look's (GeoCompat): the
      * old 26.3 version took them without the minus, so his head turned away from what he looked at.
-     * PORT-CHECK: check in game that his head follows the player sideways.
      */
     @Override
     public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {

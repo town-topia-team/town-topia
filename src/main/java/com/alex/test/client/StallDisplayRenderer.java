@@ -29,7 +29,6 @@ import org.jspecify.annotations.Nullable;
  */
 // Not a mob: GeckoLib 5 makes a plain EntityRenderState for it and casts a mob state's entity to LivingEntity
 // (GeoEntityRenderer.createRenderState / extractRenderState, read in 5.5.7), so this renderer is typed for the plain one.
-// PORT-CHECK: look at a stall in game once: goods shown, no crash when it first comes into view.
 public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEntity, EntityRenderState> {
 
     /** The display a render state was made from (GeckoLib 5 draws from the state, with no entity at hand). */
@@ -66,8 +65,13 @@ public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEn
     // Turned to the entity's facing by GeckoLib itself: 5.5.7 gives a plain render state the entity's yaw as its body
     // turn (captureDefaultRenderState, calculateYRot) and turns the draw by 180 - that (applyRotations), which is what
     // 1.21.1 handed GeckoLib 4 by hand.
-    // PORT-CHECK: check in game that the goods lie exactly where his unpack clip leaves them, for a stall facing each
-    // of the four ways.
+    // The goods lie where his unpack clip leaves them, whichever way the stall faces (seen 12-24).
+
+    /** Blended by the rules of 1.21.1: {@link com.alex.test.animation.TrackPosing}. */
+    @Override
+    public void applyAnimationControllers(RenderPassInfo<EntityRenderState> renderPassInfo, BoneSnapshots boneSnapshots) {
+        if (!com.alex.test.animation.TrackPosing.apply(renderPassInfo, boneSnapshots)) super.applyAnimationControllers(renderPassInfo, boneSnapshots);
+    }
 
     /**
      * Every bone but the stall pieces hidden, set per draw (on 1.21.1 the model's {@code setCustomAnimations}). Only a

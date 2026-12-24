@@ -62,6 +62,12 @@ public final class NightPeddlerRenderer extends GeoEntityRenderer<NightPeddlerEn
         renderState.addGeckolibData(PEDDLER, animatable);
     }
 
+    /** Blended by the rules of 1.21.1: {@link com.alex.test.animation.TrackPosing}. */
+    @Override
+    public void applyAnimationControllers(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots boneSnapshots) {
+        if (!com.alex.test.animation.TrackPosing.apply(renderPassInfo, boneSnapshots)) super.applyAnimationControllers(renderPassInfo, boneSnapshots);
+    }
+
     /** GeckoLib 5 asks the renderer for what 1.21.1's model did in {@code setCustomAnimations}: handed on to his model. */
     @Override
     public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
@@ -114,7 +120,6 @@ public final class NightPeddlerRenderer extends GeoEntityRenderer<NightPeddlerEn
             }
             float w = HeadLook.lookWeight(acting, p.headActingSince < 0 ? -1 : p.tickCount - p.headActingSince);
             LivingEntityRenderState state = renderPassInfo.renderState();
-            // PORT-CHECK: check in game that his head turns toward the player he looks at, not away.
             float yaw = Mth.clamp(Mth.wrapDegrees(GeoCompat.netHeadYaw(state)), -MAX_YAW, MAX_YAW);
             float pitch = Mth.clamp(GeoCompat.headPitch(state), -MAX_PITCH, MAX_PITCH);
             snapshots.ifPresent("head", head -> head

@@ -156,7 +156,7 @@ final class VillageRestore {
      * an old entity chunk is ({@link LegacyEntityFix}); as they are, a frame would come back off its wall and a
      * villager without what it wears and holds. Saves made on 26.3 pass through untouched.
      */
-    // PORT-CHECK: put back on 26.3 a village deleted on 1.21.1: its frames sit on their walls, its villagers keep their gear
+    // Tried on 12-24, all as before: put back on 26.3 a village deleted on 1.21.1: its frames sit on their walls, its villagers keep their gear
     private static CompoundTag upgraded(CompoundTag saved) {
         // 1.21.1 saved every entity's "FallDistance"; 26.3 saves "fall_distance"
         if (!saved.contains("FallDistance") || saved.contains("fall_distance")) return saved;
