@@ -88,8 +88,7 @@ public final class ConstructionSiteOutline {
     /**
      * 26.3: both go in as features of the level (1.21.1 drew them itself at two stages). The tape is cutout
      * geometry on the entity shader, so it is drawn with the mobs, before water and glass, which are then drawn over
-     * it (1.21.1's AFTER_ENTITIES); the names are see-through text, drawn after the translucent things (1.21.1's
-     * AFTER_TRANSLUCENT_BLOCKS).
+     * it (1.21.1's AFTER_ENTITIES); the names are ordinary text that walls hide, sorted in with the translucent things.
      */
     @SubscribeEvent
     public static void onSubmit(SubmitCustomGeometryEvent event) {
@@ -317,8 +316,10 @@ public final class ConstructionSiteOutline {
             pose.rotate(camera.orientation);
             pose.scale(scale, -scale, scale);
             String text = site.name();
+            // Walls hide the names, as on 1.21.1: its see-through text left the depth test on here; this one
+            // would really show through walls.
             out.submitText(pose, -font.width(text) / 2.0F, 0, Component.literal(text).getVisualOrderText(), false,
-                    net.minecraft.client.gui.Font.DisplayMode.SEE_THROUGH, LightCoordsUtil.FULL_BRIGHT, 0xFFE8B040,
+                    net.minecraft.client.gui.Font.DisplayMode.NORMAL, LightCoordsUtil.FULL_BRIGHT, 0xFFE8B040,
                     0x50000000, 0);
             pose.popPose();
         }

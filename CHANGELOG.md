@@ -164,7 +164,7 @@ Newest update first. Each section can be pasted as the CurseForge changelog for 
 - Worlds from the 1.21.1 version open here with their villages, villagers and storage. Make a copy of the world first:
   once opened in 26.3 it cannot go back.
 - The Warlord's and the Night Peddler's eyes glow a little brighter, and enchanting sounds use Minecraft's new ones.
-- With very many villagers in view the frame rate is a little lower than on 1.21.1.
+- With about 100 villagers in view the frame rate is roughly a third lower than on 1.21.1. Small villages run fine.
 - The Diorama claims map add-on has no 26.3 release yet, so that link is untested.
 - Server owners: Minecraft 26 turns the server's whitelist on by default.
 - Everyone on a server needs the same TownTopia version as the server.
