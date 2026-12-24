@@ -82,7 +82,9 @@ public final class DiscardBinBlockEntity extends RandomizableContainerBlockEntit
      * loader would drop the ones whose shape changed since (enchanted things, food...). Only a bin with no version of
      * its own is read as that old save: one this version saved says so, and what a player put in it is read as it is.
      */
-    // PORT-CHECK: a bin filled on 1.21.1 keeps every stack, enchanted ones too, when its chunk first loads on 26.3
+    // Seen on 12-24: a bin given 1.21.1's shape (no version, an enchanted sword, old names) came up with every stack,
+    // the enchantment and the real names; and 26.3's upgrade of a real 1.21.1 chunk left a bin in it as it was saved
+    // while upgrading the chests beside it.
     private void loadItems(ValueInput input) {
         List<CompoundTag> saved = input.read(ContainerHelper.TAG_ITEMS, CompoundTag.CODEC.listOf()).orElse(List.of());
         int savedWith = input.getIntOr(LegacyNbt.SAVED_WITH, 0);
