@@ -108,7 +108,7 @@ public final class MerchantGeoModel<T extends LivingEntity & GeoEntity & Merchan
         float w = HeadLook.lookWeight(acting, clock.since < 0 ? -1 : m.tickCount - clock.since);
         // on top of the clip's head: a snapshot holds the clip's part of the turn
         snapshots.ifPresent("head", head -> head
-                .setRotX(head.getRotX() + w * state.xRot * Mth.DEG_TO_RAD)
-                .setRotY(head.getRotY() + w * state.yRot * Mth.DEG_TO_RAD));
+                .setRotX(head.getRotX() + w * GeoCompat.headPitch(state) * Mth.DEG_TO_RAD)
+                .setRotY(head.getRotY() + w * GeoCompat.netHeadYaw(state) * Mth.DEG_TO_RAD));
     }
 }

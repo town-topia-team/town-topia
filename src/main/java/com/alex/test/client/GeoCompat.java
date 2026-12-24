@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
@@ -75,6 +76,20 @@ public final class GeoCompat {
     public static float scaleZ(GeoBone bone) {
         BoneSnapshot s = bone.frameSnapshot;
         return s == null ? 1 : s.getScaleZ();
+    }
+
+    /**
+     * GeckoLib 4's {@code EntityModelData.netHeadYaw()}: the head's turn off the body, which GeckoLib 4 handed over with a
+     * minus sign (4.8.4 {@code GeoEntityRenderer.actuallyRender}). The 26.3 render state holds it without (GeckoLib 5.5.7
+     * fills it as vanilla does), and bones turn the same way round in both (x and y negated at load), so the minus goes here.
+     */
+    public static float netHeadYaw(LivingEntityRenderState state) {
+        return -state.yRot;
+    }
+
+    /** GeckoLib 4's {@code EntityModelData.headPitch()}: minus the look's pitch, so positive when looking up. See {@link #netHeadYaw}. */
+    public static float headPitch(LivingEntityRenderState state) {
+        return -state.xRot;
     }
 
     public static boolean isHidden(GeoBone bone) {

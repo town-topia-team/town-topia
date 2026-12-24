@@ -14,12 +14,13 @@ import com.geckolib.constant.dataticket.DataTicket;
 import com.geckolib.model.GeoModel;
 import com.geckolib.renderer.GeoEntityRenderer;
 import com.geckolib.renderer.base.GeoRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import org.jspecify.annotations.Nullable;
 
 /** Draws a merchant's sign ({@code geckolib/models/entity/<model>_sign.geo.json} and its texture), turned to the entity's facing. */
-// PORT-CHECK: not a mob, as StallDisplayRenderer: check that GeckoLib 5 makes and fills a LivingEntityRenderState for it.
-public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, LivingEntityRenderState> {
+// Not a mob, as StallDisplayRenderer: typed for the plain EntityRenderState GeckoLib 5 makes for it.
+// PORT-CHECK: look at a hung sign in game once.
+public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, EntityRenderState> {
 
     /** The sign a render state was made from (GeckoLib 5 draws from the state, with no entity at hand). */
     static final DataTicket<StallSignEntity> SIGN = DataTicket.create("towntopia_stall_sign", StallSignEntity.class);
@@ -29,7 +30,7 @@ public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, 
     }
 
     @Override
-    protected float getShadowRadius(LivingEntityRenderState state) {
+    protected float getShadowRadius(EntityRenderState state) {
         return 0;
     }
 
@@ -40,26 +41,13 @@ public final class StallSignRenderer extends GeoEntityRenderer<StallSignEntity, 
     }
 
     @Override
-    public void addRenderData(StallSignEntity animatable, @Nullable Void relatedObject, LivingEntityRenderState renderState,
+    public void addRenderData(StallSignEntity animatable, @Nullable Void relatedObject, EntityRenderState renderState,
                               float partialTick) {
         renderState.addGeckolibData(SIGN, animatable);
     }
 
-    /**
-     * Turned to the entity's facing, as {@link StallDisplayRenderer#submit} is: the whole draw round the upright it
-     * stands on (1.21.1 handed GeckoLib 4 the facing in {@code applyRotations}).
-     */
-    // PORT-CHECK: rests on GeckoLib 5 giving a plain entity no body turn of its own, as GeckoLib 4 did. Check in game
-    // that the sign hangs flat on its wall, for each of the four ways.
-    @Override
-    public void submit(LivingEntityRenderState renderState, PoseStack poseStack, SubmitNodeCollector renderTasks,
-                       CameraRenderState cameraState) {
-        StallSignEntity s = renderState.getGeckolibData(SIGN);
-        poseStack.pushPose();
-        if (s != null) poseStack.rotate(Axis.YP.rotationDegrees(-s.getYRot()));
-        super.submit(renderState, poseStack, renderTasks, cameraState);
-        poseStack.popPose();
-    }
+    // Turned to the entity's facing by GeckoLib itself, as StallDisplayRenderer is (a plain state gets the entity's yaw
+    // as its body turn). PORT-CHECK: check in game that the sign hangs flat on its wall, each of the four ways.
 
     static final class Model extends GeoModel<StallSignEntity> {
         private static Identifier at(String path) {

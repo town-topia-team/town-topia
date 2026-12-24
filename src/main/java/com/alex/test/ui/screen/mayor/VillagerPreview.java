@@ -494,15 +494,26 @@ final class VillagerPreview {
         float xRot = npc.getXRot();
         float headRotO = npc.yHeadRotO;
         float headRot = npc.yHeadRot;
+        float bodyRotO = npc.yBodyRotO;
+        float yRotO = npc.yRotO;
+        float xRotO = npc.xRotO;
         float facing = 180F + turn;
         npc.yBodyRot = facing;
+        npc.yBodyRotO = facing;
         npc.setYRot(facing);
+        npc.yRotO = facing;
         npc.setXRot(0F);
+        npc.xRotO = 0F;
         npc.yHeadRot = facing;
         npc.yHeadRotO = facing;
         try {
             EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-            EntityRenderState state = dispatcher.extractEntity(npc, 1F);
+            // GeckoLib 5 takes the clip's time from the age in the render state (age in ticks + this part of a tick);
+            // 1.21.1 gave it through getTick. The frame's own part keeps the clip smooth; a whole tick, as vanilla's
+            // window drawing passes, would move it 20 times a second. Last tick's angles are set too, so the part of a
+            // tick turns nothing.
+            // PORT-CHECK: look at the Theme tab: the villager moves smoothly and faces the way the player turned him.
+            EntityRenderState state = dispatcher.extractEntity(npc, ViewBlocks.partialTick());
             state.shadowPieces.clear();
             state.nameTag = null;
             state.outlineColor = 0;
@@ -510,8 +521,11 @@ final class VillagerPreview {
             return state;
         } finally {
             npc.yBodyRot = bodyRot;
+            npc.yBodyRotO = bodyRotO;
             npc.setYRot(yRot);
+            npc.yRotO = yRotO;
             npc.setXRot(xRot);
+            npc.xRotO = xRotO;
             npc.yHeadRotO = headRotO;
             npc.yHeadRot = headRot;
         }

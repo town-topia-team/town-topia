@@ -115,11 +115,9 @@ public final class NightPeddlerRenderer extends GeoEntityRenderer<NightPeddlerEn
             }
             float w = HeadLook.lookWeight(acting, p.headActingSince < 0 ? -1 : p.tickCount - p.headActingSince);
             LivingEntityRenderState state = renderPassInfo.renderState();
-            // PORT-CHECK: 1.21.1 read the look from GeckoLib 4's netHeadYaw() / headPitch(); the port's rule is the render
-            // state's yRot / xRot (the Warlord's and the merchants' heads). Check in game that his head turns toward the
-            // player he looks at, not away.
-            float yaw = Mth.clamp(Mth.wrapDegrees(state.yRot), -MAX_YAW, MAX_YAW);
-            float pitch = Mth.clamp(state.xRot, -MAX_PITCH, MAX_PITCH);
+            // PORT-CHECK: check in game that his head turns toward the player he looks at, not away.
+            float yaw = Mth.clamp(Mth.wrapDegrees(GeoCompat.netHeadYaw(state)), -MAX_YAW, MAX_YAW);
+            float pitch = Mth.clamp(GeoCompat.headPitch(state), -MAX_PITCH, MAX_PITCH);
             snapshots.ifPresent("head", head -> head
                     .setRotX(head.getRotX() + w * pitch * Mth.DEG_TO_RAD)
                     .setRotY(head.getRotY() + w * yaw * Mth.DEG_TO_RAD));

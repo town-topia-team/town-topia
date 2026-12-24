@@ -17,6 +17,7 @@ import com.geckolib.animatable.GeoAnimatable;
 import com.geckolib.cache.model.BakedGeoModel;
 import com.geckolib.cache.model.GeoBone;
 import com.geckolib.constant.dataticket.DataTicket;
+import com.geckolib.renderer.base.GeoRenderState;
 import com.geckolib.renderer.base.GeoRenderer;
 import com.geckolib.renderer.base.PerBoneRender;
 import com.geckolib.renderer.base.RenderPassInfo;
@@ -31,7 +32,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 
 /**
  * A merchant's stock drawn at his item spots ({@code x_spot_N}) while they show: on him while he unpacks and packs
@@ -41,7 +41,7 @@ import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
  * <p>26.3 (GeckoLib 5): one per-bone draw on every spot bone. Its frame stands at the spot's pivot, where GeckoLib 4's
  * item layer moved to by itself.
  */
-public final class MerchantStockLayer<T extends GeoAnimatable> extends GeoRenderLayer<T, Void, LivingEntityRenderState> {
+public final class MerchantStockLayer<T extends GeoAnimatable, R extends GeoRenderState> extends GeoRenderLayer<T, Void, R> {
 
     /** Whose stock a render state shows (GeckoLib 5 draws from the state, with no entity at hand). */
     private static final DataTicket<GeoAnimatable> OWNER = DataTicket.create("towntopia_stock_owner", GeoAnimatable.class);
@@ -53,14 +53,14 @@ public final class MerchantStockLayer<T extends GeoAnimatable> extends GeoRender
     private final Function<T, MerchantKind> kindOf;
     private final Function<T, List<String>> stockOf;
 
-    public MerchantStockLayer(GeoRenderer<T, Void, LivingEntityRenderState> renderer, Function<T, MerchantKind> kindOf, Function<T, List<String>> stockOf) {
+    public MerchantStockLayer(GeoRenderer<T, Void, R> renderer, Function<T, MerchantKind> kindOf, Function<T, List<String>> stockOf) {
         super(renderer);
         this.kindOf = kindOf;
         this.stockOf = stockOf;
     }
 
     @Override
-    public void addRenderData(T animatable, @Nullable Void relatedObject, LivingEntityRenderState renderState, float partialTick) {
+    public void addRenderData(T animatable, @Nullable Void relatedObject, R renderState, float partialTick) {
         renderState.addGeckolibData(OWNER, animatable);
     }
 
@@ -89,8 +89,8 @@ public final class MerchantStockLayer<T extends GeoAnimatable> extends GeoRender
     }
 
     @Override
-    public void addPerBoneRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo,
-                                 BiConsumer<GeoBone, PerBoneRender<LivingEntityRenderState>> consumer) {
+    public void addPerBoneRender(RenderPassInfo<R> renderPassInfo,
+                                 BiConsumer<GeoBone, PerBoneRender<R>> consumer) {
         if (!renderPassInfo.willRender()) return;
         @SuppressWarnings("unchecked")
         T animatable = (T) renderPassInfo.renderState().getGeckolibData(OWNER);

@@ -49,14 +49,16 @@ public final class RaidWarlordRenderer extends GeoEntityRenderer<RaidWarlord, Li
 
     /**
      * The head turn, clamped: the helmet would swing into the banner standing 3 pixels off its back (looking down
-     * only swings it away). Pitch is positive looking down, as GeckoLib's own head turning applied it.
+     * only swings it away). As 1.21.1 it reads GeckoLib 4's head angles, which are minus the look's (GeoCompat): the
+     * old 26.3 version took them without the minus, so his head turned away from what he looked at.
+     * PORT-CHECK: check in game that his head follows the player sideways.
      */
     @Override
     public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
         LivingEntityRenderState state = renderPassInfo.renderState();
         snapshots.ifPresent("head", head -> head
-                .setRotX(Mth.clamp(state.xRot, 0.0F, MAX_PITCH_DOWN) * Mth.DEG_TO_RAD)
-                .setRotY(Mth.clamp(state.yRot, -MAX_YAW, MAX_YAW) * Mth.DEG_TO_RAD));
+                .setRotX(Mth.clamp(GeoCompat.headPitch(state), 0.0F, MAX_PITCH_DOWN) * Mth.DEG_TO_RAD)
+                .setRotY(Mth.clamp(GeoCompat.netHeadYaw(state), -MAX_YAW, MAX_YAW) * Mth.DEG_TO_RAD));
     }
 
     /** No vanilla sideways tip when it dies: the death clip kneels and falls forward. */

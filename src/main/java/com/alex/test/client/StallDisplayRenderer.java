@@ -19,7 +19,7 @@ import com.geckolib.renderer.GeoEntityRenderer;
 import com.geckolib.renderer.base.BoneSnapshots;
 import com.geckolib.renderer.base.GeoRenderState;
 import com.geckolib.renderer.base.RenderPassInfo;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,9 +27,10 @@ import org.jspecify.annotations.Nullable;
  * layout's last unpack frame, every bone but the stall pieces hidden (their children still drawn, so pieces hung under
  * his body draw), and his stock at the spots. Turned to the entity's facing (it has no body turn of its own).
  */
-// PORT-CHECK: the first GeckoLib entity on 26.3 that is not a mob. The render state type is the mob renderers'
-// (LivingEntityRenderState); check that GeckoLib 5 makes and fills that state for a plain entity too.
-public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEntity, LivingEntityRenderState> {
+// Not a mob: GeckoLib 5 makes a plain EntityRenderState for it and casts a mob state's entity to LivingEntity
+// (GeoEntityRenderer.createRenderState / extractRenderState, read in 5.5.7), so this renderer is typed for the plain one.
+// PORT-CHECK: look at a stall in game once: goods shown, no crash when it first comes into view.
+public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEntity, EntityRenderState> {
 
     /** The display a render state was made from (GeckoLib 5 draws from the state, with no entity at hand). */
     static final DataTicket<StallDisplayEntity> DISPLAY = DataTicket.create("towntopia_stall_display", StallDisplayEntity.class);
@@ -40,7 +41,7 @@ public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEn
     }
 
     @Override
-    protected float getShadowRadius(LivingEntityRenderState state) {
+    protected float getShadowRadius(EntityRenderState state) {
         return 0;
     }
 
@@ -57,35 +58,23 @@ public final class StallDisplayRenderer extends GeoEntityRenderer<StallDisplayEn
     }
 
     @Override
-    public void addRenderData(StallDisplayEntity animatable, @Nullable Void relatedObject, LivingEntityRenderState renderState,
+    public void addRenderData(StallDisplayEntity animatable, @Nullable Void relatedObject, EntityRenderState renderState,
                               float partialTick) {
         renderState.addGeckolibData(DISPLAY, animatable);
     }
 
-    /**
-     * Turned to the entity's facing. 1.21.1 handed GeckoLib 4 the facing in place of a body turn
-     * ({@code applyRotations}); GeckoLib 5 has no such place seen, so the whole draw is turned here, round the upright
-     * it stands on: the same turn, as GeckoLib's own half turn is round that upright too.
-     */
-    // PORT-CHECK: rests on GeckoLib 5 giving a plain entity no body turn of its own, as GeckoLib 4 did (else it is
-    // turned twice). Check in game that the goods lie exactly where his unpack clip leaves them, for a stall facing each
+    // Turned to the entity's facing by GeckoLib itself: 5.5.7 gives a plain render state the entity's yaw as its body
+    // turn (captureDefaultRenderState, calculateYRot) and turns the draw by 180 - that (applyRotations), which is what
+    // 1.21.1 handed GeckoLib 4 by hand.
+    // PORT-CHECK: check in game that the goods lie exactly where his unpack clip leaves them, for a stall facing each
     // of the four ways.
-    @Override
-    public void submit(LivingEntityRenderState renderState, PoseStack poseStack, SubmitNodeCollector renderTasks,
-                       CameraRenderState cameraState) {
-        StallDisplayEntity d = renderState.getGeckolibData(DISPLAY);
-        poseStack.pushPose();
-        if (d != null) poseStack.rotate(Axis.YP.rotationDegrees(-d.getYRot()));
-        super.submit(renderState, poseStack, renderTasks, cameraState);
-        poseStack.popPose();
-    }
 
     /**
      * Every bone but the stall pieces hidden, set per draw (on 1.21.1 the model's {@code setCustomAnimations}). Only a
      * bone's own cubes are left out: a hidden body bone still carries the pieces hung under it.
      */
     @Override
-    public void adjustModelBonesForRender(RenderPassInfo<LivingEntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
+    public void adjustModelBonesForRender(RenderPassInfo<EntityRenderState> renderPassInfo, BoneSnapshots snapshots) {
         StallDisplayEntity d = renderPassInfo.renderState().getGeckolibData(DISPLAY);
         if (d == null) return;
         StallLayout layout = d.layout();
