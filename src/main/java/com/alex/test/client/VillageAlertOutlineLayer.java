@@ -42,7 +42,10 @@ public final class VillageAlertOutlineLayer<T extends NpcEntity> extends GeoRend
         int color = renderPassInfo.getOrDefaultGeckolibData(COLOR, 0);
         // Iris shaders draw each mob once from the sun too; that copy would glow off to one side.
         if (color == 0 || !renderPassInfo.willRender() || IrisShadowPass.active()) return 0;
-        return color;
+        // Only in the world: a menu picture has no outline step, the shape would cover the villager in solid colour.
+        Minecraft minecraft = Minecraft.getInstance();
+        if (renderPassInfo.cameraState() != minecraft.gameRenderer.getLevelRenderState().cameraRenderState) return 0;
+        return minecraft.levelRenderer.shouldShowEntityOutlines() ? color : 0;
     }
 
     @Override

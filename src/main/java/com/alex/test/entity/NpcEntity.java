@@ -5417,6 +5417,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /**
+     * 1.21.11 runs its outline step only in frames where something asks for it (1.21.1: {@code requestOutlineEffect}).
+     * Without this the outline's shape lands on the screen itself and an alerting villager is one solid red figure.
+     */
+    @Override
+    public boolean hasCustomOutlineRendering(net.minecraft.world.entity.player.Player viewer) {
+        return level().isClientSide() && com.alex.test.client.VillageAlertOutline.isActive(this);
+    }
+
+    /**
      * Push in the air, as a share of the speed the move control asks for, that
      * holds a running villager's pace through a hop. Air drag takes 9% a tick and
      * ground friction 45.4%, and the push is speed x forward input either way, so
