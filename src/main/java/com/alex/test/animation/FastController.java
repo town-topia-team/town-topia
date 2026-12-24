@@ -201,6 +201,15 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         return animating;
     }
 
+    /**
+     * Whether this drawing is one in a menu, at the end of the tick (the villager's own screen), between two in the
+     * world. GeckoLib 5.5.7 leaves such drawings out of a clip's time, by this same rule; clocks of our own must too.
+     */
+    protected static boolean menuDraw(GeoRenderState renderState) {
+        return renderState.getPartialTick() == 1f
+                && net.minecraft.client.Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false) != 1f;
+    }
+
     // ---- what TrackPosing needs of a track: what it shows this frame, what it showed last, where its blend started
 
     private @Nullable GeoModel<T> model;

@@ -192,7 +192,11 @@ public final class TrackPosing {
         boolean sized = size != 1 && com.alex.test.village.social.TalkMoves.sized(bone.boneName())
                 && (channel == AnimationPoint.Transform.ROTATION || com.alex.test.village.social.TalkMoves.sizedPlace(bone.boneName()));
         for (AnimationPoint.Axis axis : AnimationPoint.Axis.values()) {
-            float value = AnimationProcessor.findAnimationPointValue(shown, plain, point, null, index, channel, axis, plain.easingOverride());
+            Keyframe first = axis.keyframes(keys)[0];
+            // Before its first key a channel stands at that key, as in 1.21.1. GeckoLib 5.5.7 reckons backwards from the
+            // first two keys there: the seated part of a stand-up clip flew off, the dice pouch jumped as a throw began.
+            float value = point.animTime() < first.startTime() ? (float) first.endValue().get(plain)
+                    : AnimationProcessor.findAnimationPointValue(shown, plain, point, null, index, channel, axis, plain.easingOverride());
             if (sized) {
                 Keyframe[] frames = axis.keyframes(keys);           // a talk move's last key is the rest pose
                 double rest = frames[frames.length - 1].endValue().get(plain);
