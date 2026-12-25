@@ -5,6 +5,10 @@ import com.alex.test.block.ZalithPianoBenchBlock;
 import com.alex.test.village.nav.TableTop;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
+import com.alex.test.DynamicVillages;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Block;
@@ -23,10 +27,19 @@ import javax.annotation.Nullable;
 
 /**
  * Off the tables (12-21, walking plan R1): whether a map tile is the top of a table, a counter or a bench. Standing and
- * chatting spots skip these tiles. The shape rule is {@link TableTop}; this side checks the block under the tile and asks
+ * chatting spots skip these tiles. The shape rule is {@link TableTop}; this side checks the block under the tile (its
+ * shape, and that it is a table block: {@link #TABLE_TOPS}) and asks
  * the village's map for standing heights.
  */
 public final class TableTops {
+
+    /**
+     * Blocks a table, a counter or a desk is made of (data/towntopia/tags/block/table_tops.json): slabs, stairs, carpets,
+     * pressure plates, work blocks, barrels and furniture mods' tables. Packs and mods add their own. The shape alone also
+     * took one-wide wall walks, narrow bridges and raised paths between farm plots for tables.
+     */
+    public static final TagKey<Block> TABLE_TOPS = TagKey.create(Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "table_tops"));
 
     private TableTops() {}
 
@@ -39,7 +52,7 @@ public final class TableTops {
         NavNode node = graph.nodeAt(tile.getX(), tile.getY(), tile.getZ());
         if (node == null || node.climb || node.portal || !node.isRoutable()) return false;
         if (levelAllRound(graph, node)) return false;
-        if (!flatTop(level, tile)) return false;
+        if (!flatTop(level, tile) || !tableBlock(level, tile)) return false;
         return TableTop.narrowRaised(tile.getX(), tile.getY(), tile.getZ(), new TableTop.Tiles() {
             @Override
             public double stand(int x, int y, int z) {
@@ -85,6 +98,17 @@ public final class TableTops {
                     || n.surfaceBlock instanceof StairBlock) return false;
         }
         return true;
+    }
+
+    /**
+     * The tile is made of a table block ({@link #TABLE_TOPS}): the block stood on (a top slab, an upside-down stair, a work
+     * block, a barrel, a modded table, a carpet laid on a fence), or a carpet or a pressure plate lying on it, which the map
+     * puts in the feet cell itself (NavGraph: a floor covering, a plate the feet go through).
+     */
+    static boolean tableBlock(Level level, BlockPos tile) {
+        BlockPos under = tile.below();
+        if (level.isLoaded(under) && level.getBlockState(under).is(TABLE_TOPS)) return true;
+        return level.isLoaded(tile) && level.getBlockState(tile).is(TABLE_TOPS);
     }
 
     /** A chair, a bench, or a stair right way up (a seat in many a player's tavern). */
