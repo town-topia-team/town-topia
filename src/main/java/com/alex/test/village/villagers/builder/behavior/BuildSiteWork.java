@@ -88,8 +88,8 @@ final class BuildSiteWork {
     private static final double WORTH_WALKING = 2;
     /** Most spots looked from, nearest first, for one that sees the cell. */
     private static final int MOST_LOOKS = 48;
-    /** The stand spots of a layer ({@link StandSpots}) are gathered again after this long (30 s), for new floors. */
-    private static final int STAND_SPOTS_TICKS = 600;
+    /** Once the map's tiles have changed, a layer's stand spots ({@link StandSpots}) are used at most this old (5 s). */
+    private static final int STAND_SPOTS_TICKS = 100;
     private static final int SCAN_PER_TICK = 512;
     /** How long placing or breaking one block takes (1 s; a setting until 10-25). */
     private static final int BLOCK_TICKS = 20;
@@ -994,7 +994,9 @@ final class BuildSiteWork {
     /**
      * Where to throw from (WalkFeel.buildFar), once {@link #closeSpot} found nothing: of the spots he can really walk to, the
      * nearest that sees the cell; with none that does, the nearest. Null to stay: he is in reach, sees it, and no spot is
-     * clearly nearer. The next cells count a little, so he does not step along for every single one. The spots come from the layer's {@link StandSpots}, gathered once, not from a search of the map around every cell.
+     * clearly nearer. The next cells count a little, so he does not step along for every single one. The spots come from
+     * the layer's {@link StandSpots}, not from a search of the map around every cell. They may miss a floor laid in the
+     * last few seconds; when none of them sees the cell, they are gathered afresh before he settles for less.
      */
     @Nullable
     private BlockPos farSpot(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
@@ -1034,11 +1036,15 @@ final class BuildSiteWork {
             if (blind == null) blind = spot.feet();
             if (++looks >= MOST_LOOKS) break;
         }
+        if (!seesNow && standSpots != null && standSpots.tiles != graph.tilesVersion()) {
+            standSpots = null; // Gathered now, so this happens once.
+            return farSpot(ctx, project, blueprint, pos, need, avoid);
+        }
         // Nothing sees it: never put off for that, but no walk either unless it brings him nearer.
         return blind == null || seesNow || reachesNow && away(blind, pos) > nearer ? null : blind;
     }
 
-    /** This layer's stand spots, gathered again for another layer, phase, order or map, or after a while. */
+    /** This layer's stand spots, gathered again for another layer, phase, order or map, or when its tiles changed. */
     private StandSpots standSpots(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint,
                                   NavGraph graph, BlockPos pos) {
         long now = ctx.level().getGameTime();
@@ -1057,10 +1063,12 @@ final class BuildSiteWork {
         private final UUID project;
         private final int phase, y;
         private final NavGraph graph;
-        private final long at;
+        /** The map's {@link NavGraph#tilesVersion} and the game time when they were gathered. */
+        private final long tiles, at;
         private final Map<Long, List<BlockPos>> byTile = new HashMap<>();
 
         private StandSpots(UUID project, int phase, int y, NavGraph graph, long at) {
+            this.tiles = graph.tilesVersion();
             this.project = project;
             this.phase = phase;
             this.y = y;
@@ -1084,7 +1092,7 @@ final class BuildSiteWork {
 
         boolean fits(BuildProjects.Project project, int y, NavGraph graph, long now) {
             return this.project.equals(project.id) && phase == project.phase && this.y == y && this.graph == graph
-                    && now >= at && now - at < STAND_SPOTS_TICKS;
+                    && (tiles == graph.tilesVersion() || now >= at && now - at < STAND_SPOTS_TICKS);
         }
 
         /** Every spot in the columns within {@code radius} of {@code pos}, and a few just past. */
