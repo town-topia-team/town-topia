@@ -1225,10 +1225,12 @@ public final class ModPayloads {
                             com.alex.test.village.claims.VillageClaims.PeopleReply.REALM_GIVE_UP_CONFIRM, "");
                     return;
                 }
+                // Before it is given up: the towns of this owner, not one of the realm that stays with another.
+                var given = com.alex.test.village.claims.VillageClaims.movingTowns(player.server, village);
                 com.alex.test.village.claims.VillageClaims.giveUp(player, village);
                 player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.gave_up",
                         "[Village] You gave this village up. Nobody owns it now."));
-                sayRealmTowns(player, village);
+                sayRealmTowns(player, village, given);
                 MayorBook.reopen(player, mayor);
                 return;
             }
@@ -1241,8 +1243,10 @@ public final class ModPayloads {
 
     /** Realms: after a claim or give-up, the other towns that went with this one; nothing for a realm of one. */
     private static void sayRealmTowns(ServerPlayer player, @javax.annotation.Nullable VillageManager village) {
-        if (village == null) return;
-        var towns = com.alex.test.village.claims.VillageClaims.realmTowns(player.server, village);
+        if (village != null) sayRealmTowns(player, village, com.alex.test.village.claims.VillageClaims.realmTowns(player.server, village));
+    }
+
+    private static void sayRealmTowns(ServerPlayer player, VillageManager village, java.util.List<VillageManager> towns) {
         if (towns.size() <= 1) return;
         java.util.List<String> names = new java.util.ArrayList<>();
         for (VillageManager town : towns) {
