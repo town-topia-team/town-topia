@@ -43,6 +43,9 @@ public final class ClaimCommands {
 
     private static final java.util.Map<String, RealmRun> REALM_RUNS = new java.util.HashMap<>();
 
+    /** The server stopped: the next world counts its ticks from 0 again, so an old run would wait there for long. */
+    public static void forgetRealmRuns() { REALM_RUNS.clear(); }
+
     /**
      * Realms: true to go ahead (a realm of one, or the same command run again within 15 seconds with the same towns);
      * else it names the towns that would go with it, asks for the command again, and false.

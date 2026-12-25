@@ -251,6 +251,9 @@ public final class VillageClaims {
     /** By owner; in memory only, so a restart asks again. */
     private static final Map<UUID, RealmConfirm> REALM_CONFIRMS = new HashMap<>();
 
+    /** The server stopped: the next world counts its ticks from 0 again, so an old press would wait there for long. */
+    static void forgetRealmConfirms() { REALM_CONFIRMS.clear(); }
+
     /**
      * Realms: whether this Hand over or Give up goes ahead now. Exactly one confirm comes first: the screen's own
      * "Sure? Click again" when only this town moves ({@code screenConfirmed}), else this one. With other towns going

@@ -221,6 +221,8 @@ final class LandTab extends MayorPart {
                     : VillageClaims.PeopleReply.byIndex(menu.peopleReply());
             if (reply == VillageClaims.PeopleReply.REALM_HAND_OVER_CONFIRM) handOverUntil = ticks + REALM_CONFIRM_TICKS;
             if (reply == VillageClaims.PeopleReply.REALM_GIVE_UP_CONFIRM) giveUpUntil = ticks + REALM_CONFIRM_TICKS;
+            // Only once it went through: when the server asks again, the second click still needs to know who gets it.
+            if (reply == VillageClaims.PeopleReply.HANDED_OVER) picked = null;
         }
         if (waiting && ticks - waitingSince > WAIT_TICKS) waiting = false;
         int x = left() + CONTENT_X + GAP;
@@ -1283,7 +1285,6 @@ final class LandTab extends MayorPart {
             if (handOverUntil != 0) {
                 handOverUntil = 0;
                 send(VillageClaims.PeopleAction.HAND_OVER, picked, VillageClaims.SCREEN_CONFIRMED, ClaimRank.VISITOR);
-                picked = null;
             } else if (!land.realmTowns().isEmpty()) {
                 // Realms: the server answers the first click with every town that goes too, then waits for the second.
                 send(VillageClaims.PeopleAction.HAND_OVER, picked, "", ClaimRank.VISITOR);

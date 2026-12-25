@@ -764,5 +764,7 @@ public final class ClaimLock {
         lastTold.clear();
         bypass.clear();
         dirty = false;
+        VillageClaims.forgetRealmConfirms();
+        com.alex.test.command.ClaimCommands.forgetRealmRuns();
     }
 }

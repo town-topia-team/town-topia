@@ -17,7 +17,7 @@ class RealmConfirmTest {
     void oneTownTheScreenDidNotConfirmIsAskedByTheServer() {
         // The screen's view still had other towns going (they left since): it sent the first click unconfirmed.
         assertFalse(RealmConfirmRule.goesAhead(1, false, false));
-        assertTrue(RealmConfirmRule.goesAhead(1, false, true));
+        assertFalse(RealmConfirmRule.goesAhead(1, false, true));
     }
 
     @Test
@@ -26,6 +26,11 @@ class RealmConfirmTest {
         // A screen that thought only one town moved confirmed locally: the server still names the others first.
         assertFalse(RealmConfirmRule.goesAhead(3, true, false));
         assertTrue(RealmConfirmRule.goesAhead(3, true, true));
-        assertTrue(RealmConfirmRule.goesAhead(3, false, true));
+    }
+
+    @Test
+    void aFirstClickSentTwiceNeverGoesAhead() {
+        // The answer to the first one came late, or the window was closed and opened again: still unconfirmed.
+        assertFalse(RealmConfirmRule.goesAhead(3, false, true));
     }
 }
