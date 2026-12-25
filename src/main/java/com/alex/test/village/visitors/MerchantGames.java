@@ -21,15 +21,18 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * The Large Merchant's games, one per merchant, saved on him: the coin flip
  * (docs/features/visitors/2026-12-19-merchant-coin-flip-pets.plan.md A) and the auction
  * (docs/features/visitors/2026-12-19-merchant-auction.plan.md). The server decides every flip and checks every bid;
- * players' bid emeralds are held here and paid back the moment they are outbid ({@link MerchantParcels} when away).
+ * players' bid emeralds are held in {@link AuctionEscrow} (with the world, not only on him) and paid back the moment
+ * they are outbid ({@link MerchantParcels} when away).
  */
 public final class MerchantGames {
 
@@ -54,8 +57,16 @@ public final class MerchantGames {
 
     private MerchantAuction auction;
     private boolean auctionRolled;
-    /** Emeralds each player has in his hands as their top bid (players in creative pay nothing, are owed nothing). */
-    private final Map<UUID, Integer> held = new HashMap<>();
+    /**
+     * This auction in {@link AuctionEscrow}, which holds each player's top bid (players in creative pay nothing, are
+     * owed nothing); null when none is held there. Gone from there while his auction is open: it was settled without
+     * him (every bid paid back), so he pays nothing.
+     */
+    private UUID auctionId;
+    /** Bids saved on him by an older version: moved to {@link AuctionEscrow} on his next tick. */
+    private final Map<UUID, Integer> legacyHeld = new HashMap<>();
+    /** Players whose top bid was made in creative: nothing was taken, so nothing is collected if they win. */
+    private final Set<UUID> freeBids = new HashSet<>();
     /** Calls made: 1 "Going once", 2 "Going twice". */
     private int calls;
     /** Something changed for open screens. */
@@ -122,10 +133,12 @@ public final class MerchantGames {
     /** A player bids {@code amount} emeralds in total. */
     public void bid(ServerPlayer player, VisitorEntity m, int amount) {
         ServerLevel level = player.serverLevel();
+        reconcile(level, m);
         String refused = null;
         boolean free = player.getAbilities().instabuild;
         if (auction == null) refused = "He has nothing up for auction.";
-        else if (auction.closed() || auction.toClose(level.getGameTime()) <= 0) refused = "Bidding has closed.";
+        else if (auction.closed() || auction.toClose(level.getGameTime()) <= 0
+                || !AuctionEscrow.isOpen(level.getServer(), auctionId)) refused = "Bidding has closed.";
         else if (amount < 1 || amount > MerchantAuction.MAX_BID)                 // a made-up packet: never trust it
             refused = "A bid must be 1 to " + MerchantAuction.MAX_BID + " emeralds.";
         else if (!free && player.getInventory().countItem(Items.EMERALD) < amount) refused = "You don't have that many emeralds.";
@@ -140,7 +153,10 @@ public final class MerchantGames {
             else {
                 if (!free) {
                     takeEmeralds(player, amount);
-                    held.put(player.getUUID(), amount);
+                    AuctionEscrow.hold(level.getServer(), auctionId, player.getUUID(), amount);
+                    freeBids.remove(player.getUUID());
+                } else {
+                    freeBids.add(player.getUUID());
                 }
                 payBack(level, out.beaten());
                 dirty = true;
@@ -160,8 +176,7 @@ public final class MerchantGames {
         } catch (IllegalArgumentException e) {
             return;
         }
-        Integer back = held.remove(who);
-        if (back != null && back > 0) MerchantParcels.giveEmeralds(level.getServer(), who, back);
+        AuctionEscrow.refund(level.getServer(), auctionId, who);
         ServerPlayer p = level.getServer().getPlayerList().getPlayer(who);
         if (p != null && auction != null)
             p.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.auction.outbid", "Outbid on the %1$s: now %2$s.",
@@ -181,8 +196,13 @@ public final class MerchantGames {
     public boolean start(ServerLevel level, VisitorEntity m, MerchantAuction.Lot lot) {
         long end = m.getDepartureAtGameTime();
         if (m.kind() != MerchantKind.LARGE || end <= level.getGameTime() + MerchantAuction.CLOSE_BEFORE * 2) return false;
+        reconcile(level, m);
         if (auction != null && !auction.closed()) end(level, m);
+        AuctionEscrow.settle(level.getServer(), auctionId);     // an earlier one's leftovers, if any
         auction = MerchantAuction.start(m.getRandom()::nextInt, lot, level.getGameTime(), end, rivalNames(level, m));
+        auctionId = UUID.randomUUID();
+        AuctionEscrow.open(level.getServer(), auctionId, m.getUUID(), auction.end());
+        freeBids.clear();
         calls = 0;
         dirty = true;
         tell(level, m, Tr.c("chat.dynamicvillages.merchant.auction.start",
@@ -206,9 +226,21 @@ public final class MerchantGames {
     public void end(ServerLevel level, VisitorEntity m) { end(level, m, true); }
 
     private void end(ServerLevel level, VisitorEntity m, boolean beat) {
+        reconcile(level, m);
         if (auction == null || auction.closed()) return;
         MerchantAuction.Bid won = auction.close();
         dirty = true;
+        try {
+            sold(level, m, won, beat);
+        } finally {
+            // any other bid still held goes back in the same step: nothing is left for the timer to pay again
+            AuctionEscrow.settle(level.getServer(), auctionId);
+            auctionId = null;
+            freeBids.clear();
+        }
+    }
+
+    private void sold(ServerLevel level, VisitorEntity m, MerchantAuction.Bid won, boolean beat) {
         if (beat && m.phase() == StallRoutine.Phase.TRADING
                 && MerchantClipLengths.ticks(MerchantKind.LARGE, MerchantKind.AUCTION_SOLD, -1) > 0)
             playCall(m, MerchantKind.AUCTION_SOLD);
@@ -217,11 +249,18 @@ public final class MerchantGames {
                     "No bids on the %s. He packs it away.", lotName(auction)));
             return;
         }
+        UUID who = won.byPlayer() ? UUID.fromString(won.player()) : null;
+        // The lot goes only for the whole bid, collected now (his now). Not held any more (a duplicate of him sold it
+        // already): no sale here, and anything part-collected goes back.
+        if (who != null && !freeBids.contains(who)
+                && !AuctionEscrow.takeWinning(level.getServer(), auctionId, who, won.amount())) {
+            com.alex.test.DynamicVillages.LOGGER.warn("Auction {} of merchant {}: the winning bid of {} was not held; "
+                    + "the lot is not handed out", auctionId, m.getUUID(), won.player());
+            return;
+        }
         tell(level, m, Tr.c("chat.dynamicvillages.merchant.auction.sold", "Sold! The %1$s goes to %2$s for %3$s emeralds.",
                 lotName(auction), won.name(), won.amount()).withStyle(net.minecraft.ChatFormatting.GOLD));
-        if (won.byPlayer()) {
-            UUID who = UUID.fromString(won.player());
-            held.remove(who);                                   // his now
+        if (who != null) {
             if (m.purse() >= 0) m.setPurse(m.purse() + won.amount());
             MerchantParcels.give(level.getServer(), who, lotItem(level, auction.lot()));
         }
@@ -233,10 +272,11 @@ public final class MerchantGames {
      * (killed, sent away by a command, a duplicate): nobody wins, everyone gets their bid back.
      */
     public void refundAll(ServerLevel level, VisitorEntity m) {
+        reconcile(level, m);
         followDeparture(m);
         if (auction != null && !auction.closed() && auction.toClose(level.getGameTime()) <= 0) end(level, m, false);
-        for (var e : held.entrySet()) MerchantParcels.giveEmeralds(level.getServer(), e.getKey(), e.getValue());
-        held.clear();
+        AuctionEscrow.settle(level.getServer(), auctionId);
+        auctionId = null;
         if (coinPlayer != null && coinWin) MerchantParcels.giveEmeralds(level.getServer(), coinPlayer, WIN_BACK);
         coinPlayer = null;
         if (auction != null) auction.close();
@@ -247,6 +287,8 @@ public final class MerchantGames {
 
     /** Every server tick. */
     public void tick(ServerLevel level, VisitorEntity m) {
+        if (m.tickCount % 20 == 0 || !legacyHeld.isEmpty() || (auctionId == null && auction != null && !auction.closed()))
+            reconcile(level, m);
         if (coinTicks > 0 && --coinTicks == 0) landCoin(level, m);
         if (!auctionRolled && m.hasArrivedForTrading()) maybeStart(level, m);
         if (auction != null && !auction.closed()) {
@@ -284,10 +326,40 @@ public final class MerchantGames {
         long departure = m.getDepartureAtGameTime();
         if (departure <= 0 || departure == auction.end()) return;
         auction.setEnd(departure);
+        if (auctionId != null && m.level().getServer() != null)
+            AuctionEscrow.setEnd(m.level().getServer(), auctionId, auction.end());
         dirty = true;
         long left = auction.toClose(m.level().getGameTime());
         if (left > MerchantAuction.LAST_HOUR) calls = 0;
         else if (left > MerchantAuction.LAST_HOUR / 2) calls = Math.min(calls, 1);
+    }
+
+    /**
+     * Brings his auction in line with {@link AuctionEscrow}. An open auction no longer held there was settled without
+     * him (every bid paid back): it closes with no sale and nothing paid. An open auction with none there (saved by an
+     * older version) gets one, with the bids saved on him; bids saved on him with no open auction go back.
+     */
+    private void reconcile(ServerLevel level, VisitorEntity m) {
+        var server = level.getServer();
+        if (auctionId != null && !AuctionEscrow.isOpen(server, auctionId)) {
+            auctionId = null;
+            if (auction != null && !auction.closed()) {
+                auction.close();
+                dirty = true;
+            }
+        }
+        boolean open = auction != null && !auction.closed();
+        if (open && auctionId == null) {
+            auctionId = UUID.randomUUID();
+            AuctionEscrow.open(server, auctionId, m.getUUID(), auction.end());
+        }
+        if (!legacyHeld.isEmpty()) {
+            for (var e : legacyHeld.entrySet()) {
+                if (open) AuctionEscrow.hold(server, auctionId, e.getKey(), e.getValue());
+                else MerchantParcels.giveEmeralds(server, e.getKey(), e.getValue());
+            }
+            legacyHeld.clear();
+        }
     }
 
     private void call(ServerLevel level, VisitorEntity m, int n) {
@@ -411,9 +483,17 @@ public final class MerchantGames {
         if (auction != null) t.putString("Auction", auction.save());
         t.putBoolean("AuctionRolled", auctionRolled);
         t.putInt("Calls", calls);
-        CompoundTag h = new CompoundTag();
-        for (var e : held.entrySet()) h.putInt(e.getKey().toString(), e.getValue());
-        t.put("Held", h);
+        if (auctionId != null) t.putUUID("AuctionId", auctionId);
+        if (!freeBids.isEmpty()) {
+            net.minecraft.nbt.ListTag free = new net.minecraft.nbt.ListTag();
+            for (UUID id : freeBids) free.add(net.minecraft.nbt.StringTag.valueOf(id.toString()));
+            t.put("FreeBids", free);
+        }
+        if (!legacyHeld.isEmpty()) {                     // not moved yet (he has not ticked since): kept until he does
+            CompoundTag h = new CompoundTag();
+            for (var e : legacyHeld.entrySet()) h.putInt(e.getKey().toString(), e.getValue());
+            t.put("Held", h);
+        }
         return t;
     }
 
@@ -425,11 +505,19 @@ public final class MerchantGames {
         auction = MerchantAuction.load(t.getString("Auction"));
         auctionRolled = t.getBoolean("AuctionRolled");
         calls = t.getInt("Calls");
-        held.clear();
+        auctionId = t.hasUUID("AuctionId") ? t.getUUID("AuctionId") : null;
+        freeBids.clear();
+        for (net.minecraft.nbt.Tag id : t.getList("FreeBids", net.minecraft.nbt.Tag.TAG_STRING)) {
+            try {
+                freeBids.add(UUID.fromString(id.getAsString()));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        legacyHeld.clear();
         CompoundTag h = t.getCompound("Held");
         for (String k : h.getAllKeys()) {
             try {
-                held.put(UUID.fromString(k), h.getInt(k));
+                if (h.getInt(k) > 0) legacyHeld.merge(UUID.fromString(k), h.getInt(k), Integer::sum);
             } catch (IllegalArgumentException ignored) {
             }
         }

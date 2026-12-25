@@ -376,6 +376,8 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.register(com.alex.test.village.visitors.TravelerCampEvents.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.building.CauldronEvents.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.visitors.MerchantParcels.class);
+        // Auction bids held with the world; settles auctions their merchant never came back to settle.
+        NeoForge.EVENT_BUS.register(com.alex.test.village.visitors.AuctionEscrow.class);
         NeoForge.EVENT_BUS.register(com.alex.test.entity.peddler.NightPeddlerSpawner.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.lead.LeadEvents.class);
         // A butcher's kill: the skill's share on top of the vanilla drops, marked for pickup.

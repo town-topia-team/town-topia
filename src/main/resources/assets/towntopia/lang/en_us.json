@@ -4097,6 +4097,7 @@
   "chat.dynamicvillages.merchant.coin.lost": "You lost the flip. He pockets your emerald.",
   "chat.dynamicvillages.merchant.auction.bid": "%1$s bids %2$s emeralds on the %3$s.",
   "chat.dynamicvillages.merchant.auction.outbid": "Outbid on the %1$s: now %2$s.",
+  "chat.dynamicvillages.merchant.auction.unsettled": "A merchant's auction was never settled: your bid of %s emeralds is back.",
   "chat.dynamicvillages.merchant.auction.start": "The Large Merchant is auctioning %s! Bids at his stall until he leaves.",
   "chat.dynamicvillages.merchant.auction.no_bids": "No bids on the %s. He packs it away.",
   "chat.dynamicvillages.merchant.auction.sold": "Sold! The %1$s goes to %2$s for %3$s emeralds.",
