@@ -1760,6 +1760,13 @@ public final class VillageManagerRegistry extends SavedData {
                 : VillageRegistryCodec.write(new CompoundTag(), List.of(snapshotRuntimeVillage(manager)));
     }
 
+    /** Everyone on the member lists in {@code saved}, a village kept by {@link #saveVillage}. */
+    public static Collection<UUID> villagersIn(CompoundTag saved) {
+        List<UUID> out = new ArrayList<>();
+        for (SavedVillage village : VillageRegistryCodec.read(saved, false).villages()) out.addAll(village.villagerIds());
+        return out;
+    }
+
     /**
      * Forgets a village for good ({@code /village delete}). Its villagers and token frames in the world are the
      * caller's to remove.

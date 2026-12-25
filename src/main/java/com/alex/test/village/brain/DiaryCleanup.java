@@ -16,7 +16,8 @@ import java.util.UUID;
  * Which files of the diary folder go when a world starts ({@link VillagerDiary#onServerStarted}): the operators' logs
  * ({@code .log}) and the players' diary books ({@code .book}, {@link DiaryBook}) nobody wrote to since {@code cutoff},
  * and side files a crash left ({@code .tmp}). A book stays, however old, while its villager is still on a village's
- * roster: one away from every player for weeks writes nothing, but its book is still its own. A dead villager's book is
+ * roster: one away from every player for weeks writes nothing, but its book is still its own. So does the book of
+ * anyone in the backup of a deleted village, who comes back when it is restored. A dead villager's book is
  * not removed when it dies; it goes only once it has not been written to for that long, like a log.
  */
 final class DiaryCleanup {

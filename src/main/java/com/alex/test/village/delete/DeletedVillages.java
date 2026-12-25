@@ -41,6 +41,11 @@ public final class DeletedVillages extends SavedData {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String DATA_NAME = "dynamicvillages_deleted";
 
+    /** Everyone in the backups of deleted villages ({@link VillageBackup#villagers}): a restore brings them back. */
+    public static java.util.Set<UUID> villagersInBackups(MinecraftServer server) throws java.io.IOException {
+        return VillageBackup.villagers(server);
+    }
+
     /**
      * The ground a village had, to tell its building tokens from those of the other towns of its realm: all of a
      * realm's towns stamp them with the same id, the first town's (realms, 12-19).

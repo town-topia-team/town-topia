@@ -38,7 +38,9 @@ import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -428,6 +430,23 @@ final class VillageBackup {
             LOGGER.warn("[Village delete] Could not add {} to the backup {}: {}", entity.getName().getString(), folder,
                     e.toString());
         }
+    }
+
+    /**
+     * Everyone a restore could bring back: the members and people of every backup, and those added late. Reads files
+     * only, so any thread will do. Throws when a backup can't be read.
+     */
+    static Set<UUID> villagers(MinecraftServer server) throws IOException {
+        Set<UUID> out = new HashSet<>();
+        for (Path backup : BackupFolders.backups(root(server))) {
+            String folder = backup.getFileName().toString();
+            CompoundTag saved = read(server, folder);
+            out.addAll(VillageManagerRegistry.villagersIn(saved.getCompound("registry")));
+            List<CompoundTag> people = readLate(server, folder);
+            for (Tag person : saved.getList("people", Tag.TAG_COMPOUND)) people.add((CompoundTag) person);
+            for (CompoundTag person : people) if (person.hasUUID("NpcId")) out.add(person.getUUID("NpcId"));
+        }
+        return out;
     }
 
     static CompoundTag read(MinecraftServer server, String folder) throws IOException {

@@ -378,7 +378,8 @@ public final class VillagerDiary {
      * World started: on the background thread, deletes this world's diaries and diary
      * books nobody wrote to for {@link #UNUSED_FOR} (and side files a crash left), then
      * the pre-12-04 {@code villager-diaries} folder in the game folder (its .log files only).
-     * The book of a villager still on a village's roster stays ({@link DiaryCleanup}).
+     * The book of a villager still on a village's roster, or in the backup of a deleted
+     * village, stays ({@link DiaryCleanup}).
      */
     public static void onServerStarted(MinecraftServer server) {
         DiaryBook.worldOpened(server.overworld().getDayTime());
@@ -386,7 +387,7 @@ public final class VillagerDiary {
         Path oldDir = Path.of(OLD_FOLDER);
         Set<String> livingBooks = livingBooks(server);
         FILES.execute(() -> {
-            deleteUnused(dir, livingBooks);
+            deleteUnused(dir, withBackups(server, livingBooks));
             deleteOldFolder(oldDir);
         });
     }
@@ -404,6 +405,25 @@ public final class VillagerDiary {
         } catch (RuntimeException e) {
             LOGGER.warn("[VillagerDiary] Could not read the villages, so no diary book is cleaned up this time: {}",
                     e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * {@code livingBooks} and the books of everyone {@code /village delete restore} could bring back; null when the
+     * backups can't be read. On the diary file thread.
+     */
+    @Nullable
+    private static Set<String> withBackups(MinecraftServer server, @Nullable Set<String> livingBooks) {
+        if (livingBooks == null) return null;
+        try {
+            Set<String> all = new java.util.HashSet<>(livingBooks);
+            all.addAll(DiaryCleanup.livingBooks(List.of(
+                    com.alex.test.village.delete.DeletedVillages.villagersInBackups(server))));
+            return all;
+        } catch (IOException | RuntimeException e) {
+            LOGGER.warn("[VillagerDiary] Could not read the backups of deleted villages, so no diary book is cleaned up"
+                    + " this time: {}", e.toString());
             return null;
         }
     }
