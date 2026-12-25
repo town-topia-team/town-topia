@@ -1,20 +1,29 @@
 package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.api.GuardArmorLooks;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.core.Profession;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.OutlineBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ArmorItem;
+import net.minecraft.world.item.ArmorMaterial;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.DyedItemColor;
+import net.neoforged.neoforge.client.ClientHooks;
+import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import software.bernie.geckolib.cache.GeckoLibCache;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.cache.object.GeoBone;
@@ -45,8 +54,17 @@ import java.util.Set;
  * through {@link BentLimb#renderWorn} so they bend with the limb.
  *
  * <p>Leather is tinted by its dye and has an undyed overlay (studs, soles).
- * Enchanted pieces get the vanilla armor shimmer. Armor from other mods uses
- * the iron look.
+ * Enchanted pieces get the vanilla armor shimmer.
+ *
+ * <p>Any other armor (another mod's, copper, the turtle shell) first looks for a guard look of its own, by the same
+ * file names: {@code <namespace>:textures/entity/armor/<look>/<material>_<piece>.png}, with {@code <material>} the
+ * path of its armor material's id and {@code <namespace>} tried as the material's, then the item's, then
+ * {@code towntopia}. For example {@code mymod:bronze} armor wears
+ * {@code assets/mymod/textures/entity/armor/patrol/bronze_chestplate.png} on a Patrol guard. A mod whose texture names
+ * differ from its material's name registers them with {@link GuardArmorLooks}. A piece with no guard look is drawn
+ * with the armor's own humanoid armor texture, as vanilla boxes around the villager ({@link GuardArmorOwnModel}):
+ * the guard models' faces point into their own 64x64 sheets, so that texture can't go on them. Found once per item,
+ * look and piece, and looked up again at every resource reload ({@link #clearCaches}).
  *
  * <p>Detail by size on screen ({@link DetailCull}): the pieces are built of panels
  * one model pixel thick, plus trims, rivets and straps that are one pixel across in
@@ -123,6 +141,11 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             return models[piece.ordinal()];
         }
 
+        /** The folder this look's piece takes its textures from. */
+        String folder(Piece piece) {
+            return from[piece.ordinal()].folder;
+        }
+
         /** No text built per call: each material's textures are named once and kept. */
         ResourceLocation texture(String material, Piece piece, boolean overlay) {
             Look look = from[piece.ordinal()];
@@ -167,11 +190,27 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                        new Part(Piece.BOOTS, "armor_" + side + "_foot", BentLimb.WornOn.LOWER));
     }
 
-    /** Materials with their own textures; anything else wears iron's. */
+    /** Vanilla materials TownTopia paints for every look. */
     private static final Set<String> MATERIALS = Set.of("leather", "chainmail", "iron", "gold", "diamond", "netherite");
 
-    /** Each armor item's material name, worked out once. Render thread only. */
-    private static final Map<Item, String> MATERIAL_OF = new java.util.IdentityHashMap<>();
+    /**
+     * How one item's piece is drawn in one look: a guard texture with its optional untinted overlay, or (no plate)
+     * its own armor texture on {@link GuardArmorOwnModel}'s boxes.
+     */
+    private record Style(@Nullable ResourceLocation plate, @Nullable ResourceLocation overlay) {
+        boolean own() {
+            return plate == null;
+        }
+    }
+
+    private static final Style OWN = new Style(null, null);
+
+    /** Per armor item, its {@link Style} by look and piece, found once. Render thread only. */
+    private static final Map<Item, Style[]> STYLES = new java.util.IdentityHashMap<>();
+    /** {@link GuardArmorLooks#changes} when {@link #STYLES} was last cleared. */
+    private static int stylesAt = -1;
+    /** Set once {@link GuardArmorOwnModel} fails; such armor then wears the iron look. Logged once. */
+    private static boolean ownBroken;
 
     /** Armor bones by name, per baked model; rebuilt when a resource reload bakes new ones. */
     private static final Map<BakedGeoModel, Map<String, ArmorBone>> BONES = new java.util.IdentityHashMap<>();
@@ -245,6 +284,19 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 VillagerFrameStats.armored(trimsOff, DetailCull.stiffArmor());
             }
 
+            Style style = style(armor, look, part.piece());
+            if (style.own()) {
+                List<GeoCube> own = ownCubes(bone, part.bone(), armorBone.withoutTrims());
+                if (own == null) {
+                    style = new Style(look.texture("iron", part.piece(), false), null);
+                } else {
+                    if (own.isEmpty()) continue;
+                    if (later && kept == null) kept = DrawBatching.keep(poseStack);
+                    drawOwn(poseStack, kept, later, entity, bone, part, own, stack, armor, bufferSource, packedLight);
+                    continue;
+                }
+            }
+
             List<GeoCube> cubes = trimsOff ? armorBone.withoutTrims() : armorBone.bone().getCubes();
             // Arm and leg pieces as one plain box: once stiff, and from mid range (plan P3), where
             // the box is still swept along the bent limb like the panels were.
@@ -254,13 +306,11 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
             else if (part.on() == null && StandIn.drawing())
                 cubes = armorBone.standIn();
             if (cubes.isEmpty()) continue;
-            String material = materialOf(armor);
-            boolean leather = material.equals("leather");
-            int colour = leather
+            int colour = stack.is(ItemTags.DYEABLE)
                     ? 0xFF000000 | DyedItemColor.getOrDefault(stack, DyedItemColor.LEATHER_COLOR)
                     : 0xFFFFFFFF;
-            ResourceLocation plate = look.texture(material, part.piece(), false);
-            ResourceLocation studs = leather ? look.texture(material, part.piece(), true) : null;
+            ResourceLocation plate = style.plate();
+            ResourceLocation studs = style.overlay();
             boolean shimmer = stack.hasFoil();
 
             if (later) {
@@ -283,6 +333,33 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
                 draw(poseStack, entity, bone, part, cubes,
                         bufferSource.getBuffer(RenderType.armorEntityGlint()), packedLight, 0xFFFFFFFF);
         }
+    }
+
+    /**
+     * A piece with no guard look: each of its material's layers with the texture and tint vanilla gives it
+     * (including a mod's own texture or tint through NeoForge's item hooks), then the shimmer.
+     */
+    private void drawOwn(PoseStack poseStack, @Nullable PoseStack.Pose kept, boolean later, T entity, GeoBone bone,
+                         Part part, List<GeoCube> cubes, ItemStack stack, ArmorItem armor,
+                         MultiBufferSource bufferSource, int packedLight) {
+        boolean inner = part.piece() == Piece.LEGGINGS;
+        List<ArmorMaterial.Layer> layers = armor.getMaterial().value().layers();
+        IClientItemExtensions hooks = IClientItemExtensions.of(stack);
+        int dye = hooks.getDefaultDyeColor(stack);
+        for (int i = 0; i < layers.size(); i++) {
+            ArmorMaterial.Layer layer = layers.get(i);
+            int colour = hooks.getArmorLayerTintColor(stack, entity, layer, i, dye);
+            if (colour == 0) continue;
+            ResourceLocation texture = ClientHooks.getArmorTexture(entity, stack, layer, inner, part.piece().slot);
+            int pass = i == 0 ? PASS_BASE : PASS_OVERLAY;
+            if (later) pending.add(new Pending(kept, bone, part, cubes, texture, pass, colour, packedLight));
+            else draw(poseStack, entity, bone, part, cubes,
+                    bufferSource.getBuffer(RenderType.armorCutoutNoCull(texture)), packedLight, colour);
+        }
+        if (!stack.hasFoil()) return;
+        if (later) pending.add(new Pending(kept, bone, part, cubes, null, PASS_GLINT, 0xFFFFFFFF, packedLight));
+        else draw(poseStack, entity, bone, part, cubes,
+                bufferSource.getBuffer(RenderType.armorEntityGlint()), packedLight, 0xFFFFFFFF);
     }
 
     /**
@@ -401,13 +478,92 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
         return middle <= TRIM_SIZE;
     }
 
-    private static String materialOf(ArmorItem armor) {
-        String known = MATERIAL_OF.get(armor);
-        if (known != null) return known;
-        String name = armor.getMaterial().unwrapKey().map(k -> k.location().getPath()).orElse("iron");
-        String material = MATERIALS.contains(name) ? name : "iron";
-        MATERIAL_OF.put(armor, material);
-        return material;
+    /** Forgets every item's looks, so they are found again: at resource reload, when packs may add or drop some. */
+    public static void clearCaches() {
+        STYLES.clear();
+        if (ownBroken) return;
+        try {
+            GuardArmorOwnModel.clear();
+        } catch (LinkageError e) {
+            ownFailed(e);
+        }
+    }
+
+    /**
+     * {@link GuardArmorOwnModel}'s boxes, or null once they can't be built: they are made with GeckoLib's model
+     * classes, which a GeckoLib update may change. Such armor is then drawn in the iron look instead of crashing.
+     */
+    @Nullable
+    private static List<GeoCube> ownCubes(GeoBone bone, String armorBone, List<GeoCube> fallback) {
+        if (ownBroken) return null;
+        try {
+            return GuardArmorOwnModel.cubes(bone, armorBone, fallback);
+        } catch (LinkageError | RuntimeException e) {
+            ownFailed(e);
+            return null;
+        }
+    }
+
+    private static void ownFailed(Throwable e) {
+        ownBroken = true;
+        DynamicVillages.LOGGER.warn("Guard armour from other mods can't be drawn in its own look, so it is drawn"
+                + " as iron: {}", e.toString());
+    }
+
+    private static Style style(ArmorItem armor, Look look, Piece piece) {
+        if (stylesAt != GuardArmorLooks.changes()) {
+            STYLES.clear();
+            stylesAt = GuardArmorLooks.changes();
+        }
+        Style[] styles = STYLES.get(armor);
+        if (styles == null) STYLES.put(armor, styles = new Style[Look.values().length * Piece.values().length]);
+        int slot = look.ordinal() * Piece.values().length + piece.ordinal();
+        Style style = styles[slot];
+        if (style == null) styles[slot] = style = findStyle(armor, look, piece);
+        return style;
+    }
+
+    /**
+     * A registered name first ({@link GuardArmorLooks}), then TownTopia's own vanilla materials, then the
+     * material's name in its namespace, the item's namespace and TownTopia's; else the armor's own texture.
+     */
+    private static Style findStyle(ArmorItem armor, Look look, Piece piece) {
+        ResourceLocation material = armor.getMaterial().unwrapKey().map(ResourceKey::location).orElse(null);
+        ResourceManager resources = Minecraft.getInstance().getResourceManager();
+        ResourceLocation registered = GuardArmorLooks.forItem(armor);
+        if (registered == null) registered = GuardArmorLooks.forMaterial(material);
+        Style found = registered == null ? null : themedStyle(resources, registered, look, piece);
+        if (found != null) return found;
+        if (material == null) return OWN;
+        if (material.getNamespace().equals(ResourceLocation.DEFAULT_NAMESPACE) && MATERIALS.contains(material.getPath())) {
+            String name = material.getPath();
+            boolean leather = name.equals("leather");
+            return new Style(look.texture(name, piece, false), leather ? look.texture(name, piece, true) : null);
+        }
+        java.util.LinkedHashSet<ResourceLocation> names = new java.util.LinkedHashSet<>();
+        names.add(material);
+        names.add(ResourceLocation.fromNamespaceAndPath(BuiltInRegistries.ITEM.getKey(armor).getNamespace(),
+                material.getPath()));
+        names.add(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, material.getPath()));
+        for (ResourceLocation name : names) {
+            found = themedStyle(resources, name, look, piece);
+            if (found != null) return found;
+        }
+        return OWN;
+    }
+
+    /** The guard look named {@code name} for this look's piece, or null when no pack has its texture. */
+    @Nullable
+    private static Style themedStyle(ResourceManager resources, ResourceLocation name, Look look, Piece piece) {
+        ResourceLocation plate = themed(name, look, piece, "");
+        if (resources.getResource(plate).isEmpty()) return null;
+        ResourceLocation overlay = themed(name, look, piece, "_overlay");
+        return new Style(plate, resources.getResource(overlay).isPresent() ? overlay : null);
+    }
+
+    private static ResourceLocation themed(ResourceLocation name, Look look, Piece piece, String suffix) {
+        return ResourceLocation.fromNamespaceAndPath(name.getNamespace(), "textures/entity/armor/"
+                + look.folder(piece) + "/" + name.getPath() + "_" + piece.name + suffix + ".png");
     }
 
     /** Same torso rule as {@link CapeGeoLayer}: {@code hips} on base_villager, {@code body} on the old rig. */

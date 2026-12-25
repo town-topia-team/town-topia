@@ -38,6 +38,9 @@ public class NpcClientEvents {
         event.registerReloadListener(new FarmerDirtTextures());
         for (String job : CookProps.JOBS) event.registerReloadListener(new CookPropTracks(job));
         event.registerReloadListener(new CartographerPropTracks());
+        // Packs may add or drop guard looks for other armour: each item looks for its textures again.
+        event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
+                resources -> GuardArmorGeoLayer.clearCaches());
     }
 
     /** The things villagers work with in their new clips (cook, smith, Cartographer): models of their own, never items. */
