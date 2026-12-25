@@ -27,7 +27,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * longer exists; the whole leash step is {@code Leashable.tickLeash}, called from
  * {@code Entity.baseTick} on the server only, so the call is skipped there.
  */
-// Priority 1100 and require = 0: a mid-method hook (mixin/CLAUDE.md); missing it only means vanilla leash physics.
+// Priority 1100 and require = 0: a mid-method hook; missing it only means vanilla leash physics.
 @Mixin(value = Entity.class, priority = 1100)
 public abstract class EntityLeashTickMixin {
 

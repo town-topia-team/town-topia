@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * our ids are swapped for vanilla stand-ins around the fixer, then put back. Covers chunks loaded
  * in play and the "Optimize world" upgrade, which both go through {@code upgradeChunkTag}.
  */
-// Priority 1100 and require = 0: a mid-method hook (mixin/CLAUDE.md); missing it only means vanilla's upgrade.
+// Priority 1100 and require = 0: a mid-method hook; missing it only means vanilla's upgrade.
 @Mixin(value = SimpleRegionStorage.class, priority = 1100)
 public abstract class SimpleRegionStorageEntityFixMixin {
 
