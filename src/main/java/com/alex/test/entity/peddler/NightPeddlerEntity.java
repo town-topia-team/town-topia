@@ -49,8 +49,9 @@ import java.util.UUID;
 /**
  * The Night Peddler (docs/features/visitors/2026-12-19-night-peddler.plan.md): a hooded stranger who comes some nights,
  * walks to a dark spot at the village edge, sits on his blanket and sells what the merchant won't. A guard who sees him
- * sends him running; he leaves before dawn anyway. Whoever dealt with him has the next merchant pay less, and a sour
- * peddler may sell the village's whereabouts to raiders (the next raid a day sooner). Not a villager: a plain mob with
+ * sends him running; he leaves before dawn anyway. When the village's own people dealt with him its next merchant pays
+ * less, and a sour peddler may sell the village's whereabouts to raiders (the next raid a day sooner), unless a player
+ * from elsewhere sent him off. Not a villager: a plain mob with
  * his own model ({@code client.NightPeddlerRenderer}); {@link NightPeddlerSpawner} brings him.
  */
 public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
@@ -94,6 +95,10 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     /** Emeralds players paid him tonight. */
     private int spent;
     private boolean dealt, chased, ended;
+    /** One of the village's own people bought from him or sold to him tonight: the next merchant hears of it. */
+    private boolean memberDealt;
+    /** A player from elsewhere hit him and sent him off: he leaves without telling raiders anything. */
+    private boolean outsiderSentAway;
     /** Brought by the command: stays by day until sent off. */
     private boolean test;
     private int stateTicks, nextBeat = 200;
@@ -196,16 +201,27 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
     /** Has sat down (his sit_down clip is over), on both sides; stays true once he gets up to leave. */
     public boolean isSeated() { return entityData.get(DATA_SEATED); }
 
-    /** A player bought for {@code price} (he notes it), or sold to him for {@code paid}. */
-    public void noteBought(int price) {
+    /**
+     * A player bought for {@code price} (he notes it), or sold to him for {@code paid}; {@code member}: one of the
+     * village's own people ({@link #belongsHere}), whose dealing alone starts the rumour.
+     */
+    public void noteBought(int price, boolean member) {
         spent += price;
         purse += price;                                    // his to buy with again (12-21), like the merchant's
         dealt = true;
+        if (member) memberDealt = true;
     }
 
-    public void notePaid(int paid) {
+    public void notePaid(int paid, boolean member) {
         purse = Math.max(0, purse - paid);
         dealt = true;
+        if (member) memberDealt = true;
+    }
+
+    /** Whether this player is one of his village's own people (VillageClaims.belongsTo); anyone when he has no village. */
+    public boolean belongsHere(ServerPlayer player) {
+        VillageManager village = village(player.serverLevel());
+        return village == null || com.alex.test.village.claims.VillageClaims.belongsTo(player, village);
     }
 
     // ---------------------------------------------------------------- his night
@@ -423,10 +439,12 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         VillageManager village = village(level);
         if (village == null) return;
         long day = visitDay >= 0 ? visitDay : level.getDayTime() / 24000L;
-        NightPeddlerState.get(level.getServer()).visitEnded(village.getVillageId(), day, dealt, chased);
+        NightPeddlerState.get(level.getServer()).visitEnded(village.getVillageId(), day, dealt, memberDealt, chased);
         com.alex.test.village.brain.DiaryNews.onPeddler(village, level, spot != null ? spot : blockPosition(),
                 chased ? "PEDDLER_CHASED" : dealt ? "PEDDLER_TRADED" : "PEDDLER_SEEN");
-        if (PeddlerWares.tellsRaiders(spent, getRandom()::nextInt) && village.raids().bringNextRaidSooner(level))
+        // Sent off by a player from elsewhere: he just goes, so nobody can bring raiders on another village this way.
+        if (!outsiderSentAway && PeddlerWares.tellsRaiders(spent, getRandom()::nextInt)
+                && village.raids().bringNextRaidSooner(level))
             tellNear(level, Tr.c("chat.dynamicvillages.peddler.tracks",
                     "Strange tracks lead away from the village... Someone may have told the raiders where you live.")
                     .withStyle(ChatFormatting.DARK_RED));
@@ -440,8 +458,14 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        boolean wasLeaving = state() == State.LEAVING;
         boolean hurt = super.hurt(source, amount);
-        if (hurt && level() instanceof ServerLevel level) goAway(level);       // he runs, he never fights
+        if (hurt && level() instanceof ServerLevel level) {
+            // The hit that sends him off decides: one from a player from elsewhere brings no raiders.
+            if (!wasLeaving && !ended && source.getEntity() instanceof ServerPlayer player && !belongsHere(player))
+                outsiderSentAway = true;
+            goAway(level);                                                    // he runs, he never fights
+        }
         return hurt;
     }
 
@@ -650,6 +674,8 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         tag.putInt("PeddlerSpent", spent);
         tag.putBoolean("PeddlerDealt", dealt);
         tag.putBoolean("PeddlerChased", chased);
+        tag.putBoolean("PeddlerMemberDealt", memberDealt);
+        tag.putBoolean("PeddlerOutsiderSentAway", outsiderSentAway);
         tag.putInt("PeddlerSightings", sightings);
         tag.putInt("PeddlerSightGrace", sightGrace);
         tag.putBoolean("PeddlerTest", test);
@@ -691,6 +717,9 @@ public class NightPeddlerEntity extends PathfinderMob implements GeoEntity {
         spent = tag.getInt("PeddlerSpent");
         dealt = tag.getBoolean("PeddlerDealt");
         chased = tag.getBoolean("PeddlerChased");
+        // a visit saved before this was kept: whoever dealt with him counts, as it did then
+        memberDealt = tag.contains("PeddlerMemberDealt") ? tag.getBoolean("PeddlerMemberDealt") : dealt;
+        outsiderSentAway = tag.getBoolean("PeddlerOutsiderSentAway");
         sightings = tag.getInt("PeddlerSightings");
         sightGrace = tag.getInt("PeddlerSightGrace");
         test =tag.getBoolean("PeddlerTest");

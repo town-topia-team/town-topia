@@ -3,6 +3,8 @@ package com.alex.test.village.visitors;
 import com.alex.test.Tr;
 import com.alex.test.entity.peddler.PeddlerWares;
 import com.alex.test.entity.visitor.VisitorEntity;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.claims.VillageClaims;
 import com.alex.test.village.economy.MarketPrices;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
@@ -31,8 +33,17 @@ public final class MerchantLetter {
     /** Players this near hear him (blocks), as they hear the rumour. */
     private static final double HEARD = 48;
 
-    /** {@code player} hands him the letter in {@code held}; used up unless he already had one. */
-    public static void hand(ServerPlayer player, VisitorEntity merchant, ItemStack held) {
+    /**
+     * {@code player} hands him the letter in {@code held}; used up unless he already had one, or the player is not one
+     * of {@code village}'s own people (VillageClaims.belongsTo): one spotted costs the whole village, so a player
+     * from elsewhere may not try it on them.
+     */
+    public static void hand(ServerPlayer player, VisitorEntity merchant, ItemStack held, VillageManager village) {
+        if (!VillageClaims.belongsTo(player, village)) {
+            player.displayClientMessage(Tr.c("chat.dynamicvillages.merchant.letter.outsider",
+                    "\"Letters for this village come from its own people, friend.\""), true);
+            return;
+        }
         if (merchant.isReadingLetter()) {
             stillReading(player);
             return;

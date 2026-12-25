@@ -104,6 +104,15 @@ public final class VillageClaims {
      * nobody owns it, else the owner, Officers and Friends; a Visitor walking through is not welcomed back.
      */
     public static boolean hearsNews(ServerPlayer player, VillageManager village) {
+        return belongsTo(player, village);
+    }
+
+    /**
+     * Whether this player is one of the village's own people: anyone while claims are off or nobody owns it, else the
+     * owner, Officers and Friends. What only its own people may do to it (sell its fame to the Night Peddler, drive
+     * him off so he tells raiders, start the rumour, hand its merchant a forged letter) asks this.
+     */
+    public static boolean belongsTo(ServerPlayer player, VillageManager village) {
         if (player.getServer() == null || !VillageManagerRegistry.get(player.getServer()).claimsEnabled()) return true;
         VillageClaim claim = village.claim();
         if (!claim.hasOwner()) return true;

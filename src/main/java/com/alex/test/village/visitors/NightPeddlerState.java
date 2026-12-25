@@ -46,10 +46,13 @@ public final class NightPeddlerState extends SavedData {
         return true;
     }
 
-    /** He left; {@code dealt}: someone bought or sold. */
-    public void visitEnded(UUID village, long day, boolean dealt, boolean chased) {
+    /**
+     * He left; {@code dealt}: someone bought or sold; {@code rumour}: one of the village's own people did, so its next
+     * merchant hears of it (a player from elsewhere cannot cost another village its merchant's prices).
+     */
+    public void visitEnded(UUID village, long day, boolean dealt, boolean rumour, boolean chased) {
         Village v = of(village);
-        if (dealt) v.rumour = true;
+        if (rumour) v.rumour = true;
         v.last = chased ? Last.CHASED : dealt ? Last.TRADED : Last.SEEN;
         v.lastDay = day;
         setDirty();

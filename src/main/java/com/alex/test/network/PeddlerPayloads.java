@@ -5,8 +5,6 @@ import com.alex.test.Tr;
 import com.alex.test.entity.peddler.NightPeddlerEntity;
 import com.alex.test.entity.peddler.PeddlerWares;
 import com.alex.test.ui.PeddlerMenu;
-import com.alex.test.village.VillageManager;
-import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.visitors.PeddlerShop;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -65,27 +63,22 @@ public final class PeddlerPayloads {
                 || !(player.level().getEntity(act.peddlerId()) instanceof NightPeddlerEntity peddler)
                 || !menu.isFor(peddler) || !peddler.open()) return;
         Component message;
+        // Only the village's own people sell its fame or start the rumour; a player from elsewhere just trades.
+        boolean member = peddler.belongsHere(player);
         if (!act.sell()) {
             var out = PeddlerShop.buy(player, peddler.wares(), act.index());
-            if (out.paid() > 0) peddler.noteBought(out.paid());   // a creative player's free lot counts for nothing
+            if (out.paid() > 0) peddler.noteBought(out.paid(), member);   // a creative player's free lot counts for nothing
             if (out.success()) peddler.showWares();                // the last of a ware leaves his blanket
             message = out.message();
         } else {
             int i = act.index();
             int paid = PeddlerShop.sell(player, i, peddler.purse());
             if (paid > 0) {
-                peddler.notePaid(paid);
-                message = Tr.c("screen.dynamicvillages.peddler.reply.sold", "\"Pleasure doing business.\"");
-                // a raid trophy sold off: word gets round, the village is less proud
-                if (i >= 0 && i < PeddlerWares.BUYS.size() && PeddlerWares.TROPHY.equals(PeddlerWares.BUYS.get(i).id())
-                        && peddler.villageId() != null) {
-                    VillageManager v = VillageManagerRegistry.get(player.server).get(peddler.villageId());
-                    if (v != null) {
-                        v.raids().loseFame(2);
-                        message = Tr.c("screen.dynamicvillages.peddler.reply.trophy",
-                                "\"A fine trophy.\" (The village loses 2 fame.)");
-                    }
-                }
+                peddler.notePaid(paid, member);
+                // a raid trophy costs no fame: only trophies hung in the Town Hall count for fame
+                message = i >= 0 && i < PeddlerWares.BUYS.size() && PeddlerWares.TROPHY.equals(PeddlerWares.BUYS.get(i).id())
+                        ? Tr.c("screen.dynamicvillages.peddler.reply.trophy", "\"A fine trophy.\"")
+                        : Tr.c("screen.dynamicvillages.peddler.reply.sold", "\"Pleasure doing business.\"");
             } else message = i >= 0 && i < PeddlerWares.BUYS.size() && peddler.purse() < PeddlerWares.BUYS.get(i).emeralds()
                     ? Tr.c("screen.dynamicvillages.peddler.reply.light", "\"My purse is light tonight.\"")
                     : Tr.c("screen.dynamicvillages.peddler.reply.not_enough", "You don't have enough of those.");

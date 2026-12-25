@@ -3265,14 +3265,6 @@ public final class RaidManager {
                         + "Hang it in an item frame there.", name), at);
     }
 
-    /** Fame lost (the Night Peddler bought one of its raid trophies: word of it gets round). */
-    public void loseFame(int amount) {
-        ensureLoaded();
-        if (amount <= 0 || fame <= 0) return;
-        fame = Math.max(0, fame - amount);
-        dirty();
-    }
-
     /** Each different trophy hung in the Town Hall adds fame, once. */
     private void checkTrophyWall(ServerLevel level) {
         for (RaidFaction kind : RaidTrophies.hungInTownHall(village, level)) {

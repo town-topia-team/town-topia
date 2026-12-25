@@ -747,7 +747,7 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
                 // Merchants from saves predating the catalog get one stable catalog on first use.
                 if (!offersReady) prepareOffers((ServerLevel) level(), village);
                 if (player.getItemInHand(hand).is(com.alex.test.ModItems.FORGED_LETTER.get())) {
-                    com.alex.test.village.visitors.MerchantLetter.hand(serverPlayer, this, player.getItemInHand(hand));
+                    com.alex.test.village.visitors.MerchantLetter.hand(serverPlayer, this, player.getItemInHand(hand), village);
                     return InteractionResult.SUCCESS;
                 }
                 if (isReadingLetter()) {                               // his prices are about to change: trade after

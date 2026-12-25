@@ -259,7 +259,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
                 tip += "\n" + com.alex.test.village.visitors.ForgedLetterItem.whatItDoes();
             if (!buying && PeddlerWares.TROPHY.equals(PeddlerWares.BUYS.get(i).id()))
                 tip = Tr.s("screen.dynamicvillages.peddler.trophy_tip",
-                        "Any raid trophy. Selling one costs the village 2 fame: word gets round.");
+                        "Any raid trophy.");
         }
     }
 
@@ -304,7 +304,7 @@ public final class PeddlerScreen extends AbstractContainerScreen<PeddlerMenu> {
         if (!buying && PeddlerWares.TROPHY.equals(PeddlerWares.BUYS.get(selected).id())
                 && new R(x + 10, y + (DETAIL_H - SLOT) / 2, SLOT, SLOT).has(mx, my))
             tip = Tr.s("screen.dynamicvillages.peddler.trophy_tip",
-                    "Any raid trophy. Selling one costs the village 2 fame: word gets round.");
+                    "Any raid trophy.");
     }
 
     /** Buy or Sell with its price on it: a violet button lit along the top; dark and quiet when it can't be pressed. */
