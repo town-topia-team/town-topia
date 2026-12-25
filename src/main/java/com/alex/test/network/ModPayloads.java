@@ -52,7 +52,9 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  * arrive on the server.
  *
  * <p>Registered on the mod event bus by {@link com.alex.test.DynamicVillages}.
- * The protocol version ({@code "1"}) is set in {@link #register}; payload
+ * The protocol version ({@code "2"}) is set in {@link #register}; raise it
+ * whenever a payload's fields change, so an older client is told to update
+ * at the door instead of failing on the first changed payload. Payload
  * types and codecs are defined by the payload classes of this package.
  * Client-bound handlers touch client-side classes only inside their enqueued
  * lambdas, exactly as they did when this code lived in {@code DynamicVillages}.
@@ -62,7 +64,7 @@ public final class ModPayloads {
     private ModPayloads() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
+        PayloadRegistrar registrar = event.registrar("2");
         com.alex.test.compat.maps.MapPayloads.register(event);
         registrar.playToClient(BardPianoPayload.TYPE, BardPianoPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BardPianoSound.apply(payload)));
