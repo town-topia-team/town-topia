@@ -734,6 +734,18 @@ public final class VillageManagerRegistry extends SavedData {
     public Collection<VillageManager> all()        { return Collections.unmodifiableCollection(villages.values()); }
 
     /**
+     * Every village's member list, as saved: running and paused villages, and those still waiting for their
+     * dimension to load ({@link #all} has none of those yet when the world starts).
+     */
+    public List<Collection<UUID>> rosters() {
+        List<Collection<UUID>> rosters = new ArrayList<>();
+        for (VillageManager mgr : villages.values()) rosters.add(mgr.getVillagerIds());
+        rosters.addAll(rememberedVillagersByVillage.values());
+        for (SavedVillage saved : pending) rosters.add(saved.villagerIds());
+        return rosters;
+    }
+
+    /**
      * The village an item stamped {@code stampId} belongs to at {@code pos}, paused villages included. A stamp
      * names a realm (realms, plan docs/features/economy/2026-12-19-linked-villages.plan.md): of the realm's
      * towns, the one whose land holds {@code pos}. Off every realm town's land: the village with that ID, as

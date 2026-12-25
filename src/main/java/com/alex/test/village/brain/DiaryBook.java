@@ -25,7 +25,9 @@ import java.util.function.Consumer;
  * next to the operators' raw log. One entry a line, as codes (so every player reads it in their own
  * language): {@code day TAB time-of-day TAB KIND TAB args...}. Up to {@link #MAX_BYTES}; past that the
  * oldest days go. Written and read only on the diary file thread; the villager screen asks for one
- * day at a time. Never changes what a villager does.
+ * day at a time. Never changes what a villager does. A book nobody wrote to for 14 days goes when a
+ * world starts, like the raw log, unless its villager is still on a village's roster ({@link DiaryCleanup});
+ * a villager dying removes nothing.
  *
  * <p>Kinds: {@code WHY reason [item]} (held up), {@code BANK item count} (put in storage),
  * {@code DO kind [detail]} (the day's timeline), {@code EVENT kind [detail]} (village happenings),
@@ -393,7 +395,7 @@ public final class DiaryBook {
     }
 
     static Path fileOf(Path dir, UUID npcId) {
-        return dir.resolve(npcId.toString().substring(0, 8) + ".book");
+        return dir.resolve(DiaryCleanup.bookName(npcId));
     }
 
     private static String clean(@Nullable String arg) {

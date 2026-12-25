@@ -375,38 +375,44 @@ public final class VillagerDiary {
     }
 
     /**
-     * World started: on the background thread, deletes this world's diaries nobody
-     * wrote to for {@link #UNUSED_FOR} (and side files a crash left), then the
-     * pre-12-04 {@code villager-diaries} folder in the game folder (its .log files only).
+     * World started: on the background thread, deletes this world's diaries and diary
+     * books nobody wrote to for {@link #UNUSED_FOR} (and side files a crash left), then
+     * the pre-12-04 {@code villager-diaries} folder in the game folder (its .log files only).
+     * The book of a villager still on a village's roster stays ({@link DiaryCleanup}).
      */
     public static void onServerStarted(MinecraftServer server) {
         DiaryBook.worldOpened(server.overworld().getDayTime());
         Path dir = folder(server);
         Path oldDir = Path.of(OLD_FOLDER);
+        Set<String> livingBooks = livingBooks(server);
         FILES.execute(() -> {
-            deleteUnused(dir);
+            deleteUnused(dir, livingBooks);
             deleteOldFolder(oldDir);
         });
     }
 
-    private static void deleteUnused(Path dir) {
-        if (!Files.isDirectory(dir)) return;
+    /**
+     * The book names of every villager on a village's saved roster: running, paused and not yet loaded villages
+     * (at world start most are still waiting for their dimension). Null when they can't be read.
+     */
+    @Nullable
+    private static Set<String> livingBooks(MinecraftServer server) {
+        try {
+            return DiaryCleanup.livingBooks(com.alex.test.village.VillageManagerRegistry.get(server).rosters());
+        } catch (RuntimeException e) {
+            LOGGER.warn("[VillagerDiary] Could not read the villages, so no diary book is cleaned up this time: {}",
+                    e.toString());
+            return null;
+        }
+    }
+
+    private static void deleteUnused(Path dir, @Nullable Set<String> livingBooks) {
         FileTime cutoff = FileTime.from(Instant.now().minus(UNUSED_FOR));
-        int deleted = 0;
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.{log,tmp}")) {
-            for (Path path : files) {
-                try {
-                    // Trims run on this same thread, so a .tmp here is a crash's leftover.
-                    boolean leftover = path.getFileName().toString().endsWith(".tmp");
-                    if (leftover || Files.getLastModifiedTime(path).compareTo(cutoff) < 0) {
-                        if (Files.deleteIfExists(path)) deleted++;
-                    }
-                } catch (IOException e) {
-                    LOGGER.debug("[VillagerDiary] Could not delete {}: {}", path.getFileName(), e.getMessage());
-                }
-            }
-        } catch (IOException | RuntimeException e) {
-            LOGGER.warn("[VillagerDiary] Could not clean up diaries: {}", e.getMessage());
+        List<String> problems = new java.util.ArrayList<>();
+        int deleted = DiaryCleanup.deleteUnused(dir, cutoff, livingBooks, problems);
+        for (String problem : problems) {
+            if (problem.startsWith(DiaryCleanup.NO_LIST)) LOGGER.warn("[VillagerDiary] {}", problem);
+            else LOGGER.debug("[VillagerDiary] {}", problem);
         }
         if (deleted > 0) LOGGER.info("[VillagerDiary] Deleted {} diaries unused for {} days", deleted, UNUSED_FOR.toDays());
     }
