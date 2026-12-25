@@ -318,13 +318,14 @@ public final class MerchantShop {
         }
         ItemStack bought = drawExplorerMap(b.level, b.kind, found);
         b.paid = 0;                                       // paid for: nothing to give back now
+        net.minecraft.network.chat.Component name = bought.getHoverName();    // before the add below empties the stack
         if (!player.getInventory().add(bought)) player.drop(bought, false);
         w.left--;
         if (merchant.purse() >= 0) merchant.setPurse(merchant.purse() + w.price);    // his to pay with again
         merchant.waresChanged();
         sendInventory(player);
         tell(player, merchant, com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_done",
-                "The merchant hands you the %s.", bought.getHoverName()), true);
+                "The merchant hands you the %s.", name), true);
     }
 
     /**
