@@ -1,6 +1,9 @@
 package com.alex.test.village.delete;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -13,7 +16,7 @@ import java.util.stream.Stream;
 
 /**
  * The files of {@code deleted-villages} ({@link VillageBackup}), without the game: which folders are backups, copying
- * a file the game may write meanwhile, and keeping only the newest backups.
+ * a file the game may write meanwhile, and keeping only so many backups when that is asked for.
  */
 final class BackupFolders {
 
@@ -23,6 +26,8 @@ final class BackupFolders {
     static final long STALE_PARTIAL_MS = 60L * 60 * 1000;
     /** How often one file is copied again when it changed while it was copied, before the backup fails. */
     private static final int COPY_TRIES = 10;
+    /** How often a finished backup's rename is tried ({@link #rename}). */
+    private static final int RENAME_TRIES = 5;
     /** A chunk too big for its region file (over 1 MB) is kept beside it in one of these. */
     private static final Pattern EXTERNAL_CHUNK = Pattern.compile("c\\.(-?\\d{1,8})\\.(-?\\d{1,8})\\.mcc");
 
@@ -148,6 +153,31 @@ final class BackupFolders {
         return gone;
     }
 
+    /**
+     * Gives a finished backup folder its name, in one step where the disk can. Tried a few times: on Windows a virus
+     * scanner or the search index holding one of the new files for a moment makes it fail. Under half a second in all.
+     */
+    static void rename(Path from, Path to) throws IOException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                try {
+                    Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(from, to);
+                }
+                return;
+            } catch (FileSystemException e) {
+                if (attempt >= RENAME_TRIES) throw e;
+            }
+            try {
+                Thread.sleep(100L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("stopped while renaming " + from.getFileName());
+            }
+        }
+    }
+
     private static boolean olderThan(Path file, long time) {
         try {
             return Files.getLastModifiedTime(file).toMillis() < time;
@@ -169,10 +199,13 @@ final class BackupFolders {
      * Copies a file the game may be writing at the same moment: the world goes on while the backup is copied, and a
      * region file is written in place. The copy counts only when the file reads the same right after it; otherwise
      * it is copied again. Every state of the file in that time is from before the delete, so any steady copy will do.
+     * Read as a stream, which lets the game go on writing: Windows' own file copy may refuse a file being written to.
      */
     static void copyChecked(Path from, Path to) throws IOException {
         for (int attempt = 1; ; attempt++) {
-            Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING);
+            try (InputStream in = Files.newInputStream(from)) {
+                Files.copy(in, to, StandardCopyOption.REPLACE_EXISTING);
+            }
             if (Files.mismatch(from, to) == -1L) return;
             if (attempt >= COPY_TRIES) throw new IOException(from.getFileName() + " kept changing while it was copied");
             try {

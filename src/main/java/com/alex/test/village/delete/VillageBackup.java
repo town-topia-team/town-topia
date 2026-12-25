@@ -32,7 +32,6 @@ import org.slf4j.Logger;
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -59,7 +58,7 @@ import java.util.stream.Stream;
  * It is written in two steps so the server does not stand still while files are copied: {@link #start} saves the
  * world and copies the files on IO threads into {@code <folder>.partial}, and {@link #finish}, on the server thread
  * once that is done, adds {@code village.nbt} and gives the folder its name. The village is deleted only after that.
- * Only the newest backups are kept ({@link #prune}).
+ * Every backup is kept unless {@code deletedVillageBackups} says how many ({@link #prune}).
  */
 final class VillageBackup {
 
@@ -177,19 +176,25 @@ final class VillageBackup {
         int[] land = village.landChunks();
         int[] regions = land == null ? null : new int[] {land[0] >> 5, land[1] >> 5, land[2] >> 5, land[3] >> 5};
 
-        CompletableFuture<Void> copied = save(server, level).thenRunAsync(() -> {
-            try {
-                copySavedData(data, partial);
-                if (regions != null) copyLand(dimension, regions, partial);
-            } catch (IOException e) {
-                throw new CompletionException(e);
-            }
-        }, Util.ioPool());
+        CompletableFuture<Void> copied;
+        try {
+            copied = save(server, level, data, partial).thenRunAsync(() -> {
+                try {
+                    if (regions != null) copyLand(dimension, regions, partial);
+                } catch (IOException e) {
+                    throw new CompletionException(e);
+                }
+            }, Util.ioPool());
+        } catch (RuntimeException | Error e) { // No job to discard: the folder just made goes here.
+            BackupFolders.deleteTree(partial, new ArrayList<>());
+            throw e;
+        }
         return new Job(folder, partial, copied, server.getTickCount());
     }
 
     /**
-     * Saves every level, and completes once what it saved is on disk.
+     * Saves every level, and completes once what it saved is on disk and its saved data is copied into {@code dir}
+     * ({@link #copyOnSaveQueue}).
      * <p>
      * Minecraft's full save ({@code flush}) waits for the disk on the server thread, for every dimension: that was
      * the freeze. Here the server thread only saves as an autosave does (the chunk, entity and point-of-interest data
@@ -198,21 +203,36 @@ final class VillageBackup {
      * now, as a full save would. When the IO workers can't be reached (another chunk system, such as Moonrise), the
      * full save runs as before: everything is on disk when it returns.
      */
-    private static CompletableFuture<Void> save(MinecraftServer server, ServerLevel level) {
+    private static CompletableFuture<Void> save(MinecraftServer server, ServerLevel level, Path data, Path dir) {
         List<Supplier<CompletableFuture<Void>>> workers = ioWorkers(level);
         if (workers == null) {
             server.saveEverything(true, true, false);
-            return CompletableFuture.completedFuture(null);
+            return copyOnSaveQueue(data, dir);
         }
         ((ChunkMapAccessor) level.getChunkSource().chunkMap).dv$chunkSaveCooldowns().clear();
         server.saveEverything(true, false, false);
         List<CompletableFuture<Void>> onDisk = new ArrayList<>();
         for (Supplier<CompletableFuture<Void>> worker : workers) onDisk.add(worker.get());
-        // NeoForge writes saved data (data/*.dat) one file after another on its IO queue; this runs after them.
-        CompletableFuture<Void> data = new CompletableFuture<>();
-        IOUtilities.withIOWorker(() -> data.complete(null));
-        onDisk.add(data);
+        onDisk.add(copyOnSaveQueue(data, dir));
         return CompletableFuture.allOf(onDisk.toArray(CompletableFuture[]::new));
+    }
+
+    /**
+     * Copies the saved data ({@code data/*.dat}) as the next job on the queue NeoForge writes those files on, one after
+     * another: after this save's files, and before any later save can write (or swap in) one while it is copied. Nothing
+     * may be thrown out of the job: that queue would skip every later save of the world.
+     */
+    private static CompletableFuture<Void> copyOnSaveQueue(Path data, Path dir) {
+        CompletableFuture<Void> copied = new CompletableFuture<>();
+        IOUtilities.withIOWorker(() -> {
+            try {
+                copySavedData(data, dir);
+                copied.complete(null);
+            } catch (Throwable e) {
+                copied.completeExceptionally(e);
+            }
+        });
+        return copied;
     }
 
     /** What says when the level's chunk, entity and point-of-interest saves are on disk; null when out of reach. */
@@ -329,11 +349,7 @@ final class VillageBackup {
 
         Path target = root(server).resolve(job.folder);
         if (Files.exists(target)) throw new IOException("a backup called " + job.folder + " is there already");
-        try {
-            Files.move(dir, target, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(dir, target);
-        }
+        BackupFolders.rename(dir, target);
         return job.folder;
     }
 
@@ -383,8 +399,8 @@ final class VillageBackup {
                 "and world/poi over the ones in the world's dimension folder. They cover whole 512 x 512 block regions, so",
                 "everything built in them since then is undone, not only the village. data/ holds the world's saved data",
                 "of that moment.",
-                "Only the newest backups are kept (deletedVillageBackups in the server config): copy this folder",
-                "somewhere else to keep it for good, or delete it once you're sure you don't need it."),
+                "Every backup is kept, unless deletedVillageBackups in the mod's common settings says how many. Delete",
+                "this folder once you're sure you don't need it."),
                 StandardCharsets.UTF_8);
     }
 

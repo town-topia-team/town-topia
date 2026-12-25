@@ -83,10 +83,10 @@ public final class Config {
             BUILDER
                     .comment(
                             "How many backups of deleted villages stay in deleted-villages in the world's",
-                            "folder. After each new one, the oldest go until this many are left. Each holds",
-                            "copies of the region files of the village's land, so they can be large.",
-                            "0 keeps them all.")
-                    .defineInRange("deletedVillageBackups", 5, 0, 1000);
+                            "folder. 0 keeps them all. With a number, the oldest go for good after each new one",
+                            "until that many are left. Each holds copies of the region files of the village's",
+                            "land, so they can be large.")
+                    .defineInRange("deletedVillageBackups", 0, 0, 1000);
 
     private static final ModConfigSpec.IntValue MAX_RAIDERS_ALIVE =
             BUILDER
@@ -326,7 +326,7 @@ public final class Config {
 
     /** How many backups of deleted villages are kept, newest first; 0 keeps them all. */
     public static int deletedVillageBackups() {
-        return SPEC.isLoaded() ? Math.clamp(DELETED_VILLAGE_BACKUPS.getAsInt(), 0, 1000) : 5;
+        return SPEC.isLoaded() ? Math.clamp(DELETED_VILLAGE_BACKUPS.getAsInt(), 0, 1000) : 0;
     }
 
     /** Most raiders of one raid alive at once. */

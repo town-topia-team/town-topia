@@ -346,6 +346,7 @@ public final class VillageDelete {
             // chunks, and anyone who came in with them after the look would be missed by both the backup and the delete.
             countdown.backup = VillageBackup.start(server, village, name);
         } catch (IOException | RuntimeException e) {
+            running = null; // Or it would count as still going, and try again every second.
             backupFailed(server, village, countdown, name, e);
             return;
         }
@@ -486,7 +487,7 @@ public final class VillageDelete {
         pruneBackups(server, countdown, folder);
     }
 
-    /** Only the newest backups stay (deletedVillageBackups); operators hear when older ones went. */
+    /** With a number set (deletedVillageBackups) only that many stay; operators hear when older ones went. */
     private static void pruneBackups(MinecraftServer server, Countdown countdown, String justWritten) {
         int keep = Config.deletedVillageBackups();
         VillageBackup.prune(server, keep, justWritten).whenCompleteAsync((removed, failed) -> {
@@ -497,7 +498,7 @@ public final class VillageDelete {
             if (removed == null || removed == 0) return;
             Component line = Tr.c("chat.dynamicvillages.delete.pruned",
                     "Removed %1$s older backups of deleted villages. The newest %2$s stay (deletedVillageBackups in "
-                            + "the server config).", removed, keep).withStyle(ChatFormatting.GRAY);
+                            + "the common settings).", removed, keep).withStyle(ChatFormatting.GRAY);
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (player.hasPermissions(PERMISSION)) player.sendSystemMessage(line);
             }
