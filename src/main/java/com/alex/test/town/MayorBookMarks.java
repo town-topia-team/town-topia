@@ -62,13 +62,14 @@ public final class MayorBookMarks {
 
     /**
      * What {@link #markFor} notes for a player who does not carry the Book: what the village had done when they first
-     * came ({@link MayorBookData#newSteps}), so steps finished before they take the Book still mark it. Once per village.
+     * came ({@link MayorBookData#newSteps}), so steps finished before they take the Book still mark it. The village's
+     * steps are ticked every time, Book or not: one done and undone again stays ticked ({@link FirstStep}).
      */
     private static void noteFirstVisit(ServerPlayer player, VillageManager village) {
-        MayorBookData data = MayorBookData.get(player.server);
-        if (data.knowsFirstVisit(player, village.getVillageId())) return;
         if (village.isAwaitingInitialize() || !MayorBook.hasWorkingHall(village)) return;
-        data.newSteps(player, village, data.tickSteps(village));
+        MayorBookData data = MayorBookData.get(player.server);
+        int done = data.tickSteps(village);
+        if (!data.knowsFirstVisit(player, village.getVillageId())) data.newSteps(player, village, done);
     }
 
     private static MayorBookPayloads.Mark markFor(ServerPlayer player, VillageManager village, Set<String> problems) {
