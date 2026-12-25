@@ -66,13 +66,13 @@ class AuctionEscrowTest {
         l.hold(auction, sam, 25);
         l.take(auction, alex);                         // outbid: paid back
         assertEquals("minecraft:elytra", l.lot(auction));
-        assertEquals(sam, AuctionEscrow.Ledger.winner(l.settle(auction)));
+        assertEquals(sam, l.winner(l.settle(auction)));
     }
 
     @Test
     void nobodyWinsWithNoBidOrWithMoreThanOneHeld() {
-        assertNull(AuctionEscrow.Ledger.winner(Map.of()));
-        assertNull(AuctionEscrow.Ledger.winner(Map.of(alex, 20, sam, 25)));
+        assertNull(new AuctionEscrow.Ledger().winner(Map.of()));
+        assertNull(new AuctionEscrow.Ledger().winner(Map.of(alex, 20, sam, 25)));
     }
 
     @Test

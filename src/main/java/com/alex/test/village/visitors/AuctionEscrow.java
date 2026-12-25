@@ -120,7 +120,7 @@ public final class AuctionEscrow extends SavedData {
             Map<UUID, Integer> left = e.ledger.settle(id);
             e.setDirty();
             if (left == null) continue;
-            UUID winner = lot.isEmpty() ? null : Ledger.winner(left);
+            UUID winner = lot.isEmpty() ? null : e.ledger.winner(left);
             if (winner != null) {
                 int bid = left.get(winner);
                 Component name = lot.getHoverName();
@@ -225,7 +225,7 @@ public final class AuctionEscrow extends SavedData {
         }
 
         /** Who won, of the bids still held after the end: the only one; null with none, or more than one. */
-        public static UUID winner(Map<UUID, Integer> held) {
+        public UUID winner(Map<UUID, Integer> held) {
             return held.size() == 1 ? held.keySet().iterator().next() : null;
         }
 
