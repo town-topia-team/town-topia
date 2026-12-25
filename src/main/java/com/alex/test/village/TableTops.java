@@ -28,15 +28,16 @@ import javax.annotation.Nullable;
 /**
  * Off the tables (12-21, walking plan R1): whether a map tile is the top of a table, a counter or a bench. Standing and
  * chatting spots skip these tiles. The shape rule is {@link TableTop}; this side checks the block under the tile (its
- * shape, and that it is a table block: {@link #TABLE_TOPS}) and asks
+ * shape, and under the open sky that it is a table block: {@link #TABLE_TOPS}) and asks
  * the village's map for standing heights.
  */
 public final class TableTops {
 
     /**
-     * Blocks a table, a counter or a desk is made of (data/towntopia/tags/block/table_tops.json): slabs, stairs, carpets,
-     * pressure plates, work blocks, barrels and furniture mods' tables. Packs and mods add their own. The shape alone also
-     * took one-wide wall walks, narrow bridges and raised paths between farm plots for tables.
+     * Blocks a table, a counter or a desk outdoors is made of (data/towntopia/tags/block/table_tops.json): slabs, stairs,
+     * carpets, pressure plates, work blocks, barrels and furniture mods' tables. Packs and mods add their own. The shape
+     * alone also took one-wide wall walks, narrow bridges and raised paths between farm plots for tables. Those are under
+     * the open sky; with something overhead the shape is enough, so a table of planks or logs indoors still counts.
      */
     public static final TagKey<Block> TABLE_TOPS = TagKey.create(Registries.BLOCK,
             ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "table_tops"));
@@ -52,7 +53,7 @@ public final class TableTops {
         NavNode node = graph.nodeAt(tile.getX(), tile.getY(), tile.getZ());
         if (node == null || node.climb || node.portal || !node.isRoutable()) return false;
         if (levelAllRound(graph, node)) return false;
-        if (!flatTop(level, tile) || !tableBlock(level, tile)) return false;
+        if (!flatTop(level, tile) || openSky(level, tile) && !tableBlock(level, tile)) return false;
         return TableTop.narrowRaised(tile.getX(), tile.getY(), tile.getZ(), new TableTop.Tiles() {
             @Override
             public double stand(int x, int y, int z) {
@@ -98,6 +99,15 @@ public final class TableTops {
                     || n.surfaceBlock instanceof StairBlock) return false;
         }
         return true;
+    }
+
+    /**
+     * Nothing over the head of someone standing on the tile (leaves don't count, glass does). The height is the first
+     * free block above the ground: the tile's own, or one up when a carpet or a slab lies in the tile.
+     */
+    private static boolean openSky(Level level, BlockPos tile) {
+        return level.isLoaded(tile) && level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                tile.getX(), tile.getZ()) <= tile.getY() + 1;
     }
 
     /**
