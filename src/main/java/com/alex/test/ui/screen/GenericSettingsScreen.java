@@ -104,6 +104,8 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
     private static final int GREEN = 0xFF30D158;
     private static final int RED = 0xFFFF453A;
     private static final int KEEP = 0xFFE6D49A;
+    /** A value that is allowed but risky ({@link SettingsSchema.Row#warnsBelow}). */
+    private static final int WARN = 0xFFFFD60A;
     private static final int ROW = 0xFF292929;
     private static final int ROW_HOVER = 0xFF383838;
     private static final int TAB_SELECTED = 0xFF3B4E3E;
@@ -1035,7 +1037,8 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
         int valueX = layout[1];
         int valueWidth = layout[2];
         int plusX = layout[3];
-        graphics.drawString(font, fit(line.label(), minusX - x - 12), x + 7, y + 6, TEXT, false);
+        boolean warns = line.row().kind() == SettingsSchema.RowKind.NUMERIC_STEPPER && line.row().warns(line.intValue());
+        graphics.drawString(font, fit(line.label(), minusX - x - 12 - (warns ? 8 : 0)), x + 7, y + 6, TEXT, false);
 
         graphics.fill(minusX, y + 3, minusX + 18, y + 17, BUTTON);
         graphics.fill(plusX, y + 3, plusX + 18, y + 17, BUTTON);
@@ -1047,7 +1050,9 @@ public final class GenericSettingsScreen extends AbstractContainerScreen<Generic
                         0, line.row().tierNames().size() - 1)))
                 : line.row().ticksAsSeconds() ? seconds(line.intValue())
                 : Integer.toString(line.intValue());
-        graphics.drawString(font, value, valueX + (valueWidth - font.width(value)) / 2, y + 6, TEXT, false);
+        graphics.drawString(font, value, valueX + (valueWidth - font.width(value)) / 2, y + 6, warns ? WARN : TEXT, false);
+        // allowed, but risky: a yellow mark by the buttons
+        if (warns) graphics.drawString(font, "!", minusX - 7, y + 6, WARN, false);
     }
 
     /** Ticks as seconds with at most one decimal: 60 is "3s", 50 is "2.5s". */

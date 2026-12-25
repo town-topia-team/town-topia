@@ -84,7 +84,8 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
             List<AllowListEntry> allowListEntries,
             String description,
             boolean ticksAsSeconds,
-            boolean keepsOne) {
+            boolean keepsOne,
+            int warnBelow) {
 
         public Row {
             tierNames = List.copyOf(tierNames);
@@ -95,7 +96,16 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
                    int defaultInt, int minInt, int maxInt, int stepInt, List<String> tierNames,
                    List<AllowListEntry> allowListEntries, String description) {
             this(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt, stepInt,
-                    tierNames, allowListEntries, description, false, false);
+                    tierNames, allowListEntries, description, false, false, 0);
+        }
+
+        /** The 0.1.6 full constructor, kept for add-ons: never warns. */
+        public Row(RowKind kind, String settingId, String label, boolean defaultBool,
+                   int defaultInt, int minInt, int maxInt, int stepInt, List<String> tierNames,
+                   List<AllowListEntry> allowListEntries, String description, boolean ticksAsSeconds,
+                   boolean keepsOne) {
+            this(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt, stepInt,
+                    tierNames, allowListEntries, description, ticksAsSeconds, keepsOne, 0);
         }
 
         /**
@@ -104,7 +114,7 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
          */
         public Row describedAs(String text) {
             return new Row(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt,
-                    stepInt, tierNames, allowListEntries, text, ticksAsSeconds, keepsOne);
+                    stepInt, tierNames, allowListEntries, text, ticksAsSeconds, keepsOne, warnBelow);
         }
 
         /**
@@ -113,7 +123,7 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
          */
         public Row shownInSeconds() {
             return new Row(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt,
-                    stepInt, tierNames, allowListEntries, description, true, keepsOne);
+                    stepInt, tierNames, allowListEntries, description, true, keepsOne, warnBelow);
         }
 
         /**
@@ -122,7 +132,22 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
          */
         public Row keepingOne() {
             return new Row(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt,
-                    stepInt, tierNames, allowListEntries, description, ticksAsSeconds, true);
+                    stepInt, tierNames, allowListEntries, description, ticksAsSeconds, true, warnBelow);
+        }
+
+        /**
+         * A copy of this stepper that warns while its value is under {@code value}:
+         * the screen shows the value in yellow with a yellow mark. The value is
+         * still allowed.
+         */
+        public Row warnsBelow(int value) {
+            return new Row(kind, settingId, label, defaultBool, defaultInt, minInt, maxInt,
+                    stepInt, tierNames, allowListEntries, description, ticksAsSeconds, keepsOne, value);
+        }
+
+        /** Whether {@code value} is under this row's warning line ({@link #warnsBelow}). */
+        public boolean warns(int value) {
+            return warnBelow > 0 && value < warnBelow;
         }
 
         /** The entry ids of a tier or allow-list row, in screen order. */
