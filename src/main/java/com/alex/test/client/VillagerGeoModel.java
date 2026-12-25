@@ -208,6 +208,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             case RELIC_HUNTER -> TEXTURE_RELIC_HUNTER.key();
             case CARTOGRAPHER -> TEXTURE_CARTOGRAPHER.key();
             case CHILD, NONE -> TEXTURE_NITWIT.key();
+            // A job an add-on adds wears the plain skin, like the jobless.
+            default -> TEXTURE_NITWIT.key();
         };
     }
 
@@ -358,9 +360,10 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         return second != null && VillagerTheme.setOf(second) == VillagerTheme.setOf(looks[0].get()) ? 1 : 0;
     }
 
-    /** The look a villager of a job in {@link #LOOKS} wears. */
+    /** The look a villager of a job in {@link #LOOKS} wears; the plain skin for a job not there (an add-on's). */
     private static VillagerTheme.Skin look(PathfinderMob entity, Profession job) {
-        return LOOKS.get(job)[lookNumber(entity, job)];
+        VillagerTheme.Skin[] looks = LOOKS.get(job);
+        return looks == null ? TEXTURE_NITWIT : looks[lookNumber(entity, job)];
     }
 
     /**
@@ -718,8 +721,18 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
 
     @Override
     public ResourceLocation[] getAnimationResourceFallbacks(T entity) {
-        return MORE_ANIMATIONS;
+        java.util.List<ResourceLocation> added = com.alex.test.api.VillagerAnimations.files();
+        if (added.isEmpty()) return MORE_ANIMATIONS;
+        if (withAdded.length != MORE_ANIMATIONS.length + added.size()) {
+            ResourceLocation[] all = java.util.Arrays.copyOf(MORE_ANIMATIONS, MORE_ANIMATIONS.length + added.size());
+            for (int i = 0; i < added.size(); i++) all[MORE_ANIMATIONS.length + i] = added.get(i);
+            withAdded = all;
+        }
+        return withAdded;
     }
+
+    /** MORE_ANIMATIONS and then the add-ons' files (VillagerAnimations.addFile), made again when one is added. */
+    private static ResourceLocation[] withAdded = MORE_ANIMATIONS;
 
     /**
      * The values the Molang queries below read for the villager being posed: set here, read

@@ -320,6 +320,8 @@ public final class ProfessionAnimationPreview {
             case CHILD -> List.of(READ);
             case BUILDER -> BUILDER_CLIPS;
             case NONE -> List.of(IDLE);
+            // A job an add-on adds: its standing pose, as for the jobless.
+            default -> List.of(IDLE);
         };
     }
 }
