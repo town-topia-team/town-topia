@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ore a player placed, one saved set per dimension. Silk-touched ore put into a mine came back as
+ * Ore somebody placed (a player, or a machine), one saved set per dimension. Silk-touched ore put into a mine came back as
  * the village's own diamonds, emeralds and iron: the Miner dug it like any ore and its yield was
  * produced for the village. A Miner still digs placed ore out (so a tunnel never stalls on it), but
  * it gives nothing and is never sought out (see {@link #givesNothing}); {@code placedOreGivesNothing}
@@ -63,13 +63,13 @@ public final class PlacedOre extends SavedData {
         return tag;
     }
 
-    /** Whether a player placed the ore at {@code pos} (whatever the setting says). */
+    /** Whether the ore at {@code pos} was placed there (whatever the setting says). */
     public static boolean isPlaced(ServerLevel level, BlockPos pos) {
         return get(level).positions.contains(pos.asLong());
     }
 
     /**
-     * Whether a Miner gets nothing from the block at {@code pos}: ore a player placed, while
+     * Whether a Miner gets nothing from the block at {@code pos}: ore that was placed there, while
      * {@code placedOreGivesNothing} is on. Such ore is dug like rock and never sought out.
      */
     public static boolean givesNothing(ServerLevel level, BlockPos pos) {

@@ -300,7 +300,8 @@ final class VillageBackup {
      * Once the job's copying is done: writes the village's saved entry, its people and its frames
      * ({@code village.nbt}) and reads them back, adds the read-me, and gives the folder its name. Throws, with
      * nothing deleted yet, when any of it fails. The world was saved before the people and frames were looked for,
-     * and the copied files are of that save (unless an admin turned saving off).
+     * and the copied files are of that save or a moment later, always from before the delete (unless an admin turned
+     * saving off).
      */
     static String finish(MinecraftServer server, Job job, VillageManager village, String name, String by,
                          List<Entity> people, List<ItemFrame> frames) throws IOException {

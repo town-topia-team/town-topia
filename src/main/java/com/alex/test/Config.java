@@ -140,7 +140,7 @@ public final class Config {
     private static final ModConfigSpec.BooleanValue PLACED_ORE_GIVES_NOTHING =
             BUILDER
                     .comment(
-                            "Ore a player placed (silk-touched ore put into a mine) gives a Miner nothing:",
+                            "Ore a player or a machine placed (silk-touched ore put into a mine) gives a Miner nothing:",
                             "it is dug out like rock so the tunnel goes on, but no ore, no experience,",
                             "and Miners don't go out of their way for it. Without this, a player's ore",
                             "came back as the village's own diamonds, emeralds and iron. Turned off,",
