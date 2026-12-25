@@ -723,9 +723,13 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     public ResourceLocation[] getAnimationResourceFallbacks(T entity) {
         java.util.List<ResourceLocation> added = com.alex.test.api.VillagerAnimations.files();
         if (added.isEmpty()) return MORE_ANIMATIONS;
-        if (withAdded.length != MORE_ANIMATIONS.length + added.size()) {
-            ResourceLocation[] all = java.util.Arrays.copyOf(MORE_ANIMATIONS, MORE_ANIMATIONS.length + added.size());
-            for (int i = 0; i < added.size(); i++) all[MORE_ANIMATIONS.length + i] = added.get(i);
+        int own = MORE_ANIMATIONS.length;
+        if (withAdded.length != own + added.size() + 1) {
+            ResourceLocation[] all = java.util.Arrays.copyOf(MORE_ANIMATIONS, own + added.size() + 1);
+            for (int i = 0; i < added.size(); i++) all[own + i] = added.get(i);
+            // One of our own files once more, last: when a clip is in no file, GeckoLib 4.8.4 (GeoModel.getAnimation)
+            // throws if the file it looked in last is not loaded (an add-on's wrong path), and only logs if it is.
+            all[own + added.size()] = MORE_ANIMATIONS[own - 1];
             withAdded = all;
         }
         return withAdded;
