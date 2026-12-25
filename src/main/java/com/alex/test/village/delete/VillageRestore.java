@@ -2,6 +2,8 @@ package com.alex.test.village.delete;
 
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.chat.TokenFeedback;
+import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -21,6 +23,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
@@ -43,11 +46,23 @@ final class VillageRestore {
     private static final Logger LOGGER = LogUtils.getLogger();
     /** How long one villager or frame waits for its chunk before it is left in the backup. */
     private static final int WAIT_TICKS = 1200;
+    /** How long the chat of a token put back is held, renewed every second while the restore runs. */
+    private static final int QUIET_TICKS = 100;
 
     /** One villager or frame to put back, in the dimension it was saved in. */
     private record Entry(CompoundTag tag, ServerLevel level, BlockPos at, boolean frame) {}
 
-    private record FrameBack(ServerLevel level, BlockPos at) {}
+    private record FrameBack(ServerLevel level, BlockPos at, boolean townHall) {
+        /**
+         * The restore tells how it went in one line, so its tokens don't each say "registered". The Town Hall's is
+         * silent altogether: it hangs before its village is back, and would be refused for that.
+         */
+        void hush() {
+            BoundingBox here = new BoundingBox(at);
+            if (townHall) TokenFeedback.quiet(level, here, QUIET_TICKS);
+            else TokenFeedback.quietSuccess(level, here, QUIET_TICKS);
+        }
+    }
 
     @Nullable private static VillageRestore running;
 
@@ -160,6 +175,7 @@ final class VillageRestore {
     /** True once everything is back. */
     private boolean step() {
         ticks++;
+        if (ticks % 20 == 1) framesBack.forEach(FrameBack::hush);
         boolean framesLeft = waiting.stream().anyMatch(Entry::frame);
         if (!framesLeft && !entryBack) {
             entryBack = true;
@@ -187,6 +203,8 @@ final class VillageRestore {
             }
             entries.remove();
             boolean back = false;
+            FrameBack frame = entry.frame() ? new FrameBack(entry.level(), entry.at(), isTownHall(entry)) : null;
+            if (frame != null) frame.hush();
             try {
                 back = put(entry);
             } catch (RuntimeException e) {
@@ -195,7 +213,7 @@ final class VillageRestore {
             if (!back) failed++;
             else {
                 returned++;
-                if (entry.frame()) framesBack.add(new FrameBack(entry.level(), entry.at()));
+                if (frame != null) framesBack.add(frame);
             }
         }
         if (!entryBack || !waiting.isEmpty()) return false;
@@ -223,6 +241,11 @@ final class VillageRestore {
         registry.setDirty();
         LOGGER.info("[Village delete] The village put back now has its realm's owner: {}.",
                 village.claim().hasOwner() ? village.claim().ownerName() : "nobody");
+    }
+
+    private static boolean isTownHall(Entry entry) {
+        return ItemFrameTokenRegistry.tokenType(ItemStack.parseOptional(entry.level().registryAccess(),
+                entry.tag().getCompound("Item"))) == ItemFrameTokenRegistry.TokenType.TOWN_HALL;
     }
 
     private boolean put(Entry entry) {

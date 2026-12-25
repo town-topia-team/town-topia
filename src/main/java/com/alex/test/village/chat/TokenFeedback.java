@@ -42,7 +42,16 @@ public final class TokenFeedback {
      */
     public static void quiet(ServerLevel level, BoundingBox box, long ticks) {
         QUIET_AREAS.add(new QuietArea(level.dimension().location().toString(), box,
-                level.getGameTime() + ticks));
+                level.getGameTime() + ticks, false));
+    }
+
+    /**
+     * Like {@link #quiet}, but only the "registered" lines are held back: a token that is refused still says why.
+     * Used while a deleted village is put back, which tells how it went in one line of its own.
+     */
+    public static void quietSuccess(ServerLevel level, BoundingBox box, long ticks) {
+        QUIET_AREAS.add(new QuietArea(level.dimension().location().toString(), box,
+                level.getGameTime() + ticks, true));
     }
 
     /**
@@ -55,13 +64,13 @@ public final class TokenFeedback {
         QUIET_AREAS.removeIf(area -> area.dimension().equals(dimension));
     }
 
-    private static boolean isQuiet(ServerLevel level, BlockPos pos) {
+    private static boolean isQuiet(ServerLevel level, BlockPos pos, boolean success) {
         if (QUIET_AREAS.isEmpty()) return false;
         long now = level.getGameTime();
         QUIET_AREAS.removeIf(area -> area.until() <= now);
         String dimension = level.dimension().location().toString();
         for (QuietArea area : QUIET_AREAS) {
-            if (area.dimension().equals(dimension) && area.box().isInside(pos)) return true;
+            if ((success || !area.successOnly()) && area.dimension().equals(dimension) && area.box().isInside(pos)) return true;
         }
         return false;
     }
@@ -145,6 +154,7 @@ public final class TokenFeedback {
         if (LAST_PLACEMENT_MESSAGE.getOrDefault(key, Long.MIN_VALUE) == gameTime) return List.of();
         LAST_PLACEMENT_MESSAGE.put(key, gameTime);
         LAST_PLACEMENT_MESSAGE.entrySet().removeIf(entry -> gameTime - entry.getValue() > 1);
+        if (valid && isQuiet(level, framePos, true)) return List.of();
         return nearbyPlayers(level, framePos);
     }
 
@@ -242,7 +252,7 @@ public final class TokenFeedback {
 
     private static List<ServerPlayer> villagePlayers(ServerLevel level, VillageManager village) {
         BlockPos bell = village.getBellPos();
-        if (isQuiet(level, bell)) return List.of();
+        if (isQuiet(level, bell, false)) return List.of();
         double radiusSq = VILLAGE_MESSAGE_RADIUS * VILLAGE_MESSAGE_RADIUS;
         return level.players().stream()
                 .filter(player -> village.contains(player.blockPosition())
@@ -252,7 +262,7 @@ public final class TokenFeedback {
     }
 
     private static List<ServerPlayer> nearbyPlayers(ServerLevel level, BlockPos pos) {
-        if (isQuiet(level, pos)) return List.of();
+        if (isQuiet(level, pos, false)) return List.of();
         double radiusSq = MESSAGE_RADIUS * MESSAGE_RADIUS;
         return level.players().stream()
                 .filter(player -> player.distanceToSqr(
@@ -260,7 +270,7 @@ public final class TokenFeedback {
                 .toList();
     }
 
-    private record QuietArea(String dimension, BoundingBox box, long until) {}
+    private record QuietArea(String dimension, BoundingBox box, long until, boolean successOnly) {}
     private record PlacementKey(String dimension, BlockPos pos, TokenType type, boolean valid) {}
     private record ChatKey(String dimension, BlockPos pos, String message) {}
 }
