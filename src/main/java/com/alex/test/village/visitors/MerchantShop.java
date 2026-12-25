@@ -253,7 +253,7 @@ public final class MerchantShop {
         }
         int paid = player.getAbilities().instabuild ? 0 : w.price;
         pay(player, w.price);
-        player.containerMenu.broadcastChanges();
+        sendInventory(player);
         SEARCHING.put(key, new MapBuy(merchant, level, index, w, k, player.getUUID(), search, paid));
         var line = com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_drawing",
                 "The merchant takes your emeralds and looks for the place. The map is yours when he finds it.");
@@ -274,7 +274,7 @@ public final class MerchantShop {
             if (player != null && player.isDeadOrDying()) continue;
             if (!b.wareStillThere() || player == null) {   // merchant gone or wares changed: the emeralds back
                 it.remove();
-                refund(player, b);
+                refund(server, b);
                 tell(player, b.merchant, com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_gone",
                         "The merchant is gone or has no map left for you. Your emeralds are given back."), false);
                 continue;
@@ -287,7 +287,7 @@ public final class MerchantShop {
                 SEARCHING.values().remove(b);
                 com.alex.test.DynamicVillages.LOGGER.warn("[Merchant] Explorer map search near {} failed",
                         b.merchant.blockPosition(), e);
-                refund(player, b);
+                refund(server, b);
                 tell(player, b.merchant, com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_failed",
                         "He could not draw the map. You keep your emeralds."), false);
                 return;                                   // the iterator may be spent: the rest go on next tick
@@ -308,7 +308,7 @@ public final class MerchantShop {
                 w.left = 0;
                 merchant.waresChanged();
             }
-            refund(player, b);
+            refund(player.server, b);
             tell(player, merchant, found == null
                     ? com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_none",
                             "He finds nothing near enough to map. Your emeralds are given back.")
@@ -322,38 +322,19 @@ public final class MerchantShop {
         w.left--;
         if (merchant.purse() >= 0) merchant.setPurse(merchant.purse() + w.price);    // his to pay with again
         merchant.waresChanged();
-        player.containerMenu.broadcastChanges();
+        sendInventory(player);
         tell(player, merchant, com.alex.test.Tr.c("chat.dynamicvillages.merchant.map_done",
                 "The merchant hands you the %s.", bought.getHoverName()), true);
     }
 
     /**
-     * The emeralds taken for {@code b} given back, once; any that do not fit are dropped at the player's feet. A dead
-     * player's inventory is thrown away on respawn, so a dead buyer (logging off or the server stopping on the death
-     * screen) gets them dropped where they died instead: for that player only, and never despawning.
+     * The emeralds taken for {@code b} given back, once: into the buyer's hands, or kept for them ({@link
+     * MerchantParcels}) while they are dead or away, until they respawn or come back.
      */
-    private static void refund(@javax.annotation.Nullable ServerPlayer player, MapBuy b) {
+    private static void refund(net.minecraft.server.MinecraftServer server, MapBuy b) {
         int owed = b.paid;
         b.paid = 0;
-        if (owed <= 0) return;
-        if (player == null) {                             // only after a logout missed: nobody to give them to
-            com.alex.test.DynamicVillages.LOGGER.warn("[Merchant] {} emeralds for an explorer map could not be given back to {}",
-                    owed, b.buyer);
-            return;
-        }
-        for (int stack : ExplorerMapRules.stacks(owed, Items.EMERALD.getDefaultMaxStackSize())) {
-            ItemStack emeralds = new ItemStack(Items.EMERALD, stack);
-            if (!player.isDeadOrDying()) {
-                player.getInventory().placeItemBackInInventory(emeralds);
-                continue;
-            }
-            var drop = new net.minecraft.world.entity.item.ItemEntity(player.serverLevel(),
-                    player.getX(), player.getY(), player.getZ(), emeralds);
-            drop.setTarget(player.getUUID());
-            drop.setUnlimitedLifetime();
-            player.serverLevel().addFreshEntity(drop);
-        }
-        if (!player.isDeadOrDying()) player.containerMenu.broadcastChanges();
+        if (owed > 0) MerchantParcels.giveEmeralds(server, b.buyer, owed);
     }
 
     /** A buyer logging off gets the emeralds for a map still searched for back, before the player is saved ({@link #refund}). */
@@ -364,14 +345,14 @@ public final class MerchantShop {
             MapBuy b = it.next();
             if (!b.buyer.equals(player.getUUID())) continue;
             it.remove();
-            refund(player, b);
+            refund(player.server, b);
         }
     }
 
-    /** The server stopping ends every map search, the emeralds given back to buyers still on. */
+    /** The server stopping ends every map search, the emeralds given back to the buyers. */
     @net.neoforged.bus.api.SubscribeEvent
     public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
-        for (MapBuy b : List.copyOf(SEARCHING.values())) refund(event.getServer().getPlayerList().getPlayer(b.buyer), b);
+        for (MapBuy b : List.copyOf(SEARCHING.values())) refund(event.getServer(), b);
         SEARCHING.clear();
     }
 
@@ -491,9 +472,15 @@ public final class MerchantShop {
         w.left--;
         if (merchant.purse() >= 0) merchant.setPurse(merchant.purse() + w.price);    // his to pay with again
         merchant.waresChanged();
-        player.containerMenu.broadcastChanges();
+        sendInventory(player);
         return new Outcome(true, "Bought " + w.lot.getCount() + " " + w.lot.getHoverName().getString() + ".");
     }
+
+    /**
+     * The whole inventory to the player's game: a merchant's menu has no slots, so its broadcastChanges sends nothing
+     * and the screen would keep showing the old emerald count.
+     */
+    private static void sendInventory(ServerPlayer player) { player.inventoryMenu.sendAllDataToRemote(); }
 
     /** Takes {@code price} emeralds from the player (nothing in creative). */
     private static void pay(ServerPlayer player, int price) {

@@ -19,11 +19,4 @@ final class ExplorerMapRules {
                 if (dx == -r || dx == r || dz == -r || dz == r) out.add(new int[]{dx, dz});
         return out.toArray(new int[0][]);
     }
-
-    /** {@code count} items as full stacks of {@code max} and the rest. */
-    static int[] stacks(int count, int max) {
-        int[] out = new int[(Math.max(0, count) + max - 1) / max];
-        for (int i = 0; i < out.length; i++) out[i] = Math.min(max, count - i * max);
-        return out;
-    }
 }

@@ -35,12 +35,4 @@ class ExplorerMapRulesTest {
             assertArrayEquals(new int[]{r, r}, cells[cells.length - 1]);
         }
     }
-
-    @Test
-    void refundIsSplitIntoStacksWithNothingLost() {
-        assertEquals(0, ExplorerMapRules.stacks(0, 64).length);
-        assertArrayEquals(new int[]{20}, ExplorerMapRules.stacks(20, 64));
-        assertArrayEquals(new int[]{64}, ExplorerMapRules.stacks(64, 64));
-        assertArrayEquals(new int[]{64, 64, 2}, ExplorerMapRules.stacks(130, 64));
-    }
 }
