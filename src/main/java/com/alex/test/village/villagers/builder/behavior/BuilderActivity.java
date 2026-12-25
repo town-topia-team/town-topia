@@ -54,6 +54,11 @@ public final class BuilderActivity extends WorkActivity {
     @Nullable private MoveActivity move;
     private int inspectTimer;
     private final BuildSiteWork building = new BuildSiteWork();
+
+    /** A villager killed or discarded (not unloaded): the build work forgets it. */
+    public static void forget(UUID villager) {
+        BuildSiteWork.forget(villager);
+    }
     /** The knock on a wall at an inspection (tools/builder). */
     private final BuilderPoses poses = new BuilderPoses();
     /** The Build setting as last seen, so switching it off stops the build work once (bug review round 5). */

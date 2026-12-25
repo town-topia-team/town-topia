@@ -88,6 +88,8 @@ final class BuildSiteWork {
     private static final double WORTH_WALKING = 2;
     /** Most spots looked from, nearest first, for one that sees the cell. */
     private static final int MOST_LOOKS = 48;
+    /** The stand spots of a layer ({@link StandSpots}) are gathered again after this long (30 s), for new floors. */
+    private static final int STAND_SPOTS_TICKS = 600;
     private static final int SCAN_PER_TICK = 512;
     /** How long placing or breaking one block takes (1 s; a setting until 10-25). */
     private static final int BLOCK_TICKS = 20;
@@ -180,6 +182,8 @@ final class BuildSiteWork {
     @Nullable private BlockPos noCloserFor;
     /** The cell for which the nearest spot to throw from has been looked up ({@link #farSpot}). */
     @Nullable private BlockPos noNearerFor;
+    /** Where he may stand to throw, for the layer he is on. */
+    @Nullable private StandSpots standSpots;
     /** The spot of the walk that just ended, until he has taken the last step onto it. */
     @Nullable private BlockPos cameTo;
     /** Where the walk running goes. */
@@ -596,7 +600,15 @@ final class BuildSiteWork {
             return false;
         }
         PLANS_READ.put(ctx.npc().getUUID(), new PlanRead(project.id, now));
+        // Orders cancelled since are forgotten here; finished ones in finish(), removed Builders in forget().
+        BuildProjects projects = BuildProjects.get(ctx.level().getServer());
+        PLANS_READ.values().removeIf(read -> projects.byId(read.project()) == null);
         return true;
+    }
+
+    /** A Builder taken out of the world: what it read is forgotten. */
+    static void forget(UUID villager) {
+        PLANS_READ.remove(villager);
     }
 
     private static Vec3 middle(BuildProjects.Project project, Blueprint blueprint) {
@@ -982,7 +994,7 @@ final class BuildSiteWork {
     /**
      * Where to throw from (WalkFeel.buildFar), once {@link #closeSpot} found nothing: of the spots he can really walk to, the
      * nearest that sees the cell; with none that does, the nearest. Null to stay: he is in reach, sees it, and no spot is
-     * clearly nearer. The next cells count a little, so he does not step along for every single one.
+     * clearly nearer. The next cells count a little, so he does not step along for every single one. The spots come from the layer's {@link StandSpots}, gathered once, not from a search of the map around every cell.
      */
     @Nullable
     private BlockPos farSpot(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
@@ -999,13 +1011,11 @@ final class BuildSiteWork {
         List<BlockPos> next = nextCells(ctx, project, blueprint, need);
         record Spot(BlockPos feet, double cost) {}
         List<Spot> spots = new ArrayList<>();
-        graph.forEachNodeInBox(pos, box, box + 2, node -> {
-            BlockPos feet = node.feetPos();
-            if (!node.isRoutable() || eyesToSq(feet, pos) > FAR_SQ) return;
+        standSpots(ctx, project, blueprint, graph, pos).forEachNear(pos, box, feet -> {
+            if (Math.abs(feet.getY() - pos.getY()) > box + 2 || eyesToSq(feet, pos) > FAR_SQ) return;
             if (seesNow && away(feet, pos) > nearer) return;
             if (feet.equals(pos) || feet.above().equals(pos) || feet.below().equals(pos)) return;
             if (avoid != null && feet.closerThan(avoid, 1.5)) return;
-            if (filled(project, blueprint, feet) || filled(project, blueprint, feet.above())) return;
             double later = 0;
             for (BlockPos cell : next) later += away(feet, cell);
             spots.add(new Spot(feet, away(feet, pos) + (next.isEmpty() ? 0 : 0.25 * later / next.size())
@@ -1015,6 +1025,9 @@ final class BuildSiteWork {
         BlockPos blind = null;
         int looks = 0;
         for (Spot spot : spots) {
+            // Gathered a while ago: the tile may be gone since (a block put on it).
+            NavNode node = graph.nodeAt(spot.feet().getX(), spot.feet().getY(), spot.feet().getZ());
+            if (node == null || !node.isRoutable()) continue;
             // Wall tops and roofs are on the map too, often with no way up.
             if (!ctx.model().canReach(graph, spot.feet())) continue;
             if (sees(ctx.level(), spot.feet(), pos)) return spot.feet();
@@ -1023,6 +1036,73 @@ final class BuildSiteWork {
         }
         // Nothing sees it: never put off for that, but no walk either unless it brings him nearer.
         return blind == null || seesNow || reachesNow && away(blind, pos) > nearer ? null : blind;
+    }
+
+    /** This layer's stand spots, gathered again for another layer, phase, order or map, or after a while. */
+    private StandSpots standSpots(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint,
+                                  NavGraph graph, BlockPos pos) {
+        long now = ctx.level().getGameTime();
+        if (standSpots == null || !standSpots.fits(project, pos.getY(), graph, now))
+            standSpots = StandSpots.gather(project, blueprint, graph, pos.getY(), now);
+        return standSpots;
+    }
+
+    /**
+     * Every tile he could throw from at one layer of an order: on the map, routable, not where the blueprint puts a
+     * solid block, within throwing range of the site. Gathered once for the layer, where it was a search of 33 x 33
+     * columns for every cell; bucketed by 8 x 8 columns, so a cell looks only at those near it.
+     */
+    private static final class StandSpots {
+        private static final int TILE = 8;
+        private final UUID project;
+        private final int phase, y;
+        private final NavGraph graph;
+        private final long at;
+        private final Map<Long, List<BlockPos>> byTile = new HashMap<>();
+
+        private StandSpots(UUID project, int phase, int y, NavGraph graph, long at) {
+            this.project = project;
+            this.phase = phase;
+            this.y = y;
+            this.graph = graph;
+            this.at = at;
+        }
+
+        static StandSpots gather(BuildProjects.Project project, Blueprint blueprint, NavGraph graph, int y, long now) {
+            StandSpots spots = new StandSpots(project.id, project.phase, y, graph, now);
+            int sx = blueprint.sizeX(), sz = blueprint.sizeZ();
+            BlockPos middle = new BlockPos(project.origin.getX() + sx / 2, y, project.origin.getZ() + sz / 2);
+            int radius = (Math.max(sx, sz) + 1) / 2 + FAR + 1;
+            graph.forEachNodeInBox(middle, radius, FAR + 2, node -> {
+                if (!node.isRoutable()) return;
+                BlockPos feet = node.feetPos();
+                if (filled(project, blueprint, feet) || filled(project, blueprint, feet.above())) return;
+                spots.byTile.computeIfAbsent(tileKey(feet.getX(), feet.getZ()), k -> new ArrayList<>()).add(feet);
+            });
+            return spots;
+        }
+
+        boolean fits(BuildProjects.Project project, int y, NavGraph graph, long now) {
+            return this.project.equals(project.id) && phase == project.phase && this.y == y && this.graph == graph
+                    && now >= at && now - at < STAND_SPOTS_TICKS;
+        }
+
+        /** Every spot in the columns within {@code radius} of {@code pos}, and a few just past. */
+        void forEachNear(BlockPos pos, int radius, java.util.function.Consumer<BlockPos> visitor) {
+            for (int tx = Math.floorDiv(pos.getX() - radius, TILE); tx <= Math.floorDiv(pos.getX() + radius, TILE); tx++)
+                for (int tz = Math.floorDiv(pos.getZ() - radius, TILE); tz <= Math.floorDiv(pos.getZ() + radius, TILE); tz++) {
+                    List<BlockPos> tile = byTile.get(key(tx, tz));
+                    if (tile != null) tile.forEach(visitor);
+                }
+        }
+
+        private static long tileKey(int x, int z) {
+            return key(Math.floorDiv(x, TILE), Math.floorDiv(z, TILE));
+        }
+
+        private static long key(int tx, int tz) {
+            return ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
+        }
     }
 
     /** How far a cell is from someone standing at {@code feet}: along the ground plus up or down from his eyes. */
@@ -1237,6 +1317,7 @@ final class BuildSiteWork {
         end = End.FRONT;
         working = -1;
         pauseUntil = 0;
+        standSpots = null;
     }
 
     /**
@@ -1306,6 +1387,7 @@ final class BuildSiteWork {
         BuildProjects projects = BuildProjects.get(server);
         if (partner(ctx, project, ctx.level().getGameTime()) != null) FINISHED_WITH_PARTNER.add(project.id);
         projects.remove(project.id);
+        PLANS_READ.values().removeIf(read -> read.project().equals(project.id));
         if (!projects.fileUsed(project.fileHash)) ProjectBlueprints.forget(project.fileHash);
         release(ctx);
         emptyHand(ctx);
