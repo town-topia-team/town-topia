@@ -291,11 +291,13 @@ final class StorageOverviewPage {
                 int w = colX(c + 1) - x - 1, h = pitch - 1;
                 boolean hover = inside(mouseX, mouseY, x, y, w, h);
                 boolean selected = item == picked;
-                int border = over(row) ? OVER : selected ? ACCENT : hover ? BUTTON_HOVER_BORDER : PANEL_BORDER;
+                // Limits are for the storage rooms: the other chests show none of their marks.
+                boolean limits = view != VIEW_OTHER;
+                int border = limits && over(row) ? OVER : selected ? ACCENT : hover ? BUTTON_HOVER_BORDER : PANEL_BORDER;
                 graphics.fill(x, y, x + w, y + h, border);
                 graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, selected ? ROW_SELECTED : hover ? ROW_HOVER : ROW);
                 // A small gold corner: this item has a limit (and is within it).
-                if (row.limit() >= 0 && !over(row)) graphics.fill(x + 1, y + 1, x + 4, y + 4, GOLD);
+                if (limits && row.limit() >= 0 && !over(row)) graphics.fill(x + 1, y + 1, x + 4, y + 4, GOLD);
                 // A small blue corner: some of this item here is player-owned (its count is in the hover).
                 int usable = count(row), owned = playerCount(row);
                 if (owned > 0) graphics.fill(x + w - 4, y + 1, x + w - 1, y + 4, PLAYER_OWNED);
@@ -575,20 +577,14 @@ final class StorageOverviewPage {
         List<Component> lines = new ArrayList<>();
         if (segment == VIEW_OTHER) {
             lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.title", "Other chests"));
-            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.1", "The village's chests outside its storage rooms:")
-                    .withStyle(ChatFormatting.GRAY));
-            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.stall", "- Merchant stall barrels")
-                    .withStyle(ChatFormatting.GRAY));
-            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.tavern", "- The tavern's guest chest")
-                    .withStyle(ChatFormatting.GRAY));
-            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.2", "Not in the storage totals; limits do not apply.")
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.where",
+                    "Market stall barrels and the tavern's guest chest.").withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.limits", "Limits do not count here.")
                     .withStyle(ChatFormatting.GRAY));
         } else {
             lines.add(Component.literal(segmentLabels()[segment]));
         }
-        lines.add(Tr.c("screen.dynamicvillages.storage.overview.player_note", "Blue corner or blue count: player-owned items.")
-                .withStyle(ChatFormatting.BLUE));
-        lines.add(Tr.c("screen.dynamicvillages.storage.overview.player_note2", "The village does not use them.")
+        lines.add(Tr.c("screen.dynamicvillages.storage.overview.player_note", "Blue: a player's own items. The village leaves them.")
                 .withStyle(ChatFormatting.BLUE));
         return lines;
     }
@@ -621,30 +617,22 @@ final class StorageOverviewPage {
         Item item = item(row.item());
         List<Component> lines = new ArrayList<>();
         lines.add(Component.literal(name(item)));
-        lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.village", "In all storage: %s", exact(row.village()))
-                .withStyle(ChatFormatting.GRAY));
-        lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.room", "In this room: %s", exact(row.room()))
-                .withStyle(ChatFormatting.GRAY));
-        if (row.other() > 0) {
+        // The place the switch shows, and all storage: short, as before the switch had a third part.
+        if (view == VIEW_OTHER) {
             lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.other", "In other chests: %s", exact(row.other()))
                     .withStyle(ChatFormatting.GRAY));
         }
-        if (row.player() > 0 || row.playerRoom() > 0 || row.otherPlayer() > 0) {
-            lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_title", "Player-owned (the village does not use these):")
-                    .withStyle(ChatFormatting.BLUE));
-            if (row.player() > 0) {
-                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player", "In all storage: %s", exact(row.player()))
-                        .withStyle(ChatFormatting.GRAY));
-            }
-            if (row.playerRoom() > 0) {
-                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_room", "In this room: %s", exact(row.playerRoom()))
-                        .withStyle(ChatFormatting.GRAY));
-            }
-            if (row.otherPlayer() > 0) {
-                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_other", "In other chests: %s", exact(row.otherPlayer()))
-                        .withStyle(ChatFormatting.GRAY));
-            }
+        lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.village", "In all storage: %s", exact(row.village()))
+                .withStyle(ChatFormatting.GRAY));
+        if (view != VIEW_OTHER) {
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.room", "In this room: %s", exact(row.room()))
+                    .withStyle(ChatFormatting.GRAY));
         }
+        if (playerCount(row) > 0) {
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player", "A player's own: %s", exact(playerCount(row)))
+                    .withStyle(ChatFormatting.BLUE));
+        }
+        if (view == VIEW_OTHER) return lines;
         if (row.limit() >= 0) {
             if (over(row)) {
                 lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.over", "Keep at most %1$s: %2$s over",
@@ -691,7 +679,8 @@ final class StorageOverviewPage {
         }
         OverviewRow hit = rowAt(mouseX, mouseY);
         if (hit != null) {
-            pick(item(hit.item()), hit);
+            // Picking is for setting a limit, and limits are for the storage rooms.
+            if (view != VIEW_OTHER) pick(item(hit.item()), hit);
             return true;
         }
         if (picked == null || !mayChange) return false;
@@ -714,7 +703,8 @@ final class StorageOverviewPage {
         // Start from the current limit, or from what is stored now, rounded down to whole stacks.
         int start = row.limit() >= 0 ? row.limit()
                 : Math.min(StorageLimits.MAX_LIMIT, row.village() / 64 * 64);
-        limitBox.setValue(Integer.toString(start));
+        // Less than a stack stored: empty, not 0. A limit of 0 means keep none, and would throw it all away.
+        limitBox.setValue(row.limit() < 0 && start == 0 ? "" : Integer.toString(start));
     }
 
     /** The limit box's number, sent as the picked item's limit. */
@@ -734,6 +724,9 @@ final class StorageOverviewPage {
         ResourceLocation id = BuiltInRegistries.ITEM.getKey(picked);
         menu.setLimitLocally(id, limit);
         PacketDistributor.sendToServer(new StorageRoomPayloads.SetLimit(menu.frameId(), id, limit));
+        // Counts asked for before this may still be on their way with the old limit: ask again in a second, past the
+        // gap the server keeps between asks (OverviewAsks) even when it runs slow.
+        refreshTimer = REFRESH_TICKS - 20;
         feedback = limit < 0 ? Tr.s("screen.dynamicvillages.storage.overview.removed", "Limit removed")
                 : Tr.s("screen.dynamicvillages.storage.overview.saved", "Limit saved");
     }

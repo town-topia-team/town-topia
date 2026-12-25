@@ -139,7 +139,13 @@ public final class StorageOverview {
             positions.addAll(loaded(level, building.getFunctionalBlocks()));
             if (building instanceof TavernBuilding tavern && roomLoaded(level, tavern)) {
                 BlockPos guestChest = tavern.containerInside(level);
-                if (guestChest != null) positions.add(guestChest);
+                if (guestChest != null) {
+                    positions.add(guestChest);
+                    // The other half of a double chest, looked for only where that loads nothing.
+                    BlockPos half = level.hasChunksAt(guestChest.offset(-1, 0, -1), guestChest.offset(1, 0, 1))
+                            ? StorageContainers.pairedChestPos(level, guestChest) : null;
+                    if (half != null) positions.add(half);
+                }
             }
         }
         for (StorageInventory inventory : StorageBuilding.inventories(level, positions)) {
