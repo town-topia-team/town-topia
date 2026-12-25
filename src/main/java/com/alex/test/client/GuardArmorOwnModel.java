@@ -107,7 +107,11 @@ final class GuardArmorOwnModel {
         GeoCube sides = box(half, mirror, min, max, false, false);
         GeoCube whole = box(limb, mirror, min, max, false, true);
         GeoQuad[] quads = sides.quads().clone();
-        quads[Direction.DOWN.ordinal()] = whole.quads()[Direction.DOWN.ordinal()];
+        // Found by its direction: GeckoLib keeps the faces in an order of its own, not Direction's.
+        for (int i = 0; i < quads.length; i++) {
+            GeoQuad face = whole.quads()[i];
+            if (face != null && face.direction() == Direction.DOWN) quads[i] = face;
+        }
         return List.of(new GeoCube(quads, Vec3.ZERO, Vec3.ZERO, sides.size(), 0, false));
     }
 
