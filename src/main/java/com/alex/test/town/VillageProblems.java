@@ -67,7 +67,11 @@ public final class VillageProblems {
         return out;
     }
 
-    /** The keys of what has been wrong for a minute or more. Asked every few seconds while somebody is there. */
+    /**
+     * The keys of what has been wrong for a minute or more, asked every few seconds while somebody there can see the mark
+     * (MayorBookMarks). The minute runs from the first time it is asked, so for someone who only just took the Book the
+     * mark can come a minute later.
+     */
     static Set<String> lasting(VillageManager village, long gameTime) {
         Set<String> now = now(village);
         Map<String, Long> since = SINCE.computeIfAbsent(village.getVillageId(), id -> new HashMap<>());

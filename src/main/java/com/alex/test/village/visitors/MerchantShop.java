@@ -464,7 +464,7 @@ public final class MerchantShop {
         if (!player.getAbilities().instabuild && inv.countItem(Items.EMERALD) < w.price)
             return new Outcome(false, "You don't have enough emeralds.");
         int mapKind = explorerMapKind(w.lot);
-        // an explorer map is searched for in the background and paid for when it is drawn
+        // an explorer map: paid for now, searched for in the background, the emeralds back if none is found
         if (mapKind >= 0) return startMapSearch(player, merchant, index, w, mapKind);
         ItemStack bought = w.lot.copy();
         pay(player, w.price);

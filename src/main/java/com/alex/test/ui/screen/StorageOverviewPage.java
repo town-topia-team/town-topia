@@ -646,7 +646,7 @@ final class StorageOverviewPage {
                         .withStyle(ChatFormatting.GOLD));
             }
         }
-        if (mayChange) {
+        if (mayChange && row.limit() < 0) {
             lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.click", "Click to set a limit").withStyle(ChatFormatting.DARK_GRAY));
         }
         return lines;
