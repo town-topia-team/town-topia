@@ -1,10 +1,15 @@
 package com.alex.test.village.delete;
 
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
+import com.alex.test.mixin.ChunkMapAccessor;
+import com.alex.test.mixin.EntityStorageAccessor;
+import com.alex.test.mixin.PersistentEntitySectionManagerAccessor;
+import com.alex.test.mixin.SectionStorageAccessor;
+import com.alex.test.mixin.ServerLevelEntityAccessor;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.mojang.logging.LogUtils;
-import net.minecraft.core.BlockPos;
+import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -14,22 +19,32 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.level.chunk.storage.EntityStorage;
+import net.minecraft.world.level.chunk.storage.IOWorker;
+import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.entity.EntityPersistentStorage;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.IOUtilities;
 import org.slf4j.Logger;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
@@ -41,6 +56,10 @@ import java.util.stream.Stream;
  *   <li>{@code data/} and {@code world/}: the world's saved data and the region files of the village's land, to put
  *   back by hand with the server stopped.</li>
  * </ul>
+ * It is written in two steps so the server does not stand still while files are copied: {@link #start} saves the
+ * world and copies the files on IO threads into {@code <folder>.partial}, and {@link #finish}, on the server thread
+ * once that is done, adds {@code village.nbt} and gives the folder its name. The village is deleted only after that.
+ * Only the newest backups are kept ({@link #prune}).
  */
 final class VillageBackup {
 
@@ -48,6 +67,42 @@ final class VillageBackup {
     private static final int MOST_LISTED = 50;
 
     private VillageBackup() {}
+
+    /** One backup on its way: its files are being copied in the background. */
+    static final class Job {
+        private final String folder;
+        private final Path partial;
+        private final CompletableFuture<Void> copied;
+        private final int startTick;
+
+        private Job(String folder, Path partial, CompletableFuture<Void> copied, int startTick) {
+            this.folder = folder;
+            this.partial = partial;
+            this.copied = copied;
+            this.startTick = startTick;
+        }
+
+        /** True once the copying is over, done or failed. */
+        boolean done() {
+            return copied.isDone();
+        }
+
+        /** Why the copying failed, or null when it worked (or is not over yet). */
+        @Nullable
+        Throwable failure() {
+            if (!copied.isCompletedExceptionally()) return null;
+            try {
+                copied.join();
+                return null;
+            } catch (CompletionException | CancellationException e) {
+                return e.getCause() != null ? e.getCause() : e;
+            }
+        }
+
+        int startTick() {
+            return startTick;
+        }
+    }
 
     static Path root(MinecraftServer server) {
         return server.getWorldPath(LevelResource.ROOT).resolve("deleted-villages").normalize();
@@ -62,12 +117,8 @@ final class VillageBackup {
     /** Every folder that holds a village, newest first. */
     static List<String> allNames(MinecraftServer server) {
         List<String> out = new ArrayList<>();
-        Path root = root(server);
-        if (!Files.isDirectory(root)) return out;
-        try (Stream<Path> folders = Files.list(root)) {
-            folders.filter(folder -> Files.isRegularFile(folder.resolve("village.nbt")))
-                    .map(folder -> folder.getFileName().toString())
-                    .sorted(Comparator.reverseOrder()).forEach(out::add);
+        try {
+            for (Path folder : BackupFolders.backups(root(server))) out.add(folder.getFileName().toString());
         } catch (IOException e) {
             LOGGER.warn("[Village delete] Could not list the backups: {}", e.toString());
         }
@@ -76,10 +127,14 @@ final class VillageBackup {
 
     /**
      * True when {@code folder} is one backup folder straight inside {@link #root} holding a village: any of them,
-     * not only the ones listed. Nothing that leads out of that folder ({@code ..}, a slash) counts.
+     * not only the ones listed. Nothing that leads out of that folder ({@code ..}, a slash) counts, nor one still
+     * being written.
      */
     static boolean exists(MinecraftServer server, String folder) {
-        if (folder.isBlank() || folder.contains("/") || folder.contains("\\") || folder.startsWith(".")) return false;
+        if (folder.isBlank() || folder.contains("/") || folder.contains("\\") || folder.startsWith(".")
+                || folder.endsWith(BackupFolders.PARTIAL)) {
+            return false;
+        }
         Path root = root(server);
         Path dir = root.resolve(folder).normalize();
         return root.equals(dir.getParent()) && Files.isRegularFile(dir.resolve("village.nbt"));
@@ -99,19 +154,140 @@ final class VillageBackup {
         tag.putString(DIMENSION, entity.level().dimension().location().toString());
     }
 
+    // =========================================================================
+    // Step one: save, then copy in the background
+    // =========================================================================
+
     /**
-     * Writes everything and reads it back. Throws, with nothing deleted yet, when any of it fails. The caller saves
-     * the world first, so the copied files are of this moment (unless an admin turned saving off).
+     * Saves the world and starts copying the saved data and the land's region files into a new partial folder, on IO
+     * threads. Nothing is deleted, and the village's own entry is not written yet ({@link #finish}). Throws when the
+     * folder can't be made.
      */
-    static String write(MinecraftServer server, VillageManager village, String name, String by,
-                        List<Entity> people, List<ItemFrame> frames) throws IOException {
+    static Job start(MinecraftServer server, VillageManager village, String name) throws IOException {
         UUID id = village.getVillageId();
         ServerLevel level = village.getLevel();
         String folder = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss").format(new Date())
                 + "_" + name.replaceAll("[^A-Za-z0-9]+", "-").replaceAll("^-|-$", "")
                 + "_" + id.toString().substring(0, 8);
-        Path dir = root(server).resolve(folder);
-        Files.createDirectories(dir);
+        Path partial = root(server).resolve(folder + BackupFolders.PARTIAL);
+        Files.createDirectories(partial);
+        Path world = server.getWorldPath(LevelResource.ROOT);
+        Path data = world.resolve("data");
+        Path dimension = DimensionType.getStorageFolder(level.dimension(), world);
+        int[] land = village.landChunks();
+        int[] regions = land == null ? null : new int[] {land[0] >> 5, land[1] >> 5, land[2] >> 5, land[3] >> 5};
+
+        CompletableFuture<Void> copied = save(server, level).thenRunAsync(() -> {
+            try {
+                copySavedData(data, partial);
+                if (regions != null) copyLand(dimension, regions, partial);
+            } catch (IOException e) {
+                throw new CompletionException(e);
+            }
+        }, Util.ioPool());
+        return new Job(folder, partial, copied, server.getTickCount());
+    }
+
+    /**
+     * Saves every level, and completes once what it saved is on disk.
+     * <p>
+     * Minecraft's full save ({@code flush}) waits for the disk on the server thread, for every dimension: that was
+     * the freeze. Here the server thread only saves as an autosave does (the chunk, entity and point-of-interest data
+     * go to their IO workers, the saved data to NeoForge's IO queue), and the future waits for those queues instead.
+     * For the village's level the 10 second chunk save cooldown is emptied first, so every changed chunk is saved
+     * now, as a full save would. When the IO workers can't be reached (another chunk system, such as Moonrise), the
+     * full save runs as before: everything is on disk when it returns.
+     */
+    private static CompletableFuture<Void> save(MinecraftServer server, ServerLevel level) {
+        List<Supplier<CompletableFuture<Void>>> workers = ioWorkers(level);
+        if (workers == null) {
+            server.saveEverything(true, true, false);
+            return CompletableFuture.completedFuture(null);
+        }
+        ((ChunkMapAccessor) level.getChunkSource().chunkMap).dv$chunkSaveCooldowns().clear();
+        server.saveEverything(true, false, false);
+        List<CompletableFuture<Void>> onDisk = new ArrayList<>();
+        for (Supplier<CompletableFuture<Void>> worker : workers) onDisk.add(worker.get());
+        // NeoForge writes saved data (data/*.dat) one file after another on its IO queue; this runs after them.
+        CompletableFuture<Void> data = new CompletableFuture<>();
+        IOUtilities.withIOWorker(() -> data.complete(null));
+        onDisk.add(data);
+        return CompletableFuture.allOf(onDisk.toArray(CompletableFuture[]::new));
+    }
+
+    /** What says when the level's chunk, entity and point-of-interest saves are on disk; null when out of reach. */
+    @Nullable
+    private static List<Supplier<CompletableFuture<Void>>> ioWorkers(ServerLevel level) {
+        if (ModList.get() != null && ModList.get().isLoaded("moonrise")) return null;
+        try {
+            if (!(level.getChunkSource().chunkMap.chunkScanner() instanceof IOWorker chunks)) return null;
+            EntityPersistentStorage<?> stored = ((PersistentEntitySectionManagerAccessor)
+                    ((ServerLevelEntityAccessor) level).dv$entityManager()).dv$permanentStorage();
+            if (!(stored instanceof EntityStorage entityStorage)) return null;
+            SimpleRegionStorage entities = ((EntityStorageAccessor) entityStorage).dv$entityRegions();
+            SimpleRegionStorage poi = ((SectionStorageAccessor) level.getPoiManager()).dv$sectionRegions();
+            return List.of(() -> chunks.synchronize(false), () -> entities.synchronize(false),
+                    () -> poi.synchronize(false));
+        } catch (RuntimeException e) { // A storage another mod replaced.
+            LOGGER.warn("[Village delete] Saving the world in the background isn't possible here ({}), so it is "
+                    + "saved the slow way.", e.toString());
+            return null;
+        }
+    }
+
+    private static void copySavedData(Path data, Path dir) throws IOException {
+        if (!Files.isDirectory(data)) return;
+        Files.createDirectories(dir.resolve("data"));
+        List<Path> files;
+        try (Stream<Path> listed = Files.list(data)) {
+            files = listed.filter(Files::isRegularFile).toList();
+        }
+        for (Path file : files) {
+            String fileName = file.getFileName().toString();
+            if (!fileName.endsWith(".dat") || fileName.startsWith("map_")) continue;
+            BackupFolders.copyChecked(file, dir.resolve("data").resolve(fileName));
+        }
+    }
+
+    /** The region files ({@code regions}: smallest x and z, then biggest) of the land, and their big chunks. */
+    private static void copyLand(Path dimension, int[] regions, Path dir) throws IOException {
+        for (String kind : new String[] {"region", "entities", "poi"}) {
+            Path from = dimension.resolve(kind);
+            if (!Files.isDirectory(from)) continue;
+            Path to = dir.resolve("world").resolve(kind);
+            List<Path> files = new ArrayList<>();
+            for (int x = regions[0]; x <= regions[2]; x++) {
+                for (int z = regions[1]; z <= regions[3]; z++) {
+                    Path file = from.resolve("r." + x + "." + z + ".mca");
+                    if (Files.isRegularFile(file)) files.add(file);
+                }
+            }
+            try (Stream<Path> listed = Files.list(from)) {
+                listed.filter(file -> BackupFolders.isExternalChunkIn(file.getFileName().toString(), regions)).forEach(files::add);
+            }
+            for (Path file : files) {
+                Files.createDirectories(to);
+                BackupFolders.copyChecked(file, to.resolve(file.getFileName().toString()));
+            }
+        }
+    }
+
+    // =========================================================================
+    // Step two: the village's own entry, on the server thread
+    // =========================================================================
+
+    /**
+     * Once the job's copying is done: writes the village's saved entry, its people and its frames
+     * ({@code village.nbt}) and reads them back, adds the read-me, and gives the folder its name. Throws, with
+     * nothing deleted yet, when any of it fails. The world was saved before the people and frames were looked for,
+     * and the copied files are of that save (unless an admin turned saving off).
+     */
+    static String finish(MinecraftServer server, Job job, VillageManager village, String name, String by,
+                         List<Entity> people, List<ItemFrame> frames) throws IOException {
+        UUID id = village.getVillageId();
+        ServerLevel level = village.getLevel();
+        Path dir = job.partial;
+        if (!Files.isDirectory(dir)) throw new IOException("the backup folder is gone");
 
         CompoundTag registry = VillageManagerRegistry.get(server).saveVillage(id);
         if (registry == null) throw new IOException("the village isn't in the saved data");
@@ -149,44 +325,45 @@ final class VillageBackup {
                 || check.getList("frames", Tag.TAG_COMPOUND).size() != framesTag.size()) {
             throw new IOException("the backup file does not read back");
         }
+        writeReadme(dir, job.folder, village, level, name, by);
 
-        copySavedData(server, dir);
-        copyLand(server, village, level, dir);
-        writeReadme(dir, folder, village, level, name, by);
-        return folder;
+        Path target = root(server).resolve(job.folder);
+        if (Files.exists(target)) throw new IOException("a backup called " + job.folder + " is there already");
+        try {
+            Files.move(dir, target, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(dir, target);
+        }
+        return job.folder;
     }
 
-    private static void copySavedData(MinecraftServer server, Path dir) throws IOException {
-        Path data = server.getWorldPath(LevelResource.ROOT).resolve("data");
-        if (!Files.isDirectory(data)) return;
-        Files.createDirectories(dir.resolve("data"));
-        List<Path> files;
-        try (Stream<Path> listed = Files.list(data)) {
-            files = listed.filter(Files::isRegularFile).toList();
-        }
-        for (Path file : files) {
-            String fileName = file.getFileName().toString();
-            if (!fileName.endsWith(".dat") || fileName.startsWith("map_")) continue;
-            Files.copy(file, dir.resolve("data").resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-        }
+    /** A backup that won't be used: its partial folder goes once the copying is over. */
+    static void discard(Job job) {
+        job.copied.handle((done, failed) -> null).thenRunAsync(() -> {
+            List<String> problems = new ArrayList<>();
+            BackupFolders.deleteTree(job.partial, problems);
+            for (String problem : problems) LOGGER.warn("[Village delete] {}", problem);
+        }, Util.ioPool());
     }
 
-    private static void copyLand(MinecraftServer server, VillageManager village, ServerLevel level, Path dir)
-            throws IOException {
-        int[] land = village.landChunks();
-        if (land == null) return;
-        Path dimension = DimensionType.getStorageFolder(level.dimension(), server.getWorldPath(LevelResource.ROOT));
-        for (String kind : new String[] {"region", "entities", "poi"}) {
-            for (int x = land[0] >> 5; x <= land[2] >> 5; x++) {
-                for (int z = land[1] >> 5; z <= land[3] >> 5; z++) {
-                    Path file = dimension.resolve(kind).resolve("r." + x + "." + z + ".mca");
-                    if (!Files.isRegularFile(file)) continue;
-                    Path to = dir.resolve("world").resolve(kind);
-                    Files.createDirectories(to);
-                    Files.copy(file, to.resolve(file.getFileName().toString()), StandardCopyOption.REPLACE_EXISTING);
-                }
+    // =========================================================================
+    // Only the newest few
+    // =========================================================================
+
+    /**
+     * On an IO thread: keeps the newest {@code keep} backups and removes the rest ({@link BackupFolders#prune}). 0
+     * keeps them all. Completes with how many went.
+     */
+    static CompletableFuture<Integer> prune(MinecraftServer server, int keep, String justWritten) {
+        Path root = root(server);
+        return CompletableFuture.supplyAsync(() -> {
+            BackupFolders.Pruned pruned = BackupFolders.prune(root, keep, justWritten, System.currentTimeMillis());
+            for (String name : pruned.removed()) {
+                LOGGER.info("[Village delete] Removed the old backup {} (only the newest {} are kept).", name, keep);
             }
-        }
+            for (String problem : pruned.problems()) LOGGER.warn("[Village delete] {}", problem);
+            return pruned.removed().size();
+        }, Util.ioPool());
     }
 
     private static void writeReadme(Path dir, String folder, VillageManager village, ServerLevel level,
@@ -206,22 +383,30 @@ final class VillageBackup {
                 "and world/poi over the ones in the world's dimension folder. They cover whole 512 x 512 block regions, so",
                 "everything built in them since then is undone, not only the village. data/ holds the world's saved data",
                 "of that moment.",
-                "Delete this folder once you're sure you don't need it."), StandardCharsets.UTF_8);
+                "Only the newest backups are kept (deletedVillageBackups in the server config): copy this folder",
+                "somewhere else to keep it for good, or delete it once you're sure you don't need it."),
+                StandardCharsets.UTF_8);
     }
 
     /** Someone or a frame of a deleted village loaded after the deletion: added to its backup. */
     static void addLate(MinecraftServer server, String folder, Entity entity) {
         Path dir = root(server).resolve(folder);
-        if (!Files.isDirectory(dir)) return; // The backup was thrown away.
         try {
             CompoundTag tag = saved(entity);
             if (tag == null) return;
-            Path late = dir.resolve("late");
-            Files.createDirectories(late);
-            // Written beside it and then moved in, so a crash mid-write never leaves a half file there.
-            Path temp = late.resolve(entity.getUUID() + ".nbt.tmp");
-            NbtIo.writeCompressed(tag, temp);
-            Files.move(temp, late.resolve(entity.getUUID() + ".nbt"), StandardCopyOption.REPLACE_EXISTING);
+            // Not while an old backup is being pruned (BackupFolders.prune): into a backup that stays, or not at all.
+            boolean added = BackupFolders.addTo(dir, backup -> {
+                Path late = backup.resolve("late");
+                Files.createDirectories(late);
+                // Written beside it and then moved in, so a crash mid-write never leaves a half file there.
+                Path temp = late.resolve(entity.getUUID() + ".nbt.tmp");
+                NbtIo.writeCompressed(tag, temp);
+                Files.move(temp, late.resolve(entity.getUUID() + ".nbt"), StandardCopyOption.REPLACE_EXISTING);
+            });
+            if (!added) {
+                LOGGER.info("[Village delete] {} loaded after the backup {} was pruned; removed without a backup.",
+                        entity.getName().getString(), folder);
+            }
         } catch (IOException | RuntimeException e) {
             LOGGER.warn("[Village delete] Could not add {} to the backup {}: {}", entity.getName().getString(), folder,
                     e.toString());

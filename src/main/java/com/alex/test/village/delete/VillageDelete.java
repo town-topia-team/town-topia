@@ -57,7 +57,8 @@ import java.util.UUID;
  *   <li>{@code /village delete confirm <code>}, within a minute and still standing in it: a 15 second countdown that
  *   everyone concerned sees.</li>
  *   <li>{@code /village delete cancel}, or whoever started it leaving the village, stops it.</li>
- *   <li>A backup is written ({@link VillageBackup}) and, only when that worked, the village goes: its saved entry,
+ *   <li>A backup is written ({@link VillageBackup}), its files copied in the background while the village stays as it
+ *   is, and only when that worked the village goes: its saved entry,
  *   villagers, Mayor, visitors, Town Hall frame and hung tokens. Blocks, chests, animals and golems stay. People and
  *   tokens in unloaded chunks go when they load ({@link DeletedVillages}).</li>
  *   <li>{@code /village delete restore <backup>} puts it back ({@link VillageRestore}).</li>
@@ -69,6 +70,8 @@ public final class VillageDelete {
     private static final int PERMISSION = 3;
     private static final int COUNTDOWN_SECONDS = 15;
     private static final int CODE_TICKS = 60 * 20;
+    /** A backup still not copied after this long fails, and nothing is deleted. */
+    private static final int BACKUP_TIMEOUT_TICKS = 5 * 60 * 20;
     /** Operators this close to a paused village's Town Hall hear that it is not deleted. */
     private static final int HINT_RANGE = 128;
     /** One village repeats that line at most this often. */
@@ -87,6 +90,8 @@ public final class VillageDelete {
         private final String byName;
         private final UUID village;
         private int ticks;
+        /** Once the countdown is over: the backup being copied. The village goes when it is done. */
+        @Nullable private VillageBackup.Job backup;
 
         private Countdown(CommandSourceStack source, UUID village) {
             this.source = source;
@@ -190,8 +195,8 @@ public final class VillageDelete {
                 + " on its list, and every token of the village hanging in a frame on its land"));
         DeleteChat.line(source, DeleteChat.text("Kept: ", ChatFormatting.GREEN)
                 .append(white("all blocks and chests, animals and golems. Nothing protects them any more.")));
-        DeleteChat.line(source, white("A backup is written first (the game may freeze for a moment). /village delete "
-                + "restore puts the village back, unless another one is in its place by then."));
+        DeleteChat.line(source, white("A backup is written first, in the background. /village delete restore puts "
+                + "the village back, unless another one is in its place by then."));
         String command = "/village delete confirm " + code;
         DeleteChat.line(source, white("To go on, stay here and type within 60 seconds: ")
                 .append(DeleteChat.suggest(Component.literal(command), command,
@@ -258,7 +263,9 @@ public final class VillageDelete {
     public static void onServerTick(ServerTickEvent.Post event) {
         VillageRestore.tick();
         Countdown countdown = running;
-        if (countdown == null || countdown.ticks++ % 20 != 0) return;
+        if (countdown == null) return;
+        boolean copied = countdown.backup != null && countdown.backup.done();
+        if (countdown.ticks++ % 20 != 0 && !copied) return;
         MinecraftServer server = event.getServer();
         VillageManager village = VillageManagerRegistry.get(server).get(countdown.village);
         String stopped = whyStop(server, village, countdown);
@@ -267,10 +274,13 @@ public final class VillageDelete {
             return;
         }
         VillageRestore.hold(village.getLevel(), hallFramePos(server, village)); // Loaded when its frame has to go.
+        if (countdown.backup != null) {
+            backupTick(server, village, countdown);
+            return;
+        }
         int left = COUNTDOWN_SECONDS - countdown.ticks / 20;
         if (left <= 0) {
-            running = null;
-            delete(server, village, countdown);
+            startBackup(server, village, countdown);
             return;
         }
         Component name = VillageNames.get(village, VillageNames.Form.IN_SENTENCE);
@@ -309,6 +319,7 @@ public final class VillageDelete {
         Countdown countdown = running;
         running = null;
         if (countdown == null) return;
+        if (countdown.backup != null) VillageBackup.discard(countdown.backup);
         VillageManager village = VillageManagerRegistry.get(server).get(countdown.village);
         Component line = Tr.c("chat.dynamicvillages.delete.stopped",
                 "Deleting the village was stopped (%s). Nothing was deleted.", why).withStyle(ChatFormatting.GREEN);
@@ -324,7 +335,65 @@ public final class VillageDelete {
     // Backup, then gone
     // =========================================================================
 
-    private static void delete(MinecraftServer server, VillageManager village, Countdown countdown) {
+    /**
+     * The countdown is over: the world is saved and its files are copied in the background. The village stays as it
+     * is until that is done ({@link #backupTick}), so the copied files hold it as it was before it was deleted.
+     */
+    private static void startBackup(MinecraftServer server, VillageManager village, Countdown countdown) {
+        String name = VillageNames.plain(village, VillageNames.Form.TITLE);
+        try {
+            // Saved before the village's people and frames are looked for (in delete): saving can load waiting
+            // chunks, and anyone who came in with them after the look would be missed by both the backup and the delete.
+            countdown.backup = VillageBackup.start(server, village, name);
+        } catch (IOException | RuntimeException e) {
+            backupFailed(server, village, countdown, name, e);
+            return;
+        }
+        Component line = Tr.c("chat.dynamicvillages.delete.backup_writing",
+                "Writing the backup of %s in the background. The village is deleted as soon as it is done.",
+                VillageNames.get(village, VillageNames.Form.IN_SENTENCE)).withStyle(ChatFormatting.GRAY);
+        for (ServerPlayer player : concerned(server, village, countdown)) {
+            if (player.hasPermissions(PERMISSION) || player.getUUID().equals(countdown.by)) {
+                player.sendSystemMessage(line);
+            }
+        }
+        if (countdown.by.equals(CONSOLE)) countdown.source.sendSystemMessage(line);
+    }
+
+    /** While the backup is copied: the village goes once it is done, or stays when it failed or took too long. */
+    private static void backupTick(MinecraftServer server, VillageManager village, Countdown countdown) {
+        VillageBackup.Job job = countdown.backup;
+        String name = VillageNames.plain(village, VillageNames.Form.TITLE);
+        if (!job.done()) {
+            if (server.getTickCount() - job.startTick() < BACKUP_TIMEOUT_TICKS) return;
+            running = null;
+            VillageBackup.discard(job);
+            backupFailed(server, village, countdown, name,
+                    new IOException("the files were still not saved after 5 minutes"));
+            return;
+        }
+        running = null;
+        Throwable failure = job.failure();
+        if (failure != null) {
+            VillageBackup.discard(job);
+            backupFailed(server, village, countdown, name, failure);
+            return;
+        }
+        delete(server, village, countdown, job);
+    }
+
+    private static void backupFailed(MinecraftServer server, VillageManager village, Countdown countdown, String name,
+                                     Throwable e) {
+        LOGGER.error("[Village delete] The backup of {} failed, so nothing was deleted.", name, e);
+        Component line = Tr.c("chat.dynamicvillages.delete.backup_failed",
+                "The backup failed (%1$s), so %2$s was NOT deleted.", String.valueOf(e.getMessage()), name)
+                .withStyle(ChatFormatting.RED);
+        for (ServerPlayer player : concerned(server, village, countdown)) player.sendSystemMessage(line);
+        if (countdown.by.equals(CONSOLE)) countdown.source.sendSystemMessage(line);
+    }
+
+    private static void delete(MinecraftServer server, VillageManager village, Countdown countdown,
+                               VillageBackup.Job job) {
         UUID id = village.getVillageId();
         String name = VillageNames.plain(village, VillageNames.Form.TITLE);
         Component shownName = VillageNames.get(village, VillageNames.Form.SENTENCE_START);
@@ -337,11 +406,9 @@ public final class VillageDelete {
         UUID hallFrame = registry.getTownHallFrameId(id);
         if (hallFrame != null) hallFrames.add(hallFrame);
 
-        // Emeralds paid for a bigger border that never came, and the posts at the edge.
+        // Emeralds paid for a bigger border that never came, and the posts at the edge. Only now that the copy has
+        // worked, and still before village.nbt, so a village put back does not pay a second time.
         com.alex.test.village.cartography.BorderPosts.villageEnds(village, village.getLevel());
-        // Saved before looking for the village's people and frames: saving can load waiting chunks, and anyone who
-        // came in with them after the look would be missed by both the backup and the delete.
-        server.saveEverything(true, true, false);
         List<Entity> people = new ArrayList<>();
         List<ItemFrame> frames = new ArrayList<>();
         // The Night Peddler is no villager and in no backup: he only packs up with the village he came to.
@@ -363,14 +430,10 @@ public final class VillageDelete {
 
         String folder;
         try {
-            folder = VillageBackup.write(server, village, name, countdown.byName, people, frames);
+            folder = VillageBackup.finish(server, job, village, name, countdown.byName, people, frames);
         } catch (IOException | RuntimeException e) {
-            LOGGER.error("[Village delete] The backup of {} failed, so nothing was deleted.", name, e);
-            Component line = Tr.c("chat.dynamicvillages.delete.backup_failed",
-                    "The backup failed (%1$s), so %2$s was NOT deleted.", String.valueOf(e.getMessage()), name)
-                    .withStyle(ChatFormatting.RED);
-            for (ServerPlayer player : audience) player.sendSystemMessage(line);
-            if (countdown.by.equals(CONSOLE)) countdown.source.sendSystemMessage(line);
+            VillageBackup.discard(job);
+            backupFailed(server, village, countdown, name, e);
             return;
         }
 
@@ -405,7 +468,7 @@ public final class VillageDelete {
         Component line = Tr.c("chat.dynamicvillages.delete.done",
                 "%s has been deleted. Its villagers and tokens in unloaded chunks go when they load.", shownName)
                 .withStyle(ChatFormatting.GOLD);
-        Component undo = Tr.c("chat.dynamicvillages.delete.backup", "Backup: %s", "deleted-villages/" + folder)
+        Component undo = Tr.c("chat.dynamicvillages.delete.backup", "Backup written: %s", "deleted-villages/" + folder)
                 .withStyle(ChatFormatting.GRAY).append(" ")
                 .append(DeleteChat.suggest(Tr.c("chat.dynamicvillages.delete.backup.button", "[Put it back]"),
                         "/village delete restore " + folder,
@@ -420,11 +483,32 @@ public final class VillageDelete {
             countdown.source.sendSystemMessage(line);
             countdown.source.sendSystemMessage(undo);
         }
+        pruneBackups(server, countdown, folder);
+    }
+
+    /** Only the newest backups stay (deletedVillageBackups); operators hear when older ones went. */
+    private static void pruneBackups(MinecraftServer server, Countdown countdown, String justWritten) {
+        int keep = Config.deletedVillageBackups();
+        VillageBackup.prune(server, keep, justWritten).whenCompleteAsync((removed, failed) -> {
+            if (failed != null) {
+                LOGGER.warn("[Village delete] Could not remove old backups: {}", failed.toString());
+                return;
+            }
+            if (removed == null || removed == 0) return;
+            Component line = Tr.c("chat.dynamicvillages.delete.pruned",
+                    "Removed %1$s older backups of deleted villages. The newest %2$s stay (deletedVillageBackups in "
+                            + "the server config).", removed, keep).withStyle(ChatFormatting.GRAY);
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player.hasPermissions(PERMISSION)) player.sendSystemMessage(line);
+            }
+            if (countdown.by.equals(CONSOLE)) countdown.source.sendSystemMessage(line);
+        }, server);
     }
 
     /** Nothing half done carries over into the next world opened in the same game. */
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
+        if (running != null && running.backup != null) VillageBackup.discard(running.backup);
         running = null;
         REQUESTS.clear();
         HINTED_AT.clear();
