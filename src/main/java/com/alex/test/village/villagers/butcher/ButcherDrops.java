@@ -19,13 +19,15 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * What a butcher's kill leaves on the floor: the animal's own vanilla loot
  * (Looting on the sword counts, a burning animal drops cooked meat), plus
- * what the butcher's skill adds to it ({@link ButcherBalance}). Every drop is
+ * what the butcher's skill adds to its meat and hide ({@link ButcherBalance}). Every drop is
  * marked for the butcher that made the kill, who gathers it up
  * ({@code ButcherActivity}'s COLLECT).
  */
@@ -57,12 +59,23 @@ public final class ButcherDrops {
         Item hide = hideFor(animal.getType());
         if (hide != null) add(drops, animal, hide, extraHide(level, count(drops, hide), random));
 
-        // A skilled butcher wastes less: the whole kill, Looting and extras included, scales with level.
+        // A skilled butcher wastes less: the meat, hide and fleece of the kill, Looting and extras
+        // included, scale with level (as the away pens' killYield does). Anything else the animal
+        // drops (its gear, other mods' loot) is left as it fell.
+        List<ItemEntity> overflow = new ArrayList<>();
         for (ItemEntity drop : drops) {
             ItemStack stack = drop.getItem();
+            if (!isYield(stack, meat, hide)) continue;
             int scaled = ButcherBalance.scaledYield(stack.getCount(), level, random.nextDouble());
-            if (scaled != stack.getCount()) drop.setItem(stack.copyWithCount(Math.min(scaled, stack.getMaxStackSize())));
+            if (scaled == stack.getCount()) continue;
+            int max = stack.getMaxStackSize();
+            drop.setItem(stack.copyWithCount(Math.min(scaled, max)));
+            // Past a full stack: the rest falls as more stacks instead of being cut off.
+            for (int left = scaled - max; left > 0; left -= max) {
+                overflow.add(copyOf(drop, stack.copyWithCount(Math.min(left, max))));
+            }
         }
+        drops.addAll(overflow);
         for (ItemEntity drop : drops) drop.getPersistentData().putUUID(TAG_BUTCHER, npc.getUUID());
     }
 
@@ -109,6 +122,22 @@ public final class ButcherDrops {
         if (meat == Items.MUTTON) return Items.COOKED_MUTTON;
         if (meat == Items.CHICKEN) return Items.COOKED_CHICKEN;
         return meat;
+    }
+
+    /**
+     * Whether {@code stack} is part of the kill the level bonus scales: the
+     * animal's meat (raw or cooked), its hide ({@link #hideFor}) and a sheep's
+     * fleece. Everything else it drops keeps its count.
+     */
+    static boolean isYield(ItemStack stack, Item meat, @Nullable Item hide) {
+        return stack.is(meat) || stack.is(cooked(meat)) || (hide != null && stack.is(hide))
+                || (meat == Items.MUTTON && stack.is(ItemTags.WOOL));
+    }
+
+    private static ItemEntity copyOf(ItemEntity drop, ItemStack stack) {
+        ItemEntity copy = new ItemEntity(drop.level(), drop.getX(), drop.getY(), drop.getZ(), stack);
+        copy.setDefaultPickUpDelay();
+        return copy;
     }
 
     /** Vanilla Looting: 0 to 1 more per level. */
