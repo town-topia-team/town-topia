@@ -90,6 +90,11 @@ final class LandTab extends MayorPart {
     private static final int CONTROL_H = 18;
     /** A second click on Hand over or Give up within this many ticks does it. */
     private static final int CONFIRM_TICKS = 60;
+    /**
+     * Realms: the server names the other towns at the first click and waits {@link VillageClaims#REALM_CONFIRM_TICKS}
+     * for the second; the button stays armed a little less, so the second click never comes after the server forgot.
+     */
+    private static final int REALM_CONFIRM_TICKS = VillageClaims.REALM_CONFIRM_TICKS - 20;
     /** The Rights grid: its rank words on top, the act column at least this wide, the rank columns at most this. */
     private static final int GRID_HEADER_H = 12;
     private static final int GRID_LABEL_MIN = 96;
@@ -211,6 +216,11 @@ final class LandTab extends MayorPart {
         if (menu.landChanges() != seenLandChanges) {
             seenLandChanges = menu.landChanges();
             waiting = false;
+            // Realms: the server named the towns that go too and waits for the second click.
+            VillageClaims.PeopleReply reply = menu.peopleReply() < 0 ? null
+                    : VillageClaims.PeopleReply.byIndex(menu.peopleReply());
+            if (reply == VillageClaims.PeopleReply.REALM_HAND_OVER_CONFIRM) handOverUntil = ticks + REALM_CONFIRM_TICKS;
+            if (reply == VillageClaims.PeopleReply.REALM_GIVE_UP_CONFIRM) giveUpUntil = ticks + REALM_CONFIRM_TICKS;
         }
         if (waiting && ticks - waitingSince > WAIT_TICKS) waiting = false;
         int x = left() + CONTENT_X + GAP;
@@ -695,8 +705,21 @@ final class LandTab extends MayorPart {
             colour = MUTED;
         } else if (replyPage == section && menu.peopleReply() >= 0) {
             VillageClaims.PeopleReply reply = VillageClaims.PeopleReply.byIndex(menu.peopleReply());
-            line = replyLine(reply, menu.peopleReplyName());
-            colour = reply.success() ? ACCENT : DENIED;
+            LandView land = menu.land();
+            if (reply.realmConfirm() && (handOverUntil != 0 || giveUpUntil != 0) && land != null
+                    && !land.realmTowns().isEmpty()) {
+                // Every town that goes with this one, before the second click (the chat line names them all too).
+                String towns = String.join(", ", land.realmTowns());
+                line = reply == VillageClaims.PeopleReply.REALM_HAND_OVER_CONFIRM
+                        ? Tr.s("screen.dynamicvillages.mayor.land.reply.realm_hand_over_confirm",
+                        "Click again: %s gets every town, this one and %s.", menu.peopleReplyName(), towns)
+                        : Tr.s("screen.dynamicvillages.mayor.land.reply.realm_give_up_confirm",
+                        "Click again: every town is given up, this one and %s.", towns);
+                colour = GOLD;
+            } else if (!reply.realmConfirm()) {
+                line = replyLine(reply, menu.peopleReplyName());
+                colour = reply.success() ? ACCENT : DENIED;
+            }
         }
         String text = trim(line, innerW());
         graphics.drawString(font, text, centred ? x + (innerW() - font.width(text)) / 2 : x, y, colour, false);
@@ -1079,6 +1102,8 @@ final class LandTab extends MayorPart {
             case RIGHT_SET, GUARD_SET -> Tr.s("screen.dynamicvillages.mayor.land.reply.right_set", "Saved. It works at once.");
             case RIGHT_FIXED -> Tr.s("screen.dynamicvillages.mayor.land.reply.right_fixed",
                     "The Owner and Hostile columns cannot be changed.");
+            // Worded with the realm's towns in drawAnswerLine.
+            case REALM_HAND_OVER_CONFIRM, REALM_GIVE_UP_CONFIRM -> "";
         };
     }
 
@@ -1257,8 +1282,11 @@ final class LandTab extends MayorPart {
             if (waiting || pickedName(land) == null || land.rankOf(picked) == ClaimRank.HOSTILE) return true;
             if (handOverUntil != 0) {
                 handOverUntil = 0;
-                send(VillageClaims.PeopleAction.HAND_OVER, picked, "", ClaimRank.VISITOR);
+                send(VillageClaims.PeopleAction.HAND_OVER, picked, VillageClaims.SCREEN_CONFIRMED, ClaimRank.VISITOR);
                 picked = null;
+            } else if (!land.realmTowns().isEmpty()) {
+                // Realms: the server answers the first click with every town that goes too, then waits for the second.
+                send(VillageClaims.PeopleAction.HAND_OVER, picked, "", ClaimRank.VISITOR);
             } else {
                 handOverUntil = ticks + CONFIRM_TICKS;
             }
@@ -1268,6 +1296,8 @@ final class LandTab extends MayorPart {
             if (waiting) return true;
             if (giveUpUntil != 0) {
                 giveUpUntil = 0;
+                send(VillageClaims.PeopleAction.GIVE_UP, null, VillageClaims.SCREEN_CONFIRMED, ClaimRank.VISITOR);
+            } else if (!land.realmTowns().isEmpty()) {
                 send(VillageClaims.PeopleAction.GIVE_UP, null, "", ClaimRank.VISITOR);
             } else {
                 giveUpUntil = ticks + CONFIRM_TICKS;

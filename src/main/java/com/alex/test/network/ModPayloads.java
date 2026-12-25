@@ -1174,9 +1174,38 @@ public final class ModPayloads {
                     : com.alex.test.village.claims.VillageClaims.setRank(player, village, target, rank);
             case REMOVE -> reply = target == null ? com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_LISTED
                     : com.alex.test.village.claims.VillageClaims.remove(player, village, target);
-            case HAND_OVER -> reply = target == null ? com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_LISTED
-                    : com.alex.test.village.claims.VillageClaims.handOver(player, village, target);
+            case HAND_OVER -> {
+                var heir = target == null ? null : village.claim().members().get(target);
+                if (heir != null && heir.rank() != com.alex.test.village.claims.ClaimRank.HOSTILE) {
+                    // Realms: every town goes to the heir. The first press names them; the second hands over.
+                    var towns = com.alex.test.village.claims.VillageClaims.realmConfirm(player, village, action, target,
+                            com.alex.test.village.claims.VillageClaims.SCREEN_CONFIRMED.equals(payload.name()));
+                    if (towns != null) {
+                        if (!towns.isEmpty()) player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.realm_hand_over_confirm",
+                                "[Village] Hand over to %1$s gives them every town of this realm: this one and %2$s. "
+                                        + "Press Hand over again within 15 seconds to go ahead.",
+                                targetName, String.join(", ", towns)));
+                        replyPeople(player, mayor, village,
+                                com.alex.test.village.claims.VillageClaims.PeopleReply.REALM_HAND_OVER_CONFIRM, targetName);
+                        return;
+                    }
+                }
+                reply = target == null ? com.alex.test.village.claims.VillageClaims.PeopleReply.NOT_LISTED
+                        : com.alex.test.village.claims.VillageClaims.handOver(player, village, target);
+            }
             case GIVE_UP -> {
+                // Realms: every town of it is given up too. The first press names them; the second gives up.
+                var towns = com.alex.test.village.claims.VillageClaims.realmConfirm(player, village, action, null,
+                        com.alex.test.village.claims.VillageClaims.SCREEN_CONFIRMED.equals(payload.name()));
+                if (towns != null) {
+                    if (!towns.isEmpty()) player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.realm_give_up_confirm",
+                            "[Village] Giving this village up gives up every town of this realm: this one and %s. "
+                                    + "Press Give up again within 15 seconds to go ahead.",
+                            String.join(", ", towns)));
+                    replyPeople(player, mayor, village,
+                            com.alex.test.village.claims.VillageClaims.PeopleReply.REALM_GIVE_UP_CONFIRM, "");
+                    return;
+                }
                 com.alex.test.village.claims.VillageClaims.giveUp(player, village);
                 player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.gave_up",
                         "[Village] You gave this village up. Nobody owns it now."));

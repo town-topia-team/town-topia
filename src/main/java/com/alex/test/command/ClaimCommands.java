@@ -29,13 +29,43 @@ import java.util.Collection;
  *   server stops (not saved).</li>
  * </ul>
  * "The village you stand in" is the one whose land you are on, paused or not, else the nearest Town Hall within
- * {@link #NEAR_BLOCKS} blocks.
+ * {@link #NEAR_BLOCKS} blocks. {@code owner} and {@code clear} move the village's whole realm; with other towns in it,
+ * the first run names them and the same command again within 15 seconds does it.
  */
 public final class ClaimCommands {
     private ClaimCommands() {}
 
     /** A village's land reaches 9 chunks out from its Town Hall's chunk: about this far from its door. */
     private static final int NEAR_BLOCKS = 160;
+
+    /** Realms: {@code owner} or {@code clear} run once, by who ran it: the same command, its towns, and until when. */
+    private record RealmRun(String command, java.util.List<java.util.UUID> towns, int until) {}
+
+    private static final java.util.Map<String, RealmRun> REALM_RUNS = new java.util.HashMap<>();
+
+    /**
+     * Realms: true to go ahead (a realm of one, or the same command run again within 15 seconds with the same towns);
+     * else it names the towns that would go with it, asks for the command again, and false.
+     */
+    private static boolean realmConfirmed(CommandSourceStack source, String command,
+                                          java.util.List<VillageManager> towns) {
+        String who = source.getEntity() != null ? source.getEntity().getStringUUID() : source.getTextName();
+        if (towns.size() <= 1) {
+            REALM_RUNS.remove(who);
+            return true;
+        }
+        int now = source.getServer().getTickCount();
+        REALM_RUNS.values().removeIf(run -> now > run.until());
+        java.util.List<java.util.UUID> ids = new java.util.ArrayList<>();
+        for (VillageManager town : towns) ids.add(town.getVillageId());
+        RealmRun last = REALM_RUNS.remove(who);
+        if (last != null && last.command().equals(command) && last.towns().equals(ids)) return true;
+        REALM_RUNS.put(who, new RealmRun(command, java.util.List.copyOf(ids),
+                now + com.alex.test.village.claims.VillageClaims.REALM_CONFIRM_TICKS));
+        source.sendSuccess(() -> Component.literal("This moves the whole realm of village " + shortId(towns.get(0))
+                + "." + withRealm(towns) + " Run the same command again within 15 seconds to go ahead."), false);
+        return false;
+    }
 
     public static LiteralArgumentBuilder<CommandSourceStack> commandTree() {
         return Commands.literal("claim")
@@ -112,6 +142,7 @@ public final class ClaimCommands {
         // Realms: the whole realm changes hands, so it keeps one owner (VillageClaims).
         java.util.List<VillageManager> towns =
                 com.alex.test.village.claims.VillageClaims.realmTowns(source.getServer(), village);
+        if (!realmConfirmed(source, "owner " + village.getVillageId() + " " + profile.getId(), towns)) return 0;
         for (VillageManager town : towns) {
             town.setClaimOwner(profile.getId(), profile.getName());
             com.alex.test.village.names.VillageNames.noteFounded(town);
@@ -149,6 +180,7 @@ public final class ClaimCommands {
         String was = claim.ownerName();
         java.util.List<VillageManager> towns =
                 com.alex.test.village.claims.VillageClaims.realmTowns(source.getServer(), village);
+        if (!realmConfirmed(source, "clear " + village.getVillageId(), towns)) return 0;
         for (VillageManager town : towns) {
             town.claim().clearOwner();
             town.markPersistentDataDirty();

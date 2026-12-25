@@ -144,9 +144,9 @@ public record LandView(boolean claimsOn, @Nullable UUID ownerId, String ownerNam
         VillageClaim claim = village.claim();
         List<Person> people = new ArrayList<>();
         claim.members().forEach((id, member) -> people.add(new Person(id, member.name(), member.rank())));
-        // The realm's other towns (realms): Hand over and Give up move every one of them (VillageClaims).
+        // The realm's other towns that Hand over and Give up move: the same ones the server moves and confirms.
         List<String> realmTowns = new ArrayList<>();
-        for (VillageManager town : registry.realmTowns(village.realmId())) {
+        for (VillageManager town : VillageClaims.movingTowns(level.getServer(), village)) {
             if (town == village) continue;
             realmTowns.add(com.alex.test.village.names.VillageNames.plain(town,
                     com.alex.test.village.names.VillageNames.Form.TITLE));
