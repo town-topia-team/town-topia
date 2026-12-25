@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,7 +19,9 @@ import java.util.UUID;
 /**
  * The storage window's Overview tab (storage plan 12-21 round 1): what the village's storage rooms
  * hold of every item, what this room holds, how full they are, and the keep-at-most limits.
- * Counted fresh on every ask; the screen asks every 2 seconds, only while the tab shows.
+ * The screen asks every 2 seconds while the tab shows, and when it opens or the tab is picked. A count is
+ * kept for {@value #KEEP_TICKS} ticks and answers every ask for the same room meanwhile ({@link #answer}), so
+ * many players, or a client that asks too often, do not each make the server count every slot again.
  *
  * <p>Items count the way villagers count them ({@link StorageBuilding#countItem}): only what they
  * may use. Discard bins are not storage, so they only show as a total at the bottom.
@@ -26,11 +29,46 @@ import java.util.UUID;
 public final class StorageOverview {
     /** Most item kinds sent; a village past this shows the biggest piles. */
     public static final int MAX_KINDS = 1024;
+    /** Ticks a count answers asks for the same room (1.5 seconds; the screen asks every 2). */
+    static final int KEEP_TICKS = 30;
+    private static final ShortCache<StorageBuilding, StorageRoomPayloads.OverviewStatus> RECENT =
+            new ShortCache<>(KEEP_TICKS);
 
     private StorageOverview() {}
 
+    /**
+     * The room's count, from {@link #RECENT} when one was made in the last {@value #KEEP_TICKS} ticks.
+     * {@code fresh} counts again whatever is kept (the player just changed something or opened the screen).
+     */
+    public static StorageRoomPayloads.OverviewStatus answer(ServerLevel level, StorageBuilding room, UUID frameId,
+                                                            boolean fresh) {
+        long now = level.getServer().getTickCount();
+        StorageRoomPayloads.OverviewStatus kept = fresh ? null : RECENT.get(room, now);
+        if (kept == null) {
+            VillageManager village = StorageRoomAccess.villageOf(level, room);
+            kept = build(level, room, village, frameId);
+            RECENT.put(room, village == null ? null : village.getVillageId(), kept, now);
+        }
+        if (kept.frameId().equals(frameId)) return kept;
+        return new StorageRoomPayloads.OverviewStatus(frameId, kept.roomUsed(), kept.roomSlots(), kept.villageUsed(),
+                kept.villageSlots(), kept.rooms(), kept.bins(), kept.binItems(), kept.rows());
+    }
+
+    /** The village's limits changed: its kept counts are dropped, so the next ask shows the change. */
+    public static void forget(UUID village) {
+        RECENT.forgetGroup(village);
+    }
+
+    public static void clear() {
+        RECENT.clear();
+    }
+
     public static StorageRoomPayloads.OverviewStatus build(ServerLevel level, StorageBuilding room, UUID frameId) {
-        VillageManager village = StorageRoomAccess.villageOf(level, room);
+        return build(level, room, StorageRoomAccess.villageOf(level, room), frameId);
+    }
+
+    private static StorageRoomPayloads.OverviewStatus build(ServerLevel level, StorageBuilding room,
+                                                            @Nullable VillageManager village, UUID frameId) {
         List<StorageBuilding> rooms = new ArrayList<>();
         if (village != null) {
             for (Building building : village.getBuildings()) {
@@ -78,7 +116,7 @@ public final class StorageOverview {
                     limits.getOrDefault(entry.getKey(), -1)));
         }
         return new StorageRoomPayloads.OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots,
-                rooms.size(), bins, binItems, rows);
+                rooms.size(), bins, binItems, List.copyOf(rows));
     }
 
     /** Server snapshots never load a chunk. */

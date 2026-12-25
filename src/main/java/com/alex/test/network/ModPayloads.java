@@ -223,7 +223,7 @@ public final class ModPayloads {
         registrar.playToServer(
                 StorageRoomPayloads.OverviewRequest.TYPE,
                 StorageRoomPayloads.OverviewRequest.CODEC,
-                (payload, ctx) -> ctx.enqueueWork(() -> sendOverview(ctx, openStorageMenu(ctx, payload.frameId()))));
+                (payload, ctx) -> ctx.enqueueWork(() -> askOverview(ctx, openStorageMenu(ctx, payload.frameId()))));
         registrar.playToClient(
                 StorageRoomPayloads.OverviewStatus.TYPE,
                 StorageRoomPayloads.OverviewStatus.CODEC,
@@ -251,7 +251,13 @@ public final class ModPayloads {
                         player.awardRecipesByKey(java.util.List.of(net.minecraft.resources.ResourceLocation
                                 .fromNamespaceAndPath(com.alex.test.DynamicVillages.MODID, "discard_bin")));
                     }
-                    sendOverview(ctx, menu);
+                    // Every kept count of this village is dropped, so the change shows at once. The screen already
+                    // shows the new limit itself; a burst of edits is counted again at most every few ticks.
+                    com.alex.test.village.building.StorageOverview.forget(village.getVillageId());
+                    if (OverviewAsks.ask(ctx.player().getUUID(), menu.containerId, level.getServer().getTickCount())
+                            != OverviewAsks.Answer.DROP) {
+                        sendOverview(ctx, menu, true);
+                    }
                 }));
         // The Stock tab's Enchanter page: book orders (BookOrders).
         registrar.playToServer(
@@ -948,12 +954,23 @@ public final class ModPayloads {
         return village == null || mayManage(ctx.player(), village) ? menu : null;
     }
 
+    /**
+     * The screen's ask for the Overview: dropped when the player asked a moment ago ({@link OverviewAsks}),
+     * counted fresh for a newly opened screen, otherwise answered from the room's last count.
+     */
+    private static void askOverview(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
+                                    @javax.annotation.Nullable StorageRoomMenu menu) {
+        if (menu == null || !(ctx.player() instanceof ServerPlayer player)) return;
+        OverviewAsks.Answer answer = OverviewAsks.ask(player.getUUID(), menu.containerId, player.server.getTickCount());
+        if (answer != OverviewAsks.Answer.DROP) sendOverview(ctx, menu, answer == OverviewAsks.Answer.FRESH);
+    }
+
     /** The Overview tab's counts for the player's open storage screen (storage plan 12-21). */
     private static void sendOverview(net.neoforged.neoforge.network.handling.IPayloadContext ctx,
-                                     @javax.annotation.Nullable StorageRoomMenu menu) {
+                                     @javax.annotation.Nullable StorageRoomMenu menu, boolean fresh) {
         if (menu == null || !(ctx.player() instanceof ServerPlayer player)) return;
-        PacketDistributor.sendToPlayer(player, com.alex.test.village.building.StorageOverview.build(
-                player.serverLevel(), menu.serverStorage(), menu.frameId()));
+        PacketDistributor.sendToPlayer(player, com.alex.test.village.building.StorageOverview.answer(
+                player.serverLevel(), menu.serverStorage(), menu.frameId(), fresh));
     }
 
     private interface StockChange {
