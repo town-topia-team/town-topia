@@ -160,6 +160,41 @@ class BackupFoldersTest {
     }
 
     @Test
+    void aFileTheGameHasOpenIsStillCopied() throws IOException {
+        Path from = Files.writeString(root.resolve("r.0.0.mca"), "region");
+        try (var open = java.nio.channels.FileChannel.open(from, java.nio.file.StandardOpenOption.READ,
+                java.nio.file.StandardOpenOption.WRITE)) {
+            BackupFolders.copyChecked(from, root.resolve("copy.mca"));
+        }
+        assertEquals("region", Files.readString(root.resolve("copy.mca")));
+    }
+
+    @Test
+    void aFinishedBackupGetsItsNameOnceAScannerLetsGoOfItsFiles() throws Exception {
+        Path partial = backup("2026-01-01_10-00-00_A_00000001" + BackupFolders.PARTIAL);
+        Path named = root.resolve("2026-01-01_10-00-00_A_00000001");
+        var scanner = Files.newInputStream(partial.resolve("village.nbt"));
+        Thread letsGo = new Thread(() -> {
+            try {
+                Thread.sleep(150);
+                scanner.close();
+            } catch (IOException | InterruptedException ignored) {
+            }
+        });
+        letsGo.start();
+        BackupFolders.rename(partial, named);
+        letsGo.join();
+        assertEquals(List.of("2026-01-01_10-00-00_A_00000001"), left());
+        assertTrue(Files.isRegularFile(named.resolve("village.nbt")));
+    }
+
+    @Test
+    void aRenameThatNeverWorksIsAnErrorNotAnEndlessWait() {
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+                () -> BackupFolders.rename(root.resolve("gone"), root.resolve("named")));
+    }
+
+    @Test
     void aSteadyFileIsCopiedWhole() throws IOException {
         byte[] bytes = new byte[300_000];
         for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (i * 31);
