@@ -290,9 +290,10 @@ public final class RaidManager {
     @Nullable private BlockPos challengeCamp;
     /** Its raiders this session (not saved: they join again when their chunks load). */
     private final Set<UUID> challengeRaiders = new HashSet<>();
-    /** Wins against each kind of raid (a trophy for the first and every fifth), and trophies seen hung. */
+    /** Wins against each kind of raid (a trophy for the first and every fifth). */
     private final Map<RaidFaction, Integer> factionWins = new java.util.EnumMap<>(RaidFaction.class);
-    private final Set<RaidFaction> trophiesHung = java.util.EnumSet.noneOf(RaidFaction.class);
+    /** The trophy kinds hanging in the Town Hall: their fame is a bonus of its own on top of {@link #fame}. */
+    private final TrophyFame trophyFame = new TrophyFame();
     /** Checks between looks at the Town Hall's walls for trophies (once a minute). */
     private static final int TROPHY_CHECK_EVERY = 60;
     /** A challenge raid's march order sits above vanilla's own walk through the village. */
@@ -374,7 +375,8 @@ public final class RaidManager {
 
     public Stage stage() { return stage; }
 
-    public int fame() { return fame; }
+    /** The village's fame: from raids (fading) plus the trophy bonus (see {@link TrophyFame}). */
+    public int fame() { return RaidMath.totalFame(fame, trophyFame.bonus()); }
 
     /** Raids this village has won over its whole life (the Overview's Raids card). */
     public int raidsWon() {
@@ -391,13 +393,13 @@ public final class RaidManager {
     /** Fame draws visitors: fame/4 percent more chance of nomads each morning. */
     public double fameNomadBonus() {
         ensureLoaded();
-        return fame / 400.0;
+        return fame() / 400.0;
     }
 
     /** From 50 fame, nomad groups can be one bigger. */
     public int fameGroupBonus() {
         ensureLoaded();
-        return fame >= 50 ? 1 : 0;
+        return fame() >= 50 ? 1 : 0;
     }
 
     /** The raid bar is up: the fight bar stays hidden meanwhile. */
@@ -745,7 +747,7 @@ public final class RaidManager {
         }
         long steps = (day - fameDecayDay) / FAME_FADE_DAYS;
         if (steps <= 0) return;
-        fame = (int) Math.max(0, fame - steps);
+        fame = RaidMath.fade(fame, steps);
         fameDecayDay += steps * FAME_FADE_DAYS;
     }
 
@@ -935,7 +937,7 @@ public final class RaidManager {
         recentFactions.add(0, faction);
         while (recentFactions.size() > RECENT_FACTIONS) recentFactions.remove(recentFactions.size() - 1);
         RaidCensus census = RaidCensus.of(village, level);
-        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame);
+        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame());
         budget = forcedBudget > 0 ? forcedBudget
                 : RaidMath.budget(threat, census.defense(), RaidCensus.difficultyScale(level.getDifficulty()));
         if (forcedBudget <= 0 && raidsSeen == 0) budget = Math.min(budget, FIRST_RAID_BUDGET);
@@ -1883,7 +1885,7 @@ public final class RaidManager {
     /** The waves for the current omen level, from the village as it is now. */
     private void planOmenWaves(ServerLevel level, RandomGenerator rng) {
         RaidCensus census = RaidCensus.of(village, level);
-        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame);
+        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame());
         Difficulty difficulty = level.getDifficulty();
         int difficultyIndex = difficulty == Difficulty.HARD ? 2 : difficulty == Difficulty.NORMAL ? 1 : 0;
         budget = RaidOmenMath.strength(threat, census.defense(), RaidCensus.difficultyScale(difficulty), omenLevel);
@@ -2340,7 +2342,7 @@ public final class RaidManager {
                         : Tr.c("chat.dynamicvillages.raid.over.raid", "Raid over: %1$s · %2$s", resultName(result), facts));
         logOver(level, faction, result, facts);
         LOGGER.info("[Raid {}] over: {} ({} beaten, {} got away, {} villager deaths), fame {}",
-                shortId(), result.label(), beaten, escaped, deaths, fame);
+                shortId(), result.label(), beaten, escaped, deaths, fame());
         if (omen) {
             if (result.isWin() && omenSpoilsHeld) {
                 RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.YELLOW,
@@ -3267,13 +3269,22 @@ public final class RaidManager {
 
     /** Each different trophy hung in the Town Hall adds fame, once. */
     private void checkTrophyWall(ServerLevel level) {
-        for (RaidFaction kind : RaidTrophies.hungInTownHall(village, level)) {
-            if (!trophiesHung.add(kind)) continue;
-            fame = Math.min(RaidMath.MAX_FAME, fame + 2);
+        // While it hangs: a bonus of its own (TrophyFame) that never fades, counted again from what hangs now, so
+        // taking a trophy down and hanging it again gains nothing. Nothing changes while the wall cannot be looked at.
+        Set<RaidFaction> hung = RaidTrophies.hungInTownHall(village, level);
+        if (hung == null) return;
+        TrophyFame.Change change = trophyFame.update(hung);
+        if (change.none()) return;
+        dirty();
+        for (RaidFaction kind : change.added()) {
             RaidMessages.important(village, level, RaidMessages.MARK_WIN, ChatFormatting.GOLD,
                     Tr.c("chat.dynamicvillages.raid.trophy_hung", "The %s hangs in the Town Hall. The village is prouder: +2 fame.",
                             RaidTrophies.itemFor(kind).getDescription()), null);
-            dirty();
+        }
+        for (RaidFaction kind : change.removed()) {
+            RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GRAY,
+                    Tr.c("chat.dynamicvillages.raid.trophy_gone", "The %s no longer hangs in the Town Hall: -2 fame.",
+                            RaidTrophies.itemFor(kind).getDescription()), null);
         }
     }
 
@@ -3396,7 +3407,7 @@ public final class RaidManager {
         parts.add(raidersBeaten(beaten));
         if (stacksLost > 0) parts.add(stacksStolen(stacksLost));
         parts.add(died(deaths));
-        parts.add(Tr.c("chat.dynamicvillages.raid.over.fame", "fame %s", fame));
+        parts.add(Tr.c("chat.dynamicvillages.raid.over.fame", "fame %s", fame()));
         Component facts = RaidMessages.joined(parts, " · ");
         RaidMessages.result(village, level, result.isWin() ? RaidMessages.MARK_WIN : RaidMessages.MARK_DEATH,
                 result.isWin() ? ChatFormatting.GREEN : ChatFormatting.RED,
@@ -3405,7 +3416,7 @@ public final class RaidManager {
         logOver(level, RaidFaction.CHALLENGE, result, facts);
         if (result.isWin()) awardTrophy(level, RaidFaction.CHALLENGE);
         LOGGER.info("[Raid {}] challenge over: {} ({} beaten, {} deaths), fame {}", shortId(), result.label(),
-                beaten, deaths, fame);
+                beaten, deaths, fame());
         dirty();
     }
 
@@ -3650,7 +3661,7 @@ public final class RaidManager {
                 .append(" nextRaidDay=").append(schedule.nextRaidDay())
                 .append(" firstDay=").append(schedule.firstDay())
                 .append(" mayorUsed=").append(mayorUsed)
-                .append(" fame=").append(fame)
+                .append(" fame=").append(fame()).append(" trophyFame=").append(trophyFame.bonus())
                 .append(" raids=").append(raidsSeen);
         if (stage != Stage.IDLE) {
             out.append(" budget=").append(budget).append(" tier=").append(tier)
@@ -3685,10 +3696,10 @@ public final class RaidManager {
     /** Threat, defense and budget for the village as it is now. */
     public String threatReport(ServerLevel level) {
         RaidCensus census = RaidCensus.of(village, level);
-        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame);
+        int threat = RaidMath.threat(census.villagers(), census.wealth(), fame());
         int raidBudget = RaidMath.budget(threat, census.defense(), RaidCensus.difficultyScale(level.getDifficulty()));
         return String.format("villagers=%d wealth=%.0f fame=%d threat=%d defense=%.1f defenders=%d budget=%d tier=%d size='%s'",
-                census.villagers(), census.wealth(), fame, threat, census.defense(), census.defenders(),
+                census.villagers(), census.wealth(), fame(), threat, census.defense(), census.defenders(),
                 raidBudget, RaidMath.tier(threat), RaidMath.sizeWord(raidBudget, census.defense()));
     }
 
@@ -3848,8 +3859,8 @@ public final class RaidManager {
         for (Map.Entry<RaidFaction, Integer> entry : factionWins.entrySet()) wins.putInt(entry.getKey().name(), entry.getValue());
         tag.put("factionWins", wins);
         ListTag hung = new ListTag();
-        for (RaidFaction kind : trophiesHung) hung.add(StringTag.valueOf(kind.name()));
-        tag.put("trophiesHung", hung);
+        for (RaidFaction kind : trophyFame.hanging()) hung.add(StringTag.valueOf(kind.name()));
+        tag.put("trophiesHanging", hung);
         tag.putBoolean("challengeActive", challengeActive);
         tag.putInt("challengeVanillaId", challengeVanillaId);
         if (challengeTag != null) tag.putUUID("challengeTag", challengeTag);
@@ -3985,9 +3996,14 @@ public final class RaidManager {
         factionWins.clear();
         CompoundTag wins = tag.getCompound("factionWins");
         for (String key : wins.getAllKeys()) factionWins.put(RaidFaction.byName(key), wins.getInt(key));
-        trophiesHung.clear();
-        ListTag hung = tag.getList("trophiesHung", Tag.TAG_STRING);
-        for (int i = 0; i < hung.size(); i++) trophiesHung.add(RaidFaction.byName(hung.getString(i)));
+        boolean oldTrophies = !tag.contains("trophiesHanging", Tag.TAG_LIST);
+        ListTag hung = tag.getList(oldTrophies ? "trophiesHung" : "trophiesHanging", Tag.TAG_STRING);
+        Set<RaidFaction> kinds = java.util.EnumSet.noneOf(RaidFaction.class);
+        for (int i = 0; i < hung.size(); i++) kinds.add(RaidFaction.byName(hung.getString(i)));
+        trophyFame.set(kinds);
+        // An older save added each kind's 2 into fame for good: move it into the trophy bonus. The next look at the
+        // wall (once a minute) takes it away for any kind no longer hanging.
+        if (oldTrophies) fame = Math.max(0, fame - TrophyFame.bonusFor(kinds.size()));
         challengeActive = tag.getBoolean("challengeActive");
         challengeVanillaId = tag.contains("challengeVanillaId") ? tag.getInt("challengeVanillaId") : -1;
         challengeTag = tag.hasUUID("challengeTag") ? tag.getUUID("challengeTag") : null;

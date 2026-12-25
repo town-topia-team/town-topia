@@ -1883,6 +1883,7 @@
   "chat.dynamicvillages.raid.captive.rescued": "%1$s freed %2$s! The kidnappers have lost their prize.",
   "chat.dynamicvillages.raid.trophy": "A trophy for the Town Hall: the %s is waiting for you. Hang it in an item frame there.",
   "chat.dynamicvillages.raid.trophy_hung": "The %s hangs in the Town Hall. The village is prouder: +2 fame.",
+  "chat.dynamicvillages.raid.trophy_gone": "The %s no longer hangs in the Town Hall: -2 fame.",
   "chat.dynamicvillages.raid.challenge_start": "The Bad Omen brought a raid to the village! Win it for double fame and spoils.",
   "chat.dynamicvillages.raid.over.fame": "fame %s",
   "chat.dynamicvillages.raid.over.challenge": "Challenge over: %1$s · %2$s",

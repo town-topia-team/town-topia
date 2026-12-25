@@ -403,6 +403,14 @@ final class VillageBuildings {
         return saved != null && "town_hall".equals(saved.type());
     }
 
+    /** A saved Town Hall that is not back yet (after a load, or its room failing its scan): it may still come back. */
+    boolean townHallWaiting() {
+        for (Map.Entry<UUID, SavedBuilding> entry : savedBuildingMarkers.entrySet()) {
+            if ("town_hall".equals(entry.getValue().type()) && !buildings.containsKey(entry.getKey())) return true;
+        }
+        return false;
+    }
+
     /** Where this Town Hall's marker frame hangs: the live building's, else its saved marker's. */
     @Nullable
     BlockPos townHallFramePos(UUID frameId) {

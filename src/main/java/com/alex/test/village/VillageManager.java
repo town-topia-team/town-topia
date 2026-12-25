@@ -1699,6 +1699,11 @@ public final class VillageManager {
         return buildings.hasSavedTownHall(frameId);
     }
 
+    /** A saved Town Hall not back yet that may still come back (see {@link VillageBuildings#townHallWaiting}). */
+    public boolean townHallWaiting() {
+        return buildings.townHallWaiting();
+    }
+
     /** A saved Dig Site still coming back after a world load (see VillageBuildings). */
     public boolean savedDigSiteLoading() {
         return buildings.savedDigSiteLoading();

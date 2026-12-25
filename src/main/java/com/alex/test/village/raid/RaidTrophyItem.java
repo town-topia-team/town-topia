@@ -36,7 +36,7 @@ public final class RaidTrophyItem extends Item {
         tooltip.add(Component.literal("Won by beating the " + faction.label().toLowerCase(java.util.Locale.ROOT) + ".")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.literal("Hang it in an item frame inside").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("the Town Hall: +2 fame, once").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("for each kind of trophy.").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("the Town Hall: +2 fame for each").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.literal("kind hanging there, while it hangs.").withStyle(ChatFormatting.GRAY));
     }
 }

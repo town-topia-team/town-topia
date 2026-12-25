@@ -23,6 +23,16 @@ public final class RaidMath {
 
     private RaidMath() {}
 
+    /** The village's fame with the trophy bonus on top, never more than {@link #MAX_FAME}. */
+    public static int totalFame(int fame, int trophyBonus) {
+        return Math.max(0, Math.min(MAX_FAME, Math.max(0, fame) + Math.max(0, trophyBonus)));
+    }
+
+    /** Fame after fading this many points (never below 0). */
+    public static int fade(int fame, long steps) {
+        return (int) Math.max(0, fame - Math.max(0, steps));
+    }
+
     /**
      * Grown villagers, plus storage wealth (never counting for more than the
      * villagers do), plus fame.

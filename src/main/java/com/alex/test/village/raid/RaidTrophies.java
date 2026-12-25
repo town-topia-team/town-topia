@@ -105,15 +105,40 @@ final class RaidTrophies {
         return door;
     }
 
-    /** Which kinds of trophy hang in item frames inside the Town Hall right now. */
+    /**
+     * Which kinds of trophy hang in item frames inside the Town Hall right now; null when that cannot be told now (its
+     * land or the entities on it not loaded, a Town Hall that is there but not valid, or a saved one not back yet), so
+     * nothing hung is taken for gone. None at all when the village has no Town Hall.
+     */
+    @Nullable
     static Set<RaidFaction> hungInTownHall(VillageManager village, ServerLevel level) {
         Set<RaidFaction> hung = EnumSet.noneOf(RaidFaction.class);
         TownHallBuilding hall = townHall(village);
-        if (hall == null) return hung;
-        for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, hall.roomBox().inflate(1.5, 1.0, 1.5))) {
+        if (hall == null) {
+            for (Building building : village.getBuildings()) {
+                if (building instanceof TownHallBuilding) return null;           // there, not valid just now
+            }
+            return village.townHallWaiting() ? null : hung;
+        }
+        net.minecraft.world.phys.AABB box = hall.roomBox().inflate(1.5, 1.0, 1.5);
+        if (!entitiesLoaded(level, box)) return null;
+        for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, box)) {
             if (frame.getItem().getItem() instanceof RaidTrophyItem trophy) hung.add(trophy.faction());
         }
         return hung;
+    }
+
+    /** Whether every chunk the box touches is loaded with its entities (item frames are entities). */
+    private static boolean entitiesLoaded(ServerLevel level, net.minecraft.world.phys.AABB box) {
+        int minX = net.minecraft.util.Mth.floor(box.minX) >> 4, maxX = net.minecraft.util.Mth.floor(box.maxX) >> 4;
+        int minZ = net.minecraft.util.Mth.floor(box.minZ) >> 4, maxZ = net.minecraft.util.Mth.floor(box.maxZ) >> 4;
+        for (int cx = minX; cx <= maxX; cx++) {
+            for (int cz = minZ; cz <= maxZ; cz++) {
+                if (!level.hasChunk(cx, cz) || !level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz)))
+                    return false;
+            }
+        }
+        return true;
     }
 
     @Nullable
