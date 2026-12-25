@@ -196,15 +196,33 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         return hurt;
     }
 
-    /** Killed or sent away: no lid stays open, and what is still in the bag goes back. */
+    /**
+     * Killed or sent away: no lid stays open, and what is still in the bag goes back. Not when it changes dimension
+     * (that removal "destroys" too): Minecraft has already copied it, bag and all, into the other world.
+     */
     @Override
     public void remove(RemovalReason reason) {
         if (reason.shouldDestroy() && level() instanceof ServerLevel server) {
             if (goal != null) goal.closeLid(server);
             // Taken out of the world by something else (a world set to Peaceful): nothing in the bag is lost.
-            if (RaidLoot.isCarrying(this)) RaidLoot.giveBack(server, this);
+            boolean gone = reason == RemovalReason.KILLED || reason == RemovalReason.DISCARDED;
+            if (gone && RaidLoot.isCarrying(this)) RaidLoot.giveBack(server, this);
         }
         super.remove(reason);
+    }
+
+    /**
+     * Never through a portal. The raid lives in its village's dimension: a thief that ran into a Nether portal
+     * took its bag along and could be beaten there for the same goods again.
+     */
+    @Override
+    public boolean canUsePortal(boolean allowPassengers) {
+        return false;
+    }
+
+    @Override
+    public boolean canChangeDimensions(Level from, Level to) {
+        return false;
     }
 
     @Override
