@@ -782,8 +782,8 @@ public final class EnchanterActivity extends WorkActivity {
      * enchanter ({@link EnchanterTrance.Hold}, the same rule their own game shows
      * it by) get a short Darkness, topped up while they stay. It eases in and out
      * by itself, about two seconds after they step back, and leaves the enchanter
-     * in sight. Creative and spectator players see the trance without it, and so
-     * does anyone it is turned off for ({@link EnchanterDarkness}).
+     * in sight. Creative players too; spectators see the trance without it, and
+     * so does anyone it is turned off for ({@link EnchanterDarkness}).
      */
     private void darkenNearby(Context ctx) {
         NpcEntity npc = ctx.npc();

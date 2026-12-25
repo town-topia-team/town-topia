@@ -121,7 +121,7 @@ public final class ClientConfig {
             BUILDER
                     .comment(
                             "Your screen goes dark (Darkness) while you stand close to an Enchanter writing a book.",
-                            "Turned off, you still see its trance, without the Darkness. Creative players never get it.",
+                            "Turned off, you still see its trance, without the Darkness.",
                             "The server can turn it off for everyone (enchanterDarkness in towntopia-common.toml).")
                     .define("darknessFromEnchanter", true);
 

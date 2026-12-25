@@ -65,8 +65,8 @@ public final class Config {
             BUILDER
                     .comment(
                             "While an Enchanter writes a book, players who stand close and watch it",
-                            "get a short Darkness. Creative and spectator players never do, and each",
-                            "player can turn it off for themselves in their own client settings.",
+                            "get a short Darkness. Each player can turn it off for themselves in",
+                            "their own client settings.",
                             "Turned off, nobody gets it; the trance still plays.")
                     .define("enchanterDarkness", true);
 

@@ -14,7 +14,7 @@ import java.util.UUID;
  * Who gets the trance's Darkness ({@code EnchanterActivity.darkenNearby}). The server's
  * {@code enchanterDarkness} setting turns it off for everyone; each player can also turn it off for
  * themselves (their own {@code darknessFromEnchanter} client setting, which their game sends on joining
- * and when it changes: {@code EnchanterDarknessPayload}). Creative and spectator players never get it.
+ * and when it changes: {@code EnchanterDarknessPayload}). Creative players get it too, spectators never.
  */
 public final class EnchanterDarkness {
 
@@ -25,7 +25,7 @@ public final class EnchanterDarkness {
 
     /** Whether a writing enchanter's trance may darken this player's screen. */
     public static boolean darkens(ServerPlayer player) {
-        return Config.enchanterDarkness() && !player.isCreative() && !player.isSpectator()
+        return Config.enchanterDarkness() && !player.isSpectator()
                 && !OPTED_OUT.contains(player.getUUID());
     }
 
