@@ -393,12 +393,14 @@ public final class VillagerDiary {
 
     /**
      * The book names of every villager on a village's saved roster: running, paused and not yet loaded villages
-     * (at world start most are still waiting for their dimension). Null when they can't be read.
+     * (at world start most are still waiting for their dimension). Null when they can't be read, and when there is no
+     * village at all: a village file that could not be read looks the same, and would cost every villager their diary.
      */
     @Nullable
     private static Set<String> livingBooks(MinecraftServer server) {
         try {
-            return DiaryCleanup.livingBooks(com.alex.test.village.VillageManagerRegistry.get(server).rosters());
+            var rosters = com.alex.test.village.VillageManagerRegistry.get(server).rosters();
+            return rosters.isEmpty() ? null : DiaryCleanup.livingBooks(rosters);
         } catch (RuntimeException e) {
             LOGGER.warn("[VillagerDiary] Could not read the villages, so no diary book is cleaned up this time: {}",
                     e.toString());
