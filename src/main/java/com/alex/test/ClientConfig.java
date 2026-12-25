@@ -117,6 +117,14 @@ public final class ClientConfig {
                             "Only you see it.")
                     .define("showCraftingBubbles", true);
 
+    private static final ModConfigSpec.BooleanValue ENCHANTER_DARKNESS =
+            BUILDER
+                    .comment(
+                            "Your screen goes dark (Darkness) while you stand close to an Enchanter writing a book.",
+                            "Turned off, you still see its trance, without the Darkness. Creative players never get it.",
+                            "The server can turn it off for everyone (enchanterDarkness in towntopia-common.toml).")
+                    .define("darknessFromEnchanter", true);
+
     /**
      * Each line the look-at tooltips (Jade, WTHIT, The One Probe) can show for a villager, a nomad or a building token,
      * with its key in the [lookAtTooltips] section, whether it is on at first, and its comment.
@@ -261,6 +269,11 @@ public final class ClientConfig {
     /** Whether this player sees what villagers are making above their stations; on until the config has loaded. */
     public static boolean showCraftingBubbles() {
         return !SPEC.isLoaded() || SHOW_CRAFTING_BUBBLES.get();
+    }
+
+    /** Whether this player takes the Enchanter's Darkness (the server is told: EnchanterDarknessSync); on until the config has loaded. */
+    public static boolean enchanterDarkness() {
+        return !SPEC.isLoaded() || ENCHANTER_DARKNESS.get();
     }
 
     private ClientConfig() {}

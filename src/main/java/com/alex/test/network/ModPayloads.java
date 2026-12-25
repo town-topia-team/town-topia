@@ -79,6 +79,13 @@ public final class ModPayloads {
         RanchRoomPayloads.register(registrar);
         MayorBuildingPayloads.register(registrar);
         MayorBookPayloads.register(registrar);
+        registrar.playToServer(EnchanterDarknessPayload.TYPE, EnchanterDarknessPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    // The player's own choice, for their own screen: nothing to check against.
+                    if (ctx.player() instanceof ServerPlayer player) {
+                        com.alex.test.village.villagers.enchanter.EnchanterDarkness.setWanted(player, payload.on());
+                    }
+                }));
         BuilderDeskPayloads.register(registrar);
         BuilderPlanPayloads.register(registrar);
         BuildOrderPayloads.register(registrar);

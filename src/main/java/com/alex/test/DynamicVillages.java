@@ -352,6 +352,7 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.register(com.alex.test.village.names.VillageWelcome.class);
         NeoForge.EVENT_BUS.register(com.alex.test.network.VillagerDiaryPayloads.class);
         NeoForge.EVENT_BUS.register(com.alex.test.town.MayorBookMarks.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.enchanter.EnchanterDarkness.class);
         NeoForge.EVENT_BUS.register(com.alex.test.command.ConsoleChatRelay.class);
         NeoForge.EVENT_BUS.register(com.alex.test.command.SpawnedVillagers.class);
         // Villages on players' map mods (Diorama, Xaero's, JourneyMap); each map mod is optional.

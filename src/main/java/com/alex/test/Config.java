@@ -61,6 +61,15 @@ public final class Config {
                             "it. Turned off, they hide for as long as it is near.")
                     .define("ignoreStillMonsters", true);
 
+    private static final ModConfigSpec.BooleanValue ENCHANTER_DARKNESS =
+            BUILDER
+                    .comment(
+                            "While an Enchanter writes a book, players who stand close and watch it",
+                            "get a short Darkness. Creative and spectator players never do, and each",
+                            "player can turn it off for themselves in their own client settings.",
+                            "Turned off, nobody gets it; the trance still plays.")
+                    .define("enchanterDarkness", true);
+
     private static final ModConfigSpec.BooleanValue VILLAGE_DELETE =
             BUILDER
                     .comment(
@@ -294,6 +303,11 @@ public final class Config {
     /** Whether villagers carry on when a monster has stood still and hurt nobody for a while. */
     public static boolean ignoreStillMonsters() {
         return !SPEC.isLoaded() || IGNORE_STILL_MONSTERS.getAsBoolean();
+    }
+
+    /** Whether a writing Enchanter's trance may give players Darkness at all. */
+    public static boolean enchanterDarkness() {
+        return !SPEC.isLoaded() || ENCHANTER_DARKNESS.getAsBoolean();
     }
 
     /** Whether operators have {@code /village delete}. */

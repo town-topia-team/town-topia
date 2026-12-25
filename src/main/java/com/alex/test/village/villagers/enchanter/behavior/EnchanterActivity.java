@@ -6,6 +6,7 @@ import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.villagers.enchanter.EnchanterDarkness;
 import com.alex.test.village.villagers.enchanter.EnchanterTrance;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageDays;
@@ -781,13 +782,16 @@ public final class EnchanterActivity extends WorkActivity {
      * enchanter ({@link EnchanterTrance.Hold}, the same rule their own game shows
      * it by) get a short Darkness, topped up while they stay. It eases in and out
      * by itself, about two seconds after they step back, and leaves the enchanter
-     * in sight. Creative players too; spectators see the trance without it.
+     * in sight. Creative and spectator players see the trance without it, and so
+     * does anyone it is turned off for ({@link EnchanterDarkness}).
      */
     private void darkenNearby(Context ctx) {
         NpcEntity npc = ctx.npc();
+        // Players who logged out or left this world while it wrote.
+        entranced.keySet().removeIf(id -> ctx.level().getPlayerByUUID(id) == null);
         for (net.minecraft.server.level.ServerPlayer player : ctx.level().players()) {
             UUID id = player.getUUID();
-            int stage = player.isSpectator() ? EnchanterTrance.FREE
+            int stage = !EnchanterDarkness.darkens(player) ? EnchanterTrance.FREE
                     : entranced.computeIfAbsent(id, key -> new EnchanterTrance.Hold()).update(npc, player, DARK_INTERVAL);
             if (stage == EnchanterTrance.FREE) entranced.remove(id);
             if (stage != EnchanterTrance.TAKEN || !entranced.get(id).lookedAt()) continue;
