@@ -11,6 +11,7 @@ import com.alex.test.network.VillageLogPayloads;
 import com.alex.test.town.BuildingInstanceEntry;
 import com.alex.test.town.MayorBook;
 import com.alex.test.town.MayorStatsSnapshot;
+import com.alex.test.village.building.RanchBuilding;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.ClaimRank;
 import com.alex.test.village.claims.LandView;
@@ -403,6 +404,9 @@ final class OverviewTab extends MayorPart {
                     ? BuildingsPage.isDigSite(first)
                     ? Tr.s("screen.dynamicvillages.mayor.overview.no_pit", "the pit or its fence changed")
                     : Tr.s("screen.dynamicvillages.mayor.overview.no_room", "no room found")
+                    : first.status() == BuildingInstanceEntry.Status.TOO_SMALL
+                    ? Tr.s("screen.dynamicvillages.mayor.overview.pen_too_small", "only %1$s tiles, pens now need %2$s. Make it bigger.",
+                            first.roomTiles(), RanchBuilding.REQUIRED_TILES)
                     : Tr.s("screen.dynamicvillages.mayor.overview.unreachable", "villagers can't reach it");
             out.add(new Problem(stopped.size() == 1
                     ? Tr.s("screen.dynamicvillages.mayor.overview.stopped_one", "%1$s stopped counting: %2$s", first.type(), why)

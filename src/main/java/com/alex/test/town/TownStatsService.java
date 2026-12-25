@@ -203,6 +203,8 @@ public final class TownStatsService {
                                                   Map<java.util.UUID, String> names) {
         BuildingInstanceEntry.Status status = !building.isShapeValid() ? BuildingInstanceEntry.Status.NO_ROOM
                 : !building.isAccessValid() ? BuildingInstanceEntry.Status.UNREACHABLE
+                : building instanceof com.alex.test.village.building.RanchBuilding ranch && ranch.isTooSmall()
+                ? BuildingInstanceEntry.Status.TOO_SMALL
                 : BuildingInstanceEntry.Status.OPERATIONAL;
         int capacity = 0;
         int bedsFound = 0;

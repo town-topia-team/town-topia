@@ -3092,8 +3092,12 @@ final class VillageBuildings {
                 nowValid ? "ready" : "stopped",
                 nowValid ? Tr.c("log.dynamicvillages.building.ready", "%s is ready", buildingName(building))
                         : Tr.c("log.dynamicvillages.building.stopped", "%s stopped working", buildingName(building)),
-                nowValid ? null : Tr.c("log.dynamicvillages.building.stopped.detail",
-                        "It no longer has everything it needs. Its token is off until it does."));
+                nowValid ? null : building instanceof RanchBuilding ranch && ranch.isTooSmall()
+                        ? Tr.c("log.dynamicvillages.building.stopped.pen_too_small",
+                                "The pen is only %1$s tiles and needs at least %2$s. Make it bigger.",
+                                ranch.getNavMeshBlocks().size(), RanchBuilding.REQUIRED_TILES)
+                        : Tr.c("log.dynamicvillages.building.stopped.detail",
+                                "It no longer has everything it needs. Its token is off until it does."));
     }
 
     /**

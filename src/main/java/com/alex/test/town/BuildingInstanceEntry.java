@@ -51,7 +51,9 @@ public record BuildingInstanceEntry(
         /** The scan found no room behind the door. */
         NO_ROOM,
         /** Villagers cannot walk to the door. */
-        UNREACHABLE
+        UNREACHABLE,
+        /** A Ranch pen under the tiles a pen needs ({@code RanchBuilding.REQUIRED_TILES}); {@code roomTiles} has its size. */
+        TOO_SMALL
     }
 
     /** A villager whose claimed bed is in the house; {@code missing} when that bed is gone. */

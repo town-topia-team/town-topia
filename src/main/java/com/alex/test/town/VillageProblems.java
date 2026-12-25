@@ -3,6 +3,7 @@ package com.alex.test.town;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.building.RanchBuilding;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,12 +48,13 @@ public final class VillageProblems {
         return out;
     }
 
-    /** Buildings whose room is gone or that villagers cannot reach. */
+    /** Buildings whose room is gone, that villagers cannot reach, or a Ranch pen under the tiles a pen needs. */
     public static List<Building> stopped(VillageManager village) {
         List<Building> out = new ArrayList<>();
         for (Building building : village.getBuildings()) {
-            // The same two questions as a building's status in the Mayor's list (TownStatsService).
-            if (!building.isShapeValid() || !building.isAccessValid()) out.add(building);
+            // The same questions as a building's status in the Mayor's list (TownStatsService).
+            if (!building.isShapeValid() || !building.isAccessValid()
+                    || building instanceof RanchBuilding ranch && ranch.isTooSmall()) out.add(building);
         }
         return out;
     }

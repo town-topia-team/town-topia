@@ -63,6 +63,15 @@ public final class RanchBuilding extends EnclosureBuilding {
         return super.isValid() && navMeshBlocks.size() >= REQUIRED_TILES;
     }
 
+    /**
+     * A closed pen that is registered but under {@link #REQUIRED_TILES}: one made
+     * before the minimum went from 12 to 24, or one whose fence moved in. It keeps
+     * its token but the Rancher leaves it alone until it is made bigger.
+     */
+    public boolean isTooSmall() {
+        return isShapeValid() && navMeshBlocks.size() < REQUIRED_TILES;
+    }
+
     /** How many animals of one species this pen supports. */
     public int capacityPerSpecies() {
         return Math.max(2, navMeshBlocks.size() / TILES_PER_ANIMAL);

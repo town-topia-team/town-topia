@@ -681,6 +681,10 @@ final class BuildingsPage extends MayorPart {
                     DENIED, width, DENIED);
             case UNREACHABLE -> addWrapped(lines, Tr.s("screen.dynamicvillages.mayor.unreachable", "Not working: villagers can't walk to its door from the village."),
                     DENIED, width, DENIED);
+            case TOO_SMALL -> addWrapped(lines, Tr.s("screen.dynamicvillages.mayor.pen_too_small",
+                            "Not working: the pen has only %1$s tiles, and pens now need at least %2$s. The Rancher won't feed, shear or milk here until you make it bigger.",
+                            entry.roomTiles(), com.alex.test.village.building.RanchBuilding.REQUIRED_TILES),
+                    DENIED, width, DENIED);
             case OPERATIONAL -> {
                 if (post) addWrapped(lines, Tr.s("screen.dynamicvillages.mayor.guards_patrol_within_12_blocks_of", "Guards patrol within 12 blocks of this post."), MUTED, width, 0);
             }
