@@ -42,9 +42,33 @@ public final class MayorBookMarks {
         long now = server.overworld().getGameTime();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             VillageManager village = player.isSpectator() ? null : MayorBook.villageAround(player);
+            if (village != null && !showsMark(player)) {
+                // Nothing of theirs shows the mark: no problems worked out. Only their first visit is noted, as before.
+                noteFirstVisit(player, village);
+                village = null;
+            }
             tell(player, village == null ? MayorBookPayloads.Mark.NONE : markFor(player, village,
                     problems.computeIfAbsent(village, each -> VillageProblems.lasting(each, now))));
         }
+    }
+
+    /**
+     * Where the mark is drawn: on the Mayor's Book (anywhere in the inventory, the other hand included) and on the tabs
+     * of the Mayor's window, which opens at the Mayor without a Book too.
+     */
+    private static boolean showsMark(ServerPlayer player) {
+        return MayorBook.carries(player) || player.containerMenu instanceof MayorStatsMenu;
+    }
+
+    /**
+     * What {@link #markFor} notes for a player who does not carry the Book: what the village had done when they first
+     * came ({@link MayorBookData#newSteps}), so steps finished before they take the Book still mark it. Once per village.
+     */
+    private static void noteFirstVisit(ServerPlayer player, VillageManager village) {
+        MayorBookData data = MayorBookData.get(player.server);
+        if (data.knowsFirstVisit(player, village.getVillageId())) return;
+        if (village.isAwaitingInitialize() || !MayorBook.hasWorkingHall(village)) return;
+        data.newSteps(player, village, data.tickSteps(village));
     }
 
     private static MayorBookPayloads.Mark markFor(ServerPlayer player, VillageManager village, Set<String> problems) {

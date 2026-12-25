@@ -126,6 +126,10 @@ public final class StorageLimits extends SavedData {
      */
     public void tick(VillageManager village, ServerLevel level) {
         if (village == VillageManager.INSTANCE) return;
+        if (!pruned) {
+            pruned = true;
+            forgetMissing(level.getServer());
+        }
         if ((level.getGameTime() + (village.getVillageId().hashCode() & 0x7fff)) % CHECK_EVERY != 0) return;
         long today = VillageDays.dayIndex(level.getDayTime());
         UUID id = village.getVillageId();
@@ -349,6 +353,55 @@ public final class StorageLimits extends SavedData {
     }
 
     // =========================================================================
+    // Deleted villages
+    // =========================================================================
+
+    /** Whether the villages this store knows were checked against the village list since the world loaded. */
+    private boolean pruned;
+
+    /** Forgets a village's limits and days ({@code VillageManagerRegistry.deleteVillage}); its backup keeps them. */
+    public void forget(UUID village) {
+        boolean had = limits.remove(village) != null;
+        had |= lastClearDay.remove(village) != null;
+        had |= lastNoticeDay.remove(village) != null;
+        if (had) setDirty();
+    }
+
+    /**
+     * Once after the world loads: forgets the villages the village list no longer has (deleted before this was kept
+     * tidy, or lost with their save). Waiting and paused villages are on the list too.
+     */
+    private void forgetMissing(MinecraftServer server) {
+        java.util.Set<UUID> known = new java.util.HashSet<>();
+        for (com.alex.test.village.VillageManagerRegistry.NameOf village
+                : com.alex.test.village.VillageManagerRegistry.get(server).villageNames()) {
+            known.add(village.villageId());
+        }
+        if (known.isEmpty()) return;   // no list to go by: forget nothing
+        java.util.Set<UUID> gone = new java.util.HashSet<>(limits.keySet());
+        gone.addAll(lastClearDay.keySet());
+        gone.addAll(lastNoticeDay.keySet());
+        gone.removeAll(known);
+        if (gone.isEmpty()) return;
+        for (UUID id : gone) forget(id);
+        DynamicVillages.LOGGER.info("[StorageLimits] forgot the limits of {} village(s) that no longer exist.", gone.size());
+    }
+
+    /** One village's entry, in the layout of {@link #save}, for its delete backup; null when it has nothing. */
+    @javax.annotation.Nullable
+    public CompoundTag saveVillage(UUID village) {
+        if (!limits.containsKey(village) && !lastClearDay.containsKey(village) && !lastNoticeDay.containsKey(village)) {
+            return null;
+        }
+        return entry(village);
+    }
+
+    /** Puts back what {@link #saveVillage} gave, when a deleted village is restored. */
+    public void restoreVillage(CompoundTag entry) {
+        if (read(this, entry)) setDirty();
+    }
+
+    // =========================================================================
     // Saving
     // =========================================================================
 
@@ -358,40 +411,46 @@ public final class StorageLimits extends SavedData {
         java.util.Set<UUID> ids = new java.util.LinkedHashSet<>(limits.keySet());
         ids.addAll(lastClearDay.keySet());
         ids.addAll(lastNoticeDay.keySet());
-        for (UUID id : ids) {
-            CompoundTag entry = new CompoundTag();
-            entry.putUUID("village", id);
-            CompoundTag items = new CompoundTag();
-            limits.getOrDefault(id, Map.of()).forEach(items::putInt);
-            entry.put("limits", items);
-            Long day = lastClearDay.get(id);
-            if (day != null) entry.putLong("cleared_day", day);
-            Long notice = lastNoticeDay.get(id);
-            if (notice != null) entry.putLong("notice_day", notice);
-            villages.add(entry);
-        }
+        for (UUID id : ids) villages.add(entry(id));
         tag.put("villages", villages);
         return tag;
+    }
+
+    /** One village's limits and days. */
+    private CompoundTag entry(UUID id) {
+        CompoundTag entry = new CompoundTag();
+        entry.putUUID("village", id);
+        CompoundTag items = new CompoundTag();
+        limits.getOrDefault(id, Map.of()).forEach(items::putInt);
+        entry.put("limits", items);
+        Long day = lastClearDay.get(id);
+        if (day != null) entry.putLong("cleared_day", day);
+        Long notice = lastNoticeDay.get(id);
+        if (notice != null) entry.putLong("notice_day", notice);
+        return entry;
     }
 
     private static StorageLimits load(CompoundTag tag, HolderLookup.Provider registries) {
         StorageLimits data = new StorageLimits();
         ListTag villages = tag.getList("villages", Tag.TAG_COMPOUND);
-        for (int i = 0; i < villages.size(); i++) {
-            CompoundTag entry = villages.getCompound(i);
-            if (!entry.hasUUID("village")) continue;
-            UUID id = entry.getUUID("village");
-            CompoundTag items = entry.getCompound("limits");
-            if (!items.isEmpty()) {
-                Map<String, Integer> saved = new LinkedHashMap<>();
-                for (String key : items.getAllKeys()) {
-                    saved.put(key, Math.max(0, Math.min(MAX_LIMIT, items.getInt(key))));
-                }
-                data.limits.put(id, saved);
-            }
-            if (entry.contains("cleared_day", Tag.TAG_LONG)) data.lastClearDay.put(id, entry.getLong("cleared_day"));
-            if (entry.contains("notice_day", Tag.TAG_LONG)) data.lastNoticeDay.put(id, entry.getLong("notice_day"));
-        }
+        for (int i = 0; i < villages.size(); i++) read(data, villages.getCompound(i));
         return data;
+    }
+
+    /** Reads one village's entry into {@code data}; false when it names no village. */
+    private static boolean read(StorageLimits data, CompoundTag entry) {
+        if (!entry.hasUUID("village")) return false;
+        UUID id = entry.getUUID("village");
+        CompoundTag items = entry.getCompound("limits");
+        if (!items.isEmpty()) {
+            Map<String, Integer> saved = new LinkedHashMap<>();
+            for (String key : items.getAllKeys()) {
+                saved.put(key, Math.max(0, Math.min(MAX_LIMIT, items.getInt(key))));
+            }
+            data.limits.put(id, saved);
+        }
+        if (entry.contains("cleared_day", Tag.TAG_LONG)) data.lastClearDay.put(id, entry.getLong("cleared_day"));
+        if (entry.contains("notice_day", Tag.TAG_LONG)) data.lastNoticeDay.put(id, entry.getLong("notice_day"));
+        return true;
     }
 }

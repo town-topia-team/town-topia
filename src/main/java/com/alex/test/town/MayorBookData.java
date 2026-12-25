@@ -127,6 +127,12 @@ public final class MayorBookData extends SavedData {
         return done & ~memory.stepsSeen;
     }
 
+    /** Whether {@link #newSteps} has already noted what this village had done when the player first came. */
+    boolean knowsFirstVisit(ServerPlayer player, UUID villageId) {
+        VillageMemory memory = villageMemory(player, villageId);
+        return memory != null && memory.stepsSeen >= 0;
+    }
+
     void sawSteps(ServerPlayer player, VillageManager village, int done) {
         if (newSteps(player, village, done) == 0) return;
         makeVillageMemory(player, village.getVillageId()).stepsSeen |= done;

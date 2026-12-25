@@ -166,6 +166,10 @@ final class VillageRestore {
             ticks = 0; // The people get their own wait.
             VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
             registry.restoreVillage(level, backup.getCompound("registry"));
+            if (backup.contains(VillageBackup.STORAGE_LIMITS, Tag.TAG_COMPOUND)) {
+                com.alex.test.village.building.StorageLimits.get(level.getServer())
+                        .restoreVillage(backup.getCompound(VillageBackup.STORAGE_LIMITS));
+            }
             joinRealmOwner(registry, registry.get(backup.getUUID("village")));
             for (FrameBack frame : framesBack) registry.onFrameTokenLeaving(frame.level(), frame.at()); // Every token is looked at again.
             return false;

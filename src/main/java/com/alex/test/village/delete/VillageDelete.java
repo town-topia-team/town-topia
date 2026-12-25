@@ -379,6 +379,8 @@ public final class VillageDelete {
         // A raid warning or a Bad Omen countdown may still have its bar up; nothing would take it down after this.
         village.raids().clearBar();
         registry.deleteVillage(id);
+        // Its storage limits are in the backup (VillageBackup.write) and come back with a restore.
+        com.alex.test.village.building.StorageLimits.get(server).forget(id);
         for (Entity person : people) {
             if (person instanceof LivingEntity living && living.isSleeping()) living.stopSleeping(); // Frees the bed.
             person.discard();

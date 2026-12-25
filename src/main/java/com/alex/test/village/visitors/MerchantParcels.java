@@ -34,11 +34,26 @@ public final class MerchantParcels extends SavedData {
                 new SavedData.Factory<>(MerchantParcels::new, MerchantParcels::load, null), DATA_NAME);
     }
 
-    /** Keeps {@code stack} for {@code player} (a copy). */
+    /**
+     * Keeps {@code stack} for {@code player} (a copy), topping up a kept stack of the same item first, so a player
+     * outbid many times while away is owed a few full stacks, not one entry per bid. Nothing kept ever expires: the
+     * only way to shorten the list would be to throw away what a player is owed.
+     */
     public static void keep(MinecraftServer server, UUID player, ItemStack stack) {
         if (stack.isEmpty()) return;
         MerchantParcels p = get(server);
-        p.owed.computeIfAbsent(player, k -> new ArrayList<>()).add(stack.copy());
+        List<ItemStack> list = p.owed.computeIfAbsent(player, k -> new ArrayList<>());
+        ItemStack rest = stack.copy();
+        for (ItemStack kept : list) {
+            if (rest.isEmpty()) break;
+            if (!ItemStack.isSameItemSameComponents(kept, rest)) continue;
+            int room = kept.getMaxStackSize() - kept.getCount();
+            if (room <= 0) continue;
+            int moved = Math.min(room, rest.getCount());
+            kept.grow(moved);
+            rest.shrink(moved);
+        }
+        if (!rest.isEmpty()) list.add(rest);
         p.setDirty();
     }
 

@@ -92,6 +92,9 @@ final class VillageBackup {
      */
     static final String DIMENSION = "TownTopiaDimension";
 
+    /** The village's storage limits ({@code StorageLimits.saveVillage}); absent when it had none, and in older backups. */
+    static final String STORAGE_LIMITS = "storageLimits";
+
     private static void markDimension(CompoundTag tag, Entity entity) {
         tag.putString(DIMENSION, entity.level().dimension().location().toString());
     }
@@ -114,6 +117,8 @@ final class VillageBackup {
         if (registry == null) throw new IOException("the village isn't in the saved data");
         CompoundTag out = new CompoundTag();
         out.put("registry", registry);
+        CompoundTag limits = com.alex.test.village.building.StorageLimits.get(server).saveVillage(id);
+        if (limits != null) out.put(STORAGE_LIMITS, limits);
         out.putUUID("village", id);
         out.putString("name", name);
         out.putString("deletedBy", by);
