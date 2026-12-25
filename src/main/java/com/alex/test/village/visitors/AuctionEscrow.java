@@ -7,7 +7,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -116,19 +115,19 @@ public final class AuctionEscrow extends SavedData {
         long now = server.overworld().getGameTime();
         for (UUID id : e.ledger.due(now, GRACE)) {
             UUID merchant = e.ledger.merchant(id);
-            ItemStack lot = lotItem(server, e.ledger.lot(id));
+            String lotId = e.ledger.lot(id);
+            ItemStack lot = lotItem(server, lotId);
             Map<UUID, Integer> left = e.ledger.settle(id);
             e.setDirty();
             if (left == null) continue;
             UUID winner = lot.isEmpty() ? null : e.ledger.winner(left);
             if (winner != null) {
                 int bid = left.get(winner);
-                Component name = lot.getHoverName();
                 MerchantParcels.give(server, winner, lot);
                 ServerPlayer p = server.getPlayerList().getPlayer(winner);
                 if (p != null) p.sendSystemMessage(Tr.c("chat.dynamicvillages.merchant.auction.won_late",
                         "The merchant left before he could say it, but you won his auction: %1$s, for your %2$s emeralds.",
-                        name, bid).withStyle(net.minecraft.ChatFormatting.GOLD));
+                        MerchantGames.lotName(lotId), bid).withStyle(net.minecraft.ChatFormatting.GOLD));
                 DynamicVillages.LOGGER.info("Auction {} of merchant {} was never settled: the lot went to {} for {} emeralds",
                         id, merchant, winner, bid);
                 continue;

@@ -60,7 +60,7 @@ public final class MerchantGames {
     /**
      * This auction in {@link AuctionEscrow}, which holds each player's top bid (players in creative pay nothing, are
      * owed nothing); null when none is held there. Gone from there while his auction is open: it was settled without
-     * him (every bid paid back), so he pays nothing.
+     * him (the winner has the lot, or every bid was paid back), so he hands out and pays nothing.
      */
     private UUID auctionId;
     /** Bids saved on him by an older version: moved to {@link AuctionEscrow} on his next tick. */
@@ -336,8 +336,8 @@ public final class MerchantGames {
 
     /**
      * Brings his auction in line with {@link AuctionEscrow}. An open auction no longer held there was settled without
-     * him (every bid paid back): it closes with no sale and nothing paid. An open auction with none there (saved by an
-     * older version) gets one, with the bids saved on him; bids saved on him with no open auction go back.
+     * him (the winner has the lot, or every bid was paid back): it closes with no sale and nothing paid. An open auction
+     * with none there (saved by an older version) gets one, with the bids saved on him; bids saved on him with no open auction go back.
      */
     private void reconcile(ServerLevel level, VisitorEntity m) {
         var server = level.getServer();
