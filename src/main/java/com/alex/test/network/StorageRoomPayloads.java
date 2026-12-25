@@ -278,9 +278,51 @@ public final class StorageRoomPayloads {
 
     /**
      * One item of the Overview tab: what the village's storage rooms hold of it ({@code village}),
-     * what this room holds ({@code room}), and its keep-at-most limit, or -1 for none.
+     * what this room holds ({@code room}), and its keep-at-most limit, or -1 for none. Those two counts are
+     * what the village may use. {@code player} and {@code playerRoom} are the same places' items it may not
+     * use (a player's own, or another village's); {@code other} and {@code otherPlayer} are the village's
+     * chests outside its storage rooms, split the same way.
      */
-    public record OverviewRow(ResourceLocation item, int village, int room, int limit) {}
+    public record OverviewRow(ResourceLocation item, int village, int room, int limit,
+                              int player, int playerRoom, int other, int otherPlayer) {
+        public OverviewRow(ResourceLocation item, int village, int room, int limit) {
+            this(item, village, room, limit, 0, 0, 0, 0);
+        }
+
+        public OverviewRow withLimit(int newLimit) {
+            return new OverviewRow(item, village, room, newLimit, player, playerRoom, other, otherPlayer);
+        }
+
+        /** Which of the four extra counts are sent: most items have none of them. */
+        private int extraMask() {
+            return (player != 0 ? 1 : 0) | (playerRoom != 0 ? 2 : 0) | (other != 0 ? 4 : 0) | (otherPlayer != 0 ? 8 : 0);
+        }
+
+        static OverviewRow read(FriendlyByteBuf buf) {
+            ResourceLocation item = buf.readResourceLocation();
+            int village = buf.readVarInt(), room = buf.readVarInt(), limit = buf.readVarInt() - 1;
+            int mask = buf.readVarInt();
+            int player = (mask & 1) != 0 ? buf.readVarInt() : 0;
+            int playerRoom = (mask & 2) != 0 ? buf.readVarInt() : 0;
+            int other = (mask & 4) != 0 ? buf.readVarInt() : 0;
+            int otherPlayer = (mask & 8) != 0 ? buf.readVarInt() : 0;
+            return new OverviewRow(item, village, room, limit, player, playerRoom, other, otherPlayer);
+        }
+
+        void write(FriendlyByteBuf buf) {
+            buf.writeResourceLocation(item);
+            buf.writeVarInt(village);
+            buf.writeVarInt(room);
+            // Shifted by one: a VarInt is cheapest for small positive numbers, and -1 means none.
+            buf.writeVarInt(limit + 1);
+            int mask = extraMask();
+            buf.writeVarInt(mask);
+            if ((mask & 1) != 0) buf.writeVarInt(player);
+            if ((mask & 2) != 0) buf.writeVarInt(playerRoom);
+            if ((mask & 4) != 0) buf.writeVarInt(other);
+            if ((mask & 8) != 0) buf.writeVarInt(otherPlayer);
+        }
+    }
 
     /**
      * The Overview tab's state: slots used and slots in all of this room's containers and in the
@@ -303,10 +345,7 @@ public final class StorageRoomPayloads {
                 int rooms = buf.readVarInt(), bins = buf.readVarInt(), binItems = buf.readVarInt();
                 int count = Math.min(buf.readVarInt(), 4096);
                 List<OverviewRow> rows = new ArrayList<>();
-                for (int i = 0; i < count; i++) {
-                    rows.add(new OverviewRow(buf.readResourceLocation(), buf.readVarInt(), buf.readVarInt(),
-                            buf.readVarInt() - 1));
-                }
+                for (int i = 0; i < count; i++) rows.add(OverviewRow.read(buf));
                 return new OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots, rooms, bins,
                         binItems, rows);
             }
@@ -320,13 +359,7 @@ public final class StorageRoomPayloads {
                 buf.writeVarInt(payload.bins());
                 buf.writeVarInt(payload.binItems());
                 buf.writeVarInt(payload.rows().size());
-                for (OverviewRow row : payload.rows()) {
-                    buf.writeResourceLocation(row.item());
-                    buf.writeVarInt(row.village());
-                    buf.writeVarInt(row.room());
-                    // Shifted by one: a VarInt is cheapest for small positive numbers, and -1 means none.
-                    buf.writeVarInt(row.limit() + 1);
-                }
+                for (OverviewRow row : payload.rows()) row.write(buf);
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

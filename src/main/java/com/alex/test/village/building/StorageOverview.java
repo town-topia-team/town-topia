@@ -2,6 +2,7 @@ package com.alex.test.village.building;
 
 import com.alex.test.network.StorageRoomPayloads;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.tokens.VillageItemOwnership;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -11,9 +12,10 @@ import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -23,8 +25,12 @@ import java.util.UUID;
  * kept for {@value #KEEP_TICKS} ticks and answers every ask for the same room meanwhile ({@link #answer}), so
  * many players, or a client that asks too often, do not each make the server count every slot again.
  *
- * <p>Items count the way villagers count them ({@link StorageBuilding#countItem}): only what they
- * may use. Discard bins are not storage, so they only show as a total at the bottom.
+ * <p>Each item is counted twice over: what the village may use ({@link StorageBuilding#mayUse}, the way
+ * villagers count it) and what it may not, such as a player's own items. That second count is shown
+ * only: nothing here changes who owns an item. The village's chests outside its storage rooms (the
+ * merchant stall's barrels, the tavern's guest chest) are counted on their own, so the storage totals
+ * stay as they were. Discard bins are not storage, so they only show as a
+ * total at the bottom.
  */
 public final class StorageOverview {
     /** Most item kinds sent; a village past this shows the biggest piles. */
@@ -77,11 +83,13 @@ public final class StorageOverview {
         }
         if (!rooms.contains(room)) rooms.add(room);
 
-        Map<Item, int[]> counts = new LinkedHashMap<>();
+        OverviewTally<Item> tally = new OverviewTally<>();
+        Set<Object> counted = new HashSet<>();
         int roomUsed = 0, roomSlots = 0, villageUsed = 0, villageSlots = 0, bins = 0, binItems = 0;
         for (StorageBuilding each : rooms) {
             boolean here = each == room;
             for (StorageInventory inventory : StorageBuilding.inventories(level, loaded(level, each.getFunctionalBlocks()))) {
+                counted.add(inventory.key());
                 for (int slot = 0; slot < inventory.size(); slot++) {
                     ItemStack stack = inventory.peek(slot);
                     villageSlots++;
@@ -89,10 +97,7 @@ public final class StorageOverview {
                     if (stack.isEmpty()) continue;
                     villageUsed++;
                     if (here) roomUsed++;
-                    if (!each.mayUse(level, stack)) continue;
-                    int[] count = counts.computeIfAbsent(stack.getItem(), ignored -> new int[2]);
-                    count[0] += stack.getCount();
-                    if (here) count[1] += stack.getCount();
+                    tally.storage(stack.getItem(), stack.getCount(), each.mayUse(level, stack), here);
                 }
             }
             for (StorageInventory bin : StorageBuilding.binInventories(level, loaded(level, each.getDiscardBlocks()))) {
@@ -103,20 +108,58 @@ public final class StorageOverview {
 
         Map<Item, Integer> limits = village == null ? Map.of()
                 : StorageLimits.get(level.getServer()).limits(village.getVillageId());
+        countOtherChests(level, village, counted, tally);
         // An item with a limit stays listed when none is left, so its limit can still be changed.
-        for (Item item : limits.keySet()) counts.computeIfAbsent(item, ignored -> new int[2]);
+        for (Item item : limits.keySet()) tally.keep(item);
 
-        List<Map.Entry<Item, int[]>> sorted = new ArrayList<>(counts.entrySet());
-        sorted.sort((a, b) -> Integer.compare(b.getValue()[0], a.getValue()[0]));
         List<StorageRoomPayloads.OverviewRow> rows = new ArrayList<>();
-        for (Map.Entry<Item, int[]> entry : sorted) {
-            if (rows.size() >= MAX_KINDS) break;
+        for (Map.Entry<Item, int[]> entry : tally.top(MAX_KINDS)) {
             ResourceLocation id = BuiltInRegistries.ITEM.getKey(entry.getKey());
-            rows.add(new StorageRoomPayloads.OverviewRow(id, entry.getValue()[0], entry.getValue()[1],
-                    limits.getOrDefault(entry.getKey(), -1)));
+            int[] count = entry.getValue();
+            rows.add(new StorageRoomPayloads.OverviewRow(id, count[OverviewTally.VILLAGE], count[OverviewTally.ROOM],
+                    limits.getOrDefault(entry.getKey(), -1), count[OverviewTally.PLAYER],
+                    count[OverviewTally.PLAYER_ROOM], count[OverviewTally.OTHER], count[OverviewTally.OTHER_PLAYER]));
         }
         return new StorageRoomPayloads.OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots,
                 rooms.size(), bins, binItems, List.copyOf(rows));
+    }
+
+    /**
+     * The village's chests and barrels outside its storage rooms: any its other buildings hold as their own
+     * blocks (today only the merchant stall's barrels, the sell box), and the chest the tavern's guests
+     * leave things in.
+     * Loaded chunks only. A chest already counted as storage ({@code counted}) is not counted again.
+     */
+    private static void countOtherChests(ServerLevel level, @Nullable VillageManager village, Set<Object> counted,
+                                         OverviewTally<Item> tally) {
+        if (village == null) return;
+        List<BlockPos> positions = new ArrayList<>();
+        for (Building building : village.getBuildings()) {
+            if (building instanceof StorageBuilding || !building.isValid()) continue;
+            positions.addAll(loaded(level, building.getFunctionalBlocks()));
+            if (building instanceof TavernBuilding tavern && roomLoaded(level, tavern)) {
+                BlockPos guestChest = tavern.containerInside(level);
+                if (guestChest != null) positions.add(guestChest);
+            }
+        }
+        for (StorageInventory inventory : StorageBuilding.inventories(level, positions)) {
+            if (!counted.add(inventory.key())) continue;
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                ItemStack stack = inventory.peek(slot);
+                if (stack.isEmpty()) continue;
+                tally.other(stack.getItem(), stack.getCount(), VillageItemOwnership.mayUse(stack, village));
+            }
+        }
+    }
+
+    /** Every chunk under the building's room is loaded, so looking through the room loads none. */
+    private static boolean roomLoaded(ServerLevel level, Building building) {
+        for (int x = building.minX >> 4; x <= building.maxX >> 4; x++) {
+            for (int z = building.minZ >> 4; z <= building.maxZ >> 4; z++) {
+                if (!level.hasChunk(x, z)) return false;
+            }
+        }
+        return true;
     }
 
     /** Server snapshots never load a chunk. */

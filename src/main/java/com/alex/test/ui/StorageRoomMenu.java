@@ -371,7 +371,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         for (int i = 0; i < rows.size(); i++) {
             StorageRoomPayloads.OverviewRow row = rows.get(i);
             if (row.item().equals(item)) {
-                rows.set(i, new StorageRoomPayloads.OverviewRow(item, row.village(), row.room(), limit));
+                rows.set(i, row.withLimit(limit));
                 found = true;
             }
         }

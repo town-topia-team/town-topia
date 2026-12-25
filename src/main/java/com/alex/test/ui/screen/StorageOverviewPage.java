@@ -31,7 +31,9 @@ import static com.alex.test.ui.screen.StorageUi.*;
 
 /**
  * The storage window's Overview tab (storage plan 12-21 rounds 1 and 2): every item in the village's
- * storage rooms with its count, how full the rooms are, and each item's keep-at-most limit.
+ * storage rooms with its count, how full the rooms are, and each item's keep-at-most limit. A switch shows
+ * all storage rooms, this room, or the village's other chests; player-owned items (which the village does
+ * not use) are marked blue and counted apart in the hover.
  *
  * <p>The counts come from the server ({@code StorageOverview}), asked when the tab opens and every
  * {@value #REFRESH_TICKS} ticks while it shows. A click on an item picks it for the limit box on
@@ -49,7 +51,11 @@ final class StorageOverviewPage {
     private final EditBox limitBox;
     private int left, top, right, bottom;
     private int scroll, refreshTimer;
-    private boolean thisRoom;
+    /** Which counts the grid shows: all storage rooms, this room, or the village's other chests. */
+    private static final int VIEW_ALL = 0, VIEW_ROOM = 1, VIEW_OTHER = 2;
+    private int view = VIEW_ALL;
+    /** Counts the village may not use (a player's own items): drawn in this blue, and as a blue corner. */
+    private static final int PLAYER_OWNED = 0xFF7FB2E5;
     @Nullable private Item picked;
     /** A short word under the limit box after Set or Remove; cleared on the next pick. */
     private String feedback = "";
@@ -119,7 +125,48 @@ final class StorageOverviewPage {
     private int colX(int c) { return cellsLeft() + c * (cellsWidth + 1) / columns; }
     private int totalRows() { return (shown.size() + columns() - 1) / columns(); }
     private int maxScroll() { return Math.max(0, totalRows() - visibleRows()); }
-    /** Under the two fullness bars and the All rooms / This room switch. */
+    /** The All rooms / This room / Other switch, under the two fullness bars. */
+    private int segmentY() { return top + 70; }
+
+    /** The switch's labels, in view order (VIEW_ALL, VIEW_ROOM, VIEW_OTHER). */
+    private static String[] segmentLabels() {
+        return new String[] {
+                Tr.s("screen.dynamicvillages.storage.overview.show_all", "All rooms"),
+                Tr.s("screen.dynamicvillages.storage.overview.show_room", "This room"),
+                Tr.s("screen.dynamicvillages.storage.overview.show_other", "Other")};
+    }
+
+    /**
+     * x and width of each switch part, as {x0, w0, x1, w1, ...}: each as wide as its label, the space left
+     * shared out, 2 px apart. Labels too long for that get equal parts (and are shortened when drawn).
+     */
+    private int[] segmentEdges(String[] labels) {
+        int x = sideX(), width = sideWidth(), n = labels.length;
+        int room = width - 2 * (n - 1), text = 0;
+        for (String label : labels) text += font.width(label);
+        int extra = room - text;
+        int[] edges = new int[2 * n];
+        int at = x;
+        for (int i = 0; i < n; i++) {
+            int w = extra >= 0 ? font.width(labels[i]) + extra / n : room / n;
+            if (i == n - 1) w = x + width - at;
+            edges[2 * i] = at;
+            edges[2 * i + 1] = w;
+            at += w + 2;
+        }
+        return edges;
+    }
+
+    /** The switch part under the mouse, or -1. */
+    private int segmentAt(double mouseX, double mouseY) {
+        int[] edges = segmentEdges(segmentLabels());
+        for (int i = 0; i < edges.length / 2; i++) {
+            if (inside(mouseX, mouseY, edges[2 * i], segmentY(), edges[2 * i + 1], 14)) return i;
+        }
+        return -1;
+    }
+
+    /** Under the two fullness bars and the All rooms / This room / Other switch. */
     private int pickTop() { return top + 92; }
     /** The limit box row, under the item card (40 high) and the "Keep at most" label. */
     private int limitRowY() { return pickTop() + 56; }
@@ -154,9 +201,14 @@ final class StorageOverviewPage {
         return null;
     }
 
-    /** The count this view shows: the whole village, or this room. */
+    /** The count this view shows of what the village may use: all storage, this room, or the other chests. */
     private int count(OverviewRow row) {
-        return thisRoom ? row.room() : row.village();
+        return view == VIEW_ROOM ? row.room() : view == VIEW_OTHER ? row.other() : row.village();
+    }
+
+    /** The same place's items the village may not use (a player's own). Shown only, never used. */
+    private int playerCount(OverviewRow row) {
+        return view == VIEW_ROOM ? row.playerRoom() : view == VIEW_OTHER ? row.otherPlayer() : row.player();
     }
 
     private static boolean over(OverviewRow row) {
@@ -169,13 +221,16 @@ final class StorageOverviewPage {
         for (OverviewRow row : menu.overview().rows()) {
             Item item = item(row.item());
             if (item == Items.AIR) continue;
-            // This room: only what is in it, but a limited item stays so its limit can be reached.
-            if (thisRoom && row.room() <= 0 && row.limit() < 0) continue;
+            // Only what is in the place shown. In storage a limited item stays, so its limit can be reached;
+            // limits are for storage rooms only, so the other chests show only what they hold.
+            boolean here = count(row) > 0 || playerCount(row) > 0;
+            if (!here && (view == VIEW_OTHER || row.limit() < 0)) continue;
             if (!query.isEmpty() && !name(item).toLowerCase(Locale.ROOT).contains(query)
                     && !row.item().toString().contains(query)) continue;
             shown.add(row);
         }
         shown.sort(Comparator.comparingInt((OverviewRow row) -> -count(row))
+                .thenComparingInt(row -> -playerCount(row))
                 .thenComparing(row -> name(item(row.item()))));
     }
 
@@ -219,7 +274,8 @@ final class StorageOverviewPage {
         if (shown.isEmpty()) {
             String empty = !search.getValue().isBlank()
                     ? Tr.s("screen.dynamicvillages.storage.no_item_matches", "No item matches")
-                    : thisRoom ? Tr.s("screen.dynamicvillages.storage.overview.room_empty", "This room is empty")
+                    : view == VIEW_ROOM ? Tr.s("screen.dynamicvillages.storage.overview.room_empty", "This room is empty")
+                    : view == VIEW_OTHER ? Tr.s("screen.dynamicvillages.storage.overview.other_empty", "Nothing in the other chests")
                     : Tr.s("screen.dynamicvillages.storage.empty", "Storage is empty");
             graphics.drawString(font, empty, gridLeft + 6, gridTop + 6, MUTED, false);
             return;
@@ -240,13 +296,19 @@ final class StorageOverviewPage {
                 graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, selected ? ROW_SELECTED : hover ? ROW_HOVER : ROW);
                 // A small gold corner: this item has a limit (and is within it).
                 if (row.limit() >= 0 && !over(row)) graphics.fill(x + 1, y + 1, x + 4, y + 4, GOLD);
+                // A small blue corner: some of this item here is player-owned (its count is in the hover).
+                int usable = count(row), owned = playerCount(row);
+                if (owned > 0) graphics.fill(x + w - 4, y + 1, x + w - 1, y + 4, PLAYER_OWNED);
                 // The icon a little up and left of the middle, so the count has its corner.
                 graphics.renderFakeItem(new ItemStack(item), x + (w - 16) / 2 - 1, y + (h - 16) / 2 - 1);
                 // The count inside the square's bottom right, above the icon (vanilla draws counts at z 200).
-                String count = shortCount(count(row));
+                // Only player-owned here: that count, in blue, rather than a 0.
+                boolean onlyOwned = usable == 0 && owned > 0;
+                String count = shortCount(onlyOwned ? owned : usable);
                 graphics.pose().pushPose();
                 graphics.pose().translate(0, 0, 200);
-                graphics.drawString(font, count, x + w - 1 - font.width(count), y + h - 9, 0xFFFFFFFF, true);
+                graphics.drawString(font, count, x + w - 1 - font.width(count), y + h - 9,
+                        onlyOwned ? PLAYER_OWNED : 0xFFFFFFFF, true);
                 graphics.pose().popPose();
             }
         }
@@ -272,11 +334,14 @@ final class StorageOverviewPage {
                         : Tr.s("screen.dynamicvillages.storage.overview.all_rooms", "All storage (%s rooms)", status.rooms()),
                 status.villageUsed(), status.villageSlots());
 
-        int half = (width - 2) / 2, segY = top + 70;
-        segment(graphics, font, x, segY, half, 14, Tr.s("screen.dynamicvillages.storage.overview.show_all", "All rooms"),
-                !thisRoom, inside(mouseX, mouseY, x, segY, half, 14));
-        segment(graphics, font, x + half + 2, segY, half, 14, Tr.s("screen.dynamicvillages.storage.overview.show_room", "This room"),
-                thisRoom, inside(mouseX, mouseY, x + half + 2, segY, half, 14));
+        int segY = segmentY();
+        String[] labels = segmentLabels();
+        int[] edges = segmentEdges(labels);
+        for (int i = 0; i < labels.length; i++) {
+            int segX = edges[2 * i], segW = edges[2 * i + 1];
+            segment(graphics, font, segX, segY, segW, 14, trim(font, labels[i], segW - 4),
+                    view == i, inside(mouseX, mouseY, segX, segY, segW, 14));
+        }
 
         int pickY = pickTop();
         // The bins footer sits at the bottom only when it clears everything above it; on a short window
@@ -505,6 +570,29 @@ final class StorageOverviewPage {
         return lines;
     }
 
+    /** What each part of the All rooms / This room / Other switch shows. */
+    private List<Component> segmentHelp(int segment) {
+        List<Component> lines = new ArrayList<>();
+        if (segment == VIEW_OTHER) {
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.title", "Other chests"));
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.1", "The village's chests outside its storage rooms:")
+                    .withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.stall", "- Merchant stall barrels")
+                    .withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.tavern", "- The tavern's guest chest")
+                    .withStyle(ChatFormatting.GRAY));
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.other.2", "Not in the storage totals; limits do not apply.")
+                    .withStyle(ChatFormatting.GRAY));
+        } else {
+            lines.add(Component.literal(segmentLabels()[segment]));
+        }
+        lines.add(Tr.c("screen.dynamicvillages.storage.overview.player_note", "Blue corner or blue count: player-owned items.")
+                .withStyle(ChatFormatting.BLUE));
+        lines.add(Tr.c("screen.dynamicvillages.storage.overview.player_note2", "The village does not use them.")
+                .withStyle(ChatFormatting.BLUE));
+        return lines;
+    }
+
     /** Returns the y under the last line drawn. */
     private int drawWrapped(GuiGraphics graphics, String text, int x, int y, int width, int maxY, int color) {
         for (FormattedCharSequence line : font.split(Component.literal(text), width)) {
@@ -526,6 +614,8 @@ final class StorageOverviewPage {
         for (Cut cut : cuts) {
             if (inside(mouseX, mouseY, cut.x(), cut.y(), cut.width(), 10)) return List.of(Component.literal(cut.full()));
         }
+        int segment = segmentAt(mouseX, mouseY);
+        if (segment >= 0) return segmentHelp(segment);
         OverviewRow row = rowAt(mouseX, mouseY);
         if (row == null) return null;
         Item item = item(row.item());
@@ -535,6 +625,26 @@ final class StorageOverviewPage {
                 .withStyle(ChatFormatting.GRAY));
         lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.room", "In this room: %s", exact(row.room()))
                 .withStyle(ChatFormatting.GRAY));
+        if (row.other() > 0) {
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.other", "In other chests: %s", exact(row.other()))
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (row.player() > 0 || row.playerRoom() > 0 || row.otherPlayer() > 0) {
+            lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_title", "Player-owned (the village does not use these):")
+                    .withStyle(ChatFormatting.BLUE));
+            if (row.player() > 0) {
+                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player", "In all storage: %s", exact(row.player()))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            if (row.playerRoom() > 0) {
+                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_room", "In this room: %s", exact(row.playerRoom()))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+            if (row.otherPlayer() > 0) {
+                lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.player_other", "In other chests: %s", exact(row.otherPlayer()))
+                        .withStyle(ChatFormatting.GRAY));
+            }
+        }
         if (row.limit() >= 0) {
             if (over(row)) {
                 lines.add(Tr.c("screen.dynamicvillages.storage.overview.tip.over", "Keep at most %1$s: %2$s over",
@@ -572,14 +682,10 @@ final class StorageOverviewPage {
     }
 
     boolean mouseClicked(double mouseX, double mouseY, boolean mayChange) {
-        int x = sideX(), width = sideWidth(), half = (width - 2) / 2, segY = top + 70;
-        if (inside(mouseX, mouseY, x, segY, half, 14)) {
-            thisRoom = false;
-            scroll = 0;
-            return true;
-        }
-        if (inside(mouseX, mouseY, x + half + 2, segY, half, 14)) {
-            thisRoom = true;
+        int x = sideX(), width = sideWidth();
+        int segment = segmentAt(mouseX, mouseY);
+        if (segment >= 0) {
+            view = segment;
             scroll = 0;
             return true;
         }
