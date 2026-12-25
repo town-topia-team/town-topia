@@ -59,6 +59,30 @@ class AuctionEscrowTest {
     }
 
     @Test
+    void theOneBidStillHeldAfterTheEndWonTheLot() {
+        var l = new AuctionEscrow.Ledger();
+        l.open(auction, merchant, 1000, "minecraft:elytra");
+        l.hold(auction, alex, 20);
+        l.hold(auction, sam, 25);
+        l.take(auction, alex);                         // outbid: paid back
+        assertEquals("minecraft:elytra", l.lot(auction));
+        assertEquals(sam, AuctionEscrow.Ledger.winner(l.settle(auction)));
+    }
+
+    @Test
+    void nobodyWinsWithNoBidOrWithMoreThanOneHeld() {
+        assertNull(AuctionEscrow.Ledger.winner(Map.of()));
+        assertNull(AuctionEscrow.Ledger.winner(Map.of(alex, 20, sam, 25)));
+    }
+
+    @Test
+    void anAuctionFromAnOlderVersionHasNoLot() {
+        var l = new AuctionEscrow.Ledger();
+        l.open(auction, merchant, 1000);
+        assertNull(l.lot(auction));
+    }
+
+    @Test
     void dueOnlyAGraceAfterTheEndWhichFollowsHisLeaveTime() {
         var l = new AuctionEscrow.Ledger();
         l.open(auction, merchant, 1000);

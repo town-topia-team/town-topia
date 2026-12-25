@@ -2,12 +2,15 @@ package com.alex.test.village.visitors;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
+import com.alex.test.entity.merchant.MerchantAuction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -22,9 +25,10 @@ import java.util.UUID;
  * The emeralds players have bid at a merchant's auction, kept with the world (one store, the overworld's) from the
  * moment they are taken, not only on the merchant. He pays them out as before: back when outbid, his when the lot is
  * sold. Each payout takes the bid out of here first, so nothing is paid twice. An auction he never settled (his chunk
- * never loaded again, his entity lost) is settled here {@link #GRACE} after its end: every bid still held goes back to
- * its player, the top bid too (the lot is not handed out on a guess), through {@link MerchantParcels} when they are away.
- * An auction missing from here was settled: the merchant, loaded again, closes it without paying anything.
+ * never loaded again, his entity lost) is settled here {@link #GRACE} after its end. Whoever is beaten is paid back at
+ * once, by a player or by a rival buyer, so the one bid still held is the winning one: its player gets the lot, through
+ * {@link MerchantParcels} when they are away. When the lot is not known (an auction from an older version) or more than
+ * one bid is held, every bid goes back instead: the lot is not handed out on a guess. An auction missing from here was settled: the merchant, loaded again, closes it without paying anything.
  */
 public final class AuctionEscrow extends SavedData {
 
@@ -41,10 +45,10 @@ public final class AuctionEscrow extends SavedData {
                 new SavedData.Factory<>(AuctionEscrow::new, AuctionEscrow::load, null), DATA_NAME);
     }
 
-    /** A new auction by {@code merchant}, ending (he leaves) at game time {@code end}. */
-    public static void open(MinecraftServer server, UUID auction, UUID merchant, long end) {
+    /** A new auction by {@code merchant} of the lot {@code lot} (its id), ending (he leaves) at game time {@code end}. */
+    public static void open(MinecraftServer server, UUID auction, UUID merchant, long end, String lot) {
         AuctionEscrow e = get(server);
-        e.ledger.open(auction, merchant, end);
+        e.ledger.open(auction, merchant, end, lot);
         e.setDirty();
     }
 
@@ -112,9 +116,23 @@ public final class AuctionEscrow extends SavedData {
         long now = server.overworld().getGameTime();
         for (UUID id : e.ledger.due(now, GRACE)) {
             UUID merchant = e.ledger.merchant(id);
+            ItemStack lot = lotItem(server, e.ledger.lot(id));
             Map<UUID, Integer> left = e.ledger.settle(id);
             e.setDirty();
             if (left == null) continue;
+            UUID winner = lot.isEmpty() ? null : Ledger.winner(left);
+            if (winner != null) {
+                int bid = left.get(winner);
+                Component name = lot.getHoverName();
+                MerchantParcels.give(server, winner, lot);
+                ServerPlayer p = server.getPlayerList().getPlayer(winner);
+                if (p != null) p.sendSystemMessage(Tr.c("chat.dynamicvillages.merchant.auction.won_late",
+                        "The merchant left before he could say it, but you won his auction: %1$s, for your %2$s emeralds.",
+                        name, bid).withStyle(net.minecraft.ChatFormatting.GOLD));
+                DynamicVillages.LOGGER.info("Auction {} of merchant {} was never settled: the lot went to {} for {} emeralds",
+                        id, merchant, winner, bid);
+                continue;
+            }
             int total = 0;
             for (var b : left.entrySet()) {
                 total += b.getValue();
@@ -129,6 +147,13 @@ public final class AuctionEscrow extends SavedData {
         }
     }
 
+    /** The lot of this id as a real item; empty when it is not known. */
+    private static ItemStack lotItem(MinecraftServer server, String id) {
+        for (MerchantAuction.Lot lot : MerchantAuction.LOTS)
+            if (lot.id().equals(id)) return MerchantGames.lotItem(server.overworld(), lot);
+        return ItemStack.EMPTY;
+    }
+
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         ListTag all = new ListTag();
@@ -137,6 +162,7 @@ public final class AuctionEscrow extends SavedData {
             one.putUUID("Auction", a.getKey());
             if (a.getValue().merchant != null) one.putUUID("Merchant", a.getValue().merchant);
             one.putLong("End", a.getValue().end);
+            if (a.getValue().lot != null) one.putString("Lot", a.getValue().lot);
             ListTag bids = new ListTag();
             for (var b : a.getValue().held.entrySet()) {
                 CompoundTag bid = new CompoundTag();
@@ -157,7 +183,8 @@ public final class AuctionEscrow extends SavedData {
             CompoundTag one = (CompoundTag) t;
             if (!one.hasUUID("Auction")) continue;
             UUID id = one.getUUID("Auction");
-            e.ledger.open(id, one.hasUUID("Merchant") ? one.getUUID("Merchant") : null, one.getLong("End"));
+            e.ledger.open(id, one.hasUUID("Merchant") ? one.getUUID("Merchant") : null, one.getLong("End"),
+                    one.contains("Lot", Tag.TAG_STRING) ? one.getString("Lot") : null);
             for (Tag b : one.getList("Held", Tag.TAG_COMPOUND)) {
                 CompoundTag bid = (CompoundTag) b;
                 if (bid.hasUUID("Player")) e.ledger.hold(id, bid.getUUID("Player"), bid.getInt("Emeralds"));
@@ -172,18 +199,34 @@ public final class AuctionEscrow extends SavedData {
         private static final class Entry {
             final UUID merchant;
             long end;
+            /** The lot's id; null when it is not known. */
+            final String lot;
             final Map<UUID, Integer> held = new LinkedHashMap<>();
 
-            Entry(UUID merchant, long end) {
+            Entry(UUID merchant, long end, String lot) {
                 this.merchant = merchant;
                 this.end = end;
+                this.lot = lot;
             }
         }
 
         private final Map<UUID, Entry> auctions = new LinkedHashMap<>();
 
-        public void open(UUID auction, UUID merchant, long end) {
-            auctions.putIfAbsent(auction, new Entry(merchant, end));
+        /** An auction whose lot is not known. */
+        public void open(UUID auction, UUID merchant, long end) { open(auction, merchant, end, null); }
+
+        public void open(UUID auction, UUID merchant, long end, String lot) {
+            auctions.putIfAbsent(auction, new Entry(merchant, end, lot));
+        }
+
+        public String lot(UUID auction) {
+            Entry e = auctions.get(auction);
+            return e == null ? null : e.lot;
+        }
+
+        /** Who won, of the bids still held after the end: the only one; null with none, or more than one. */
+        public static UUID winner(Map<UUID, Integer> held) {
+            return held.size() == 1 ? held.keySet().iterator().next() : null;
         }
 
         public boolean isOpen(UUID auction) { return auctions.containsKey(auction); }

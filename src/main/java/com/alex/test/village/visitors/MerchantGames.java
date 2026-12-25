@@ -201,7 +201,7 @@ public final class MerchantGames {
         AuctionEscrow.settle(level.getServer(), auctionId);     // an earlier one's leftovers, if any
         auction = MerchantAuction.start(m.getRandom()::nextInt, lot, level.getGameTime(), end, rivalNames(level, m));
         auctionId = UUID.randomUUID();
-        AuctionEscrow.open(level.getServer(), auctionId, m.getUUID(), auction.end());
+        AuctionEscrow.open(level.getServer(), auctionId, m.getUUID(), auction.end(), auction.lot().id());
         freeBids.clear();
         calls = 0;
         dirty = true;
@@ -351,7 +351,7 @@ public final class MerchantGames {
         boolean open = auction != null && !auction.closed();
         if (open && auctionId == null) {
             auctionId = UUID.randomUUID();
-            AuctionEscrow.open(server, auctionId, m.getUUID(), auction.end());
+            AuctionEscrow.open(server, auctionId, m.getUUID(), auction.end(), auction.lot().id());
         }
         if (!legacyHeld.isEmpty()) {
             for (var e : legacyHeld.entrySet()) {
