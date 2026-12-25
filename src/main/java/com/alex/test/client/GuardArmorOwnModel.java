@@ -26,7 +26,8 @@ import java.util.Map;
  * So each piece is drawn as vanilla draws it: plain boxes around the villager's head, body and limbs, grown by one
  * pixel (half a pixel for leggings, as vanilla's inner layer), with the humanoid sheet's box mapping. The limbs bend,
  * so an arm or leg is two boxes, each with its half of the sheet's limb: the upper half on the upper bone, the lower
- * half on the lower one, and they bend with it like the guard pieces do. Boots are the lower leg's box.
+ * half on the lower one, and they bend with it like the guard pieces do. Boots are the lower leg's box. As in vanilla a
+ * helmet has a second box half a pixel out (the sheet's hat), and leggings have a box round the body (their waist).
  * Built once per villager bone, render thread only.
  */
 final class GuardArmorOwnModel {
@@ -42,6 +43,7 @@ final class GuardArmorOwnModel {
     private record Box(int u, int v, int w, int h, int d) {}
 
     private static final Box HEAD = new Box(0, 0, 8, 8, 8);
+    private static final Box HAT = new Box(32, 0, 8, 8, 8);
     private static final Box BODY = new Box(16, 16, 8, 12, 4);
     private static final Box ARM = new Box(40, 16, 4, 12, 4);
     private static final Box LEG = new Box(0, 16, 4, 12, 4);
@@ -75,8 +77,11 @@ final class GuardArmorOwnModel {
             // Vanilla's helmet covers the top 8 pixels of the head; a villager's head is 10 tall.
             grow(min, max, OUTER);
             min[1] = Math.max(min[1], max[1] - (8 / 16.0 + 2 * OUTER));
-            return List.of(box(HEAD, false, min, max, true, true));
+            GeoCube helmet = box(HEAD, false, min, max, true, true);
+            grow(min, max, INNER);
+            return List.of(helmet, box(HAT, false, min, max, true, true));
         }
+        if (name.equals("armor_waist")) return fitted(BODY, false, biggest(bone), fallback, INNER, true, true);
         if (name.equals("armor_hips")) return fitted(BODY, false, biggest(bone), fallback, OUTER, true, true);
         if (name.endsWith("_forearm"))
             return lowerHalf(ARM, mirror, biggest(BentLimb.lowerOf(bone)), fallback, OUTER);

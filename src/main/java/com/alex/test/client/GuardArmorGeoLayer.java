@@ -175,7 +175,9 @@ public class GuardArmorGeoLayer<T extends NpcEntity> extends GeoRenderLayer<T> i
     private static final Map<String, List<Part>> PARTS = Map.of(
             "head", List.of(new Part(Piece.HELMET, "armor_head", null),
                             new Part(Piece.HELMET, "armor_feather", null)),
-            TORSO, List.of(new Part(Piece.CHESTPLATE, "armor_hips", null)),
+            // armor_waist: in none of the guard models, only drawn with an armor's own texture (GuardArmorOwnModel).
+            TORSO, List.of(new Part(Piece.LEGGINGS, "armor_waist", null),
+                            new Part(Piece.CHESTPLATE, "armor_hips", null)),
             "left_arm", limbArm("left"),
             "right_arm", limbArm("right"),
             "left_leg", limbLeg("left"),
