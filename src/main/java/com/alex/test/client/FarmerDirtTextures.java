@@ -160,6 +160,11 @@ public final class FarmerDirtTextures implements ResourceManagerReloadListener {
     public void onResourceManagerReload(ResourceManager resourceManager) {
         // Skin pictures and baked bones may change: what each skin shows of each face is read again (SkinFaces).
         SkinFaces.forget();
+        CubeWriter.forget();
+        OutfitRig.forget();
+        BentLimb.forget();
+        FastAnimationProcessor.forget();
+        com.alex.test.animation.RigBones.forget();
         TextureManager textures = Minecraft.getInstance().getTextureManager();
         DirtStagePlanner.TexelHeights heights = readRig(resourceManager);
         if (heights == null) LOGGER.warn("Dirt stages: could not read {}; farmers skip the in-between stages", RIG);

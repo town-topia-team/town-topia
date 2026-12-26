@@ -103,8 +103,15 @@ public enum Profession {
         return NONE;
     }
 
+    /**
+     * The list, kept once: values() makes a new copy at every call, and this is asked many times per villager per
+     * frame. Made at the first question, so jobs an add-on puts in the list are in it.
+     */
+    private static final class Kept {
+        static final Profession[] ALL = values();
+    }
+
     public static Profession fromNetworkId(int id) {
-        Profession[] values = values();
-        return id >= 0 && id < values.length ? values[id] : NONE;
+        return id >= 0 && id < Kept.ALL.length ? Kept.ALL[id] : NONE;
     }
 }

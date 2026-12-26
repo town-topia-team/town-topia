@@ -63,6 +63,15 @@ public final class FastPose {
     /** How long the self-check runs on a GeckoLib other than the stored codes' version. */
     static final int SELF_CHECK_SECONDS = 60;
 
+    /** {@code /villagerfps anim flat on|off}: in FULL, clips read as plain numbers ({@link FlatClip}) instead of through queues. */
+    public static volatile boolean flat = true;
+
+    /**
+     * {@code /villagerfps anim lean on|off} (12-25, step 1 of plan v5): numbers that never change in their clip are not
+     * searched, and only the bones that can move are put back to rest ({@link RigBones#loose}).
+     */
+    public static volatile boolean lean = true;
+
     /** Set by command; null = the game picks. */
     private static volatile Mode chosen;
     /** Set once something GeckoLib-side failed to link: GECKO until restart. */
@@ -256,7 +265,9 @@ public final class FastPose {
         Mode now = mode();
         String gecko = "GeckoLib " + geckoVersion;
         String line = switch (now) {
-            case FULL -> "Posing: full fast (our copy of GeckoLib's posing without its waste), " + gecko
+            case FULL -> "Posing: full fast (our copy of GeckoLib's posing without its waste, clips "
+                    + (flat ? "as plain numbers" + (lean ? ", nothing done for what cannot move; /villagerfps anim lean off, flat off to compare"
+                            : "; /villagerfps anim lean on") : "through queues; /villagerfps anim flat on") + "), " + gecko
                     + fingerprintWord() + selfCheckWord();
             case SAFE -> "Posing: safe fast (GeckoLib's own posing handed only the " + keyedBones().size()
                     + " bones the clips move), " + gecko + fingerprintWord() + selfCheckWord();
@@ -292,11 +303,20 @@ public final class FastPose {
     static long lookups, lookupMisses;
     private static long rests, restMisses;
     private static double worstRest;
+    private static long flats, flatMisses;
+    private static long idles, idleMisses;
+    private static FlatClip.Swept swept;
 
     /** Start checking for {@code seconds}; counts start again from zero. */
     public static void startCheck(int seconds) {
-        lookups = lookupMisses = rests = restMisses = 0;
+        startCheck(seconds, 40);
+    }
+
+    private static void startCheck(int seconds, int moments) {
+        lookups = lookupMisses = rests = restMisses = flats = flatMisses = idles = idleMisses = 0;
         worstRest = 0;
+        swept = FlatClip.sweep(moments);
+        LOGGER.info("[FastPose] {}", sweptWord());
         checkUntil = System.nanoTime() + seconds * 1_000_000_000L;
     }
 
@@ -312,7 +332,7 @@ public final class FastPose {
     private static void startSelfCheck() {
         selfCheckWanted = false;
         selfCheckRunning = true;
-        startCheck(SELF_CHECK_SECONDS);
+        startCheck(SELF_CHECK_SECONDS, 1);                  // few moments: it runs while somebody plays
         LOGGER.info("[FastPose] self-check started on GeckoLib {}: for {} s every villager drawn is also posed "
                 + "GeckoLib's way and compared", geckoVersion, SELF_CHECK_SECONDS);
     }
@@ -323,12 +343,12 @@ public final class FastPose {
             selfCheckWanted = true;          // no villager drawn in that minute: again when one is
             return;
         }
-        if (lookupMisses + restMisses > 0) {
+        if (lookupMisses + restMisses + flatMisses + swept.different() > 0) {
             selfCheckFailed = true;
             decided = Mode.SAFE;
-            LOGGER.warn("[FastPose] self-check on GeckoLib {}: {} of {} keyframe searches and {} of {} rest bones "
-                    + "differed from GeckoLib's own posing (biggest {}); safe posing until restart",
-                    geckoVersion, lookupMisses, lookups, restMisses, rests, worstRest);
+            LOGGER.warn("[FastPose] self-check on GeckoLib {}: {} of {} keyframe searches, {} of {} rest bones, {} of {} bone "
+                    + "moves and {} of {} clip numbers differed from GeckoLib's own posing (biggest rest {}); safe posing until restart",
+                    geckoVersion, lookupMisses, lookups, restMisses, rests, flatMisses, flats, swept.different(), swept.numbers(), worstRest);
         } else {
             selfCheckPassed = true;
             LOGGER.info("[FastPose] self-check on GeckoLib {} passed: {} keyframe searches and {} rest bones, "
@@ -345,12 +365,32 @@ public final class FastPose {
         }
     }
 
+    /** One keyed group of a bone worked out both ways, through GeckoLib's queues and by {@link FlatClip}. */
+    static void checkedFlat(boolean same) {
+        flats++;
+        if (!same) flatMisses++;
+    }
+
+    /** A track not asked again in the same tick; {@code same}: it had nothing to play still. If not, its clip starts up to a tick later. */
+    static void checkedIdle(boolean same) {
+        idles++;
+        if (!same) idleMisses++;
+    }
+
+    private static String sweptWord() {
+        return swept == null ? "" : "all " + swept.clips() + " clips gone over: " + swept.numbers() + " numbers, "
+                + swept.different() + " different" + (swept.left() > 0 ? ", " + swept.left() + " clips left to GeckoLib's way" : "");
+    }
+
     /** The check's counts so far, for chat. */
     public static String checkReport() {
         String when = checking() ? "Checking (still running): " : "Last check: ";
         return when + lookups + " keyframe searches, " + lookupMisses + " different; "
                 + rests + " bones left at rest, " + restMisses + " different"
                 + (restMisses > 0 ? String.format(" (biggest %.5f)", worstRest) : "")
+                + "; " + flats + " bone moves as plain numbers, " + flatMisses + " different"
+                + "; " + idles + " idle tracks not asked, " + idleMisses + " had begun"
+                + (swept == null ? "" : "; " + sweptWord())
                 + (lookups + rests == 0 ? ". Nothing checked yet: look at some villagers while it runs." : ".");
     }
 }

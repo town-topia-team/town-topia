@@ -263,6 +263,16 @@ final class DetailCull {
                 || ((hidden & PROPS_BIT) != 0 && PROPS.contains(name));
     }
 
+    /** What {@link #hidesBone} looks up about the bone {@code name}, for {@link #hidesKind}. */
+    static int kindOf(String name) {
+        return (FACE.contains(name) ? FACE_BIT : 0) | (PROPS.contains(name) ? PROPS_BIT : 0);
+    }
+
+    /** {@link #hidesBone} for a bone of {@code kind} ({@link #kindOf}). */
+    static boolean hidesKind(int kind) {
+        return (hidden & kind) != 0;
+    }
+
     /** The villager being drawn is in the crowd budget's far ranks (a stand-in, {@link StandIn}). */
     static boolean crowdFar() {
         return tierNow == CROWD_FAR;

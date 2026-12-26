@@ -3,6 +3,7 @@ package com.alex.test.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexMultiConsumer;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -43,7 +44,7 @@ import java.util.Map;
  * them: same render types in the same order, same colours, shimmer, light and hurt tint.
  *
  * <p>Only what records exactly: Minecraft's plain item models (overrides already picked, so a drawn
- * bow is its own model), with no tinted faces and no light baked in, and the plain shield. Banner
+ * bow is its own model), not coloured by the stack and with no light baked in, and the plain shield. Banner
  * shields, dyed or potion-tinted items, compass, clock, trident, spyglass and other mods' models go
  * Minecraft's way, and so does everything under a shader pack (Iris tags each held item itself).
  * Render thread only.
@@ -57,6 +58,8 @@ final class ReadyItem {
 
     /** Per item model, its ready copies by way of holding ({@link #slot}). Cleared on a resource reload. */
     private static final Map<BakedModel, Ready[]> READY = new IdentityHashMap<>();
+    /** Per item model, the numbers its faces ask a colour by; every flat item has them, few get a colour. */
+    private static final Map<BakedModel, int[]> TINTS = new IdentityHashMap<>();
     /** Stands for "this one goes Minecraft's way". */
     private static final Ready REFUSED = new Ready(null, new Group[0]);
     private static final RandomSource RANDOM = RandomSource.create();
@@ -89,6 +92,10 @@ final class ReadyItem {
             missed++;
             return false;
         }
+        if (kind == SimpleBakedModel.class && coloured(model, stack)) {
+            missed++;
+            return false;
+        }
         Ready ready = ready(items, model, stack, context);
         if (ready == REFUSED || ready.item != stack.getItem()) {
             missed++;
@@ -113,6 +120,7 @@ final class ReadyItem {
         boolean fab = Minecraft.useShaderTransparency();
         if (missing != missingModel || fab != fabulous || READY.size() > 512) {
             READY.clear();
+            TINTS.clear();
             missingModel = missing;
             fabulous = fab;
         }
@@ -129,7 +137,6 @@ final class ReadyItem {
 
     /** Runs Minecraft's item drawing once into a recorder, unlit, in the item's own frame. */
     private static Ready record(ItemRenderer items, BakedModel model, ItemStack stack, ItemDisplayContext context) {
-        if (model instanceof SimpleBakedModel && tinted(model)) return REFUSED;   // colour from the stack
         Recording recording = new Recording();
         try {
             items.render(stack, context, false, new PoseStack(), recording, 0, OverlayTexture.NO_OVERLAY, model);
@@ -139,13 +146,23 @@ final class ReadyItem {
         return recording.finish(stack.getItem());
     }
 
-    private static boolean tinted(BakedModel model) {
+    /** Whether Minecraft would colour a face of this very stack (dyed leather, potions, spawn eggs). */
+    private static boolean coloured(BakedModel model, ItemStack stack) {
+        int[] tints = TINTS.get(model);
+        if (tints == null) TINTS.put(model, tints = tints(model));
+        for (int tint : tints)
+            if (Minecraft.getInstance().getItemColors().getColor(stack, tint) != -1) return true;
+        return false;
+    }
+
+    private static int[] tints(BakedModel model) {
+        IntOpenHashSet found = new IntOpenHashSet();
         for (Direction list : LISTS) {
             RANDOM.setSeed(42L);
             for (BakedQuad quad : model.getQuads(null, list, RANDOM))
-                if (quad.isTinted()) return true;
+                if (quad.isTinted()) found.add(quad.getTintIndex());
         }
-        return false;
+        return found.toIntArray();
     }
 
     private static boolean isGlint(RenderType type) {

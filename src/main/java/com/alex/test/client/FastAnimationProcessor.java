@@ -2,6 +2,7 @@ package com.alex.test.client;
 
 import com.alex.test.animation.FastController;
 import com.alex.test.animation.FastPose;
+import com.alex.test.animation.RigBones;
 import com.alex.test.entity.NpcEntity;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import net.minecraft.util.Mth;
@@ -18,6 +19,8 @@ import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.model.GeoModel;
 
+import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
@@ -31,6 +34,7 @@ import java.util.Map;
  *       let go by a clip, is left as it is: GeckoLib would set it to the same rest values.</li>
  *   <li>The saved states are found once per villager by bone order, not by name three times
  *       per bone per frame.</li>
+ *   <li>A playing clip's answers come as plain numbers (since 12-25, {@link FastController#applyFlat}).</li>
  * </ul>
  * Only for villagers whose tracks are all {@link FastController}s and only after their first
  * posed frame (GeckoLib's own handles that one); anything else, or {@link FastPose} off, is
@@ -38,9 +42,25 @@ import java.util.Map;
  */
 final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationProcessor<T> {
 
-    /** The registered bones by name, as GeckoLib keeps them (its map is private). */
-    private final Map<String, GeoBone> boneMap = new Object2ObjectOpenHashMap<>();
-    private GeoBone[] boneList = new GeoBone[0];
+    /**
+     * {@code /villagerfps rigs on|off} (12-25): each rig's bones by name are kept. London and Rustic have a rig per
+     * outfit, so in a crowd the rig changes at nearly every villager, and GeckoLib lists all its bones anew each time.
+     */
+    static volatile boolean keepRigs = true;
+    /** The bones by name of every rig drawn since the last reload; the renderers' models share the baked rigs. */
+    private static final Map<BakedGeoModel, Map<String, GeoBone>> BONES = new IdentityHashMap<>();
+
+    /** The textures and models were read anew: the old rigs are gone. */
+    static void forget() {
+        BONES.clear();
+    }
+
+    /** The registered bones by name, as GeckoLib keeps them (its map is private). One of {@link #BONES}, or our own. */
+    private Map<String, GeoBone> boneMap = new Object2ObjectOpenHashMap<>();
+    private RigBones rig;
+    private BakedGeoModel activeModel;
+    /** The rig GeckoLib's own map holds: filled only when its own posing step runs ({@link #tellGeckoLib}). */
+    private BakedGeoModel geckoModel;
     private boolean boneListStale = true;
 
     FastAnimationProcessor(GeoModel<T> model) {
@@ -49,9 +69,36 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
     @Override
     public void setActiveModel(BakedGeoModel model) {
-        this.boneMap.clear();
         this.boneListStale = true;
-        super.setActiveModel(model);
+        this.activeModel = model;
+        if (!keepRigs) {
+            this.boneMap = new Object2ObjectOpenHashMap<>();
+            this.geckoModel = model;
+            super.setActiveModel(model);
+            return;
+        }
+        Map<String, GeoBone> known = BONES.get(model);
+        if (known == null) {
+            if (BONES.size() > 256) BONES.clear();              // rigs of past reloads
+            known = new Object2ObjectOpenHashMap<>();
+            for (GeoBone bone : model.topLevelBones()) list(bone, known);
+            BONES.put(model, known);
+        }
+        this.boneMap = known;
+    }
+
+    /** What GeckoLib's {@code registerGeoBone} does, into {@code into}. */
+    private static void list(GeoBone bone, Map<String, GeoBone> into) {
+        bone.saveInitialSnapshot();
+        into.put(bone.getName(), bone);
+        for (GeoBone child : bone.getChildBones()) list(child, into);
+    }
+
+    /** GeckoLib's own posing step is about to run: its own map must hold this rig's bones. */
+    private void tellGeckoLib() {
+        if (this.geckoModel == this.activeModel || this.activeModel == null) return;
+        this.geckoModel = this.activeModel;
+        super.setActiveModel(this.activeModel);
     }
 
     @Override
@@ -62,12 +109,22 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
         this.boneListStale = true;
     }
 
-    private GeoBone[] bones() {
+    @Override
+    public GeoBone getBone(String boneName) {
+        return this.boneMap.get(boneName);
+    }
+
+    @Override
+    public Collection<GeoBone> getRegisteredBones() {
+        return this.boneMap.values();
+    }
+
+    private RigBones rig() {
         if (this.boneListStale) {
-            this.boneList = this.boneMap.values().toArray(new GeoBone[0]);
+            this.rig = RigBones.of(this.activeModel, this.boneMap);
             this.boneListStale = false;
         }
-        return this.boneList;
+        return this.rig;
     }
 
     @Override
@@ -76,6 +133,9 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
         // Safe and GeckoLib posing both run GeckoLib's own step; FastController filters the bones in safe.
         if (FastPose.mode() != FastPose.Mode.FULL || animatableManager.isFirstTick() || !(animatable instanceof NpcEntity npc)
                 || !allFast(animatableManager)) {
+            // GeckoLib writes the saved states itself: which of them are at rest is found out anew after this.
+            if (animatable instanceof NpcEntity other) other.fastPoseCache = null;
+            tellGeckoLib();
             super.tickAnimation(animatable, model, animatableManager, animTime, state, crashWhenCantFindBone);
             return;
         }
@@ -83,6 +143,8 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
             fastTick(npc, animatable, model, animatableManager, animTime, state, crashWhenCantFindBone);
         } catch (LinkageError e) {
             FastPose.broken(e);
+        } finally {
+            FastController.rig = null;                      // GeckoLib's own posing step reads the queues
         }
     }
 
@@ -97,10 +159,16 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
     @SuppressWarnings("unchecked")
     private void fastTick(NpcEntity npc, T animatable, GeoModel<T> model, AnimatableManager<T> animatableManager,
                           double animTime, AnimationState<T> state, boolean crashWhenCantFindBone) {
-        GeoBone[] bones = bones();
+        RigBones rig = rig();
+        GeoBone[] bones = rig.bones;
+        FastController.rig = rig;
+        boolean checking = FastPose.checking();
+        FastController.queuesToo = checking;                // the clock may run out in the middle of this villager
         Map<String, BoneSnapshot> boneSnapshots = animatableManager.getBoneSnapshotCollection();
         // Changed: GeckoLib's updateBoneSnapshots, plus each bone's saved state in bone order.
-        BoneSnapshot[] saved = savedSnapshots(npc, bones, boneSnapshots);
+        SavedStates states = savedSnapshots(npc, bones, boneSnapshots);
+        BoneSnapshot[] saved = states.states;
+        boolean[] calm = states.calm;
 
         long tracks = ClientCostLog.partStart();
         // Plan W0: on a sampled villager the tracks' "what should play" checks are timed apart.
@@ -118,6 +186,12 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
             state.withController(controller);
             controller.process(model, state, this.boneMap, boneSnapshots, animTime, crashWhenCantFindBone);
+
+            // Changed: the answers as plain numbers go straight to the bones. While checking they are only compared.
+            if (fast.hasFlat() && !checking) {
+                fast.applyFlat(saved, calm);
+                continue;
+            }
 
             Map<String, BoneAnimationQueue> queues = controller.getBoneAnimationQueues();
             if (queues.isEmpty())
@@ -138,6 +212,12 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
                 AnimationPoint scaleYPoint = boneAnimation.scaleYQueue().poll();
                 AnimationPoint scaleZPoint = boneAnimation.scaleZQueue().poll();
                 EasingType easingType = fast.easingOverride();
+
+                if (checking && fast.hasFlat()) {
+                    checkFlat(fast, bone, 0, rotXPoint, rotYPoint, rotZPoint, easingType);
+                    checkFlat(fast, bone, 1, posXPoint, posYPoint, posZPoint, easingType);
+                    checkFlat(fast, bone, 2, scaleXPoint, scaleYPoint, scaleZPoint, easingType);
+                }
 
                 if (rotXPoint != null && rotYPoint != null && rotZPoint != null) {
                     bone.setRotX((float)EasingType.lerpWithOverride(rotXPoint, easingType) + initialSnapshot.getRotX());
@@ -165,8 +245,13 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
                     snapshot.startScaleAnim();
                     bone.markScaleAsChanged();
                 }
-                fast.noteApplied(bone, snapshot);
+                int number = rig.number(bone.getName());
+                calm[number] = false;
+                rig.loosen(number);
+                fast.noteApplied(number, snapshot);
             }
+            // The check: put on the bones the new way too, right on top; every value must be there already.
+            if (checking && fast.hasFlat()) fast.applyFlat(saved, calm);
         }
         ClientCostLog.partEnd(ClientCostLog.Part.ANIM_TRACKS, tracks);
         if (FastController.timeChecks) {
@@ -176,45 +261,102 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
 
         this.reloadAnimations = false;
         double resetTickLength = animatable.getBoneResetTime();
-        boolean checking = FastPose.checking();
 
         long rest = ClientCostLog.partStart();
-        for (int i = 0; i < bones.length; i++) {
-            GeoBone bone = bones[i];
-            BoneSnapshot saveSnapshot = saved[i];
-            BoneSnapshot initialSnapshot = bone.getInitialSnapshot();
-
-            if (!bone.hasRotationChanged()) {
-                // Changed: a channel already at rest, saved at rest and not let go just now is left be.
-                if (!saveSnapshot.isRotAnimInProgress() && rotationAtRest(bone, saveSnapshot, initialSnapshot)) {
-                    if (checking) checkRotation(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
-                } else {
-                    easeRotation(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
-                }
+        float[] atRest = rig.rest;
+        if (states.settled && FastPose.lean && FastPose.flat && !checking) {
+            // Changed: the bones no clip and no code of ours moves are at rest, on the rig and in this villager's saved
+            // states; four of them are looked at each time, and one found off its rest values is put back every time after.
+            for (int k = 0; k < rig.looseCount; k++) backToRest(states, rig, rig.looseOnes[k], false, animTime, resetTickLength);
+            for (int k = 0; k < 4 && bones.length > 0; k++) {
+                int i = rig.next();
+                if (rig.loose[i] || calm[i] && isAtRest(bones[i], atRest, i * 9)) continue;
+                rig.loosen(i);
+                backToRest(states, rig, i, false, animTime, resetTickLength);
             }
-
-            if (!bone.hasPositionChanged()) {
-                if (!saveSnapshot.isPosAnimInProgress() && positionAtRest(bone, saveSnapshot, initialSnapshot)) {
-                    if (checking) FastPose.checkedRest(0);
-                } else {
-                    easePosition(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
-                }
+        } else {
+            boolean settled = true;
+            for (int i = 0; i < bones.length; i++) {
+                // The check: a bone that is not gone through otherwise must have nothing to do.
+                if (checking && states.settled && !rig.loose[i])
+                    FastPose.checkedRest(calm[i] && isAtRest(bones[i], atRest, i * 9) ? 0 : 1);
+                backToRest(states, rig, i, checking, animTime, resetTickLength);
+                if (!isAtRest(bones[i], atRest, i * 9)) rig.loosen(i);
+                settled &= calm[i] || rig.loose[i];
             }
+            states.settled = settled;
+        }
+        ClientCostLog.partEnd(ClientCostLog.Part.ANIM_REST, rest);
+        // GeckoLib's finishFirstTick is not reachable from here; the first frame goes GeckoLib's way.
+    }
 
-            if (!bone.hasScaleChanged()) {
-                if (!saveSnapshot.isScaleAnimInProgress() && scaleAtRest(bone, saveSnapshot, initialSnapshot)) {
-                    if (checking) FastPose.checkedRest(0);
-                } else {
-                    easeScale(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
-                }
+    /** One bone of the villager: whatever no track moved this frame goes back to rest, as GeckoLib eases it. */
+    private void backToRest(SavedStates states, RigBones rig, int i, boolean checking, double animTime, double resetTickLength) {
+        GeoBone bone = rig.bones[i];
+        boolean[] calm = states.calm;
+        float[] atRest = rig.rest;
+        // Changed: a bone whose saved state is known to be at rest is only compared with its rest values, which lie side
+        // by side. The bones are shared, so another villager's pose may still be on it.
+        boolean nothing = calm[i] && FastPose.flat && isAtRest(bone, atRest, i * 9);
+        if (nothing && !checking) {
+            bone.resetStateChanges();
+            return;
+        }
+        BoneSnapshot saveSnapshot = states.states[i];
+        BoneSnapshot initialSnapshot = bone.getInitialSnapshot();
+
+        if (!bone.hasRotationChanged()) {
+            // Changed: a channel already at rest, saved at rest and not let go just now is left be.
+            if (!saveSnapshot.isRotAnimInProgress() && rotationAtRest(bone, saveSnapshot, initialSnapshot)) {
+                if (checking) checkRotation(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
+            } else {
+                easeRotation(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
             }
         }
 
-        // GeckoLib's resetBoneTransformationMarkers.
-        for (GeoBone bone : bones)
-            bone.resetStateChanges();
-        ClientCostLog.partEnd(ClientCostLog.Part.ANIM_REST, rest);
-        // GeckoLib's finishFirstTick is not reachable from here; the first frame goes GeckoLib's way.
+        if (!bone.hasPositionChanged()) {
+            if (!saveSnapshot.isPosAnimInProgress() && positionAtRest(bone, saveSnapshot, initialSnapshot)) {
+                if (checking) FastPose.checkedRest(0);
+            } else {
+                easePosition(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
+            }
+        }
+
+        if (!bone.hasScaleChanged()) {
+            if (!saveSnapshot.isScaleAnimInProgress() && scaleAtRest(bone, saveSnapshot, initialSnapshot)) {
+                if (checking) FastPose.checkedRest(0);
+            } else {
+                easeScale(bone, saveSnapshot, initialSnapshot, animTime, resetTickLength);
+            }
+        }
+        calm[i] = savedAtRest(saveSnapshot, atRest, i * 9);
+        // The check: GeckoLib's way too must have left alone what is skipped otherwise.
+        if (nothing) FastPose.checkedRest(calm[i] && isAtRest(bone, atRest, i * 9) ? 0 : 1);
+        // GeckoLib's resetBoneTransformationMarkers, bone by bone: nothing above looks at another bone.
+        bone.resetStateChanges();
+    }
+
+    /** A queue's answer eased as below, against the plain numbers' ({@code /villagerfps anim check}). */
+    private static void checkFlat(FastController<?> fast, GeoBone bone, int group, AnimationPoint x, AnimationPoint y, AnimationPoint z,
+                                  EasingType easing) {
+        if (x != null && y != null && z != null)
+            fast.checkFlat(bone, group, (float) EasingType.lerpWithOverride(x, easing), (float) EasingType.lerpWithOverride(y, easing),
+                    (float) EasingType.lerpWithOverride(z, easing));
+    }
+
+    /** All nine values of {@code bone} are its rest values ({@code rest} from {@code at}). */
+    private static boolean isAtRest(GeoBone bone, float[] rest, int at) {
+        return bone.getRotX() == rest[at] && bone.getRotY() == rest[at + 1] && bone.getRotZ() == rest[at + 2]
+                && bone.getPosX() == rest[at + 3] && bone.getPosY() == rest[at + 4] && bone.getPosZ() == rest[at + 5]
+                && bone.getScaleX() == rest[at + 6] && bone.getScaleY() == rest[at + 7] && bone.getScaleZ() == rest[at + 8];
+    }
+
+    /** ... and so are the saved ones, with nothing just let go of. */
+    private static boolean savedAtRest(BoneSnapshot saved, float[] rest, int at) {
+        return !saved.isRotAnimInProgress() && !saved.isPosAnimInProgress() && !saved.isScaleAnimInProgress()
+                && saved.getRotX() == rest[at] && saved.getRotY() == rest[at + 1] && saved.getRotZ() == rest[at + 2]
+                && saved.getOffsetX() == rest[at + 3] && saved.getOffsetY() == rest[at + 4] && saved.getOffsetZ() == rest[at + 5]
+                && saved.getScaleX() == rest[at + 6] && saved.getScaleY() == rest[at + 7] && saved.getScaleZ() == rest[at + 8];
     }
 
     // GeckoLib's ease back to rest, one channel at a time (unchanged; split out of tickAnimation).
@@ -333,11 +475,11 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
      * state the first time), plus the saved states in bone order, kept on the villager until the
      * bones or the villager's saved states change.
      */
-    private static BoneSnapshot[] savedSnapshots(NpcEntity npc, GeoBone[] bones, Map<String, BoneSnapshot> snapshots) {
+    private static SavedStates savedSnapshots(NpcEntity npc, GeoBone[] bones, Map<String, BoneSnapshot> snapshots) {
         if (npc.fastPoseCache instanceof SavedStates kept && kept.bones == bones && kept.map == snapshots
                 && snapshots.size() == kept.size
                 && (bones.length == 0 || snapshots.get(bones[0].getName()) == kept.states[0]))
-            return kept.states;
+            return kept;
 
         BoneSnapshot[] states = new BoneSnapshot[bones.length];
         for (int i = 0; i < bones.length; i++) {
@@ -348,10 +490,30 @@ final class FastAnimationProcessor<T extends GeoAnimatable> extends AnimationPro
             }
             states[i] = state;
         }
-        npc.fastPoseCache = new SavedStates(bones, snapshots, snapshots.size(), states);
-        return states;
+        SavedStates kept = new SavedStates(bones, snapshots, snapshots.size(), states, new boolean[bones.length]);
+        npc.fastPoseCache = kept;
+        return kept;
     }
 
-    /** One villager's saved bone states in the order of {@link #bones}. */
-    private record SavedStates(GeoBone[] bones, Map<String, BoneSnapshot> map, int size, BoneSnapshot[] states) {}
+    /**
+     * One villager's saved bone states in the order of his rig's bones. {@code calm}: that state is at rest and nothing
+     * just let go of it, so only a track can change it ({@link #savedAtRest}, found out at the end of each posing).
+     */
+    private static final class SavedStates {
+        final GeoBone[] bones;
+        final Map<String, BoneSnapshot> map;
+        final int size;
+        final BoneSnapshot[] states;
+        final boolean[] calm;
+        /** Every bone that is not one of {@link RigBones#loose} is calm; only a track can end that, and it loosens the bone. */
+        boolean settled;
+
+        SavedStates(GeoBone[] bones, Map<String, BoneSnapshot> map, int size, BoneSnapshot[] states, boolean[] calm) {
+            this.bones = bones;
+            this.map = map;
+            this.size = size;
+            this.states = states;
+            this.calm = calm;
+        }
+    }
 }

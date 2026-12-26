@@ -106,7 +106,8 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
             return;
         }
-        if (bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour))
+        // Only an arm's or leg's bone can be a bent limb's (12-25: the others are not asked about).
+        if (limb && bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour))
             return;
 
         // GeckoLib skips hidden bones (hats, props) inside super; count only what is drawn.
@@ -140,15 +141,8 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             super.renderCubesOfBone(poseStack, bone, buffer, packedLight, packedOverlay, colour);
             return faces;
         }
-        List<GeoCube> cubes = bone.getCubes();
-        PoseStack.Pose frame = poseStack.last();
         // Plans W4 + W5: what this villager's skin shows of each cube (null outside its own body pass).
-        int[] masks = SkinFaces.masks(bone);
-        int faces = 0;
-        for (int i = 0; i < cubes.size(); i++)
-            faces += CubeWriter.cube(frame, cubes.get(i), buffer, packedLight, packedOverlay, colour,
-                    SkinFaces.mask(masks, i));
-        return faces;
+        return CubeWriter.bone(poseStack.last(), bone, buffer, packedLight, packedOverlay, colour, SkinFaces.masks(bone));
     }
 
     /**
@@ -192,6 +186,18 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
                     partialTick, packedLight, packedOverlay, colour);
             return;
         }
+        if (rig != null && !isReRender) {                 // back from GeckoLib's own drawing of a bone in drawFromRig
+            int at = rig.find(bone);
+            if (at >= 0) {
+                rigBufferOld = true;                      // that bone's layers may have drawn into another buffer
+                drawFromRig(poseStack, animatable, at, renderType, bufferSource, partialTick, packedLight, packedOverlay, colour);
+                return;
+            }
+        }
+        if (OutfitRig.on && rig == null && !isReRender && bone.getParent() == null && buffer != null && !animatable.hasRawLimbs()) {
+            startRig(poseStack, animatable, bone, renderType, bufferSource, buffer, partialTick, packedLight, packedOverlay, colour);
+            return;
+        }
         if (nothingToDraw(bone, isReRender)) {
             countDetailBones(bone);
             return;
@@ -204,14 +210,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
 
         PoseStack.Pose top = poseStack.last();
         int depth = walkDepth++;
-        if (depth == walkPose.length) {
-            walkPose = java.util.Arrays.copyOf(walkPose, depth + 8);
-            walkNormal = java.util.Arrays.copyOf(walkNormal, depth + 8);
-            for (int i = depth; i < walkPose.length; i++) {
-                walkPose[i] = new Matrix4f();
-                walkNormal[i] = new Matrix3f();
-            }
-        }
+        growWalk(depth);
         Matrix4f keptPose = walkPose[depth].set(top.pose());
         Matrix3f keptNormal = walkNormal[depth].set(top.normal());
         try {
@@ -235,6 +234,134 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             top.pose().set(keptPose);
             top.normal().set(keptNormal);
             walkDepth--;
+        }
+    }
+
+    /** The rig being drawn by {@link #drawFromRig}, null otherwise; the buffer its boxes go to, and whether to ask for it again. */
+    @Nullable
+    private OutfitRig rig;
+    private VertexConsumer rigBuffer;
+    private boolean rigBufferOld;
+    /** The villager's own frame, put back should anything go wrong half-way. */
+    private final Matrix4f rigPose = new Matrix4f();
+    private final Matrix3f rigNormal = new Matrix3f();
+
+    /**
+     * The walk over the bones by the rig's own list ({@link OutfitRig}, 12-26, {@code /villagerfps walk new|before}): the
+     * same bones in the same order as {@link #renderRecursively}, without asking each one again what it is, and without
+     * moving the frame for one that stands as it was built.
+     */
+    private void startRig(PoseStack poseStack, NpcEntity animatable, GeoBone top, RenderType renderType, MultiBufferSource bufferSource,
+                          VertexConsumer buffer, float partialTick, int packedLight, int packedOverlay, int colour) {
+        OutfitRig drawn = OutfitRig.of(top);
+        OutfitRig.Node[] nodes = drawn.nodes;
+        int version = layersVersion();
+        if (drawn.layersOf != this || drawn.layersVersion != version) {
+            for (OutfitRig.Node node : nodes) node.layers = layersFor(node.bone);
+            drawn.layersOf = this;
+            drawn.layersVersion = version;
+        }
+        drawn.look();
+        if (!nodes[0].visit) return;
+        PoseStack.Pose at = poseStack.last();
+        int depth = walkDepth;
+        rigPose.set(at.pose());
+        rigNormal.set(at.normal());
+        rig = drawn;
+        rigBuffer = buffer;
+        rigBufferOld = true;
+        try {
+            drawFromRig(poseStack, animatable, 0, renderType, bufferSource, partialTick, packedLight, packedOverlay, colour);
+        } catch (RuntimeException | Error broken) {
+            at.pose().set(rigPose);
+            at.normal().set(rigNormal);
+            throw broken;
+        } finally {
+            walkDepth = depth;
+            rig = null;
+            rigBuffer = null;
+        }
+    }
+
+    /** Bone number {@code at} of {@link #rig} and all under it that show, {@code poseStack} standing in its parent's frame. */
+    private void drawFromRig(PoseStack poseStack, NpcEntity animatable, int at, RenderType renderType, MultiBufferSource bufferSource,
+                             float partialTick, int packedLight, int packedOverlay, int colour) {
+        OutfitRig.Node node = rig.nodes[at];
+        if (!node.visit) return;
+        GeoBone bone = node.bone;
+        if (node.special) {
+            super.renderRecursively(poseStack, animatable, bone, renderType, bufferSource, rigBuffer(bufferSource, renderType), false,
+                    partialTick, packedLight, packedOverlay, colour);
+            rigBufferOld = true;
+            return;
+        }
+        PoseStack.Pose top = poseStack.last();
+        boolean moved = !node.still;
+        int depth = 0;
+        if (moved) {
+            depth = walkDepth++;
+            growWalk(depth);
+            walkPose[depth].set(top.pose());
+            walkNormal[depth].set(top.normal());
+            RenderUtil.translateMatrixToBone(poseStack, bone);
+            RenderUtil.translateToPivotPoint(poseStack, bone);
+            if (bone.getRotZ() != 0) poseStack.mulPose(boneTurn.rotationZ(bone.getRotZ()));
+            if (bone.getRotY() != 0) poseStack.mulPose(boneTurn.rotationY(bone.getRotY()));
+            if (bone.getRotX() != 0) poseStack.mulPose(boneTurn.rotationX(bone.getRotX()));
+            if (bone.getScaleX() != 1) RenderUtil.scaleMatrixForBone(poseStack, bone);
+            RenderUtil.translateAwayFromPivotPoint(poseStack, bone);
+        }
+        if (node.shows) {
+            VertexConsumer buffer = rigBuffer(bufferSource, renderType);
+            if (node.limb) {
+                long cost = bone.isHidden() ? 0L : ClientCostLog.partStart();
+                if (!bend.handled(poseStack, bone, buffer, packedLight, packedOverlay, colour) && !bone.isHidden())
+                    VillagerFrameStats.limbQuads(CubeWriter.bone(top, bone, buffer, packedLight, packedOverlay, colour, SkinFaces.masks(bone)));
+                ClientCostLog.partEnd(ClientCostLog.Part.LIMBS, cost);
+            } else {
+                long cost = ClientCostLog.partStart();
+                VillagerFrameStats.bodyQuads(CubeWriter.bone(top, bone, buffer, packedLight, packedOverlay, colour, SkinFaces.masks(bone)));
+                ClientCostLog.partEnd(ClientCostLog.Part.CUBES, cost);
+            }
+        }
+        if (!node.layers.isEmpty()) {
+            VertexConsumer buffer = rigBuffer(bufferSource, renderType);
+            long cost = ClientCostLog.partStart();
+            List<GeoRenderLayer<NpcEntity>> layers = node.layers;
+            for (int i = 0; i < layers.size(); i++)
+                layers.get(i).renderForBone(poseStack, animatable, bone, renderType, bufferSource, buffer,
+                        partialTick, packedLight, packedOverlay);
+            ClientCostLog.partEnd(ClientCostLog.Part.BONE_EXTRAS, cost);
+            rigBufferOld = true;                                 // a layer may have drawn into another buffer
+        }
+        if (!bone.isHidingChildren())
+            for (int child = at + 1; child < node.end; child = rig.nodes[child].end)
+                drawFromRig(poseStack, animatable, child, renderType, bufferSource, partialTick, packedLight, packedOverlay, colour);
+        if (moved) {
+            top.pose().set(walkPose[depth]);
+            top.normal().set(walkNormal[depth]);
+            walkDepth--;
+        }
+    }
+
+    /** The buffer the body goes to; asked for again after anything else was drawn (GeckoLib asks at every bone). */
+    private VertexConsumer rigBuffer(MultiBufferSource bufferSource, RenderType renderType) {
+        if (rigBufferOld) {
+            rigBuffer = checkAndRefreshBuffer(false, rigBuffer, bufferSource, renderType);
+            rigBufferOld = false;
+        }
+        return rigBuffer;
+    }
+
+    /** Room to keep the frames of {@code depth} bones above the one being drawn. */
+    private void growWalk(int depth) {
+        if (depth < walkPose.length) return;
+        int had = walkPose.length;
+        walkPose = java.util.Arrays.copyOf(walkPose, depth + 8);
+        walkNormal = java.util.Arrays.copyOf(walkNormal, depth + 8);
+        for (int i = had; i < walkPose.length; i++) {
+            walkPose[i] = new Matrix4f();
+            walkNormal[i] = new Matrix3f();
         }
     }
 
@@ -283,10 +410,24 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         return Math.min(DrawBatching.nameDistance, full);
     }
 
-    /** One on a trip waits below the world: nothing of it is drawn, no bubble, no thing in its hand. */
+    /**
+     * One on a trip waits below the world: nothing of it is drawn, no bubble, no thing in its hand.
+     * Nor of one standing wholly behind blocks ({@link BehindBlocks}).
+     */
     @Override
     public boolean shouldRender(NpcEntity entity, net.minecraft.client.renderer.culling.Frustum frustum, double x, double y, double z) {
-        return !entity.isOnTrip() && super.shouldRender(entity, frustum, x, y, z);
+        if (entity.isOnTrip() || !super.shouldRender(entity, frustum, x, y, z)) return false;
+        if (!BehindBlocks.hides(entity, x, y, z)) return true;
+        if (BehindBlocks.keepsUp(entity)) poseUnseen(entity);
+        return false;
+    }
+
+    /** His tracks go on and nothing is drawn: GeckoLib's own drawing of the body with nothing to draw into only poses it. */
+    private void poseUnseen(NpcEntity entity) {
+        float partialTick = net.minecraft.client.Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        BakedGeoModel model = getGeoModel().getBakedModel(getGeoModel().getModelResource(entity, this));
+        super.actuallyRender(new PoseStack(), entity, model, null, null, null, false, partialTick, 0, 0, -1);
+        software.bernie.geckolib.loading.math.MolangQueries.clearActor();
     }
 
     /**
@@ -473,6 +614,11 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     /** A layer now draws on other bones (the held item moved by {@code /helditem}): ask again. */
     static void boneUseChanged() {
         boneUseVersion++;
+    }
+
+    /** Changes whenever {@link #layersFor} could answer otherwise. */
+    private int layersVersion() {
+        return boneUseVersion * 64 + getRenderLayers().size();
     }
 
     private List<GeoRenderLayer<NpcEntity>> layersFor(GeoBone bone) {

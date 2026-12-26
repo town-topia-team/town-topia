@@ -696,6 +696,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * order (client {@code FastAnimationProcessor}). Never saved or sent.
      */
     public Object fastPoseCache;
+    /** Client only: changes the server sent so far; an animation track with nothing to play is asked again at once ({@code FastController}). */
+    public int changesSeen;
 
     /**
      * Client only: what the Teacher held in the move before this one (client {@code PropEase}), or where the enchanter's
@@ -4263,6 +4265,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
+        changesSeen++;
         if (!COOK_PROP.equals(key) || !level().isClientSide) return;
         ItemStack shown = getCookProp();
         if (!shown.isEmpty() && !ItemStack.isSameItem(shown, cookPropShown)) cookPropSince = tickCount;

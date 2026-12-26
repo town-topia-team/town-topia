@@ -822,7 +822,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
 
     @Override
     public software.bernie.geckolib.cache.object.BakedGeoModel getBakedModel(ResourceLocation location) {
-        software.bernie.geckolib.cache.object.BakedGeoModel model = super.getBakedModel(location);
+        // The same look-up as GeckoLib's, without its private processor listing all bones too at every change of rig:
+        // nothing reads that one (getAnimationProcessor is ours). A rig that is not there: GeckoLib's own error.
+        software.bernie.geckolib.cache.object.BakedGeoModel model = FastAnimationProcessor.keepRigs
+                ? software.bernie.geckolib.cache.GeckoLibCache.getBakedModels().get(location) : null;
+        if (model == null) model = super.getBakedModel(location);
         if (model != fastProcessorModel) {
             fastProcessor.setActiveModel(model);
             fastProcessorModel = model;

@@ -15,5 +15,6 @@ public final class KeptAnimals {
         if (!event.getLevel().isClientSide()) return;            // the server's worlds unload on its own thread
         MerchantPets.forget();
         PeddlerCrow.forget();
+        BehindBlocks.forget();
     }
 }

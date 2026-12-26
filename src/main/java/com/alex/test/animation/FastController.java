@@ -52,6 +52,9 @@ import java.util.function.DoubleSupplier;
  *   <li>GeckoLib finds the key under the playhead by walking the channel from its first key.
  *       Here the walk starts where it ended last frame, when nothing before that point can be
  *       the answer (same sums in the same order, so the same doubles).</li>
+ *   <li>Since 12-25 (round N2 of the 400-villagers plan, {@code /villagerfps anim flat on|off}) the keys are read
+ *       from a {@link FlatClip}, plain numbers side by side, and the answers go straight to the bones
+ *       ({@link #applyFlat}): no queues, no points, no names. Off, the queues above are used.</li>
  * </ul>
  * Off ({@link FastPose#on} false) it is GeckoLib's own controller. A GeckoLib piece missing at
  * run time turns fast posing off ({@link FastPose#broken}) instead of crashing.
@@ -70,9 +73,26 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
     private double animTimeNow;
     private final DoubleSupplier animTimeReader = () -> this.animTimeNow;
 
-    /** The clip the search memory below belongs to. */
+    /** Set by the client's fast posing step around the tracks of one villager: his rig's bones; null: the queues are asked for. */
+    @Nullable
+    public static RigBones rig;
+    /** Set along with it: {@code /villagerfps anim check} runs, the queues are filled as well. */
+    public static boolean queuesToo;
+    /** This frame's answers of {@link FlatClip}, nine per keyed bone, and that bone's number (-1: left alone). Shared: used at once. */
+    private static float[] flatValues = new float[0];
+    private static int[] flatBones = new int[0];
+    /** The clip those answers are of; null: this track's answers are in the queues, or it has none. */
+    @Nullable
+    private FlatClip flatNow;
+    /** Per number of {@link #searchClip}: the key {@link FlatClip} found last. */
+    private int[] flatHint = new int[0];
+
+    /** The clip this track played last. */
     @Nullable
     private Animation searchClip;
+    /** The clip the search memory below belongs to. */
+    @Nullable
+    private Animation searchedClip;
     /** Per channel (bone index x 9 + channel): the key the last search stopped at. */
     private int[] searchIndex = new int[0];
     /** Per channel: the keys' lengths summed before {@link #searchIndex}, in GeckoLib's order. */
@@ -129,12 +149,33 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         super(animatable, name, transitionTicks, handler);
     }
 
+    /** The villager's tick, and how many changes he had been sent, when this track last had nothing to play. */
+    private int idleTick = Integer.MIN_VALUE, idleChanges;
+
+    /**
+     * What this track should play. Changed (12-25): a track with nothing to play is asked once a tick, not at every
+     * picture, and again at once when the server sent a change ({@code NpcEntity.changesSeen}). Not the walk and the
+     * sitting and sleeping track: those let go for single pictures while another one starts.
+     */
+    private PlayState ask(AnimationState<T> state) {
+        if (!FastPose.lean || this instanceof PhasedLoopController || this.triggeredAnimation != null
+                || !(this.animatable instanceof com.alex.test.entity.NpcEntity npc))
+            return super.handleAnimationState(state);
+        boolean idle = npc.tickCount == idleTick && npc.changesSeen == idleChanges && this.animationState == State.STOPPED;
+        if (idle && !queuesToo) return PlayState.STOP;
+        PlayState answer = super.handleAnimationState(state);
+        if (idle) FastPose.checkedIdle(answer == PlayState.STOP);
+        idleTick = answer == PlayState.STOP ? npc.tickCount : Integer.MIN_VALUE;
+        idleChanges = npc.changesSeen;
+        return answer;
+    }
+
     @Override
     protected PlayState handleAnimationState(AnimationState<T> state) {
-        if (!timeChecks) return super.handleAnimationState(state);
+        if (!timeChecks) return ask(state);
         long start = System.nanoTime();
         try {
-            return super.handleAnimationState(state);
+            return ask(state);
         } finally {
             checkNanos += System.nanoTime() - start;
         }
@@ -221,11 +262,9 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
                              Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         double adjustedTick = adjustTick(seekTime);
         this.lastModel = model;
-        java.util.Set<String> swap = lastApplied;   // what this track showed last frame: a new clip blends from that
-        lastApplied = nowApplied;
-        nowApplied = swap;
-        nowApplied.clear();
-        if (seekTime - lastSeek > 2 || seekTime < lastSeek) lastApplied.clear();   // not drawn for a while: that pose is old
+        this.flatNow = null;
+        shownTurn++;                                // what this track showed last frame: a new clip blends from that
+        if (seekTime - lastSeek > 2 || seekTime < lastSeek) shownTurn++;           // not drawn for a while: that pose is old
         lastSeek = seekTime;
 
         if (this.animationState == State.TRANSITIONING && adjustedTick >= this.transitionLength) {
@@ -286,6 +325,8 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
             if (this.currentAnimation != null) {
                 setAnimTime(0);
                 sizeClip(this.currentAnimation.animation());
+                if (flatBlend(this.currentAnimation.animation(), adjustedTick, crashWhenCantFindBone) && !queuesToo)
+                    return;
 
                 for (BoneAnimation boneAnimation : this.currentAnimation.animation().boneAnimations()) {
                     sizeBone(boneAnimation.boneName());
@@ -367,10 +408,15 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
         Animation clip = this.currentAnimation.animation();
         BoneAnimation[] boneAnimations = clip.boneAnimations();
-        searchFor(clip);
+        if (clip != this.searchClip) {
+            this.searchClip = clip;
+            Arrays.fill(this.flatHint, 0);
+        }
         sizeClip(clip);
+        boolean queues = !flatPlay(clip, adjustedTick, crashWhenCantFindBone) || queuesToo;
+        if (queues) searchFor(clip);
 
-        for (int b = 0; b < boneAnimations.length; b++) {
+        for (int b = 0; queues && b < boneAnimations.length; b++) {
             BoneAnimation boneAnimation = boneAnimations[b];
             sizeBone(boneAnimation.boneName());
             GeoBone bone = bones.get(boneAnimation.boneName());
@@ -453,6 +499,182 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
         if (this.transitionLength == 0 && this.shouldResetTick && this.animationState == State.TRANSITIONING)
             this.currentAnimation = this.animationQueue.poll();
+    }
+
+    // ---------------------------------------------------------------------------------
+    // Plain numbers instead of queues (FlatClip)
+    // ---------------------------------------------------------------------------------
+
+    /** {@code clip} as plain numbers, if this frame is drawn that way: its bones' numbers are in {@link #flatBones} then. */
+    @Nullable
+    private FlatClip flat(Animation clip, boolean crashWhenCantFindBone) {
+        RigBones bones = rig;
+        if (bones == null || !FastPose.flat || crashWhenCantFindBone) return null;
+        FlatClip flat = FlatClip.of(clip);
+        if (flat == FlatClip.NONE) return null;
+        int n = flat.bones.length;
+        if (flatBones.length < n) {
+            flatBones = new int[n];
+            flatValues = new float[n * 9];
+        }
+        System.arraycopy(bones.slots(flat), 0, flatBones, 0, n);
+        return flat;
+    }
+
+    /** The playing clip's answers at {@code tick}, as {@link #processCurrentAnimation}'s queues hold them and the posing step eases them. */
+    private boolean flatPlay(Animation clip, double tick, boolean crashWhenCantFindBone) {
+        FlatClip flat = flat(clip, crashWhenCantFindBone);
+        if (flat == null) return false;
+        if (this.flatHint.length < flat.channels.length) this.flatHint = new int[flat.channels.length];
+        EasingType easing = easingOverride();
+        FlatClip.Channel[] channels = flat.channels;
+        for (int b = 0; b < flat.bones.length; b++) {
+            if (flatBones[b] < 0) continue;
+            sizeBone(flat.bones[b]);
+            int groups = flat.groups[b];
+            for (int group = 0; group < 3; group++) {
+                if ((groups & 1 << group) == 0) continue;
+                double size = group == 0 || this.sizesPlace ? this.boneSize : 1;
+                int at = b * 9 + group * 3;
+                flatValues[at] = (float) channels[at].at(tick, this.flatHint, at, easing, size);
+                flatValues[at + 1] = (float) channels[at + 1].at(tick, this.flatHint, at + 1, easing, size);
+                flatValues[at + 2] = (float) channels[at + 2].at(tick, this.flatHint, at + 2, easing, size);
+            }
+        }
+        this.flatNow = flat;
+        return true;
+    }
+
+    /** The blend into {@code clip} at {@code tick}: from the saved states to the clip's first values. */
+    private boolean flatBlend(Animation clip, double tick, boolean crashWhenCantFindBone) {
+        FlatClip flat = flat(clip, crashWhenCantFindBone);
+        if (flat == null) return false;
+        EasingType easing = easingOverride();
+        FlatClip.Channel[] channels = flat.channels;
+        for (int b = 0; b < flat.bones.length; b++) {
+            BoneSnapshot from = this.boneSnapshots.get(flat.bones[b]);
+            if (from == null) flatBones[b] = -1;
+            if (flatBones[b] < 0) continue;
+            sizeBone(flat.bones[b]);
+            int groups = flat.groups[b], at = b * 9, rest = flatBones[b] * 9;
+            if ((groups & FlatClip.TURNED) != 0) {
+                flatValues[at] = blend(tick, from.getRotX() - rig.rest[rest], channels[at].opening(this.boneSize), easing);
+                flatValues[at + 1] = blend(tick, from.getRotY() - rig.rest[rest + 1], channels[at + 1].opening(this.boneSize), easing);
+                flatValues[at + 2] = blend(tick, from.getRotZ() - rig.rest[rest + 2], channels[at + 2].opening(this.boneSize), easing);
+            }
+            double size = this.sizesPlace ? this.boneSize : 1;
+            if ((groups & FlatClip.MOVED) != 0) {
+                flatValues[at + 3] = blend(tick, from.getOffsetX(), channels[at + 3].opening(size), easing);
+                flatValues[at + 4] = blend(tick, from.getOffsetY(), channels[at + 4].opening(size), easing);
+                flatValues[at + 5] = blend(tick, from.getOffsetZ(), channels[at + 5].opening(size), easing);
+            }
+            if ((groups & FlatClip.SIZED) != 0) {
+                flatValues[at + 6] = blend(tick, from.getScaleX(), channels[at + 6].opening(size), easing);
+                flatValues[at + 7] = blend(tick, from.getScaleY(), channels[at + 7].opening(size), easing);
+                flatValues[at + 8] = blend(tick, from.getScaleZ(), channels[at + 8].opening(size), easing);
+            }
+        }
+        this.flatNow = flat;
+        return true;
+    }
+
+    private float blend(double tick, double from, double to, @Nullable EasingType easing) {
+        if (easing != null)
+            return (float) EasingType.lerpWithOverride(new AnimationPoint(null, tick, this.transitionLength, from, to), easing);
+        return tick >= this.transitionLength ? (float) to : (float) net.minecraft.util.Mth.lerp(tick / this.transitionLength, from, to);
+    }
+
+    /** This frame's answers are plain numbers: {@link #applyFlat} puts them on the bones. */
+    public boolean hasFlat() {
+        return this.flatNow != null;
+    }
+
+    /**
+     * Puts this frame's answers on the bones of {@link #rig}, as GeckoLib's posing step does from the queues.
+     * {@code saved}: the villager's saved states by the bones' numbers; {@code calm}: cleared for each bone moved.
+     */
+    public void applyFlat(BoneSnapshot[] saved, boolean[] calm) {
+        RigBones bones = rig;
+        FlatClip flat = this.flatNow;
+        float[] v = flatValues, rest = bones.rest;
+        for (int b = 0; b < flat.bones.length; b++) {
+            int number = flatBones[b];
+            if (number < 0) continue;
+            GeoBone bone = bones.bones[number];
+            BoneSnapshot snapshot = saved[number];
+            int groups = flat.groups[b], at = b * 9, r = number * 9;
+            if (queuesToo) FastPose.checkedFlat(alreadyThere(bone, snapshot, groups, v, at, rest, r));
+            if ((groups & FlatClip.TURNED) != 0) {
+                float x = v[at] + rest[r], y = v[at + 1] + rest[r + 1], z = v[at + 2] + rest[r + 2];
+                bone.setRotX(x);
+                bone.setRotY(y);
+                bone.setRotZ(z);
+                snapshot.updateRotation(x, y, z);
+                snapshot.startRotAnim();
+            }
+            if ((groups & FlatClip.MOVED) != 0) {
+                bone.setPosX(v[at + 3]);
+                bone.setPosY(v[at + 4]);
+                bone.setPosZ(v[at + 5]);
+                snapshot.updateOffset(v[at + 3], v[at + 4], v[at + 5]);
+                snapshot.startPosAnim();
+            }
+            if ((groups & FlatClip.SIZED) != 0) {
+                bone.setScaleX(v[at + 6]);
+                bone.setScaleY(v[at + 7]);
+                bone.setScaleZ(v[at + 8]);
+                snapshot.updateScale(v[at + 6], v[at + 7], v[at + 8]);
+                snapshot.startScaleAnim();
+            }
+            calm[number] = false;
+            bones.loosen(number);
+            noteApplied(number, snapshot);
+        }
+    }
+
+    /**
+     * {@code /villagerfps anim check}: the queues' answer for {@code bone} ({@code group} 0 turned, 1 moved, 2 size; as
+     * eased, before the rest values) against the plain numbers'.
+     */
+    public void checkFlat(GeoBone bone, int group, float x, float y, float z) {
+        FlatClip flat = this.flatNow;
+        if (flat == null) return;
+        for (int b = 0; b < flat.bones.length; b++) {
+            if (!flat.bones[b].equals(bone.getName())) continue;
+            int at = b * 9 + group * 3;
+            boolean there = flatBones[b] >= 0 && (flat.groups[b] & 1 << group) != 0;
+            FastPose.checkedFlat(there && same(flatValues[at], x) && same(flatValues[at + 1], y) && same(flatValues[at + 2], z));
+            return;
+        }
+        FastPose.checkedFlat(false);
+    }
+
+    /** The check: {@link #applyFlat} is about to write what the queues' way has just written, on the bone and in its saved state. */
+    private static boolean alreadyThere(GeoBone bone, BoneSnapshot saved, int groups, float[] v, int at, float[] rest, int r) {
+        boolean same = true;
+        if ((groups & FlatClip.TURNED) != 0) {
+            float x = v[at] + rest[r], y = v[at + 1] + rest[r + 1], z = v[at + 2] + rest[r + 2];
+            same = same(bone.getRotX(), x) && same(bone.getRotY(), y) && same(bone.getRotZ(), z)
+                    && same(saved.getRotX(), x) && same(saved.getRotY(), y) && same(saved.getRotZ(), z)
+                    && bone.hasRotationChanged() && saved.isRotAnimInProgress();
+        }
+        if ((groups & FlatClip.MOVED) != 0) {
+            float x = v[at + 3], y = v[at + 4], z = v[at + 5];
+            same &= same(bone.getPosX(), x) && same(bone.getPosY(), y) && same(bone.getPosZ(), z)
+                    && same(saved.getOffsetX(), x) && same(saved.getOffsetY(), y) && same(saved.getOffsetZ(), z)
+                    && bone.hasPositionChanged() && saved.isPosAnimInProgress();
+        }
+        if ((groups & FlatClip.SIZED) != 0) {
+            float x = v[at + 6], y = v[at + 7], z = v[at + 8];
+            same &= same(bone.getScaleX(), x) && same(bone.getScaleY(), y) && same(bone.getScaleZ(), z)
+                    && same(saved.getScaleX(), x) && same(saved.getScaleY(), y) && same(saved.getScaleZ(), z)
+                    && bone.hasScaleChanged() && saved.isScaleAnimInProgress();
+        }
+        return same;
+    }
+
+    private static boolean same(float a, float b) {
+        return Float.floatToRawIntBits(a) == Float.floatToRawIntBits(b);
     }
 
     /**
@@ -550,9 +772,9 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
 
     /** New search memory when the clip changes; index 0 means "walk from the first key". */
     private void searchFor(Animation clip) {
-        if (clip == this.searchClip)
+        if (clip == this.searchedClip)
             return;
-        this.searchClip = clip;
+        this.searchedClip = clip;
         int slots = clip.boneAnimations().length * 9;
         if (this.searchIndex.length < slots) {
             this.searchIndex = new int[slots];
@@ -624,12 +846,19 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
      * (dice lean-in to throw, a mood to its sit-up) dipped back to the plain sitting pose for the blend (12-21).
      */
     private void saveSnapshotsForAnimation(AnimationProcessor.QueuedAnimation animation, Map<String, BoneSnapshot> snapshots) {
+        rigNow();
         for (BoneSnapshot snapshot : snapshots.values()) {
             if (animation.animation().boneAnimations() != null) {
                 for (BoneAnimation boneAnimation : animation.animation().boneAnimations()) {
                     if (boneAnimation.boneName().equals(snapshot.getBone().getName())) {
-                        BoneSnapshot mine = lastApplied.contains(boneAnimation.boneName()) ? own.get(boneAnimation.boneName()) : null;
-                        BoneSnapshot from = BoneSnapshot.copy(mine != null ? mine : snapshot);
+                        BoneSnapshot from = BoneSnapshot.copy(snapshot);
+                        int number = shownRig == null ? -1 : shownRig.number(boneAnimation.boneName());
+                        if (number >= 0 && shownAt[number] == shownTurn - 1) {
+                            int s = number * 9;
+                            from.updateRotation(shown[s], shown[s + 1], shown[s + 2]);
+                            from.updateOffset(shown[s + 3], shown[s + 4], shown[s + 5]);
+                            from.updateScale(shown[s + 6], shown[s + 7], shown[s + 8]);
+                        }
                         if (wideSwings(animation.animation()) || this.searchClip != null && wideSwings(this.searchClip))
                             turnTheShortWay(from, boneAnimation);
                         this.boneSnapshots.put(boneAnimation.boneName(), from);
@@ -664,22 +893,45 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         from.updateRotation((float) near[0], (float) near[1], (float) near[2]);
     }
 
-    /** What this track itself put on each bone the last time it was applied (the processor fills it; reused, no garbage). */
-    private final Map<String, BoneSnapshot> own = new java.util.HashMap<>();
-    /** The bones this track moved in the frame before this one, and in this one so far (two sets swapped, no garbage). */
-    private java.util.Set<String> lastApplied = new java.util.HashSet<>(), nowApplied = new java.util.HashSet<>();
+    /** What this track itself put on each bone the last time it was applied, nine numbers by the bone's number in {@link #shownRig}. */
+    private float[] shown = new float[0];
+    /** ... and in which of its frames ({@link #shownTurn}) that was. */
+    private int[] shownAt = new int[0];
+    private int shownTurn = 1;
+    @Nullable
+    private RigBones shownRig;
     private double lastSeek = Double.NEGATIVE_INFINITY;
 
-    /** The fast processor, right after applying this track's values to {@code bone} ({@code snapshot} holds them now). */
-    public void noteApplied(GeoBone bone, BoneSnapshot snapshot) {
-        nowApplied.add(bone.getName());
-        BoneSnapshot mine = own.get(bone.getName());
-        if (mine == null) {
-            own.put(bone.getName(), BoneSnapshot.copy(snapshot));
-            return;
+    /** The fast processor, right after applying this track's values to the bone of that number ({@code snapshot} holds them now). */
+    public void noteApplied(int number, BoneSnapshot snapshot) {
+        if (shownRig != rig) rigNow();
+        shownAt[number] = shownTurn;
+        int s = number * 9;
+        shown[s] = snapshot.getRotX();
+        shown[s + 1] = snapshot.getRotY();
+        shown[s + 2] = snapshot.getRotZ();
+        shown[s + 3] = snapshot.getOffsetX();
+        shown[s + 4] = snapshot.getOffsetY();
+        shown[s + 5] = snapshot.getOffsetZ();
+        shown[s + 6] = snapshot.getScaleX();
+        shown[s + 7] = snapshot.getScaleY();
+        shown[s + 8] = snapshot.getScaleZ();
+    }
+
+    /** The villager changed rigs (another set of clothes): what was shown goes over by the bones' names. */
+    private void rigNow() {
+        RigBones now = rig, before = shownRig;
+        if (now == null || now == before) return;
+        float[] values = new float[now.bones.length * 9];
+        int[] at = new int[now.bones.length];
+        for (int i = 0; before != null && i < before.bones.length; i++) {
+            int number = now.number(before.bones[i].getName());
+            if (number < 0) continue;
+            at[number] = shownAt[i];
+            System.arraycopy(shown, i * 9, values, number * 9, 9);
         }
-        mine.updateRotation(snapshot.getRotX(), snapshot.getRotY(), snapshot.getRotZ());
-        mine.updateOffset(snapshot.getOffsetX(), snapshot.getOffsetY(), snapshot.getOffsetZ());
-        mine.updateScale(snapshot.getScaleX(), snapshot.getScaleY(), snapshot.getScaleZ());
+        shown = values;
+        shownAt = at;
+        shownRig = now;
     }
 }

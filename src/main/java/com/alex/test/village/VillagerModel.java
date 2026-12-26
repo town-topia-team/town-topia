@@ -771,11 +771,14 @@ public final class VillagerModel {
             return;
         }
 
+        // The first rescue at once, the next one at least 3 seconds later (12-25). Something that kept
+        // putting a villager back on a bed had it moved and its route searched anew at every tick.
         if (puppet != null && graph != null && !puppet.isSleeping()
-                && isMoving() && isOnAvoidedSurface(graph)) {
+                && isMoving() && Math.abs(gameTime() - avoidedRescueAt) >= AVOIDED_RESCUE_GAP && isOnAvoidedSurface(graph)) {
             BlockPos goal = pendingGoal;
             float speed = pendingSpeed;
             if (tryRecoverToNearbySafePosition(graph, goalsOf(goal), false)) {
+                avoidedRescueAt = gameTime();
                 cancelActivePathState();
                 if (goal != null) {
                     LOGGER.info("[VillagerModel {}] Re-pathing goal {} with detailed graph steps after avoided-surface recovery.",
@@ -1526,6 +1529,10 @@ public final class VillagerModel {
         if (!(npc.level() instanceof ServerLevel sl)) return false;
         return !sl.noCollision(npc, npc.getBoundingBox().deflate(0.05D));
     }
+
+    /** Ticks between two rescues of one villager off a bed, chest, crafting table or water. */
+    private static final int AVOIDED_RESCUE_GAP = 60;
+    private long avoidedRescueAt = -AVOIDED_RESCUE_GAP;
 
     private boolean isOnAvoidedSurface(NavGraph graph) {
         if (puppet == null || graph == null) return false;

@@ -401,7 +401,7 @@ public final class ClientCostLog {
                 passes == 0 ? 0 : ms(passSum) / passes, (double) villagers / frames, ms(villagerNanos) / frames,
                 perVillagerUs, shadow));
         if (sampled > 0) lines.add(villagerLine());
-        lines.add(VillagerFrameStats.compact() + "; " + DetailCull.budgetCompact() + "; " + StandIn.compact() + "; " + PoseRate.compact() + "; " + ReadyItem.compact() + "; " + CubeWriter.state()
+        lines.add(VillagerFrameStats.compact() + "; " + BehindBlocks.compact() + "; " + DetailCull.budgetCompact() + "; " + StandIn.compact() + "; " + PoseRate.compact() + "; " + ReadyItem.compact() + "; " + CubeWriter.state()
                 + ", " + BentLimb.state() + ", " + SkinFaces.state() + "; " + viewPart());
 
         lines.add(String.format(Locale.ROOT, "Batches to the graphics card: %.0f/frame, %.1f ms/frame; in the entity pass %.0f (%.1f ms);"

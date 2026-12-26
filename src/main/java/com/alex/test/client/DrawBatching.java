@@ -231,12 +231,83 @@ public final class DrawBatching {
                         })))
                 .then(Commands.literal("limbmath")
                         .then(Commands.literal("new").executes(ctx -> {
-                            // Plan W3: the same limb shape with less maths.
+                            // Plan W3: the same limb shape with less maths, ring by ring since 12-25.
                             BentLimb.fastMaths = true;
+                            BentLimb.rings = true;
+                            BentLimb.shortWalk = true;
+                            BentLimb.sharedCorners = true;
                             return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("corners").executes(ctx -> {
+                            // Without the corners a box's four sides share (12-26), to compare.
+                            BentLimb.fastMaths = true;
+                            BentLimb.rings = true;
+                            BentLimb.shortWalk = true;
+                            BentLimb.sharedCorners = false;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("rings").executes(ctx -> {
+                            // The rings without the short walk down the curve (12-25), to compare.
+                            BentLimb.fastMaths = true;
+                            BentLimb.rings = true;
+                            BentLimb.shortWalk = false;
+                            BentLimb.sharedCorners = false;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("before").executes(ctx -> {
+                            // As it was before the rings (12-25), to compare.
+                            BentLimb.fastMaths = true;
+                            BentLimb.rings = false;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("check").executes(ctx -> {
+                            // Ten seconds of every ring corner worked out both ways; asked again, what came of it.
+                            ctx.getSource().sendSuccess(() -> Component.literal(BentLimb.ringReport()), false);
+                            BentLimb.startRingCheck(10);
+                            return 1;
                         }))
                         .then(Commands.literal("old").executes(ctx -> {
                             BentLimb.fastMaths = false;
+                            return report(ctx.getSource());
+                        })))
+                .then(Commands.literal("strips")
+                        .then(Commands.literal("on").executes(ctx -> {
+                            // As many strips across a bend as can be seen (LimbStrips), or a fixed number by distance.
+                            BentLimb.fitStrips = true;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("off").executes(ctx -> {
+                            BentLimb.fitStrips = false;
+                            return report(ctx.getSource());
+                        })))
+                .then(Commands.literal("rigs")
+                        .then(Commands.literal("on").executes(ctx -> {
+                            // Each outfit's bone list kept, or listed anew at every change of rig as GeckoLib does.
+                            FastAnimationProcessor.keepRigs = true;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("off").executes(ctx -> {
+                            FastAnimationProcessor.keepRigs = false;
+                            return report(ctx.getSource());
+                        })))
+                .then(Commands.literal("boxes")
+                        .then(Commands.literal("new").executes(ctx -> {
+                            // Plain boxes from numbers read out once, or every box the general way.
+                            CubeWriter.plainBoxes = true;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("before").executes(ctx -> {
+                            CubeWriter.plainBoxes = false;
+                            return report(ctx.getSource());
+                        })))
+                .then(Commands.literal("walk")
+                        .then(Commands.literal("new").executes(ctx -> {
+                            // The bones by the outfit's own ready-made list (OutfitRig), or each one asked anew.
+                            OutfitRig.on = true;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("before").executes(ctx -> {
+                            OutfitRig.on = false;
                             return report(ctx.getSource());
                         })))
                 .then(Commands.literal("poserate")
@@ -326,6 +397,27 @@ public final class DrawBatching {
                             FastPose.choose(null);
                             return animReport(ctx.getSource());
                         }))
+                        .then(Commands.literal("lean")
+                                .then(Commands.literal("on").executes(ctx -> {
+                                    // Nothing worked out for numbers and bones that cannot change (12-25).
+                                    FastPose.lean = true;
+                                    return animReport(ctx.getSource());
+                                }))
+                                .then(Commands.literal("off").executes(ctx -> {
+                                    FastPose.lean = false;
+                                    return animReport(ctx.getSource());
+                                })))
+                        .then(Commands.literal("flat")
+                                .then(Commands.literal("on").executes(ctx -> {
+                                    // Clips read as plain numbers (FlatClip).
+                                    FastPose.flat = true;
+                                    return animReport(ctx.getSource());
+                                }))
+                                .then(Commands.literal("off").executes(ctx -> {
+                                    // Through queues, as before 12-25, to compare.
+                                    FastPose.flat = false;
+                                    return animReport(ctx.getSource());
+                                })))
                         .then(Commands.literal("check")
                                 .executes(ctx -> animCheck(ctx.getSource(), 10))
                                 .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 600))
@@ -342,6 +434,25 @@ public final class DrawBatching {
                                     String done = FastPose.writeFingerprint(Minecraft.getInstance().gameDirectory.toPath());
                                     ctx.getSource().sendSuccess(() -> Component.literal(done), false);
                                     return 1;
+                                }))))
+                .then(Commands.literal("unseen")
+                        .then(Commands.literal("on").executes(ctx -> {
+                            // Villagers wholly behind blocks are left out (BehindBlocks).
+                            BehindBlocks.enabled = true;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("off").executes(ctx -> {
+                            BehindBlocks.enabled = false;
+                            return report(ctx.getSource());
+                        }))
+                        .then(Commands.literal("pose")
+                                .then(Commands.literal("on").executes(ctx -> {
+                                    BehindBlocks.keepUp = true;
+                                    return report(ctx.getSource());
+                                }))
+                                .then(Commands.literal("off").executes(ctx -> {
+                                    BehindBlocks.keepUp = false;
+                                    return report(ctx.getSource());
                                 }))))
                 .then(Commands.literal("hide")
                         .then(Commands.literal("on").executes(ctx -> {
@@ -453,10 +564,19 @@ public final class DrawBatching {
                         + " (/villagerfps flat off to draw them)"
                 : "Faces with no width and bones squashed to nothing: drawn (/villagerfps flat on to leave them out)"), false);
         source.sendSuccess(() -> Component.literal(BentLimb.fastMaths
-                ? "Bent limb maths: new, boxes measured once, the curve worked out only in the bend, one turn per band"
-                        + " height for all four sides (/villagerfps limbmath old to compare)"
+                ? "Bent limb maths: new, boxes measured once, the curve worked out only in the bend, "
+                        + (BentLimb.rings ? "ring by ring (/villagerfps limbmath before, limbmath old to compare)"
+                                : "one turn per band height for all four sides (/villagerfps limbmath new)")
                 : "Bent limb maths: old, every box measured and the whole curve worked out each frame"
                         + " (/villagerfps limbmath new)"), false);
+        String strips = BentLimb.stripReport();
+        source.sendSuccess(() -> Component.literal(strips), false);
+        source.sendSuccess(() -> Component.literal("Bone lists: " + (FastAnimationProcessor.keepRigs
+                ? "kept per outfit (/villagerfps rigs off)" : "made anew at every change of outfit (/villagerfps rigs on)")
+                + ". Plain boxes: " + (CubeWriter.plainBoxes ? "each corner once (/villagerfps boxes before)"
+                : "each side by itself (/villagerfps boxes new)")), false);
+        source.sendSuccess(() -> Component.literal("Walk over the bones: " + (OutfitRig.on
+                ? "by each outfit's own list (/villagerfps walk before)" : "each bone asked anew (/villagerfps walk new)")), false);
         source.sendSuccess(() -> Component.literal(SkinFaces.skipEmpty
                 ? "Faces the skin paints nothing on: left out" + (CubeWriter.fast ? "" : " (needs writer new)")
                         + " (/villagerfps empty off to draw them)"
@@ -469,6 +589,7 @@ public final class DrawBatching {
             case OFF -> "Back faces: all drawn, stand-ins too (/villagerfps faces all, faces standin)";
         }), false);
         source.sendSuccess(() -> Component.literal("Skin pictures: " + SkinFaces.state()), false);
+        source.sendSuccess(() -> Component.literal(BehindBlocks.report()), false);
         source.sendSuccess(() -> Component.literal(StandIn.report()), false);
         source.sendSuccess(() -> Component.literal(PoseRate.report()), false);
         source.sendSuccess(() -> Component.literal(ReadyItem.report()), false);

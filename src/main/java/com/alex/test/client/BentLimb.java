@@ -68,13 +68,31 @@ final class BentLimb {
             "left_leg", "left_shin",
             "right_leg", "right_shin");
 
-    /** Both halves of every limb, for the cost log's split of limbs from the rest of the body. */
-    private static final java.util.Set<String> LIMB_BONES = java.util.Set.of(
-            "left_arm", "bone", "right_arm", "bone2", "left_leg", "left_shin", "right_leg", "right_shin");
+    /** The limb whose upper bone is {@code name}: its place, 0 to 3, in every list of the four limbs here; -1: none. */
+    private static int limbOf(String name) {
+        return switch (name) {
+            case "left_arm" -> 0;
+            case "right_arm" -> 1;
+            case "left_leg" -> 2;
+            case "right_leg" -> 3;
+            default -> -1;
+        };
+    }
 
-    /** {@code name} is an upper or lower half of an arm or leg. */
+    /** The limb whose lower bone is {@code name}, or -1. */
+    private static int limbUnder(String name) {
+        return switch (name) {
+            case "bone" -> 0;
+            case "bone2" -> 1;
+            case "left_shin" -> 2;
+            case "right_shin" -> 3;
+            default -> -1;
+        };
+    }
+
+    /** {@code name} is an upper or lower half of an arm or leg (for the cost log too). */
     static boolean isLimbBone(String name) {
-        return LIMB_BONES.contains(name);
+        return limbOf(name) >= 0 || limbUnder(name) >= 0;
     }
 
     /**
@@ -188,7 +206,13 @@ final class BentLimb {
      * the pose the bone would have had, and drifts out of the hand by up to 2.7px at the
      * top of a chop, which on a 4px arm reads as the villager having dropped it.
      */
-    private static final Map<String, Shape> LAST_SHAPE = new java.util.HashMap<>();
+    private static final Shape[] LAST_SHAPE = new Shape[4];
+
+    /** The shape {@code upper} was drawn with, or null: straight, or not a limb. */
+    private static Shape lastShape(GeoBone upper) {
+        int limb = limbOf(upper.getName());
+        return limb < 0 ? null : LAST_SHAPE[limb];
+    }
 
     /**
      * {@code /villagerfps limbmath new|old} (plan W3, docs/plans/2026-10-22-hundred-villagers-fps.md): the
@@ -204,6 +228,70 @@ final class BentLimb {
     static volatile boolean fastMaths = true;
 
     /**
+     * {@code /villagerfps limbmath new|before} (12-25, round N3 of the 400-villagers plan), on top of {@link #fastMaths}:
+     * the same surface, cut the same way, but where each ring of it goes is worked out once (three directions and a
+     * middle, camera frame included), and each corner once for the two bands that share it. Before, every corner of every
+     * band was turned, moved and turned again by itself. The numbers agree to about a millionth of a block
+     * ({@code /villagerfps limbmath check}).
+     */
+    static volatile boolean rings = true;
+    /**
+     * {@code /villagerfps limbmath new|rings} (12-25), on top of {@link #rings}: the curve down the limb is walked only
+     * through the bend, turning on from one step to the next ({@link Sweep#walk}). The same curve to about a millionth of
+     * a block ({@code /villagerfps limbmath check}).
+     */
+    static volatile boolean shortWalk = true;
+    /**
+     * {@code /villagerfps strips on|off} (12-25): a bend is cut into as many strips as can be seen at its size on screen
+     * ({@link LimbStrips}), at most as many as {@link #smoothPx} and the others allow.
+     */
+    static volatile boolean fitStrips = true;
+    /** No part of a limb is farther than this from where its bone's frame stands, in blocks (that is at the feet). */
+    private static final float LIMB_REACH = 1.9f;
+    /** Limbs cut this frame's way so far and their strips per half, for {@code /villagerfps}. */
+    private static long limbsCut, stripsCut;
+
+    /** For {@code /villagerfps}: strips per half on average since the last time this was asked. */
+    static String stripReport() {
+        String text = "Strips across a bend: " + (fitStrips ? "as many as can be seen (/villagerfps strips off for a fixed number)"
+                : "a fixed number by distance (/villagerfps strips on)")
+                + String.format(java.util.Locale.ROOT, "; %.1f per half on average over %d limbs", limbsCut == 0 ? 0 : stripsCut / (double) limbsCut, limbsCut);
+        limbsCut = stripsCut = 0;
+        return text;
+    }
+
+    /**
+     * 12-26 ({@code /villagerfps limbmath corners} for before): the four sides of a limb's box share the box's corners, each
+     * worked out once per height, and the box's own numbers are read out once ({@link CubeWriter.Plain}). The same numbers
+     * come out.
+     */
+    static volatile boolean sharedCorners = true;
+
+    /** A resource reload bakes new bones: what was measured on the old ones goes. */
+    static void forget() {
+        EXTENTS.clear();
+        CAPS.clear();
+        LimbStrips.prepare();
+    }
+
+    /** {@code /villagerfps limbmath check}: until then (nanoTime) every ring corner is worked out both ways, side by side (without {@link #sharedCorners}). */
+    private static long checkRings;
+    private static long ringsChecked;
+    private static double ringsApart, ringNormalsApart, walksApart;
+
+    static void startRingCheck(int seconds) {
+        ringsChecked = 0;
+        ringsApart = ringNormalsApart = walksApart = 0;
+        checkRings = System.nanoTime() + seconds * 1_000_000_000L;
+    }
+
+    static String ringReport() {
+        return ringsChecked == 0 ? "Limb corners: none checked yet (/villagerfps limbmath check)"
+                : String.format(java.util.Locale.ROOT, "Limb corners worked out both ways: %d, at most %.7f blocks apart, shading %.7f, the curve %.7f",
+                        ringsChecked, ringsApart, ringNormalsApart, walksApart);
+    }
+
+    /**
      * Plan W3: each limb's measured rest shape, per upper bone. By identity: GeckoLib's {@code GeoBone.equals}
      * compares names, and the villager and nomad rigs share bone names. Render thread only.
      */
@@ -215,15 +303,15 @@ final class BentLimb {
      * {@link #LAST_SHAPE} changes when the next villager draws that limb: read it while the villager is drawn
      * (its layers run right after the bone), never keep it.
      */
-    private static final Map<String, Sweep> SWEEPS = new java.util.HashMap<>();
+    private static final Sweep[] SWEEPS = {new Sweep(BANDS), new Sweep(BANDS), new Sweep(BANDS), new Sweep(BANDS)};
     private static final LimbWriter WRITER = new LimbWriter(true);
     private static final Quaternionf JOINT = new Quaternionf();
     private static final AxisAngle4f JOINT_AXIS = new AxisAngle4f();
     /** Plan BF4: one hinge per limb name, set again for every blocky limb drawn (the rule of {@link #SWEEPS}). */
-    private static final Map<String, Hinge> HINGES = new java.util.HashMap<>();
+    private static final Hinge[] HINGES = {new Hinge(), new Hinge(), new Hinge(), new Hinge()};
     /**
      * Plan BF4: each blocky limb box's joint cap, measured once per baked box. By identity, like {@link #EXTENTS};
-     * a reload's old boxes go once there are 256. Render thread only.
+     * a reload's old boxes go with {@link #forget}. Render thread only.
      */
     private static final java.util.IdentityHashMap<GeoCube, Cap> CAPS = new java.util.IdentityHashMap<>();
     /** Plan BF4 scratch: the frame kept under a hinge's turn (limb, then worn pieces) and a cap's normal and corner. */
@@ -236,7 +324,9 @@ final class BentLimb {
 
     /** For the {@code [ClientCost]} log. */
     static String state() {
-        return fastMaths ? "limb maths new" : "limb maths old";
+        return (fastMaths ? rings ? shortWalk ? sharedCorners ? "limb maths new" : "limb maths without shared corners" : "limb maths rings"
+                : "limb maths before rings" : "limb maths old")
+                + (fitStrips ? ", strips fitted" : ", strips fixed");
     }
 
     /**
@@ -246,7 +336,7 @@ final class BentLimb {
      * to draw itself as usual.
      */
     static final class Dispatcher {
-        private final java.util.Set<String> drawnByUpper = new java.util.HashSet<>();
+        private final boolean[] drawnByUpper = new boolean[4];
         /** Draws the cubes of a blocky limb, the way the renderer draws any other cube. */
         private final GeoRenderer<?> renderer;
         /**
@@ -254,8 +344,7 @@ final class BentLimb {
          * band. Keyed by the entity itself (identity); forgotten with it. Render thread only.
          */
         private final java.util.WeakHashMap<Object, byte[]> lastTier = new java.util.WeakHashMap<>();
-        private static final java.util.List<String> LIMB_ORDER =
-                java.util.List.of("left_arm", "right_arm", "left_leg", "right_leg");
+
         private static final Vector3f SCALE = new Vector3f();
 
         Dispatcher(GeoRenderer<?> renderer) {
@@ -282,17 +371,16 @@ final class BentLimb {
          * crowd the villager's rank on screen may cap it coarser still
          * ({@link DetailCull#limbTierCap}); the dead band remembers the height's tier only.
          */
-        private int tierFor(String limb, float distance, float scale) {
+        private int tierFor(int index, float distance, float scale) {
             if (distance <= 0f)
                 return TIER_SMOOTH;                 // not in the world (a portrait): full detail
             float limbPx = pixelsPerBlock(distance) * LIMB_HEIGHT * scale;
             int earned = tierEarned(limbPx);
             int cap = DetailCull.limbTierCap();
             Object who = renderer.getAnimatable();
-            int index = LIMB_ORDER.indexOf(limb);
-            if (who == null || index < 0)
+            if (who == null)
                 return Math.max(earned, cap);
-            byte[] last = lastTier.computeIfAbsent(who, k -> new byte[LIMB_ORDER.size()]);
+            byte[] last = lastTier.computeIfAbsent(who, k -> new byte[4]);
             int tier = earned;
             if (earned < last[index]) {
                 tier = last[index];
@@ -309,30 +397,35 @@ final class BentLimb {
             // No rig check: both rigs are run through tools/bendify_model.py, so both
             // carry an elbow and a knee under the names below. A rig that does not
             // falls out at the childNamed() lookup and draws the ordinary way.
-            if (drawnByUpper.remove(bone.getName()))
+            int limb = limbOf(bone.getName());
+            if (limb < 0) {
+                int under = limbUnder(bone.getName());
+                if (under < 0 || !drawnByUpper[under])
+                    return false;
+                drawnByUpper[under] = false;
                 return true;
-
-            String lower = LIMBS.get(bone.getName());
-            if (lower == null)
-                return false;
+            }
             // A new limb: forget what the last one drawn left behind (plan BF2, BF3). Its lower half
             // may never have come here (squashed to nothing, or cut for size) and would skip the next
             // villager's straight forearm; a hidden upper must not lend its held item the last
             // villager's arm shape.
-            drawnByUpper.remove(lower);
-            LAST_SHAPE.remove(bone.getName());
+            drawnByUpper[limb] = false;
+            LAST_SHAPE[limb] = null;
             if (bone.isHidden())
                 return false;
 
             Matrix4f pose = poseStack.last().pose();
             float scale = pose.getScale(SCALE).y();
             float distance = distanceOf(pose, scale);
-            int tier = tierFor(bone.getName(), distance, scale);
+            int tier = tierFor(limb, distance, scale);
             boolean blocky = ClientConfig.blockyLimbs() || tier == TIER_BLOCKY;
             int bands = tier == TIER_SMOOTH ? BANDS : tier == TIER_MEDIUM ? MEDIUM_BANDS : SIMPLE_BANDS;
+            // Screen pixels per model pixel at the limb's nearest point; 0 for a portrait, which keeps every strip.
+            float pixels = blocky || !fitStrips || distance <= 0f ? 0f
+                    : pixelsPerBlock(Math.max(0.5f, distance - LIMB_REACH * scale)) * scale / PX;
             boolean drawn = blocky
                     ? renderHinged(renderer, poseStack, bone, buffer, packedLight, packedOverlay, colour)
-                    : render(poseStack, bone, buffer, packedLight, packedOverlay, colour, bands);
+                    : render(poseStack, bone, buffer, packedLight, packedOverlay, colour, bands, pixels);
             if (!drawn) {
                 VillagerFrameStats.limb(VillagerFrameStats.Limb.STRAIGHT);
                 return false;                       // straight enough; both halves draw normally
@@ -341,7 +434,7 @@ final class BentLimb {
                     : tier == TIER_SMOOTH ? VillagerFrameStats.Limb.SMOOTH
                     : tier == TIER_MEDIUM ? VillagerFrameStats.Limb.MEDIUM : VillagerFrameStats.Limb.SIMPLE);
 
-            drawnByUpper.add(lower);
+            drawnByUpper[limb] = true;
             return true;
         }
     }
@@ -391,12 +484,13 @@ final class BentLimb {
 
     /**
      * {@link #extentOf}, measured once per baked bone (plan W3): a bone's boxes never change. A resource
-     * reload bakes new bones, which are measured afresh; the old bones' entries go once there are 32.
+     * reload bakes new bones, which are measured afresh ({@link #forget}). London and Rustic have a rig per outfit, about
+     * 310 limbs together: the old limit of 32 emptied this many times a frame there (12-25).
      */
     private static Extent measured(GeoBone upper, GeoBone lower) {
         Extent extent = EXTENTS.get(upper);
         if (extent == null) {
-            if (EXTENTS.size() >= 32)
+            if (EXTENTS.size() >= 4096)
                 EXTENTS.clear();
             extent = extentOf(upper, lower);
             EXTENTS.put(upper, extent == null ? NO_EXTENT : extent);
@@ -440,7 +534,7 @@ final class BentLimb {
 
         // No shape means the joint was straight enough this frame that both halves drew
         // as plain boxes, and then the rest point is already where the hand is.
-        Shape shape = LAST_SHAPE.get(upper.getName());
+        Shape shape = lastShape(upper);
         return shape == null ? new Grip(rest, new Quaternionf()) : shape.grip(rest);
     }
 
@@ -465,13 +559,15 @@ final class BentLimb {
 
     /**
      * Draws {@code upper} and its lower half as one bent surface, cut into
-     * {@code bands} bands across the bend.
+     * at most {@code bands} bands across each half of the bend; fewer where they could not be seen at {@code pixels}
+     * screen pixels per model pixel (0: as many as asked, {@link LimbStrips}).
      *
      * @return false if this bone is not a limb, or the joint is straight enough that
      *         the caller should just draw it normally
      */
     static boolean render(PoseStack poseStack, GeoBone upper, VertexConsumer buffer,
-                          int packedLight, int packedOverlay, int colour, int bands) {
+                          int packedLight, int packedOverlay, int colour, int bands, float pixels) {
+        int limb = limbOf(upper.getName());
         GeoBone lower = childNamed(upper, LIMBS.get(upper.getName()));
         if (lower == null || lower.isHidden())
             return false;
@@ -492,10 +588,13 @@ final class BentLimb {
             return false;
         }
 
-        Sweep sweep = (fast ? SWEEPS.computeIfAbsent(upper.getName(), name -> new Sweep(BANDS)) : new Sweep(bands))
+        bands = LimbStrips.needed(axisAngle.angle, extent.halfWidth() * PX, pixels, bands);
+        limbsCut++;
+        stripsCut += bands;
+        Sweep sweep = (fast ? SWEEPS[limb] : new Sweep(bands))
                 .set(axisAngle, extent.top(), extent.bottom(), extent.joinY(),
                      extent.centreX(), extent.centreZ(), extent.halfWidth(), bands, fast);
-        LAST_SHAPE.put(upper.getName(), sweep);
+        LAST_SHAPE[limb] = sweep;
         ClientCostLog.partEnd(ClientCostLog.Part.LIMB_SETUP, setUp);
 
         // Plans W4 + W5 (SkinFaces): faces the skin leaves empty are not written; back faces go only
@@ -563,9 +662,10 @@ final class BentLimb {
             return false;
         }
 
-        Hinge hinge = (fast ? HINGES.computeIfAbsent(upper.getName(), name -> new Hinge()) : new Hinge())
+        int limb = limbOf(upper.getName());
+        Hinge hinge = (fast ? HINGES[limb] : new Hinge())
                 .set(joint, extent.centreX(), extent.joinY(), extent.centreZ());
-        LAST_SHAPE.put(upper.getName(), hinge);
+        LAST_SHAPE[limb] = hinge;
         ClientCostLog.partEnd(ClientCostLog.Part.LIMB_SETUP, setUp);
 
         // Plan W4 (SkinFaces): faces the skin leaves empty are not written. No back faces left out
@@ -645,7 +745,7 @@ final class BentLimb {
     private static Cap capMeasured(GeoCube cube, float joinY, boolean top) {
         Cap cap = CAPS.get(cube);
         if (cap == null || cap.joinY() != joinY || cap.top() != top) {
-            if (CAPS.size() >= 256)
+            if (CAPS.size() >= 8192)
                 CAPS.clear();
             cap = capOf(cube, joinY, top);
             CAPS.put(cube, cap);
@@ -839,7 +939,345 @@ final class BentLimb {
             this.heldCount = 0;
             this.closed = false;
             this.mirrored = pose.determinant3x3() < 0f;
+            this.ringed = rings && bandY != null;
+            this.shared = ringed && sharedCorners && checkRings == 0;
+            this.wholeKnown = false;
+            this.belowKnown = false;
+            this.capY = Float.NaN;
             return this;
+        }
+
+        // ---- Rings (12-25): see BentLimb.rings ----
+
+        /** This limb is written ring by ring. */
+        private boolean ringed;
+        /**
+         * Where a height of the straight limb goes, as drawn: 18 numbers per cut. The way a step along the limb's x and z goes
+         * (3 + 3), where its axis is (3), and which way a normal along x, y and z points (3 + 3 + 3).
+         */
+        private static final int RING = 18;
+        private final float[] ringAt = new float[(BANDS + 3) * RING];
+        /** ... for the cap being written, and its height; NaN: none yet. */
+        private final float[] capAt = new float[RING];
+        private float capY = Float.NaN;
+        /** Per cut of the side being written: two corners (x, y, z, u, v each) and their normal. */
+        private static final int CORNERS = 13;
+        private final float[] corners = new float[(BANDS + 3) * CORNERS];
+        private final float[] middle = new float[3];
+        /** Sine and cosine of the whole bend, once asked for this limb. */
+        private boolean wholeKnown;
+        private float wholeSin, wholeCos;
+
+        // ---- Shared corners (12-26): see BentLimb.sharedCorners ----
+
+        private boolean shared;
+        /** Per cut of the box being written: its four corners (lower x and z, higher x, higher z, both), x, y, z each. */
+        private static final int SQUARE = 12;
+        private final float[] squares = new float[(BANDS + 3) * SQUARE];
+        /** {@link #ring}'s numbers below the bend, where only the place on the axis differs, once worked out for this limb. */
+        private final float[] belowAt = new float[RING];
+        private boolean belowKnown;
+
+        /** Where the axis is at rest height {@code y}, as drawn, into {@code out}. */
+        private void middle(float y, float[] out, int o) {
+            sweep.centreInto(y, middle, 0);
+            Matrix4f p = pose;
+            float mx = middle[0], my = middle[1], mz = middle[2];
+            out[o + 6] = p.m00() * mx + p.m10() * my + p.m20() * mz + p.m30();
+            out[o + 7] = p.m01() * mx + p.m11() * my + p.m21() * mz + p.m31();
+            out[o + 8] = p.m02() * mx + p.m12() * my + p.m22() * mz + p.m32();
+        }
+
+        /** {@link #ring}, without the turn where the limb is straight. */
+        private void quickRing(float y, float[] out, int o) {
+            float fraction = sweep.bendFraction(y);
+            if (fraction == 0f) {
+                Matrix4f p = pose;
+                Matrix3f n = normals;
+                out[o] = p.m00();
+                out[o + 1] = p.m01();
+                out[o + 2] = p.m02();
+                out[o + 3] = p.m20();
+                out[o + 4] = p.m21();
+                out[o + 5] = p.m22();
+                middle(y, out, o);
+                out[o + 9] = n.m00();
+                out[o + 10] = n.m01();
+                out[o + 11] = n.m02();
+                out[o + 12] = n.m10();
+                out[o + 13] = n.m11();
+                out[o + 14] = n.m12();
+                out[o + 15] = n.m20();
+                out[o + 16] = n.m21();
+                out[o + 17] = n.m22();
+            } else if (fraction == 1f && belowKnown) {
+                System.arraycopy(belowAt, 0, out, o, RING);
+                middle(y, out, o);
+            } else {
+                ring(y, out, o);
+                if (fraction == 1f) {
+                    System.arraycopy(out, o, belowAt, 0, RING);
+                    belowKnown = true;
+                }
+            }
+        }
+
+        /**
+         * {@link #cube} for an upright plain box: its corners once per height for all four sides and both ends, by the
+         * same sums as side by side, and only what is drawn is put together.
+         */
+        private void tube(CubeWriter.Plain box, int draw, boolean closedCube) {
+            float[] at = box.at;
+            float yTop = at[3], yBottom = at[2];
+            int count = sweep.cutKept(yTop, yBottom);
+            float[] cuts = sweep.cuts, r = ringAt, g = squares;
+            if (yTop != tableTop || yBottom != tableBottom || count != tableCount) {
+                int first = 0;
+                if (tableBottom == yTop && !Float.isNaN(tableTop)) { // the box before this one ended where this one begins
+                    System.arraycopy(r, (tableCount - 1) * RING, r, 0, RING);
+                    first = 1;
+                }
+                for (int j = first; j < count; j++)
+                    quickRing(cuts[j] == 1f ? yBottom : yTop + (yBottom - yTop) * cuts[j], r, j * RING);
+                tableTop = yTop;
+                tableBottom = yBottom;
+                tableCount = count;
+            }
+            float x0 = at[0] - sweep.centreX, x1 = at[1] - sweep.centreX, z0 = at[4] - sweep.centreZ, z1 = at[5] - sweep.centreZ;
+            for (int j = 0; j < count; j++) {
+                int o = j * RING, k = j * SQUARE;
+                for (int a = 0; a < 3; a++) {
+                    float m = r[o + 6 + a], x = r[o + a], z = r[o + 3 + a];
+                    float low = m + x * x0, high = m + x * x1;
+                    g[k + a] = low + z * z0;
+                    g[k + 3 + a] = high + z * z0;
+                    g[k + 6 + a] = low + z * z1;
+                    g[k + 9 + a] = high + z * z1;
+                }
+            }
+            int[] order = box.order, corner = box.corner;
+            float[] skin = box.skin;
+            boolean stand = cull;
+            for (int q = 0; q < order.length; q++) {
+                int side = order[q], c = q * 4, s = q * 8;
+                if ((draw & 1 << box.quad[side]) == 0) {
+                    VillagerFrameStats.emptyFace();
+                    continue;
+                }
+                float way = box.facing[q], turn = !closedCube ? 0f : mirrored ? -box.winding[q] : box.winding[q];
+                // Its corners in a square: lower or higher x (3 on) and z (6 on).
+                int c0 = square(corner[c]), c1 = square(corner[c + 1]), c2 = square(corner[c + 2]), c3 = square(corner[c + 3]);
+                if (side == 2 || side == 3) {
+                    int o = side == 3 ? 0 : count - 1, k = o * SQUARE;
+                    o *= RING;
+                    float nx = r[o + 12] * way, ny = r[o + 13] * way, nz = r[o + 14] * way;
+                    if (stand ? faces(g, k + c0, nx, ny, nz) && faces(g, k + c2, nx, ny, nz)
+                            : turn != 0f && turned(g, k + c0, k + c1, k + c2, nx, ny, nz, turn) && turned(g, k + c0, k + c2, k + c3, nx, ny, nz, turn)) {
+                        gone();
+                        continue;
+                    }
+                    put(g, k + c0, skin[s], skin[s + 1], nx, ny, nz);
+                    put(g, k + c1, skin[s + 2], skin[s + 3], nx, ny, nz);
+                    put(g, k + c2, skin[s + 4], skin[s + 5], nx, ny, nz);
+                    put(g, k + c3, skin[s + 6], skin[s + 7], nx, ny, nz);
+                    quads++;
+                    continue;
+                }
+                int n = side < 2 ? 9 : 15;
+                float u0 = skin[s], v0 = skin[s + 1], u1 = skin[s + 2], v1 = skin[s + 3];
+                float du0 = skin[s + 6] - u0, dv0 = skin[s + 7] - v0, du1 = skin[s + 4] - u1, dv1 = skin[s + 5] - v1;
+                for (int j = 0; j + 1 < count; j++) {
+                    int k = j * SQUARE, l = k + SQUARE, o = j * RING + n, p = o + RING;
+                    float nx = r[o] * way, ny = r[o + 1] * way, nz = r[o + 2] * way;
+                    float mx = r[p] * way, my = r[p + 1] * way, mz = r[p + 2] * way;
+                    if (stand ? faces(g, k + c0, nx, ny, nz) && faces(g, l + c2, mx, my, mz)
+                            : turn != 0f && turned(g, k + c0, k + c1, l + c2, nx, ny, nz, turn) && turned(g, k + c0, l + c2, l + c3, nx, ny, nz, turn)) {
+                        gone();
+                        continue;
+                    }
+                    float t = cuts[j], w = cuts[j + 1];
+                    put(g, k + c0, u0 + du0 * t, v0 + dv0 * t, nx, ny, nz);
+                    put(g, k + c1, u1 + du1 * t, v1 + dv1 * t, nx, ny, nz);
+                    put(g, l + c2, u1 + du1 * w, v1 + dv1 * w, mx, my, mz);
+                    put(g, l + c3, u0 + du0 * w, v0 + dv0 * w, mx, my, mz);
+                    quads++;
+                }
+            }
+        }
+
+        /** A box corner (1: higher x, 4: higher z) as its place in {@link #squares}. */
+        private static int square(int corner) {
+            return (corner & 1) * 3 + (corner >> 2) * 6;
+        }
+
+        private void put(float[] g, int at, float u, float v, float nx, float ny, float nz) {
+            buffer.addVertex(g[at], g[at + 1], g[at + 2], colour, u, v, packedOverlay, packedLight, nx, ny, nz);
+        }
+
+        private void gone() {
+            if (cull) CubeWriter.culled++;
+            else VillagerFrameStats.backFace();
+        }
+
+        /** {@link #facesAway} for the corner at {@code at}. */
+        private static boolean faces(float[] g, int at, float nx, float ny, float nz) {
+            return g[at] * nx + g[at + 1] * ny + g[at + 2] * nz >= 0f;
+        }
+
+        /** {@link #triangleAway} for three corners in {@code g}, the first one's normal and the winding {@code turn}. */
+        private static boolean turned(float[] g, int a, int b, int c, float x, float y, float z, float turn) {
+            float ex = g[b] - g[a], ey = g[b + 1] - g[a + 1], ez = g[b + 2] - g[a + 2];
+            float fx = g[c] - g[a], fy = g[c + 1] - g[a + 1], fz = g[c + 2] - g[a + 2];
+            float nx = (ey * fz - ez * fy) * turn, ny = (ez * fx - ex * fz) * turn, nz = (ex * fy - ey * fx) * turn;
+            return nx * x + ny * y + nz * z > 0f && CubeWriter.away(g[a], g[a + 1], g[a + 2], nx, ny, nz);
+        }
+
+        /** {@link #RING} numbers for rest height {@code y} into {@code out}: always the same ones for the same height. */
+        private void ring(float y, float[] out, int o) {
+            float fraction = sweep.bendFraction(y), sin, cos;
+            if (fraction == 0f) {
+                sin = 0f;
+                cos = 1f;
+            } else if (fraction == 1f) {
+                if (!wholeKnown) {
+                    wholeSin = (float) Math.sin(sweep.angle);
+                    wholeCos = (float) Math.cos(sweep.angle);
+                    wholeKnown = true;
+                }
+                sin = wholeSin;
+                cos = wholeCos;
+            } else {
+                double angle = fraction * sweep.angle;
+                sin = (float) Math.sin(angle);
+                cos = (float) Math.cos(angle);
+            }
+            // The turn about the joint's axis, as what becomes of the three directions.
+            float ax = sweep.axis.x, ay = sweep.axis.y, az = sweep.axis.z, left = 1f - cos;
+            float xx = cos + ax * ax * left, xy = ax * ay * left + az * sin, xz = ax * az * left - ay * sin;
+            float yx = ax * ay * left - az * sin, yy = cos + ay * ay * left, yz = ay * az * left + ax * sin;
+            float zx = ax * az * left + ay * sin, zy = ay * az * left - ax * sin, zz = cos + az * az * left;
+            sweep.centreInto(y, middle, 0);
+            Matrix4f p = pose;
+            float a = p.m00(), b = p.m10(), c = p.m20(), d = p.m01(), e = p.m11(), f = p.m21(), g = p.m02(), h = p.m12(), i = p.m22();
+            out[o] = a * xx + b * xy + c * xz;
+            out[o + 1] = d * xx + e * xy + f * xz;
+            out[o + 2] = g * xx + h * xy + i * xz;
+            out[o + 3] = a * zx + b * zy + c * zz;
+            out[o + 4] = d * zx + e * zy + f * zz;
+            out[o + 5] = g * zx + h * zy + i * zz;
+            float mx = middle[0], my = middle[1], mz = middle[2];
+            out[o + 6] = a * mx + b * my + c * mz + p.m30();
+            out[o + 7] = d * mx + e * my + f * mz + p.m31();
+            out[o + 8] = g * mx + h * my + i * mz + p.m32();
+            Matrix3f n = normals;
+            a = n.m00(); b = n.m10(); c = n.m20(); d = n.m01(); e = n.m11(); f = n.m21(); g = n.m02(); h = n.m12(); i = n.m22();
+            out[o + 9] = a * xx + b * xy + c * xz;
+            out[o + 10] = d * xx + e * xy + f * xz;
+            out[o + 11] = g * xx + h * xy + i * xz;
+            out[o + 12] = a * yx + b * yy + c * yz;
+            out[o + 13] = d * yx + e * yy + f * yz;
+            out[o + 14] = g * yx + h * yy + i * yz;
+            out[o + 15] = a * zx + b * zy + c * zz;
+            out[o + 16] = d * zx + e * zy + f * zz;
+            out[o + 17] = g * zx + h * zy + i * zz;
+        }
+
+        /** One corner of the straight limb by its ring {@code r} (from {@code o}), into {@code out} from {@code at}. */
+        private void corner(float[] r, int o, float x, float z, float u, float v, float[] out, int at) {
+            float dx = x - sweep.centreX, dz = z - sweep.centreZ;
+            out[at] = r[o + 6] + r[o] * dx + r[o + 3] * dz;
+            out[at + 1] = r[o + 7] + r[o + 1] * dx + r[o + 4] * dz;
+            out[at + 2] = r[o + 8] + r[o + 2] * dx + r[o + 5] * dz;
+            out[at + 3] = u;
+            out[at + 4] = v;
+        }
+
+        /** A side face, {@code count} cuts down (in the sweep's list), whose upper and lower edge each lie at one height. */
+        private void side(GeoVertex[] v, Vector3f normal, int count) {
+            float yTop = v[0].position().y(), yBottom = v[3].position().y();
+            if (yTop != tableTop || yBottom != tableBottom || count != tableCount) {
+                tableTop = yTop;
+                tableBottom = yBottom;
+                tableCount = count;
+                // The last ring at the bottom edge's own height, to the last bit: it is the next box's first ring.
+                for (int j = 0; j < count; j++)
+                    ring(sweep.cuts[j] == 1f ? yBottom : yTop + (yBottom - yTop) * sweep.cuts[j], ringAt, j * RING);
+            }
+            float nx = normal.x(), ny = normal.y(), nz = normal.z();
+            Vector3f a = v[0].position(), b = v[3].position(), c = v[1].position(), d = v[2].position();
+            float[] s = corners, r = ringAt;
+            for (int j = 0; j < count; j++) {
+                float t = sweep.cuts[j];
+                int o = j * RING, k = j * CORNERS;
+                corner(r, o, a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t,
+                        v[0].texU() + (v[3].texU() - v[0].texU()) * t, v[0].texV() + (v[3].texV() - v[0].texV()) * t, s, k);
+                corner(r, o, c.x() + (d.x() - c.x()) * t, c.z() + (d.z() - c.z()) * t,
+                        v[1].texU() + (v[2].texU() - v[1].texU()) * t, v[1].texV() + (v[2].texV() - v[1].texV()) * t, s, k + 5);
+                s[k + 10] = r[o + 9] * nx + r[o + 12] * ny + r[o + 15] * nz;
+                s[k + 11] = r[o + 10] * nx + r[o + 13] * ny + r[o + 16] * nz;
+                s[k + 12] = r[o + 11] * nx + r[o + 14] * ny + r[o + 17] * nz;
+                if (checkRings != 0) {
+                    float y = yTop + (yBottom - yTop) * t;
+                    compare(a.x() + (b.x() - a.x()) * t, y, a.z() + (b.z() - a.z()) * t, normal, s, k, k + 10);
+                    compare(c.x() + (d.x() - c.x()) * t, y, c.z() + (d.z() - c.z()) * t, normal, s, k + 5, k + 10);
+                }
+            }
+            boolean held = cull || closed;
+            for (int k = 0, last = (count - 1) * CORNERS; k < last; k += CORNERS) {
+                int l = k + CORNERS;
+                if (held) {
+                    hold(s, k, k + 10);
+                    hold(s, k + 5, k + 10);
+                    hold(s, l + 5, l + 10);
+                    hold(s, l, l + 10);
+                    continue;
+                }
+                float n0 = s[k + 10], n1 = s[k + 11], n2 = s[k + 12], m0 = s[l + 10], m1 = s[l + 11], m2 = s[l + 12];
+                buffer.addVertex(s[k], s[k + 1], s[k + 2], colour, s[k + 3], s[k + 4], packedOverlay, packedLight, n0, n1, n2);
+                buffer.addVertex(s[k + 5], s[k + 6], s[k + 7], colour, s[k + 8], s[k + 9], packedOverlay, packedLight, n0, n1, n2);
+                buffer.addVertex(s[l + 5], s[l + 6], s[l + 7], colour, s[l + 8], s[l + 9], packedOverlay, packedLight, m0, m1, m2);
+                buffer.addVertex(s[l], s[l + 1], s[l + 2], colour, s[l + 3], s[l + 4], packedOverlay, packedLight, m0, m1, m2);
+            }
+        }
+
+        /** A cap's corner, by the same {@link #ring} as the side it closes, so that the two meet exactly. */
+        private void capCorner(GeoVertex corner, Vector3f rest) {
+            Vector3f p = corner.position();
+            if (p.y() != capY) {
+                capY = p.y();
+                ring(capY, capAt, 0);
+            }
+            float[] s = corners, r = capAt;
+            corner(r, 0, p.x(), p.z(), corner.texU(), corner.texV(), s, 0);
+            s[10] = r[9] * rest.x() + r[12] * rest.y() + r[15] * rest.z();
+            s[11] = r[10] * rest.x() + r[13] * rest.y() + r[16] * rest.z();
+            s[12] = r[11] * rest.x() + r[14] * rest.y() + r[17] * rest.z();
+            if (checkRings != 0) compare(p.x(), p.y(), p.z(), rest, s, 0, 10);
+            if (cull || closed) hold(s, 0, 10);
+            else buffer.addVertex(s[0], s[1], s[2], colour, s[3], s[4], packedOverlay, packedLight, s[10], s[11], s[12]);
+        }
+
+        /** {@link #held} for a corner at {@code at} with its normal at {@code n} in {@code s}. */
+        private void hold(float[] s, int at, int n) {
+            held(s[at], s[at + 1], s[at + 2], s[at + 3], s[at + 4], s[n], s[n + 1], s[n + 2]);
+        }
+
+        /** {@code /villagerfps limbmath check}: the corner as every corner was worked out before the rings. */
+        private void compare(float x, float y, float z, Vector3f rest, float[] s, int at, int n) {
+            if (System.nanoTime() > checkRings) {
+                checkRings = 0;
+                return;
+            }
+            sweep.rotationInto(y, rotation);
+            rotationY = Float.NaN;
+            sweep.positionInto(x, y, z, rotation, position);
+            rotation.transform(rest, normal);
+            pose.transform(world.set(position.x, position.y, position.z, 1f));
+            normals.transform(worldNormal.set(normal));
+            ringsChecked++;
+            ringsApart = Math.max(ringsApart, Math.max(Math.abs(world.x - s[at]), Math.max(Math.abs(world.y - s[at + 1]), Math.abs(world.z - s[at + 2]))));
+            ringNormalsApart = Math.max(ringNormalsApart, Math.max(Math.abs(worldNormal.x - s[n]),
+                    Math.max(Math.abs(worldNormal.y - s[n + 1]), Math.abs(worldNormal.z - s[n + 2]))));
         }
 
         void cube(GeoCube cube) {
@@ -854,6 +1292,14 @@ final class BentLimb {
         void cube(GeoCube cube, int draw) {
             cull = CubeWriter.cullBack && CubeWriter.solid(cube);
             boolean closedCube = !cull && (draw & SkinFaces.CULL) != 0;
+            if (shared) {
+                CubeWriter.Plain box = CubeWriter.plainOf(cube);
+                if (box != null && box.upright) {
+                    closed = false;
+                    tube(box, draw, closedCube);
+                    return;
+                }
+            }
             boolean flat = CubeWriter.skipFlat && !CubeWriter.solid(cube);
             GeoQuad[] faces = cube.quads();
             for (int q = 0; q < faces.length; q++) {
@@ -877,6 +1323,10 @@ final class BentLimb {
                     // A cap is flat and lies at one height, so it just goes where that
                     // height goes -- nothing to subdivide.
                     for (GeoVertex corner : v) {
+                        if (ringed) {
+                            capCorner(corner, quad.normal());
+                            continue;
+                        }
                         Vector3f p = corner.position();
                         vertex(p.x(), p.y(), p.z(), corner.texU(), corner.texV(), quad.normal(), -1);
                     }
@@ -890,6 +1340,11 @@ final class BentLimb {
                 float yLo = Math.min(v[0].position().y(), v[3].position().y());
                 int count = bandY != null ? sweep.cutKept(yHi, yLo) : sweep.cut(yHi, yLo);
                 quads += count - 1;
+                if (ringed && v[0].position().y() == v[1].position().y() && v[3].position().y() == v[2].position().y()) {
+                    side(v, quad.normal(), count);
+                    continue;
+                }
+                if (ringed) tableTop = Float.NaN;               // the heights kept are rings, not turns
                 if (bandY != null)
                     table(v[0].position().y(), v[3].position().y(), count);
                 for (int i = 0; i + 1 < count; i++) {
@@ -899,6 +1354,7 @@ final class BentLimb {
                     along(v[1], v[2], t1, quad.normal(), i + 1);
                     along(v[0], v[3], t1, quad.normal(), i + 1);
                 }
+                if (ringed) tableTop = Float.NaN;
             }
         }
 
@@ -960,13 +1416,19 @@ final class BentLimb {
                                  packedOverlay, packedLight, worldNormal.x, worldNormal.y, worldNormal.z);
                 return;
             }
-            // Crowd stand-in (CubeWriter.cullBack) or closed tube (W5): the quad's four corners
-            // are held back until it is known whether it faces the camera.
+            held(world.x, world.y, world.z, u, v, worldNormal.x, worldNormal.y, worldNormal.z);
+        }
+
+        /**
+         * Crowd stand-in (CubeWriter.cullBack) or closed tube (W5): the quad's four corners
+         * are held back until it is known whether it faces the camera.
+         */
+        private void held(float x, float y, float z, float u, float v, float nx, float ny, float nz) {
             float[] s = HELD;
             int at = heldCount * 8;
-            s[at] = world.x; s[at + 1] = world.y; s[at + 2] = world.z;
+            s[at] = x; s[at + 1] = y; s[at + 2] = z;
             s[at + 3] = u; s[at + 4] = v;
-            s[at + 5] = worldNormal.x; s[at + 6] = worldNormal.y; s[at + 7] = worldNormal.z;
+            s[at + 5] = nx; s[at + 6] = ny; s[at + 7] = nz;
             if (++heldCount < 4) return;
             heldCount = 0;
             // Stand-in: corners 0 and 2 sit at the band's two heights, where the bend may face it apart.
@@ -1084,7 +1546,7 @@ final class BentLimb {
     static void renderWorn(GeoRenderer<?> renderer, PoseStack poseStack, GeoBone upper, java.util.List<GeoCube> cubes,
                            WornOn part, boolean stiff, VertexConsumer buffer, int packedLight, int packedOverlay,
                            int colour) {
-        Shape shape = childNamed(upper, LIMBS.get(upper.getName())) == null ? null : LAST_SHAPE.get(upper.getName());
+        Shape shape = childNamed(upper, LIMBS.get(upper.getName())) == null ? null : lastShape(upper);
 
         if (stiff && shape instanceof Sweep sweep) {
             VillagerFrameStats.armorQuads(ArmorFarModel.quads(cubes));
@@ -1183,7 +1645,7 @@ final class BentLimb {
     static Grip gripAt(GeoBone upper, Vector3f rest) {
         if (childNamed(upper, LIMBS.get(upper.getName())) == null)
             return null;
-        Shape shape = LAST_SHAPE.get(upper.getName());
+        Shape shape = lastShape(upper);
         return shape == null ? new Grip(new Vector3f(rest), new Quaternionf()) : shape.grip(rest);
     }
 
@@ -1239,6 +1701,80 @@ final class BentLimb {
             centreline[0] = centreX;
             centreline[1] = top;
             centreline[2] = centreZ;
+            if (fast && rings && shortWalk) {
+                walk();
+                if (checkRings == 0) return this;
+                float[] walked = centreline.clone();
+                walkAll(fast);
+                for (int i = 0; i < walked.length; i++) walksApart = Math.max(walksApart, Math.abs(walked[i] - centreline[i]));
+                System.arraycopy(walked, 0, centreline, 0, walked.length);
+                return this;
+            }
+            walkAll(fast);
+            return this;
+        }
+
+        /**
+         * {@link #walkAll}'s curve with less work: above the bend it runs straight down and below it straight on, so only
+         * the samples in the bend ask how far the limb has turned, and each turns on from the one before by a small angle
+         * (its sine and cosine by their series, right to far below what a float holds).
+         */
+        private void walk() {
+            float[] c = centreline;
+            float down = this.step;
+            int k = 1;
+            while (k <= STEPS && top - k * down >= joinY + zone) {
+                c[3 * k] = centreX;
+                c[3 * k + 1] = top - k * down;
+                c[3 * k + 2] = centreZ;
+                k++;
+            }
+            // Straight down turned by an angle about the axis: its part along the axis stays, the rest turns.
+            double ax = axis.x, ay = axis.y, az = axis.z, half = 0.5 * down;
+            double x = c[3 * k - 3], y = c[3 * k - 2], z = c[3 * k - 1];
+            double dx = 0, dy = -1, dz = 0, sin = 0, cos = 1, turned = 0;
+            for (; k <= STEPS; k++) {
+                float fraction = bendFraction(top - k * down);
+                double now = fraction * (double) angle, on = now - turned;
+                if (on != 0) {
+                    double s, o, sq = on * on;
+                    if (sq < 0.25) {
+                        s = on * (1 - sq / 6 * (1 - sq / 20 * (1 - sq / 42 * (1 - sq / 72))));
+                        o = 1 - sq / 2 * (1 - sq / 12 * (1 - sq / 30 * (1 - sq / 56 * (1 - sq / 90))));
+                    } else {
+                        s = Math.sin(on);
+                        o = Math.cos(on);
+                    }
+                    double was = sin;
+                    sin = was * o + cos * s;
+                    cos = cos * o - was * s;
+                    turned = now;
+                }
+                double left = 1 - cos;
+                double nx = az * sin - ax * ay * left, ny = -cos - ay * ay * left, nz = -ax * sin - ay * az * left;
+                x += (dx + nx) * half;
+                y += (dy + ny) * half;
+                z += (dz + nz) * half;
+                c[3 * k] = (float) x;
+                c[3 * k + 1] = (float) y;
+                c[3 * k + 2] = (float) z;
+                dx = nx;
+                dy = ny;
+                dz = nz;
+                if (fraction == 1f) {
+                    // Below the bend: straight on.
+                    for (int i = 1; k + i <= STEPS; i++) {
+                        c[3 * (k + i)] = (float) (x + nx * down * i);
+                        c[3 * (k + i) + 1] = (float) (y + ny * down * i);
+                        c[3 * (k + i) + 2] = (float) (z + nz * down * i);
+                    }
+                    return;
+                }
+            }
+        }
+
+        /** The curve down the limb, every sample worked out by itself. */
+        private void walkAll(boolean fast) {
             Vector3f prev = direction(top, fast, this.prev);
             Vector3f next = this.next;
             float half = 0.5f * this.step;                         // trapezoid
@@ -1250,7 +1786,6 @@ final class BentLimb {
                 centreline[c + 2] = centreline[c - 1] + (prev.z + next.z) * half;
                 prev.set(next);
             }
-            return this;
         }
 
         /** The limb's way down at rest height {@code y}, (0, -1, 0) turned by the bend there, into {@code dest}. */
