@@ -23,7 +23,11 @@ public final class TalkGaze {
     /** Client, every tick of every villager. */
     public static void tick(NpcEntity npc) {
         boolean looks = npc.looksAtTalker();
-        if (!looks && npc.gazeYaw == 0f && npc.gazePitch == 0f && npc.gazeYawBefore == 0f && npc.gazePitchBefore == 0f) return;
+        // On its way: somebody or a place it looks at.
+        net.minecraft.world.entity.Entity glance = looks ? null : npc.glance().at;
+        if (glance != null && (npc.tickCount >= npc.glance().until || glance.isRemoved() || !npc.walksNow() || Math.abs(PlayerGlance.off(npc, glance)) > 95f)) glance = npc.glance().at = null;
+        net.minecraft.world.phys.Vec3 place = looks || glance != null ? null : npc.glance().point;
+        if (!looks && glance == null && place == null && npc.gazeYaw == 0f && npc.gazePitch == 0f && npc.gazeYawBefore == 0f && npc.gazePitchBefore == 0f) return;
         float yaw = 0f, pitch = 0f;
         if (looks) {
             TalkMoves.Move move = TalkMoves.of(npc.getAnimation());
@@ -33,11 +37,21 @@ public final class TalkGaze {
             float body = npc.isChairSeated() ? npc.yBodyRotO : npc.yBodyRot;
             yaw = HeadTurn.aim(Mth.wrapDegrees(npc.getYHeadRot() - body), share, HeadTurn.MOST_YAW);
             pitch = HeadTurn.aim(-npc.getXRot(), share, HeadTurn.MOST_PITCH);
+        } else if (glance != null) {
+            yaw = HeadTurn.aim(PlayerGlance.off(npc, glance), 1f, HeadTurn.MOST_YAW);
+            pitch = HeadTurn.aim(PlayerGlance.up(npc, glance), 1f, HeadTurn.MOST_PITCH);
+        } else if (place != null) {
+            yaw = HeadTurn.aim(WalkLayer.off(npc, place), 0.9f, HeadTurn.MOST_YAW);
+            pitch = HeadTurn.aim(WalkLayer.up(npc, place), 0.9f, HeadTurn.MOST_PITCH);
         }
-        npc.gazeYawBefore = npc.gazeYaw;
-        npc.gazePitchBefore = npc.gazePitch;
-        npc.gazeYaw = HeadTurn.ease(npc.gazeYaw, yaw);
-        npc.gazePitch = HeadTurn.ease(npc.gazePitch, pitch);
+        // A glance, and back to straight ahead: softly, walking or just come to a stop, or the head darts.
+        boolean softly = !looks;
+        if (softly && npc.walksNow()) pitch = Mth.clamp(pitch, -HeadTurn.WALKING_PITCH, HeadTurn.WALKING_PITCH);
+        float yawNow = npc.gazeYaw, pitchNow = npc.gazePitch;
+        npc.gazeYaw = softly ? HeadTurn.softly(npc.gazeYawBefore, yawNow, yaw) : HeadTurn.ease(yawNow, yaw);
+        npc.gazePitch = softly ? HeadTurn.softly(npc.gazePitchBefore, pitchNow, pitch) : HeadTurn.ease(pitchNow, pitch);
+        npc.gazeYawBefore = yawNow;
+        npc.gazePitchBefore = pitchNow;
     }
 
     /** After the clips have posed the bones ({@link VillagerGeoModel}). Yaw to his right, pitch up. */

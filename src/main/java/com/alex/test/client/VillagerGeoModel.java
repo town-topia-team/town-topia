@@ -75,6 +75,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             DynamicVillages.MODID, "animations/teacher_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.LibraryClips.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.WalkStyle.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/flyguys_animations.animation.json")};
     private static final String[] FARMER_SLEEVE_BONES = {"farmer_left_sleeve", "farmer_right_sleeve"};
     private static final String[] BARD_VIOLIN_BONES = {"bard_violin", "bard_bow"};
@@ -843,6 +844,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             AimWalkLegs.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // An enchanter in its trance turns its head to this client's player.
             EnchanterTranceLook.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // On its way: leaning into a start, a curve, a stair; a shoulder turned; tired or light.
+            WalkLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // Two who talk, and whoever watches them, look at the one they listen to.
             TalkGaze.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // The Builder watches a far throw land, and catches the tool he threw.

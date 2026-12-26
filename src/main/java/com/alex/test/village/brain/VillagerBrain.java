@@ -986,6 +986,9 @@ public final class VillagerBrain {
                                     && archer.isThreatResponseActive()
                             || current instanceof com.alex.test.village.villagers.mage.behavior.MageActivity mage && mage.isThreatResponseActive()));
             npc.setSad(needs.wellbeingRules().isSad(needs) && !emergency);
+            // Shown in its walk (WalkBody): light when happy, worried only with a reason.
+            npc.walksLike(needs.wellbeing >= (npc.walksHappy() ? 70f : 76f), false);
+            npc.worriesAbout(needs.wellbeing, GuardAlertSystem.isVillageAlarmed(mgr, level));
             health.tick(needs, npc, resting);
             tickDefenderSleepHealing(npc);
             crowding.tick(this, mgr, level, npc);

@@ -14,6 +14,10 @@ public final class HeadTurn {
     public static final float SPEAKING = 0.7f;
     /** The most it moves in a tick. */
     private static final float PACE = 9f;
+    /** The same for a look on the way, and how much quicker it gets in a tick. */
+    static final float SOFT_PACE = 3f, SOFT_START = 0.5f;
+    /** Walking, it looks up or down at most this far: eyes do the rest, a head that dips to every hen looks odd. */
+    public static final float WALKING_PITCH = 8f;
 
     /** Where the head should be turned for {@code off}, how far to the side (or up) the other is. */
     public static float aim(float off, float share, float most) {
@@ -25,6 +29,15 @@ public final class HeadTurn {
         float left = to - now;
         if (Math.abs(left) < 0.1f) return to;
         return now + Math.max(-PACE, Math.min(PACE, left * 0.35f));
+    }
+
+    /** As {@link #ease}, for a look on the way: it sets off slowly, goes at most {@link #SOFT_PACE} a tick, and settles. {@code before}: where it was a tick ago. */
+    public static float softly(float before, float now, float to) {
+        // Taken over from {@link #ease} in full swing (a talk just over) it would need 18 ticks to stop, and swing far past.
+        float left = to - now, last = Math.max(-SOFT_PACE, Math.min(SOFT_PACE, now - before));
+        if (Math.abs(left) < 0.1f && Math.abs(last) < 0.5f) return to;
+        float want = Math.max(-SOFT_PACE, Math.min(SOFT_PACE, left * 0.15f));
+        return now + Math.max(last - SOFT_START, Math.min(last + SOFT_START, want));
     }
 
     /** {@code turn}, or less of it where the clip ({@code clip}: how far it has turned the head by itself) already goes the same way. */

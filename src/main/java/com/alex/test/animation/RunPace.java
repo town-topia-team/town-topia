@@ -67,8 +67,8 @@ public final class RunPace {
     public static final float WALK_NATURAL_SPEED = 1.32f;
 
     /**
-     * Playback for the plain walk at {@code blocksPerSecond}: 1 at a villager's
-     * ordinary walking pace (2.7), less for the slower walk behind a raised
+     * Playback for the Builder's walk with a block in his arms (and, with {@link #follows} off, for the slow walks:
+     * shield, music, water) at {@code blocksPerSecond}: 1 at 2.7, less for the slower walk behind a raised
      * shield (a guard 2.0-2.5, a captain 2.2-2.8), so the legs keep up with it.
      * A bard following its listener mid-tune goes at a quarter of the walk (about
      * 0.7), under the run's floor: the walk has its own, lower one, or the feet
@@ -78,6 +78,32 @@ public final class RunPace {
         double rate = blocksPerSecond / (WALK_NATURAL_SPEED * stride);
         return Math.max(WALK_MIN, Math.min(max, rate));
     }
+
+    /**
+     * Blocks a second of a villager's ordinary walk (VillagerModel.WALK_SPEED 0.55 = 0.163 a tick, and the middle of
+     * 1272 measured pictures). The clip has always played at 1 there, so there it still does: the feet slide as much as
+     * they always did, and at any other pace they slide the same share of the way.
+     */
+    public static final float WALK_PACE = 3.26f;
+    /** The same of a sad villager: WellbeingSystem.SAD_WALK_PACE 0.75 counts twice (Minecraft puts it into the push and the speed both). */
+    public static final float SAD_PACE = WALK_PACE * 0.75f * 0.75f;
+    private static volatile boolean follow = true;
+
+    /**
+     * The legs go with the body (12-26): the walk plays at its pace, 1 at the ordinary one. Before, a villager setting off,
+     * turning or arriving slowed down and its legs ran on.
+     *
+     * @param usual   blocks a second at which this walk plays at {@code natural}
+     * @param natural its playback there: 1, the sad walk's own for that one
+     * @param most    never faster than this many times that (the pace of a road)
+     */
+    public static double paced(double blocksPerSecond, double usual, double natural, double most) {
+        return Math.max(WALK_MIN, natural * Math.min(most, blocksPerSecond / usual));
+    }
+
+    /** {@code /runpace walk on|off}: off, the walk plays at one speed whatever the pace, as before 12-26. */
+    public static boolean follows() { return follow; }
+    public static void setFollows(boolean on) { follow = on; }
 
     /** The walk's slowest playback: an eighth of its pace. Never 0 (GeckoLib reads speed 0 as frame zero). */
     public static final float WALK_MIN = 0.12f;
@@ -110,5 +136,6 @@ public final class RunPace {
         min = DEFAULT_MIN;
         max = DEFAULT_MAX;
         air = DEFAULT_AIR;
+        follow = true;
     }
 }

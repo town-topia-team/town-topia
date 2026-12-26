@@ -845,9 +845,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 // keeps its sad idle underneath for the legs; the eat controller is
                 // registered later and wins on everything it keys.
                 playingSadWalk = false;
+                playingWalk = false;
+                playingPacedWalk = false;
+                playingHurry = HurryGait.NONE;
                 state.getController().setAnimation(ANIM_SAD_IDLE);
                 return PlayState.CONTINUE;
             }
+            playingWalk = false;
             if (isWalkingForAnimation(state) || isHurryHop() || walksOnTheSpot()) {
                 // A villager in a hurry runs, sad or not: someone needs it.
                 RawAnimation hurry = hurryClip();
@@ -868,12 +872,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 }
                 playingSadWalk = isSad() && hasSadWalkClip();
                 // Behind a raised shield a guard goes at 0.6 of its pace, and a bard
-                // playing on the move can slow to a quarter: the legs follow the ground.
-                playingPacedWalk = !playingSadWalk && (showsShieldUp()
+                // playing on the move can slow to a quarter: the legs follow the ground. Water slows him the same way.
+                playingPacedWalk = !playingSadWalk && (showsShieldUp() || isInWaterOrBubble()
                         || anim == VillagerAnimationState.PLAY_VIOLIN
                         || anim == VillagerAnimationState.PLAY_FLUTE
                         || anim == VillagerAnimationState.PLAY_GUITAR);
-                state.getController().setAnimation(playingSadWalk ? ANIM_SAD_WALK : ANIM_WALK);
+                playingWalk = !walksOnTheSpot();
+                state.getController().setAnimation(playingSadWalk ? ANIM_SAD_WALK
+                        : com.alex.test.animation.WalkClips.loop(shownWalk()));
                 return PlayState.CONTINUE;
             }
             // Standing still is a pose too. Without this the villager snapped to its
@@ -1362,6 +1368,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** He watches two others talk: his head is drawn turned to them ({@link #watchTalk}, client TalkGaze). */
     private static final EntityDataAccessor<Boolean> WATCHES_TALK =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+    /** How it walks: a place in {@link com.alex.test.animation.WalkStyle}. Not saved. */
+    private static final EntityDataAccessor<Byte> WALK_STYLE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
     /** Wellbeing at or below WellbeingSystem.SAD_THRESHOLD: sad walk, and slower walking (SAD_WALK_PACE) and work (SAD_WORK_PACE). */
     private static final EntityDataAccessor<Boolean> SAD =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
@@ -1524,6 +1533,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         walkStoppedForBed = forBed;
         playingHurry = HurryGait.NONE;
         playingPacedWalk = false;
+        playingWalk = false;
         return PlayState.STOP;
     }
 
@@ -1882,6 +1892,23 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Client: he talks with somebody or watches a talk, so his head turns where he looks. */
     public boolean looksAtTalker() { return getAnimation().isTalk() || this.entityData.get(WATCHES_TALK); }
 
+    /** Client: a clip of its own lies over its walk. None does so far. */
+    public boolean liesOverWalk() {
+        return false;
+    }
+
+    /** Client: where it looks on its way (client/WalkLayer). */
+    private final com.alex.test.animation.Glance glance = new com.alex.test.animation.Glance();
+
+    public com.alex.test.animation.Glance glance() {
+        return glance;
+    }
+
+    /** Sad or badly hurt. Known on both sides. */
+    public boolean isWeary() {
+        return isSad() || getHealth() < getMaxHealth() * 0.5f;
+    }
+
     /** Server: the talk is over for him; whatever else he does by now is left alone. */
     public void endTalk() {
         if (!level().isClientSide && getAnimation().isTalk()) setAnimation(VillagerAnimationState.IDLE);
@@ -1907,7 +1934,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             RawAnimation hurry = hurryClip();
             if (hurry != null) return hurry;
             if (loadUpSince >= 0) return ANIM_BUILDER_CARRY;
-            return isSad() && hasSadWalkClip() ? ANIM_SAD_WALK : ANIM_WALK;
+            return isSad() && hasSadWalkClip() ? ANIM_SAD_WALK : com.alex.test.animation.WalkClips.loop(shownWalk());
         }
         if (loadUpSince >= 0) return ANIM_BUILDER_CARRY_STAND;
         return isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE;
@@ -2047,7 +2074,151 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private final com.alex.test.animation.CarryStep carryStep = new com.alex.test.animation.CarryStep();
 
     private double walkPhase() {
-        return walkController == null ? Double.NaN : walkController.loopPhase("mixamo_walk");
+        if (walkController == null) return Double.NaN;
+        // Whichever walk it is, in rounds of the plain one: all of them keep its beat.
+        com.alex.test.animation.WalkStyle style = shownWalk();
+        return style.round(walkController.loopPhase(style.clip));
+    }
+
+    /** Client: the walk of its own ({@link com.alex.test.animation.WalkStyle}); behind a shield or an instrument the plain one, which those were made for. */
+    private com.alex.test.animation.WalkStyle shownWalk() {
+        VillagerAnimationState anim = getAnimation();
+        if (!usesBaseVillagerRig() || showsShieldUp() || anim == VillagerAnimationState.PLAY_VIOLIN
+                || anim == VillagerAnimationState.PLAY_FLUTE || anim == VillagerAnimationState.PLAY_GUITAR) {
+            return com.alex.test.animation.WalkStyle.PLAIN;
+        }
+        return com.alex.test.animation.WalkClips.shown(walkStyle());
+    }
+
+    public com.alex.test.animation.WalkStyle walkStyle() {
+        return com.alex.test.animation.WalkStyle.byNumber(this.entityData.get(WALK_STYLE) & 15);
+    }
+
+    /** Sent with the walk's place in its list: it is happy; it comes home from a late night at the tavern. */
+    private static final int WALKS_HAPPY = 16, WALKS_TIPSY = 32;
+
+    public boolean walksHappy() {
+        return (this.entityData.get(WALK_STYLE) & WALKS_HAPPY) != 0;
+    }
+
+    public boolean walksTipsy() {
+        return (this.entityData.get(WALK_STYLE) & WALKS_TIPSY) != 0;
+    }
+
+    /** Server: how it feels as far as its walk shows it; sent only when it changes. */
+    public void walksLike(boolean happy, boolean tipsy) {
+        byte place = (byte) (this.entityData.get(WALK_STYLE) & 15 | (happy ? WALKS_HAPPY : 0) | (tipsy ? WALKS_TIPSY : 0));
+        if (this.entityData.get(WALK_STYLE) != place) this.entityData.set(WALK_STYLE, place);
+    }
+
+    /** Server: has it a reason to worry; only a worrier's walk shows it. */
+    private boolean worried;
+    /** Server: until when it remembers being hurt. Minecraft forgets who did it after 100 ticks, or as soon as that one is dead. */
+    private int hurtUntil;
+
+    public void worriesAbout(float wellbeing, boolean alarm) {
+        if (getLastHurtByMob() != null) hurtUntil = getLastHurtByMobTimestamp() + 600;
+        boolean hurtLately = tickCount < hurtUntil;
+        boolean now = com.alex.test.animation.WalkStyle.worries(worried, wellbeing, alarm, hurtLately);
+        if (now == worried) return;
+        worried = now;
+        findWalkStyle();
+    }
+
+    /** Client: what lies over its walk (client/WalkLayer). */
+    private final com.alex.test.animation.WalkBody walkBody = new com.alex.test.animation.WalkBody();
+    /** Client: somebody close beside its way: + on its right, up to 1 the closer (client/WalkLayer). */
+    public float passesClose;
+    /** Client: the most it sank in a tick since its feet left the ground, 0 on it; how long it has been back on it, still sinking. */
+    private double sank;
+    private boolean leftGround;
+    private int airEnds;
+
+    public com.alex.test.animation.WalkBody walkBody() {
+        return walkBody;
+    }
+
+    /**
+     * Client: it landed this tick: how fast it came down (blocks a tick), 0 when it did not land; asked once a tick. Not how far: down a stair
+     * a villager hardly ever touches the ground for long, and the whole flight would count as one fall. It never sinks faster than 0.23 there.
+     */
+    public double takeLanding() {
+        if (isInWaterOrBubble() || onClimbable() || isPassenger()) {
+            sank = 0;
+            leftGround = false;
+            return 0;
+        }
+        if (!onGround()) leftGround = true;
+        // Lower without ever having left the ground: it was put there, that is no fall. Nor are two blocks in a tick.
+        if (!leftGround) return 0;
+        if (yo - getY() < 2) sank = Math.max(sank, yo - getY());
+        if (!onGround()) {
+            airEnds = 0;
+            return 0;
+        }
+        // "On the ground" comes with the packet, the body glides down after it for a few ticks: it has landed once it stops sinking.
+        if (yo - getY() > 0.05 && ++airEnds < 4) return 0;
+        double fast = sank;
+        sank = 0;
+        leftGround = false;
+        airEnds = 0;
+        return fast;
+    }
+
+    /** Client: up or down a stair this tick, in blocks; 0 in a jump, in water, on a ladder. */
+    public float climbsNow() {
+        double rise = getY() - yo;
+        return hopping || isInWaterOrBubble() || onClimbable() || Math.abs(rise) > 0.4 ? 0f : (float) rise;
+    }
+
+    /** Client: the walk track shows its ordinary walk. */
+    public boolean walksNow() {
+        return playingWalk;
+    }
+
+    /** Client: where in a round of the walk it is, NaN while that blends in (or it is the sad one, with a beat of its own). */
+    public double walkRound() {
+        return playingWalk && !playingSadWalk ? walkPhase() : Double.NaN;
+    }
+
+    /** Client: the middle of its arms' swing in the walk shown. */
+    public float[] walkArms() {
+        return shownWalk().arms;
+    }
+
+    /** Client: it walks or stands with nothing else to do, so its walk may show on all of it. */
+    public boolean bodyIsItsOwn() {
+        VillagerAnimationState does = getAnimation();
+        return (does == VillagerAnimationState.IDLE || does == VillagerAnimationState.WALK)
+                && !isSleeping() && !isPassenger() && !isChairSeated() && !isInWaterOrBubble() && !onClimbable()
+                && !isRunning() && !isCombatReady() && !showsShieldUp() && getBuildLoad() == null && loadUpSince < 0
+                && !isPreviewingAnimation() && getMocapClip() == 0
+                && registeredAnimation() == null && usesBaseVillagerRig()
+                && !this.entityData.get(WATCHES_TALK);
+    }
+
+    /** Server, for {@code /villager walkstyle}: walks like this until the game is closed; null: its own way again. */
+    @Nullable private com.alex.test.animation.WalkStyle walkStyleTried;
+    @Nullable private Profession walkStyleJob;
+    /** How often its way of walking is worked out again although its job is the same. */
+    private static final int WALK_STYLE_CHECK = 200;
+
+    public void tryWalkStyle(@Nullable com.alex.test.animation.WalkStyle style) {
+        walkStyleTried = style;
+        findWalkStyle();
+    }
+
+    /** Server: worked out from what is saved anyway (personality, id, job); sent only when it changes. */
+    private void findWalkStyle() {
+        Profession job = getProfession();
+        walkStyleJob = job;
+        int number = npcId == null ? getId() : npcId.hashCode();
+        com.alex.test.animation.WalkStyle style = walkStyleTried != null ? walkStyleTried : !usesBaseVillagerRig()
+                ? com.alex.test.animation.WalkStyle.PLAIN
+                : com.alex.test.animation.WalkStyle.of(com.alex.test.ui.screen.DiaryTemper.of(personality(), job, number),
+                        job == Profession.GUARD || job == Profession.CAPTAIN, job == Profession.CHILD, number).now(worried);
+        byte place = (byte) (this.entityData.get(WALK_STYLE) & ~15 | style.ordinal());
+        if (this.entityData.get(WALK_STYLE) != place) this.entityData.set(WALK_STYLE, place);
     }
 
     /** Ticks into lib_carry, by the walk's own clock; NaN while read_controller shows something else. The book follows the arm's clip. */
@@ -3388,6 +3559,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(WORK_STATUS, "");
         builder.define(TALK_STYLE, 0);
         builder.define(WATCHES_TALK, false);
+        builder.define(WALK_STYLE, (byte) 0);
     }
 
     /** Whether this villager is drawn with rigid, unbent limbs (a debug view; see RAW_LIMBS). */
@@ -3650,6 +3822,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private HurryGait playingHurry = HurryGait.NONE;
     /** Client: the walk is playing at the pace the villager goes (behind a raised shield), not at 1. */
     private boolean playingPacedWalk;
+    /** Client: the plain or the sad walk is on and the body goes somewhere: the legs go with it ({@link RunPace#paced}). */
+    private boolean playingWalk;
+    /** Client: playback of that walk, eased each tick. */
+    private double walkRate = 1.0;
+    private static final double WALK_RATE_EASE = 0.5;
+    /** Client: when its footsteps are heard. */
+    private final com.alex.test.animation.FootSteps footSteps = new com.alex.test.animation.FootSteps();
     /** Client: walk_controller, for where its loop is during a hop. */
     @Nullable private PhasedLoopController<NpcEntity> walkController;
     /** Client: the hurry loop's playback speed, set each tick (eased on the ground). */
@@ -3766,6 +3945,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         clientGroundSpeed += (now - clientGroundSpeed)
                 * (now < clientGroundSpeed ? GROUND_SPEED_FALL : GROUND_SPEED_RISE);
 
+        double walks = playingSadWalk
+                ? RunPace.paced(clientGroundSpeed(), RunPace.SAD_PACE,
+                        com.alex.test.village.stats.WellbeingSystem.SAD_WALK_CLIP_SPEED, com.alex.test.village.RoadPace.FASTER)
+                : RunPace.paced(clientGroundSpeed(), RunPace.WALK_PACE, com.alex.test.animation.WalkStyle.stepsOf(getUUID().hashCode()),
+                        com.alex.test.village.RoadPace.FASTER);
+        walkRate = playingWalk ? walkRate + (walks - walkRate) * WALK_RATE_EASE : walks;
+        tickFootsteps(now);
+
         boolean off = !onGround() && !isInWaterOrBubble() && !isPassenger() && !onClimbable();
         if (off) {
             if (Double.isNaN(takeoffY)) takeoffY = yo;
@@ -3800,6 +3987,41 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         double ease = target < hurryRate ? HURRY_RATE_FALL : (leapReleased ? LEAP_RELEASE_EASE : HURRY_RATE_RISE);
         hurryRate += (target - hurryRate) * ease;
     }
+
+    /** Client: its footsteps, as the drawn feet come down ({@link com.alex.test.animation.FootSteps}); the server plays none. */
+    private void tickFootsteps(double moved) {
+        if (isSilent() || isPassenger() || isSleeping() || isSwimming()) {
+            footSteps.rest();
+            return;
+        }
+        // Up a ladder the way up counts, as in Minecraft.
+        double way = onClimbable() ? Math.sqrt(moved * moved + (getY() - yo) * (getY() - yo)) : moved;
+        if (way < 0.005) {
+            footSteps.rest();
+            return;
+        }
+        String clip = shownRunClip();
+        boolean walks = clip == null && playingWalk;
+        double phase = walks ? walkPhase() : clip == null || walkController == null ? Double.NaN : walkController.loopPhase(clip);
+        float[] lands = walks ? shownWalk().lands() : clip == null ? null : com.alex.test.animation.FootSteps.lands(clip);
+        if (footSteps.tick(phase, lands, way, onGround() || onClimbable())) {
+            com.alex.test.client.Footfall.play(this, getOnPos(0.2F));
+        }
+    }
+
+    /** Client: the name of the loop that moves the legs over the ground now, unless it is its ordinary walk; null while none does. */
+    @Nullable
+    private String shownRunClip() {
+        if (playingHurry != HurryGait.NONE) {
+            return playingHurry == HurryGait.SWORD_RUN && runsWithSwordLow() ? "guard_run_sword" : playingHurry.clip();
+        }
+        if (playingWalk) return playingSadWalk ? "mixamo_sad_walk" : null;
+        return playingPacedWalk ? "builder_carry" : null;
+    }
+
+    /** The server plays no step of a villager: each player's game does, on the beat of the feet it draws ({@link #tickFootsteps}). */
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {}
 
     /**
      * Mid-hop playback: carry the loop to its next widest stride, arriving by the
@@ -3863,6 +4085,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private double walkControllerSpeed() {
         if (playingHurry != HurryGait.NONE) return hurryRate;
+        if (playingWalk && RunPace.follows()) {
+            // Easing into the walk goes by the clock: slowed with a body that has only just set off, it would take for ever.
+            return walkController != null && walkController.getAnimationState() == AnimationController.State.TRANSITIONING ? 1.0 : walkRate;
+        }
         if (playingPacedWalk) return RunPace.walkRate(clientGroundSpeed());
         return (playingSadWalk ? (double) com.alex.test.village.stats.WellbeingSystem.SAD_WALK_CLIP_SPEED : 1.0) * roadPaceRate;
     }
@@ -5782,6 +6008,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (!level().isClientSide && isSleeping()) holdStillWhileSleeping();
         if (!level().isClientSide && isEating()) holdStillWhileEating();
         super.tick();
+        if (!level().isClientSide && (walkStyleJob != getProfession() || (tickCount + getId()) % WALK_STYLE_CHECK == 0)) findWalkStyle();
         if (level().isClientSide) {
             tickClientHurryPace();
             tickBubbleRenderState();

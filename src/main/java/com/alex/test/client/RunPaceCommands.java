@@ -32,6 +32,7 @@ import java.util.Locale;
  *   /runpace min &lt;x&gt;         slowest playback
  *   /runpace max &lt;x&gt;         fastest playback
  *   /runpace air &lt;x&gt;         playback while a running leap is held in the air
+ *   /runpace walk on|off     whether the legs of the plain walk go with the body's pace (off: one speed, as before 12-26)
  *   /runpace reset
  * </pre>
  */
@@ -64,6 +65,12 @@ public final class RunPaceCommands {
                     RunPace.setAir(FloatArgumentType.getFloat(ctx, "x"));
                     return report(ctx.getSource());
                 })));
+        for (boolean on : new boolean[] {true, false}) {
+            root.then(Commands.literal("walk").then(Commands.literal(on ? "on" : "off").executes(ctx -> {
+                RunPace.setFollows(on);
+                return report(ctx.getSource());
+            })));
+        }
         root.then(Commands.literal("reset").executes(ctx -> {
             RunPace.reset();
             return report(ctx.getSource());
@@ -75,6 +82,7 @@ public final class RunPaceCommands {
         StringBuilder line = new StringBuilder(String.format(Locale.ROOT,
                 "Run pace: stride %.2f, playback %.2f to %.2f, %.2f in the air",
                 RunPace.stride(), RunPace.min(), RunPace.max(), RunPace.air()));
+        line.append(RunPace.follows() ? "; the walk goes with the pace" : "; the walk plays at one speed");
         for (HurryGait gait : HurryGait.values()) {
             if (gait == HurryGait.NONE) continue;
             line.append(String.format(Locale.ROOT, "\n  %s plays at 1 at %.1f blocks/s",

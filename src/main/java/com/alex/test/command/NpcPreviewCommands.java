@@ -871,6 +871,35 @@ final class NpcPreviewCommands {
                 .map(s -> s.name().toLowerCase(Locale.ROOT)).toList();
     }
 
+    private static final String OWN_WALK = "own";
+
+    static java.util.List<String> walkStyleNames() {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (com.alex.test.animation.WalkStyle style : com.alex.test.animation.WalkStyle.values()) names.add(style.word());
+        names.add(OWN_WALK);
+        return names;
+    }
+
+    /** {@code /villager walkstyle [name|own]}: how the villager you look at walks; with a name it walks like that until the game is closed. */
+    static int walkStyle(CommandContext<CommandSourceStack> ctx, @javax.annotation.Nullable String name) {
+        CommandSourceStack source = ctx.getSource();
+        if (name != null && !walkStyleNames().contains(name)) {
+            source.sendFailure(Component.literal("Unknown walk '" + name + "'. Names: " + String.join(", ", walkStyleNames())));
+            return 0;
+        }
+        NpcEntity target = npcAnimationTarget(source);
+        if (target == null) {
+            source.sendFailure(Component.literal("No NPC within " + (int) NPC_ANIM_RANGE + " blocks."));
+            return 0;
+        }
+        if (name != null) {
+            target.tryWalkStyle(name.equals(OWN_WALK) ? null
+                    : com.alex.test.animation.WalkStyle.valueOf(name.toUpperCase(java.util.Locale.ROOT)));
+        }
+        source.sendSuccess(() -> Component.literal(target.getName().getString() + " walks: " + target.walkStyle().word()), false);
+        return 1;
+    }
+
     static int npcAnimationUsage(CommandContext<CommandSourceStack> ctx) {
         ctx.getSource().sendSuccess(() -> Component.literal(
                 "/villager npc_anim <name> [seconds]  - plays that state on the villager you look at"
