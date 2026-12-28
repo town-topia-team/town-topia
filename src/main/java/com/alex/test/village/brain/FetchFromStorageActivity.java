@@ -38,6 +38,8 @@ public class FetchFromStorageActivity extends ChestActivity {
     private final String activityName;
     private final String debugTarget;
     private final BlockPos requiredStorageDoor;
+    /** Whose share of the stock it comes from when not the fetcher's own; null: his own. */
+    private Profession taker;
 
     /**
      * Create a fetch activity for a broad storage resource category.
@@ -53,6 +55,13 @@ public class FetchFromStorageActivity extends ChestActivity {
      */
     public static FetchFromStorageActivity forItem(ItemStack wanted, int amount, String activityName) {
         return new FetchFromStorageActivity(null, wanted, amount, activityName, null);
+    }
+
+    /** As {@link #forItem}, for work the blacksmith does: also what is held for him alone ({@code StockReserves}). */
+    public static FetchFromStorageActivity forSmith(ItemStack wanted, int amount, String activityName) {
+        FetchFromStorageActivity fetch = forItem(wanted, amount, activityName);
+        fetch.taker = Profession.BLACKSMITH;
+        return fetch;
     }
 
     /** Fetches an exact item only from the storage selected by the planner. */
@@ -152,6 +161,7 @@ public class FetchFromStorageActivity extends ChestActivity {
         ctx.brain().diary().log(String.format("%s %s  fetched %dx %s from chest %s",
                 VillagerDiary.ts(ctx.level()), name(), taken.getCount(),
                 taken.getItem().getDescriptionId(), chestPos));
+        PlayerGifts.tookFood(ctx, chestPos, taken);
         StorageSupplyRestocker.restockAfterStorageVisit(ctx, storage);
         return true;
     }
@@ -168,7 +178,8 @@ public class FetchFromStorageActivity extends ChestActivity {
                         item -> unreserved(ctx, item) <= 0)
                 : selectedStorage.peekItemFromChest(ctx.level(), pos, wantedItem);
         if (first.isEmpty()) return 0;
-        return Math.min(ctx.npc().getInventory().capacityFor(first), unreserved(ctx, first.getItem()));
+        int free = taker == null ? unreserved(ctx, first.getItem()) : unreserved(ctx, first.getItem(), taker);
+        return Math.min(ctx.npc().getInventory().capacityFor(first), free);
     }
 
     /**
@@ -177,8 +188,11 @@ public class FetchFromStorageActivity extends ChestActivity {
      * never what the player keeps.
      */
     private static int unreserved(Context ctx, Item item) {
-        return StockReserves.get(ctx.level().getServer()).free(ctx.mgr(), ctx.level(), item,
-                ctx.npc().getProfession());
+        return unreserved(ctx, item, ctx.npc().getProfession());
+    }
+
+    private static int unreserved(Context ctx, Item item, Profession taker) {
+        return StockReserves.get(ctx.level().getServer()).free(ctx.mgr(), ctx.level(), item, taker);
     }
 
     /**

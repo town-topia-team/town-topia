@@ -44,7 +44,6 @@ final class ThemePackView extends MayorPart {
     private static final int BACK_Y = 4;
     private static final int BACK_H = 16;
     private static final int BODY_TOP = 24;
-    private static final int PAD = 6;
     private static final int STAGE_W = 160;
     private static final int SCROLLBAR_W = 3;
     /** Under the Skins and Armor buttons. */
@@ -52,7 +51,7 @@ final class ThemePackView extends MayorPart {
     /** A small villager's tile: at least this wide (its name under it) and this high, the villager's box, then the name. */
     private static final int MIN_TILE_W = 52;
     private static final int MIN_TILE_H = 66;
-    private static final int MAX_TILE_H = 78;
+    private static final int MAX_TILE_H = 96;
     private static final int TILE_NAME_H = 16;
     /** Between the two armors, and between them and the materials under them. */
     private static final int ARMOR_GAP = 4;
@@ -208,20 +207,25 @@ final class ThemePackView extends MayorPart {
         return left();
     }
 
+    /** Free space round the page inside its dark body, as on the tabs. */
+    private int pad() {
+        return layout().pad();
+    }
+
     private int bodyBottom() {
         return top() + screen.frameHeight() - CONTENT_X;
     }
 
     private int stageX() {
-        return pageLeft() + pageW() - CONTENT_X - PAD - STAGE_W;
+        return pageLeft() + pageW() - CONTENT_X - pad() - STAGE_W;
     }
 
     private int gridX() {
-        return pageLeft() + CONTENT_X + PAD;
+        return pageLeft() + CONTENT_X + pad();
     }
 
     private int gridTop() {
-        return top() + BODY_TOP + PAD;
+        return top() + BODY_TOP + pad();
     }
 
     /** The small villagers, or the armors, start under the section buttons. */
@@ -230,7 +234,7 @@ final class ThemePackView extends MayorPart {
     }
 
     private int tilesH() {
-        return bodyBottom() - PAD - tilesTop();
+        return bodyBottom() - pad() - tilesTop();
     }
 
     /** The section buttons share the tiles' width. */
@@ -252,7 +256,7 @@ final class ThemePackView extends MayorPart {
 
     /** The tiles' width all together: up to the scrollbar, which sits in the gap before the stage. */
     private int gridW() {
-        return stageX() - PAD - SCROLLBAR_W - 2 - gridX();
+        return stageX() - pad() - SCROLLBAR_W - 2 - gridX();
     }
 
     private int columns() {
@@ -305,7 +309,7 @@ final class ThemePackView extends MayorPart {
 
     /** The materials' row under the two armors. */
     private int materialsY() {
-        return bodyBottom() - PAD - MATERIAL_SIZE;
+        return bodyBottom() - pad() - MATERIAL_SIZE;
     }
 
     private int materialX(int index) {
@@ -429,13 +433,13 @@ final class ThemePackView extends MayorPart {
 
     /** The skin's button under the big villager: across the stage, above its bottom. */
     private int skinButtonY() {
-        return bodyBottom() - PAD - SKIN_BUTTON_UP;
+        return bodyBottom() - pad() - SKIN_BUTTON_UP;
     }
 
     /** Whether the mouse is on the big villager's box: the stage above its arrows. */
     private boolean onVillager(double mouseX, double mouseY) {
         int boxTop = gridTop() + STAGE_BOX_TOP;
-        int boxBottom = bodyBottom() - PAD - STAGE_BOX_BOTTOM_GAP;
+        int boxBottom = bodyBottom() - pad() - STAGE_BOX_BOTTOM_GAP;
         return inside(mouseX, mouseY, stageX() + 1, boxTop, STAGE_W - 2, boxBottom - boxTop);
     }
 
@@ -671,7 +675,7 @@ final class ThemePackView extends MayorPart {
     private void drawStage(GuiGraphics graphics, int mouseX, int mouseY) {
         int x = stageX();
         int y = gridTop();
-        int bottom = bodyBottom() - PAD;
+        int bottom = bodyBottom() - pad();
         drawListFrame(graphics, x, y, STAGE_W, bottom - y);
         int mid = x + STAGE_W / 2;
 
@@ -1041,7 +1045,7 @@ final class ThemePackView extends MayorPart {
             applyAction(stageEntry());
             return true;
         }
-        int rowY = bodyBottom() - PAD - ARROWS_UP;
+        int rowY = bodyBottom() - pad() - ARROWS_UP;
         if (inside(mouseX, mouseY, stageX + 6, rowY, ARROW_W, ARROW_H)) {
             step(-1);
             return true;
@@ -1088,7 +1092,7 @@ final class ThemePackView extends MayorPart {
     /** The wheel over the grid (its scrollbar too) moves it a row. */
     boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
         if (set == null || section != Section.SKINS || scrollY == 0) return false;
-        if (!inside(mouseX, mouseY, gridX(), tilesTop(), stageX() - PAD - gridX(), tilesH())) return false;
+        if (!inside(mouseX, mouseY, gridX(), tilesTop(), stageX() - pad() - gridX(), tilesH())) return false;
         scrollRow = Mth.clamp(scrollRow + (scrollY < 0 ? 1 : -1), 0, maxScroll());
         return true;
     }

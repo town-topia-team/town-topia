@@ -33,9 +33,7 @@ public final class AnimationBlend {
         /** Eating, reading, crafting. */
         HANDS(8),
         /** Every work clip (farming, chopping, mining, smithing, dances, music, swings, shots) and the guard's stance. */
-        WORK(6),
-        /** The cleric's healing throw. */
-        CAST(10);
+        WORK(6);
 
         final int defaultOutTicks;
 

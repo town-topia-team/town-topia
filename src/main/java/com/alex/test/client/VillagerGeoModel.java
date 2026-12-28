@@ -62,20 +62,28 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static final ResourceLocation ANIMATIONS_BASE_VILLAGER = ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/base_villager.animation.json");
     /** The outside animator's clips (flyguys_*), made by tools/flyguys/FlyguysPack.java. Looked in only when base_villager lacks the name. */
-    /** Looked in after base_villager's: the enchanter's moves (tools/enchanter), the guard's moves (tools/guard), the lumberjack's (tools/lumber), the druid's (tools/druid), the butcher's (tools/butcher), the blacksmith's (tools/smith), the miner's (tools/mine), the Tradesman's (tools/trade), the Teacher's (tools/teacher), the readers' (tools/library), the outside animator's clips. */
+    /** Looked in after base_villager's: the enchanter's moves (tools/enchanter), the cleric's (tools/cleric), the guard's moves (tools/guard), the lumberjack's (tools/lumber), the druid's (tools/druid), the butcher's (tools/butcher), the blacksmith's (tools/smith), the miner's (tools/mine), the farmer's (tools/farm), the Tradesman's (tools/trade), the Teacher's (tools/teacher), the readers' (tools/library), the Golem Sculptor's and the waking statue's (tools/sculptor), the outside animator's clips. */
     private static final ResourceLocation[] MORE_ANIMATIONS = {ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/enchanter.animation.json"), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, "animations/cleric.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.GuardClips.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/lumberjack.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/druid_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/butcher.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/smith.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.MinerSwing.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.FarmMove.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.BrushShow.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/tradesman_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/teacher_animations.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.TalkClips.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.LibraryClips.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, com.alex.test.animation.EverydayClips.FILE), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, com.alex.test.animation.WalkStyle.FILE), ResourceLocation.fromNamespaceAndPath(
+            // Never the last of the list: when a clip is in none of these files, GeckoLib 4.8.4 (GeoModel.getAnimation)
+            // throws if the file it looked in last is not loaded, and only logs if it is. This one is the newest.
+            DynamicVillages.MODID, com.alex.test.animation.BedClips.FILE), ResourceLocation.fromNamespaceAndPath(
+            DynamicVillages.MODID, "animations/sculptor.animation.json"), ResourceLocation.fromNamespaceAndPath(
             DynamicVillages.MODID, "animations/flyguys_animations.animation.json")};
     private static final String[] FARMER_SLEEVE_BONES = {"farmer_left_sleeve", "farmer_right_sleeve"};
     private static final String[] BARD_VIOLIN_BONES = {"bard_violin", "bard_bow"};
@@ -208,6 +216,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             case MAGE -> TEXTURE_MAGE.key();
             case RELIC_HUNTER -> TEXTURE_RELIC_HUNTER.key();
             case CARTOGRAPHER -> TEXTURE_CARTOGRAPHER.key();
+            case SCULPTOR -> TEXTURE_SCULPTOR.key();
             case CHILD, NONE -> TEXTURE_NITWIT.key();
             // A job an add-on adds wears the plain skin, like the jobless.
             default -> TEXTURE_NITWIT.key();
@@ -290,6 +299,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     // Painted in Modern only (12-21): the other sets wear that one, outfit and all.
     private static final VillagerTheme.Skin TEXTURE_CARTOGRAPHER =
             VillagerTheme.Skin.paintedIn("dynamic_villagers_cartographer", VillagerTheme.MODERN);
+    // Painted for every set (tools/art/SculptorSkin.java).
+    private static final VillagerTheme.Skin TEXTURE_SCULPTOR   = painted("sculptor");
     private static final VillagerTheme.Skin TEXTURE_COOK       = painted("cook");
     private static final VillagerTheme.Skin TEXTURE_BLACKSMITH = painted("blacksmith");
     private static final VillagerTheme.Skin TEXTURE_BUTCHER    = painted("butcher");
@@ -338,6 +349,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             Map.entry(Profession.ENCHANTER, looks(TEXTURE_ENCHANTER, TEXTURE_ENCHANTER_2)),
             Map.entry(Profession.MAGE, looks(TEXTURE_MAGE, secondLook("mage"))),
             Map.entry(Profession.RELIC_HUNTER, looks(TEXTURE_RELIC_HUNTER, secondLook("relic_hunter"))),
+            Map.entry(Profession.SCULPTOR, looks(TEXTURE_SCULPTOR, secondLook("sculptor"))),
             Map.entry(Profession.CARTOGRAPHER, looks(TEXTURE_CARTOGRAPHER, VillagerTheme.Skin.secondIn(
                     "dynamic_villagers_cartographer_2", "dynamic_villagers_cartographer", VillagerTheme.MODERN)))));
 
@@ -368,6 +380,13 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     }
 
     /**
+     * The Golem Sculptor's pieces, the shared rig's painted by tools/art/SculptorSkin.java: his own hammer at the hip and a
+     * flat cap or a cloth headband. London and Rustic have no rig of their own for this job, so there it wears these too.
+     */
+    private static final String[] SCULPTOR_CAP = {"acc_modern_bard_flatcap", "acc_sculptor_hammer"};
+    private static final String[] SCULPTOR_BAND = {"acc_modern_bard_headband", "acc_sculptor_hammer"};
+
+    /**
      * Each profession's 3D accessories (hats, a pack, a beard...), written into
      * {@code geo/base_villager.json} by {@code tools/art/skins/accessories.py}.
      * Keys are lower-case profession names, plus {@code "merchant"} for the visiting
@@ -391,7 +410,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             Map.entry("merchant", new String[]{"acc_merchant_hat"}),
             Map.entry("mage", new String[]{"acc_mage_hood", "acc_mage_hood_peak"}),
             Map.entry("blacksmith", new String[]{"acc_blacksmith_beard"}),
-            Map.entry("butcher", new String[]{"acc_butcher_cap", "acc_butcher_cap_tails"})
+            Map.entry("butcher", new String[]{"acc_butcher_cap", "acc_butcher_cap_tails"}),
+            Map.entry("sculptor", SCULPTOR_CAP)
     );
 
     /** A pack's row for a wearer with no 3D pieces. */
@@ -405,10 +425,11 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * London and Rustic (10-24): every skin wears its own pieces, kept in its own rig ({@link #getModelResource}),
      * where they always show; none come from this table, and the shared rig's pieces are not in those rigs.
      */
-    private static Map<String, String[][]> piecesInOwnRigs() {
+    private static Map<String, String[][]> piecesInOwnRigs(String[] sculptor) {
         Map<String, String[][]> out = new java.util.HashMap<>();
         for (Profession job : Profession.values()) out.put(job.name().toLowerCase(Locale.ROOT), NO_PIECES);
         for (String wearer : new String[]{"merchant", "mayor", "nomad"}) out.put(wearer, NO_PIECES);
+        out.put("sculptor", new String[][]{sculptor});
         return Map.copyOf(out);
     }
 
@@ -425,8 +446,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      */
     private static final Map<VillagerTheme, Map<String, String[][]>> PACK_PIECES = Map.of(
             VillagerTheme.CLASSIC, classicPieces(),
-            VillagerTheme.LONDON, piecesInOwnRigs(),
-            VillagerTheme.RUSTIC, piecesInOwnRigs(),
+            VillagerTheme.LONDON, piecesInOwnRigs(SCULPTOR_CAP),
+            VillagerTheme.RUSTIC, piecesInOwnRigs(SCULPTOR_BAND),
             VillagerTheme.MODERN, Map.ofEntries(
                     // The hand-painted farmers' straw hat and puffed sleeves (their texels are on these skins).
                     Map.entry("farmer", new String[][]{{"farmer_hat", FARMER_SLEEVE_BONES[0], FARMER_SLEEVE_BONES[1]}}),
@@ -493,6 +514,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
                             {"acc_modern_miner_helmet", "acc_modern_miner_detector", "acc_modern_miner_hatglasses"}}),
                     // 12-22: both Delvers have rigs of their own (geo/modern/, bones mod_*).
                     Map.entry("relic_hunter", NO_PIECES),
+                    Map.entry("sculptor", new String[][]{SCULPTOR_CAP, SCULPTOR_BAND}),
                     // 12-21 (tools/art/ModernCartographer.java): the builder's plan tube as a map tube on both looks.
                     // The pencil and the beret share texels: never both on one look.
                     Map.entry("cartographer", new String[][]{{"acc_architect_tube", "acc_modern_bard_roundglasses",
@@ -603,7 +625,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static int wearer(PathfinderMob entity) {
         if (entity instanceof MayorEntity) return WEARER_MAYOR;
         // Travellers are checked before the NpcEntity branch they inherit from.
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity) return WEARER_NOMAD;
+        if (isPlainNomad(entity)) return WEARER_NOMAD;
         if (entity instanceof com.alex.test.entity.visitor.VisitorEntity) return WEARER_MERCHANT;
         if (entity instanceof NpcEntity npc) return npc.getProfession().ordinal();
         return -1;
@@ -612,7 +634,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     /** The number its skin was picked by in {@link #getTextureResource}, for a pack that lists pieces per skin. */
     private static int skinNumber(PathfinderMob entity) {
         if (entity instanceof MayorEntity) return 0;
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity) return nomadOutfit(entity);
+        if (isPlainNomad(entity)) return nomadOutfit(entity);
         if (entity instanceof com.alex.test.entity.visitor.VisitorEntity || !(entity instanceof NpcEntity npc)) return 0;
         return switch (npc.getProfession()) {
             case LUMBERJACK -> lumberjackSkin(npc);
@@ -633,7 +655,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     public ResourceLocation getModelResource(T entity) {
         ResourceLocation own = ownRig(entity);
         if (own != null) return own;
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity)
+        if (isPlainNomad(entity))
             return nomadHasHood(entity) ? MODEL_NOMAD : MODEL_NOMAD_HOOD_OFF;
         return MODEL_BASE_VILLAGER;
     }
@@ -660,7 +682,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     @javax.annotation.Nullable
     private static String rigSkin(PathfinderMob entity) {
         if (entity instanceof MayorEntity) return TEXTURE_MAYOR.key();
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity) {
+        if (isPlainNomad(entity)) {
             int outfit = nomadOutfit(entity);
             return (nomadHasHood(entity) ? TEXTURES_NOMAD_HOOD[outfit] : TEXTURES_NOMAD_HOOD_DOWN[outfit]).key();
         }
@@ -688,7 +710,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     public ResourceLocation getTextureResource(T entity) {
         if (entity instanceof MayorEntity) return TEXTURE_MAYOR.get();
         // Travellers are checked before the NpcEntity branch they inherit from.
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity) {
+        if (isPlainNomad(entity)) {
             int outfit = nomadOutfit(entity);
             return (nomadHasHood(entity) ? TEXTURES_NOMAD_HOOD[outfit] : TEXTURES_NOMAD_HOOD_DOWN[outfit]).get();
         }
@@ -775,7 +797,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
     private static boolean hasNoseVariants(PathfinderMob entity) {
         // The mayor always keeps the original long, vanilla-style villager nose.
         if (entity instanceof MayorEntity) return false;
-        if (entity instanceof com.alex.test.entity.visitor.NomadEntity) return true;
+        if (isPlainNomad(entity)) return true;
         if (entity instanceof com.alex.test.entity.visitor.VisitorEntity) return true;
         if (entity instanceof NpcEntity npc) {
             // These painted skins contain both remaining nose UV regions. The jobless
@@ -783,11 +805,17 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
             return switch (npc.getProfession()) {
                 case FARMER, GUARD, CAPTAIN, ARCHER, LUMBERJACK,
                      RANCHER, COOK, BLACKSMITH, BUTCHER, MINER, BUILDER, BARD,
-                     CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN, MAGE, RELIC_HUNTER, CARTOGRAPHER -> true;
+                     CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN, MAGE, RELIC_HUNTER, CARTOGRAPHER,
+                     SCULPTOR -> true;
                 default -> false;
             };
         }
         return false;
+    }
+
+    /** A nomad in nomad clothes; one who wrote a letter (village/letters) already wears their job's. */
+    private static boolean isPlainNomad(PathfinderMob entity) {
+        return entity instanceof com.alex.test.entity.visitor.NomadEntity nomad && nomad.newcomer() == null;
     }
 
     private static boolean nomadHasHood(PathfinderMob entity) {
@@ -842,15 +870,41 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         // An archer backing off mid-draw walks its legs rather than gliding in its stance.
         if (entity instanceof NpcEntity npc) {
             AimWalkLegs.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // On a golem's shoulder: whatever the arms do, the legs sit.
+            if (npc.isPassenger()) com.alex.test.client.golem.GolemRider.legs(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // An enchanter in its trance turns its head to this client's player.
             EnchanterTranceLook.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // A clip over the walk let go: the arms glide into the walk's swing.
+            GreetLayer.handBack(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // On its way: leaning into a start, a curve, a stair; a shoulder turned; tired or light.
             WalkLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // A greeting: small steps while the body comes round, the chest turned on a chair, a hand up to the other's face.
+            GreetLayer.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // Two who talk, and whoever watches them, look at the one they listen to.
             TalkGaze.apply(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
             // The Builder watches a far throw land, and catches the tool he threw.
             BuilderThrow.pose(npc, getAnimationProcessor()::getBone, animationState.getPartialTick());
+            // Awake by a campfire on the sleepers' old sit-down (no camp clips in the game yet): the eyes stay open.
+            CampEyes.apply(npc, getAnimationProcessor()::getBone);
         }
+        cuffToWrist(getAnimationProcessor().getBone("bone2"));
+    }
+
+    /**
+     * The right forearm ({@code bone2}) turns about the shoulder on nearly every rig, the left one about its elbow. The arm
+     * itself is drawn bent at the elbow anyway ({@link BentLimb}), but a rolled cuff hung on the forearm swung off it with
+     * every bend. So the bone is moved to where a turn about the elbow would have put it, whatever the clip says: the few
+     * clips that key its place key this same place. Last of all, once the arm's turn is final.
+     */
+    private static void cuffToWrist(GeoBone forearm) {
+        if (forearm == null) return;
+        // from the bone's own pivot to the elbow, as drawn (x the other way round than in the geo file)
+        float x = 6f - forearm.getPivotX(), y = 18f - forearm.getPivotY(), z = -forearm.getPivotZ();
+        org.joml.Vector3f turned = new org.joml.Quaternionf().rotationZYX(forearm.getRotZ(), forearm.getRotY(), forearm.getRotX())
+                .transform(new org.joml.Vector3f(x, y, z));
+        forearm.updatePosition(-(x - turned.x), y - turned.y, z - turned.z);
+        // The setters mark the bone "animated this frame"; left on, the next villager on these shared bones is not eased back.
+        forearm.resetStateChanges();
     }
 
     /**
@@ -935,7 +989,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
      * (the nomad rigs lack most); {@code pieces} follows {@link #PIECE_BONES}.
      */
     private record VisibilityBones(GeoBone anchor, GeoBone[] pieces, GeoBone[] alwaysHidden, GeoBone[][] ownPieces,
-                                   GeoBone[] rusticSkirts, GeoBone[] butcherBelt, GeoBone[] overChest) {}
+                                   GeoBone[] rusticSkirts, GeoBone[] butcherBelt, GeoBone[] overChest, GeoBone sculptorHammer) {}
 
     /** The butcher's tools as they hang on its belt: Modern's cleaver and steel, Rustic's cleaver (null on other rigs). */
     private static final String[] BUTCHER_BELT = {"acc_modern_butcher_cleaver", "acc_modern_butcher_steel", "rus_butcher_cleaver"};
@@ -981,7 +1035,7 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         GeoBone[] hiddenAlways = bones(new String[]{BARD_VIOLIN_BONES[0], BARD_VIOLIN_BONES[1],
                 BardFluteGeoLayer.FLUTE_LOCATOR, ShieldGeoLayer.SHIELD_BONE});
         VisibilityBones found = new VisibilityBones(anchor, bones(PIECE_BONES), hiddenAlways, ownPieces(), rusticSkirts(),
-                bones(BUTCHER_BELT), bones(OVER_CHEST));
+                bones(BUTCHER_BELT), bones(OVER_CHEST), getAnimationProcessor().getBone("acc_sculptor_hammer"));
         if (anchor != null) {                              // a rig without a head is looked up each time
             if (visibilityByRig.size() > 256) visibilityByRig.clear();   // rigs of past reloads
             visibilityByRig.put(anchor, found);
@@ -1111,6 +1165,8 @@ public class VillagerGeoModel<T extends PathfinderMob & GeoEntity> extends GeoMo
         if (doing.isButcherCleaver()) hide(belt[0], true);
         if (doing == VillagerAnimationState.BUTCHER_STEEL) hide(belt[1], true);
         hide(belt[2], doing.isButcherCleaver());
+        // The Golem Sculptor has one hammer: in his fist (CookProps draws it) or on his belt.
+        if (entity instanceof NpcEntity npc && CookProps.hammerInFist(npc)) hide(bones.sculptorHammer(), true);
         // Always hidden: BardViolinGeoLayer and BardFluteGeoLayer draw the violin, bow and
         // flute at those bones (boxless locators in base_villager; the nomad rigs still carry
         // the old boxed violin and flute on them, never shown). The shield bone's box is only

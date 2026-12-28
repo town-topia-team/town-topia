@@ -69,23 +69,23 @@ public final class WikiPanel {
 
         List<TownTopiaWiki.Page> pages = TownTopiaWiki.pages();
         for (int i = 0; i < pages.size(); i++) {
-            TownTopiaWiki.drawCard(graphics, font, pages.get(i), cardX(left, i), cardY(top, i), cardW(),
-                    i == cardAt(mouseX, mouseY, left, top, pages.size()));
+            TownTopiaWiki.drawCard(graphics, font, pages.get(i), cardX(left, i), cardY(top, frameHeight, i, pages.size()), cardW(),
+                    i == cardAt(mouseX, mouseY, left, top, frameHeight, pages.size()));
         }
     }
 
     /** The hovered card's link text, drawn by the Mayor after everything else. */
-    public void renderTooltip(GuiGraphics graphics, int left, int top, int mouseX, int mouseY) {
+    public void renderTooltip(GuiGraphics graphics, int left, int top, int frameHeight, int mouseX, int mouseY) {
         List<TownTopiaWiki.Page> pages = TownTopiaWiki.pages();
-        int hovered = cardAt(mouseX, mouseY, left, top, pages.size());
+        int hovered = cardAt(mouseX, mouseY, left, top, frameHeight, pages.size());
         if (hovered >= 0) graphics.renderTooltip(font, TownTopiaWiki.tooltip(pages.get(hovered).url()), mouseX, mouseY);
     }
 
-    public Click mouseClicked(Screen screen, double mouseX, double mouseY, int button, int left, int top) {
+    public Click mouseClicked(Screen screen, double mouseX, double mouseY, int button, int left, int top, int frameHeight) {
         if (button != 0) return Click.NONE;
         if (inside(mouseX, mouseY, left + contentX, top + HEADER_Y, backW(), HEADER_H)) return Click.LEAVE;
         List<TownTopiaWiki.Page> pages = TownTopiaWiki.pages();
-        int card = cardAt(mouseX, mouseY, left, top, pages.size());
+        int card = cardAt(mouseX, mouseY, left, top, frameHeight, pages.size());
         if (card < 0) return Click.NONE;
         TownTopiaWiki.open(screen, pages.get(card).url());
         return Click.HANDLED;
@@ -104,12 +104,18 @@ public final class WikiPanel {
     private int gridY(int top) { return top + BODY_Y + PAD + HEADING_H + GAP + 8 + GAP; }
     private int cardW() { return (textW() - TownTopiaWiki.CARD_GAP) / 2; }
     private int cardX(int left, int i) { return textX(left) + (i % 2) * (cardW() + TownTopiaWiki.CARD_GAP); }
-    private int cardY(int top, int i) { return gridY(top) + (i / 2) * (TownTopiaWiki.CARD_H + TownTopiaWiki.CARD_GAP); }
+    /** The rows are spread over the page: as much space under the last as under the first, at most 12 between two. */
+    private int cardY(int top, int frameHeight, int i, int count) {
+        int rows = (count + 1) / 2;
+        int room = top + frameHeight - contentX - PAD - gridY(top) - rows * TownTopiaWiki.CARD_H;
+        int gap = rows < 2 ? 0 : Math.max(TownTopiaWiki.CARD_GAP, Math.min(12, room / (rows - 1)));
+        return gridY(top) + (i / 2) * (TownTopiaWiki.CARD_H + gap);
+    }
 
     /** Index of the card under the mouse, or -1. */
-    private int cardAt(double mouseX, double mouseY, int left, int top, int count) {
+    private int cardAt(double mouseX, double mouseY, int left, int top, int frameHeight, int count) {
         for (int i = 0; i < count; i++) {
-            if (inside(mouseX, mouseY, cardX(left, i), cardY(top, i), cardW(), TownTopiaWiki.CARD_H)) return i;
+            if (inside(mouseX, mouseY, cardX(left, i), cardY(top, frameHeight, i, count), cardW(), TownTopiaWiki.CARD_H)) return i;
         }
         return -1;
     }

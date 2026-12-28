@@ -287,7 +287,8 @@ public final class MageActivity extends WorkActivity {
                 && (target == null || npc.distanceToSqr(target) > MEAL_BREAK_SAFE_RANGE_SQ);
 
         // Hurt: run for the closest building and wait there (shared with guards and archers).
-        if (retreat.isActive() || (isValidTarget(ctx, target) && isLowOnHealth(ctx))) {
+        // With a cleric's aid post open near by it goes there, and long before.
+        if (retreat.isActive() || (isValidTarget(ctx, target) && (isLowOnHealth(ctx) || retreat.postCalls(ctx)))) {
             cancelAcquire(ctx);
             cancelPatrol(ctx);
             if (tickRetreat(ctx) == Status.RUNNING) return Status.RUNNING;
@@ -431,6 +432,10 @@ public final class MageActivity extends WorkActivity {
         if (phase == DefenderRetreat.Phase.RUNNING) return Status.RUNNING;
         if (phase == DefenderRetreat.Phase.HOLDING) {
             npc.getNavigation().stop();
+            if (com.alex.test.village.villagers.cleric.behavior.Tending.isPatient(npc)) {
+                stopCast(ctx, "being bandaged");
+                return Status.RUNNING;
+            }
             LivingEntity foe = target;
             if (isValidTarget(ctx, foe) && ArcherCombatRules.canShoot(npc, foe, 0.0D,
                     MageBalance.CAST_RANGE * MageBalance.CAST_RANGE)) {
@@ -1287,7 +1292,7 @@ public final class MageActivity extends WorkActivity {
     public boolean allowsRoutineInterruption() {
         // A held target locks out the brain's food overrides; a starving mage
         // with food and no mob close may still stop to eat.
-        return castTicks <= 0 && !retreat.isRunning() && (target == null || mealBreak);
+        return castTicks <= 0 && !retreat.isRunning() && !retreat.isAtPost() && (target == null || mealBreak);
     }
 
     /** The guard post this mage stands at, for the shift handover; null while it patrols. */

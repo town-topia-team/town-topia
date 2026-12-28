@@ -170,6 +170,9 @@ public final class StateDump {
             farms.add(entry);
         }
         json.add("farms", farms);
+        JsonObject cropNotes = new JsonObject();
+        mgr.farmers().noteCounts().forEach(cropNotes::addProperty);
+        json.add("cropNotes", cropNotes);
 
         JsonArray villagers = new JsonArray();
         for (VillagerModel model : mgr.getVillagers()) villagers.add(villager(model));
@@ -274,6 +277,12 @@ public final class StateDump {
         json.addProperty("type", typeName(b));
         json.addProperty("valid", b.isValid());
         if (b instanceof MerchantStallBuilding stall) json.addProperty("openAir", stall.isOpenAir());
+        if (b instanceof com.alex.test.village.building.GolemWorkshopBuilding workshop) {
+            json.addProperty("openAir", workshop.isYard());
+            if (workshop.plinth() != null) json.add("plinth", pos(workshop.plinth()));
+            json.addProperty("anvil", workshop.anvil() != null);
+            if (workshop.trouble() != null) json.addProperty("trouble", workshop.trouble().reason().name());
+        }
         json.add("door", pos(b.getDoorPos()));
         json.add("frame", pos(b.getItemFramePos()));
         json.addProperty("interiorDir", b.getInteriorDirection().getName());
@@ -347,6 +356,7 @@ public final class StateDump {
         if (b instanceof TavernBuilding) return "Tavern";
         if (b instanceof LibraryBuilding) return "Library";
         if (b instanceof com.alex.test.village.building.MageTowerBuilding) return "Mage Tower";
+        if (b instanceof com.alex.test.village.building.InfirmaryBuilding) return "Infirmary";
         if (b instanceof SchoolBuilding) return "School";
         if (b instanceof MerchantStallBuilding) return "MerchantStall";
         if (b instanceof BarracksBuilding) return "Barracks";

@@ -37,6 +37,21 @@ final class DiaryNames {
         return english() ? plural(name.toLowerCase(Locale.ROOT)) : name;
     }
 
+    /** One tool or piece of armour: "an iron axe", "a shield", "iron boots", "shears". */
+    static String a(Item item) {
+        String name = item.getDescription().getString();
+        if (!english() || name.isEmpty()) return name;
+        name = name.toLowerCase(Locale.ROOT);
+        if (name.endsWith("s")) return name;
+        return ("aeiou".indexOf(name.charAt(0)) >= 0 ? "an " : "a ") + name;
+    }
+
+    /** A job in the middle of a sentence: "lumberjack". */
+    static String job(com.alex.test.village.villagers.core.Profession job) {
+        String name = net.minecraft.network.chat.Component.translatableWithFallback(job.translationKey(), job.displayName()).getString();
+        return english() ? name.toLowerCase(Locale.ROOT) : name;
+    }
+
     /** An amount of it, small numbers in words: "24 steaks", "one steak", "three loaves of bread". */
     static String amount(Item item, int count) {
         String name = item.getDescription().getString();

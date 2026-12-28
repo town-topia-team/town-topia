@@ -13,7 +13,7 @@ import java.lang.invoke.MethodType;
  * <p>Looked up by name, so the mod runs without Iris. If Iris is missing or the
  * lookup fails, this always says no, which is how things were before.
  */
-final class IrisShadowPass {
+public final class IrisShadowPass {
 
     private static final MethodHandle IS_SHADOW_PASS = find("isRenderingShadowPass");
     private static final MethodHandle PACK_IN_USE = find("isShaderPackInUse");
@@ -21,7 +21,7 @@ final class IrisShadowPass {
 
     private IrisShadowPass() {}
 
-    static boolean active() {
+    public static boolean active() {
         if (IS_SHADOW_PASS == null) return false;
         try {
             return (boolean) IS_SHADOW_PASS.invoke(api);

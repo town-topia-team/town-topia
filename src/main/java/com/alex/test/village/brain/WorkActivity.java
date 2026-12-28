@@ -66,6 +66,14 @@ public abstract class WorkActivity extends Activity {
     }
 
     /**
+     * Whether it may leave this work right now for an errand of its own that can wait (worn gear to the smith). Never
+     * while {@link #allowsRoutineInterruption} says no.
+     */
+    public boolean canRunAnErrand(Context ctx) {
+        return allowsRoutineInterruption();
+    }
+
+    /**
      * Whether a villager doing this work right now stays where it is when the
      * alarm bell sounds, because it is already indoors and should be: a class
      * in session. Everyone else heads for shelter.

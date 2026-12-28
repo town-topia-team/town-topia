@@ -44,6 +44,17 @@ public sealed interface CropPlantingStrategy {
     }
 
     /**
+     * Nether-wart-style: grows only on {@code soilBlocks} a player put down for it (soul sand). Needs no water and no
+     * light. Worked by {@code FarmerPerennials}, which fills every joined tile of that soil once something grows on it.
+     */
+    record OnPlacedSoil(List<BlockMatcher> soilBlocks) implements CropPlantingStrategy {
+        public boolean matchesSoil(net.minecraft.world.level.block.Block block) {
+            for (BlockMatcher matcher : soilBlocks) if (matcher.matches(block)) return true;
+            return false;
+        }
+    }
+
+    /**
      * Glow berry vines hanging from a ceiling. Farmers only pick them and never
      * plant any: where vines grow is the player's choice.
      */
@@ -51,7 +62,7 @@ public sealed interface CropPlantingStrategy {
 
     /** Planted and tended outside the water-anchored field survey. */
     default boolean perennial() {
-        return this instanceof OnLog || this instanceof OnSoil || this instanceof Hanging;
+        return this instanceof OnLog || this instanceof OnSoil || this instanceof OnPlacedSoil || this instanceof Hanging;
     }
 
     /** Never planted by a farmer, only harvested. */

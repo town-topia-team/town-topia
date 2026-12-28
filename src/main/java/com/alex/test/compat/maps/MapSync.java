@@ -209,7 +209,19 @@ public final class MapSync {
             Map.entry(Profession.TRADESMAN, "MerchantStallBuilding"), Map.entry(Profession.ARCHER, "ArcheryRangeBuilding"),
             Map.entry(Profession.MAGE, "MageTowerBuilding"), Map.entry(Profession.CAPTAIN, "BarracksBuilding"),
             Map.entry(Profession.CLERIC, "TownHallBuilding"), Map.entry(Profession.RELIC_HUNTER, "DigSiteBuilding"),
-            Map.entry(Profession.CARTOGRAPHER, "MapRoomBuilding"));
+            Map.entry(Profession.CARTOGRAPHER, "MapRoomBuilding"),
+            Map.entry(Profession.SCULPTOR, "GolemWorkshopBuilding"));
+
+    /** A cleric is at the Town Hall until the village has an Infirmary. */
+    @javax.annotation.Nullable
+    private static String workplace(VillageManager village, @javax.annotation.Nullable Profession job) {
+        if (job == Profession.CLERIC) {
+            for (Building b : village.getBuildings()) {
+                if (b.isValid() && b instanceof com.alex.test.village.building.InfirmaryBuilding) return "InfirmaryBuilding";
+            }
+        }
+        return job == null ? null : WORKPLACE.get(job);
+    }
 
     /** The village's finished buildings (at their token frame) with who lives and works there, for its own people. */
     private static List<MapPayloads.Building> buildings(VillageManager village, ClaimRank rank) {
@@ -223,7 +235,7 @@ public final class MapSync {
                 Building home = village.getAssignedBedBuilding(model.npcId);
                 if (home != null) residents.computeIfAbsent(home, k -> new ArrayList<>()).add(name);
                 Profession job = jobs.get(model.npcId);
-                String place = job == null ? null : WORKPLACE.get(job);
+                String place = workplace(village, job);
                 if (place != null) workers.computeIfAbsent(place, k -> new ArrayList<>()).add(name + " (" + job.shownName() + ")");
             }
             for (Building b : village.getBuildings()) {

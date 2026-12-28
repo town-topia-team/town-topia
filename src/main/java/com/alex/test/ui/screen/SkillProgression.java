@@ -5,6 +5,7 @@ import com.alex.test.village.villagers.bard.BardBalance;
 import com.alex.test.village.villagers.butcher.ButcherBalance;
 import com.alex.test.village.villagers.cartographer.CartographerBalance;
 import com.alex.test.village.villagers.cleric.ClericBalance;
+import com.alex.test.village.villagers.cleric.potions.PotionKind;
 import com.alex.test.village.villagers.cook.CookBalance;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.druid.DruidBalance;
@@ -17,6 +18,7 @@ import com.alex.test.village.villagers.lumberjack.LumberjackBalance;
 import com.alex.test.village.villagers.mage.MageBalance;
 import com.alex.test.village.villagers.miner.MinerBalance;
 import com.alex.test.village.villagers.rancher.RancherBalance;
+import com.alex.test.village.golem.SculptorBalance;
 import com.alex.test.village.villagers.relichunter.FindTable;
 import com.alex.test.village.villagers.relichunter.RelicHunterBalance;
 import com.alex.test.village.villagers.teacher.TeacherBalance;
@@ -70,6 +72,7 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
             case RANCHER -> rancher();
             case RELIC_HUNTER -> relicHunter();
             case CARTOGRAPHER -> cartographer();
+            case SCULPTOR -> sculptor();
             default -> null;
         };
     }
@@ -203,32 +206,69 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
     private static SkillProgression cleric() {
         return new SkillProgression(List.of(
                 new Milestone(1, "Novice", null, List.of(
-                        new Unlock(Items.SLIME_BALL, "Healing orb",
-                                "Throws a healing orb at anyone hurt within "
-                                        + whole(ClericBalance.CAST_RANGE) + " blocks"))),
+                        new Unlock(Items.SPLASH_POTION, "Healing bottles",
+                                "Throws a healing bottle up to " + whole(ClericBalance.THROW_RANGE)
+                                        + " blocks. It heals everyone near where it breaks"),
+                        new Unlock(Items.BREWING_STAND, "Brewing",
+                                "Makes its own bottles. With nether wart and melon from storage they heal "
+                                        + whole(ClericBalance.POTION_EXTRA / 2.0) + " hearts more"),
+                        new Unlock(Items.WHITE_WOOL, "Aid post",
+                                "In a fight, hurt guards come to it, get bandaged and go back to the fight"),
+                        new Unlock(Items.TOTEM_OF_UNDYING, "Saving the fallen",
+                                "Kneels by someone who fell and brings them back, once a day for each"))),
                 new Milestone(ClericBalance.CLEANSE_LEVEL, "Cleanse", Items.MILK_BUCKET, List.of(
                         new Unlock(Items.MILK_BUCKET, "Cleanse",
-                                "The orb also cures poison and other bad effects, and puts out fire"))),
-                new Milestone(ClericBalance.SPLASH_LEVEL, "Splash", Items.SPLASH_POTION, List.of(
-                        new Unlock(Items.SPLASH_POTION, "Splash", "Everyone within "
-                                + whole(ClericBalance.SPLASH_RADIUS) + " blocks of the patient gets "
-                                + percent(ClericBalance.SPLASH_SHARE) + " of the heal"))),
+                                "Its healing also cures poison and other bad effects, and puts out fire"))),
+                new Milestone(ClericBalance.SPLASH_LEVEL, "Big splash", Items.LINGERING_POTION, List.of(
+                        new Unlock(Items.LINGERING_POTION, "Big splash", "Its bottles heal everyone within "
+                                + whole(ClericBalance.WIDE_SPLASH_RADIUS) + " blocks, not just "
+                                + whole(ClericBalance.SPLASH_RADIUS)))),
                 new Milestone(ClericBalance.RENEWAL_LEVEL, "Renewal", Items.GLISTERING_MELON_SLICE, List.of(
                         new Unlock(Items.GLISTERING_MELON_SLICE, "Renewal", whole(ClericBalance.RENEWAL_TICKS / 20.0)
-                                + " seconds of Regeneration after every heal"))),
+                                + " seconds of Regeneration after every heal"),
+                        new Unlock(Items.SHIELD, "Stronger blessing", "In a big fight its blessing takes off "
+                                + whole(20.0 * (1 + ClericBalance.blessingPower(ClericBalance.RENEWAL_LEVEL))) + "% of the harm, not just "
+                                + whole(20.0 * (1 + ClericBalance.blessingPower(1))) + "%"))),
                 new Milestone(ClericBalance.GUARDIAN_LEVEL, "Guardian Angel", Items.TOTEM_OF_UNDYING, List.of(
                         new Unlock(Items.TOTEM_OF_UNDYING, "Guardian angel", "Once a day, saves a villager within "
                                 + whole(ClericBalance.GUARDIAN_RADIUS) + " blocks from dying")))),
                 level -> List.of(
-                        new Stat("Heal per orb", oneDecimal(ClericBalance.healAmount(level) / 2.0) + " hearts",
-                                "Health one healing orb gives back"),
-                        new Stat("Time per throw",
-                                String.format(Locale.ROOT, "%.2f s", ClericBalance.castTicks(level) / 20.0),
-                                "How long one throw takes, wind up to follow through"),
+                        new Stat("Heal per bottle", oneDecimal(ClericBalance.healAmount(level) / 2.0) + " hearts",
+                                "Health one bottle gives back to everyone it reaches"),
+                        new Stat("Bottles", whole(ClericBalance.bottles(level)),
+                                "Healing bottles on its belt, up to half of them the stronger kind"),
+                        new Stat("Potions it knows", potionsKnown(level) + " of " + PotionKind.values().length, potionsTold(level)),
+                        new Stat("Bandaging", percent(ClericBalance.tendShare(level) / 2.5) + " a second",
+                                "Health a kneeling villager gets back while being bandaged"),
                         new Stat("Cheering up", "+" + whole(ClericBalance.cheerUpAmount(level)),
                                 "Happiness a sad villager gains from a kind word"),
                         new Stat("Battle blessing", whole(ClericBalance.blessingTicks(level) / 20.0) + " s",
-                                "How long guards it blesses when the bell rings take less harm and heal")));
+                                "How long the guards it blesses in a big fight take less harm and heal")));
+    }
+
+    private static int potionsKnown(int level) {
+        int known = 0;
+        for (PotionKind kind : PotionKind.values()) if (kind.level <= level) known++;
+        return known;
+    }
+
+    /** "To order at an Infirmary: Healing, Speed. Next: Night Vision at level 20" */
+    private static String potionsTold(int level) {
+        StringBuilder told = new StringBuilder();
+        String next = "";
+        for (PotionKind kind : PotionKind.values()) {
+            String name = switch (kind) {
+                case HEALING -> "Healing";
+                case SPEED -> "Speed";
+                case NIGHT_VISION -> "Night Vision";
+                case FIRE_RESISTANCE -> "Fire Resistance";
+                case STRENGTH -> "Strength";
+                case WEAKNESS -> "Weakness";
+            };
+            if (kind.level <= level) told.append(told.isEmpty() ? "To order at an Infirmary: " : ", ").append(name);
+            else if (next.isEmpty()) next = ". Next: " + name + " at level " + kind.level;
+        }
+        return told + next;
     }
 
     private static SkillProgression bard() {
@@ -273,14 +313,14 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
     private static SkillProgression farmer() {
         return new SkillProgression(List.of(
                 new Milestone(1, "Novice", null, List.of()),
-                new Milestone(FarmerBalance.FIVE_STROKE_LEVEL, "5 strokes", Items.WHEAT, List.of()),
-                new Milestone(FarmerBalance.FOUR_STROKE_LEVEL, "4 strokes", Items.WHEAT, List.of()),
-                new Milestone(FarmerBalance.THREE_STROKE_LEVEL, "3 strokes", Items.WHEAT, List.of()),
-                new Milestone(FarmerBalance.TWO_STROKE_LEVEL, "2 strokes", Items.HAY_BLOCK, List.of())),
+                new Milestone(FarmerBalance.FIVE_STROKE_LEVEL, "Faster work", Items.WHEAT, List.of()),
+                new Milestone(FarmerBalance.FOUR_STROKE_LEVEL, "Faster work", Items.WHEAT, List.of()),
+                new Milestone(FarmerBalance.THREE_STROKE_LEVEL, "Faster work", Items.WHEAT, List.of()),
+                new Milestone(FarmerBalance.TWO_STROKE_LEVEL, "Faster work", Items.HAY_BLOCK, List.of())),
                 level -> List.of(
-                        new Stat("Strokes per action",
-                                Integer.toString(FarmerBalance.animationStrokes(level)),
-                                "Swings to till, plant or harvest one block"),
+                        new Stat("Time to till a block",
+                                String.format(java.util.Locale.ROOT, "%.1f s", FarmerBalance.tillTicks(1.0, level) / 20.0),
+                                "With a wooden hoe; planting and harvesting speed up too"),
                         new Stat("Bonus food chance", percent(FarmerBalance.extraFoodChance(level)),
                                 "Chance a harvest gives one extra piece of food"),
                         new Stat("Soil stays farmland",
@@ -397,6 +437,39 @@ record SkillProgression(List<Milestone> milestones, IntFunction<List<Stat>> stat
                                 "Wool a shorn sheep gives on average")));
     }
 
+    private static SkillProgression sculptor() {
+        return new SkillProgression(List.of(
+                new Milestone(1, "Apprentice", Items.CARVED_PUMPKIN, List.of(
+                        new Unlock(Items.CARVED_PUMPKIN, "Iron and snow golems",
+                                "Makes golems for the village at the Golem Workshop, up to "
+                                        + SculptorBalance.golemLimit(1) + " of each kind"),
+                        new Unlock(Items.IRON_INGOT, "Mending",
+                                "Hammers iron or pats snow into hurt golems until they are whole again"))),
+                new Milestone(SculptorBalance.LEVEL_THIRD_GOLEM, "Golem keeper", Items.IRON_BLOCK, List.of(
+                        new Unlock(Items.IRON_BLOCK, "A third golem",
+                                "Can care for " + SculptorBalance.golemLimit(SculptorBalance.LEVEL_THIRD_GOLEM)
+                                        + " golems of each kind"))),
+                new Milestone(SculptorBalance.LEVEL_MENDS_IN_RAIDS, "Brave hands", Items.SHIELD, List.of(
+                        new Unlock(Items.SHIELD, "Mends in raids",
+                                "Goes on mending hurt golems while raiders attack"))),
+                new Milestone(SculptorBalance.LEVEL_FOURTH_GOLEM, "Golem master", Items.IRON_BLOCK, List.of(
+                        new Unlock(Items.IRON_BLOCK, "A fourth golem",
+                                "Can care for " + SculptorBalance.golemLimit(SculptorBalance.LEVEL_FOURTH_GOLEM)
+                                        + " golems of each kind"))),
+                new Milestone(SculptorBalance.LEVEL_CHEAP_REBUILD, "Grand Sculptor", Items.IRON_NUGGET, List.of(
+                        new Unlock(Items.IRON_NUGGET, "Nothing wasted",
+                                "Puts a crumbled iron golem together again with "
+                                        + SculptorBalance.rebuildBlocks(SculptorBalance.LEVEL_CHEAP_REBUILD)
+                                        + " blocks of iron instead of " + SculptorBalance.rebuildBlocks(1))))),
+                level -> List.of(
+                        new Stat("Golems it can care for", Integer.toString(SculptorBalance.golemLimit(level)),
+                                "How many golems of each kind the village can have from its Sculptor"),
+                        new Stat("Time per golem",
+                                String.format(Locale.ROOT, "%.1f hours", SculptorBalance.makeTicks(level) / 1000f),
+                                "Village hours of work on an iron golem. A snow golem is quicker"),
+                        new Stat("Iron to rebuild one", SculptorBalance.rebuildBlocks(level) + " blocks",
+                                "What it takes to put a crumbled iron golem together again")));
+    }
     private static SkillProgression relicHunter() {
         return new SkillProgression(List.of(
                 new Milestone(1, "Apprentice", Items.BRUSH, List.of(

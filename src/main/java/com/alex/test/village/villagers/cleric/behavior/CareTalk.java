@@ -33,6 +33,12 @@ import java.util.List;
  *                   villager  thanks  (holds it up; the food changes hands here)
  *                   cleric  happy
  *
+ *   strength:       cleric  raiders are coming  (FightPotions)
+ *                   guard   I keep watch
+ *                   cleric  take this   (holds the potion up)
+ *                   guard   thanks      (the potion changes hands here)
+ *                   cleric  yes
+ *
  *   cheering up:    cleric  what's wrong?
  *                   villager  sad
  *                   cleric  love
@@ -42,7 +48,7 @@ import java.util.List;
  */
 final class CareTalk {
 
-    enum Kind { FEED, CHEER }
+    enum Kind { FEED, CHEER, STRENGTH }
 
     /** Ticks each bubble is up before the other one answers. */
     private static final int LINE_TICKS = 40;
@@ -55,7 +61,7 @@ final class CareTalk {
     private final NpcEntity partner;
     private final VillagerBrain partnerBrain;
     private final ConversationScript script;
-    /** The food being handed over (FEED only): a copy with the count to give. */
+    /** The food or the potion being handed over: a copy with the count to give. */
     private final ItemStack gift;
     private final float cheer;
     private int ticks;
@@ -95,6 +101,16 @@ final class CareTalk {
                 new ConversationScript.Line(true, ThoughtIcon.EMOTE_LOVE),
                 new ConversationScript.Line(false, ThoughtIcon.EMOTE_RELIEF),
                 new ConversationScript.Line(true, ThoughtIcon.STATUS_HAPPY)), LINE_TICKS), ItemStack.EMPTY, amount);
+    }
+
+    static CareTalk strength(NpcEntity guard, VillagerBrain guardBrain) {
+        return new CareTalk(Kind.STRENGTH, guard, guardBrain, new ConversationScript(List.of(
+                new ConversationScript.Line(true, ThoughtIcon.EMOTE_WARNING),
+                new ConversationScript.Line(false, ThoughtIcon.TOPIC_GUARDING),
+                new ConversationScript.Line(true, ThoughtIcon.TOPIC_HEALING),
+                new ConversationScript.Line(false, ThoughtIcon.EMOTE_GRATITUDE),
+                new ConversationScript.Line(true, ThoughtIcon.EMOTE_AGREE)), LINE_TICKS),
+                com.alex.test.village.villagers.cleric.potions.PotionOrders.bottle(com.alex.test.village.villagers.cleric.potions.PotionKind.STRENGTH), 0f);
     }
 
     Kind kind() { return kind; }
@@ -157,11 +173,11 @@ final class CareTalk {
         ThoughtBubbles.huh(speaker, ctx.level(), line.icon(), 0.8f);
 
         long now = ctx.level().getGameTime();
-        if (kind == Kind.FEED && line.icon() == ThoughtIcon.TOPIC_FOOD) {
+        if (kind == Kind.FEED && line.icon() == ThoughtIcon.TOPIC_FOOD || kind == Kind.STRENGTH && line.icon() == ThoughtIcon.TOPIC_HEALING) {
             cleric.holdDisplayItem(gift, now + LINE_TICKS + LINGER_TICKS);
-        } else if (kind == Kind.FEED && line.icon() == ThoughtIcon.EMOTE_GRATITUDE && !delivered) {
+        } else if (kind != Kind.CHEER && line.icon() == ThoughtIcon.EMOTE_GRATITUDE && !delivered) {
             cleric.clearDisplayItem();
-            delivered = handOver(cleric, partner, gift);
+            delivered = kind == Kind.STRENGTH ? FightPotions.handOver(cleric, partner) : handOver(cleric, partner, gift);
             if (delivered) partner.holdDisplayItem(gift, now + LINE_TICKS + LINGER_TICKS);
         } else if (kind == Kind.CHEER && line.icon() == ThoughtIcon.EMOTE_RELIEF) {
             partnerBrain.needs().addWellbeing(cheer);
@@ -186,7 +202,7 @@ final class CareTalk {
      * partner's, any kind of food, the gift's own kind first. All or nothing per
      * stack: a full pack on the other side keeps the food with the cleric.
      */
-    private static boolean handOver(NpcEntity from, NpcEntity to, ItemStack gift) {
+    static boolean handOver(NpcEntity from, NpcEntity to, ItemStack gift) {
         InventoryManager mine = from.getInventory();
         InventoryManager theirs = to.getInventory();
         int left = gift.getCount();

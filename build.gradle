@@ -181,7 +181,8 @@ neoForge {
             server()
             programArgument '--nogui'
             gameDirectory = project.file('run-test')
-            systemProperty 'towntopia.testkit.headless', 'true'
+            // MCTEST_HEADLESS=false starts it like a normal server (MCTest.reopen).
+            systemProperty 'towntopia.testkit.headless', System.getenv('MCTEST_HEADLESS') ?: 'true'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // DEBUG (inherited from configureEach) buries mod output under
             // thousands of vanilla lines and makes log scanning useless.

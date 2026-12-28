@@ -14,16 +14,17 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
  * @param stepsNew the ones finished since this player last read the list
  * @param stepsOff the ones that cannot be done here as things are set now (raids off): left out of the list
  * @param stepsHidden this player put the first steps away
+ * @param boardWaiting nobody of this village has taken its free Village Board yet
  */
 public record MayorBookInfo(boolean byBook, boolean taken, long lastLook, int stepsDone, int stepsNew, int stepsOff,
-                            boolean stepsHidden) {
+                            boolean stepsHidden, boolean boardWaiting) {
 
     MayorBookInfo withSteps(int done, int fresh) {
-        return new MayorBookInfo(byBook, taken, lastLook, done, fresh, stepsOff, stepsHidden);
+        return new MayorBookInfo(byBook, taken, lastLook, done, fresh, stepsOff, stepsHidden, boardWaiting);
     }
 
     MayorBookInfo withHidden(boolean hidden) {
-        return new MayorBookInfo(byBook, taken, lastLook, stepsDone, stepsNew, stepsOff, hidden);
+        return new MayorBookInfo(byBook, taken, lastLook, stepsDone, stepsNew, stepsOff, hidden, boardWaiting);
     }
 
     void write(RegistryFriendlyByteBuf buffer) {
@@ -34,10 +35,11 @@ public record MayorBookInfo(boolean byBook, boolean taken, long lastLook, int st
         buffer.writeVarInt(stepsNew);
         buffer.writeVarInt(stepsOff);
         buffer.writeBoolean(stepsHidden);
+        buffer.writeBoolean(boardWaiting);
     }
 
     static MayorBookInfo read(RegistryFriendlyByteBuf buffer) {
         return new MayorBookInfo(buffer.readBoolean(), buffer.readBoolean(), buffer.readLong(),
-                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean());
+                buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean());
     }
 }

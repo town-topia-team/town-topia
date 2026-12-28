@@ -33,7 +33,10 @@ public final class SmithPlace {
     /** What he needs a place at. */
     public enum Use { ANVIL, SMITHING, FURNACE }
 
-    /** MINE: it is his (or, only asked, he could have it). BUSY: other smiths have it. NONE: there is none he can stand at. */
+    /**
+     * MINE: it is his (or, only asked, he could have it). BUSY: other smiths have it, or he could not get there a moment
+     * ago. NONE: there is none he can stand at.
+     */
     public enum Access { MINE, BUSY, NONE }
 
     /** Two minutes of waiting in all before he gives up, as at a crafting table ({@link CraftingStation}). */
@@ -188,8 +191,12 @@ public final class SmithPlace {
                 || forge.getStandBeside(ctx.level(), pos, graph, from) == null) {
             return new Spot(Access.NONE, forge, null, null);
         }
+        // A tile he just failed to walk to is out for half a minute, and asking for it again starts that anew
+        // (VillagerModel): he takes another furnace or another side of it, or waits as for a busy one.
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
         BlockPos stand = !isFree(ctx.mgr(), me, pos) ? null
-                : forge.getStandBeside(ctx.level(), pos, graph, from, tile -> isFree(ctx.mgr(), me, tile));
+                : forge.getStandBeside(ctx.level(), pos, graph, from, tile -> isFree(ctx.mgr(), me, tile)
+                        && (tile.equals(feet) || !ctx.model().isGoalBlacklisted(tile)));
         return stand == null ? new Spot(Access.BUSY, forge, null, null) : new Spot(Access.MINE, forge, pos, stand);
     }
 

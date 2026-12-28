@@ -4,12 +4,14 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.KitchenBuilding.HeatSource;
 import com.alex.test.village.economy.AwayClock;
 import com.alex.test.village.economy.StockReserves;
-import com.alex.test.village.villagers.cook.CookDemand;
+
+import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.villagers.cook.FirstDishes;
 import com.alex.test.village.villagers.cook.VillageKitchens;
-import com.alex.test.village.villagers.cook.settings.CookSettings;
-import com.alex.test.village.villagers.core.Profession;
+
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import org.slf4j.Logger;
@@ -17,7 +19,7 @@ import org.slf4j.Logger;
 import javax.annotation.Nullable;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
-import java.util.List;
+
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -40,8 +42,6 @@ import java.util.UUID;
  *       player's dishes are held in the book ({@link AwayBook#holdAway});</li>
  *   <li>what was cooked and what got in the way, for the preview and the log.</li>
  * </ul>
- * After each day's meals the working cooks learn what the village ate
- * ({@link CookDemand#recordAwayDay}).
  */
 public final class AwayKitchen {
 
@@ -73,6 +73,12 @@ public final class AwayKitchen {
     }
 
     private final Map<UUID, Made> orders = new LinkedHashMap<>();
+    /** Dishes the cooks had in their packs before the first day and brought to storage. */
+    private final Map<Item, Integer> carried = new LinkedHashMap<>();
+
+    /** Dishes the village had made before ({@code FirstDishes}), and the ones it made for the first time, with their cook. */
+    @Nullable private CompoundTag knownDishes;
+    private final Map<Item, NpcEntity> firstDishes = new LinkedHashMap<>();
 
     // For the preview and the log.
     private final Map<Item, Integer> cooked = new LinkedHashMap<>();
@@ -126,6 +132,12 @@ public final class AwayKitchen {
         return warmth == null || dayIndex - warmth.day() > WARM_DAYS ? 0.0 : warmth.credit();
     }
 
+    /** Whether {@code heat}'s station still holds the heat for a dish. */
+    public boolean isWarm(HeatSource heat) {
+        Warmth left = warm.get(heat);
+        return left != null && dayIndex - left.day() <= WARM_DAYS && left.credit() >= 1.0;
+    }
+
     /** Leaves {@code credit} items of heat in {@code heat}'s station for the next visit. */
     public void keepWarmth(HeatSource heat, double credit) {
         if (credit <= 0.0) return;
@@ -147,6 +159,18 @@ public final class AwayKitchen {
     // Stock tab orders
     // =========================================================================
 
+    /**
+     * A cook brought {@code count} of {@code dish} to storage that it carried from before: told to the orders at WRITE.
+     *
+     * @param waiting how many of it are on their way for a player's order
+     * @return how many of these belong to the player
+     */
+    public int carriedStored(Item dish, int count, int waiting) {
+        int before = carried.getOrDefault(dish, 0);
+        carried.put(dish, before + count);
+        return Math.max(0, Math.min(count, waiting - before));
+    }
+
     /** Units of once order {@code row} already cooked while away. */
     public int madeFor(UUID row) {
         Made made = orders.get(row);
@@ -164,6 +188,12 @@ public final class AwayKitchen {
     public void onOrderMade(UUID row, Item item, UUID cook, int count) {
         if (count <= 0) return;
         orders.computeIfAbsent(row, key -> new Made(item, cook)).count += count;
+    }
+
+    /** A batch of {@code dish} is done: told as the village's first one only at WRITE. */
+    void firstDish(AwayContext ctx, Item dish) {
+        if (knownDishes == null) knownDishes = FirstDishes.known(ctx.mgr, ctx.level);
+        if (FirstDishes.isNew(knownDishes, dish)) firstDishes.putIfAbsent(dish, ctx.npc());
     }
 
     // =========================================================================
@@ -208,20 +238,8 @@ public final class AwayKitchen {
     }
 
     // =========================================================================
-    // After the meals, and WRITE
+    // WRITE
     // =========================================================================
-
-    /**
-     * After a day's meals, with the copies still swapped in: each working cook
-     * learns what the village ate, so the shelf targets after a trip follow what
-     * was really eaten.
-     */
-    void afterMeals(AwayDays.Day day, Map<Item, Integer> eaten, List<AwayVillager> swapped) {
-        for (AwayVillager villager : swapped) {
-            if (villager.profession() != Profession.COOK || !CookSettings.of(villager.body()).works()) continue;
-            CookDemand.recordAwayDay(villager.body().getBrainData(), day.calendarDay(), eaten);
-        }
-    }
 
     /**
      * WRITE, after the chests: the once orders cooked while away are made and
@@ -229,8 +247,10 @@ public final class AwayKitchen {
      * deposit tell them. A player's finished order says so in chat.
      */
     void writeTo(ServerLevel level, VillageManager mgr) {
-        if (orders.isEmpty()) return;
         StockReserves reserves = StockReserves.get(level.getServer());
+        // First those made before the player left: they are in no pack now, and would be called lost and cooked again.
+        // More than were on their way does no harm (StockReserves.onDelivered).
+        carried.forEach((dish, count) -> reserves.onDelivered(mgr, level, dish, count));
         for (Map.Entry<UUID, Made> entry : orders.entrySet()) {
             Made made = entry.getValue();
             reserves.onMade(mgr.getVillageId(), entry.getKey(), made.cook, made.item, made.count);
@@ -238,5 +258,6 @@ public final class AwayKitchen {
             LOGGER.info("[AwayCook] Stock tab order {}: {} {} cooked while away", entry.getKey().toString()
                     .substring(0, 8), made.count, BuiltInRegistries.ITEM.getKey(made.item));
         }
+        if (knownDishes != null) FirstDishes.madeAway(mgr, level, knownDishes, firstDishes);
     }
 }

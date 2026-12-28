@@ -326,16 +326,22 @@ public final class StorageRoomPayloads {
 
     /**
      * The Overview tab's state: slots used and slots in all of this room's containers and in the
-     * village's, how many storage rooms the village has, what its Discard bins hold, and the items.
+     * village's, how many storage rooms the village has, what its Discard bins hold, the items, and
+     * whether this is the room copper golems carry to: {@link #BIGGEST} or {@link #CHOSEN};
+     * {@link #NOT_MAIN}, or {@link #OTHER_CHOSEN} when the player chose another one.
      */
     public record OverviewStatus(UUID frameId, int roomUsed, int roomSlots, int villageUsed, int villageSlots,
-                                 int rooms, int bins, int binItems, List<OverviewRow> rows)
+                                 int rooms, int bins, int binItems, List<OverviewRow> rows, int main)
             implements CustomPacketPayload {
+        public static final int NOT_MAIN = 0, BIGGEST = 1, CHOSEN = 2, OTHER_CHOSEN = 3;
+
+        public boolean isMain() { return main == BIGGEST || main == CHOSEN; }
+
         public static final Type<OverviewStatus> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "storage_overview_status"));
         /** No status yet: the screen shows "Counting..." until the first one comes. */
         public static OverviewStatus empty(UUID frameId) {
-            return new OverviewStatus(frameId, 0, 0, 0, 0, 0, 0, 0, List.of());
+            return new OverviewStatus(frameId, 0, 0, 0, 0, 0, 0, 0, List.of(), NOT_MAIN);
         }
         public static final StreamCodec<FriendlyByteBuf, OverviewStatus> CODEC = new StreamCodec<>() {
             @Override public OverviewStatus decode(FriendlyByteBuf buf) {
@@ -347,7 +353,7 @@ public final class StorageRoomPayloads {
                 List<OverviewRow> rows = new ArrayList<>();
                 for (int i = 0; i < count; i++) rows.add(OverviewRow.read(buf));
                 return new OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots, rooms, bins,
-                        binItems, rows);
+                        binItems, rows, buf.readVarInt());
             }
             @Override public void encode(FriendlyByteBuf buf, OverviewStatus payload) {
                 buf.writeUUID(payload.frameId());
@@ -360,6 +366,23 @@ public final class StorageRoomPayloads {
                 buf.writeVarInt(payload.binItems());
                 buf.writeVarInt(payload.rows().size());
                 for (OverviewRow row : payload.rows()) row.write(buf);
+                buf.writeVarInt(payload.main());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Overview tab: this room is the village's main storage from now on, or ({@code chosen} false) the biggest one is again. */
+    public record SetMainRoom(UUID frameId, boolean chosen) implements CustomPacketPayload {
+        public static final Type<SetMainRoom> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "storage_set_main_room"));
+        public static final StreamCodec<FriendlyByteBuf, SetMainRoom> CODEC = new StreamCodec<>() {
+            @Override public SetMainRoom decode(FriendlyByteBuf buf) {
+                return new SetMainRoom(buf.readUUID(), buf.readBoolean());
+            }
+            @Override public void encode(FriendlyByteBuf buf, SetMainRoom payload) {
+                buf.writeUUID(payload.frameId());
+                buf.writeBoolean(payload.chosen());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

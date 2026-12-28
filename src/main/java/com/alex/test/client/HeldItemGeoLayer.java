@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.animation.AnimationBlend;
+import com.alex.test.animation.BrushShow;
 import com.alex.test.animation.LumberMove;
 import com.alex.test.animation.LumberShowPlayer;
 import com.alex.test.animation.MinerSwing;
@@ -61,12 +62,15 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     /** Vanilla generated items use scale 1 in FIXED and 0.55 in third person. */
     private static final float CENTERED_ITEM_SCALE = 0.55f;
 
+    /** The same as big as a player holds it (a player's body is 15/16). */
+    private static final float LEFT_ITEM_SCALE = CENTERED_ITEM_SCALE * 0.9375f;
+
     /** Keep each carried tool's grip inside the palm, clear of the fingertips. */
     private static final float GUARD_SWORD_CARRY_UP = 5f;
     private static final float WORK_TOOL_CARRY_UP = 3f;
 
-    /** The farmer's hoe is drawn this much bigger in the walking grip and while tilling; the till clips were baked with it. */
-    private static final float FARMER_HOE_SCALE = 1.45f;
+    /** The farmer's hoe and axe, walking and at work: as big as in a player's hand. His swings were baked with it (tools/farm). */
+    private static final float FARMER_TOOL_SCALE = 1.17f;
 
     /**
      * The lumberjack's axe, walking and at a tree: as big as in a player's hand (this rig's hold is 0.8 of it
@@ -176,6 +180,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         if (PICK_ITEM_R_BONE.equals(bone.getName())) {
             renderCookProps(poseStack, entity, bone, bufferSource, partialTick, packedLight, packedOverlay);
             renderCartographerProps(poseStack, entity, bone, bufferSource, partialTick, packedLight, packedOverlay);
+            renderSeatWork(poseStack, entity, bone, bufferSource, partialTick, packedLight, packedOverlay);
             return;
         }
         HeldItemTransform placement = HeldItemTransform.forEntity(entity);
@@ -188,10 +193,6 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         if (DetailCull.hidesItems()) {                 // too small on screen for a tool
             VillagerFrameStats.detailExtra();
             return;
-        }
-
-        if (entity.isHoldingOrb()) {
-            renderHandOrb(poseStack, bone, entity, bufferSource, partialTick, placement);
         }
 
         if (CartographerProps.handsTaken(entity, partialTick)) return;     // its things are drawn at pick_item_r
@@ -209,10 +210,14 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                     packedLight, packedOverlay, placement);
             return;
         }
-        // A player's hold: the archer's bow, the Cartographer's shovel.
+        if (entity.getAnimation().isRelicBrush() && stack.is(Items.BRUSH) && entity.usesBaseVillagerRig() && entity.getMocapClip() == 0) {
+            renderBrush(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
+            return;
+        }
+        // A player's hold: the archer's bow, the Cartographer's shovel, anything only shown.
         HeldItemTransform.Adjust playerHold = isBowCarry(entity, stack)
                 ? HeldItemTransform.BOW_CARRY : CartographerProps.carriesShovel(entity, stack)
-                ? HeldItemTransform.MAP_SHOVEL_HOLD : null;
+                ? HeldItemTransform.MAP_SHOVEL_HOLD : heldLikePlayer(entity, stack) ? HeldItemTransform.SHOWN : null;
         if (playerHold != null) {
             renderCarriedBow(poseStack, bone, stack, entity, bufferSource, partialTick,
                     packedLight, packedOverlay, placement, playerHold);
@@ -225,14 +230,13 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         }
 
         HeldItemTransform.Adjust tool = HeldItemTransform.adjustFor(stack);
-        // The farmer's hoe sits in the fist as in the walking grip, standing and walking, at the
-        // axe's placement and FARMER_HOE_SCALE. Tilling, the till clip moves it from there into
-        // both hands, as the lumberjack's chop does the axe (tools/till/twohand.js).
-        boolean farmerTilling = entity.getAnimation() == VillagerAnimationState.TILL
-                || entity.getAnimation() == VillagerAnimationState.TILL_SKILLED;
-        boolean farmerHoeCarry = entity.getProfession() == Profession.FARMER && tool == HeldItemTransform.HOE
-                && entity.getMocapClip() == 0 && (isOrdinaryCarry(entity) || farmerTilling);
-        if (farmerHoeCarry) tool = HeldItemTransform.AXE;
+        // The farmer's hoe and axe sit in the fist as in the walking grip, at the axe's placement and
+        // FARMER_TOOL_SCALE; while he swings one, the clip turns it from there (tools/farm).
+        boolean farmerSwing = entity.swingsFarmTool();
+        boolean farmerToolCarry = entity.getProfession() == Profession.FARMER
+                && (tool == HeldItemTransform.HOE || tool == HeldItemTransform.AXE)
+                && entity.getMocapClip() == 0 && (isOrdinaryCarry(entity) || farmerSwing);
+        if (farmerToolCarry) tool = HeldItemTransform.AXE;
 
         poseStack.pushPose();
         // The matrix already carries this bone's full animated transform: the renderer
@@ -257,7 +261,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         boolean lumberjackAxeCarry = lumberjackAxe && (ordinaryCarry || twoHandChop);
         // Mining, the miner keeps the walking grip on its right fist, and the swing (tools/mine) turns and
         // shifts the pickaxe from there. It is a player's size whatever he does with it.
-        boolean minerPickaxe = entity.getProfession() == Profession.MINER && tool == HeldItemTransform.PICKAXE
+        boolean minerPickaxe = (entity.getProfession() == Profession.MINER || entity.isMinerAtRock()) && tool == HeldItemTransform.PICKAXE
                 && !centeredHandItem;
         boolean minerMining = minerPickaxe && entity.getAnimation() == VillagerAnimationState.MINE
                 && entity.getMocapClip() == 0;
@@ -265,8 +269,11 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         // The Builder's swing upward was made with the tool sticking out of the fist (tools/builder); it stays so for the moment
         // it is still shown after.
         boolean builderToolCarry = entity.getProfession() == Profession.BUILDER && entity.getMocapClip() == 0
-                && (ordinaryCarry || entity.getAnimation().isBuilderWork()) && isShownDigTool(entity, stack);
-        boolean workToolCarry = lumberjackAxeCarry || minerPickaxeCarry || farmerHoeCarry || builderToolCarry;
+                && (ordinaryCarry || entity.getAnimation().isBuilderWork() || entity.getAnimation() == VillagerAnimationState.MINE)
+                && isShownDigTool(entity, stack);
+        // His plain swing has its own hold: the tool goes over from one to the other in a few ticks, and not at all between two blocks.
+        float carry = builderToolCarry ? entity.digGrip(partialTick) : 1f;
+        boolean workToolCarry = lumberjackAxeCarry || minerPickaxeCarry || farmerToolCarry || builderToolCarry;
         boolean toolCarry = guardSwordCarry || workToolCarry;
         boolean butcherSword = entity.getProfession() == Profession.BUTCHER && tool == HeldItemTransform.SWORD
                 && !centeredHandItem && entity.usesBaseVillagerRig();
@@ -277,11 +284,11 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                                centeredHandItem ? CENTERED_GRIP_UP + (tankard ? tool.offsetY() : 0f)
                                                        : placement.offsetY() + tool.offsetY()
                                                        + (guardSwordCarry ? GUARD_SWORD_CARRY_UP : 0f)
-                                                       + (workToolCarry ? WORK_TOOL_CARRY_UP : 0f),
+                                                       + (workToolCarry ? WORK_TOOL_CARRY_UP * carry : 0f),
                                                centeredHandItem ? CENTERED_GRIP_SIDE + (tankard ? tool.offsetX() : 0f)
                                                        : placement.offsetX() + tool.offsetX()
                                                        + (guardSwordCarry ? GUARD_SWORD_CARRY_SIDE : 0f)
-                                                       + (workToolCarry ? WORK_TOOL_CARRY_SIDE : 0f),
+                                                       + (workToolCarry ? WORK_TOOL_CARRY_SIDE * carry : 0f),
                                                centeredHandItem ? (tankard ? tool.offsetZ() : 0f)
                                                        : placement.offsetZ() + tool.offsetZ());
         if (grip == null) {
@@ -301,7 +308,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             if (guardSwordCarry) GuardHold.SWORD.apply(poseStack, entity,
                     getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE), partialTick);
             else if (lumberjackAxeCarry) applyAxeHold(poseStack, entity, twoHandChop, partialTick, entity.lumberShow());
-            else if (farmerHoeCarry) applyAxeHold(poseStack, entity, farmerTilling, partialTick, null);
+            else if (farmerToolCarry) applyAxeHold(poseStack, entity, farmerSwing, partialTick, null);
             else if (minerPickaxeCarry) applyMinerHold(poseStack, entity, minerMining, partialTick,
                     turnInModel(bone).mul(grip.rotation()), placement, tool);
             // The butcher's clips turn its sword from the way he carries it, which the bone's rest is (tools/butcher).
@@ -317,20 +324,21 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
             poseStack.mulPose(Axis.XP.rotationDegrees(placement.rotX() + tool.rotX()));
             poseStack.mulPose(Axis.YP.rotationDegrees(placement.rotY() + tool.rotY()));
             poseStack.mulPose(Axis.ZP.rotationDegrees(placement.rotZ() + tool.rotZ()
-                    + (toolCarry ? TOOL_CARRY_ROT_Z : 0f)));
+                    + (toolCarry ? TOOL_CARRY_ROT_Z * carry : 0f)));
         }
         if (toolCarry) {
-            poseStack.mulPose(Axis.XP.rotationDegrees(TOOL_CARRY_STRAIGHTEN_X));
-            poseStack.mulPose(guardSwordCarry ? SWORD_CARRY_ROLL : WORK_TOOL_CARRY_ROLL);
+            poseStack.mulPose(Axis.XP.rotationDegrees(TOOL_CARRY_STRAIGHTEN_X * carry));
+            poseStack.mulPose(guardSwordCarry ? SWORD_CARRY_ROLL
+                    : carry >= 1f ? WORK_TOOL_CARRY_ROLL : new Quaternionf().slerp(WORK_TOOL_CARRY_ROLL, carry));
             // The vanilla handheld sprite runs 10 degrees off local Y before its display
             // transform. Move the item along that axis without moving its hand anchor.
-            float slide = guardSwordCarry ? GUARD_SWORD_CARRY_SLIDE : WORK_TOOL_CARRY_SLIDE;
+            float slide = guardSwordCarry ? GUARD_SWORD_CARRY_SLIDE : WORK_TOOL_CARRY_SLIDE * carry;
             poseStack.translate(0f,
                     slide * Math.cos(Math.toRadians(TOOL_CARRY_STRAIGHTEN_X)),
                     -slide * Math.sin(Math.toRadians(TOOL_CARRY_STRAIGHTEN_X)));
         }
         float scale = butcherSword ? BUTCHER_SWORD_SCALE : placement.scale() * tool.scale() * (centeredHandItem ? CENTERED_ITEM_SCALE : 1f)
-                * (farmerHoeCarry ? FARMER_HOE_SCALE : 1f)
+                * (farmerToolCarry ? FARMER_TOOL_SCALE : 1f)
                 * (lumberjackAxeCarry || builderToolCarry ? LUMBERJACK_AXE_SCALE : 1f)
                 * (guardSwordCarry ? GUARD_SWORD_SCALE : 1f)
                 * (minerPickaxe ? MINER_PICKAXE_SCALE : 1f);
@@ -358,6 +366,30 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     /** Vanilla food sprites run corner to corner; this lays the long way along the hold. */
     private static final float EAT_FOOD_ROLL = -45f;
 
+    /** Writing, carving, mending on a chair: each thing along its own path ({@link com.alex.test.animation.SeatWork}). */
+    private void renderSeatWork(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource,
+                                float partialTick, int packedLight, int packedOverlay) {
+        com.alex.test.animation.SeatWork work = entity.seatWorkShown();
+        if (work == null || work.items.isEmpty() || DetailCull.hidesItems()) return;
+        float size = entity.seatWorkSize(partialTick), tick = entity.seatWorkTicks();
+        if (size <= 0.01f) return;
+        for (String item : work.items) {
+            poseStack.pushPose();
+            CookProps.toRoot(poseStack, bone);
+            if (EatenFood.place(poseStack, work.path(item), tick)) {
+                poseStack.scale(size, size, size);
+                renderStackForBone(poseStack, bone, SEAT_THINGS.computeIfAbsent(item, name -> name.equals("potion")
+                                ? net.minecraft.world.item.alchemy.PotionContents.createItemStack(net.minecraft.world.item.Items.POTION, net.minecraft.world.item.alchemy.Potions.WATER)
+                                : new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                                        net.minecraft.resources.ResourceLocation.withDefaultNamespace(name)))),
+                        entity, bufferSource, partialTick, packedLight, packedOverlay);
+            }
+            poseStack.popPose();
+        }
+    }
+
+    private static final java.util.Map<String, ItemStack> SEAT_THINGS = new java.util.HashMap<>();
+
     /**
      * The food while eating, placed as in the tools/eat sketch the eat clip was
      * baked from: there the clip brings the food's far end onto the mouth at
@@ -366,6 +398,15 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     private void renderEatenFood(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity,
                                  MultiBufferSource bufferSource, float partialTick,
                                  int packedLight, int packedOverlay, HeldItemTransform placement) {
+        String clip = entity.everydayEatClip();
+        if (clip != null && EatenFood.has(clip)) {
+            poseStack.pushPose();
+            CookProps.toRoot(poseStack, bone);
+            if (EatenFood.place(poseStack, clip, entity.eatClipTick(partialTick)))
+                renderStackForBone(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
+            poseStack.popPose();
+            return;
+        }
         poseStack.pushPose();
         BentLimb.Grip grip = BentLimb.handGrip(bone, EAT_GRIP_UP, placement.offsetX(),
                 placement.offsetZ() + EAT_GRIP_FORWARD);
@@ -386,10 +427,71 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.popPose();
     }
 
-    /** The boxless bone the lumber_* and farmer_till_* clips key the two-handed tool place on, and butcher_* the sword's (geo/base_villager.json). */
+    /**
+     * A thing shown in the right hand (and the farmer's shears): held as a player holds it ({@link HeldItemTransform#SHOWN}).
+     * Not food being eaten, the tankard and a tool being swung, whose clips were made for their own hold.
+     */
+    static boolean heldLikePlayer(NpcEntity entity, ItemStack stack) {
+        return entity.usesBaseVillagerRig() && !entity.isEating() && !stack.is(com.alex.test.ModItems.TANKARD.get())
+                && (isFarmerHoldingShears(entity, stack) || NpcEntity.isDisplayOnly(stack) && !isShownDigTool(entity, stack));
+    }
+
+    /** The boxless bone the lumber_* clips and the farmer's hoe and axe clips key the two-handed tool place on, and butcher_* the sword's (geo/base_villager.json). */
     private static final String AXE_HOLD_BONE = "axe_hold";
 
     /** The two-handed hold on a lumberjack or farmer, kept to ease out of and to turn in from. */
+    /** The Delver's brush in each fist it is drawn in, to turn on from when his next clip begins. */
+    private static final java.util.WeakHashMap<NpcEntity, AxeHold> BRUSH_HOLDS = new java.util.WeakHashMap<>();
+
+    /**
+     * The Delver's brush at work: from his fist's own frame the clip turns and shifts it by axe_hold (tools/everyday/clips/b1).
+     * While a clip blends in, that bone goes the long way round, so the brush is turned from where it was straight to the
+     * clip's first hold; just taken out, it is there at once.
+     */
+    private void renderBrush(PoseStack poseStack, GeoBone bone, ItemStack stack, T entity, MultiBufferSource bufferSource,
+                             float partialTick, int packedLight, int packedOverlay) {
+        AxeHold hold = BRUSH_HOLDS.get(entity);
+        float now = entity.tickCount + partialTick;
+        boolean fresh = hold == null || Math.abs(now - hold.drawnAt) > HOLD_FORGOTTEN;
+        if (hold == null) BRUSH_HOLDS.put(entity, hold = new AxeHold());
+        hold.drawnAt = now;
+        float u = Math.clamp(entity.workClipTicks(partialTick) / VillagerAnimationState.WORK_BLEND_TICKS, 0f, 1f);
+        GeoBone turned = u < 1f ? null : getGeoModel().getAnimationProcessor().getBone(AXE_HOLD_BONE);
+        if (turned != null) {
+            hold.shownPosition.set(-turned.getPosX() / 16f, turned.getPosY() / 16f, turned.getPosZ() / 16f);
+            hold.shownRotation.identity().rotateZ(turned.getRotZ()).rotateY(turned.getRotY()).rotateX(turned.getRotX());
+        } else {
+            VillagerAnimationState state = entity.getAnimation();
+            int variant = entity.brushVariant();
+            hold.position.set(-BrushShow.holdPosition(state, variant, 0) / 16f, BrushShow.holdPosition(state, variant, 1) / 16f,
+                    BrushShow.holdPosition(state, variant, 2) / 16f);
+            hold.rotation.identity().rotateZ((float) Math.toRadians(BrushShow.holdRotation(state, variant, 2)))
+                    .rotateY((float) Math.toRadians(-BrushShow.holdRotation(state, variant, 1)))
+                    .rotateX((float) Math.toRadians(-BrushShow.holdRotation(state, variant, 0)));
+            if (fresh || hold.turnShow != entity.workClipStartTick()) {
+                hold.turnShow = entity.workClipStartTick();
+                hold.fromPosition.set(fresh ? hold.position : hold.shownPosition);
+                hold.fromRotation.set(fresh ? hold.rotation : hold.shownRotation);
+            }
+            u = u * u * (3f - 2f * u);
+            hold.fromPosition.lerp(hold.position, u, hold.shownPosition);
+            hold.fromRotation.slerp(hold.rotation, u, hold.shownRotation);
+        }
+        poseStack.pushPose();
+        BentLimb.Grip grip = BentLimb.handGrip(bone, BrushShow.GRIP_UP, 0f, 0f);
+        if (grip == null) {
+            RenderUtil.translateToPivotPoint(poseStack, bone);
+        } else {
+            poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
+            poseStack.mulPose(grip.rotation());
+        }
+        poseStack.translate(hold.shownPosition.x, hold.shownPosition.y, hold.shownPosition.z);
+        poseStack.mulPose(hold.shownRotation);
+        poseStack.scale(BrushShow.SIZE, BrushShow.SIZE, BrushShow.SIZE);
+        renderStackForBone(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
+        poseStack.popPose();
+    }
+
     private static final class AxeHold {
         /** The clip's own hold, last read off the bone. */
         final Vector3f position = new Vector3f();
@@ -592,46 +694,6 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         return turn.rotateZ(bone.getRotZ()).rotateY(bone.getRotY()).rotateX(bone.getRotX());
     }
 
-    /** The palm orb's anchor: in the fist, a pixel up from the fingertips. */
-    private static final float ORB_GRIP_UP = 1f;
-    /** How far above the fist the orb floats, straight up in the world, in blocks. */
-    private static final float ORB_LIFT = 0.17f;
-    /** The palm orb is a little smaller than the thrown one. */
-    private static final float ORB_HAND_SIZE = 0.8f;
-
-    /**
-     * The cleric's healing orb, floating on top of its right hand from the start
-     * of a throw until it leaves. Placed at the fist through the same bend the
-     * arm is drawn with, then lifted straight up in the world, so it rests above
-     * the palm whatever angle the forearm is at.
-     */
-    private void renderHandOrb(PoseStack poseStack, GeoBone bone, T entity, MultiBufferSource bufferSource,
-                               float partialTick, HeldItemTransform placement) {
-        poseStack.pushPose();
-        if (entity.hasRawLimbs()) {
-            // Rigid boxes: the fist is wherever the forearm box's own transform puts it.
-            if (!BentLimb.toRigidHandPoint(poseStack, bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ())) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
-            }
-        } else {
-            BentLimb.Grip grip = BentLimb.handGrip(bone, ORB_GRIP_UP, placement.offsetX(), placement.offsetZ());
-            if (grip == null) {
-                RenderUtil.translateToPivotPoint(poseStack, bone);
-            } else {
-                poseStack.translate(grip.position().x, grip.position().y, grip.position().z);
-            }
-        }
-        Vector3f fist = poseStack.last().pose().transformPosition(new Vector3f());
-        poseStack.last().pose().setTranslation(fist.x, fist.y + ORB_LIFT, fist.z);
-        HealingOrbRenderer.drawAt(poseStack, bufferSource, entity.tickCount + partialTick, ORB_HAND_SIZE);
-        poseStack.popPose();
-        // The pose is camera-relative: add the camera back to tell the entity
-        // where in the world its sparkles belong.
-        net.minecraft.world.phys.Vec3 camera = net.minecraft.client.Minecraft.getInstance()
-                .gameRenderer.getMainCamera().getPosition();
-        entity.noteHandOrbDrawn(camera.add(fist.x, fist.y + ORB_LIFT, fist.z));
-    }
-
     @Override
     protected ItemStack getStackForBone(GeoBone bone, T entity) {
         return HeldItemTransform.forEntity(entity).bone().equals(bone.getName())
@@ -646,6 +708,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         if (entity.getAnimation().isLibraryMove() || entity.getAnimation() == VillagerAnimationState.READ) return ItemStack.EMPTY;
         // Talking takes both hands: a tool or a sword would swing about. What he holds up to show stays (TalkMoves.withThing).
         if (entity.emptyHandsForTalk()) return ItemStack.EMPTY;
+        // The yawn on the walk to bed puts a fist to the mouth and stretches the other arm: made with empty hands.
+        if (entity.yawnShows()) return ItemStack.EMPTY;
         // A guard looking around at its post does it empty handed; the sword
         // is still in its hand and shows again when the look ends.
         // Since 12-22 a guard with a sword keeps it in hand: its own look (guard_look) was made with it.
@@ -654,8 +718,12 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         // The tool stays in hand and shows again on waking.
         if (entity.isSleeping()) return ItemStack.EMPTY;
         VillagerAnimationState anim = entity.getAnimation();
-        if (anim == VillagerAnimationState.SLEEP_LYING_DOWN
+        if (anim.isInBed()
                 || anim == VillagerAnimationState.SLEEP_SITTING_DOWN) return ItemStack.EMPTY;
+        // Out of bed, the stretch beside it: made with empty hands; the tool shows when it walks off.
+        // Getting ready for bed, from its first yawn on, and through the hop into the bed (that one lies: above).
+        // The moments at home in the evening are made with empty hands too.
+        if (anim.isBedStandingMove()) return ItemStack.EMPTY;
         // Against a wall the hands rest over the knees from the end of the sit-down to the
         // start of the stand-up: a tool there would go through the shins.
         if (anim.isWallSleep()) return ItemStack.EMPTY;
@@ -666,12 +734,20 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         // The Builder's hands are on a block, the plan or his knee (BuilderProps draws the first two).
         if (anim.isBuilderWork() && anim != VillagerAnimationState.BUILDER_DIG_UP
                 && (entity.getBuildCell() == null || !BuilderThrow.caught(entity))) return ItemStack.EMPTY;
+        // Busy on a chair: what it uses is drawn along its own path (renderSeatWork).
+        if (entity.seatWorkShown() != null) return ItemStack.EMPTY;
+        // The Sculptor's hammer and chisel are drawn along their own paths; heaving a block or waking a golem takes both hands.
+        if (anim.isSculptMove()) return ItemStack.EMPTY;
         // Washing at a cauldron both hands are in the water or on the farmer; the tool shows again after.
         if (anim == VillagerAnimationState.WASH) return ItemStack.EMPTY;
         // EatActivity reserves the current serving in the offhand. It shows in the
         // eating hand only from when it leaves the pocket until the last piece is
         // eaten; the tool in the main hand stays put away for the whole meal.
         if (entity.isEating()) {
+            // along its own path (EatenFood), which says itself when there is something to see
+            String clip = entity.everydayEatClip();
+            if (clip != null && EatenFood.has(clip))
+                return entity.eatenFoodNow(net.minecraft.client.Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
             return entity.showsFoodInHand()
                     ? entity.getOffhandItem() : ItemStack.EMPTY;
         }
@@ -693,7 +769,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     /** The left upper arm on the base rig: the farmer's second hand for the crop or fruit. */
     private static final String LEFT_ARM_BONE = "left_arm", RIGHT_ARM_BONE = "right_arm";
     /**
-     * Boxless bones the farmer_plant_*, farmer_harvest_* and farmer_pick_* clips key at
+     * Boxless bones the farmer_plant_* clips (the Builder and the Relic Hunter) key at
      * position y 1 while something is in that fist, 0 while it is empty (geo/base_villager.json;
      * baked by tools/field and tools/pick). pick_item is the left fist, pick_item_r the right.
      */
@@ -710,18 +786,14 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * Pulling up crops: the hand is empty but for the crop it has just plucked.
      */
     private ItemStack farmerRightHand(T entity, ItemStack held) {
-        if (entity.getProfession() != Profession.FARMER || entity.getMocapClip() != 0) return held;
-        VillagerAnimationState animation = entity.getAnimation();
-        if (animation == VillagerAnimationState.PLANT) return fistFull(PICK_ITEM_R_BONE) ? held : ItemStack.EMPTY;
-        if (animation == VillagerAnimationState.HARVEST) {
-            return fistFull(PICK_ITEM_R_BONE) ? fieldCrop(entity) : ItemStack.EMPTY;
-        }
-        return held;
+        if (entity.getMocapClip() != 0) return held;
+        com.alex.test.animation.FarmMove.Kind kind = entity.farmShowKind();
+        // Only a hoe or an axe sits in the fist as a tool; the rest is drawn along the clip's own paths (CookProps.renderFarmer).
+        return kind == null || kind.tool() ? held : ItemStack.EMPTY;
     }
 
     /**
-     * The left fist: the farmer's crop being pulled up, or the berries, glow berries, cocoa
-     * beans or cane just cut, from the catch to the pocket. Placed as the preview pages do:
+     * The left fist: a lumberjack's sapling. Placed as the preview pages do:
      * the right hand's centred grip mirrored (1 px in from the other side, the side turns
      * reversed), FIXED.
      */
@@ -729,8 +801,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
                                       float partialTick, int packedLight, int packedOverlay,
                                       HeldItemTransform placement) {
         if (entity.getMocapClip() != 0) return;
-        ItemStack stack = CookProps.handles(entity.getAnimation()) || entity.getAnimation().isCookWork() ? ItemStack.EMPTY
-                : entity.getProfession() == Profession.LUMBERJACK ? lumberjackLeftHand(entity) : farmerLeftHand(entity);
+        ItemStack stack = CookProps.fillsFists(entity.getAnimation()) || entity.getAnimation().isCookWork() ? ItemStack.EMPTY
+                : entity.getProfession() == Profession.LUMBERJACK ? lumberjackLeftHand(entity) : ItemStack.EMPTY;
         if (stack.isEmpty()) return;
 
         poseStack.pushPose();
@@ -748,8 +820,7 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
         poseStack.mulPose(Axis.XP.rotationDegrees(placement.rotX()));
         poseStack.mulPose(Axis.YP.rotationDegrees(-placement.rotY()));
         poseStack.mulPose(Axis.ZP.rotationDegrees(-placement.rotZ()));
-        float scale = placement.scale() * CENTERED_ITEM_SCALE;
-        poseStack.scale(scale, scale, scale);
+        poseStack.scale(LEFT_ITEM_SCALE, LEFT_ITEM_SCALE, LEFT_ITEM_SCALE);
         renderStackForBone(poseStack, bone, stack, entity, bufferSource, partialTick, packedLight, packedOverlay);
         poseStack.popPose();
     }
@@ -758,19 +829,6 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     private ItemStack lumberjackLeftHand(T entity) {
         return entity.getAnimation() == VillagerAnimationState.LUMBER_CHOP && fistFull(PICK_ITEM_BONE)
                 ? entity.getCookProp() : ItemStack.EMPTY;
-    }
-
-    /** What the farmer's left fist holds: the crop being pulled up or the fruit just cut. */
-    private ItemStack farmerLeftHand(T entity) {
-        if (entity.getProfession() != Profession.FARMER) return ItemStack.EMPTY;
-        VillagerAnimationState animation = entity.getAnimation();
-        boolean harvest = animation == VillagerAnimationState.HARVEST;
-        if (!harvest && !animation.isFarmerPick()) return ItemStack.EMPTY;
-        // Planting cocoa or composting, the main hand holds what goes in; nothing is picked.
-        ItemStack held = entity.getMainHandItem();
-        if (!harvest && !held.isEmpty() && !held.is(Items.SHEARS)) return ItemStack.EMPTY;
-        if (!fistFull(PICK_ITEM_BONE)) return ItemStack.EMPTY;
-        return harvest ? fieldCrop(entity) : pickedFruit(entity, animation);
     }
 
     /**
@@ -818,7 +876,15 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      */
     private void renderCookProps(PoseStack poseStack, T entity, GeoBone bone, MultiBufferSource bufferSource, float partialTick,
                                  int packedLight, int packedOverlay) {
-        boolean over = !CookProps.handles(entity.getAnimation());      // only the Teacher's and a reader's go on a moment longer
+        com.alex.test.animation.FarmMove.Kind farm = entity.getMocapClip() == 0 ? entity.farmShowKind() : null;
+        if (farm != null) {
+            if (!entity.usesBaseVillagerRig() || DetailCull.hidesItems()) return;
+            var arms = getGeoModel().getAnimationProcessor();
+            CookProps.renderFarmer(poseStack, entity, bone, farmerThing(entity, farm), arms.getBone(RIGHT_ARM_BONE), arms.getBone(LEFT_ARM_BONE),
+                    bufferSource, packedLight, packedOverlay);
+            return;
+        }
+        boolean over = !CookProps.handles(entity.getAnimation());      // only the Teacher's, a Sculptor's and a reader's go on a moment longer
         if (over && entity.propEase == null || entity.getMocapClip() != 0) return;
         if (!entity.usesBaseVillagerRig() || DetailCull.hidesItems()) return;
         var bones = getGeoModel().getAnimationProcessor();
@@ -853,13 +919,14 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     private ItemStack cookRightHand(T entity, ItemStack held) {
         if (entity.getMocapClip() != 0) return held;
         VillagerAnimationState animation = entity.getAnimation();
-        return CookProps.handles(animation) || animation.isCookWork() ? ItemStack.EMPTY : held;
+        return CookProps.fillsFists(animation) || animation.isCookWork() ? ItemStack.EMPTY : held;
     }
 
     private static final ItemStack WHEAT = new ItemStack(Items.WHEAT), CARROT = new ItemStack(Items.CARROT),
             POTATO = new ItemStack(Items.POTATO), BEETROOT = new ItemStack(Items.BEETROOT),
             SWEET_BERRIES = new ItemStack(Items.SWEET_BERRIES), GLOW_BERRIES = new ItemStack(Items.GLOW_BERRIES),
-            COCOA_BEANS = new ItemStack(Items.COCOA_BEANS), SUGAR_CANE = new ItemStack(Items.SUGAR_CANE);
+            COCOA_BEANS = new ItemStack(Items.COCOA_BEANS), SUGAR_CANE = new ItemStack(Items.SUGAR_CANE),
+            NETHER_WART = new ItemStack(Items.NETHER_WART);
     /** Other (modded) crops: the block's own item, made once per block. */
     private static final java.util.Map<Block, ItemStack> CROP_ITEMS = new java.util.HashMap<>();
 
@@ -869,12 +936,38 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      * he kneels, on the young crop he just planted), else whichever crop is there.
      */
     private static ItemStack fieldCrop(NpcEntity entity) {
-        BlockState feet = entity.level().getBlockState(entity.blockPosition());
-        if (isRipeCrop(feet)) return cropItem(feet);
         BlockState ahead = entity.level().getBlockState(ahead(entity, 0.8, 0));
         if (isRipeCrop(ahead)) return cropItem(ahead);
-        ItemStack crop = cropItem(feet);
-        return crop.isEmpty() ? cropItem(ahead) : crop;
+        // Wart is pulled from beside it; soul sand is an eighth lower than a block, so his feet are in the block under him.
+        float yaw = entity.yBodyRot * Mth.DEG_TO_RAD;
+        if (entity.level().getBlockState(BlockPos.containing(entity.getX() - Mth.sin(yaw) * 0.8, entity.getY() + 0.25,
+                entity.getZ() + Mth.cos(yaw) * 0.8)).is(Blocks.NETHER_WART)) return NETHER_WART;
+        BlockState feet = entity.level().getBlockState(entity.blockPosition());
+        return isRipeCrop(feet) ? cropItem(feet) : ItemStack.EMPTY;
+    }
+
+    /** What each farmer in sight has just cut or pulled, and at which job: it stays in his hands once the plant is gone. */
+    private static final java.util.Map<NpcEntity, FarmThing> FARM_THINGS = new java.util.WeakHashMap<>();
+
+    private record FarmThing(int job, ItemStack stack) {}
+
+    /** The seed, crop or fruit his work is about: the prop {@code item} of his clips. */
+    private static ItemStack farmerThing(NpcEntity entity, com.alex.test.animation.FarmMove.Kind kind) {
+        return switch (kind) {
+            case SOW, MEAL, POD_LOW, POD, POD_HIGH, COMPOST -> entity.getMainHandItem();
+            case CANE -> SUGAR_CANE;
+            // A miner's full bucket: only for which one it is, the clip has its own.
+            case DIP, TIP -> entity.getProfession() == Profession.MINER ? entity.getMainHandItem() : ItemStack.EMPTY;
+            case ROOT, GATHER, SNIP_LOW, THORN, SNIP_MID, SNIP_HIGH -> {
+                FarmThing known = FARM_THINGS.get(entity);
+                int job = entity.workSequence();
+                if (known != null && known.job == job) yield known.stack;
+                ItemStack now = kind.kneels() ? fieldCrop(entity) : pickedFruit(entity, entity.getAnimation());
+                if (!now.isEmpty()) FARM_THINGS.put(entity, new FarmThing(job, now));
+                yield now;
+            }
+            default -> ItemStack.EMPTY;
+        };
     }
 
     private static boolean isRipeCrop(BlockState state) {
@@ -945,6 +1038,10 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
      */
     private static boolean isShownDigTool(NpcEntity entity, ItemStack stack) {
         if (CartographerProps.carriesShovel(entity, stack)) return true;
+        // A guard's, captain's or butcher's sword sits as their own does, also when it is only shown (somebody asking to move in):
+        // their moves were made for that hold.
+        if (stack.is(net.minecraft.tags.ItemTags.SWORDS) && NpcEntity.isDisplayOnly(stack)
+                && (entity.getProfession().isGuardLike() || entity.getProfession() == Profession.BUTCHER)) return true;
         return (entity.getAnimation() == VillagerAnimationState.MINE
                 || entity.getAnimation().isBuilderWork()       // digging over his head, or caught again after a throw
                 || entity.getProfession() == Profession.BUILDER && isOrdinaryCarry(entity)) && NpcEntity.isDisplayOnly(stack)
@@ -1051,6 +1148,8 @@ public class HeldItemGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<
     protected ItemDisplayContext getTransformTypeForStack(GeoBone bone, ItemStack stack, T entity) {
         if (isBowAim(entity, stack)) return ItemDisplayContext.FIXED;
         if (entity.usesBaseVillagerRig() && LEFT_ARM_BONE.equals(bone.getName())) return ItemDisplayContext.FIXED;
+        if (entity.getAnimation().isRelicBrush() && stack.is(Items.BRUSH)) return ItemDisplayContext.FIXED;
+        if (heldLikePlayer(entity, stack)) return ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
         if (entity.isEating()
                 || isFarmerPlanting(entity) || isFarmerHoldingShears(entity, stack)
                 || NpcEntity.isDisplayOnly(stack) && !isShownDigTool(entity, stack))

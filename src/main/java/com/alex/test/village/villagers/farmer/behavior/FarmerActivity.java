@@ -65,7 +65,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Lightweight executor for jobs planned and reserved by {@link FarmerManager}.
@@ -80,10 +82,8 @@ public final class FarmerActivity extends WorkActivity {
     private static final int SKILLED_TILL_LEVEL = 50;
     /** From this farmer level on, sweet berries are picked with the quick reach; below it, carefully past the thorns. */
     private static final int SKILLED_PICK_LEVEL = 50;
-    /** The last step onto the tilling tile is walked from at most this far (squared, blocks). */
-    private static final double TILL_STEP_MAX_SQ = 1.6 * 1.6;
-    /** Placed on the tile's middle from at most this far (squared, blocks). */
-    private static final double TILL_SNAP_MAX_SQ = 0.6 * 0.6;
+    /** Steps to the middle of one tile before another side is tried. */
+    private static final int STAND_TRIES = 2;
     /**
      * How far from a glow berry vine or cocoa pod the farmer stands to pick it,
      * across the ground from the middle of the fruit. The walk there may end up
@@ -135,6 +135,23 @@ public final class FarmerActivity extends WorkActivity {
      * half standing up between every two jobs. Anything else lets go of it (letGoOfHeldClip).
      */
     private boolean holdingClip;
+    /** Sides of this job's block he could not work from, how often he stepped to this one, and the work left when he was moved off it. */
+    private final Set<BlockPos> badStands = new HashSet<>();
+    private int standTries, resumeTicks;
+    /** The hoe's or the axe's hits, and after the last one the ticks he still takes to straighten up, tool in hand. */
+    private final FarmerShow show = new FarmerShow();
+    private int ending;
+    private VillagerAnimationState endingClip = VillagerAnimationState.IDLE;
+    /** The tile he is still on his knee at, harvested just now and planted next, and whether this job starts from there. */
+    @Nullable private BlockPos kneelsAt;
+    private boolean startLow;
+    /** What he does at the composter now, and the items his moves still hold. */
+    private VillagerAnimationState compostClip = VillagerAnimationState.IDLE;
+    private int compostShown;
+    /** The bone meal is up in his hand this long after it left the composter. */
+    private static final int SCOOP_REST = 8;
+    /** Items one row of composting moves is made for at most. */
+    private static final int COMPOST_ROW = 40;
     private final TickStagger.RetryGate chooseGate = new TickStagger.RetryGate();
 
     @Override
@@ -157,6 +174,17 @@ public final class FarmerActivity extends WorkActivity {
         if (pickPoint != null) {
             tickPickStep(ctx);
             return Status.RUNNING;
+        }
+        if (ending > 0) {
+            if (--ending > 0) {
+                ctx.npc().setAnimation(endingClip);
+                return Status.RUNNING;
+            }
+            holdingClip = true;
+            ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            Status status = chooseNext(ctx);
+            letGoOfHeldClip(ctx);
+            return status;
         }
         if (workTimer > 0) {
             if (!tickWork(ctx)) return Status.RUNNING;
@@ -256,18 +284,11 @@ public final class FarmerActivity extends WorkActivity {
         move = null;
         if (job == null) return Status.RUNNING;
         if (status == Status.FAILED) {
-            if (canUseNearbyFieldFallback(ctx)) {
-                settleOnTillStand(ctx);
-                beginWork(ctx);
+            if (FarmerStand.of(job) != null) {
+                otherSide(ctx);
                 return Status.RUNNING;
             }
             diary(ctx, "FARM move failed -> " + describe(job));
-            ctx.mgr().farmers().reportFailure(ctx.model().npcId, job, ctx.level().getGameTime());
-            job = null;
-            return Status.RUNNING;
-        }
-        if (prefersExactFieldStand(ctx, job)
-                && NavGraph.feetCell(ctx.npc()).distSqr(job.target()) > 4.0) {
             ctx.mgr().farmers().reportFailure(ctx.model().npcId, job, ctx.level().getGameTime());
             job = null;
             return Status.RUNNING;
@@ -344,6 +365,7 @@ public final class FarmerActivity extends WorkActivity {
         pickPoint = null;
         workTimer = 0;
         animationStartDelay = 0;
+        stopShow(ctx);
         holdingClip = false;
         ctx.mgr().farmers().release(ctx.model().npcId);
         job = null;
@@ -378,44 +400,75 @@ public final class FarmerActivity extends WorkActivity {
             job = null;
             return;
         }
-        boolean exactFieldStand = prefersExactFieldStand(ctx, next);
-        boolean alreadyPlaced = exactFieldStand
-                ? NavGraph.feetCell(ctx.npc()).equals(next.interactionPos()) || worksFromHere(ctx, next)
-                : ctx.npc().blockPosition().distSqr(next.interactionPos()) <= 2.25;
-        if (alreadyPlaced) arriveAtStand(ctx);
-        else move = new MoveActivity(next.interactionPos(), VillagerModel.WALK_SPEED, true, exactFieldStand);
+        badStands.clear();
+        resumeTicks = 0;
+        walkToStand(ctx);
     }
 
-    /**
-     * Still kneeling from the planting or harvest just done, the farmer plants, harvests or
-     * bone meals the crop on a tile beside it from where it is, facing it, instead of standing
-     * up for a one-block walk onto that tile and kneeling again. Crops further off are walked
-     * to, and after tilling (done from beside the tile) it still steps onto the tile.
-     */
-    private boolean worksFromHere(Context ctx, FarmerManager.Job next) {
-        FarmerManager.JobType type = next.type();
-        VillagerAnimationState shown = ctx.npc().getAnimation();
-        if (!holdingClip || (shown != VillagerAnimationState.HARVEST && shown != VillagerAnimationState.PLANT)
-                || !ctx.npc().onGround() || !next.target().equals(next.interactionPos())
-                || (type != FarmerManager.JobType.HARVEST && type != FarmerManager.JobType.PLANT
-                    && type != FarmerManager.JobType.BONEMEAL)) return false;
-        BlockPos feet = NavGraph.feetCell(ctx.npc());
-        BlockPos target = next.target();
-        return feet.getY() == target.getY()
-                && Math.abs(feet.getX() - target.getX()) + Math.abs(feet.getZ() - target.getZ()) == 1;
+    /** To the tile this job is worked from: that very tile when it lies beside the block, near enough for fruit. */
+    private void walkToStand(Context ctx) {
+        standTries = 0;
+        BlockPos stand = FarmerStand.of(job);
+        boolean there = stand != null || job.target().equals(job.interactionPos()) ? NavGraph.feetCell(ctx.npc()).equals(job.interactionPos())
+                : ctx.npc().blockPosition().distSqr(job.interactionPos()) <= 2.25;
+        if (there) arriveAtStand(ctx);
+        else move = new MoveActivity(job.interactionPos(), VillagerModel.WALK_SPEED, true,
+                stand != null || prefersExactFieldStand(ctx, job));
+    }
+
+    /** No way to stand where this job's move is made for: another free side of the block, or it waits a minute. */
+    private void otherSide(Context ctx) {
+        BlockPos stand = FarmerStand.of(job);
+        if (stand != null) badStands.add(stand);
+        FarmerManager.Job other = ctx.mgr().farmers().fromAnotherSide(ctx.level(), ctx.mgr(), ctx.npc(), job, badStands);
+        if (other == null) {
+            diary(ctx, "FARM no good side to work from, later -> " + describe(job));
+            ctx.mgr().farmers().noSideToWorkFrom(ctx.model().npcId, job, ctx.level().getGameTime());
+            job = null;
+            resumeTicks = 0;
+            return;
+        }
+        job = other;
+        walkToStand(ctx);
     }
 
     /** At the stand: picking walks the last step up to the fruit first, other work starts now. */
     private void arriveAtStand(Context ctx) {
-        pickPoint = isPickJob(job) ? choosePickPoint(ctx, job)
-                : isTillJob(job) ? chooseTillPoint(ctx, job) : null;
-        if (pickPoint == null) {
-            settleOnTillStand(ctx);
-            beginWork(ctx);
-            return;
+        BlockPos stand = FarmerStand.of(job);
+        if (stand != null) {
+            FarmerStand.settle(ctx, stand, job.target());
+            if (FarmerStand.ready(ctx, stand)) {
+                beginWork(ctx);
+                return;
+            }
+            pickPoint = ++standTries > STAND_TRIES ? null : FarmerStand.step(ctx, stand);
+            if (pickPoint == null) {
+                otherSide(ctx);
+                return;
+            }
+        } else {
+            pickPoint = isPickJob(job) ? choosePickPoint(ctx, job) : null;
+            if (pickPoint == null) {
+                beginWork(ctx);
+                return;
+            }
         }
         pickStepTicks = 0;
         ctx.model().stopMoving();
+    }
+
+    /** Moved off his tile in the middle of the work (water, a piston, a push): he steps back and goes on for the time left. */
+    private boolean pushedOff(Context ctx) {
+        BlockPos stand = FarmerStand.of(job);
+        if (stand == null || !FarmerStand.pushedOff(ctx, stand)) return false;
+        resumeTicks = Math.max(workTimer, 1);
+        workTimer = 0;
+        animationStartDelay = 0;
+        stopShow(ctx);
+        holdingClip = false;
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        walkToStand(ctx);
+        return true;
     }
 
     private static boolean isPickJob(@Nullable FarmerManager.Job job) {
@@ -435,8 +488,8 @@ public final class FarmerActivity extends WorkActivity {
             pickPoint = null;
             npc.getNavigation().stop();
             npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), 0.0);
-            settleOnTillStand(ctx);
-            beginWork(ctx);
+            if (FarmerStand.of(job) != null) arriveAtStand(ctx);
+            else beginWork(ctx);
             return;
         }
         npc.getMoveControl().setWantedPosition(pickPoint.x, pickPoint.y, pickPoint.z, 0.5);
@@ -474,61 +527,6 @@ public final class FarmerActivity extends WorkActivity {
             if (best != null) return best;
         }
         return null;
-    }
-
-    private static boolean isTillJob(@Nullable FarmerManager.Job job) {
-        return job != null && (job.type() == FarmerManager.JobType.TILL || job.type() == FarmerManager.JobType.RETILL);
-    }
-
-    /** The tile beside the target a tilling farmer stands on (null when the job stands on the target itself). */
-    @Nullable
-    private static BlockPos tillStandTile(@Nullable FarmerManager.Job job) {
-        if (!isTillJob(job) || job.interactionPos() == null || job.interactionPos().equals(job.target())) return null;
-        return job.interactionPos();
-    }
-
-    /**
-     * Where to take the last step before tilling: the middle of the tile beside the target, level with
-     * the farmer, so the clip's pull (the blade goes in at the far end of the next block and is dragged
-     * back to his feet) lands on the tile. Null when he already stands there, is too far from it
-     * to walk the step (he works from where he is) or the step is blocked.
-     */
-    @Nullable
-    private static Vec3 chooseTillPoint(Context ctx, FarmerManager.Job job) {
-        BlockPos stand = tillStandTile(job);
-        NpcEntity npc = ctx.npc();
-        NavGraph graph = ctx.mgr().getGraph();
-        if (stand == null || graph == null || !npc.onGround()) return null;
-        Vec3 from = npc.position();
-        Vec3 centre = new Vec3(stand.getX() + 0.5, from.y, stand.getZ() + 0.5);
-        double distSq = (centre.x - from.x) * (centre.x - from.x) + (centre.z - from.z) * (centre.z - from.z);
-        if (distSq <= PICK_STEP_DONE_SQ || distSq > TILL_STEP_MAX_SQ) return null;
-        return canStepTo(ctx, graph, from, centre) ? centre : null;
-    }
-
-    /**
-     * Stands the farmer in the exact middle of the tile beside the target and turns him square to it,
-     * so every tilling pull starts where the clip expects. A farmer too far off, or with no room on the
-     * tile, works from where he is.
-     */
-    private void settleOnTillStand(Context ctx) {
-        BlockPos stand = tillStandTile(job);
-        NavGraph graph = ctx.mgr().getGraph();
-        if (stand == null || graph == null) return;
-        NpcEntity npc = ctx.npc();
-        double dx = stand.getX() + 0.5 - npc.getX();
-        double dz = stand.getZ() + 0.5 - npc.getZ();
-        if (dx * dx + dz * dz > TILL_SNAP_MAX_SQ) return;
-        Vec3 centre = new Vec3(stand.getX() + 0.5, npc.getY(), stand.getZ() + 0.5);
-        if (dx * dx + dz * dz > 1.0E-6) {
-            if (!fitsAt(ctx, graph, centre)) return;
-            if (!com.alex.test.village.farawake.FarAwake.readyFor(ctx.level(), centre.x, centre.z)) return;
-            ctx.model().stopMoving();
-            npc.setPos(centre.x, centre.y, centre.z);
-            npc.setDeltaMovement(0, npc.getDeltaMovement().y, 0);
-        }
-        npc.getNavigation().stop();
-        com.alex.test.village.brain.CraftingStation.face(npc, job.target());
     }
 
     /** The middle of what can be seen of the fruit: a pod hangs against its log, off its block's centre. */
@@ -578,13 +576,6 @@ public final class FarmerActivity extends WorkActivity {
     private static boolean prefersExactFieldStand(Context ctx, FarmerManager.Job job) {
         return job.ordinaryFieldJob() && job.interactionPos() != null
                 && ctx.level().getBlockState(job.interactionPos().below()).is(Blocks.FARMLAND);
-    }
-
-    /** A blocked preferred plot does not prevent work from a nearby safe tile. */
-    private boolean canUseNearbyFieldFallback(Context ctx) {
-        return job != null && prefersExactFieldStand(ctx, job)
-                && NavGraph.feetCell(ctx.npc()).distSqr(job.target()) <= 4.0
-                && ctx.mgr().farmers().validateJob(ctx.level(), job);
     }
 
     /**
@@ -712,6 +703,12 @@ public final class FarmerActivity extends WorkActivity {
         diary(ctx, "FARM could not make " + seed + " from fruit, retry later");
     }
 
+    private void stopShow(Context ctx) {
+        show.end(ctx);
+        kneelsAt = null;
+        ending = 0;
+    }
+
     private void cancelActiveWork(Context ctx) {
         if (sub != null) sub.stop(ctx);
         if (move != null) move.stop(ctx);
@@ -726,6 +723,7 @@ public final class FarmerActivity extends WorkActivity {
         shearsSub = false;
         workTimer = 0;
         animationStartDelay = 0;
+        stopShow(ctx);
         holdingClip = false;
         if (job != null) ctx.mgr().farmers().release(ctx.model().npcId);
         job = null;
@@ -772,11 +770,16 @@ public final class FarmerActivity extends WorkActivity {
                     : Math.min(job.supplyAmount(), countCarried(ctx, job.plantingItem()));
             compostWaits = 0;
             compostDone = false;
-            workTimer = FarmerCompost.TICKS_PER_ITEM;
+            compostClip = compostClip(ctx);
+            workTimer = compostClip == VillagerAnimationState.FARM_SCOOP ? FarmerCompost.READY_WAIT_TICKS : FarmerCompost.TICKS_PER_ITEM;
         } else {
             workTimer = FarmerBalance.plantHarvestTicks(
                     ToolSpeed.of(paceTool(ctx, job)), ctx.brain().farmerSkillLevel(), animation);
         }
+        if (resumeTicks > 0) workTimer = resumeTicks;
+        resumeTicks = 0;
+        startLow = holdingClip && job.target().equals(kneelsAt) && kneels(animation);
+        kneelsAt = null;
         animationStartDelay = WorkAnimationStagger.delayTicks(ctx.npc().getId());
         faceWorkTarget(ctx);
         if (animationStartDelay == 0) playWorkAnimation(ctx, animation);
@@ -795,6 +798,7 @@ public final class FarmerActivity extends WorkActivity {
                 || job.type() == FarmerManager.JobType.PLANT_CANE
                 || job.type() == FarmerManager.JobType.PLANT_POD
                 || job.type() == FarmerManager.JobType.PLANT_BUSH
+                || job.type() == FarmerManager.JobType.PLANT_WART
                 || job.type() == FarmerManager.JobType.BONEMEAL
                 || job.type() == FarmerManager.JobType.COMPOST) {
             equipPlantingItem(ctx, job.plantingItem());
@@ -832,12 +836,40 @@ public final class FarmerActivity extends WorkActivity {
 
     private void playWorkAnimation(Context ctx, VillagerAnimationState animation) {
         faceWorkTarget(ctx);
-        // Composting is many short steps on one job; its clip plays at plain
-        // speed rather than squeezing all the strokes into the first item.
-        float speed = job != null && job.type() == FarmerManager.JobType.COMPOST ? 1.0f
-                : FarmerBalance.animationSpeed(animation, workTimer, ctx.brain().farmerSkillLevel());
-        ctx.npc().startWorkAnimation(animation, speed);
         holdingClip = false;
+        int ticks = workTimer;
+        if (job != null && job.type() == FarmerManager.JobType.COMPOST) {
+            show.end(ctx);
+            if (compostClip == VillagerAnimationState.IDLE) {   // a hopper empties it: he looks on
+                ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+                return;
+            }
+            // One row of moves for all he drops in, an item each FarmerCompost.TICKS_PER_ITEM.
+            compostShown = Math.clamp(compostLeft, 1, COMPOST_ROW);
+            if (compostClip == VillagerAnimationState.FARM_COMPOST) ticks = compostShown * FarmerCompost.TICKS_PER_ITEM;
+            animation = compostClip;
+        }
+        // If he shuffled to his spot he is already getting up, so he begins with a proper start instead of one from the knee.
+        boolean low = startLow && ctx.npc().getAnimation().isFarmWork();
+        startLow = false;
+        if (show.start(ctx, animation, ticks, low, plantsHereNext(ctx, job))) return;
+        ctx.npc().startWorkAnimation(animation, 1f);
+    }
+
+    private static boolean kneels(VillagerAnimationState animation) {
+        return animation.farmKind() != null && animation.farmKind().kneels();
+    }
+
+    /** A harvest whose tile he plants again right away: he stays down for it. */
+    private static boolean plantsHereNext(Context ctx, @Nullable FarmerManager.Job job) {
+        return job != null && job.type() == FarmerManager.JobType.HARVEST && job.plantingItem() != null
+                && FarmerSettings.of(ctx.npc()).shouldPlant(job.plantingItem());
+    }
+
+    /** Dropping things in, or, once the composter is full, pressing it down and scooping out; nothing when a hopper does that. */
+    private VillagerAnimationState compostClip(Context ctx) {
+        if (FarmerCompost.fill(ctx.level().getBlockState(job.target())) < ComposterBlock.MAX_LEVEL) return VillagerAnimationState.FARM_COMPOST;
+        return FarmerCompost.hopperBelow(ctx.level(), job.target()) ? VillagerAnimationState.IDLE : VillagerAnimationState.FARM_SCOOP;
     }
 
     private void faceWorkTarget(Context ctx) {
@@ -863,6 +895,7 @@ public final class FarmerActivity extends WorkActivity {
         if (job == null) {
             workTimer = 0;
             animationStartDelay = 0;
+            stopShow(ctx);
             holdingClip = false;
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             return false;
@@ -870,6 +903,7 @@ public final class FarmerActivity extends WorkActivity {
         if (!FarmerSettings.of(ctx.npc()).works() || !jobAllowed(ctx, job)) {
             workTimer = 0;
             animationStartDelay = 0;
+            stopShow(ctx);
             holdingClip = false;
             ctx.mgr().farmers().release(ctx.model().npcId);
             job = null;
@@ -877,6 +911,7 @@ public final class FarmerActivity extends WorkActivity {
             ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
             return false;
         }
+        if (pushedOff(ctx)) return false;
         faceWorkTarget(ctx);
         if (animationStartDelay > 0) {
             animationStartDelay--;
@@ -887,19 +922,34 @@ public final class FarmerActivity extends WorkActivity {
         }
         workTimer--;
         VillagerAnimationState animation = animationFor(ctx, job);
+        boolean composts = job.type() == FarmerManager.JobType.COMPOST;
+        if (composts && show.running() && show.interrupted(ctx)) {   // back from a pause: his moves begin again, and the item with them
+            workTimer = Math.max(workTimer, FarmerCompost.TICKS_PER_ITEM);
+            playWorkAnimation(ctx, animation);
+        }
         ctx.npc().setAnimation(animation);
-        if (workTimer > 0) return false;
+        if (show.running() && !composts ? !show.done(ctx, animation, job.target(), workTimer) : workTimer > 0) return false;
+        int left = show.running() ? workTimer : 0;
+        workTimer = 0;
 
         FarmerManager.JobType completedType = job.type();
         boolean success;
-        if (completedType == FarmerManager.JobType.COMPOST) {
+        if (composts) {
             int next = compostStep(ctx, job);
             if (next > 0) {
                 workTimer = next;
+                VillagerAnimationState before = compostClip;
+                compostClip = compostClip(ctx);
+                if (compostClip != before || --compostShown <= 0 || compostClip != VillagerAnimationState.FARM_COMPOST) {
+                    playWorkAnimation(ctx, compostClip);
+                }
                 return false;
             }
             success = next == 0;
+            left = animation == VillagerAnimationState.FARM_SCOOP ? SCOOP_REST : 0;
+            show.end(ctx);
         } else {
+            show.end(ctx);
             success = performJob(ctx, job);
         }
         if (success) {
@@ -913,14 +963,22 @@ public final class FarmerActivity extends WorkActivity {
             // day's first 24, a fifth after; bone meal and compost give none.
             if (paysExperience(completedType)) ctx.brain().onFarmerJob(ctx);
             switch (completedType) {   // its diary's line about the day's work
-                case HARVEST, HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES ->
+                case HARVEST, HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES, HARVEST_WART ->
                         com.alex.test.village.brain.DiaryWork.count(ctx, "HARVEST", 1);
-                case PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH ->
+                case PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH, PLANT_WART ->
                         com.alex.test.village.brain.DiaryWork.count(ctx, "PLANTED", 1);
                 default -> { }
             }
         } else {
             ctx.mgr().farmers().reportFailure(ctx.model().npcId, job, ctx.level().getGameTime());
+        }
+        if (success && left > 0) {
+            // Done in the show already; the rest of the job's time he straightens up in.
+            ending = left;
+            endingClip = animation;
+            kneelsAt = plantsHereNext(ctx, job) ? job.target() : null;
+            job = null;
+            return false;
         }
         // A field clip stays on through the pick of the next job (holdingClip).
         holdingClip = animation.isFarmWork();
@@ -933,8 +991,8 @@ public final class FarmerActivity extends WorkActivity {
     /** Tilling, planting and harvesting: the jobs a farmer learns from. */
     private static boolean paysExperience(FarmerManager.JobType type) {
         return switch (type) {
-            case TILL, RETILL, PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH,
-                 HARVEST, HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES -> true;
+            case TILL, RETILL, PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH, PLANT_WART,
+                 HARVEST, HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES, HARVEST_WART -> true;
             case BONEMEAL, COMPOST, FETCH_SUPPLIES, FETCH_BONE_MEAL, FETCH_COMPOST -> false;
         };
     }
@@ -946,7 +1004,7 @@ public final class FarmerActivity extends WorkActivity {
         if (FarmerManager.breaksNewGround(current.type()) && ctx.mgr().keepsClear(current.target())) return false;
         return switch (current.type()) {
             case TILL, RETILL -> till(ctx, current);
-            case PLANT, PLANT_CANE -> plant(ctx, current.target(), current.plantingItem());
+            case PLANT, PLANT_CANE, PLANT_WART -> plant(ctx, current.target(), current.plantingItem());
             case HARVEST -> harvestCrop(ctx, current);
             case HARVEST_FRUIT -> harvestFruit(ctx, current.target());
             case HARVEST_CANE -> harvestCane(ctx, current.target());
@@ -956,6 +1014,7 @@ public final class FarmerActivity extends WorkActivity {
             case PLANT_POD -> plantPod(ctx, current.target(), current.plantingItem());
             case PICK_BERRIES -> pickBerries(ctx, current.target());
             case PLANT_BUSH -> plantBush(ctx, current.target(), current.plantingItem());
+            case HARVEST_WART -> harvestWart(ctx, current.target(), current.plantingItem());
             case FETCH_SUPPLIES, FETCH_BONE_MEAL, FETCH_COMPOST, COMPOST -> false;
         };
     }
@@ -1105,8 +1164,11 @@ public final class FarmerActivity extends WorkActivity {
         BlockPos soil = current.target().below();
         // A hoe needs open air above the soil: short grass, ferns or snow go first.
         BlockState cover = ctx.level().getBlockState(current.target());
+        // Only new ground needs water near. A plot a crop stood on is tilled again wherever it lies.
+        boolean mayTill = current.type() == FarmerManager.JobType.RETILL
+                || FarmerManager.isActuallyHydrated(ctx.level(), soil);
         if (FarmerManager.isClearableCover(cover)) {
-            if (!FarmerManager.isActuallyHydrated(ctx.level(), soil)) return false;
+            if (!mayTill) return false;
             ctx.level().destroyBlock(current.target(), false, ctx.npc());
             if (NavGraph.blockChangeAffectsNavigation(ctx.level(), current.target(), cover,
                     Blocks.AIR.defaultBlockState())) {
@@ -1116,7 +1178,7 @@ public final class FarmerActivity extends WorkActivity {
         UseOnContext use = useContext(ctx, soil, hoe);
         BlockState modified = ctx.level().getBlockState(soil).getToolModifiedState(
                 use, net.neoforged.neoforge.common.ItemAbilities.HOE_TILL, false);
-        if (modified == null || !FarmerManager.isActuallyHydrated(ctx.level(), soil)) return false;
+        if (modified == null || !mayTill) return false;
         ctx.level().playSound(null, soil, SoundEvents.HOE_TILL, SoundSource.BLOCKS, 1f, 1f);
         ctx.level().setBlock(soil, modified, 11);
         ctx.level().gameEvent(GameEvent.BLOCK_CHANGE, soil, GameEvent.Context.of(ctx.npc(), modified));
@@ -1211,6 +1273,16 @@ public final class FarmerActivity extends WorkActivity {
         int slot = usableShearsSlot(ctx);
         if (slot < 0 || !harvestBlock(ctx, pos)) return false;
         FarmerShearsUtils.damageAfterUse(ctx.level(), ctx.npc().getInventory(), slot);
+        return true;
+    }
+
+    /**
+     * Pulls a ripe nether wart and puts one back in the same move (the replant switch allowing): with every wart of the
+     * patch pulled first, nothing would be left to say that this soul sand is a field.
+     */
+    private boolean harvestWart(Context ctx, BlockPos pos, @Nullable Item item) {
+        if (!harvestBlock(ctx, pos)) return false;
+        if (item != null) plant(ctx, pos, item);
         return true;
     }
 
@@ -1309,27 +1381,40 @@ public final class FarmerActivity extends WorkActivity {
     }
 
     /**
-     * The clip for each job. Farmland seeds, cane, bushes and bone meal are put
-     * into the ground (sow or press); farmland crops are pulled up (yank or
-     * pluck); melons and pumpkins are chopped with the axe. Fruit that hangs
-     * (glow berries, cocoa, cane tops, pods being planted) is picked at its own
-     * height: at the feet or below, a block up, or two up. Sweet berries are
+     * What he does at each job ({@link VillagerAnimationState#farmKind}). Farmland seeds, cane and
+     * bushes are put into the ground on one knee, bone meal is strewn; carrots and the like are
+     * pulled up, grain is gathered in; melons and pumpkins are chopped with the axe. Fruit that
+     * hangs (glow berries, cocoa, pods being planted) is worked at its own height: at the feet
+     * or below, a block up, or two up. Cane is snapped off by hand. Sweet berries are
      * picked carefully past the thorns until the farmer is skilled.
      */
-    private static VillagerAnimationState animationFor(Context ctx, FarmerManager.Job job) {
+    private VillagerAnimationState animationFor(Context ctx, FarmerManager.Job job) {
         int level = ctx.brain().farmerSkillLevel();
         return switch (job.type()) {
             case TILL, RETILL -> level >= SKILLED_TILL_LEVEL
                     ? VillagerAnimationState.TILL_SKILLED : VillagerAnimationState.TILL;
-            case PLANT, PLANT_CANE, PLANT_BUSH, BONEMEAL -> VillagerAnimationState.PLANT;
-            case COMPOST -> VillagerAnimationState.PICK;
-            case PICK_GLOW_BERRIES, HARVEST_POD, PLANT_POD, HARVEST_CANE -> pickByHeight(ctx, job);
+            case PLANT, PLANT_CANE, PLANT_BUSH, PLANT_WART -> VillagerAnimationState.PLANT;
+            case HARVEST_WART -> VillagerAnimationState.HARVEST;
+            case BONEMEAL -> VillagerAnimationState.FARM_MEAL;
+            case COMPOST -> compostClip;
+            case PICK_GLOW_BERRIES, HARVEST_POD -> pickByHeight(ctx, job);
+            case PLANT_POD -> switch (pickByHeight(ctx, job)) {
+                case PICK_LOW -> VillagerAnimationState.FARM_POD_LOW;
+                case PICK_HIGH -> VillagerAnimationState.FARM_POD_HIGH;
+                default -> VillagerAnimationState.FARM_POD;
+            };
+            case HARVEST_CANE -> VillagerAnimationState.FARM_CANE;
             case PICK_BERRIES -> level >= SKILLED_PICK_LEVEL
                     ? VillagerAnimationState.PICK_LOW : VillagerAnimationState.PICK_BUSH;
-            case HARVEST -> VillagerAnimationState.HARVEST;
+            case HARVEST -> pulledUp(job.plantingItem()) ? VillagerAnimationState.HARVEST : VillagerAnimationState.FARM_GATHER;
             case HARVEST_FRUIT -> VillagerAnimationState.HARVEST_CHOP;
             case FETCH_SUPPLIES, FETCH_BONE_MEAL, FETCH_COMPOST -> VillagerAnimationState.IDLE;
         };
+    }
+
+    /** Grows in the ground and comes up root and all; the rest is gathered in by the stalk. */
+    private static boolean pulledUp(@Nullable Item crop) {
+        return crop == Items.CARROT || crop == Items.POTATO || crop == Items.BEETROOT_SEEDS;
     }
 
     /** Low, middle or high pick, from how far the fruit hangs above the farmer's feet block. */
@@ -1400,6 +1485,7 @@ public final class FarmerActivity extends WorkActivity {
         job = null;
         workTimer = 0;
         animationStartDelay = 0;
+        stopShow(ctx);
         holdingClip = false;
         ctx.npc().setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -1417,11 +1503,13 @@ public final class FarmerActivity extends WorkActivity {
      */
     @Override
     public boolean carriesOnWithScreenOpen() {
+        if (ending > 0) return true;
         if (workTimer <= 0 || job == null) return false;
         return switch (job.type()) {
             case TILL, RETILL, PLANT, PLANT_CANE,
                     HARVEST, HARVEST_FRUIT, HARVEST_CANE,
-                    BONEMEAL, COMPOST, HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES -> true;
+                    BONEMEAL, COMPOST, HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES,
+                    HARVEST_WART, PLANT_WART -> true;
             case FETCH_SUPPLIES, FETCH_BONE_MEAL, FETCH_COMPOST -> false;
         };
     }

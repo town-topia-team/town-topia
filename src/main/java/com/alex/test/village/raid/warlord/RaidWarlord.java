@@ -253,13 +253,13 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
 
     /**
      * Someone its slam and charge hurt: a player in Survival or Adventure, a
-     * villager (not one held captive) or an iron golem. Never a raider.
+     * villager (not one held captive) or a golem. Never a raider.
      */
     public boolean isFoe(LivingEntity entity) {
         if (entity == this || !entity.isAlive() || entity instanceof Raider) return false;
         if (entity instanceof Player player) return !player.isCreative() && !player.isSpectator();
         if (entity instanceof NpcEntity npc) return !RaidKidnap.isCaptive(npc);
-        return entity instanceof IronGolem;
+        return entity instanceof IronGolem || com.alex.test.village.golem.SmallGolem.of(entity) != null;
     }
 
     /** Hurts {@code foe} with one of its heavy moves (the slam, the spin, the charge); false if it was blocked. */
@@ -432,6 +432,12 @@ public class RaidWarlord extends AbstractIllager implements GeoEntity {
             level().broadcastEntityEvent(this, (byte) 60);
             remove(RemovalReason.KILLED);
         }
+    }
+
+    /** Its clips stand still while it is frozen in ice, and go on from there. */
+    @Override
+    public double getTick(Object one) {
+        return com.alex.test.village.golem.Frost.clock(this);
     }
 
     @Override

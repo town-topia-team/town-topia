@@ -69,6 +69,7 @@ public final class BlueprintRoomGuess {
                 && blueprint.sizeX() <= 9 && blueprint.sizeZ() <= 9) {
             return TokenType.WATCHTOWER;
         }
+        if (c.beds > 0 && c.brewingStands > 0) return TokenType.INFIRMARY;
         if (c.beds > 0) {
             return c.beds <= 2 ? TokenType.TWO_BED_HOUSE
                     : c.beds <= 4 ? TokenType.FOUR_BED_HOUSE : TokenType.SIX_BED_HOUSE;
@@ -111,13 +112,15 @@ public final class BlueprintRoomGuess {
             case MAGE_TOWER -> "MageTowerBuilding";
             case DIG_SITE -> "DigSiteBuilding";
             case MAP_ROOM -> "MapRoomBuilding";
+            case INFIRMARY -> "InfirmaryBuilding";
+            case GOLEM_WORKSHOP -> "GolemWorkshopBuilding";
         };
     }
 
     /** Telling blocks, counted once per object (bed foot, lower door half). */
     private static final class Counts {
         int beds, containers, heat, anvils, bookshelves, enchantingTables, lecterns, amethyst;
-        int musicBlocks, targets, grindstones, strippedLogs, ladders, fences, gates, doors, cartographyTables;
+        int musicBlocks, targets, grindstones, strippedLogs, ladders, fences, gates, doors, cartographyTables, brewingStands;
 
         void add(BlockState state, int n) {
             Block block = state.getBlock();
@@ -135,6 +138,8 @@ public final class BlueprintRoomGuess {
                 enchantingTables += n;
             } else if (block == Blocks.CARTOGRAPHY_TABLE) {
                 cartographyTables += n;
+            } else if (block == Blocks.BREWING_STAND) {
+                brewingStands += n;
             } else if (block == Blocks.LECTERN) {
                 lecterns += n;
             } else if (block == Blocks.AMETHYST_BLOCK || block == Blocks.AMETHYST_CLUSTER

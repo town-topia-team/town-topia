@@ -23,17 +23,18 @@ public final class MayorTradePayloads {
 
     private MayorTradePayloads() {}
 
-    /** "Sell me this." */
-    public record Buy(int mayorId, String itemId) implements CustomPacketPayload {
+    /** "Sell me this", or with {@code open} "let me hire for this job": the one payment that opens a waiting job. */
+    public record Buy(int mayorId, String itemId, boolean open) implements CustomPacketPayload {
         public static final Type<Buy> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_shop_buy"));
         public static final StreamCodec<FriendlyByteBuf, Buy> CODEC = new StreamCodec<>() {
             @Override public Buy decode(FriendlyByteBuf buffer) {
-                return new Buy(buffer.readVarInt(), buffer.readUtf(128));
+                return new Buy(buffer.readVarInt(), buffer.readUtf(128), buffer.readBoolean());
             }
             @Override public void encode(FriendlyByteBuf buffer, Buy payload) {
                 buffer.writeVarInt(payload.mayorId());
                 buffer.writeUtf(payload.itemId(), 128);
+                buffer.writeBoolean(payload.open());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

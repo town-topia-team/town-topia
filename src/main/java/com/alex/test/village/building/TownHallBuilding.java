@@ -74,18 +74,25 @@ public final class TownHallBuilding extends Building {
                                            java.util.function.Predicate<BlockPos> usable) {
         LinkedHashSet<BlockPos> bedBlocks = new LinkedHashSet<>();
         bedBlocks.add(headPos);
+        // Its own foot, by the way the bed points: with beds end to end another one's foot can touch this pillow too.
+        BlockState head = level.getBlockState(headPos);
+        if (head.getBlock() instanceof BedBlock) {
+            BlockPos foot = headPos.relative(head.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
+            if (level.getBlockState(foot).getBlock() instanceof BedBlock) bedBlocks.add(foot);
+        }
+        BlockPos beside = getWalkTargetBesideAny(bedBlocks, graph, from, usable);
+        if (beside != null) return beside;
 
+        // Boxed in all round: from beside the bed next to it, as long as that touches the pillow.
         for (Direction dir : Direction.Plane.HORIZONTAL) {
             BlockPos other = headPos.relative(dir);
             BlockState otherState = level.getBlockState(other);
-            if (otherState.getBlock() instanceof BedBlock
+            if (!bedBlocks.contains(other) && otherState.getBlock() instanceof BedBlock
                     && otherState.getValue(BlockStateProperties.BED_PART) == BedPart.FOOT) {
-                bedBlocks.add(other);
-                break;
+                return getWalkTargetBesideAny(java.util.Set.of(other), graph, from, usable);
             }
         }
-
-        return getWalkTargetBesideAny(bedBlocks, graph, from, usable);
+        return null;
     }
 
     public List<BlockPos> getBeds() {

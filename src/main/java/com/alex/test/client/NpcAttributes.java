@@ -44,6 +44,8 @@ public class NpcAttributes {
                         .build());
         event.put(DynamicVillages.NIGHT_PEDDLER.get(),
                 com.alex.test.entity.peddler.NightPeddlerEntity.createAttributes().build());
+        event.put(DynamicVillages.COPPER_GOLEM.get(),
+                com.alex.test.village.golem.copper.CopperGolemEntity.createAttributes().build());
         event.put(DynamicVillages.RAID_WARLORD.get(),
                 com.alex.test.village.raid.warlord.RaidWarlord.createAttributes().build());
         event.put(DynamicVillages.RAIDING_THIEF.get(),

@@ -90,11 +90,15 @@ public final class BuilderSettingsSchema {
                 new SettingsSchema.AllowListEntry(ArcheryRangeBuilding.class.getSimpleName(), "Archery Range", true),
                 new SettingsSchema.AllowListEntry(WatchtowerBuilding.class.getSimpleName(), "Watchtower", true),
                 new SettingsSchema.AllowListEntry(
-                        com.alex.test.village.building.MageTowerBuilding.class.getSimpleName(), "Mage Tower", true)));
+                        com.alex.test.village.building.MageTowerBuilding.class.getSimpleName(), "Mage Tower", true),
+                new SettingsSchema.AllowListEntry(
+                        com.alex.test.village.building.InfirmaryBuilding.class.getSimpleName(), "Infirmary", true)));
         if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON) {
             types.add(new SettingsSchema.AllowListEntry(
                     com.alex.test.village.building.MapRoomBuilding.class.getSimpleName(), "Map Room", true));
         }
+        types.add(new SettingsSchema.AllowListEntry(
+                com.alex.test.village.building.GolemWorkshopBuilding.class.getSimpleName(), "Golem Workshop", true));
         return List.copyOf(types);
     }
 }

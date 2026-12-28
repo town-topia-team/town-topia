@@ -14,29 +14,38 @@ final class DiaryDayWords {
     static DiaryWords.W mealDay(String times, String foods) {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.meal.day",
-                        "Ate %1$s: %2$s.\nAte %1$s today. %2$s.\nToday's meals: %2$s.\nWhat I ate today: %2$s.\n"
-                                + "%2$s today. I ate %1$s.\nSat down to eat %1$s: %2$s.\nOn my plate today: %2$s.\nI ate %1$s today: %2$s.\n"
-                                + "Food today: %2$s.\nFed myself %1$s. %2$s.", times, foods),
+                        "Ate %1$s: %2$s.\nAte %1$s today. %2$s.\nToday's meals: %2$s.\nWhat I ate today: %2$s.\n%2$s today. I ate %1$s.\nMy meals today: %2$s.\nOn my plate today: %2$s.\nI ate %1$s today: %2$s.\nFood today: %2$s.\nFed myself %1$s. %2$s."
+                        + "\nThis is what went into me today: %2$s.\n%2$s. That was my eating for today.\nStopped to eat %1$s today: %2$s."
+                        + "\nAte %1$s, and here's the list: %2$s.\n%2$s. My stomach has had an interesting day.\nFor the record, today I ate %2$s."
+                        + "\nKept myself fed today: %2$s.\nAte %1$s today. In order of appearance: %2$s.\nIf anybody asks what I ate today: %2$s."
+                        + "\n%2$s, all in one day.", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.hard",
-                        "Stopped to eat %1$s: %2$s. No longer than I had to.\nAte %1$s between jobs: %2$s.\nFuel for today: %2$s.\n"
-                                + "Ate %1$s and worked it off again: %2$s.", times, foods),
+                        "Stopped to eat %1$s: %2$s. No longer than I had to.\nAte %1$s, then on again: %2$s.\nFuel for today: %2$s.\nAte %1$s and worked it off again: %2$s."
+                        + "\nAte %1$s so my arms wouldn't complain: %2$s.\n%2$s today. That's what my work runs on.\nAte %1$s and got on with it: %2$s."
+                        + "\nMeals are breaks with a purpose. Today: %2$s.", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.easy",
-                        "Ate %1$s, slowly: %2$s.\n%2$s today, and a sit down after each.\nTook my time over my meals: %2$s.\n"
-                                + "Ate %1$s. No rush, no crumbs left: %2$s.", times, foods),
+                        "Ate %1$s, slowly: %2$s.\n%2$s today, and a happy sigh after each.\nTook my time over my meals: %2$s.\nAte %1$s. No rush, no crumbs left: %2$s."
+                        + "\n%2$s today. Eating is my favourite kind of work.\nAte %1$s, and would have stayed longer: %2$s.\nToday's best ideas: %2$s."
+                        + "", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.chatty",
-                        "Ate %1$s and told people about it: %2$s!\n%2$s! I talked with my mouth full, sorry.\n"
-                                + "Guess what I ate today! %2$s!\nAte %1$s today: %2$s. Ask me which was best!", times, foods),
+                        "Ate %1$s today, and I'll tell you all about it: %2$s!\n%2$s! I talked with my mouth full, sorry.\nGuess what I ate today! %2$s!\nAte %1$s today: %2$s. Ask me which was best!"
+                        + "\nToday's menu, for anybody who wants to hear it: %2$s!\n%2$s today! And I have an opinion on every bite.\nAte %1$s, and talked about it more often than that: %2$s!"
+                        + "\nYou won't guess what I had today. All right: %2$s!", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.quiet",
-                        "Ate %1$s, mostly by myself: %2$s.\n%2$s today, in peace.\nA few quiet meals: %2$s.\n"
-                                + "Ate %1$s, without fuss: %2$s.", times, foods),
+                        "Ate %1$s and said little about it: %2$s.\n%2$s today. That's all.\nA few quiet meals: %2$s.\nAte %1$s, without fuss: %2$s."
+                        + "\n%2$s today. I ate, I nodded, I went on.\nAte %1$s: %2$s. There isn't more to say.\nToday: %2$s. Quiet chewing."
+                        + "\n%2$s. Enough for me.", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.quick",
-                        "Ate %1$s, fast: %2$s.\n%2$s today. All gone.\nQuick bites today: %2$s.\nAte %1$s on the move: %2$s.", times, foods),
+                        "Ate %1$s, fast: %2$s.\n%2$s today. All gone.\nQuick bites today: %2$s.\nAte %1$s in no time: %2$s."
+                        + "\n%2$s. None of it saw me coming.\nAte %1$s and hardly noticed: %2$s.\n%2$s today, quick as I could.\nToday's record eating: %2$s.", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.steady",
-                        "Ate %1$s, at the proper times: %2$s.\n%2$s today. Proper meals, all of them.\nRegular meals today: %2$s.\n"
-                                + "Ate %1$s and chewed well: %2$s.", times, foods),
+                        "Ate %1$s, as one should: %2$s.\n%2$s today. Proper meals, all of them.\nRegular meals today: %2$s.\nAte %1$s and chewed well: %2$s."
+                        + "\nAte %1$s, one meal at a time: %2$s.\n%2$s today, each in its turn.\nA day is held up by its meals. Today: %2$s."
+                        + "\nAte %1$s, and never in a hurry: %2$s.", times, foods),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day.child",
                         "I ate %1$s! %2$s!\nToday I ate %2$s. I'm getting big!\nI had %2$s! My tummy is round!\n"
-                                + "I ate %1$s: %2$s. I want more tomorrow!", times, foods));
+                                + "I ate %1$s: %2$s. I want more tomorrow!"
+                        + "\nToday my tummy got %2$s!\nI ate %1$s! I can remember all of it: %2$s!\n%2$s! I ate like a grown up!\nGuess what's inside me! %2$s!", times, foods));
     }
 
     /** The day's meals when they were all the same food. */
@@ -44,21 +53,32 @@ final class DiaryDayWords {
         return new DiaryWords.W(
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same",
                         "Ate %1$s, and every time it was %2$s.\n%2$s, %1$s today.\nNothing but %2$s today. Ate %1$s.\n"
-                                + "%2$s all day. I ate %1$s.\nAte %1$s today: %2$s, and only %2$s.\nToday's menu: %2$s.", times, food),
+                                + "%2$s all day. I ate %1$s.\nAte %1$s today: %2$s, and only %2$s.\nToday's menu: %2$s."
+                        + "\n%2$s to start with, %2$s to end with. Ate %1$s.\n%2$s, whichever way I looked. Ate %1$s.\nAte %1$s. The answer was %2$s every time."
+                        + "\n%2$s today, %1$s. My plate knows only one word.\nIf I'm made of what I eat, today I'm made of %2$s.\nA day of %2$s. Ate %1$s."
+                        + "\nAte %1$s, and I could have written %2$s each time without looking.\n%2$s for this meal, %2$s for that one. Ate %1$s."
+                        + "\nToday I had %2$s with nothing on the side. Ate %1$s.\n%2$s, %1$s. At least it was easy to remember.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.hard",
-                        "%2$s, %1$s. It keeps me working.\nAte %1$s, always %2$s. No time to be picky.", times, food),
+                        "%2$s, %1$s. It keeps me working.\nAte %1$s, always %2$s. No time to be picky."
+                        + "\n%2$s, %1$s. Work doesn't ask what's for lunch.\nAte %1$s, all %2$s. It fills me up and I go on.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.easy",
-                        "%2$s, %1$s. Why look for anything else?\n%2$s all day. Less to decide.", times, food),
+                        "%2$s, %1$s. Why look for anything else?\n%2$s all day. Less to decide."
+                        + "\n%2$s, %1$s. I didn't have to think once.\nAte %1$s, all %2$s. Choosing is tiring anyway.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.chatty",
-                        "%2$s, %1$s today! I'm turning into %2$s!\nAte %1$s, and guess what? All of it %2$s!", times, food),
+                        "%2$s, %1$s today! I'm turning into %2$s!\nAte %1$s, and guess what? All of it %2$s!"
+                        + "\nAte %1$s, and I can say it in one word: %2$s!\n%2$s and %2$s! I ran out of new ways to talk about %2$s!", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.quiet",
-                        "%2$s, %1$s today. I don't mind.\nAte %1$s, always %2$s. Simple.", times, food),
+                        "%2$s, %1$s today. I don't mind.\nAte %1$s, always %2$s. Simple."
+                        + "\n%2$s, %1$s. No surprises.\nNothing but %2$s. That was all.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.quick",
-                        "%2$s, %1$s. Quick and easy.\nGrabbed %2$s, %1$s today.", times, food),
+                        "%2$s, %1$s. Quick and easy.\nGrabbed %2$s, %1$s today."
+                        + "\n%2$s, %1$s. No time lost on choosing.\nAte %1$s: %2$s, go. %2$s, go.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.steady",
-                        "%2$s, %1$s today. You know what you get.\nAte %1$s, always %2$s. I like things to stay the same.", times, food),
+                        "%2$s, %1$s today. You know what you get.\nAte %1$s, always %2$s. I like things to stay the same."
+                        + "\n%2$s, %1$s. I knew what was coming.\nA day with %2$s from end to end.", times, food),
                 Tr.s("screen.dynamicvillages.diary.w.meal.day_same.child",
-                        "I ate %2$s and %2$s and %2$s!\n%2$s, %1$s! I'm made of %2$s now!", times, food));
+                        "I ate %2$s and %2$s and %2$s!\n%2$s, %1$s! I'm made of %2$s now!"
+                        + "\nI had %2$s every single time!\n%2$s, %1$s! Tomorrow I'll look like %2$s!", times, food));
     }
 
     /** The day's favourite among its meals. */
@@ -67,13 +87,27 @@ final class DiaryDayWords {
                 "Best of all: %1$s, my favourite!\n%1$s, my favourite! That made my day.\n"
                         + "And one of them was my favourite: %1$s!\nI got my favourite, too: %1$s.\n"
                         + "Nothing beats %1$s, so that was a good one.\nMy favourite today: %1$s, as always.\n"
-                        + "%1$s! My favourite. I ate that one slowly.\nThe best bite was the %1$s. My favourite!", food);
+                        + "%1$s! My favourite. I ate that one slowly.\nThe best bite was the %1$s. My favourite!"
+                        + "\nAnd the %1$s? My favourite!\nI had %1$s, too, and I love %1$s.\nI'd have walked a long way for the %1$s. My favourite."
+                        + "\nI saved my biggest smile for the %1$s. My favourite!\nI hummed all through the %1$s. My favourite!\nOne word: %1$s. My favourite!"
+                        + "\nGuess which one I liked best. %1$s, my favourite.\nMy favourite was there: %1$s. The rest was only food.", food);
     }
 
     /** Its favourite, on a day it ate nothing else. */
     static String mealFavouriteOnly() {
         return Tr.s("screen.dynamicvillages.diary.w.meal.day_favourite_only",
-                "My favourite, so I'm not complaining.\nMy favourite. I could eat it every day.\nMy favourite, every time.\nIt's my favourite. Lucky me.\nMy favourite. I'd have had it again.");
+                "My favourite, so I'm not complaining.\nMy favourite. I could eat it every day.\nMy favourite, every time.\nIt's my favourite. Lucky me.\nMy favourite. I'd have had it again."
+                        + "\nAnd I'd do it again. It's my favourite.\nMy favourite. Nobody heard me complain.\nLucky that it's my favourite."
+                        + "\nA whole day of my favourite.\nGood thing I love it.");
+    }
+
+    /** The same food again, and what it would love instead: its favourite, which the kitchen has not made for a while. */
+    static String mealWish(String food) {
+        return Tr.s("screen.dynamicvillages.diary.w.meal.wish",
+                "I would love some %1$s.\nIf only there were %1$s.\nI keep dreaming of %1$s.\nWhat I would give for %1$s!\n"
+                        + "Is it too much to ask for %1$s?\nWe could do with some %1$s here."
+                        + "\nI'd swap my shoes for some %1$s.\nA little %1$s would do wonders.\nMy stomach says %1$s whenever I ask it.\nI closed my eyes and pretended it was %1$s."
+                        + "\nIf anybody has %1$s, I'm here.\nAll I can think of is %1$s.\nTomorrow, maybe, some %1$s.", food);
     }
 
     /** One of the day's foods was off. */
@@ -81,7 +115,9 @@ final class DiaryDayWords {
         return Tr.s("screen.dynamicvillages.diary.w.meal.day_spoiled",
                 "The %1$s had gone off, though. Yuck.\nI shouldn't have eaten the %1$s. Spoiled.\n"
                         + "One bite too many: the %1$s had turned.\nThe %1$s tasted off. My stomach agrees.\n"
-                        + "Something was wrong with the %1$s. Ugh.", food);
+                        + "Something was wrong with the %1$s. Ugh."
+                        + "\nThe %1$s had seen better days. So have I, now.\nI didn't look at the %1$s before I bit. I should have.\nThe %1$s tasted wrong. My stomach noticed first."
+                        + "\nNever trust old %1$s.", food);
     }
 
     /** How often, from once up to twelve times; one a line, in order. */
@@ -100,8 +136,7 @@ final class DiaryDayWords {
     /** Lumberjack: trees felled. */
     static String trees(String n) {
         return Tr.s("screen.dynamicvillages.diary.w.work.trees",
-                "%1$s trees down today.\nFelled %1$s trees today.\nThat's %1$s trees today. My arms know it.\n"
-                        + "%1$s trees, one after another.\n%1$s trees came down today. Timber!\nI counted the stumps: %1$s today.", n);
+                "%1$s trees down today.\nFelled %1$s trees today.\nThat's %1$s trees today. My arms know it.\n%1$s trees, one after another.\n%1$s trees came down today. Timber!\nI counted them: %1$s trees today.", n);
     }
 
     /** Lumberjack: one tree. */
@@ -168,8 +203,7 @@ final class DiaryDayWords {
     /** Blacksmith: things made. */
     static String forge(String n) {
         return Tr.s("screen.dynamicvillages.diary.w.work.forge",
-                "%1$s new pieces off the anvil today.\nMade %1$s things at the forge today.\nHammered out %1$s pieces today.\n"
-                        + "Sparks all day, and %1$s new pieces to show for it.\nMy ears are ringing. %1$s pieces done today.", n);
+                "%1$s new pieces off the anvil today.\nMade %1$s things at the forge today.\nHammered out %1$s pieces today.\nSparks everywhere, and %1$s new pieces to show for it.\nMy ears are ringing. %1$s pieces done today.", n);
     }
 
     /** Blacksmith: one thing. */
@@ -305,6 +339,19 @@ final class DiaryDayWords {
                 "Placed one block today. It's a good block.");
     }
 
+    /** Builder: orders he finished, every block of them in place. */
+    static String raised(String n) {
+        return Tr.s("screen.dynamicvillages.diary.w.work.raised",
+                "%1$s builds done in one day. My arms have opinions about that.\nFinished %1$s builds today, down to the last block.", n);
+    }
+
+    /** Builder: one order finished. */
+    static String raised1() {
+        return Tr.s("screen.dynamicvillages.diary.w.work.raised1",
+                "The last block went in today. I took a step back and looked at it for a while.\nFinished a build today. There was nothing there when I began.\n"
+                        + "It's done. Every block is where the plan wants it.\nPut the last block in today and rolled up the plan.");
+    }
+
     /** Cartographer: places it looked round from for the map. */
     static String looked(String n) {
         return Tr.s("screen.dynamicvillages.diary.w.work.looked",
@@ -321,8 +368,7 @@ final class DiaryDayWords {
     /** Cartographer: blocks of road. */
     static String paved(String n) {
         return Tr.s("screen.dynamicvillages.diary.w.work.paved",
-                "Laid %1$s blocks of road today.\nThe road is %1$s blocks further than this morning.\n"
-                        + "%1$s blocks of road today, and I walked home on them.\n%1$s blocks of road. My boots are cleaner already.", n);
+                "Laid %1$s blocks of road today.\nThe road is %1$s blocks further than this morning.\n%1$s blocks of road today. Walk on them all you like.\n%1$s blocks of road. My boots are cleaner already.", n);
     }
 
     /** Cartographer: one block. */
@@ -347,58 +393,42 @@ final class DiaryDayWords {
     /** Cartographer: home from a trip, by what it found out there. */
     static String tripVillage() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_village",
-                "Home again. Smoke on the horizon on the second day, and under it a whole village. They gave me soup and asked where I'm from.\n"
-                        + "I found a village out there! Strangers waved at me from their fields. I drew every roof.\n"
-                        + "Back from the road. There are people living out there, with bells and beds and bread like ours.");
+                "Home again. There's smoke on the horizon out there, and under it a whole village. It's on the map now.\nI found a village out there! I drew every roof.\nBack from the road. There are people living out there, with bells and beds like ours.");
     }
 
     static String tripOutpost() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_outpost",
-                "Home again. I saw a dark tower and banners, and lay in the grass until night came. It's on the map now. Nobody go alone.\n"
-                        + "Found the pillagers' tower. I counted crossbows, then I counted my steps, quickly, the other way.\n"
-                        + "Back in one piece. There's an outpost out there, and I drew it with a very shaky hand.");
+                "Home again. A dark tower with banners stands out there. It's on the map now. Nobody go alone.\nFound the pillagers' tower. I drew it, and then I counted my steps, quickly, the other way.\nBack in one piece. There's an outpost out there, and I drew it with a very shaky hand.");
     }
 
     static String tripPortal() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_portal",
-                "Home again. I found a broken gate of black stone, with grass gone red all round it. It hummed at me. I hummed back.\n"
-                        + "There's a ruined portal out there. Somebody walked through it once and never swept up.\n"
-                        + "Back from the road. I touched black glass that was warm in the rain. I drew it and left.");
+                "Home again. I found a broken gate of black stone, with red rock all round it. I didn't touch it.\nThere's a ruined portal out there. Somebody walked through it once and never swept up.\nBack from the road. I saw black glass that looked older than anything here. I drew it and left.");
     }
 
     static String tripShipwreck() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_shipwreck",
-                "Home again, with sand in both boots. A ship lies out there, on its side, as if it went to sleep.\n"
-                        + "Found a shipwreck! I sat across from it all evening and wondered who steered.\n"
-                        + "Back from the water. A wreck, its mast still up. The fish have moved in.");
+                "Home again, with sand in both boots. A ship lies out there, on its side, as if it went to sleep.\nFound a shipwreck! I still wonder who steered.\nBack from the water. There's a wreck out there. I expect the fish have moved in.");
     }
 
     static String tripDesertTemple() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_desert_temple",
-                "Home again. Nothing but sand for a day, then two towers and a face of orange stone. I didn't go in. The floor looked too neat.\n"
-                        + "Found a temple in the desert. I drank all my water just looking at it.\n"
-                        + "Back from the sand. There's a temple out there older than any map. Now it's on mine.");
+                "Home again. Sand, more sand, then two towers and a face of orange stone. I didn't go in. The floor looked too neat.\nFound a temple in the desert. I drank all my water just looking at it.\nBack from the sand. There's a temple out there older than any map. Now it's on mine.");
     }
 
     static String tripJungleTemple() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_jungle_temple",
-                "Home again, with leaves in my hair. A temple stands in the jungle, so green I walked past it twice.\n"
-                        + "Found a jungle temple. A parrot told me to leave. I drew it first.\n"
-                        + "Back from the jungle. Mossy steps, old levers, and vines on everything. I touched nothing.");
+                "Home again, with leaves in my hair. A temple stands in the jungle, so green I nearly missed it.\nFound a jungle temple. Everything about it said: leave. I drew it first.\nBack from the jungle. Mossy steps, old levers, and vines on everything. I touched nothing.");
     }
 
     static String tripTownSpot() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_town_spot",
-                "Home again. I found flat land with nobody on it, and I could already see the houses.\n"
-                        + "Out there is room for a second town. I paced it out twice and slept in the middle of it.\n"
-                        + "Back from the road. Good ground, level as a table. Somebody should ring a bell there.");
+                "Home again. I found flat land with nobody on it, and I could already see the houses.\nOut there is room for a second town. I could picture every house.\nBack from the road. Good ground, level as a table. Somebody should ring a bell there.");
     }
 
     static String tripNothing() {
         return Tr.s("screen.dynamicvillages.diary.w.work.trip_nothing",
-                "Home again with an empty page. Hills, then more hills. I still liked every one of them.\n"
-                        + "Walked for days and found nothing I was sent for. The bread came home with me.\n"
-                        + "Back from the road. Nothing to mark this time. My feet say it was further than the map does.");
+                "Home again with an empty page. I still liked the walk.\nWalked a long way and found nothing I was sent for. That's a map for you.\nBack from the road. Nothing to mark this time. My feet say it was further than the map does.");
     }
 
     /** Bard: hours of music. */
@@ -440,6 +470,21 @@ final class DiaryDayWords {
     static String cared1() {
         return Tr.s("screen.dynamicvillages.diary.w.work.cared1",
                 "Brought someone food or a kind word today.\nLooked in on someone who needed it today.");
+    }
+
+    /** Cleric: bottles brewed, always three or more. */
+    static String brewed(String n) {
+        return Tr.s("screen.dynamicvillages.diary.w.work.brewed",
+                "Brewed %1$s bottles today.\n%1$s fresh bottles today. My sleeves smell of herbs.\n"
+                        + "Filled %1$s bottles today and spilled hardly any.\n%1$s bottles brewed today. May nobody need them.", n);
+    }
+
+    /** Guard: drank the cleric's potion of strength before a raid. */
+    static String strong() {
+        return Tr.s("screen.dynamicvillages.diary.w.work.strong",
+                "The cleric gave me something strong before the raid. My sword felt light.\n"
+                        + "Drank the cleric's potion before the raid. It tasted awful and it worked.\n"
+                        + "Had a potion of strength before the raid. I hit like an iron golem.");
     }
 
     /** Druid: dances for the land. */
@@ -521,6 +566,39 @@ final class DiaryDayWords {
                 "One block at the site today. No finds.");
     }
 
+    /** Golem Sculptor: golems finished. */
+    static String golems(String n) {
+        return Tr.s("screen.dynamicvillages.diary.w.work.golems",
+                "Finished %1$s golems today. My arms are made of iron too now.\n%1$s golems done. They all look at me as if I had said something.", n);
+    }
+
+    static String golems1() {
+        return Tr.s("screen.dynamicvillages.diary.w.work.golems1",
+                "I finished a golem today. It looked at me, and I forgot how tired I was.\nCarved the last line of the face, and there it stood. A whole golem.");
+    }
+
+    /** Golem Sculptor: times he hammered iron or copper into a golem, or scraped one. */
+    static String mended(String n) {
+        return Tr.s("screen.dynamicvillages.diary.w.work.mended",
+                "Saw to a hurt golem %1$s times today. It sat very still for me.\n%1$s mends, and hardly a mark left to see.", n);
+    }
+
+    static String mended1() {
+        return Tr.s("screen.dynamicvillages.diary.w.work.mended1",
+                "Set one small thing right on a golem today. Good as new.");
+    }
+
+    /** Golem Sculptor: practice stones cut while there is no golem to make. */
+    static String carved(String n) {
+        return Tr.s("screen.dynamicvillages.diary.w.work.carved",
+                "Cut %1$s practice stones today. The noses are getting better.\n%1$s stones carved, and dust in both my ears.\nPractised on %1$s stones. One of them looks like the mayor.", n);
+    }
+
+    static String carved1() {
+        return Tr.s("screen.dynamicvillages.diary.w.work.carved1",
+                "Cut one practice stone today. It has a good chin.");
+    }
+
     /** Delver: things made in the workshop. */
     static String pots(String n) {
         return Tr.s("screen.dynamicvillages.diary.w.work.pots",
@@ -537,35 +615,46 @@ final class DiaryDayWords {
     static String pastBest(String item) {
         return Tr.s("screen.dynamicvillages.diary.w.past.best",
                 "My best haul of %1$s yet.\nNever more %1$s in one day.\nA new record for %1$s.\n"
-                        + "More %1$s than on any day before.\nMy best day for %1$s so far.", item);
+                        + "More %1$s than on any day before.\nMy best day for %1$s so far."
+                        + "\nMy biggest pile of %1$s in one day so far.\nThat beats all my other days of %1$s.\nMy best day yet, if you ask the %1$s."
+                        + "\nMore %1$s than I've ever had in one day. I had to write that down.\nMy old record for %1$s is gone. I broke it myself.", item);
     }
 
     /** A week since the last raid. */
     static String pastRaid() {
         return Tr.s("screen.dynamicvillages.diary.w.past.raid",
                 "It's been a week since the raid.\nA week ago the raiders came. I still listen for the horn.\n"
-                        + "A week since the raid. We're still here.\nSeven days ago the horn blew. Today it's quiet.");
+                        + "A week since the raid. We're still here.\nSeven days ago the horn blew. Today it's quiet."
+                        + "\nOne week since the raid. I notice doors more than I used to.\nIt's a week since the raiders were here. The nights are getting easier."
+                        + "\nA week ago we had a raid. It feels longer. It feels like yesterday.\nA week since the horn. I'm glad of every quiet day.");
     }
 
     /** First rain in a while, after the rain line. */
     static String pastRain(String days) {
         return Tr.s("screen.dynamicvillages.diary.w.past.rain",
                 "First rain I've noticed in %1$s days.\nI haven't written about rain for %1$s days.\n"
-                        + "The last rain I remember was %1$s days ago.\nI hadn't noticed any rain for %1$s days.", days);
+                        + "The last rain I remember was %1$s days ago.\nI hadn't noticed any rain for %1$s days."
+                        + "\nRain, after %1$s days without a drop in this diary.\n%1$s days since I last wrote the word rain.\nI looked back: no rain on these pages for %1$s days."
+                        + "\nSo that's what rain is like. It's been %1$s days, if I noticed right."
+                        + "\nI'd nearly forgotten the sound of rain. %1$s days.\n%1$s days without rain in this book. Now there's some.", days);
     }
 
     /** A friend it has not talked with for days. */
     static String pastMissed(String name, String days) {
         return Tr.s("screen.dynamicvillages.diary.w.past.missed",
                 "I haven't talked to %1$s in %2$s days.\n%2$s days without a chat with %1$s. I should stop by.\n"
-                        + "I miss my chats with %1$s. It's been %2$s days.\nNote to self: find %1$s. It's been %2$s days.", name, days);
+                        + "I miss my chats with %1$s. It's been %2$s days.\nNote to self: find %1$s. It's been %2$s days."
+                        + "\nI wonder how %1$s is. We haven't talked in %2$s days.\nIt's been %2$s days since I talked with %1$s. Too long."
+                        + "\n%2$s days without a word with %1$s. That's not like us.\nI've got %2$s days of news for %1$s.", name, days);
     }
 
     /** The only food, days in a row. */
     static String pastFood(String food, String days) {
         return Tr.s("screen.dynamicvillages.diary.w.past.food",
                 "%1$s again. That's %2$s days in a row.\nThat makes %2$s days of %1$s.\n%2$s days now, and nothing but %1$s.\n"
-                        + "%2$s days in a row: %1$s.", food, days);
+                        + "%2$s days in a row: %1$s."
+                        + "\n%2$s days of %1$s. I'll be dreaming about food.\n%2$s days, and %1$s on every one of them."
+                        + "\nI've had %1$s for %2$s days running.\n%1$s. %2$s days. I'm only writing down the facts.", food, days);
     }
 
     // ---------------------------------------------------------------------
@@ -584,7 +673,7 @@ final class DiaryDayWords {
                     Tr.s("screen.dynamicvillages.diary.w.read.funny.chatty",
                             "My book was so funny! I'll tell everyone the one about the chicken.\nLaughed out loud at the library, and I'm not even sorry!"),
                     Tr.s("screen.dynamicvillages.diary.w.read.funny.quiet",
-                            "A funny book. I laughed, and then everybody looked at me.\nI laughed out loud. Me, of all people."));
+                            "A funny book. I laughed, and then I looked round to see who heard.\nI laughed out loud. Me, of all people."));
             case "SCARY" -> words(
                     Tr.s("screen.dynamicvillages.diary.w.read.scary",
                             "Read a ghost story. Every creak makes me jump now.\nThat ghost story will keep me up tonight.\n"
@@ -642,6 +731,8 @@ final class DiaryDayWords {
     static String pastPages(String pages) {
         return Tr.s("screen.dynamicvillages.diary.w.past.pages",
                 "This is page %1$s of my diary.\nPage %1$s! I never thought I'd write this much.\n"
-                        + "%1$s pages. I'd better look after this book.\n%1$s days written down. Where did they go?", pages);
+                        + "%1$s pages. I'd better look after this book.\n%1$s days written down. Where did they go?"
+                        + "\nPage %1$s. My hand writes by itself by now.\n%1$s pages of me.\nThis book is %1$s pages old today.\n%1$s pages, and I still don't know what to write first."
+                        + "\nI turned to page %1$s today. It looked very empty.", pages);
     }
 }

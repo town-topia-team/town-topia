@@ -21,6 +21,7 @@ final class SettingsTabIcons {
             Map.entry("Trading", Items.EMERALD),
             Map.entry("Stock", Items.CHEST),
             Map.entry("Recipes", Items.BREAD),
+            Map.entry("Menu", Items.BREAD),
             Map.entry("Products", Items.IRON_PICKAXE),
             Map.entry("Performance", Items.JUKEBOX),
             Map.entry("Music", Items.JUKEBOX),
@@ -51,6 +52,7 @@ final class SettingsTabIcons {
             case MAGE -> Items.AMETHYST_SHARD;
             case RELIC_HUNTER -> Items.BRUSH;
             case CARTOGRAPHER -> Items.MAP;
+            case SCULPTOR -> Items.STONECUTTER;
             case BUILDER -> Items.BRICKS;
             case BARD -> Items.NOTE_BLOCK;
             case BLACKSMITH -> Items.ANVIL;

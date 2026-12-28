@@ -145,11 +145,13 @@ public final class DepositActivity extends ChestActivity {
             }
         }
 
-        // At the chest anyway: own crops kept as lunch go in where storage has
-        // something tastier, which the top-up below then takes.
-        itemsDeposited += StorageSupplyRestocker.handInOwnCropsForBetterFood(ctx, storage);
+        // At the chest anyway: crops kept as lunch go in where storage has real meals to take instead.
         int itemsRestocked = StorageSupplyRestocker.restockAfterStorageVisit(ctx, storage);
 
+        // What a cook made is on the shelf now, not in its hands any more.
+        if (itemsDeposited > 0 && ctx.npc().getProfession() == Profession.COOK) {
+            com.alex.test.village.villagers.cook.KitchenBoard.banked(ctx.npc().getNpcId());
+        }
         if (itemsDeposited > 0) {
             ctx.brain().diary().log(String.format("%s deposit  deposited %d item(s) to storage",
                     VillagerDiary.ts(ctx.level()), itemsDeposited));
@@ -173,6 +175,13 @@ public final class DepositActivity extends ChestActivity {
         int count = 0;
         for (ItemStack candidate : candidates) count += candidate.getCount();
         return count;
+    }
+
+    /** Whether a storage room it can reach has room for some of the {@code item} it carries. */
+    public static boolean canDeposit(Context ctx, Item item) {
+        List<ItemStack> candidates = depositableStacks(ctx).stream().filter(stack -> stack.is(item)).toList();
+        return !candidates.isEmpty()
+                && nearestStorage(ctx, storage -> canAcceptAnyReachable(ctx, storage, candidates)) != null;
     }
 
     /** Inventory surplus even when storage is unavailable or full. */
@@ -210,8 +219,8 @@ public final class DepositActivity extends ChestActivity {
      * chain. A farmer is the exception. Its own crops fill whatever its lunch
      * still lacks, since banking every carrot and then taking carrots back as
      * lunch sent it to storage again and again to swap the same food. At the
-     * chest it still trades them for tastier food when storage has some
-     * ({@link StorageSupplyRestocker#handInOwnCropsForBetterFood}).
+     * chest it still trades them for real meals when storage has some
+     * ({@link StorageSupplyRestocker#restockFood}).
      *
      * <p>Public for the new away calculator's deposits ({@code economy/away}), so they keep the same.
      */

@@ -1,6 +1,8 @@
 package com.alex.test.village.villagers.relichunter.behavior;
 
 import com.alex.test.Tr;
+import com.alex.test.animation.BrushShow;
+import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
@@ -20,6 +22,7 @@ import com.alex.test.village.chat.VillageDamageAlerts;
 import com.alex.test.village.tokens.PlayerGear;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.miner.MinerBalance;
+import com.alex.test.village.villagers.miner.MinerHit;
 import com.alex.test.village.villagers.miner.PickaxeUtils;
 import com.alex.test.village.villagers.miner.behavior.MinerActivity;
 import com.alex.test.village.villagers.relichunter.BrushSupply;
@@ -93,16 +96,21 @@ public final class RelicHunterActivity extends WorkActivity {
     private static final double REACH = 2.3;
     /** After going for a brush or a pickaxe it does not set out for one again this soon (ticks). */
     private static final long TOOL_RETRY_TICKS = 600L;
-    /** Length of the overhead swing it cuts stone with (the Builder's; the Miner's own is for tunnels). */
-    private static final int CUT_CLIP_TICKS = VillagerAnimationState.cycleTicks(VillagerAnimationState.HARVEST_CHOP);
-    /** How far into that swing the pickaxe lands. */
-    private static final float CUT_LANDS_AT = 0.45f;
+    /** Brushing and cutting are made for the block right beside it: from further off, or on top of the block, it takes a step first if it can. */
+    private static final double BESIDE_FROM = 0.6, BESIDE_TO = 1.5;
+    /** Where the bristles are, blocks ahead of its feet: on top of a block, and against the side of one before its chest. */
+    private static final double BRUSH_AHEAD = 1.05, BRUSH_AHEAD_HIGH = 0.5, BRUSH_UP_HIGH = 1.5;
     /** Walks that end out of reach before a block is left for a while. */
     private static final int MAX_WALK_FAILS = 3;
     /** How long a block it could not reach is left alone. */
     private static final long SKIP_TICKS = 2400L;
     /** Ticks per rung hung. */
     private static final int RUNG_TICKS = 10;
+    /** Brush or pickaxe stays in its hand this long past its last tick at a block. */
+    private static final int TOOL_SHOWN_TICKS = 10;
+    /** It shuffles onto the middle of its cell in at the most this many ticks, this far a tick (blocks). */
+    private static final int SETTLE_TICKS = 12;
+    private static final double SETTLE_STEP = 0.06;
     /** Longest wait for the map to take in new rungs. */
     private static final int NAV_WAIT_TICKS = 400;
     /** How far (flat) from the ladder it may stand to hang rungs. */
@@ -148,8 +156,19 @@ public final class RelicHunterActivity extends WorkActivity {
     private long grindSkipUntil;
     /** The block in hand is stone, cut with the pickaxe. */
     private boolean cutting;
-    /** Ticks from one stroke of the pickaxe to the next, and until the next one lands. */
-    private int strokeTicks, strokeTimer;
+    /** Ticks into the block in hand; the pickaxe's hits it takes, how many have landed, and how fast it swings. */
+    private int workedTicks, hits, landed;
+    private float swingSpeed;
+    /** The ticks it has been held up in all, as it last took this block up: more by now, and its arms have dropped meanwhile. */
+    private long pausedBefore;
+    /** Whether it was sad then: a sad one works slower, and so do its moves. */
+    private boolean sadBefore;
+    /** The stone has gone with the last hit, and the swing is played to its end. */
+    private boolean followingThrough;
+    /** Brush or pickaxe still in hand and at work: from one block it goes straight on to the next. */
+    private boolean atWork;
+    /** The block it shows cracks on. */
+    @Nullable private BlockPos cracked;
     /** No new trip for a brush, or for a pickaxe, before then. */
     private long brushTripAt, pickaxeTripAt;
     private int actions;
@@ -218,7 +237,11 @@ public final class RelicHunterActivity extends WorkActivity {
             case NAV_WAIT -> tickNavWait(ctx);
             case WORKSHOP -> tickWorkshop(ctx);
             case GRIND -> tickGrind(ctx);
-            default -> chooseNext(ctx);
+            default -> {
+                Status status = chooseNext(ctx);
+                if (phase != Phase.BRUSH) rest(ctx);      // not straight on to another block
+                yield status;
+            }
         };
     }
 
@@ -227,6 +250,7 @@ public final class RelicHunterActivity extends WorkActivity {
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
         releaseBlock(ctx);
+        atWork = followingThrough = false;
         ctx.npc().clearDisplayItem();
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.model().stopMoving();
@@ -347,13 +371,16 @@ public final class RelicHunterActivity extends WorkActivity {
         CLAIMED.put(block.asLong(), new Claim(npc.getNpcId(), now));
         walkFails = 0;
         npc.setActivityLabel(stone ? "cut stone" : "brush the dig");
-        if (inReach(ctx, block)) {
+        double away = horizontalDistance(npc, block);
+        // Not from a step higher either: the brush would go through the air above the block.
+        if (inReach(ctx, block) && away >= BESIDE_FROM && away <= BESIDE_TO && npc.getY() - (block.getY() + 1) < 0.5) {
             startBrush(ctx);
             return Status.RUNNING;
         }
         BlockPos stand = standFor(ctx, site, block);
         phase = Phase.WALK;
-        move = new MoveActivity(stand, WALK_SPEED, true);
+        // Onto the very cell: a walk otherwise ends up to a block short, and it would brush the air.
+        move = new MoveActivity(stand, WALK_SPEED, true, true);
         return Status.RUNNING;
     }
 
@@ -550,19 +577,67 @@ public final class RelicHunterActivity extends WorkActivity {
     private void startBrush(Context ctx) {
         if (block == null) return;
         cutting = !DigWorld.isSoil(ctx.level().getBlockState(block));
+        workedTicks = landed = 0;
+        followingThrough = false;
+        atWork = true;
+        ctx.model().stopMoving();                          // first: it also puts him back to standing still
         if (cutting) {
             startCut(ctx);
             return;
         }
         phase = Phase.BRUSH;
         timer = RelicHunterBalance.brushTicks(level(ctx));
-        ItemStack brush = BrushSupply.brush(ctx.npc());
-        if (brush != null) ctx.npc().holdDisplayItem(brush, ctx.level().getGameTime() + timer + 10);
-        ctx.npc().startWorkAnimation(VillagerAnimationState.PLANT, 1f);
-        ctx.model().stopMoving();
+        takeUp(ctx, BrushSupply.brush(ctx.npc()));
     }
 
-    /** Strokes at the Miner's pace for this pickaxe, each one whole swing of the clip. */
+    /** Tool in hand and the move from its start: for a new block, and for the rest of one after it was held up. */
+    private void takeUp(Context ctx, @Nullable ItemStack tool) {
+        NpcEntity npc = ctx.npc();
+        pausedBefore = ctx.level().getGameTime() - ctx.clock();
+        sadBefore = npc.isSad();
+        if (tool != null) npc.holdDisplayItem(tool, ctx.level().getGameTime() + TOOL_SHOWN_TICKS);
+        // As fast as the server really runs: a busy one counts the strokes slower than the screens play them.
+        float pace = com.alex.test.village.villagers.miner.behavior.MinerActivity.pace(ctx);
+        if (cutting) npc.startMinerSwing(swingSpeed * pace);
+        else npc.startWorkAnimation(BrushShow.state(block.getY() - feetY(npc)), pace);
+    }
+
+    /**
+     * Goes on with a block after it was held up (somebody spoke to it, a cleric tended it): its arms dropped, and the
+     * strokes on screen no longer fall with the count here. Nothing of the block is lost but the hit it was in.
+     */
+    private void goOn(Context ctx) {
+        if (!cutting) {
+            workedTicks = 0;
+            takeUp(ctx, BrushSupply.brush(ctx.npc()));
+            return;
+        }
+        int done = Math.round(landed * MinerSwing.TICKS / swingSpeed);
+        timer += workedTicks - done;
+        workedTicks = done;
+        takeUp(ctx, ctx.npc().getInventory().getSlot(PickaxeSupply.slot(ctx.npc())));
+    }
+
+    /**
+     * Its first ticks at a block it shuffles onto the middle of its cell: a walk ends up to half a block off, and brush
+     * and pickaxe then come down beside the block. Not on the block itself, nor off the edge of anything: its own cell only.
+     */
+    private void settle(NpcEntity npc) {
+        if (block == null || workedTicks > SETTLE_TICKS) return;
+        BlockPos at = npc.blockPosition();
+        if (at.getX() == block.getX() && at.getZ() == block.getZ()) return;
+        double dx = at.getX() + 0.5 - npc.getX(), dz = at.getZ() + 0.5 - npc.getZ(), far = Math.sqrt(dx * dx + dz * dz);
+        if (far < 0.02) return;
+        double go = Math.min(1, SETTLE_STEP / far);
+        npc.move(net.minecraft.world.entity.MoverType.SELF, new net.minecraft.world.phys.Vec3(dx * go, 0, dz * go));
+    }
+
+    /** The height of the cell its feet are in; on a path or farmland that is the one above the block's. */
+    private static int feetY(NpcEntity npc) {
+        return net.minecraft.util.Mth.floor(npc.getY() + 0.2);
+    }
+
+    /** The Miner's swing, as many hits as he needs for the block with this pickaxe. */
     private void startCut(Context ctx) {
         NpcEntity npc = ctx.npc();
         int slot = PickaxeSupply.slot(npc);
@@ -574,15 +649,19 @@ public final class RelicHunterActivity extends WorkActivity {
         double efficiency = PickaxeUtils.efficiencyLevel(ctx.level(), pickaxe);
         phase = Phase.BRUSH;
         timer = MinerBalance.mineTicks(pickaxe.getItem(), efficiency);
-        float pace = MinerBalance.animationSpeed(pickaxe.getItem(), efficiency);
-        strokeTicks = Math.max(1, Math.round(MinerBalance.MINE_CLIP_TICKS / pace));
-        strokeTimer = VillagerAnimationState.WORK_BLEND_TICKS + Math.round(strokeTicks * CUT_LANDS_AT);
-        npc.holdDisplayItem(pickaxe, ctx.level().getGameTime() + timer + 10);
-        npc.startWorkAnimation(VillagerAnimationState.MINE, CUT_CLIP_TICKS / (float) strokeTicks);
-        ctx.model().stopMoving();
+        hits = MinerSwing.hits(timer, MinerBalance.playbackSpeed(pickaxe.getItem(), efficiency));
+        swingSpeed = MinerSwing.speed(timer, hits);
+        takeUp(ctx, pickaxe);
     }
 
     private Status tickBrush(Context ctx) {
+        // Shown for as long as it works: a sad one takes longer than the block's time.
+        ctx.npc().extendDisplayItem(ctx.level().getGameTime() + TOOL_SHOWN_TICKS);
+        if (followingThrough) {
+            ctx.npc().setAnimation(VillagerAnimationState.MINE);
+            if (--timer <= 0) endBrush(ctx);
+            return Status.RUNNING;
+        }
         if (block == null || site == null || !site.isValid()) {
             endBrush(ctx);
             return Status.RUNNING;
@@ -594,34 +673,73 @@ public final class RelicHunterActivity extends WorkActivity {
             endBrush(ctx);
             return Status.RUNNING;
         }
-        CraftingStation.face(ctx.npc(), block);
-        if (cutting) {
-            // Kept up: left alone the swing drops to standing after 3 s.
-            ctx.npc().setAnimation(VillagerAnimationState.MINE);
-            if (--strokeTimer <= 0) {
-                strokeTimer = strokeTicks;
-                ctx.level().playSound(null, block, state.getSoundType(ctx.level(), block, null).getHitSound(),
-                        SoundSource.BLOCKS, 0.5f, 1.0f);
-                ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
-                        block.getX() + 0.5, block.getY() + 1.0, block.getZ() + 0.5, 4, 0.3, 0.05, 0.3, 0.0);
-            }
-        } else if (timer % 10 == 0) {
-            ctx.level().playSound(null, block, DigWorld.brushSound(state), SoundSource.NEUTRAL, 0.8f, 1.0f);
-            ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state),
-                    block.getX() + 0.5, block.getY() + 1.0, block.getZ() + 0.5, 4, 0.3, 0.05, 0.3, 0.0);
+        if (ctx.level().getGameTime() - ctx.clock() != pausedBefore || sadBefore != ctx.npc().isSad()) {
+            goOn(ctx);
+            return Status.RUNNING;
         }
-        if (--timer > 0) return Status.RUNNING;
+        // Something else took its pose: back to brushing, and the block's time runs on, so it is always done in the end.
+        if (!cutting && !ctx.npc().getAnimation().isRelicBrush()) goOn(ctx);
+        settle(ctx.npc());
+        CraftingStation.face(ctx.npc(), block);
+        timer--;
+        workedTicks++;
+        if (!cutting) {
+            brushEffects(ctx, state);
+            if (timer > 0) return Status.RUNNING;
+            finishBrush(ctx, state);
+            endBrush(ctx);
+            return Status.RUNNING;
+        }
+        // Kept up: left alone the swing drops to standing after 3 s.
+        ctx.npc().setAnimation(VillagerAnimationState.MINE);
+        if (timer > 0 && workedTicks < MinerSwing.hitTick(landed + 1, swingSpeed)) return Status.RUNNING;
+        if (++landed < hits && timer > 0) {
+            MinerHit.strike(ctx.level(), ctx.npc(), block);
+            cracked = block;
+            ctx.level().destroyBlockProgress(ctx.npc().getId(), block, MinerHit.cracks(landed, hits));
+            return Status.RUNNING;
+        }
+        // The stone goes with the last hit; the pickaxe comes out of it before the next.
         finishBrush(ctx, state);
-        endBrush(ctx);
+        releaseBlock(ctx);
+        followingThrough = timer > 0;
+        if (!followingThrough) endBrush(ctx);
         return Status.RUNNING;
     }
 
+    /** A brush's sound and a little earth with each stroke, and dust where it blows or fans it off. */
+    private void brushEffects(Context ctx, BlockState state) {
+        NpcEntity npc = ctx.npc();
+        if (block == null || !npc.getAnimation().isRelicBrush()) return;
+        BrushShow.Cue cue = BrushShow.cue(npc.brushVariant(), workedTicks);
+        if (cue == BrushShow.Cue.NONE) return;
+        // Where the bristles are, on this block: its top, or its side when it is before his chest.
+        boolean high = npc.getAnimation() == VillagerAnimationState.RELIC_BRUSH_HIGH;
+        double yaw = Math.toRadians(npc.getYRot()), ahead = high ? BRUSH_AHEAD_HIGH : BRUSH_AHEAD;
+        double x = Math.clamp(npc.getX() - Math.sin(yaw) * ahead, block.getX(), block.getX() + 1.0);
+        double z = Math.clamp(npc.getZ() + Math.cos(yaw) * ahead, block.getZ(), block.getZ() + 1.0);
+        double y = high ? Math.clamp(npc.getY() + BRUSH_UP_HIGH, block.getY(), block.getY() + 1.0) : block.getY() + 1.0;
+        if (cue == BrushShow.Cue.STROKE) {
+            ctx.level().playSound(null, x, y, z, DigWorld.brushSound(state), SoundSource.NEUTRAL, 0.8f, 0.95f + ctx.level().random.nextFloat() * 0.1f);
+        }
+        ctx.level().sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, state), x, y, z, cue == BrushShow.Cue.STROKE ? 4 : 7,
+                0.2, 0.05, 0.2, 0.0);
+    }
+
+    /** Done with this block. Brush in hand and still down at it, until {@link #chooseNext} says what comes next. */
     private void endBrush(Context ctx) {
         releaseBlock(ctx);
-        ctx.npc().clearDisplayItem();
-        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        followingThrough = false;
         phase = Phase.CHOOSE;
         chooseGate.progressed();
+    }
+
+    /** Up from its work, hands empty. */
+    private void rest(Context ctx) {
+        if (!atWork) return;
+        atWork = false;
+        ctx.npc().clearDisplayItem();
+        ctx.npc().setAnimation(VillagerAnimationState.IDLE);
     }
 
     private void finishBrush(Context ctx, BlockState state) {
@@ -719,6 +837,10 @@ public final class RelicHunterActivity extends WorkActivity {
     }
 
     private void releaseBlock(Context ctx) {
+        if (cracked != null) {
+            ctx.level().destroyBlockProgress(ctx.npc().getId(), cracked, -1);
+            cracked = null;
+        }
         if (block != null) {
             Claim holder = CLAIMED.get(block.asLong());
             if (holder != null && holder.hunter().equals(ctx.npc().getNpcId())) CLAIMED.remove(block.asLong());

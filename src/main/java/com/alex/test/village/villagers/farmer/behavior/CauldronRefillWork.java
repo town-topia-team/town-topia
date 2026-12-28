@@ -18,7 +18,7 @@ public final class CauldronRefillWork extends WorkActivity {
     private final RefillCauldronActivity refill;
 
     private CauldronRefillWork(RefillCauldronActivity refill) {
-        this.refill = refill;
+        this.refill = refill.atWorkPace();
     }
 
     /**

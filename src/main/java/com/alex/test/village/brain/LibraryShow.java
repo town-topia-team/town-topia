@@ -46,7 +46,7 @@ public final class LibraryShow {
     private static final int AFTERWARDS = 40;
 
     private static final List<VillagerAnimationState> READING = List.of(LIB_SETTLE, LIB_CALM, LIB_DEEP, LIB_EASY, LIB_THINK,
-            LIB_LOST, LIB_STRETCH, LIB_FUNNY, LIB_SCARY, LIB_ADVENTURE, LIB_SAD, LIB_CLEVER, LIB_DULL, LIB_SHOW_L, LIB_SHOW_R,
+            LIB_LOST, LIB_STRETCH, LIB_LINE, LIB_SHIFT, LIB_ROUND, LIB_FUNNY, LIB_SCARY, LIB_ADVENTURE, LIB_SAD, LIB_CLEVER, LIB_DULL, LIB_SHOW_L, LIB_SHOW_R,
             LIB_LEAN_L, LIB_LEAN_R, LIB_SHH_L, LIB_SHH_R, LIB_DONE);
     private static final List<VillagerAnimationState> AT_THE_SHELF = List.of(LIB_BROWSE, LIB_WRONG, LIB_PULL_HIGH, LIB_PULL_LOW, LIB_PULL_STUCK);
     private static final List<VillagerAnimationState> BACK_AT_IT = List.of(LIB_PUT_HIGH, LIB_PUT_LOW);

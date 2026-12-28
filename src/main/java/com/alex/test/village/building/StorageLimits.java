@@ -65,6 +65,8 @@ public final class StorageLimits extends SavedData {
     private final Map<UUID, Map<String, Integer>> limits = new HashMap<>();
     /** Village id -> village day of the last clear-out (or of the first look, which clears nothing). */
     private final Map<UUID, Long> lastClearDay = new HashMap<>();
+    /** Village id -> item frame of the room its player made the main storage (copper golems carry there). No entry: the biggest. */
+    private final Map<UUID, UUID> mainRoom = new HashMap<>();
 
     public static StorageLimits get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
@@ -85,6 +87,16 @@ public final class StorageLimits extends SavedData {
             if (item != Items.AIR) result.put(item, limit);
         });
         return result;
+    }
+
+    @javax.annotation.Nullable
+    public UUID mainRoom(UUID village) { return mainRoom.get(village); }
+
+    /** Null: whichever is the biggest. */
+    public void setMainRoom(UUID village, @javax.annotation.Nullable UUID frame) {
+        if (frame == null) mainRoom.remove(village);
+        else mainRoom.put(village, frame);
+        setDirty();
     }
 
     /** The item's limit, or -1 when it has none. */
@@ -188,6 +200,33 @@ public final class StorageLimits extends SavedData {
                 rooms.getFirst().getDoorPos());
     }
 
+    private static int keeps(VillageManager village, ServerLevel level, StockReserves reserves, Item item, int limit) {
+        return Math.max(limit, Math.max(reserves.reservedAmount(village, level, item),
+                com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(village, item)));
+    }
+
+    /**
+     * How many of it the next clear-out would take from the chests; 0 without a limit for it or without a Discard bin.
+     *
+     * @param fresh counts the chests now; else the count {@link StockReserves} keeps for this tick will do
+     */
+    public int over(VillageManager village, ServerLevel level, Item item, boolean fresh) {
+        int limit = limit(village.getVillageId(), item);
+        if (limit < 0) return 0;
+        boolean bin = false;
+        for (Building building : village.getBuildings()) {
+            if (building instanceof StorageBuilding room && room.isValid() && !room.getDiscardBlocks().isEmpty()) bin = true;
+        }
+        if (!bin) return 0;
+        StockReserves reserves = StockReserves.get(level.getServer());
+        int total = 0;
+        if (!fresh) total = reserves.villageTotal(village, level, item);
+        else for (Building building : village.getBuildings()) {
+            if (building instanceof StorageBuilding room && room.isValid()) total += room.countItem(level, item);
+        }
+        return Math.max(0, total - keeps(village, level, reserves, item, limit));
+    }
+
     private record Bin(StorageBuilding room, StorageInventory inventory) {}
 
     /** Empties the bins, then moves what is over a limit into them, and says what happened. */
@@ -224,9 +263,7 @@ public final class StorageLimits extends SavedData {
                 Item item = entry.getKey();
                 int total = 0;
                 for (StorageBuilding room : rooms) total += room.countItem(level, item);
-                int keep = Math.max(entry.getValue(), Math.max(reserves.reservedAmount(village, level, item),
-                        com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(village, item)));
-                int over = total - keep;
+                int over = total - keeps(village, level, reserves, item, entry.getValue());
                 if (over <= 0) continue;
                 int done = sweep(level, rooms, bins, item, over);
                 if (done > 0) moved.put(item, done);
@@ -363,6 +400,7 @@ public final class StorageLimits extends SavedData {
     public void forget(UUID village) {
         boolean had = limits.remove(village) != null;
         had |= lastClearDay.remove(village) != null;
+        had |= mainRoom.remove(village) != null;
         had |= lastNoticeDay.remove(village) != null;
         if (had) setDirty();
     }
@@ -381,6 +419,7 @@ public final class StorageLimits extends SavedData {
         java.util.Set<UUID> gone = new java.util.HashSet<>(limits.keySet());
         gone.addAll(lastClearDay.keySet());
         gone.addAll(lastNoticeDay.keySet());
+        gone.addAll(mainRoom.keySet());
         gone.removeAll(known);
         if (gone.isEmpty()) return;
         for (UUID id : gone) forget(id);
@@ -390,7 +429,7 @@ public final class StorageLimits extends SavedData {
     /** One village's entry, in the layout of {@link #save}, for its delete backup; null when it has nothing. */
     @javax.annotation.Nullable
     public CompoundTag saveVillage(UUID village) {
-        if (!limits.containsKey(village) && !lastClearDay.containsKey(village) && !lastNoticeDay.containsKey(village)) {
+        if (!mainRoom.containsKey(village) && !limits.containsKey(village) && !lastClearDay.containsKey(village) && !lastNoticeDay.containsKey(village)) {
             return null;
         }
         return entry(village);
@@ -411,6 +450,7 @@ public final class StorageLimits extends SavedData {
         java.util.Set<UUID> ids = new java.util.LinkedHashSet<>(limits.keySet());
         ids.addAll(lastClearDay.keySet());
         ids.addAll(lastNoticeDay.keySet());
+        ids.addAll(mainRoom.keySet());
         for (UUID id : ids) villages.add(entry(id));
         tag.put("villages", villages);
         return tag;
@@ -427,6 +467,7 @@ public final class StorageLimits extends SavedData {
         if (day != null) entry.putLong("cleared_day", day);
         Long notice = lastNoticeDay.get(id);
         if (notice != null) entry.putLong("notice_day", notice);
+        if (mainRoom.containsKey(id)) entry.putUUID("main_room", mainRoom.get(id));
         return entry;
     }
 
@@ -449,6 +490,7 @@ public final class StorageLimits extends SavedData {
             }
             data.limits.put(id, saved);
         }
+        if (entry.hasUUID("main_room")) data.mainRoom.put(id, entry.getUUID("main_room"));
         if (entry.contains("cleared_day", Tag.TAG_LONG)) data.lastClearDay.put(id, entry.getLong("cleared_day"));
         if (entry.contains("notice_day", Tag.TAG_LONG)) data.lastNoticeDay.put(id, entry.getLong("notice_day"));
         return true;

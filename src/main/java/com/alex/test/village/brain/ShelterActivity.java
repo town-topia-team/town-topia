@@ -43,6 +43,7 @@ public final class ShelterActivity extends Activity {
     @Nullable private Building home;
     @Nullable private MoveActivity move;
     @Nullable private BlockPos spot;
+    private int ticks;
     private int retryIn;
     private int overrunCheckIn;
     /** A cleric keeps healing from inside (see ClericShelterCare). */
@@ -59,6 +60,7 @@ public final class ShelterActivity extends Activity {
     protected Status tick(Context ctx) {
         if (!GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level())) return Status.DONE;
         NpcEntity npc = ctx.npc();
+        ticks++;
         if (home == null || !home.isValid()) {
             ctx.model().stopMoving();
             npc.getNavigation().stop();
@@ -135,6 +137,11 @@ public final class ShelterActivity extends Activity {
     @Nullable
     Building home() {
         return home;
+    }
+
+    /** A starving one eats once it is indoors, not in the street; where it cannot get in, after 20 seconds all the same. */
+    boolean mayEatHere(NpcEntity npc) {
+        return ticks > 0 && (home == null || ticks > 400 || home.isInRoom(npc.blockPosition()));
     }
 
     /** Whether this villager is on its way into {@code building} and not yet on its floor. */

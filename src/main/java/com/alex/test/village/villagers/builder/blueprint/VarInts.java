@@ -46,7 +46,7 @@ public final class VarInts {
         return out;
     }
 
-    /** Writes numbers as varints; the tests use it to build sample data. */
+    /** Writes numbers as varints ({@link BlueprintWriter}). */
     public static byte[] encode(int[] values) {
         ByteArrayOutputStream out = new ByteArrayOutputStream(values.length);
         for (int v : values) {

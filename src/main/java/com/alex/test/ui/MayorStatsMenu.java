@@ -81,6 +81,7 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
     private MayorBookInfo book;
     /** A book was asked for in this window (client): the button stops glowing. */
     private boolean bookAsked;
+    private boolean boardAsked;
 
     /** Last purchase outcome, rendered on the shop tab. Client-side only. */
     private String status = "";
@@ -198,6 +199,15 @@ public final class MayorStatsMenu extends AbstractContainerMenu implements NpcUi
 
     public void markBookAsked() {
         bookAsked = true;
+    }
+
+    /** The village's one free Village Board is still to be had. */
+    public boolean boardWaiting() {
+        return book.boardWaiting() && !boardAsked;
+    }
+
+    public void markBoardAsked() {
+        boardAsked = true;
     }
 
     /** The running village has no owner yet: the screen shows only the Claim page. */

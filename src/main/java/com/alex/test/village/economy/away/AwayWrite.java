@@ -56,7 +56,7 @@ final class AwayWrite {
                     run.orders().describe());
         });
         // The fields' end state, tile by tile (round 3), after the villagers' own changes.
-        part(run, "fields", () -> run.farm().writeTo(run.world()));
+        part(run, "fields", () -> run.farm().writeTo(run.world(), mgr.farmers()));
         // The pens' animals, babies born and grass eaten (round 5).
         part(run, "pens", () -> run.pens().writeTo(run.world()));
         // The felled trees: logs and leaves gone, saplings planted (round 7).

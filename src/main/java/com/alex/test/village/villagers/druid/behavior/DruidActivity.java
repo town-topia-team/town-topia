@@ -30,6 +30,7 @@ import com.alex.test.village.villagers.farmer.FarmerManager;
 import com.alex.test.village.villagers.lumberjack.behavior.TreeApproachPlanner;
 import com.alex.test.village.villagers.miner.MineShaftPlan;
 import com.alex.test.village.villagers.miner.MineReservations;
+import com.alex.test.village.villagers.miner.behavior.MinerActivity;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.BlockParticleOption;
@@ -121,7 +122,9 @@ public final class DruidActivity extends WorkActivity {
 
     /** A ready sapling vanilla could not grow is left alone this long: half a day. */
     private static final long BLOCKED_SAPLING_TICKS = 12_000L;
-    /** After handing a mine to a miner, druids keep away from it this long. */
+    /** A miner further off than this has given up waiting for the mine it asked for. */
+    private static final double HANDOFF_RANGE_SQ = 8 * 8;
+    /** After handing a mine to a miner, druids keep away from it this long; also from one with only blocked holes left. */
     private static final long YIELDED_MINE_TICKS = 2_400L;
     /**
      * Blocks a mine visit grows back before the druid hands the mine to a
@@ -418,6 +421,9 @@ public final class DruidActivity extends WorkActivity {
         }
         VillagerModel minerModel = ctx.mgr().getModel(miner.getNpcId());
         if (minerModel == null) return Status.RUNNING;
+        // Asked, and then went home, to bed or to another mine: no chat across the village, and the druid goes on.
+        if (!(minerModel.brain().currentActivity() instanceof MinerActivity)
+                || miner.distanceToSqr(ctx.npc()) > HANDOFF_RANGE_SQ) return Status.RUNNING;
 
         BlockPos mouth = mine.mouth();
         // Kept off it for a while, or the druid could walk straight back in
@@ -1045,11 +1051,12 @@ public final class DruidActivity extends WorkActivity {
         if (digSite == null) { endJob(ctx); return; }
         int wanted = twice ? 2 : 1;
         int grown = 0;
+        boolean blocked = false;
         while (grown < wanted && !digBlocks.isEmpty()) {
             BlockPos pos = digBlocks.pollFirst();
             if (!DigSiteRefill.canFill(ctx.level(), pos)) continue;
             // Never into something standing there; the cell waits for another visit.
-            if (MineRegrowth.hasEntityAt(ctx.level(), pos)) continue;
+            if (MineRegrowth.hasEntityAt(ctx.level(), pos)) { blocked = true; continue; }
             int rung = DigSiteRefill.fill(ctx, digSite, pos);
             if (rung > 0) {
                 // The rung grown over goes back to storage, where the Relic Hunter fetches ladders.
@@ -1061,6 +1068,10 @@ public final class DruidActivity extends WorkActivity {
         }
         if (grown >= 2 && lookTarget != null) DruidEffects.doubleStep(ctx.level(), lookTarget);
         visitBlocks += grown;
+        if (grown == 0 && blocked && digBlocks.isEmpty()) {
+            diary(ctx, "DRUID found something standing in the last holes of the dig site; leaving it for a while");
+            DigSites.druidYields(digSite, ctx.level().getGameTime() + YIELDED_MINE_TICKS);
+        }
     }
 
     /**
@@ -1356,12 +1367,13 @@ public final class DruidActivity extends WorkActivity {
         int wanted = twice ? perStep * 2 : perStep;
         int grown = 0;
         int kept = 0;
+        boolean blocked = false;
         while (grown < wanted && !mineBlocks.isEmpty()) {
             BlockPos pos = mineBlocks.pollFirst();
             if (!MineRegrowth.canRegrow(ctx.level(), pos)) continue;
             // Never grow rock into something standing there; the block waits
             // for another visit.
-            if (MineRegrowth.hasEntityAt(ctx.level(), pos)) continue;
+            if (MineRegrowth.hasEntityAt(ctx.level(), pos)) { blocked = true; continue; }
             kept += MineRegrowth.fill(ctx, pos, level);
             // One sound per step, however many blocks grow. Normally led
             // in tickDance; here only when the lead was longer than the step.
@@ -1372,6 +1384,11 @@ public final class DruidActivity extends WorkActivity {
         // seen; the blocks themselves are often deep in the tunnel behind rock.
         if (grown > perStep && lookTarget != null) DruidEffects.doubleStep(ctx.level(), lookTarget);
         visitBlocks += grown;
+        // An armour stand in the last hole: this mine was chosen again and again, before every crop.
+        if (grown == 0 && blocked && mineBlocks.isEmpty() && mine != null) {
+            diary(ctx, "DRUID found something standing in the last holes of the mine; leaving it for a while");
+            DruidVillageMemory.of(ctx.mgr()).yieldMine(mine.mouth(), ctx.level().getGameTime() + YIELDED_MINE_TICKS);
+        }
         if (kept > 0) {
             visitTorches += kept;
             // Stamped with the village's ID, like the torches the miner makes.
@@ -1500,7 +1517,7 @@ public final class DruidActivity extends WorkActivity {
         UUID bestOtherFarm = null;
         double bestOtherScore = Double.MAX_VALUE;
         UUID skipped = null;
-        for (FarmerManager.FarmSnapshot farm : ctx.mgr().farmers().snapshots()) {
+        for (FarmerManager.FieldLook farm : ctx.mgr().farmers().fieldLooks()) {
             UUID holder = memory.fieldHolder(farm.id(), now);
             boolean heldByOther = holder != null && !holder.equals(me);
             boolean own = !heldByOther && farm.id().equals(ownField);

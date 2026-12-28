@@ -175,7 +175,8 @@ public final class WorkTrouble {
         WorkReason noted = noted(npc);
         // Gold and red ones first; a grey one ("Crops are growing", "Work switched off") only in the
         // place of "Nothing to do", after the needs and "Off duty" (round F).
-        if (noted != WorkReason.NONE && noted.tone() != WorkReason.Tone.DOING) return noted;
+        // A paused order is the player's own wish: it never hides what troubles the villager itself.
+        if (noted != WorkReason.NONE && noted.tone() != WorkReason.Tone.DOING && noted != WorkReason.BUILD_PAUSED) return noted;
         switch (thought) {
             case NEEDS_BIG_AXE:
                 return LumberjackBigTrees.bigTreeAxeAllowed(npc) ? WorkReason.WEAK_AXE : WorkReason.WEAK_AXE_SWITCHED_OFF;
@@ -185,7 +186,8 @@ public final class WorkTrouble {
             case SLEEPY: return WorkReason.TIRED;
             default: break;
         }
-        if (working) return WorkReason.NONE;
+        // The Builder looks at houses while his order is paused.
+        if (working) return noted == WorkReason.BUILD_PAUSED ? noted : WorkReason.NONE;
         Profession job = npc.getProfession();
         // Guards and the like keep night shifts: never "off duty" for them.
         if (job != Profession.NONE && job != Profession.CHILD && !ctx.brain().isDefender()

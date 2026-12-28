@@ -109,6 +109,13 @@ public enum BuilderMove {
         return new Pick(rightOf(square, dx, dz) > 0 ? SET_RIGHT : SET_LEFT, square);
     }
 
+    /** The same for someone who stays on his feet (the Miner at a hole in the rock): a low cell gets the block from before his chest. */
+    public static Pick pickStanding(int dx, int dy, int dz, boolean otherSide, float yaw) {
+        Pick pick = pick(dx, dy, dz, false, false, otherSide, yaw);
+        if (!pick.move().kneels()) return pick;
+        return new Pick(otherSide ? PRESS_L : PRESS_R, dx == 0 && dz == 0 ? yaw : yawTo(dx, dz));
+    }
+
     /**
      * Whether he can do a cell this far away by hand (or, over his head, with one good heave) from where he stands. Else he
      * takes a step first if there is a spot for it (WalkFeel.buildClose).

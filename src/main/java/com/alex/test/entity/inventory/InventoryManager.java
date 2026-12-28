@@ -52,6 +52,8 @@ public final class InventoryManager {
     public boolean mayUse(ItemStack stack) { return VillageItemOwnership.mayUse(stack, owner); }
     /** Cooking, crafting and the like: a player's food does not count. */
     public boolean mayUseAsMaterial(ItemStack stack) { return VillageItemOwnership.mayUseAsMaterial(stack, owner); }
+    /** What a cook may cook with: a player's fish, rabbits and mushrooms too. */
+    public boolean mayCook(ItemStack stack) { return VillageItemOwnership.mayCook(stack, owner); }
 
     public InventoryManager() {
         slots = new ItemStack[SIZE];

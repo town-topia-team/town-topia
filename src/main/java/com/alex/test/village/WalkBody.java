@@ -54,6 +54,11 @@ public final class WalkBody {
         return mob instanceof NpcEntity npc && npc.isRunning();
     }
 
+    /** Half the body's width for the walker's line: a villager's for everybody, as ever, but a snow golem's own (0.35; golem walking, round 3). */
+    public static double halfWidth(PathfinderMob mob) {
+        return mob instanceof net.minecraft.world.entity.animal.SnowGolem ? mob.getBbWidth() * 0.5 : com.alex.test.village.follow.RouteLine.HALF_WIDTH;
+    }
+
     /**
      * True when the walk may teach the village map: mark a step it could not make failed, or keep
      * straightened lines off a column it bumped into. Raiders fight in the streets; what they
@@ -65,7 +70,50 @@ public final class WalkBody {
 
     /** True when the doors this body opens on its route are shut behind it. Fence gates always are. */
     public static boolean shutsDoorsBehind(PathfinderMob mob) {
-        return mob instanceof NpcEntity;
+        return mob instanceof NpcEntity || isSmallGolem(mob);
+    }
+
+    /** A copper or snow golem: the golems that walk by this walker. */
+    static boolean isSmallGolem(PathfinderMob mob) {
+        return mob instanceof com.alex.test.village.golem.copper.CopperGolemEntity || mob instanceof net.minecraft.world.entity.animal.SnowGolem;
+    }
+
+    /**
+     * Whether it goes round people in its way ({@code follow/SideStep}): a villager, with nothing more pressing to do and
+     * nobody on a lead behind it. Not travellers, merchants or raiders.
+     */
+    public static boolean stepsAside(PathfinderMob mob) {
+        return mob instanceof NpcEntity npc && !(npc instanceof com.alex.test.entity.visitor.AbstractTravelerEntity)
+                && !npc.isInAHurry() && !com.alex.test.village.villagers.butcher.lead.LedAnimals.leads(npc);
+    }
+
+    /** Whether it has the time to let somebody go first: {@link #stepsAside}, no alarm in its village, no patient waiting for it. */
+    public static boolean mayStandBack(PathfinderMob mob) {
+        if (!stepsAside(mob) || !(mob.level() instanceof net.minecraft.server.level.ServerLevel level)) return false;
+        NpcEntity npc = (NpcEntity) mob;
+        if (npc.getProfession() == com.alex.test.village.villagers.core.Profession.CLERIC
+                && com.alex.test.village.villagers.cleric.behavior.ClericCare.hasPatient(npc, level.getGameTime())) return false;
+        VillageManager village = npc.resolveVillageManager(level);
+        return village == null || !com.alex.test.village.villagers.guard.behavior.GuardAlertSystem.isVillageAlarmed(village, level);
+    }
+
+    /** It lets a player go first ({@code ticks} at the most): it looks at them. */
+    public static void waitsFor(PathfinderMob mob, int who, int ticks) {
+        if (mob instanceof NpcEntity npc && npc.level().getEntity(who) instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.alex.test.village.brain.NoticePlayers.waitsFor(npc, player, ticks);
+        }
+    }
+
+    /** It goes on after that. */
+    public static void waitedFor(PathfinderMob mob, int who) {
+        if (mob instanceof NpcEntity npc && npc.level().getEntity(who) instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.alex.test.village.brain.NoticePlayers.waitedFor(npc, player);
+        }
+    }
+
+    /** The server stopped: who walked where on its worlds is over. */
+    public static void forgetWalkers() {
+        Walkers.clear();
     }
 
     /** The first 8 characters of the id the logs print: a villager's own id, else the body's UUID. */

@@ -35,6 +35,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -248,7 +249,7 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
      * Tables, bars and anything else standing in the room: a solid block next to the floor (or next to other furniture)
      * with nothing tall on it. A wall has more wall on it, so it is left to the cutaway rim.
      */
-    private static Set<BlockPos> otherFurniture(ClientLevel world, Collection<BlockPos> tiles, Set<BlockPos> known) {
+    static Set<BlockPos> otherFurniture(ClientLevel world, Collection<BlockPos> tiles, Set<BlockPos> known) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (BlockPos t : tiles) {
             minX = Math.min(minX, t.getX() - 2); maxX = Math.max(maxX, t.getX() + 2);
@@ -276,12 +277,13 @@ public final class TavernRoomScreen extends AbstractContainerScreen<TavernRoomMe
     }
 
     /** Nothing here, or only something small: a lantern, a pot, a carpet, a chest. */
-    private static boolean isLow(ClientLevel world, BlockPos pos) {
+    static boolean isLow(ClientLevel world, BlockPos pos) {
+        if (world.getBlockState(pos).is(Blocks.DECORATED_POT)) return true;
         VoxelShape shape = world.getBlockState(pos).getCollisionShape(world, pos);
         return shape.isEmpty() || shape.max(Direction.Axis.Y) < 0.95;
     }
 
-    @Nullable private static BlockPos footOf(@Nullable ClientLevel world, BlockPos head) {
+    @Nullable static BlockPos footOf(@Nullable ClientLevel world, BlockPos head) {
         if (world == null) return null;
         BlockState state = world.getBlockState(head);
         if (!(state.getBlock() instanceof BedBlock)) return null;

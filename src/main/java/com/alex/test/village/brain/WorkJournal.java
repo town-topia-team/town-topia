@@ -1,6 +1,7 @@
 package com.alex.test.village.brain;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.stats.VillagerStats;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -8,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -50,9 +52,6 @@ public final class WorkJournal {
     /** {@code reason} just began: a new line, or one more on its line for this part of today. */
     public static void add(NpcEntity npc, long dayTime, WorkReason reason) {
         if (reason == WorkReason.NONE) return;
-        // Diary polish round 4: with how many days in a row it has had this.
-        DiaryBook.add(npc, dayTime, "WHY", reason.name(),
-                Integer.toString(DiaryBook.noteTroubleDay(npc, reason.name(), dayTime)));
         long today = EveningSchedule.dayIndex(dayTime);
         int part = partOf(dayTime);
         CompoundTag data = npc.getBrainData();
@@ -77,6 +76,103 @@ public final class WorkJournal {
         lines.add(line);
         while (lines.size() > MAX_LINES) lines.remove(0);
         data.put(TAG, lines);
+    }
+
+    /** BrainData key: what {@link DiaryTrouble} remembers. */
+    private static final String TAG_TROUBLE = "DiaryTroubles";
+
+    /**
+     * The same reason for the diary book, shown every 2 s: it gets a line once it has lasted ({@link DiaryTrouble}).
+     * {@code why} = its reason now, {@code working} = it is at work now. Returns what it remembers, made when null.
+     */
+    static DiaryTrouble watch(@javax.annotation.Nullable DiaryTrouble trouble, Activity.Context ctx, WorkReason why, boolean working) {
+        NpcEntity npc = ctx.npc();
+        CompoundTag data = npc.getBrainData();
+        if (trouble == null) {
+            trouble = DiaryTrouble.load(data.getString(TAG_TROUBLE));
+            // The days in a row as they were counted before: any moment of a trouble made it one more day.
+            data.remove("DiaryTrouble");
+        }
+        long dayTime = ctx.level().getDayTime(), page = DiaryBook.openPage(npc, dayTime);
+        List<DiaryTrouble.Line> lines = trouble.look(lookAt(ctx, page, why, working));
+        if (!lines.isEmpty() && DiaryBook.pageOf(npc, dayTime) != page) {
+            // Writing them would turn the page (up all night): the trouble starts its hour again on the new one.
+            trouble.look(lookAt(ctx, DiaryBook.openPage(npc, dayTime), why, working));
+            return trouble;
+        }
+        for (DiaryTrouble.Line line : lines) {
+            // The mark after the days: counted the new way. Lines without it say nothing about days in a row.
+            if (line.kind().equals("WHY")) {
+                DiaryBook.addAgo(npc, dayTime, line.ago(), "WHY", line.reason(), Integer.toString(line.days()), "HELD");
+            } else {
+                DiaryBook.addAgo(npc, dayTime, line.ago(), line.kind(), line.reason());
+            }
+        }
+        // With the bookmark of the lines just written, so neither is saved without the other.
+        if (!lines.isEmpty()) save(npc, trouble);
+        return trouble;
+    }
+
+    /**
+     * Whether being at work again proves that {@code reason} is over. Only for what stops the whole job, or when the missing
+     * tool is in its pack now. Otherwise it may just have found something else to do: a farmer whose one field is walled in
+     * harvests the next, a butcher works at the near pen, a delver at the grindstone while the pit is empty.
+     */
+    private static boolean mended(NpcEntity npc, WorkReason reason) {
+        return switch (reason) {
+            case NO_WORKPLACE, NO_RANCH, MINE_PAUSED, DIG_SITE_FULL, NO_ENCHANTING_TABLE, NO_FREE_LECTERN -> true;
+            // One room to work in: no way there is no work at all.
+            case WORK_UNREACHABLE -> switch (npc.getProfession()) {
+                case CARTOGRAPHER, SCULPTOR, TEACHER -> true;
+                default -> false;
+            };
+            case NEEDS_AXE -> carries(npc, stack -> stack.is(ItemTags.AXES));
+            case NEEDS_PICKAXE -> carries(npc, stack -> stack.is(ItemTags.PICKAXES));
+            case NEEDS_HOE -> carries(npc, stack -> stack.is(ItemTags.HOES));
+            case NEEDS_SHOVEL -> carries(npc, stack -> stack.is(ItemTags.SHOVELS));
+            case NEEDS_SWORD -> carries(npc, stack -> stack.is(ItemTags.SWORDS));
+            case NEEDS_SHEARS -> carries(npc, stack -> stack.is(Items.SHEARS));
+            case NEEDS_BUCKET -> carries(npc, stack -> stack.is(Items.BUCKET));
+            case NEEDS_LEAD -> carries(npc, stack -> stack.is(Items.LEAD));
+            case NEEDS_BRUSH -> carries(npc, stack -> stack.is(Items.BRUSH));
+            default -> false;
+        };
+    }
+
+    private static boolean carries(NpcEntity npc, java.util.function.Predicate<ItemStack> tool) {
+        for (ItemStack stack : npc.getInventory().getSlots()) {
+            if (stack != null && !stack.isEmpty() && tool.test(stack) && npc.getInventory().mayUse(stack)) return true;
+        }
+        return false;
+    }
+
+    private static DiaryTrouble.Look lookAt(Activity.Context ctx, long page, WorkReason why, boolean working) {
+        VillagerStats needs = ctx.brain().needs();
+        return new DiaryTrouble.Look(ctx.level().getGameTime(), page, why.name(), kindOf(why),
+                reason -> working && mended(ctx.npc(), WorkReason.byName(reason)),
+                needs.hunger >= 30f, needs.wellbeing >= 35f,
+                // Who keeps watch at night has no end of the workday in the evening: its bedtime counts.
+                ctx.brain().isDefender() || VillagerBrain.isWorkHours(ctx), DiaryBook.rest(ctx.npc()));
+    }
+
+    static void save(NpcEntity npc, @javax.annotation.Nullable DiaryTrouble trouble) {
+        if (trouble == null) return;
+        String text = trouble.save();
+        if (text.isEmpty()) npc.getBrainData().remove(TAG_TROUBLE);
+        else npc.getBrainData().putString(TAG_TROUBLE, text);
+    }
+
+    private static DiaryTrouble.Kind kindOf(WorkReason reason) {
+        return switch (reason) {
+            // Only what the day's timeline says already.
+            case NONE, HUNGRY, TIRED, OFF_DUTY, DONE_FOR_TODAY, ALL_WELL -> DiaryTrouble.Kind.QUIET;
+            case STARVING, NO_FOOD, FOOD_UNREACHABLE -> DiaryTrouble.Kind.FOOD;
+            case NO_BED -> DiaryTrouble.Kind.BED;
+            case UNHAPPY -> DiaryTrouble.Kind.MOOD;
+            // The player's own wish: nothing is wrong.
+            case BUILD_PAUSED -> DiaryTrouble.Kind.WAIT;
+            default -> reason.tone() == WorkReason.Tone.DOING ? DiaryTrouble.Kind.WAIT : DiaryTrouble.Kind.WORK;
+        };
     }
 
     /** Today's and yesterday's lines, oldest first. */

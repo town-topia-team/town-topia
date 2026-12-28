@@ -8,8 +8,10 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.ConverseActivity;
 import com.alex.test.village.brain.CraftingStation;
+import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.LeisureActivity;
 import com.alex.test.village.brain.MoveActivity;
+import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.VillagerPause;
 import com.alex.test.village.brain.WanderActivity;
@@ -20,7 +22,11 @@ import com.alex.test.village.building.LibraryBuilding;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.social.ConversationScript;
 import com.alex.test.village.social.ThoughtIcon;
+import com.alex.test.village.villagers.archer.settings.ArcherSettingsSchema;
 import com.alex.test.village.villagers.blacksmith.BlacksmithBalance;
+import com.alex.test.village.villagers.blacksmith.ForgeRecycling;
+import com.alex.test.village.villagers.blacksmith.GearMending;
+import com.alex.test.village.villagers.blacksmith.MendingRules;
 import com.alex.test.village.villagers.blacksmith.SmithClips;
 import com.alex.test.village.villagers.blacksmith.SmithPlace;
 import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
@@ -28,7 +34,10 @@ import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSch
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity;
 import com.alex.test.village.villagers.enchanter.settings.EnchanterSettingsSchema;
+import com.alex.test.village.villagers.guard.behavior.BarracksDrills;
+import com.alex.test.village.villagers.guard.behavior.GuardActivity;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
+import com.alex.test.village.villagers.guard.settings.GuardSettings;
 import com.alex.test.village.villagers.registry.VillagerRegistry;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
@@ -37,6 +46,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
@@ -72,6 +82,10 @@ import java.util.UUID;
  * {@link Serve}, which its work activity runs between two of its own steps
  * as soon as a customer stands beside it. A smith resting in the square is
  * called to work for it by the brain's urgent-work check.
+ *
+ * <p>The same visit has a worn tool or armour mended ({@link GearMending}),
+ * by a blacksmith only: the worker brings ingots or diamonds instead of a
+ * book ({@link Job#mending}), and they go in where the book would.
  */
 public final class BookFitting {
 
@@ -100,6 +114,8 @@ public final class BookFitting {
         final UUID worker;
         final UUID helper;
         final ItemStack book;
+        /** What mends the tool, brought instead of a book; null for a book. */
+        @Nullable final Item mending;
         final EnchantNeeds.WorkTool tool;
         /** Where the book is fitted: changes to the anvil or table the helper gets once they have talked. */
         Building building;
@@ -111,12 +127,12 @@ public final class BookFitting {
         /** What the worker held before it held things up, put back afterwards. */
         ItemStack workerHand = ItemStack.EMPTY;
 
-        Job(UUID worker, UUID helper, ItemStack book, EnchantNeeds.WorkTool tool,
-            Building building, BlockPos station, boolean anvil) {
+        Job(UUID worker, UUID helper, Pick pick, Building building, BlockPos station, boolean anvil) {
             this.worker = worker;
             this.helper = helper;
-            this.book = book;
-            this.tool = tool;
+            this.book = pick.book();
+            this.mending = pick.mending();
+            this.tool = pick.tool();
             this.building = building;
             this.station = station;
             this.anvil = anvil;
@@ -133,6 +149,8 @@ public final class BookFitting {
 
     private record Checked(long time, boolean result) {}
     private static final Map<UUID, Checked> CHECKS = new HashMap<>();
+    /** When {@link #mendNow} last found nothing to go for. */
+    private static final Map<UUID, Long> NOTHING_TO_MEND = new HashMap<>();
 
     /**
      * Spots booked with each helper: worker id to the last tick its trip was
@@ -154,11 +172,21 @@ public final class BookFitting {
      */
     private static final int SMALL_GAIN = 30;
 
-    /** Storage books set aside for a worker on its way to fetch them, so no one else chases the same book. */
+    /** Storage books (or ingots, for mending) set aside for a worker on its way to fetch them, so no one else chases the same. */
     private record Reserved(ItemStack book, long since) {}
     private static final Map<UUID, Reserved> RESERVED_BOOKS = new HashMap<>();
 
     private BookFitting() {}
+
+    /** Another world: other villagers, another clock. */
+    public static void clear() {
+        BY_HELPER.clear();
+        STATION_UNREACHABLE.clear();
+        CHECKS.clear();
+        NOTHING_TO_MEND.clear();
+        BOOKINGS.clear();
+        RESERVED_BOOKS.clear();
+    }
 
     // =========================================================================
     // Bookings and reserved books
@@ -242,6 +270,12 @@ public final class BookFitting {
      */
     @Nullable
     static Helper findHelper(Activity.Context ctx, int spots) {
+        return findHelper(ctx, spots, false);
+    }
+
+    /** As above; {@code smithOnly}: for mending, an enchanter has no anvil. */
+    @Nullable
+    private static Helper findHelper(Activity.Context ctx, int spots, boolean smithOnly) {
         long now = ctx.level().getGameTime();
         Helper best = null;
         int bestLine = Integer.MAX_VALUE;
@@ -250,7 +284,7 @@ public final class BookFitting {
             NpcEntity npc = model.puppet();
             if (npc == null || !npc.isAlive()) continue;
             Profession profession = npc.getProfession();
-            if (profession != Profession.BLACKSMITH && profession != Profession.ENCHANTER) continue;
+            if (profession != Profession.BLACKSMITH && (smithOnly || profession != Profession.ENCHANTER)) continue;
             if (model.npcId.equals(ctx.model().npcId)) continue;
             Long blockedUntil = STATION_UNREACHABLE.get(model.npcId);
             if (blockedUntil != null && blockedUntil > now) continue;
@@ -272,9 +306,9 @@ public final class BookFitting {
         return best;
     }
 
-    /** Spots a trip for this book may count on: a small gain only goes when a line is empty. */
-    private static int spotsFor(Pick pick) {
-        return pick.score() < SMALL_GAIN ? 1 : MAX_BOOKINGS;
+    /** Spots a trip may count on: a small gain, and gear that still lasts a while, only goes when a line is empty. */
+    private static int spotsFor(int score) {
+        return score < SMALL_GAIN ? 1 : MAX_BOOKINGS;
     }
 
     /** Busy with its own work, or idling: either can stop for a customer. Eating, sleeping or out for the evening cannot. */
@@ -322,8 +356,54 @@ public final class BookFitting {
         return null;
     }
 
-    /** A book that would raise one of the worker's tools, the tool, whether it is already in the pack, and how much it helps. */
-    record Pick(EnchantNeeds.WorkTool tool, ItemStack book, boolean carried, int score) {}
+    /**
+     * A book that would raise one of the worker's tools, the tool, whether it is already in the pack, and how much it
+     * helps. For a worn tool to be mended {@code book} is the ingots for it, and {@code mending} what they are.
+     */
+    record Pick(EnchantNeeds.WorkTool tool, ItemStack book, boolean carried, int score, @Nullable Item mending) {}
+
+    /** What to go for, and to whom. */
+    private record Errand(Pick pick, @Nullable Helper helper) {}
+
+    /** Something worn to be mended before any book: it breaks while he waits. Null without anything to go for. */
+    @Nullable
+    private static Errand errand(Activity.Context ctx) {
+        Errand mending = mending(ctx);
+        if (mending != null) return mending;
+        Pick pick = pickBook(ctx);
+        return pick == null ? null : new Errand(pick, findHelper(ctx, spotsFor(pick.score())));
+    }
+
+    /** The worker's worn gear, once a smith has a spot and there are the ingots for it ({@link GearMending}); else null. */
+    @Nullable
+    private static Errand mending(Activity.Context ctx) {
+        if (!GearMending.mayGo(ctx.npc(), ctx.level().getGameTime())) return null;
+        // No diamonds for the chestplate that is worst off: the iron sword then.
+        for (GearMending.Worn worn : GearMending.of(ctx)) {
+            Errand errand = mending(ctx, worn);
+            if (errand != null) return errand;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Errand mending(Activity.Context ctx, GearMending.Worn worn) {
+        int score = MendingRules.urgent(worn.left()) ? SMALL_GAIN : 0;
+        Helper smith = findHelper(ctx, spotsFor(score), true);
+        if (smith == null) return null;
+        int carried = Math.min(worn.pieces(), GearMending.carried(ctx.npc(), worn.material()));
+        boolean all = carried >= worn.pieces();
+        if (!all && !ctx.npc().getInventory().hasEmptySlot()) return null;
+        int free = GearMending.free(ctx.mgr(), ctx.level(), worn.material(), smith.npc());
+        // Less what others are on their way for.
+        for (ItemStack theirs : reservedByOthers(ctx.model().npcId, ctx.level().getGameTime())) {
+            if (theirs.is(worn.material())) free -= theirs.getCount();
+        }
+        int brings = all ? carried : MendingRules.brings(worn.pieces(), carried + Math.max(0, free), worn.left());
+        if (brings <= 0) return null;
+        return new Errand(new Pick(worn.tool(), new ItemStack(worn.material(), brings), brings <= carried,
+                score, worn.material()), smith);
+    }
 
     /**
      * The most useful book for this worker's tools: one it carries first (left
@@ -350,7 +430,7 @@ public final class BookFitting {
                 int score = score(tool, tool.stack(npc), book);
                 if (score > 0 && score + 1000 > bestScore) {
                     bestScore = score + 1000;
-                    best = new Pick(tool, book.copy(), true, score);
+                    best = new Pick(tool, book.copy(), true, score, null);
                 }
             }
         }
@@ -370,7 +450,7 @@ public final class BookFitting {
                         int score = score(tool, tool.stack(npc), book);
                         if (score > bestScore) {
                             bestScore = score;
-                            best = new Pick(tool, book.copyWithCount(1), false, score);
+                            best = new Pick(tool, book.copyWithCount(1), false, score, null);
                         }
                     }
                 }
@@ -393,12 +473,56 @@ public final class BookFitting {
         long now = ctx.level().getGameTime();
         if (now < ctx.npc().getBrainData().getLong(TAG_RETRY_AT)) return false;
         if (profession.isDefender() && GuardAlertSystem.hasEmergencyForGuard(ctx)) return false;
+        if (staysWithPlayer(ctx)) return false;
         Checked checked = CHECKS.get(ctx.model().npcId);
         if (checked != null && now >= checked.time() && now - checked.time() < CHECK_TTL) return checked.result();
-        Pick pick = pickBook(ctx);
-        boolean result = pick != null && findHelper(ctx, spotsFor(pick)) != null;
+        Errand errand = errand(ctx);
+        boolean result = errand != null && errand.helper() != null;
         CHECKS.put(ctx.model().npcId, new Checked(now, result));
         return result;
+    }
+
+    /**
+     * A guard told to follow players, with one in the village: the start of a work session (after every meal) is no
+     * reason to leave them. Only a piece near breaking is.
+     */
+    private static boolean staysWithPlayer(Activity.Context ctx) {
+        if (!ctx.npc().getProfession().isGuardLike() || !GuardActivity.isWithAPlayer(ctx)) return false;
+        List<GearMending.Worn> worn = GearMending.of(ctx);
+        return worn.isEmpty() || !MendingRules.urgent(worn.get(0).left());
+    }
+
+    /**
+     * The trip for worn gear alone, in the middle of a work session or while idle: a miner's session is long enough to
+     * use the pickaxe up with the ingots lying ready. A book waits for the next session. Null when there is nothing to
+     * go for now.
+     */
+    @Nullable
+    public static Activity mendNow(Activity.Context ctx) {
+        long now = ctx.level().getGameTime();
+        if (now < ctx.npc().getBrainData().getLong(TAG_RETRY_AT)) return null;
+        // His own few things first: the rest looks into the storage rooms.
+        if (GearMending.of(ctx).isEmpty() || staysWithPlayer(ctx)) return null;
+        if (ctx.npc().getProfession().isDefender() && GuardAlertSystem.hasEmergencyForGuard(ctx)) return null;
+        Long looked = NOTHING_TO_MEND.get(ctx.model().npcId);
+        if (looked != null && now >= looked && now - looked < CHECK_TTL) return null;
+        if (mending(ctx) != null) return new Visit(true);
+        NOTHING_TO_MEND.put(ctx.model().npcId, now);
+        return null;
+    }
+
+    /**
+     * The same trip for a defender on the night shift, whose duty begins when the smith goes home: by day, in the
+     * hours it is up for its drill ({@link BarracksDrills#inWindow}). Null when there is nothing to go for.
+     */
+    @Nullable
+    public static Activity offDutyFor(Activity.Context ctx) {
+        Profession profession = ctx.npc().getProfession();
+        if (!profession.isDefender() || !GuardSettings.of(ctx.npc()).patrolAtNightOnly()) return null;
+        if (profession == Profession.ARCHER && !ProfessionSettings.of(ctx.npc(), ArcherSettingsSchema.SCHEMA)
+                .getBool(ArcherSettingsSchema.WORK_ENABLED)) return null;
+        if (!BarracksDrills.inWindow(ctx) || VillagerBrain.isNight(ctx)) return null;
+        return shouldVisit(ctx, profession) ? new Visit() : null;
     }
 
     private static int retryLater(Activity.Context ctx) {
@@ -485,7 +609,7 @@ public final class BookFitting {
                             (lineCtx, index) -> askLine(lineCtx, worker, index));
                     job.phase = Phase.TALKING;
                     diary(ctx, "FIT talking with " + EnchantNeeds.nameOf(worker) + " about "
-                            + EnchantBooks.describe(job.book) + " for its " + job.tool.label());
+                            + describe(job.book, job.mending) + " for its " + job.tool.label());
                     return Status.RUNNING;
                 }
                 case TALKING -> {
@@ -596,7 +720,7 @@ public final class BookFitting {
                 }
             }
             workTimer--;
-            if (workTimer % 30 == 0) {
+            if (workTimer % 30 == 0 && job.mending == null) {
                 ctx.level().sendParticles(ParticleTypes.ENCHANT, job.station.getX() + 0.5,
                         job.station.getY() + 1.2, job.station.getZ() + 0.5, 6, 0.3, 0.3, 0.3, 0.4);
             }
@@ -605,10 +729,12 @@ public final class BookFitting {
             ctx.npc().setCookProp(ItemStack.EMPTY);
             ctx.npc().setAnimation(VillagerAnimationState.IDLE);
             if (!apply(ctx, worker)) return finish(ctx, worker, false);
-            // at the anvil the chime comes as his fist seals the magic in (SmithBlows), at the table all of it with the move (EnchanterCues)
-            if (job.anvil) ctx.level().playSound(null, job.station, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.0f);
-            ctx.level().sendParticles(ParticleTypes.ENCHANT, job.station.getX() + 0.5,
-                    job.station.getY() + 1.2, job.station.getZ() + 0.5, 30, 0.5, 0.4, 0.5, 0.6);
+            if (job.mending == null) {
+                // at the anvil the chime comes as his fist seals the magic in (SmithBlows), at the table all of it with the move (EnchanterCues)
+                if (job.anvil) ctx.level().playSound(null, job.station, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 0.8f, 1.0f);
+                ctx.level().sendParticles(ParticleTypes.ENCHANT, job.station.getX() + 0.5,
+                        job.station.getY() + 1.2, job.station.getZ() + 0.5, 30, 0.5, 0.4, 0.5, 0.6);
+            }
             holdTool(ctx, worker, ctx.npc(), toolNow(worker), 400);
             job.phase = Phase.HANDING_BACK;
             return Status.RUNNING;
@@ -640,12 +766,12 @@ public final class BookFitting {
                 ctx.npc().setCookProp(ItemStack.EMPTY);
                 playAtTable(ctx, workerEntity(ctx, job));
             }
-            ctx.npc().setActivityLabel("fit book");
+            ctx.npc().setActivityLabel(job.mending == null ? "fit book" : "mend gear");
         }
 
         /** The smith's clip for what is left of the work, the worker's own tool on the anvil (tools/smith). */
         private void playAtAnvil(Context ctx, @Nullable NpcEntity worker) {
-            SmithClips.Play clip = SmithClips.book(workTimer);
+            SmithClips.Play clip = job.mending == null ? SmithClips.book(workTimer) : SmithClips.making(false, false, workTimer);
             if (clip == null || worker == null) return;
             ctx.npc().setCookProp(toolNow(worker));
             ctx.npc().startWorkAnimation(clip.clip(), clip.speed());
@@ -666,22 +792,24 @@ public final class BookFitting {
         private boolean apply(Context ctx, NpcEntity worker) {
             ItemStack tool = job.tool.stack(worker);
             if (tool.isEmpty()) return false;
+            if (job.mending != null) {
+                boolean handWasTool = holdsTool(worker, tool);
+                if (!GearMending.mend(worker, job.tool, job.mending)) return false;
+                showNew(worker, tool, handWasTool);
+                diary(ctx, "FIT mended " + EnchantNeeds.nameOf(worker) + "'s " + job.tool.label() + " to "
+                        + Math.round(ForgeRecycling.durabilityLeft(tool) * 100) + "%");
+                ctx.brain().onBlacksmithExperience(ctx, BlacksmithBalance.RECYCLE_POINTS);
+                if (job.mending == Items.IRON_INGOT) BlacksmithActivity.ironMended(ctx);
+                return true;
+            }
             InventoryManager inv = worker.getInventory();
             for (int i = 0; i < InventoryManager.SIZE; i++) {
                 ItemStack book = inv.getSlot(i);
                 if (!ItemStack.isSameItemSameComponents(book, job.book)) continue;
-                ItemStack handBefore = worker.getMainHandItem();
-                boolean handWasTool = job.tool.equipment() == null && !handBefore.isEmpty()
-                        && !NpcEntity.isDisplayOnly(handBefore) && handBefore.is(tool.getItem());
+                boolean handWasTool = holdsTool(worker, tool);
                 if (!EnchantBooks.applyBook(tool, book)) return false;
                 inv.reduceSlot(i, 1);
-                // Worn armour changed in place: set it again so players see the new shine.
-                if (job.tool.equipment() != null) worker.setItemSlot(job.tool.equipment(), tool.copy());
-                // The hand shows a copy of the pack's tool: show the new one.
-                if (handWasTool) worker.setItemSlot(EquipmentSlot.MAINHAND, tool.copy());
-                if (job.workerHand.is(tool.getItem()) && job.tool.equipment() == null) {
-                    job.workerHand = tool.copy();
-                }
+                showNew(worker, tool, handWasTool);
                 diary(ctx, "FIT put " + EnchantBooks.describe(job.book) + " on " + EnchantNeeds.nameOf(worker)
                         + "'s " + job.tool.label());
                 if (job.anvil) {
@@ -692,6 +820,24 @@ public final class BookFitting {
                 return true;
             }
             return false;
+        }
+
+        /** Whether the worker's hand shows a copy of the pack's {@code tool}. */
+        private boolean holdsTool(NpcEntity worker, ItemStack tool) {
+            ItemStack hand = worker.getMainHandItem();
+            return job.tool.equipment() == null && !hand.isEmpty()
+                    && !NpcEntity.isDisplayOnly(hand) && hand.is(tool.getItem());
+        }
+
+        /** {@code tool} was changed where it lies: what shows a copy of it gets the new one. */
+        private void showNew(NpcEntity worker, ItemStack tool, boolean handWasTool) {
+            // Worn armour changed in place: set it again so players see the new shine.
+            if (job.tool.equipment() != null) worker.setItemSlot(job.tool.equipment(), tool.copy());
+            // The hand shows a copy of the pack's tool: show the new one.
+            if (handWasTool) worker.setItemSlot(EquipmentSlot.MAINHAND, tool.copy());
+            if (job.workerHand.is(tool.getItem()) && job.tool.equipment() == null) {
+                job.workerHand = tool.copy();
+            }
         }
 
         /** The station cannot be reached: no more customers sent here for a while. */
@@ -729,11 +875,11 @@ public final class BookFitting {
             return new ConversationScript(List.of(
                     new ConversationScript.Line(false, ThoughtIcon.EMOTE_GREETING),
                     new ConversationScript.Line(true, ThoughtIcon.EMOTE_GREETING),
-                    new ConversationScript.Line(false, ThoughtIcon.TOPIC_ENCHANTING),
+                    new ConversationScript.Line(false, job.mending == null ? ThoughtIcon.TOPIC_ENCHANTING : ThoughtIcon.TOPIC_WORK),
                     new ConversationScript.Line(false, ThoughtIcon.TOPIC_TOOLS),
                     new ConversationScript.Line(true, station),
                     new ConversationScript.Line(true, ThoughtIcon.EMOTE_AGREE)),
-                    LINE_TICKS, List.of(0, 6, 8, 10, 14, 6), List.of("enchanting"));
+                    LINE_TICKS, List.of(0, 6, 8, 10, 14, 6), List.of(job.mending == null ? "enchanting" : "tools"));
         }
 
         private ThoughtIcon askLine(Context ctx, NpcEntity worker, int index) {
@@ -752,12 +898,12 @@ public final class BookFitting {
         }
 
         /** Helper: holds the tool out. Worker: takes it, holds it up, says thanks. */
-        private static ConversationScript thanksScript() {
+        private ConversationScript thanksScript() {
             return new ConversationScript(List.of(
                     new ConversationScript.Line(true, ThoughtIcon.TOPIC_TOOLS),
                     new ConversationScript.Line(false, ThoughtIcon.EMOTE_CELEBRATION),
                     new ConversationScript.Line(false, ThoughtIcon.EMOTE_GRATITUDE)),
-                    LINE_TICKS, List.of(0, 8, 6), List.of("enchanting"));
+                    LINE_TICKS, List.of(0, 8, 6), List.of(job.mending == null ? "enchanting" : "tools"));
         }
 
         private ThoughtIcon thanksLine(Context ctx, NpcEntity worker, int index) {
@@ -788,6 +934,7 @@ public final class BookFitting {
 
         private enum Step { FETCH, APPROACH, WAIT }
 
+        @Nullable private Errand errand;
         @Nullable private Pick pick;
         @Nullable private Helper helper;
         @Nullable private Job job;
@@ -796,32 +943,45 @@ public final class BookFitting {
         @Nullable private BlockPos moveTarget;
         private Step step = Step.FETCH;
         private int waited;
+        private MendingRules.Chase chase = MendingRules.Chase.START;
         private int repath;
         private long startedAt;
-        /** Arrived while the smith served someone else: the wait clock restarts once. */
-        private boolean inLine;
         /** Every spot was taken by the time the trip began. */
         private boolean noSpot;
+        /** Only for worn gear, never for a book ({@link #mendNow}). */
+        private final boolean onlyToMend;
+
+        public Visit() {
+            this(false);
+        }
+
+        private Visit(boolean onlyToMend) {
+            this.onlyToMend = onlyToMend;
+        }
 
         @Override
         protected void start(Context ctx) {
             long now = ctx.level().getGameTime();
             startedAt = now;
-            pick = pickBook(ctx);
-            helper = pick != null ? findHelper(ctx, spotsFor(pick)) : null;
+            errand = onlyToMend ? mending(ctx) : errand(ctx);
+            pick = errand == null ? null : errand.pick();
+            helper = errand == null ? null : errand.helper();
             if (pick != null && helper != null
-                    && !book(helper.model().npcId, ctx.model().npcId, now, spotsFor(pick))) {
+                    && !book(helper.model().npcId, ctx.model().npcId, now, spotsFor(pick.score()))) {
                 noSpot = true;
                 return;
             }
             if (pick != null && helper != null) {
+                Item mending = pick.mending();
                 if (!pick.carried()) RESERVED_BOOKS.put(ctx.model().npcId, new Reserved(pick.book(), now));
-                diary(ctx, "FIT taking " + EnchantBooks.describe(pick.book()) + " to "
+                diary(ctx, "FIT taking " + describe(pick.book(), mending) + " to "
                         + EnchantNeeds.nameOf(helper.npc()) + " for my " + pick.tool().label());
-                ctx.npc().setActivityLabel("book for " + pick.tool().label());
+                ctx.npc().setActivityLabel(mending == null ? "book for " + pick.tool().label() : "mending " + pick.tool().label());
                 step = pick.carried() ? Step.APPROACH : Step.FETCH;
                 if (step == Step.FETCH) {
-                    sub = new FetchExactBookActivity(pick.book(), "fetch_enchanted_book");
+                    sub = mending == null ? new FetchExactBookActivity(pick.book(), "fetch_enchanted_book")
+                            : FetchFromStorageActivity.forSmith(new ItemStack(mending),
+                                    pick.book().getCount() - GearMending.carried(ctx.npc(), mending), "fetch_for_mending");
                 }
             }
         }
@@ -835,10 +995,13 @@ public final class BookFitting {
                 return Status.FAILED;
             }
             if (pick == null || helper == null) return fail(ctx, "no book or no smith after all");
-            if (!helper.npc().isAlive() || helper.npc().isRemoved()) return fail(ctx, "the smith is gone");
+            if (!helper.npc().isAlive() || helper.npc().isRemoved()
+                    || helper.npc().getProfession() != (helper.anvil() ? Profession.BLACKSMITH : Profession.ENCHANTER)) {
+                return fail(ctx, "the smith is gone");
+            }
             long tickNow = ctx.level().getGameTime();
             // Only the trip there is capped: a scene already under way is left to finish.
-            if (step != Step.WAIT && tickNow - startedAt > MAX_TRIP_TICKS) return fail(ctx, "the trip took too long");
+            if (step != Step.WAIT && tickNow - startedAt > MAX_TRIP_TICKS) return cameToNothing(ctx, "the trip took too long");
             // Still on the way: keep the spot. A long pause (a cleric's chat, a
             // serenade) can let it lapse; take it back only if it is still free.
             if (!keepSpot(helper.model().npcId, ctx.model().npcId, tickNow)) {
@@ -859,8 +1022,9 @@ public final class BookFitting {
                     sub = null;
                     // In the pack now (or not to be had): nothing left to set aside.
                     RESERVED_BOOKS.remove(ctx.model().npcId);
-                    if (status == Status.FAILED || !carries(ctx, pick.book())) {
-                        return fail(ctx, "could not get the book from storage");
+                    if (status == Status.FAILED || !carries(ctx, pick)) {
+                        return cameToNothing(ctx, "could not get " + (pick.mending() == null ? "the book" : "the ingots")
+                                + " from storage");
                     }
                 }
                 step = Step.APPROACH;
@@ -876,7 +1040,7 @@ public final class BookFitting {
                         // Someone else is being served: wait our turn.
                         return waitTurn(ctx, smith);
                     }
-                    job = new Job(ctx.model().npcId, helper.model().npcId, pick.book(), pick.tool(),
+                    job = new Job(ctx.model().npcId, helper.model().npcId, pick,
                             helper.building(), helper.station(), helper.anvil());
                     job.workerSeen = ctx.level().getGameTime();
                     job.helperSeen = job.workerSeen;
@@ -887,7 +1051,8 @@ public final class BookFitting {
                     waited = 0;
                     return Status.RUNNING;
                 }
-                if (++waited > MAX_WAIT_TICKS) return fail(ctx, "never caught up with the smith");
+                chase = chase.at(Math.sqrt(ctx.npc().distanceToSqr(smith)));
+                if (chase.lost(MAX_WAIT_TICKS)) return cameToNothing(ctx, "never caught up with the smith");
                 follow(ctx, smith.blockPosition());
                 return Status.RUNNING;
             }
@@ -932,12 +1097,13 @@ public final class BookFitting {
                 case DONE -> {
                     release(ctx);
                     restoreHand(ctx);
-                    retryAfter(ctx, RETRY_AFTER_DONE);
+                    // More of his may be worn: the next customer first, and his own work.
+                    retryAfter(ctx, current.mending == null ? RETRY_AFTER_DONE : RETRY_MIN_TICKS);
                     ctx.brain().remember(com.alex.test.village.social.MemoryTopic.WORK_DONE, ctx.level());
                     return Status.DONE;
                 }
                 case FAILED -> {
-                    return fail(ctx, "the smith could not do it");
+                    return cameToNothing(ctx, "the smith could not do it");
                 }
             }
             return Status.RUNNING;
@@ -945,11 +1111,6 @@ public final class BookFitting {
 
         private Status waitTurn(Context ctx, NpcEntity smith) {
             look(ctx.npc(), smith);
-            // The walk over used up some of the wait; a booked customer waits a full turn.
-            if (!inLine) {
-                inLine = true;
-                waited = 0;
-            }
             if (++waited > MAX_WAIT_TICKS) return fail(ctx, "the smith was busy with someone else");
             return Status.RUNNING;
         }
@@ -978,12 +1139,20 @@ public final class BookFitting {
             }
         }
 
-        private static boolean carries(Context ctx, ItemStack book) {
+        /** The book; or at least one of the ingots, every one does its share. */
+        private static boolean carries(Context ctx, Pick pick) {
+            if (pick.mending() != null) return GearMending.carried(ctx.npc(), pick.mending()) > 0;
             InventoryManager inv = ctx.npc().getInventory();
             for (int i = 0; i < InventoryManager.SIZE; i++) {
-                if (ItemStack.isSameItemSameComponents(inv.getSlot(i), book)) return true;
+                if (ItemStack.isSameItemSameComponents(inv.getSlot(i), pick.book())) return true;
             }
             return false;
+        }
+
+        /** As {@link #fail}, for a reason that will be there next time too: after a few the smith makes him a new one. */
+        private Status cameToNothing(Context ctx, String why) {
+            if (pick != null && pick.mending() != null) GearMending.failed(ctx.model().npcId, ctx.level().getGameTime());
+            return fail(ctx, why);
         }
 
         private Status fail(Context ctx, String why) {
@@ -1041,6 +1210,11 @@ public final class BookFitting {
         VillagerModel model = ctx.mgr().getModel(job.worker);
         NpcEntity npc = model != null ? model.puppet() : null;
         return npc != null && npc.isAlive() ? npc : null;
+    }
+
+    private static String describe(ItemStack brought, @Nullable Item mending) {
+        return mending == null ? EnchantBooks.describe(brought)
+                : brought.getCount() + " " + brought.getHoverName().getString();
     }
 
     private static void look(NpcEntity npc, NpcEntity at) {

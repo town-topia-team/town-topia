@@ -116,6 +116,7 @@ public class VillagerCommands {
                 .then(TradesmanCommands.commandTree())
                 .then(TalkCommands.commandTree())
                 .then(CartographerCommands.commandTree())
+                .then(SculptorCommands.commandTree())
                 .then(DruidSoundCommands.commandTree())
                 .then(StressTestCommands.commandTree())
                 .then(com.alex.test.performance.ServerCostLog.commandTree())

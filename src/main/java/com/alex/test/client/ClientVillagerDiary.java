@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 public final class ClientVillagerDiary {
 
     @Nullable private static VillagerDiaryPayloads.Page page;
+    @Nullable private static VillagerDiaryPayloads.Cover cover;
     private static int version;
 
     private ClientVillagerDiary() {}
@@ -18,6 +19,16 @@ public final class ClientVillagerDiary {
     public static void set(VillagerDiaryPayloads.Page answer) {
         page = answer;
         version++;
+    }
+
+    /** The inside of the cover and the ribbons: they come just before the first page. */
+    public static void set(VillagerDiaryPayloads.Cover answer) {
+        cover = answer;
+    }
+
+    @Nullable
+    public static VillagerDiaryPayloads.Cover coverOf(int villagerId) {
+        return cover != null && cover.villagerId() == villagerId ? cover : null;
     }
 
     @Nullable public static VillagerDiaryPayloads.Page page() { return page; }

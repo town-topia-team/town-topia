@@ -29,11 +29,10 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class VillageRulesPage extends MayorPart {
 
-    // Rows measured from the top of the screen. Kept tight;
-    // the rows run past INFO_BOTTOM, so the page scrolls. "Villager limbs" moved to Performance > This computer (10-22).
+    // Rows measured from the page's top (under the section buttons). They run past a small window, so the page scrolls. "Villager limbs" moved to Performance > This computer (10-22).
     private static final int RULE_INFO_H = 23;
     /** The village's name and its Customise button, first under the Village heading. */
-    private static final int RULE_NAME_Y = 99;
+    private static final int RULE_NAME_Y = 11;
     private static final int RULE_BIRTHS_Y = RULE_NAME_Y + RULE_ROW_H + 2;
     private static final int RULE_MARKET_Y = RULE_BIRTHS_Y + RULE_ROW_H + 2;
     private static final int RULE_RAIDS_Y = RULE_MARKET_Y + RULE_INFO_H + 2;
@@ -46,7 +45,7 @@ final class VillageRulesPage extends MayorPart {
     private static final int RULE_ALERTS_HEADING_Y = RULE_RESTING_Y + RULE_ROW_H + 4;
     private static final int RULE_ALERTS_Y = RULE_ALERTS_HEADING_Y + 11;
     private static final int RULE_EVERY_INJURY_Y = RULE_ALERTS_Y + RULE_ROW_H + 2;
-    static final int RULES_BOTTOM = RULE_EVERY_INJURY_Y + RULE_ROW_H;
+    private static final int RULES_BOTTOM = RULE_EVERY_INJURY_Y + RULE_ROW_H;
     /** Widest line of the Raids row's tooltip status text (GUI pixels). */
     private static final int RAIDS_TIP_STATUS_W = 180;
 
@@ -57,9 +56,14 @@ final class VillageRulesPage extends MayorPart {
         this.settings = settings;
     }
 
+    /** The last row's bottom, from the window's top. */
+    int contentBottom() {
+        return settings.pageBox().y() - top() + RULES_BOTTOM;
+    }
+
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + 6;
-        int top = top();
+        int x = innerX();
+        int top = settings.pageBox().y();
         int width = innerW();
         graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.village", "Village"), x, top + RULE_NAME_Y - 11, GOLD, false);
         Component name = com.alex.test.client.ClientVillageNames.title(menu.villageId());
@@ -176,8 +180,8 @@ final class VillageRulesPage extends MayorPart {
     }
 
     boolean mouseClicked(double mouseX, double mouseY, int button) {
-        int contentX = left() + CONTENT_X + 6;
-        int y = top();
+        int contentX = innerX();
+        int y = settings.pageBox().y();
         // The buttons sit at the right end of each rule row (drawRuleRow).
         int buttonX = contentX + innerW() - RULE_TOGGLE_W - 6;
         if (inside(mouseX, mouseY, buttonX, y + RULE_NAME_Y + 5, RULE_TOGGLE_W, 18)) {

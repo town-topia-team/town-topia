@@ -55,7 +55,7 @@ public final class AwayJobs {
             case TEACHER -> Kind.TEACHER;
             case RELIC_HUNTER -> Kind.RELIC_HUNTER;
             case NONE, GUARD, BUILDER, BARD,
-                 CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER -> Kind.EAT_ONLY;
+                 CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER, SCULPTOR -> Kind.EAT_ONLY;
         };
     }
 
@@ -69,7 +69,8 @@ public final class AwayJobs {
             case BLACKSMITH -> 4;
             case ENCHANTER -> 5;
             case TEACHER -> 6;
-            case NONE, GUARD, BUILDER, BARD, CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER -> 7;
+            case NONE, GUARD, BUILDER, BARD, CLERIC, DRUID, TRADESMAN, ARCHER, CHILD, CAPTAIN, MAGE, CARTOGRAPHER,
+                 SCULPTOR -> 7;
         };
     }
 }

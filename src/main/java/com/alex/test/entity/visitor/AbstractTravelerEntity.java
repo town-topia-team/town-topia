@@ -188,7 +188,7 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
             departureDayClock = (int) Math.floorMod(
                     dayTime + (departureAtGameTime - now), TravelerLifecycleRules.DAY_TICKS);
         }
-        boolean crossedBedtime = departureDayClock >= 0
+        boolean crossedBedtime = leavesByTheClock() && departureDayClock >= 0
                 && TravelerLifecycleRules.crossedDayClock(
                 lastObservedDayTime, dayTime, departureDayClock);
         lastObservedDayTime = dayTime;
@@ -537,6 +537,9 @@ public abstract class AbstractTravelerEntity extends NpcEntity {
 
     /** Something to finish before leaving (the merchant packing his stall up); asked each tick his leaving is due. */
     protected boolean holdsDeparture(ServerLevel level) { return false; }
+
+    /** Whether the day clock alone sends him home; not somebody who stays for days, whose leave time counts. */
+    protected boolean leavesByTheClock() { return true; }
 
     /** Whether he turns to face a player who has his screen open (the merchant at his counter does not). */
     public boolean facesMenuPlayer() { return true; }

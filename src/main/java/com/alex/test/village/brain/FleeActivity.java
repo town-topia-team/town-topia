@@ -88,6 +88,8 @@ public final class FleeActivity extends Activity {
     @Nullable private Building startedIn;
     /** The meal a starving villager is having while it hides; null when it is not eating. */
     @Nullable private EatActivity meal;
+    /** A cleric goes on healing from its hiding place, itself first; null for anybody else. */
+    @Nullable private com.alex.test.village.villagers.cleric.behavior.ClericShelterCare clericCare;
     /** This villager's own beat for its checks, so a crowd that fled together does not check together. */
     private int phase;
 
@@ -122,6 +124,13 @@ public final class FleeActivity extends Activity {
     public static FleeActivity toShelter(LivingEntity attacker) {
         FleeActivity flee = new FleeActivity(attacker);
         flee.retreat = DefenderRetreat.forCivilian(SHELTER_RUN_SPEED);
+        return flee;
+    }
+
+    /** The same for a cleric with a monster after it: a fast runner, or it never gets away from a vindicator. */
+    public static FleeActivity toShelter(LivingEntity attacker, float speed) {
+        FleeActivity flee = new FleeActivity(attacker);
+        flee.retreat = DefenderRetreat.forCivilian(speed);
         return flee;
     }
 
@@ -273,11 +282,18 @@ public final class FleeActivity extends Activity {
             // The meal first, and to its end: the hiding is not over in the middle of it.
             boolean eating = tickMeal(ctx);
             ready = !eating && (clearTicks >= ALL_CLEAR_TICKS || holdTicks >= MAX_HOLD_TICKS);
+            if (!eating && !ready && ctx.npc().getProfession() == com.alex.test.village.villagers.core.Profession.CLERIC) {
+                if (clericCare == null) clericCare = new com.alex.test.village.villagers.cleric.behavior.ClericShelterCare();
+                clericCare.tick(ctx);
+            } else {
+                stopCare(ctx);
+            }
             if (!eating && !ready && (holdTicks + phase) % CHECK_TICKS == 0) startMeal(ctx);
         } else {
             // On the move again: the quiet has to start over once it is hiding.
             clearTicks = 0;
             stopMeal(ctx);
+            stopCare(ctx);
         }
         if (retreat.tick(ctx, ready) != DefenderRetreat.Phase.DONE) return Status.RUNNING;
         // It is over because nothing has come near for a while: relief.
@@ -301,6 +317,11 @@ public final class FleeActivity extends Activity {
         if (meal.tickOuter(ctx) == Status.RUNNING) return true;
         stopMeal(ctx);
         return false;
+    }
+
+    private void stopCare(Context ctx) {
+        if (clericCare != null) clericCare.stop(ctx);
+        clericCare = null;
     }
 
     private void stopMeal(Context ctx) {
@@ -339,6 +360,7 @@ public final class FleeActivity extends Activity {
     /** A monster got into the building: an afraid bubble, and the guards hear of it. */
     private void onBreach(Context ctx, LivingEntity mob) {
         stopMeal(ctx);
+        stopCare(ctx);
         clearTicks = 0;
         ctx.brain().rememberAndShow(MemoryTopic.DANGER, ThoughtIcon.STATUS_AFRAID, BUBBLE_TICKS, ctx.level());
         com.alex.test.village.villagers.guard.behavior.GuardAlertSystem.reportThreat(ctx, ctx.npc(), mob);
@@ -443,6 +465,8 @@ public final class FleeActivity extends Activity {
     @Override
     public void stop(Context ctx) {
         stopMeal(ctx);
+        // Broken off in the middle of a throw: whoever it was for stood held for seconds more.
+        stopCare(ctx);
         if (retreat != null) retreat.cancel(ctx);
         ctx.npc().stopHurry();
         ctx.model().stopMoving();

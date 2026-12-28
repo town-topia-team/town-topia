@@ -1461,17 +1461,8 @@ public final class TeacherActivity extends WorkActivity {
     }
 
     private static int countShelves(Context ctx, SchoolBuilding school) {
-        java.util.Set<BlockPos> shelves = new java.util.HashSet<>();
-        for (BlockPos tile : school.getNavMeshBlocks()) {
-            for (Direction d : Direction.Plane.HORIZONTAL) {
-                for (int dy = 0; dy <= 1; dy++) {
-                    BlockPos pos = tile.relative(d).above(dy);
-                    if (ctx.level().getBlockState(pos).is(Blocks.BOOKSHELF)) shelves.add(pos);
-                }
-            }
-            if (shelves.size() >= TeacherBalance.MAX_SHELVES) break;
-        }
-        return shelves.size();
+        // Shared with the School window; past the most that count, readingShare leaves them out.
+        return school.bookshelves(ctx.level());
     }
 
     /** No new class for a while, longer each time in a row it happens. */

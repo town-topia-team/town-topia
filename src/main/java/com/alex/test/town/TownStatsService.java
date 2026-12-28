@@ -27,6 +27,7 @@ import com.alex.test.village.building.TavernBuilding;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.villagers.guard.behavior.GuardPostRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.BedBlock;
@@ -153,6 +154,7 @@ public final class TownStatsService {
                 .thenComparing(VillagerStatsEntry::name, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(VillagerStatsEntry::id));
 
+        Component raid = manager.raids().alertLine();
         return new MayorStatsSnapshot(
                 buildingCount,
                 List.copyOf(grouped.values()),
@@ -167,7 +169,10 @@ public final class TownStatsService {
                 manager.rules().towerAlarmEndsWhenClear(),
                 manager.rules().defenderTeams(),
                 new MayorStatsSnapshot.OverviewFacts(homeless, hungry,
-                        manager.raids().raidsWon(), manager.raids().raidsLost()));
+                        manager.raids().raidsWon(), manager.raids().raidsLost(),
+                        level == null ? -1 : FoodStock.days(manager, level),
+                        raid == null ? Component.empty() : raid,
+                        raid == null ? Component.empty() : manager.raids().statusLine()));
     }
 
     /**
@@ -264,6 +269,8 @@ public final class TownStatsService {
                         ? com.alex.test.village.villagers.butcher.ButcheryReport.rows(manager, butchery)
                         : building instanceof com.alex.test.village.building.MageTowerBuilding tower
                         ? mageTowerRows(tower)
+                        : building instanceof com.alex.test.village.building.InfirmaryBuilding infirmary
+                        ? infirmaryRows(infirmary)
                         : building instanceof MineBuilding mine
                         ? mineRows(manager, level, mine)
                         : List.of());
@@ -293,6 +300,15 @@ public final class TownStatsService {
      * Saved captain homes take precedence; captains without one use the nearest
      * available valid barracks. Unloaded home owners still hold their places.
      */
+    /** The Infirmary's card rows: what it has to brew at, to lie in and to put potions in. */
+    private static List<String> infirmaryRows(com.alex.test.village.building.InfirmaryBuilding infirmary) {
+        int beds = infirmary.getBeds().size(), most = com.alex.test.village.building.InfirmaryBuilding.CAPACITY;
+        return List.of(
+                "Brewing stands\t" + (infirmary.getStands().isEmpty() ? "none yet" : String.valueOf(infirmary.getStands().size())),
+                "Beds for the hurt\t" + (beds == 0 ? "none yet" : beds > most ? most + " used, " + (beds - most) + " more than needed" : String.valueOf(beds)),
+                "Chest for potions\t" + (infirmary.getShelves().isEmpty() ? "none yet" : "yes"));
+    }
+
     /** The Mage Tower's card rows: how fast mages learn here and what it has to learn with. */
     private static List<String> mageTowerRows(com.alex.test.village.building.MageTowerBuilding tower) {
         int shelves = tower.getBookshelves().size();
@@ -369,6 +385,8 @@ public final class TownStatsService {
                 || building instanceof WatchtowerBuilding
                 || building instanceof com.alex.test.village.building.DigSiteBuilding
                 || building instanceof com.alex.test.village.building.MapRoomBuilding
+                || building instanceof com.alex.test.village.building.InfirmaryBuilding
+                || building instanceof com.alex.test.village.building.GolemWorkshopBuilding
                 || building instanceof com.alex.test.village.building.MageTowerBuilding) {
             return BuildingInstanceEntry.Category.WORK;
         }
@@ -435,6 +453,8 @@ public final class TownStatsService {
         if (building instanceof com.alex.test.village.building.MageTowerBuilding) return DynamicVillages.MODID + ":mage_tower";
         if (building instanceof com.alex.test.village.building.DigSiteBuilding) return DynamicVillages.MODID + ":dig_site";
         if (building instanceof com.alex.test.village.building.MapRoomBuilding) return DynamicVillages.MODID + ":map_room";
+        if (building instanceof com.alex.test.village.building.InfirmaryBuilding) return DynamicVillages.MODID + ":infirmary";
+        if (building instanceof com.alex.test.village.building.GolemWorkshopBuilding) return DynamicVillages.MODID + ":golem_workshop";
         if (building instanceof TownHallBuilding) return DynamicVillages.MODID + ":town_hall";
         return "minecraft:oak_planks";
     }
@@ -465,6 +485,8 @@ public final class TownStatsService {
         if (building instanceof com.alex.test.village.building.MageTowerBuilding) return TokenType.MAGE_TOWER;
         if (building instanceof com.alex.test.village.building.DigSiteBuilding) return TokenType.DIG_SITE;
         if (building instanceof com.alex.test.village.building.MapRoomBuilding) return TokenType.MAP_ROOM;
+        if (building instanceof com.alex.test.village.building.InfirmaryBuilding) return TokenType.INFIRMARY;
+        if (building instanceof com.alex.test.village.building.GolemWorkshopBuilding) return TokenType.GOLEM_WORKSHOP;
         return null;
     }
 
@@ -492,6 +514,7 @@ public final class TownStatsService {
             case MAGE -> DynamicVillages.MODID + ":mage_token";
             case RELIC_HUNTER -> DynamicVillages.MODID + ":relic_hunter_token";
             case CARTOGRAPHER -> DynamicVillages.MODID + ":cartographer_token";
+            case SCULPTOR -> DynamicVillages.MODID + ":sculptor_token";
             case NONE, CHILD -> "minecraft:emerald";
         };
     }
@@ -500,9 +523,9 @@ public final class TownStatsService {
         if (profession == null || profession == Profession.NONE) return "Unassigned";
         if (profession == Profession.CHILD) return available(manager, SchoolBuilding.class, "School");
         return switch (profession) {
-            case FARMER -> manager.farmers().snapshots().isEmpty()
+            case FARMER -> !manager.farmers().hasFields()
                     ? "Discovering village fields" : "Village fields available";
-            case DRUID -> manager.farmers().snapshots().isEmpty()
+            case DRUID -> !manager.farmers().hasFields()
                     ? "Discovering village fields" : "Village fields available";
             case RANCHER -> available(manager, RanchBuilding.class, "Ranch");
             case BUTCHER -> butcherWorkplace(manager);
@@ -522,9 +545,12 @@ public final class TownStatsService {
                     ? "Mage Tower available" : available(manager, BarracksBuilding.class, "Barracks");
             case RELIC_HUNTER -> available(manager, com.alex.test.village.building.DigSiteBuilding.class, "Dig Site");
             case CARTOGRAPHER -> available(manager, com.alex.test.village.building.MapRoomBuilding.class, "Map Room");
+            case SCULPTOR -> available(manager, com.alex.test.village.building.GolemWorkshopBuilding.class, "Golem Workshop");
             case LUMBERJACK -> "Village woodland";
             case BUILDER -> "Village projects";
-            case CLERIC -> "Village grounds";
+            // Clerics work without one; it is where they brew and where the hurt lie.
+            case CLERIC -> hasValid(manager, com.alex.test.village.building.InfirmaryBuilding.class)
+                    ? "Infirmary available" : "Village grounds";
             case NONE, CHILD -> "Unassigned";
         };
     }

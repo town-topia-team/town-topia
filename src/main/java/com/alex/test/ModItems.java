@@ -4,7 +4,9 @@ import com.alex.test.village.tokens.VillageTokenItem;
 import com.alex.test.village.villagers.cartographer.CartographerSwitch;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.bus.api.IEventBus;
@@ -137,12 +139,23 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> MAGE_TOWER =
             ITEMS.register("mage_tower", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
 
+    /** The clerics' room: brewing stands, beds for the hurt, a chest for potions (InfirmaryBuilding). */
+    public static final DeferredHolder<Item, Item> INFIRMARY =
+            ITEMS.register("infirmary", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+
     /** A pit with a ring and a gate, where Relic Hunters dig (DigSiteBuilding). */
     public static final DeferredHolder<Item, Item> DIG_SITE =
             ITEMS.register("dig_site", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
 
     public static final DeferredHolder<Item, Item> RELIC_HUNTER_TOKEN =
             ITEMS.register("relic_hunter_token", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+
+    /** Where a Golem Sculptor makes golems: a yard or a hall with a stonecutter (GolemWorkshopBuilding). */
+    public static final DeferredHolder<Item, Item> GOLEM_WORKSHOP =
+            ITEMS.register("golem_workshop", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+
+    public static final DeferredHolder<Item, Item> SCULPTOR_TOKEN =
+            ITEMS.register("sculptor_token", () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
 
     /** The Cartographers' room: a cartography table each (MapRoomBuilding). */
     public static final DeferredHolder<Item, Item> MAP_ROOM = cartographerToken("map_room");
@@ -158,6 +171,22 @@ public final class ModItems {
             return DeferredHolder.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
         }
         return ITEMS.register(name, () -> new VillageTokenItem(new Item.Properties().stacksTo(1)));
+    }
+
+    /**
+     * The cook's own dishes for the carrots and pork a village has too much of (food plan 12-25,
+     * round 5); a player can craft and eat them too. The soups give their bowl back, as in vanilla.
+     */
+    public static final DeferredHolder<Item, Item> CARROT_SOUP = ITEMS.register("carrot_soup", () -> new Item(
+            new Item.Properties().stacksTo(1).food(meal().usingConvertsTo(Items.BOWL).build())));
+    public static final DeferredHolder<Item, Item> PORK_STEW = ITEMS.register("pork_stew", () -> new Item(
+            new Item.Properties().stacksTo(1).food(meal().usingConvertsTo(Items.BOWL).build())));
+    public static final DeferredHolder<Item, Item> GLAZED_CARROTS = ITEMS.register("glazed_carrots", () -> new Item(
+            new Item.Properties().food(meal().build())));
+
+    /** As filling as the three carrots in each of them. */
+    private static FoodProperties.Builder meal() {
+        return new FoodProperties.Builder().nutrition(9).saturationModifier(0.6f);
     }
 
     /** Starter guide, given once on first join; opens as a one-page vanilla book. */
@@ -262,6 +291,10 @@ public final class ModItems {
 
     public static final DeferredHolder<Item, Item> ZALITH_PIANO_BENCH =
             ITEMS.register("zalith_piano_bench", () -> new BlockItem(ModBlocks.ZALITH_PIANO_BENCH.get(), new Item.Properties()));
+
+    /** The Village Board: letters from newcomers, the album, hiring (village/letters). */
+    public static final DeferredHolder<Item, Item> VILLAGE_BOARD =
+            ITEMS.register("village_board", () -> new BlockItem(ModBlocks.VILLAGE_BOARD.get(), new Item.Properties()));
 
     /** The other 10 woods, piano then bench per wood, so the creative tab keeps each pair together. */
     private static final List<Map<String, DeferredHolder<Item, Item>>> PIANO_VARIANT_ITEMS = registerPianoItems();

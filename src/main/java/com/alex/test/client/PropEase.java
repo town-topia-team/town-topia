@@ -10,7 +10,7 @@ import javax.annotation.Nullable;
 import java.util.Arrays;
 
 /**
- * The Teacher's things between two of his moves ({@link CookProps}): while the arms ease over into the next move, a thing
+ * The Teacher's things (and since 12-26 the Golem Sculptor's hammer and chisel) between two of his moves ({@link CookProps}): while the arms ease over into the next move, a thing
  * that move has no use for shrinks away in the fist, a new one grows into it, and one both have (the book, the stick, the
  * lesson's thing) turns from how he held it to how he will. Between two moves that meet in one pose nothing eases. When his
  * moves are over, what he held shrinks away as his arms go down. One per Teacher on screen; render thread only.
@@ -21,6 +21,8 @@ final class PropEase {
     private static final float GOES = 4f, COMES = 4f;
     /** He was last drawn longer ago than this (ticks): what he held then is no business of the next move. */
     private static final float SEEN = 3f;
+    /** The same for the Sculptor, whose tools stay in his fists from move to move: a lag spike of a second is no reason to let go of them. */
+    private static final float SEEN_WORKING = 20f;
 
     private static final CookPropTracks.Prop[] NOTHING = {};
     private static final int[] NONE = {};
@@ -33,6 +35,9 @@ final class PropEase {
     private float frame, drawnAt = Float.NEGATIVE_INFINITY;
     private ItemStack item = ItemStack.EMPTY;
     private int sequence;
+    /** How long ago he may have been drawn last and still hold his things ({@link #SEEN}), and whether they went away since (he walked off). */
+    private float seen = SEEN;
+    private boolean letGo;
 
     /** The same of the move before, as it ended on screen; and for each of the running move's things which of those it is (-1: new). */
     private CookPropTracks.Prop[] last = NOTHING;
@@ -55,10 +60,32 @@ final class PropEase {
         return ease;
     }
 
+    /** For someone who holds the same tools through all his moves. */
+    PropEase working() {
+        seen = SEEN_WORKING;
+        return this;
+    }
+
+    /** The next move is not on his bones yet: whether he still has the last one's things in hand. */
+    boolean holds(float now) {
+        float since = now - drawnAt;
+        return seen > SEEN ? !letGo && since >= 0f && since <= seen : overSize(now) > 0f;
+    }
+
+    /** Whether he has this thing in his fist now, or it is just growing there. */
+    boolean shows(int model, float now) {
+        if (!holds(now)) return false;
+        for (int i = 0; i < props.length; i++) if (props[i].model() == model) return comingSize(i) > 0f;
+        return false;
+    }
+
+    /** His moves are over: what he held goes. */
+    void letGo() { letGo = true; }
+
     /** Before the running move's things are placed: {@code ticks} into it, the first {@code blend} of them easing in. */
     void running(int sequence, CookPropTracks.Prop[] props, float frame, ItemStack item, float ticks, float blend, float now, boolean book) {
         if (sequence != this.sequence || props != this.props) {
-            boolean seen = now - drawnAt <= SEEN && now >= drawnAt && blend > 1f && ticks < blend;
+            boolean seen = !letGo && now - drawnAt <= this.seen && now >= drawnAt && blend > 1f && ticks < blend;
             last = seen ? this.props : NOTHING;
             lastFrame = this.frame;
             lastItem = this.item;
@@ -78,6 +105,7 @@ final class PropEase {
             was = NONE;
         }
         drawnAt = now;
+        letGo = false;
     }
 
     /** For each of {@code next}'s things that shows in its first frame: the shown thing of the last move it goes on as. */

@@ -4,6 +4,7 @@ import com.alex.test.Tr;
 import com.alex.test.client.ClientVillagerDiary;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.network.VillagerDiaryPayloads;
+import com.alex.test.village.brain.DiaryRibbons;
 import com.alex.test.village.brain.WorkJournal;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.villagers.core.Profession;
@@ -13,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
@@ -74,6 +76,8 @@ final class DiaryPage {
         final List<Component> foods = new ArrayList<>();
         /** Round 13: what joins this entry after its own words (a meal's feeling, the haul after work). */
         String tail = "";
+        /** For a trouble: when it began on this page. */
+        long ticks;
 
         Said(String text, String at, @Nullable Item icon, List<Component> more) {
             this.text = text;
@@ -140,6 +144,17 @@ final class DiaryPage {
     private int scroll;
     private int[] backBox = new int[0], nextBox = new int[0];
 
+    // Honest diary round 5: the inside of the cover, and a ribbon for every special day.
+    private static final int RIBBON_H = 7, RIBBON_STEP = 10, COVER_TAB_H = 15, WIDE_PAGE = 170;
+    /** The inside of the cover is open, not a day. */
+    private boolean atCover;
+    /** The book's own first page. */
+    private long bookStart = -1;
+    /** What answers a click with a day: ribbons, and the rows inside the cover; made anew every frame. */
+    private record Spot(int[] box, long day) {}
+    private final List<Spot> spots = new ArrayList<>();
+    private int[] coverBox = new int[0];
+
     DiaryPage(Font font, List<WorkJournal.Line> diary, List<WorkJournal.Good> goodDays, Profession job, int villagerId,
               float[] leanings, int diaryNumber) {
         this.font = font;
@@ -165,9 +180,12 @@ final class DiaryPage {
             day = page.day();
             today = page.today();
             firstDay = Math.min(page.firstDay(), today - 1);
+            bookStart = page.firstDay();
             build(page.entries());
             scroll = 0;
         }
+        VillagerDiaryPayloads.Cover inCover = today < 0 ? null : ClientVillagerDiary.coverOf(villagerId);
+        boolean flyleaf = atCover && inCover != null;
         List<Component> hover = null;
 
         // The book: a dark cover peeking out, two parchment pages, the spine.
@@ -184,17 +202,20 @@ final class DiaryPage {
         // Left page: the day as paragraphs.
         int lx = bx + 3 + MARGIN, lw = mid - 4 - lx - 2;
         int top = by + 3 + 5;
-        String dayLabel = waiting && today < 0 ? Tr.s("screen.dynamicvillages.diary.turning", "Turning the page...") : dayName();
+        String dayLabel = waiting && today < 0 ? Tr.s("screen.dynamicvillages.diary.turning", "Turning the page...")
+                : flyleaf ? DiaryCoverWords.belongsTo() : dayName();
         graphics.drawString(font, dayLabel, lx + (lw - font.width(dayLabel)) / 2, top, COL_HEAD, false);
         int textWidth = lw - ICON_ROOM;
         if (textWidth != builtWidth || builtVersion != shownVersion) {
-            wrapStory(textWidth);
+            if (flyleaf) wrapCover(inCover, textWidth);
+            else wrapStory(textWidth);
             builtWidth = textWidth;
             builtVersion = shownVersion;
         }
         int storyTop = top + LINE + 4, storyBottom = by + bh - 18;
-        if (pageTitle != null && !waiting) {
-            String shown = cut(pageTitle, lw);
+        String subtitle = flyleaf ? inCover.name() : waiting ? null : pageTitle;
+        if (subtitle != null && !subtitle.isEmpty()) {
+            String shown = cut(subtitle, lw);
             graphics.drawString(font, shown, lx + (lw - font.width(shown)) / 2, top + LINE, COL_INK_SOFT, false);
             storyTop += LINE;
         }
@@ -247,16 +268,30 @@ final class DiaryPage {
         }
 
         // Round 7: folded page corners with an arrow turn the days.
-        boolean canBack = !waiting && today >= 0 && day > firstDay;
-        boolean canNext = !waiting && today >= 0 && day < today;
+        // Before the first page there is the inside of the cover (honest diary round 5).
+        boolean toCover = !flyleaf && inCover != null && day <= firstDay;
+        boolean canBack = !waiting && today >= 0 && !flyleaf && (day > firstDay || toCover);
+        boolean canNext = !waiting && today >= 0 && (day < today || flyleaf);
         backBox = corner(graphics, bx + 3, by + bh - 3, false, canBack, mouseX, mouseY);
         nextBox = corner(graphics, bx + bw - 3, by + bh - 3, true, canNext, mouseX, mouseY);
-        if (hit(backBox, mouseX, mouseY)) hover = List.of(Component.literal(Tr.s("screen.dynamicvillages.diary.day_before", "Day before")));
-        if (hit(nextBox, mouseX, mouseY)) hover = List.of(Component.literal(Tr.s("screen.dynamicvillages.diary.day_after", "Day after")));
+        if (hit(backBox, mouseX, mouseY)) hover = List.of(Component.literal(toCover ? DiaryCoverWords.inside()
+                : Tr.s("screen.dynamicvillages.diary.day_before", "Day before")));
+        if (hit(nextBox, mouseX, mouseY)) hover = List.of(Component.literal(flyleaf
+                ? Tr.s("screen.dynamicvillages.diary.cover.to_first", "To the first page")
+                : Tr.s("screen.dynamicvillages.diary.day_after", "Day after")));
+        spots.clear();
+        List<Component> marked = ribbons(graphics, inCover, flyleaf, bx, by, bw, bh, mouseX, mouseY);
+        if (marked != null) hover = marked;
 
         // Right page.
         int rx = mid + 4 + MARGIN, rw = bx + bw - 3 - MARGIN - rx;
         int ry = top;
+        if (flyleaf) {
+            List<Component> read = daysToRemember(graphics, inCover, rx, ry, rw, by + bh - 6, mouseX, mouseY);
+            if (read != null) hover = read;
+            if (hover != null) graphics.renderComponentTooltip(font, hover, mouseX, mouseY);
+            return;
+        }
         // Bigger book round 2: the texts get the lines the page has room for (never fewer than before), above the
         // haul's first row and the bedtime thought, which keep their place at the bottom.
         int pageBottom = by + bh - 9;
@@ -309,6 +344,138 @@ final class DiaryPage {
         }
 
         if (hover != null) graphics.renderComponentTooltip(font, hover, mouseX, mouseY);
+    }
+
+    // ---------------------------------------------------------------------
+    // The inside of the cover, and the ribbons (honest diary round 5)
+    // ---------------------------------------------------------------------
+
+    /** The left page: what it wrote in front, then what is known about it. */
+    private void wrapCover(VillagerDiaryPayloads.Cover cover, int width) {
+        List<Row> out = new ArrayList<>();
+        DiaryRibbons.Found found = cover.found();
+        cover(out, null, voice.motto(), null, width);
+        if (found.came() >= 0) {
+            cover(out, DiaryCoverWords.villageHead(), DiaryCoverWords.cameHere(found.born(), found.came() + 1, today - found.came()), null, width);
+        } else if (bookStart >= 0 && found.came() != DiaryRibbons.PAGES_LOST) {
+            cover(out, DiaryCoverWords.firstPageHead(), DiaryCoverWords.firstPage(bookStart + 1, today - bookStart), null, width);
+        }
+        cover(out, DiaryCoverWords.friendHead(), cover.friend().isEmpty() ? DiaryCoverWords.noFriend()
+                : DiaryCoverWords.friend(cover.friend(), cover.talks()), null, width);
+        Item food = itemOf(cover.food());
+        if (food != null) cover(out, DiaryCoverWords.foodHead(), food.getDescription().getString(), food, width);
+        Item best = itemOf(found.bestItem());
+        if (best != null && found.bestDay() >= 0) {
+            cover(out, DiaryCoverWords.haulHead(), DiaryCoverWords.haul(best, found.bestCount(), found.bestDay() + 1), best, width);
+        }
+        story = out;
+    }
+
+    private void cover(List<Row> out, @Nullable String head, String words, @Nullable Item icon, int width) {
+        if (words.isEmpty()) return;
+        if (!out.isEmpty()) out.add(Row.gap(PART_GAP));
+        if (head != null) out.add(new Row(Component.literal(head).getVisualOrderText(), LINE, true, false, -1, List.of(), null));
+        for (FormattedCharSequence line : font.split(Component.literal(words), width - DOT_ROOM)) {
+            out.add(new Row(line, LINE, false, false, -1, List.of(), icon));
+            icon = null;
+        }
+    }
+
+    /** The right page: every special day in words, a click opens it. Two rows a day where there is room. */
+    @Nullable
+    private List<Component> daysToRemember(GuiGraphics graphics, VillagerDiaryPayloads.Cover cover, int x, int y, int width, int bottom,
+                                           int mouseX, int mouseY) {
+        y = heading(graphics, DiaryCoverWords.daysHead(), x, y, width);
+        List<DiaryRibbons.Ribbon> ribbons = cover.found().ribbons();
+        if (ribbons.isEmpty()) {
+            text(graphics, DiaryCoverWords.noDays(), x, y, width, COL_INK_SOFT, Math.max(1, (bottom - y) / LINE));
+            return null;
+        }
+        List<Component> hover = null;
+        boolean roomy = ribbons.size() * (LINE * 2 + 1) <= bottom - y;
+        int step = roomy ? LINE * 2 + 1 : LINE;
+        for (DiaryRibbons.Ribbon ribbon : ribbons) {
+            String words = ribbon.what().isEmpty() ? null : DiaryCoverWords.what(ribbon.what().get(0));
+            if (words == null) continue;
+            // The page's folded corner is at the bottom.
+            int right = x + width - (y + step > bottom - 16 ? 14 : 0);
+            boolean over = inside(mouseX, mouseY, x - 2, y - 1, right, y + step - 1);
+            graphics.fill(x, y + 1, x + 3, y + step - 3, DiaryCoverWords.colour(ribbon.kind()));
+            if (roomy) {
+                graphics.drawString(font, cut(dayName(ribbon.day()), right - x - 6), x + 6, y, COL_HEAD, false);
+                graphics.drawString(font, cut(words, right - x - 6), x + 6, y + LINE, over ? COL_HEAD : COL_INK, false);
+            } else {
+                // One row: the day at its end, where the page is wide enough for both.
+                String when = dayName(ribbon.day());
+                int wordsRight = width < WIDE_PAGE ? right : right - font.width(when) - 8;
+                if (wordsRight < right) graphics.drawString(font, when, right - font.width(when), y, COL_INK_SOFT, false);
+                graphics.drawString(font, cut(words, wordsRight - x - 6), x + 6, y, over ? COL_HEAD : COL_INK, false);
+            }
+            spots.add(new Spot(new int[] {x - 2, y - 1, right, y + step - 1}, ribbon.day()));
+            if (over) hover = ribbonTip(ribbon, false);
+            y += step;
+        }
+        return hover;
+    }
+
+    /**
+     * The ribbons at the book's right edge, oldest on top, the open day's pulled out further; and at its left edge the
+     * tab to the inside of the cover. Returns the hover words of the one under the mouse.
+     */
+    @Nullable
+    private List<Component> ribbons(GuiGraphics graphics, @Nullable VillagerDiaryPayloads.Cover cover, boolean flyleaf,
+                                    int bx, int by, int bw, int bh, int mouseX, int mouseY) {
+        coverBox = new int[0];
+        if (cover == null) return null;
+        List<Component> hover = null;
+        int tabY = by + 6;
+        coverBox = new int[] {bx - 4, tabY - 1, bx + 8, tabY + COVER_TAB_H + 1};
+        boolean overTab = hit(coverBox, mouseX, mouseY);
+        int tabRight = bx + (flyleaf ? 9 : overTab ? 7 : 5);
+        graphics.fill(bx - 3, tabY, tabRight, tabY + COVER_TAB_H, COL_SPINE);
+        graphics.fill(bx - 3, tabY + COVER_TAB_H - 1, tabRight, tabY + COVER_TAB_H, COL_COVER);
+        // Two lines, like a title pressed into the leather.
+        graphics.fill(bx - 1, tabY + 4, tabRight - 2, tabY + 5, overTab ? COL_PAGE : COL_PAGE_EDGE);
+        graphics.fill(bx - 1, tabY + 8, tabRight - 2, tabY + 9, overTab ? COL_PAGE : COL_PAGE_EDGE);
+        if (overTab) {
+            hover = List.of(Component.literal(DiaryCoverWords.inside()).withColor(VillagerScreen.COL_TEXT),
+                    Component.literal(DiaryCoverWords.insideTip()).withColor(VillagerScreen.COL_MUTED));
+        }
+        int page = bx + bw - 3, y = by + 6, most = by + bh - 3 - 20;
+        for (DiaryRibbons.Ribbon ribbon : cover.found().ribbons()) {
+            if (y + RIBBON_H > most) break;
+            int[] box = {page - 6, y - 1, page + 6, y + RIBBON_STEP - 1};
+            boolean open = !flyleaf && ribbon.day() == day, over = hit(box, mouseX, mouseY);
+            int left = page - (open ? 6 : over ? 4 : 1), end = page + 5, colour = DiaryCoverWords.colour(ribbon.kind());
+            // The cloth's end is cut in to a point, like a real ribbon's.
+            for (int row = 0; row < RIBBON_H; row++) {
+                graphics.fill(left, y + row, end - Math.min(row, RIBBON_H - 1 - row), y + row + 1, colour);
+            }
+            graphics.fill(left, y + RIBBON_H - 1, end, y + RIBBON_H, 0x40000000);
+            spots.add(new Spot(box, ribbon.day()));
+            if (over) hover = ribbonTip(ribbon, open);
+            y += RIBBON_STEP;
+        }
+        return hover;
+    }
+
+    private List<Component> ribbonTip(DiaryRibbons.Ribbon ribbon, boolean open) {
+        List<Component> tip = new ArrayList<>();
+        tip.add(Component.literal(dayName(ribbon.day())).withColor(VillagerScreen.COL_MUTED));
+        for (String what : ribbon.what()) {
+            String words = DiaryCoverWords.what(what);
+            if (words != null) tip.add(Component.literal(words).withColor(VillagerScreen.COL_TEXT));
+        }
+        if (!open) tip.add(Component.literal(DiaryCoverWords.clickTip()).withColor(VillagerScreen.COL_MUTED));
+        return tip;
+    }
+
+    /** To the inside of the cover, or from it back to the day that was open. */
+    private void turnCover(boolean open) {
+        pageSound();
+        atCover = open;
+        scroll = 0;
+        builtVersion = -2;
     }
 
     /**
@@ -381,7 +548,12 @@ final class DiaryPage {
             case "campfire" -> Tr.s("screen.dynamicvillages.diary.now.campfire", "By the campfire.");
             case "socialize", "converse" -> Tr.s("screen.dynamicvillages.diary.now.talk", "Having a chat.");
             case "pair_dance" -> Tr.s("screen.dynamicvillages.diary.now.dance", "Dancing.");
+            case "golem_waking" -> Tr.s("screen.dynamicvillages.diary.now.golem_waking", "Waking a golem.");
+            case "conjuring_snow" -> Tr.s("screen.dynamicvillages.diary.now.conjuring_snow", "Conjuring snow for a golem.");
+            case "golem_helping" -> Tr.s("screen.dynamicvillages.diary.now.golem_helping", "Helping to make a golem.");
+            case "sit_with_golem" -> Tr.s("screen.dynamicvillages.diary.now.sit_with_golem", "Keeping a hurt golem company.");
             case "shelter" -> Tr.s("screen.dynamicvillages.diary.now.shelter", "Sheltering indoors.");
+            case "sick_bed" -> Tr.s("screen.dynamicvillages.diary.now.sick_bed", "In a sick bed.");
             case "flee" -> Tr.s("screen.dynamicvillages.diary.now.flee", "Running for safety!");
             default -> null;
         };
@@ -443,17 +615,44 @@ final class DiaryPage {
     }
 
     boolean mouseClicked(double mouseX, double mouseY) {
+        if (hit(coverBox, mouseX, mouseY)) {
+            turnCover(!atCover);
+            return true;
+        }
         if (hit(backBox, mouseX, mouseY)) {
+            if (day <= firstDay) {
+                turnCover(true);
+                return true;
+            }
             pageSound();
             ask(day - 1);
             return true;
         }
         if (hit(nextBox, mouseX, mouseY)) {
+            if (atCover) {
+                // On its first day "yesterday" is before the book.
+                open(Math.max(firstDay, bookStart));
+                return true;
+            }
             pageSound();
             ask(day + 1);
             return true;
         }
+        for (Spot spot : spots) {
+            if (!hit(spot.box(), mouseX, mouseY)) continue;
+            open(spot.day());
+            return true;
+        }
         return false;
+    }
+
+    /** Opens the book at {@code wanted}, from wherever it is open now. */
+    private void open(long wanted) {
+        boolean there = wanted == day && !waiting;
+        if (there && !atCover) return;
+        if (atCover) turnCover(false);
+        else pageSound();
+        if (!there) ask(wanted);
     }
 
     void mouseScrolled(double scrollY, int height) {
@@ -582,6 +781,10 @@ final class DiaryPage {
     }
 
     private String dayName() {
+        return dayName(day);
+    }
+
+    private String dayName(long day) {
         if (day == today) return Tr.s("screen.dynamicvillages.diary.today", "Today");
         if (day == today - 1) return Tr.s("screen.dynamicvillages.diary.yesterday", "Yesterday");
         return Tr.s("screen.dynamicvillages.diary.day_short", "Day %s", day + 1);
@@ -620,6 +823,8 @@ final class DiaryPage {
         Said metEntry = null, chatEntry = null;
         int metPart = -1, chatPart = -1;
         List<String> metNames = new ArrayList<>(), chatNames = new ArrayList<>();
+        // Everybody it first talked with today: a single one may stand in the title.
+        java.util.Set<String> firstMet = new java.util.HashSet<>();
         // Round 15: what the page title and the bedtime thought need.
         boolean storm = false, rain = false, lonely = false, metSomeone = false, troubleSeen = false;
         int rainPart = Integer.MIN_VALUE;
@@ -644,12 +849,17 @@ final class DiaryPage {
         boolean misery = false;
         String dayFeel = null, notThere = null, instead = null;
         long lastChoice = Long.MAX_VALUE;
+        int lastChoiceIndex = -1;
+        // When each trouble was last written (honest diary round 2).
+        Map<String, Long> lastWhy = new java.util.HashMap<>();
         List<Long> badAt = new ArrayList<>(), tastedAt = new ArrayList<>();
-        for (String entry : sorted) {
+        for (int index = 0; index < sorted.size(); index++) {
+            String entry = sorted.get(index);
             String[] part = entry.split("\t");
             if (part.length < 3) continue;
             long ticks = ticksOf(entry);
             switch (part[1]) {
+                case "WHY" -> lastWhy.put(part[2], ticks);
                 case "BANK" -> {
                     Item item = itemOf(part[2]);
                     int count = part.length > 3 ? parseInt(part[3]) : 0;
@@ -663,7 +873,10 @@ final class DiaryPage {
                     notThere = part[2];
                     instead = part.length > 3 ? part[3] : null;
                 }
-                case "CHOSE" -> lastChoice = ticks;
+                case "CHOSE" -> {
+                    lastChoice = ticks;
+                    lastChoiceIndex = index;
+                }
                 case "FELT" -> {
                     if (part[2].equals("MISERY")) misery = true;
                     if (part[2].equals("BORING_FOOD") || part[2].equals("SPOILED_FOOD")) badAt.add(ticks);
@@ -680,13 +893,36 @@ final class DiaryPage {
             if (entry.contains("\tWHY\tNO_BED")) {
                 homeless = true;
                 String[] part = entry.split("\t");
-                if (part.length > 4 && parseInt(part[4]) > 1) bedlessBefore = true;
+                if (part.length > 4 && parseInt(part[3]) > 1) bedlessBefore = true;
             }
             if (entry.contains("\tDO\tWAKE\tOUTSIDE")) homeless = bedlessBefore = true;
             if (entry.contains("\tPAST\t")) past = entry.split("\t");
             if (entry.contains("\tJOB\t")) jobAt = ticksOf(entry);
         }
-        voice.setDay(sadDay, hungryDay, homeless, homeless && !bedlessBefore, misery, dayFeel);
+        // It lay down in a bed after all: no bed until then.
+        int bedFrom = DiaryEnd.bedFrom(sorted);
+        // Honest diary round 4: whom the kidnappers still have at the end of the page; when it sat with a golem; stories told.
+        List<String> held = DiaryEnd.held(sorted, DiaryPage::nameOf);
+        if (!held.isEmpty()) sadDay = true;
+        List<Long> golemAt = new ArrayList<>();
+        Set<String> storyFor = new java.util.HashSet<>();
+        for (String entry : sorted) {
+            if (entry.contains("\tMOMENT\tGOLEM")) golemAt.add(ticksOf(entry));
+            if (entry.contains("\tMOMENT\tSTORY\t") && entry.split("\t").length > 3) storyFor.add(entry.split("\t")[3]);
+        }
+        // Somebody close died, or was carried off, a week ago: no joke on that page.
+        boolean grief = isPast(past, "GRIEF") || isPast(past, "GONE"), griefSaid = false;
+        String lostEntry = "", caughtName = "";
+        Said lostSaid = null;
+        int lostPart = -1;
+        // Honest diary round 3: what players did, at most two of it; and when one of them hurt it.
+        Set<Integer> byPlayer = DiaryPlayerLines.shown(sorted, DiaryPage::mends);
+        List<Long> hurtAt = new ArrayList<>();
+        for (int index : byPlayer) if (sorted.get(index).contains("\tPLAYER\tHIT\t")) hurtAt.add(ticksOf(sorted.get(index)));
+        voice.setDay(sadDay, hungryDay, homeless, !bedlessBefore, misery, dayFeel);
+        // It means to spend the evening at the library, and is not known to be there (yet).
+        boolean notAtLibrary = lastChoiceIndex >= 0 && sorted.get(lastChoiceIndex).contains("\tCHOSE\tLIBRARY")
+                && DiaryEvening.of(sorted, lastChoiceIndex) != DiaryEvening.State.THERE;
         DiaryCharacter character = voice.character();
         DayMeals dayMeals = DayMeals.of(sorted);
         // Everyone but the Foodie writes about its meals once a day.
@@ -705,6 +941,10 @@ final class DiaryPage {
         boolean foodAgain = isPast(past, "FOOD") && past.length > 4 && dayMeals.foods.size() == 1;
         for (int index = 0; index < sorted.size(); index++) {
             String entry = sorted.get(index);
+            if (index == bedFrom) {
+                homeless = false;
+                voice.foundBed();
+            }
             String[] part = entry.split("\t");
             if (part.length < 2) continue;
             long ticks = ticksOf(entry);
@@ -763,30 +1003,47 @@ final class DiaryPage {
                     Said before = folded.get(key);
                     if (before != null) {
                         before.again.add(at);
-                        if (before.again.size() == 2 && DiaryVoice.keepsTrying(reason)) before.text += " " + voice.keptTrying();
+                        if (before.again.size() == 2 && DiaryVoice.keepsTrying(reason)) {
+                            before.text += " " + voice.keptTrying(lastWhy.getOrDefault(arg, ticks) - before.ticks >= HALF_A_WORKDAY);
+                        }
                         continue;
                     }
-                    int streak = part.length > 3 ? Math.max(1, parseInt(part[3])) : 1;
+                    // Before 12-28 any moment of a trouble made it one more day: those lines say nothing about days in a row.
+                    int streak = part.length > 4 ? Math.max(1, parseInt(part[3])) : 1;
                     String trouble = voice.trouble(reason, streak);
+                    boolean over = DiaryEnd.of(sorted, arg) >= 0;
                     if (trouble != null) {
                         // Round 4: its own words and a clear ask; the picture and the whole fix on hover.
                         List<Component> more = new ArrayList<>(WorkReasonText.fix(reason, job));
-                        folded.put(key, say(partHere, at, trouble, reason.icon(), more));
+                        Said said = say(partHere, at, trouble, reason.icon(), more);
+                        said.ticks = ticks;
+                        folded.put(key, said);
                         // Round 15: after trouble the next lines turn glum.
                         voice.setMood(DiaryVoice.Mood.GLUM);
-                        troubleSeen = true;
+                        // What was over before bedtime gives the day neither its title nor its last thought.
+                        if (!over) troubleSeen = true;
                         // A day it ate after all is no day without food.
-                        if ((reason == WorkReason.STARVING || reason == WorkReason.NO_FOOD)
+                        if (!over && (reason == WorkReason.STARVING || reason == WorkReason.NO_FOOD)
                                 && (dayMeals.sittings == 0 || "HUNGRY".equals(dayFeel))) {
                             moment = stronger(moment, DiaryVoice.Moment.STARVING);
                         }
-                        if (reason == WorkReason.NO_BED) moment = stronger(moment, DiaryVoice.Moment.NO_BED);
+                        if (!over && reason == WorkReason.NO_BED) moment = stronger(moment, DiaryVoice.Moment.NO_BED);
                     } else {
                         // Diary characters rounds 2-3: the common waits in its own words; the rest take turns by the day.
                         String wait = voice.waiting(reason);
-                        folded.put(key, say(partHere, at, wait != null ? wait
-                                : WorkReasonText.diary(reason, job, voice.turn(0, 9_240L))));
+                        Said said = say(partHere, at, wait != null ? wait
+                                : WorkReasonText.diary(reason, job, voice.turn(0, 9_240L)));
+                        said.ticks = ticks;
+                        folded.put(key, said);
                     }
+                }
+                case "SORTED" -> {
+                    // Honest diary round 2: the trouble's own entry ends with it, once it did not come back any more.
+                    WorkReason reason = reasonOf(arg);
+                    Said trouble = folded.get("WHY" + arg);
+                    if (reason == null || trouble == null || index != DiaryEnd.of(sorted, arg)) continue;
+                    trouble.text += " " + voice.sorted(reason, partHere == partOf(trouble.ticks) ? -1 : partHere);
+                    voice.setMood(DiaryVoice.Mood.PLAIN);
                 }
                 case "DO" -> {
                     // Hours worked for That day (round 6): from a WORK line to the next line of another kind.
@@ -799,11 +1056,13 @@ final class DiaryPage {
                     boolean game = arg.equals("WRESTLE") || arg.equals("DICE");
                     if (arg.equals(lastDo) && !game && !arg.equals("SLEEP")) continue;
                     // It set out for the library in the evening, but never got there.
-                    if (arg.equals("LIBRARY") && arg.equals(notThere) && ticks >= lastChoice) continue;
+                    if (arg.equals("LIBRARY") && (arg.equals(notThere) || notAtLibrary) && ticks >= lastChoice) continue;
                     if (arg.equals("HOME") && homeless) continue;
                     // It only went to look for food here: the meals say what it ate, trouble says that it found none.
                     if (arg.equals("EAT") && (dayMeals.sittings > 0 || hungryDay)) continue;
                     if (arg.equals("TALK") && soonAfter(talkedAt, ticks, 1_200L)) continue;
+                    // What it did with its free time has a line of its own.
+                    if (arg.equals("FREE") && soonAfter(golemAt, ticks, 1_200L)) continue;
                     if (chose && (arg.equals("EVENING_HOME") || arg.equals("EVENING_TAVERN") || arg.equals("EVENING_VISIT"))) continue;
                     lastDo = arg;
                     lastKey = "DO" + arg;
@@ -814,6 +1073,7 @@ final class DiaryPage {
                     boolean wholeDay = switch (arg) {
                         case "FREE" -> character != DiaryCharacter.NATURE;
                         case "SHELTER" -> character != DiaryCharacter.WORRIER;
+                        case "SICK_BED" -> true;
                         case "TALK" -> character != DiaryCharacter.GOSSIP;
                         default -> false;
                     };
@@ -841,6 +1101,11 @@ final class DiaryPage {
                         // Diary characters round 7: a friend it misses comes to mind before it sleeps.
                         if (sleepEntry == null && isPast(past, "MISSED") && past.length > 4) {
                             say(partHere, at, voice.past("MISSED", past[3], DiaryNames.number(parseInt(past[4]))));
+                        }
+                        if (grief && !griefSaid) {
+                            griefSaid = true;
+                            voice.setMood(DiaryVoice.Mood.GLUM);
+                            say(partHere, at, voice.past(past[2], nameOf(past[3]), ""));
                         }
                         sleepEntry = say(partHere, at, voice.life("SLEEP", detail));
                         sleepAgain = null;
@@ -884,8 +1149,13 @@ final class DiaryPage {
                         folded.get(key).again.add(at);
                         continue;
                     }
-                    String chosen = arg.equals(notThere) ? voice.choseMissed(arg, instead)
-                            : voice.chose(arg, choseReason, part.length > 4 ? part[4] : "-");
+                    String wanted = part.length > 4 ? part[4] : "-";
+                    // Until it is there this is only what it means to do (honest diary round 2).
+                    String chosen = switch (DiaryEvening.of(sorted, index)) {
+                        case MISSED -> voice.choseMissed(arg, instead);
+                        case GOING -> voice.going(arg, choseReason, wanted);
+                        case THERE -> voice.chose(arg, choseReason, wanted);
+                    };
                     // It changed its mind right away (or the evening was played twice): only the last choice counts.
                     if (changedItsMind) {
                         choseEntry.text = chosen;
@@ -936,7 +1206,10 @@ final class DiaryPage {
                         if (dayMeals.favourite != null) feelings.add(dayMeals.foods.size() == 1 ? voice.mealFavouriteOnly()
                                 : voice.mealFavourite(DiaryNames.some(dayMeals.favourite)));
                         if (foodAgain) feelings.add(voice.past("FOOD", names.get(0), DiaryNames.number(parseInt(past[4]))));
-                        else if (feelings.isEmpty() && dayMeals.boring) feelings.add(voice.felt("BORING_FOOD"));
+                        else if (feelings.isEmpty() && dayMeals.boring) {
+                            feelings.add(voice.felt("BORING_FOOD"));
+                            if (dayMeals.wish != null) feelings.add(voice.wish(DiaryNames.some(dayMeals.wish)));
+                        }
                         boolean badly = dayMeals.spoiled != null || dayMeals.favourite == null && (foodAgain || dayMeals.boring);
                         say(partHere, at, voice.mealsOfDay(dayMeals.sittings, names, String.join(" ", feelings), badly))
                                 .foods.addAll(dayMeals.hover);
@@ -955,9 +1228,9 @@ final class DiaryPage {
                     if (key.equals(lastKey)) continue;
                     lastKey = key;
                     if (arg.isEmpty()) {
-                        Said plain = character == DiaryCharacter.GOSSIP ? null : folded.get("DOTALK");
+                        Said plain = character == DiaryCharacter.GOSSIP ? null : folded.get("TALKED");
                         if (plain != null) plain.again.add(at);
-                        else folded.put("DOTALK", say(partHere, at, voice.life("TALK", "")));
+                        else folded.put("TALKED", say(partHere, at, voice.life("TALKED", "")));
                         continue;
                     }
                     chattedWith.add(arg);
@@ -976,6 +1249,7 @@ final class DiaryPage {
                     } else if (flag.equals("NEW")) {
                         // Round 13: everyone met for the first time in one part of the day is one entry.
                         metSomeone = true;
+                        firstMet.add(arg);
                         if (metEntry != null && metPart == partHere) {
                             metNames.add(arg);
                             metEntry.text = voice.met(metNames);
@@ -1012,6 +1286,8 @@ final class DiaryPage {
                         case "LONELY" -> lonely = true;
                         default -> { }
                     }
+                    // Who hurt it stands on the page: the fright and the pain of that moment need no lines of their own.
+                    if ((arg.equals("DANGER") || arg.equals("INJURY")) && hurtBefore(hurtAt, ticks)) continue;
                     boolean aboutMeal = mealFeeling(arg);
                     // The same meal can be a good one and the same old one: then it is the same old one.
                     if (arg.equals("GOOD_MEAL") && closeTo(badAt, ticks)) continue;
@@ -1019,6 +1295,8 @@ final class DiaryPage {
                     Said feltBefore = folded.get("FELT" + arg);
                     String said = aboutMeal && mealsOnce || feltBefore != null ? "" : voice.felt(arg);
                     if (said == null) continue;
+                    Item wish = arg.equals("BORING_FOOD") && part.length > 3 && !said.isEmpty() ? itemOf(part[3]) : null;
+                    if (wish != null) said += " " + voice.wish(DiaryNames.some(wish));
                     if (said.isEmpty()) {
                         if (feltBefore != null && !feltBefore.again.contains(at)) feltBefore.again.add(at);
                     } else if (aboutMeal && openMeal != null) {
@@ -1053,6 +1331,62 @@ final class DiaryPage {
                     }
                     if (arg.equals("FAVOURITE_MEAL") || arg.equals("SKILL_UP")) moment = stronger(moment, DiaryVoice.Moment.GOOD_THING);
                 }
+                case "PLAYER" -> {
+                    // What a player did for it or to it: "PLAYER kind name args...".
+                    if (!byPlayer.contains(index)) continue;
+                    Item thing = (arg.equals("GIFT") || arg.equals("BLOCKS")) && part.length > 4 ? itemOf(part[4]) : null;
+                    boolean needed = DiaryPlayerLines.needed(sorted, index, DiaryPage::mends);
+                    String said = voice.byPlayer(part, thing, needed);
+                    if (said == null) continue;
+                    lastKey = "PLAYER" + index;
+                    say(partHere, at, said, thing, List.of());
+                    if (arg.equals("HIT")) voice.setMood(DiaryVoice.Mood.GLUM);
+                    else if (arg.equals("FREED") || arg.equals("KNOWN") || needed) voice.setMood(DiaryVoice.Mood.BRIGHT);
+                    if (arg.equals("FREED")) moment = stronger(moment, DiaryVoice.Moment.FREE);
+                }
+                case "MOMENT" -> {
+                    // A small thing it did (honest diary round 4): "MOMENT what [name [number]]".
+                    String name = part.length > 3 ? part[3] : null;
+                    // The bedtime of the child it told a story to: one line about that evening is enough.
+                    if (arg.equals("TUCKED") && storyFor.contains(name)) continue;
+                    String key = "MOMENT" + arg + (name == null ? "" : name);
+                    Said before = folded.get(key);
+                    if (before != null) {
+                        if (!before.again.contains(at)) before.again.add(at);
+                        continue;
+                    }
+                    if (arg.equals("MOURN") || arg.equals("ALONE")) voice.setMood(DiaryVoice.Mood.GLUM);
+                    String said = voice.moment(arg, name, part.length > 4 ? parseInt(part[4]) : 0);
+                    if (said == null) continue;
+                    lastKey = key;
+                    // Its head bowed right after the news belongs to the news.
+                    if (arg.equals("MOURN") && name != null && lostSaid != null && lostPart == partHere && DiaryEnd.same(lostEntry, name)) {
+                        lostSaid.join(said);
+                        folded.put(key, lostSaid);
+                    } else {
+                        folded.put(key, say(partHere, at, said));
+                    }
+                }
+                case "HOUSE" -> {
+                    // Who it lives with, noticed as it lies down (honest diary round 4): "HOUSE SHARE|JOINED count name [name]";
+                    // just before it "HOUSE MOVED", when its bed is in another house now (round 5).
+                    boolean moved = arg.equals("MOVED");
+                    String key = moved ? "HOUSE MOVED" : "HOUSE";
+                    if (!moved && part.length < 5 || folded.containsKey(key)) continue;
+                    String said = moved ? voice.movedHouse() : voice.house(arg, parseInt(part[3]), part[4], part.length > 5 ? part[5] : null);
+                    if (said == null) continue;
+                    lastKey = key;
+                    List<Said> now = parts.isEmpty() ? List.of() : parts.get(parts.size() - 1);
+                    int bed = sleepEntry == null ? -1 : now.indexOf(sleepEntry);
+                    // Before the line about going to sleep: nobody writes in its sleep.
+                    if (bed >= 0) {
+                        Said house = new Said(said, sleepEntry.at, null, List.of());
+                        now.add(bed, house);
+                        folded.put(key, house);
+                    } else {
+                        folded.put(key, say(partHere, at, said));
+                    }
+                }
                 case "EVENT" -> {
                     // Village happenings (daily-life plan round 5): "EVENT kind who names...".
                     String key = "EVENT" + entry.substring(entry.indexOf("\tEVENT\t") + 1);
@@ -1065,8 +1399,9 @@ final class DiaryPage {
                         news.again.add(at);
                         continue;
                     }
-                    String said = voice.news(arg, who, name, part.length > 5 ? nameOf(part[5]) : "?");
-                    if (said != null) folded.put(key, say(partHere, at, said));
+                    String said = voice.news(arg, who, name, part.length > 5 ? nameOf(part[5]) : "?", part.length > 6 ? nameOf(part[6]) : null);
+                    Said newsSaid = said == null ? null : say(partHere, at, said);
+                    if (newsSaid != null) folded.put(key, newsSaid);
                     switch (arg) {
                         case "RAID_WON" -> {
                             moment = stronger(moment, DiaryVoice.Moment.RAID_WON);
@@ -1077,13 +1412,29 @@ final class DiaryPage {
                             voice.setMood(DiaryVoice.Mood.GLUM);
                         }
                         case "BIRTH" -> {
-                            moment = stronger(moment, DiaryVoice.Moment.BIRTH);
+                            // The newborn's own first line is no news to itself.
+                            if (!who.equals("BABY")) moment = stronger(moment, DiaryVoice.Moment.BIRTH);
                             voice.setMood(DiaryVoice.Mood.BRIGHT);
                         }
-                        case "DEATH" -> {
-                            moment = stronger(moment, DiaryVoice.Moment.LOSS);
-                            lostName = name;
+                        case "DEATH", "TAKEN" -> {
                             voice.setMood(DiaryVoice.Mood.GLUM);
+                            if (who.equals("SELF")) continue;
+                            moment = stronger(moment, DiaryVoice.Moment.LOSS);
+                            // Somebody close is whom it thinks of at night.
+                            if (lostName.isEmpty() || !who.equals("-")) lostName = name;
+                            lostEntry = name;
+                            lostSaid = newsSaid;
+                            lostPart = partHere;
+                        }
+                        case "CAUGHT" -> {
+                            voice.setMood(DiaryVoice.Mood.GLUM);
+                            if (!held.contains(name)) continue;
+                            moment = stronger(moment, DiaryVoice.Moment.CAUGHT);
+                            caughtName = name;
+                        }
+                        case "FREED" -> {
+                            if (who.equals("SELF")) moment = stronger(moment, DiaryVoice.Moment.FREE);
+                            voice.setMood(DiaryVoice.Mood.BRIGHT);
                         }
                         default -> { }
                     }
@@ -1091,9 +1442,10 @@ final class DiaryPage {
                 default -> { }
             }
         }
-        // Days before the book: the two days kept on the villager.
+        // Days before the book: the two days kept on the villager. Not when the book knows the day: that list has
+        // every trouble at once, however short it was.
         long daysAgo = today - day;
-        if (parts.isEmpty() && daysAgo <= 1) {
+        if (parts.isEmpty() && entries.isEmpty() && daysAgo <= 1) {
             for (WorkJournal.Line line : oldLines) {
                 if (line.daysAgo() != daysAgo) continue;
                 String said = WorkReasonText.diary(line.reason(), job, voice.turn(line.part(), 9_240L));
@@ -1109,16 +1461,20 @@ final class DiaryPage {
         // Round 5: its last thought at bedtime, from the day's strongest moment.
         // Round 15: a short title for the page from the day's strongest moment.
         if (!parts.isEmpty()) {
-            pageTitle = voice.title(moment, storm, rain, lonely, metSomeone, troubleSeen, Math.round(workedTicks / 1000.0));
+            Item mostOf = haul.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+            // It felt lonely for a while; a page that tells of a chat is no lonely one.
+            pageTitle = voice.title(moment, storm, rain, lonely && chattedWith.isEmpty() && !folded.containsKey("TALKED"), metSomeone, troubleSeen, Math.round(workedTicks / 1000.0),
+                    new DiaryVoice.About(lostName.isEmpty() ? null : lostName, caughtName, firstMet.size() == 1 ? firstMet.iterator().next() : null,
+                            mostOf == null ? null : DiaryNames.some(mostOf)));
         }
         if (feel != null) {
-            thought = voice.bedtime(moment, feel, lostName, friend, troubleSeen);
+            thought = voice.bedtime(moment, feel, moment == DiaryVoice.Moment.CAUGHT ? caughtName : lostName, friend, troubleSeen);
             // Diary characters round 8: now and then a longer entry, only on a finished page without trouble.
-            if (!troubleSeen && !parts.isEmpty()) special(character, noSleep ? null : wakeEntry, sleepEntry);
+            if (!troubleSeen && !griefSaid && !parts.isEmpty()) special(character, noSleep ? null : wakeEntry, sleepEntry);
             if (moment == DiaryVoice.Moment.BIG_HAUL && DiaryVoice.isLow(feel)) moment = DiaryVoice.Moment.NONE;
             thoughtColour = switch (moment) {
-                case RAID_WON, BIRTH, BIG_HAUL -> COL_GOOD;
-                case RAID_LOST, LOSS, STARVING, NO_BED -> COL_WAIT;
+                case RAID_WON, BIRTH, BIG_HAUL, FREE -> COL_GOOD;
+                case RAID_LOST, LOSS, CAUGHT, STARVING, NO_BED -> COL_WAIT;
                 case GOOD_THING, NONE -> feel.equals("GOOD") ? COL_GOOD : feel.equals("OK") ? COL_INK_SOFT : COL_WAIT;
             };
         }
@@ -1174,6 +1530,8 @@ final class DiaryPage {
         int lineIndex = -1;
         boolean boring;
         @Nullable Item favourite, spoiled;
+        /** The favourite it missed on a day of the same old food. */
+        @Nullable Item wish;
         final Set<Item> foods = new LinkedHashSet<>();
         final List<Component> hover = new ArrayList<>();
         private final List<Long> times = new ArrayList<>();
@@ -1213,7 +1571,10 @@ final class DiaryPage {
                 switch (part[2]) {
                     case "FAVOURITE_MEAL" -> day.favourite = nearest(times, eaten, ticksOf(entry));
                     case "SPOILED_FOOD" -> day.spoiled = nearest(times, eaten, ticksOf(entry));
-                    case "BORING_FOOD" -> day.boring = true;
+                    case "BORING_FOOD" -> {
+                        day.boring = true;
+                        if (part.length > 3) day.wish = itemOf(part[3]);
+                    }
                     default -> { }
                 }
             }
@@ -1234,6 +1595,29 @@ final class DiaryPage {
     private static Component mealLine(String at, Item food) {
         return Component.literal(at + "  ").withColor(VillagerScreen.COL_MUTED)
                 .append(Component.literal(food.getDescription().getString()).withColor(VillagerScreen.COL_TEXT));
+    }
+
+    /** Whether a thing (its id) is what a trouble (its reason) asked for. */
+    private static boolean mends(String reason, String id) {
+        Item item = itemOf(id);
+        if (item == null) return false;
+        ItemStack stack = new ItemStack(item);
+        return switch (reason) {
+            case "NEEDS_AXE" -> stack.is(ItemTags.AXES);
+            case "NEEDS_PICKAXE" -> stack.is(ItemTags.PICKAXES);
+            case "NEEDS_HOE" -> stack.is(ItemTags.HOES);
+            case "NEEDS_SHOVEL" -> stack.is(ItemTags.SHOVELS);
+            case "NEEDS_SWORD" -> stack.is(ItemTags.SWORDS);
+            case "NEEDS_SHEARS" -> stack.is(Items.SHEARS);
+            case "NO_FOOD", "STARVING" -> com.alex.test.village.tokens.VillageItemOwnership.isVillagerFood(stack);
+            default -> false;
+        };
+    }
+
+    /** Whether a player hurt it within the ten seconds before {@code ticks}. */
+    private static boolean hurtBefore(List<Long> hurtAt, long ticks) {
+        for (long hurt : hurtAt) if (ticks >= hurt && ticks - hurt <= 200L) return true;
+        return false;
     }
 
     /** A feeling ({@code FELT}) about what it ate. */
@@ -1287,6 +1671,8 @@ final class DiaryPage {
     private static final long MEAL_WINDOW = 1_000L;
     /** Round 13: work done, the haul and heading home this close together (about an in-game hour) are one entry. */
     private static final long WORK_END_WINDOW = 1_000L;
+    /** A trouble seen this far apart on one page went on "all day". */
+    private static final long HALF_A_WORKDAY = 6_000L;
     /** Two choices for the evening this close together are one entry, with the last one's words. */
     private static final long CHOICE_WINDOW = 1_000L;
     /** A feeling about food written this soon before the meal itself belongs to that meal. */
@@ -1340,7 +1726,7 @@ final class DiaryPage {
     }
 
     /** A name saved as component JSON (job words in the reader's language); the raw text if it does not read. */
-    private static String nameOf(String json) {
+    static String nameOf(String json) {
         try {
             return net.minecraft.network.chat.ComponentSerialization.CODEC
                     .parse(com.mojang.serialization.JsonOps.INSTANCE, com.google.gson.JsonParser.parseString(json))
@@ -1372,7 +1758,7 @@ final class DiaryPage {
     }
 
     @Nullable
-    private static Item itemOf(String id) {
+    static Item itemOf(String id) {
         ResourceLocation key = ResourceLocation.tryParse(id);
         if (key == null) return null;
         Item item = BuiltInRegistries.ITEM.get(key);
@@ -1397,7 +1783,7 @@ final class DiaryPage {
         }
     }
 
-    private static int parseInt(String text) {
+    static int parseInt(String text) {
         try {
             return Integer.parseInt(text);
         } catch (NumberFormatException e) {

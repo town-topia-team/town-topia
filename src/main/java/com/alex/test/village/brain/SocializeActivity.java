@@ -91,18 +91,18 @@ public final class SocializeActivity extends Activity {
 
     @Override
     protected Status tick(Context ctx) {
-        if (currentSpot == null) return Status.FAILED;
+        if (currentSpot == null) return cannotGetIn(ctx);
         if (chair != null) VillageChairs.claim(ctx.level(), chair.pos(), ctx.npc().getUUID());
 
         if (!arrived) {
             if (moveTo(ctx, currentSpot, VillagerModel.WALK_SPEED)) {
                 if (moveFailed(ctx, currentSpot)) {
-                    if (chair == null) return Status.FAILED;
+                    if (chair == null) return cannotGetIn(ctx);
                     // Could not reach the chair: wait standing instead.
                     releaseChair(ctx);
                     currentSpot = pickSpot(ctx);
                     resetMove();
-                    return currentSpot == null ? Status.FAILED : Status.RUNNING;
+                    return currentSpot == null ? cannotGetIn(ctx) : Status.RUNNING;
                 }
                 arrived = true;
                 if (chair != null && !sitDown(ctx)) releaseChair(ctx);
@@ -142,6 +142,12 @@ public final class SocializeActivity extends Activity {
             }
         }
         return Status.RUNNING;
+    }
+
+    /** No way there, or no place in it: not again for a while, or in the rain, which always sends it here, it tries on and on. */
+    private static Status cannotGetIn(Context ctx) {
+        ctx.brain().recordUnpairedSocializeAttempt();
+        return Status.FAILED;
     }
 
     /** Stays seated while waiting, and into a conversation with a neighbour. */
@@ -189,7 +195,7 @@ public final class SocializeActivity extends Activity {
     private static final List<Class<? extends Building>> VENUES_BY_PREFERENCE =
             List.of(TavernBuilding.class, TownHallBuilding.class);
 
-    private Building pickVenue(Context ctx) {
+    static Building pickVenue(Context ctx) {
         for (Class<? extends Building> type : VENUES_BY_PREFERENCE) {
             Building best = nearestVenue(ctx, type);
             if (best != null) return best;

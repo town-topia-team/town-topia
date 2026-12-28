@@ -2,6 +2,7 @@ package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.ClientConfig;
 import com.alex.test.Tr;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.performance.PerformanceOption.Group;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.item.Items;
@@ -16,10 +17,6 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class PerformanceTab extends MayorPart {
 
-    /** Server | This computer: where the other Settings sections' pages start. */
-    private static final int BUTTONS_Y = SettingsTab.PAGE_Y;
-    /** The page under those two buttons. */
-    private static final int PAGE_Y = BUTTONS_Y + 27;
     /** This computer's first row, from the page's top: under two lines, as on the Server side. */
     private static final int CLIENT_ROWS_Y = 24;
     /** The "Village border" row, under "Villager limbs", 2 px apart as on Village rules. */
@@ -41,21 +38,32 @@ final class PerformanceTab extends MayorPart {
         server.open();
     }
 
+    /** Server | This computer, under the Settings buttons. */
+    private Box groupButton(Group group) {
+        return layout().share(underBox(barBox(), SUBNAV_H), group == Group.SERVER ? 0 : 1, 2);
+    }
+
+    /** The page under those two buttons. */
+    private Box pageBox() {
+        return belowBox(underBox(barBox(), SUBNAV_H));
+    }
+
     /** The bottom of what the tab shows now, for the screen's page scroll. */
     int pageBottom() {
-        return section == Group.SERVER ? PAGE_Y + MayorPerformancePage.height() : PAGE_Y + BORDER_ROW_Y + RULE_ROW_H;
+        return pageBox().y() - top() + (section == Group.SERVER ? MayorPerformancePage.height() : BORDER_ROW_Y + RULE_ROW_H);
     }
 
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + 6;
-        int y = top();
+        int x = innerX();
+        int y = pageBox().y();
         int width = innerW();
-        drawSegment(graphics, x, y + BUTTONS_Y, sectionButtonW(), section == Group.SERVER, Group.SERVER.title(), mouseX, mouseY);
-        drawSegment(graphics, secondSectionX(x), y + BUTTONS_Y, sectionButtonW(), section == Group.CLIENT, Group.CLIENT.title(), mouseX, mouseY);
+        for (Group group : Group.values()) {
+            drawBarButton(graphics, groupButton(group), null, group.title(), section == group, mouseX, mouseY);
+        }
         if (section == Group.SERVER) {
-            server.render(graphics, x, y + PAGE_Y, width, mouseX, mouseY);
+            server.render(graphics, x, y, width, mouseX, mouseY);
         } else {
-            renderThisComputer(graphics, x, y + PAGE_Y, width, mouseX, mouseY);
+            renderThisComputer(graphics, x, y, width, mouseX, mouseY);
         }
     }
 
@@ -88,9 +96,9 @@ final class PerformanceTab extends MayorPart {
     }
 
     boolean mouseClicked(double mouseX, double mouseY) {
-        int x = left() + CONTENT_X + 6;
-        int y = top();
-        if (inside(mouseX, mouseY, x, y + BUTTONS_Y, sectionButtonW(), SUBNAV_H)) {
+        int x = innerX();
+        int y = pageBox().y();
+        if (inside(mouseX, mouseY, groupButton(Group.SERVER))) {
             // Back to Server: ask at once instead of showing a value up to 2 s old.
             if (section != Group.SERVER) {
                 section = Group.SERVER;
@@ -99,25 +107,25 @@ final class PerformanceTab extends MayorPart {
             }
             return true;
         }
-        if (inside(mouseX, mouseY, secondSectionX(x), y + BUTTONS_Y, sectionButtonW(), SUBNAV_H)) {
+        if (inside(mouseX, mouseY, groupButton(Group.CLIENT))) {
             section = Group.CLIENT;
             return true;
         }
         if (section == Group.CLIENT) {
             int width = innerW();
             // The row's button, where drawRuleRow puts it (as on Village rules, where this row was before).
-            if (inside(mouseX, mouseY, x + width - RULE_TOGGLE_W - 6, y + PAGE_Y + CLIENT_ROWS_Y + 5, RULE_TOGGLE_W, 18)) {
+            if (inside(mouseX, mouseY, x + width - RULE_TOGGLE_W - 6, y + CLIENT_ROWS_Y + 5, RULE_TOGGLE_W, 18)) {
                 ClientConfig.setLimbStyle(ClientConfig.limbStyle().next());
                 return true;
             }
             // The Village border row's button, one row lower.
-            if (inside(mouseX, mouseY, x + width - RULE_TOGGLE_W - 6, y + PAGE_Y + BORDER_ROW_Y + 5, RULE_TOGGLE_W, 18)) {
+            if (inside(mouseX, mouseY, x + width - RULE_TOGGLE_W - 6, y + BORDER_ROW_Y + 5, RULE_TOGGLE_W, 18)) {
                 ClientConfig.setShowVillageBorder(!ClientConfig.showVillageBorder());
                 return true;
             }
             return false;
         }
-        return server.mouseClicked(mouseX, mouseY, x, y + PAGE_Y, innerW());
+        return server.mouseClicked(mouseX, mouseY, x, y, innerW());
     }
 
     /** Every client tick while this tab shows: the Server page asks again every 2 s (a command or the safety cut-out may change a value). */

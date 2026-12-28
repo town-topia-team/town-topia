@@ -37,6 +37,10 @@ public final class BuildingRegistrationMessages {
             messages.add(Tr.c("chat.dynamicvillages.building.storage_manage",
                     "Right-click the Storage token or open a storage chest or barrel to manage this room.")
                     .withStyle(ChatFormatting.GRAY));
+        } else if (type == TokenType.LIBRARY) {
+            messages.add(Tr.c("chat.dynamicvillages.building.library.window",
+                    "Right click the token to see the enchanter's work and what would help it.")
+                    .withStyle(ChatFormatting.GRAY));
         }
         return List.copyOf(messages);
     }
@@ -57,6 +61,43 @@ public final class BuildingRegistrationMessages {
                 .withStyle(ChatFormatting.GOLD);
     }
 
+    /** A Kitchen: what its stoves mean for the cook, best one first, or that none of them cooks food. */
+    public static List<Component> forKitchen(com.alex.test.village.building.KitchenBuilding kitchen) {
+        List<Component> messages = new ArrayList<>();
+        messages.add(Tr.c("chat.dynamicvillages.building.registered", "[Village] %s registered.",
+                BuildingRequirements.name(TokenType.KITCHEN)).withStyle(ChatFormatting.GREEN));
+        boolean campfire = kitchen.getHeatPos(com.alex.test.village.building.KitchenBuilding.HeatSource.CAMPFIRE) != null;
+        boolean smoker = kitchen.getHeatPos(com.alex.test.village.building.KitchenBuilding.HeatSource.SMOKER) != null;
+        boolean furnace = kitchen.getHeatPos(com.alex.test.village.building.KitchenBuilding.HeatSource.FURNACE) != null;
+        if (!campfire && !smoker && !furnace) {
+            messages.add(Tr.c("chat.dynamicvillages.building.kitchen.no_stove",
+                    "This blast furnace cooks no food. Add a campfire, a furnace or a smoker.")
+                    .withStyle(ChatFormatting.GOLD));
+            messages.add(kitchenWindow());
+            return List.copyOf(messages);
+        }
+        if (smoker || furnace) {
+            messages.add((smoker
+                    ? Tr.c("chat.dynamicvillages.building.kitchen.smoker",
+                            "Smoker: the fastest stove. It burns coal or logs from your Miner or Lumberjack.")
+                    : Tr.c("chat.dynamicvillages.building.kitchen.furnace",
+                            "Furnace: burns coal or logs from your Miner or Lumberjack."))
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        messages.add((campfire
+                ? Tr.c("chat.dynamicvillages.building.kitchen.campfire", "Campfire: slow, but needs no fuel.")
+                : Tr.c("chat.dynamicvillages.building.kitchen.add_campfire",
+                        "No coal or logs yet? Add a campfire, it needs no fuel."))
+                .withStyle(ChatFormatting.GRAY));
+        messages.add(kitchenWindow());
+        return List.copyOf(messages);
+    }
+
+    private static Component kitchenWindow() {
+        return Tr.c("chat.dynamicvillages.building.kitchen.window",
+                "Right click the token to see the room and what would help the cooks.").withStyle(ChatFormatting.GRAY);
+    }
+
     /**
      * A School: how many classes (one per lectern) and places it has, and one
      * short fix-it line when something is missing. Kept short for small screens.
@@ -71,6 +112,7 @@ public final class BuildingRegistrationMessages {
         if (lecterns.isEmpty()) {
             messages.add(Tr.c("chat.dynamicvillages.building.school.no_lectern",
                     "Put a lectern inside: one for each teacher.").withStyle(ChatFormatting.GOLD));
+            messages.add(schoolWindow());
             return List.copyOf(messages);
         }
         int desks = 0, places = 0, boxedIn = 0;
@@ -104,7 +146,13 @@ public final class BuildingRegistrationMessages {
             messages.add(Tr.c("chat.dynamicvillages.building.school.chairs",
                     "Chairs facing a lectern become desks.").withStyle(ChatFormatting.GRAY));
         }
+        messages.add(schoolWindow());
         return List.copyOf(messages);
+    }
+
+    private static Component schoolWindow() {
+        return Tr.c("chat.dynamicvillages.building.school.window",
+                "Right click the token to see the class and what would help it.").withStyle(ChatFormatting.GRAY);
     }
 
     /**
@@ -229,6 +277,8 @@ public final class BuildingRegistrationMessages {
                             + "its own, on a fence post or flat on a block.")
                     .withStyle(ChatFormatting.GRAY));
         }
+        messages.add(Tr.c("chat.dynamicvillages.building.stall.window",
+                "Right click the token to see the goods, the sales and what would help it.").withStyle(ChatFormatting.GRAY));
         return List.copyOf(messages);
     }
 
@@ -286,6 +336,18 @@ public final class BuildingRegistrationMessages {
                     .withStyle(ChatFormatting.GOLD));
         }
         return List.copyOf(messages);
+    }
+
+    /** A ready Golem Workshop: the floor golems are made on, the anvil, and a tip when nobody works there. */
+    public static List<Component> forGolemWorkshop(com.alex.test.village.building.GolemWorkshopBuilding workshop,
+                                                   boolean noSculptor) {
+        return List.copyOf(GolemWorkshopHelp.ready(workshop, noSculptor));
+    }
+
+    /** One line after an anvil came or went in a Golem Workshop that works. */
+    public static Component forGolemWorkshopUpdate(com.alex.test.village.building.GolemWorkshopBuilding workshop) {
+        return workshop.anvil() == null ? GolemWorkshopHelp.anvil(workshop)
+                : Component.literal("[Village] ").append(GolemWorkshopHelp.anvil(workshop)).withStyle(ChatFormatting.GRAY);
     }
 
     /** One line after a target or fletching table came or went in a registered range. */

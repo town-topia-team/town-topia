@@ -12,6 +12,7 @@ import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -61,13 +62,15 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     /**
      * Everything the screen opens with. {@code border} is minX, minZ, maxX, maxZ, or null
      * while the village has no map yet; {@code villageId} is null for a Builder without a village.
+     * {@code villagerUuid} is his lasting id: {@code villagerId} is a new number each time he is loaded.
      */
-    public record Snapshot(int villagerId, @Nullable UUID villageId, @Nullable int[] border, int level,
+    public record Snapshot(int villagerId, UUID villagerUuid, @Nullable UUID villageId, @Nullable int[] border, int level,
                            List<BuildingRow> buildings, Set<String> buildingTypes,
                            List<List<GenericSettingsMenu.RowLine>> settings) {
 
         public void write(FriendlyByteBuf buffer) {
             buffer.writeVarInt(villagerId);
+            buffer.writeUUID(villagerUuid);
             buffer.writeBoolean(villageId != null);
             if (villageId != null) buffer.writeUUID(villageId);
             buffer.writeBoolean(border != null);
@@ -84,8 +87,9 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
             // Round 4 appends the project queue here.
         }
 
-        static Snapshot read(FriendlyByteBuf buffer) {
+        public static Snapshot read(FriendlyByteBuf buffer) {
             int villagerId = buffer.readVarInt();
+            UUID villagerUuid = buffer.readUUID();
             UUID villageId = buffer.readBoolean() ? buffer.readUUID() : null;
             int[] border = null;
             if (buffer.readBoolean()) {
@@ -100,7 +104,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
             for (int i = 0; i < types; i++) buildingTypes.add(buffer.readUtf(64));
             // Kept changeable: the Settings tab updates them in place as the player clicks.
             List<List<GenericSettingsMenu.RowLine>> settings = GenericSettingsMenu.readLinesFor(Profession.BUILDER, buffer);
-            return new Snapshot(villagerId, villageId, border, level, List.copyOf(buildings),
+            return new Snapshot(villagerId, villagerUuid, villageId, border, level, List.copyOf(buildings),
                     Set.copyOf(buildingTypes), settings);
         }
     }
@@ -193,8 +197,15 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
         }
     }
 
-    private final Snapshot snapshot;
+    /** How often a desk opened before the village had its map looks for it, and how long the saved buildings get to come back. */
+    private static final int MAP_LOOK_TICKS = 20, MAP_SETTLE_TICKS = 40;
+
+    private Snapshot snapshot;
     @Nullable private final NpcEntity villager;
+    /** Server side: who has the desk open, and ticks until the next look for the village's map. */
+    @Nullable private final Player viewer;
+    private int mapLook = MAP_LOOK_TICKS;
+    private boolean mapSeen;
     private final CopyInbox copyInbox = new CopyInbox();
     private final UndergroundFloors floors = new UndergroundFloors();
     /** Client side: the Projects tab's rows; null until the server sends them. */
@@ -210,6 +221,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     public BuilderDeskMenu(int id, Inventory inventory, NpcEntity villager, Snapshot snapshot) {
         super(DynamicVillages.BUILDER_DESK_MENU.get(), id);
         this.villager = villager;
+        this.viewer = inventory.player;
         this.snapshot = snapshot;
     }
 
@@ -217,7 +229,32 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
     public BuilderDeskMenu(int id, Inventory inventory, RegistryFriendlyByteBuf buffer) {
         super(DynamicVillages.BUILDER_DESK_MENU.get(), id);
         this.villager = null;
+        this.viewer = null;
         this.snapshot = Snapshot.read(buffer);
+    }
+
+    /** Server, every tick: a desk opened before the village had its map gets it as soon as it is made. */
+    @Override
+    public void broadcastChanges() {
+        super.broadcastChanges();
+        if (snapshot.border() != null || villager == null || !(viewer instanceof ServerPlayer player) || --mapLook > 0) return;
+        mapLook = MAP_LOOK_TICKS;
+        VillageManager village = TradesmanSalePolicy.villageOf(villager);
+        if (village == null || village.borderBounds() == null) return;
+        if (!mapSeen) {
+            // The map comes first, the saved buildings a few ticks later.
+            mapSeen = true;
+            mapLook = MAP_SETTLE_TICKS;
+            return;
+        }
+        mapReady(snapshot(villager));
+        BuilderDeskPayloads.sendMap(player, this, villager);
+    }
+
+    /** The village with its map, for the opening data without one. The settings stay: their tab changes them in place. */
+    public void mapReady(Snapshot now) {
+        snapshot = new Snapshot(snapshot.villagerId(), snapshot.villagerUuid(), now.villageId(), now.border(), now.level(),
+                now.buildings(), now.buildingTypes(), snapshot.settings());
     }
 
     /** Reads the village as it is now. Server only. */
@@ -228,7 +265,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
         }
         VillageManager village = TradesmanSalePolicy.villageOf(villager);
         if (village == null) {
-            return new Snapshot(villager.getId(), null, null, level, List.of(), Set.of(),
+            return new Snapshot(villager.getId(), villager.getUUID(), null, null, level, List.of(), Set.of(),
                     GenericSettingsMenu.currentLines(villager));
         }
         AABB box = village.borderBounds();
@@ -244,7 +281,7 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
             rows.add(new BuildingRow(building.getItemFrameId(), building.getDisplayName(), simple,
                     building.shellMin(), building.shellMax(), building.getDoorPos()));
         }
-        return new Snapshot(villager.getId(), village.getVillageId(), border, level, List.copyOf(rows),
+        return new Snapshot(villager.getId(), villager.getUUID(), village.getVillageId(), border, level, List.copyOf(rows),
                 Set.copyOf(types), GenericSettingsMenu.currentLines(villager));
     }
 
@@ -254,6 +291,11 @@ public final class BuilderDeskMenu extends AbstractContainerMenu implements NpcU
 
     public int villagerId() {
         return snapshot.villagerId();
+    }
+
+    /** The Builder's lasting id: a plan that comes back finds its desk by it. */
+    public UUID villagerUuid() {
+        return snapshot.villagerUuid();
     }
 
     /** The Builder this desk belongs to; server side only (null on the client). */

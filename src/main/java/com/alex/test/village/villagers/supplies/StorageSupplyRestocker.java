@@ -10,10 +10,13 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.stats.DietMemory;
 import com.alex.test.village.stats.FoodCatalog;
+import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.villagers.farmer.FarmerInventory;
 import com.alex.test.village.villagers.rancher.RancherFeedReserve;
 import com.alex.test.village.villagers.tools.ProfessionToolRequirement;
 import com.alex.test.village.villagers.tools.ToolUpgradeHelper;
+import com.alex.test.village.villagers.tradesman.behavior.TradesmanActivity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -21,7 +24,7 @@ import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Comparator;
+
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -77,216 +80,168 @@ public final class StorageSupplyRestocker {
     }
 
     /**
-     * Fill the carried food reserve up to {@link ProfessionSupplyRules#FOOD_TARGET}
-     * from anywhere in {@code storage}.
-     *
-     * <p>One food type is preferred: first more of what the villager already
-     * carries, then whatever the storage holds most of. Only when that type
-     * runs out does it switch to the next, and never so far that the villager
-     * carries more than {@link #MAX_FOOD_TYPES} different foods.
+     * Food for the pack, taken while the villager is at {@code storage} anyway: up to five different
+     * foods, real meals first ({@link LunchPacker}). Crops it carries go back on the shelf where it
+     * can have real meals instead. Nobody comes here for that alone (user 12-25).
      */
     public static int restockFood(Activity.Context ctx, StorageBuilding storage) {
-        int currentFood = countCarriedFood(ctx);
-        int needed = ProfessionSupplyRules.FOOD_TARGET - currentFood;
-        if (needed <= 0) return 0;
+        List<LunchPacker.Food<Item>> foods = foods(ctx, storage);
+        foods.sort(LunchPacker.GOES_IN_FIRST);
+        int[] after = LunchPacker.plan(foods, people(ctx), kindsAllowed(ctx), plantingFood(ctx));
+        int before = lunchCount(ctx);
+        // A tradesman's crops may be on their way to the merchant: what is left goes back in the evening.
+        boolean keepsCrops = ctx.npc().getProfession() == Profession.TRADESMAN;
+        int wanted = 0, handedIn = 0, taken = 0;
+        for (int i = 0; i < after.length; i++) {
+            wanted += after[i];
+            int back = foods.get(i).carried() - after[i];
+            if (back > 0 && !keepsCrops) handedIn += handIn(ctx, storage, foods.get(i).item(), back);
+        }
+        for (int i = 0; i < after.length; i++) {
+            int more = after[i] - foods.get(i).carried();
+            if (more > 0) taken += withdrawFood(ctx, storage, foods.get(i).item(), more);
+        }
+        // A chest gave less than it seemed to hold: crops for the rest, or it leaves with less than it had.
+        int missing = Math.min(wanted, before) - (before - handedIn + taken);
+        for (LunchPacker.Food<Item> food : foods) {
+            if (missing <= 0) break;
+            if (food.kind() != LunchPacker.Kind.CROP) continue;
+            int got = withdrawFood(ctx, storage, food.item(), missing);
+            missing -= got;
+            taken += got;
+        }
+        if (handedIn + taken > 0) {
+            ctx.brain().diary().log(String.format(
+                    "%s supplies  restocked %dx food from storage, handed in %d (now carrying %d)",
+                    VillagerDiary.ts(ctx.level()), taken, handedIn, before - handedIn + taken));
+        }
+        return handedIn + taken;
+    }
 
-        // Same rule as FetchFromStorageActivity: what the Stock tab holds back
-        // (the player's dishes, ingredients for its rows) is not a meal.
+    /**
+     * What this villager may have for lunch: everything on the shelves it may take (what the Stock
+     * tab holds back is not a meal, same rule as FetchFromStorageActivity) and all it carries.
+     */
+    private static List<LunchPacker.Food<Item>> foods(Activity.Context ctx, StorageBuilding storage) {
         StockReserves reserves = StockReserves.get(ctx.level().getServer());
-        Map<Item, Integer> onShelves = foodOnShelves(ctx, storage, reserves);
-        if (onShelves.isEmpty()) return 0;
-        // A fair share while food is short: see fairFoodTarget.
-        needed = Math.min(needed, fairFoodTarget(ctx, onShelves, currentFood) - currentFood);
-        if (needed <= 0) return 0;
-        // Raw meat and fish are the cook's to cook while one works with a
-        // station for them. Only when storage has nothing else does a
-        // villager take them anyway.
-        if (ctx.mgr() != null && com.alex.test.village.villagers.cook.behavior.CookActivity
-                .cookWaitsForRawFood(ctx.mgr(), ctx.level().getGameTime())) {
-            Map<Item, Integer> cooked = new HashMap<>(onShelves);
-            cooked.keySet().removeIf(com.alex.test.village.villagers.cook.behavior.CookActivity::isRawForCook);
-            if (!cooked.isEmpty()) onShelves = cooked;
-        }
-        // A rancher's carrots are the pigs' (RancherFeedReserve), fetched on
-        // purpose like the others' wheat. Only with nothing else on the
-        // shelves does it take some as lunch.
+        Profession profession = ctx.npc().getProfession();
+        Map<Item, Integer> onShelves = storage.countResourceByItem(ctx.level(), StorageBuilding.ResourceType.FOOD,
+                item -> reserves.free(ctx.mgr(), ctx.level(), item, profession) <= 0);
+        // Raw meat and fish are the cook's to cook while one works with a stove; a hungry
+        // villager with nothing else to take still takes some.
+        boolean cookWaits = ctx.mgr() != null && CookActivity.cookWaitsForRawFood(ctx.mgr(), ctx.level().getGameTime());
+        // A rancher's carrots are the pigs' (RancherFeedReserve), fetched on purpose like the
+        // others' wheat: its lunch only when there is nothing else.
         Set<Item> feeds = RancherFeedReserve.feeds(ctx.npc());
-        if (!feeds.isEmpty()) {
-            Map<Item, Integer> lunch = new HashMap<>(onShelves);
-            lunch.keySet().removeAll(feeds);
-            if (!lunch.isEmpty()) onShelves = lunch;
-        }
-        Map<Item, Integer> stocked = onShelves;
-
-        Map<Item, Integer> carried = carriedFoodByType(ctx);
-        List<Item> order = new ArrayList<>();
-        carried.entrySet().stream()
-                .filter(e -> stocked.containsKey(e.getKey()))
-                .sorted(Map.Entry.<Item, Integer>comparingByValue().reversed())
-                .forEach(e -> order.add(e.getKey()));
-        // Poor food last: a chest of zombie drops outnumbers the bread but
-        // should not become the reserve while anything better is on offer.
-        // Then what the villager would most like to eat next (taste, variety,
-        // its likes), and only then whatever there is most of.
         DietMemory diet = ctx.brain().needs().diet;
         diet.ensureRolled(ctx.npc().getRandom());
-        stocked.entrySet().stream()
-                .filter(e -> !carried.containsKey(e.getKey()))
-                .sorted(Comparator.<Map.Entry<Item, Integer>>comparingInt(
-                                e -> POOR_FOOD.contains(e.getKey()) ? 1 : 0)
-                        .thenComparing(e -> -(FoodCatalog.baseTaste(e.getKey())
-                                + diet.adjustment(e.getKey())))
-                        .thenComparing(Map.Entry.<Item, Integer>comparingByValue().reversed()))
-                .forEach(e -> order.add(e.getKey()));
-        int eaters = Math.max(1, ctx.mgr() != null ? ctx.mgr().getVillagers().size() : 1);
-
-        // Spread the reserve over up to three foods so meals can vary: first
-        // an even share of each (16 over three types is six each), then the
-        // rest from whichever of those still has stock.
-        int typesHeld = Math.min(MAX_FOOD_TYPES, Math.max(1, (int) order.stream()
-                .filter(item -> carried.containsKey(item) || stocked.getOrDefault(item, 0) > 0)
-                .count()));
-        typesHeld = Math.max(typesHeld, Math.min(MAX_FOOD_TYPES, carried.size()));
-        int perType = (ProfessionSupplyRules.FOOD_TARGET + typesHeld - 1) / typesHeld;
-        Map<Item, Integer> held = new HashMap<>(carried);
-        int newTypesAllowed = Math.max(0, MAX_FOOD_TYPES - carried.size());
-        int moved = 0;
-        for (int pass = 0; pass < 2 && needed > 0; pass++) {
-            for (Item item : order) {
-                if (needed <= 0) break;
-                boolean newType = !held.containsKey(item);
-                // The second pass only tops up foods already chosen.
-                if (newType && (pass == 1 || newTypesAllowed <= 0)) continue;
-                int limit = Math.min(needed, reserves.free(ctx.mgr(), ctx.level(), item, ctx.npc().getProfession()));
-                if (pass == 0) limit = Math.min(limit, Math.max(0, perType - held.getOrDefault(item, 0)));
-                // Pie, cake, rabbit stew and golden food: a fair share each, so the
-                // first villager at the chest does not walk off with all of it.
-                if (FoodCatalog.isRationed(item)) {
-                    int share = Math.max(1, (stocked.get(item) + eaters - 1) / eaters);
-                    limit = Math.min(limit, Math.max(0, share - held.getOrDefault(item, 0)));
-                }
-                if (limit <= 0) continue;
-                int took = withdrawFood(ctx, storage, item, limit);
-                if (took <= 0) continue;
-                moved += took;
-                needed -= took;
-                held.merge(item, took, Integer::sum);
-                if (newType) newTypesAllowed--;
-            }
+        Map<Item, Integer> carried = carriedFoodByType(ctx);
+        Set<Item> all = new LinkedHashSet<>(onShelves.keySet());
+        all.addAll(carried.keySet());
+        List<LunchPacker.Food<Item>> foods = new ArrayList<>();
+        boolean onlyFeed = true;
+        for (Item item : all) {
+            LunchPacker.Kind kind = kind(item, cookWaits);
+            int stock = Math.min(onShelves.getOrDefault(item, 0),
+                    reserves.free(ctx.mgr(), ctx.level(), item, profession));
+            if (stock > 0 && kind != LunchPacker.Kind.LAST && !feeds.contains(item)) onlyFeed = false;
+            foods.add(new LunchPacker.Food<>(item, kind, FoodCatalog.baseTaste(item) + diet.adjustment(item),
+                    Math.max(0, stock), carried.getOrDefault(item, 0), FoodCatalog.isRationed(item)));
         }
-        if (moved == 0) return 0;
-
-        ctx.brain().diary().log(String.format(
-                "%s supplies  restocked %dx food from storage (now carrying %d)",
-                VillagerDiary.ts(ctx.level()), moved, currentFood + moved));
-        return moved;
+        if (!onlyFeed && !feeds.isEmpty()) {
+            foods.replaceAll(food -> !feeds.contains(food.item()) ? food : new LunchPacker.Food<>(food.item(),
+                    LunchPacker.Kind.LAST, food.liking(), food.stock(), food.carried(), food.rationed()));
+        }
+        return foods;
     }
 
-    /** The fewest a villager may take when food is short: two meals, so a trip is worth it. */
-    private static final int MIN_FAIR_SHARE = 2;
+    private static LunchPacker.Kind kind(Item item, boolean cookWaits) {
+        ItemStack sample = new ItemStack(item);
+        FoodCatalog.Tier tier = FoodCatalog.tier(sample, VillageItemOwnership.villagerFood(sample, null));
+        if (tier == FoodCatalog.Tier.SPOILED || cookWaits && CookActivity.isRawForCook(item)) {
+            return LunchPacker.Kind.LAST;
+        }
+        if (FoodCatalog.isRealMeal(item)) return LunchPacker.Kind.MEAL;
+        return tier == FoodCatalog.Tier.TREAT ? LunchPacker.Kind.TREAT : LunchPacker.Kind.CROP;
+    }
 
-    /** Food on {@code storage}'s shelves this villager may take as a meal, by item. */
-    private static Map<Item, Integer> foodOnShelves(Activity.Context ctx, StorageBuilding storage,
-                                                    StockReserves reserves) {
-        return storage.countResourceByItem(ctx.level(), StorageBuilding.ResourceType.FOOD,
-                item -> reserves.free(ctx.mgr(), ctx.level(), item, ctx.npc().getProfession()) <= 0);
+    /** How many different foods fit without taking the room for the work. */
+    private static int kindsAllowed(Activity.Context ctx) {
+        Profession profession = ctx.npc().getProfession();
+        // A cook needs its slots for ingredients and comes back here several times a day.
+        int most = profession == Profession.COOK ? LunchPacker.SURE_KINDS : LunchPacker.MAX_KINDS;
+        return LunchPacker.kinds(lunchSlots(ctx), freeSlots(ctx), most, profession == Profession.FARMER);
+    }
+
+    private static int freeSlots(Activity.Context ctx) {
+        int free = 0;
+        for (ItemStack stack : ctx.npc().getInventory().getSlots()) if (stack.isEmpty()) free++;
+        return free;
+    }
+
+    /** Different foods with a slot of their own; lunch on top of planting carrots leaves no slot free when it goes. */
+    private static int lunchSlots(Activity.Context ctx) {
+        Set<Item> foods = new java.util.HashSet<>();
+        InventoryManager inventory = ctx.npc().getInventory();
+        int[] forWork = heldForWork(ctx);
+        for (int slot = 0; slot < forWork.length; slot++) {
+            ItemStack stack = inventory.getSlot(slot);
+            if (forWork[slot] == 0 && inventory.mayUse(stack)
+                    && VillageItemOwnership.villagerFood(stack, ctx.npc()) != null) foods.add(stack.getItem());
+        }
+        return foods.size();
     }
 
     /**
-     * How much food this villager may carry after a storage visit: the full
-     * {@link ProfessionSupplyRules#FOOD_TARGET} while the shelves hold plenty,
-     * otherwise an even share of what is there (with what it already carries)
-     * among the village's eaters, at least {@link #MIN_FAIR_SHARE}.
-     *
-     * <p>Until 0.1.3 every visit topped the pack up to 16. A town of 23 needs
-     * 368 meals in storage before everyone has a full pack, so while food was
-     * short the first few villagers at the chest carried it all off and the
-     * rest found it empty and starved beside full pockets: the "starving
-     * village" reports. Fancy food keeps its own, stricter share (isRationed).
+     * Pieces of a food that does not stack (a cake, a player's stew) that may go in, a slot each: the
+     * slots over the ones the work needs, or the first piece of it. A farmer's harvest that does not
+     * fit falls on the ground.
      */
-    public static int fairFoodTarget(Activity.Context ctx, Map<Item, Integer> onShelves, int carried) {
-        int eaters = Math.max(1, ctx.mgr() != null ? ctx.mgr().getVillagers().size() : 1);
-        long pool = (long) carried;
-        for (int n : onShelves.values()) pool += n;
-        int share = (int) Math.min(ProfessionSupplyRules.FOOD_TARGET, (pool + eaters - 1) / eaters);
-        return Math.max(MIN_FAIR_SHARE, share);
+    private static int roomUnstacked(Activity.Context ctx, Item item) {
+        int forWork = ctx.npc().getProfession() == Profession.FARMER ? 1 : LunchPacker.WORK_SLOTS;
+        return Math.max(carriedFoodByType(ctx).containsKey(item) ? 0 : 1, freeSlots(ctx) - forWork);
     }
 
-    /** {@link #fairFoodTarget} for {@code storage}'s shelves as they are now. */
+    private static int people(Activity.Context ctx) {
+        return Math.max(1, ctx.mgr() != null ? ctx.mgr().getVillagers().size() : 1);
+    }
+
+    /**
+     * How much food this villager may carry after a storage visit: a full pack while the shelves hold
+     * plenty, else a fair share of what is there among the village's eaters.
+     *
+     * <p>Until 0.1.3 every visit topped the pack up to 16. A town of 23 needs 368 meals in storage
+     * before everyone has a full pack, so while food was short the first few villagers at the chest
+     * carried it all off and the rest found it empty and starved beside full pockets.
+     */
     public static int fairFoodTarget(Activity.Context ctx, StorageBuilding storage) {
-        StockReserves reserves = StockReserves.get(ctx.level().getServer());
-        return fairFoodTarget(ctx, foodOnShelves(ctx, storage, reserves), countCarriedFood(ctx));
+        int onShelves = 0, carried = 0;
+        for (LunchPacker.Food<Item> food : foods(ctx, storage)) {
+            carried += food.carried();
+            if (food.kind() != LunchPacker.Kind.LAST) onShelves += food.stock();
+        }
+        return LunchPacker.target(onShelves, carried, people(ctx));
     }
 
-    /**
-     * A farmer keeps its own crops as lunch between storage visits (see
-     * {@code DepositActivity}), so it never walks to storage only to bank
-     * carrots and take carrots back. At the chest anyway, it would rather eat
-     * something better: each own crop that storage has tastier food than
-     * (to this villager's taste, poor food never counts) goes in, and
-     * {@link #restockFood} then fills the lunch from storage as usual. Other
-     * own crops are not counted as better: their taste shifts with what was
-     * eaten lately, and the farmer would swap them back and forth.
-     *
-     * @return items handed in
-     */
-    public static int handInOwnCropsForBetterFood(Activity.Context ctx, StorageBuilding storage) {
-        NpcEntity npc = ctx.npc();
-        if (npc.getProfession() != Profession.FARMER || storage == null) return 0;
-        InventoryManager inventory = npc.getInventory();
-        Set<Item> ownCrops = new LinkedHashSet<>();
-        for (ItemStack stack : inventory.getSlots()) {
-            if (isOwnCropLunch(npc, inventory, stack)) ownCrops.add(stack.getItem());
+    /** Up to {@code max} of a food from the pack back into storage; what it carries for its work stays. */
+    private static int handIn(Activity.Context ctx, StorageBuilding storage, Item item, int max) {
+        InventoryManager inventory = ctx.npc().getInventory();
+        int[] forWork = heldForWork(ctx);
+        int back = 0;
+        for (int slot = 0; slot < InventoryManager.SIZE && back < max; slot++) {
+            ItemStack stack = inventory.getSlot(slot);
+            if (!stack.is(item) || !inventory.mayUse(stack)) continue;
+            int offer = Math.min(max - back, stack.getCount() - forWork[slot]);
+            if (offer <= 0) continue;
+            ItemStack out = stack.copyWithCount(offer);
+            storage.depositItems(ctx.level(), out);
+            int gone = offer - out.getCount();
+            if (gone <= 0) continue;
+            inventory.reduceSlot(slot, gone);
+            back += gone;
         }
-        if (ownCrops.isEmpty()) return 0;
-
-        StockReserves reserves = StockReserves.get(ctx.level().getServer());
-        Map<Item, Integer> stocked = storage.countResourceByItem(
-                ctx.level(), StorageBuilding.ResourceType.FOOD,
-                item -> reserves.free(ctx.mgr(), ctx.level(), item, npc.getProfession()) <= 0);
-        DietMemory diet = ctx.brain().needs().diet;
-        diet.ensureRolled(npc.getRandom());
-        float bestInStorage = Float.NEGATIVE_INFINITY;
-        for (Item item : stocked.keySet()) {
-            if (POOR_FOOD.contains(item)
-                    || ProfessionSupplyRules.isProfessionProduct(npc, new ItemStack(item))) continue;
-            bestInStorage = Math.max(bestInStorage, FoodCatalog.baseTaste(item) + diet.adjustment(item));
-        }
-
-        int moved = 0;
-        for (Item crop : ownCrops) {
-            if (FoodCatalog.baseTaste(crop) + diet.adjustment(crop) >= bestInStorage) continue;
-            int handedIn = 0;
-            for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
-                ItemStack stack = inventory.getSlot(slot);
-                if (!stack.is(crop) || !isOwnCropLunch(npc, inventory, stack)) continue;
-                int carried = stack.getCount();
-                boolean allFit = storage.depositItems(ctx.level(), stack);
-                handedIn += carried - stack.getCount();
-                if (allFit) inventory.setSlot(slot, ItemStack.EMPTY);
-            }
-            if (handedIn <= 0) continue;
-            moved += handedIn;
-            ctx.brain().diary().log(String.format(
-                    "%s supplies  handed in %dx %s for tastier food",
-                    VillagerDiary.ts(ctx.level()), handedIn, crop.getDescriptionId()));
-        }
-        return moved;
+        return back;
     }
-
-    /** One of the farmer's own crops, carried as food and not kept as seed. */
-    private static boolean isOwnCropLunch(NpcEntity npc, InventoryManager inventory, ItemStack stack) {
-        return !stack.isEmpty() && inventory.mayUse(stack) && VillageItemOwnership.villagerFood(stack, npc) != null
-                && ProfessionSupplyRules.isProfessionProduct(npc, stack)
-                && !com.alex.test.village.villagers.farmer.FarmerInventory.isKeptSupply(npc, stack);
-    }
-
-    /** Most different foods a villager's reserve is spread over. */
-    private static final int MAX_FOOD_TYPES = 3;
-
-    /** Edible, but only worth carrying when nothing better is stocked. */
-    private static final Set<Item> POOR_FOOD = Set.of(
-            Items.ROTTEN_FLESH, Items.SPIDER_EYE, Items.POISONOUS_POTATO, Items.PUFFERFISH);
 
     /** Up to {@code max} of {@code item} from any chest in the storage, straight into the inventory. */
     private static int withdrawFood(Activity.Context ctx, StorageBuilding storage, Item item, int max) {
@@ -302,6 +257,7 @@ public final class StorageSupplyRestocker {
             ItemStack first = storage.peekItemFromChest(ctx.level(), pos, wanted);
             if (first.isEmpty()) continue;
             int room = Math.min(max - took, inventory.capacityFor(first));
+            if (first.getMaxStackSize() == 1) room = Math.min(room, roomUnstacked(ctx, item));
             // Another chest may hold a kind of this food that does fit.
             if (room <= 0) continue;
             ItemStack taken = storage.withdrawItemFromChest(ctx.level(), pos, wanted, room);
@@ -316,6 +272,7 @@ public final class StorageSupplyRestocker {
                 break;
             }
             took += taken.getCount();
+            com.alex.test.village.brain.PlayerGifts.tookFood(ctx, pos, taken);
         }
         return took;
     }
@@ -323,15 +280,68 @@ public final class StorageSupplyRestocker {
     private static Map<Item, Integer> carriedFoodByType(Activity.Context ctx) {
         Map<Item, Integer> counts = new HashMap<>();
         InventoryManager inventory = ctx.npc().getInventory();
-        int[] forAnimals = RancherFeedReserve.heldBack(ctx.npc());
-        for (int slot = 0; slot < forAnimals.length; slot++) {
+        int[] forWork = heldForWork(ctx);
+        for (int slot = 0; slot < forWork.length; slot++) {
             ItemStack stack = inventory.getSlot(slot);
-            int lunch = stack.getCount() - forAnimals[slot];
+            int lunch = stack.getCount() - forWork[slot];
             if (lunch > 0 && inventory.mayUse(stack) && VillageItemOwnership.villagerFood(stack, ctx.npc()) != null) {
                 counts.merge(stack.getItem(), lunch, Integer::sum);
             }
         }
         return counts;
+    }
+
+    /** Lunch in the pack: food that is not there for the work. */
+    private static int lunchCount(Activity.Context ctx) {
+        int count = 0;
+        for (int n : carriedFoodByType(ctx).values()) count += n;
+        return count;
+    }
+
+    /** Food a farmer carries for planting, which it eats when it has nothing else. */
+    private static int plantingFood(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (npc.getProfession() != Profession.FARMER) return 0;
+        int[] forWork = heldForWork(ctx);
+        int count = 0;
+        for (int slot = 0; slot < forWork.length; slot++) {
+            ItemStack stack = npc.getInventory().getSlot(slot);
+            if (forWork[slot] > 0 && VillageItemOwnership.villagerFood(stack, npc) != null) count += forWork[slot];
+        }
+        return count;
+    }
+
+    /**
+     * Units of each pack slot that are no lunch: a rancher's feed, a cook's ingredients
+     * ({@link WorkFood}), a tradesman's sell box goods, which are the player's (as {@code
+     * EatActivity.setAside}), and a farmer's carrots and potatoes for planting. Those 16 of each counted
+     * as a full lunch, so a farmer that grew carrots never took anything else to eat (12-25). It
+     * still eats them when it has nothing else, and does not walk to storage while it has them
+     * ({@link #countCarriedFood}).
+     */
+    private static int[] heldForWork(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        InventoryManager inventory = npc.getInventory();
+        int[] aside = new int[InventoryManager.SIZE];
+        if (npc.getProfession() == Profession.TRADESMAN) {
+            Map<Item, Integer> forBox = new HashMap<>(TradesmanActivity.sellBoxHoldings(npc, ctx.level().getGameTime()));
+            for (int slot = 0; slot < aside.length && !forBox.isEmpty(); slot++) {
+                ItemStack stack = inventory.getSlot(slot);
+                int left = forBox.getOrDefault(stack.getItem(), 0);
+                if (left <= 0 || !VillageItemOwnership.mayTrade(stack, ctx.mgr())) continue;
+                aside[slot] = Math.min(left, stack.getCount());
+                forBox.put(stack.getItem(), left - aside[slot]);
+            }
+            return aside;
+        }
+        if (npc.getProfession() != Profession.FARMER) return WorkFood.heldBack(npc);
+        Map<Item, Integer> kept = new HashMap<>();
+        for (int slot = 0; slot < aside.length; slot++) {
+            ItemStack stack = inventory.getSlot(slot);
+            if (stack.isEmpty() || !inventory.mayUse(stack) || !FarmerInventory.isKeptSupply(npc, stack)) continue;
+            aside[slot] = FarmerInventory.plantingReserveToKeep(stack.getItem(), stack.getCount(), kept);
+        }
+        return aside;
     }
 
     private static int restockTools(
@@ -375,6 +385,7 @@ public final class StorageSupplyRestocker {
                 return 0;
             }
             requirement.onAcquireSuccess(ctx);
+            com.alex.test.village.brain.PlayerGifts.kept(ctx.npc());
             logTool(ctx, "took", tool);
             return 1;
         }
@@ -382,24 +393,26 @@ public final class StorageSupplyRestocker {
         // The old tool goes into this storage; the villager never keeps it.
         if (!ToolUpgradeHelper.upgradeAt(ctx, storage, requirement)) return 0;
         requirement.onAcquireSuccess(ctx);
+        com.alex.test.village.brain.PlayerGifts.kept(ctx.npc());
         int working = ToolUpgradeHelper.workingToolSlot(ctx, requirement);
         if (working >= 0) logTool(ctx, "upgraded to", inventory.getSlot(working));
         return 1;
     }
 
     /**
-     * Food items this villager carries and may eat: its personal reserve. A
-     * rancher's feed for its animals (RancherFeedReserve) is not part of it.
+     * Food items this villager carries and may eat: its personal reserve, what decides whether it
+     * goes for food. A rancher's feed for its animals and a cook's ingredients (WorkFood) are not
+     * part of it; a farmer's planting carrots are.
      */
     public static int countCarriedFood(Activity.Context ctx) {
         InventoryManager inventory = ctx.npc().getInventory();
-        int[] forAnimals = RancherFeedReserve.heldBack(ctx.npc());
+        int[] forWork = WorkFood.heldBack(ctx.npc());
         int count = 0;
-        for (int slot = 0; slot < forAnimals.length; slot++) {
+        for (int slot = 0; slot < forWork.length; slot++) {
             ItemStack stack = inventory.getSlot(slot);
             if (inventory.mayUse(stack)
                     && VillageItemOwnership.villagerFood(stack, ctx.npc()) != null) {
-                count += stack.getCount() - forAnimals[slot];
+                count += stack.getCount() - forWork[slot];
             }
         }
         return count;

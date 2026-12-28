@@ -556,6 +556,10 @@ public final class ClaimLock {
         refuseTouch(event, event.getTarget());
     }
 
+    private static boolean worksCopper(net.minecraft.world.item.ItemStack held) {
+        return held.is(net.minecraft.world.item.Items.HONEYCOMB) || held.canPerformAction(net.neoforged.neoforge.common.ItemAbilities.AXE_SCRAPE);
+    }
+
     private static void refuseTouch(PlayerInteractEvent event, Entity target) {
         // Round 8: a pen animal is not led away, sheared, milked, fed or ridden without the right.
         if (target instanceof Animal && refusedCreature(event.getEntity(), target)
@@ -565,7 +569,8 @@ public final class ClaimLock {
             if (event instanceof PlayerInteractEvent.EntityInteractSpecific specific) specific.setCancellationResult(InteractionResult.FAIL);
             return;
         }
-        Act act = touchAct(target);
+        // Scraping and waxing a copper golem is work on the land, like stripping a log.
+        Act act = target instanceof com.alex.test.village.golem.copper.CopperGolemEntity && worksCopper(event.getItemStack()) ? Act.BUILD : touchAct(target);
         if (act == null) return;
         // A chest boat carries whoever clicks it; only a sneak-click (or a full boat) opens its chest.
         if (target instanceof ChestBoat && !event.getEntity().isSecondaryUseActive()
@@ -640,7 +645,7 @@ public final class ClaimLock {
             if (npc instanceof AbstractTravelerEntity || !npc.isVillageMember()) return false;
             village = npc.resolveVillageManager(level);
             act = Act.HARM_RESIDENT;
-        } else if (target instanceof IronGolem || target instanceof SnowGolem) {
+        } else if (target instanceof IronGolem || target instanceof SnowGolem || target instanceof com.alex.test.village.golem.copper.CopperGolemEntity) {
             village = ownedLandAt(VillageManagerRegistry.get(level.getServer()), level, target.blockPosition());
             act = Act.HARM_RESIDENT;
         } else if (target instanceof Animal) {

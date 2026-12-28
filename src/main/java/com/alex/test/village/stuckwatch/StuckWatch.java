@@ -400,7 +400,7 @@ public final class StuckWatch {
             ticks.stopStepping();
         }
         viewing = true;
-        BRAIN_HELD.putIfAbsent(model, model.isBrainSuspended());
+        BRAIN_HELD.putIfAbsent(model, model.isBrainHeld());
         model.setBrainSuspended(true);
         model.stopMoving();
         restoreDoors(level, point.doors());

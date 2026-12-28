@@ -81,7 +81,9 @@ final class DiaryRewind {
     private static boolean writtenAtOnce(String line) {
         if (timeOf(line) == Long.MIN_VALUE) return false;
         return switch (kindOf(line)) {
-            case KIND, "ATE", "WHY", "BANK", "CHOSE", "FEEL", "TALKED", "EVENT", "FELT", "PLAN", "READ" -> true;
+            case KIND, "ATE", "BANK", "CHOSE", "FEEL", "TALKED", "EVENT", "FELT", "PLAN", "READ", "PLAYER", "MOMENT", "HOUSE" -> true;
+            // Since 12-28 a trouble is written once it has lasted, dated back to when it began.
+            case "WHY" -> !line.endsWith("\tHELD");
             case "DO" -> line.endsWith("\tDO\tSLEEP") || line.contains("\tDO\tWAKE\t");
             default -> false;
         };

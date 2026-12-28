@@ -17,6 +17,11 @@ public final class ModBlockEntities {
             BLOCK_ENTITIES.register("discard_bin", () -> BlockEntityType.Builder
                     .of(DiscardBinBlockEntity::new, ModBlocks.DISCARD_BIN.get()).build(null));
 
+    @SuppressWarnings("DataFlowIssue")
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.alex.test.block.VillageBoardBlockEntity>> VILLAGE_BOARD =
+            BLOCK_ENTITIES.register("village_board", () -> BlockEntityType.Builder
+                    .of(com.alex.test.block.VillageBoardBlockEntity::new, ModBlocks.VILLAGE_BOARD.get()).build(null));
+
     private ModBlockEntities() {}
 
     public static void register(IEventBus modEventBus) {

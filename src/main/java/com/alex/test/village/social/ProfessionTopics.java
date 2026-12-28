@@ -40,6 +40,7 @@ public final class ProfessionTopics {
         SHOP_TALK.put(Profession.ENCHANTER,  ThoughtIcon.TOPIC_ENCHANTING);
         SHOP_TALK.put(Profession.TEACHER,    ThoughtIcon.TOPIC_LEARNING);
         SHOP_TALK.put(Profession.CARTOGRAPHER, ThoughtIcon.TOPIC_LEARNING);
+        SHOP_TALK.put(Profession.SCULPTOR,   ThoughtIcon.TOPIC_BUILDING);
         SHOP_TALK.put(Profession.TRADESMAN,  ThoughtIcon.TOPIC_TRADING);
         SHOP_TALK.put(Profession.CHILD,      ThoughtIcon.TOPIC_LEARNING);
     }
@@ -85,6 +86,8 @@ public final class ProfessionTopics {
                 case MAGE           -> ThoughtIcon.TOPIC_GUARDING;
                 case BLACKSMITH     -> ThoughtIcon.TOPIC_SMITHING;
                 case BUILDER      -> ThoughtIcon.TOPIC_BUILDING;
+                // Its golems keep the village safe.
+                case SCULPTOR       -> ThoughtIcon.TOPIC_GUARDING;
                 default             -> null;
             };
             case INJURY, CARED_FOR -> switch (helper) {

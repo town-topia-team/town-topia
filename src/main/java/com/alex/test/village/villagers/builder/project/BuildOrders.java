@@ -7,6 +7,8 @@ import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
+import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.building.StorageInventory;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintException;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
@@ -19,8 +21,12 @@ import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,11 +37,15 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -64,10 +74,12 @@ public final class BuildOrders {
 
     /** Players with an order on its way; one at a time. */
     private static final Set<UUID> PENDING = new HashSet<>();
+    /** The most cells of a finished order looked at each time its list is shown. */
+    private static final int MOST_LOOKED_AT = 4096;
 
-    /** The turned blueprint, its column heights and what it needs. */
+    /** The turned blueprint, its column heights and how many blocks it places. */
     private record Prepared(String name, int sizeX, int sizeY, int sizeZ, int[] low, int[] high, int blocks,
-                            Map<Item, Integer> materials, byte[] bytes) {}
+                            Blueprint turned, byte[] bytes) {}
 
     /**
      * May this player order for this Builder: the Builder is loaded and still a Builder, the
@@ -75,13 +87,26 @@ public final class BuildOrders {
      */
     @Nullable
     public static NpcEntity builderFor(ServerPlayer player, int villagerId) {
-        if (!(player.serverLevel().getEntity(villagerId) instanceof NpcEntity npc) || !npc.isAlive()
+        BuilderPlans.Plan plan = planFor(player, villagerId);
+        if (!(entityOf(player, villagerId, plan) instanceof NpcEntity npc) || !npc.isAlive()
                 || npc.getProfession() != Profession.BUILDER || !npc.canPlayerAccessSettings(player)) {
             return null;
         }
-        if (player.containerMenu instanceof BuilderDeskMenu desk && desk.villagerId() == villagerId) return npc;
+        if (plan != null) return npc;
+        return player.containerMenu instanceof BuilderDeskMenu desk && desk.villagerId() == villagerId ? npc : null;
+    }
+
+    /** The player's plan for placing, when it was handed out for this Builder; else null. */
+    @Nullable
+    private static BuilderPlans.Plan planFor(ServerPlayer player, int villagerId) {
         BuilderPlans.Plan plan = BuilderPlans.active(player);
-        return plan != null && !plan.copy && plan.villagerId == villagerId ? npc : null;
+        return plan != null && !plan.copy && plan.villagerId == villagerId ? plan : null;
+    }
+
+    /** The Builder a plan or an open desk names. A plan outlives his entity number: he gets a new one each time he is loaded. */
+    @Nullable
+    private static net.minecraft.world.entity.Entity entityOf(ServerPlayer player, int villagerId, @Nullable BuilderPlans.Plan plan) {
+        return plan != null ? player.serverLevel().getEntity(plan.villagerUuid) : player.serverLevel().getEntity(villagerId);
     }
 
     /** The Builder (null when it is out of sight) and its village, for an order or a storage count. */
@@ -94,16 +119,13 @@ public final class BuildOrders {
      */
     @Nullable
     public static Target targetFor(ServerPlayer player, int villagerId) {
-        BuilderPlans.Plan plan = BuilderPlans.active(player);
-        boolean planFor = plan != null && !plan.copy && plan.villagerId == villagerId;
-        net.minecraft.world.entity.Entity found = player.serverLevel().getEntity(villagerId);
-        boolean loaded = found instanceof NpcEntity && (!planFor || found.getUUID().equals(plan.villagerUuid));
-        if (loaded) {
+        BuilderPlans.Plan plan = planFor(player, villagerId);
+        if (entityOf(player, villagerId, plan) instanceof NpcEntity) {
             NpcEntity villager = builderFor(player, villagerId);
             VillageManager village = villager == null ? null : TradesmanSalePolicy.villageOf(villager);
             return village == null ? null : new Target(villager, village);
         }
-        if (!planFor || plan.villageId == null) return null;
+        if (plan == null || plan.villageId == null) return null;
         VillageManager village = com.alex.test.village.VillageManagerRegistry.get(player.server).get(plan.villageId);
         // Village claims round 7c: as builderFor, only the owner and their Officers order (the plan may predate a rank change).
         if (village == null || !com.alex.test.village.claims.ClaimLock.mayIn(player, village,
@@ -111,20 +133,68 @@ public final class BuildOrders {
         return new Target(null, village);
     }
 
-    /** How many of each item the village storage would give the Builder (after the player's reserves). */
+    /**
+     * How many of each item the village storage would give the Builder for one more order (after the player's
+     * reserves): what the orders already waiting need of it comes off.
+     */
     public static int[] storageCounts(ServerPlayer player, int villagerId, List<net.minecraft.world.item.Item> items) {
         Target target = targetFor(player, villagerId);
         if (target == null) return new int[0];
+        Map<Item, Integer> before = neededBefore(player.server, target, null);
         int[] out = new int[items.size()];
-        for (int i = 0; i < out.length; i++) out[i] = stored(target.village(), player.serverLevel(), items.get(i));
+        for (int i = 0; i < out.length; i++) {
+            out[i] = left(target, player.serverLevel(), items.get(i), before.getOrDefault(items.get(i), 0)).stored();
+        }
         return out;
+    }
+
+    /** What is there of one block for an order: in storage, in the Builder's pack, and given by players. */
+    private record Left(int stored, int carried, int given) {}
+
+    /** What is there of {@code item} once {@code before} of it went into other orders: he uses his pack first, then given ones, then storage. */
+    private static Left left(Target target, ServerLevel level, Item item, int before) {
+        int carried = target.villager() == null ? 0 : carried(target.villager(), item);
+        int given = GivenBlocks.get(level.getServer()).count(target.village().getVillageId(), item);
+        int stored = stored(target.village(), level, item);
+        int off = Math.min(before, carried);
+        carried -= off;
+        before -= off;
+        off = Math.min(before, given);
+        given -= off;
+        before -= off;
+        return new Left(Math.max(0, stored - before), carried, given);
+    }
+
+    /**
+     * What the orders that come before {@code project} still need, by item (null: all of them, for one more order).
+     * Not those that are paused, and none with Free Building on: he takes nothing for them.
+     */
+    private static Map<Item, Integer> neededBefore(MinecraftServer server, Target target, @Nullable BuildProjects.Project project) {
+        Map<Item, Integer> all = new HashMap<>();
+        if (target.villager() != null && FreeBuild.owner(target.villager()) != null) return all;
+        for (BuildProjects.Project order : BuildProjects.get(server).forVillage(target.village().getVillageId())) {
+            if (order == project) break;
+            if (order.paused) continue;
+            // Its site not counted yet: all its cells count as missing until they were looked at, which is right for a new one.
+            SiteTally tally = SiteTally.of(server, order);
+            if (tally != null) tally.missing().forEach((item, n) -> all.merge(item, n, Integer::sum));
+        }
+        return all;
     }
 
     /**
      * How many of {@code item} a Builder may take from the village's storage: the village's own
-     * (a player's blocks in a chest don't count), less what the Stock tab holds back.
+     * (a player's blocks in a chest don't count), less what the Stock tab holds back. Whatever does for
+     * it counts too ({@link BuildItems#all}).
      */
     public static int stored(VillageManager village, ServerLevel level, net.minecraft.world.item.Item item) {
+        int total = 0;
+        for (Item one : BuildItems.all(item)) total += storedOf(village, level, one);
+        return total;
+    }
+
+    /** {@link #stored} of exactly this item. */
+    public static int storedOf(VillageManager village, ServerLevel level, net.minecraft.world.item.Item item) {
         com.alex.test.village.economy.StockReserves reserves = com.alex.test.village.economy.StockReserves.get(level.getServer());
         // free() is "no limit" when nothing is held back, so the real count caps it.
         return Math.max(0, Math.min(reserves.villageTotal(village, level, item),
@@ -136,25 +206,25 @@ public final class BuildOrders {
                              Rotation rotation, Mirror mirror, boolean give) {
         Target target = targetFor(player, villagerId);
         if (target == null) {
-            reply(player, false, "Open the Builder's desk, or hold the Builder's plan, to order a build.");
+            refuse(player, uploadId, "Open the Builder's desk, or hold the Builder's plan, to order a build.");
             return;
         }
         byte[] bytes = BlueprintUploads.take(player, uploadId);
         if (bytes == null) {
-            reply(player, false, "The blueprint did not arrive. Try again.");
+            refuse(player, uploadId, "The blueprint did not arrive. Try again.");
             return;
         }
         VillageManager village = target.village();
         if (village.borderBounds() == null) {
-            reply(player, false, "This Builder has no village with a border.");
+            refuse(player, uploadId, "This Builder has no village with a border.");
             return;
         }
         if (BuildProjects.get(player.server).forVillage(village.getVillageId()).size() >= BuildProjects.MAX_PER_VILLAGE) {
-            reply(player, false, tooMany());
+            refuse(player, uploadId, tooMany());
             return;
         }
         if (!PENDING.add(player.getUUID())) {
-            reply(player, false, "Your last order is still being checked.");
+            refuse(player, uploadId, "Your last order is still being checked.");
             return;
         }
         MinecraftServer server = player.server;
@@ -164,10 +234,10 @@ public final class BuildOrders {
                     ServerPlayer online = server.getPlayerList().getPlayer(playerId);
                     if (error != null || online == null) {
                         PENDING.remove(playerId);
-                        if (online != null) reply(online, false, failure(error));
+                        if (online != null) refuse(online, uploadId, failure(error));
                         return;
                     }
-                    finish(online, villagerId, origin, prepared, give);
+                    finish(online, uploadId, villagerId, origin, prepared, give);
                 }, server);
     }
 
@@ -188,8 +258,12 @@ public final class BuildOrders {
                 }
             }
             BlueprintMaterials.Result materials = BlueprintMaterials.count(turned);
-            return new Prepared(shortName(name), sx, sy, sz, low, high, materials.total(), materials.items(),
-                    BlueprintWriter.toBytes(turned));
+            byte[] saved = BlueprintWriter.toBytes(turned);
+            // Read back before the order is taken: one the Builder can't read would only stand on the desk.
+            if (!BlueprintMaterials.count(BlueprintReader.read(saved, name)).items().equals(materials.items())) {
+                throw new BlueprintException("This blueprint can't be saved with the world, so it can't be ordered.");
+            }
+            return new Prepared(shortName(name), sx, sy, sz, low, high, materials.total(), turned, saved);
         } catch (BlueprintException e) {
             throw new CompletionException(e);
         } catch (IOException e) {
@@ -198,12 +272,13 @@ public final class BuildOrders {
     }
 
     /** Server thread: checks the spot again with the turned blueprint, then stores and adds it. */
-    private static void finish(ServerPlayer player, int villagerId, BlockPos origin, Prepared prepared, boolean give) {
+    private static void finish(ServerPlayer player, int uploadId, int villagerId, BlockPos origin, Prepared prepared,
+                               boolean give) {
         Target target = targetFor(player, villagerId);
         VillageManager village = target == null ? null : target.village();
         if (village == null) {
             PENDING.remove(player.getUUID());
-            reply(player, false, "The Builder can't take this order now. Open its desk and try again.");
+            refuse(player, uploadId, "The Builder can't take this order now. Open its desk and try again.");
             return;
         }
         ServerLevel level = player.serverLevel();
@@ -211,7 +286,7 @@ public final class BuildOrders {
         String refused = check(level, village, projects, origin, prepared);
         if (refused != null) {
             PENDING.remove(player.getUUID());
-            reply(player, false, refused);
+            refuse(player, uploadId, refused);
             return;
         }
         UUID villageId = village.getVillageId();
@@ -222,19 +297,24 @@ public final class BuildOrders {
             PENDING.remove(playerId);
             ServerPlayer online = server.getPlayerList().getPlayer(playerId);
             if (error != null) {
-                if (online != null) reply(online, false, "The blueprint could not be saved with the world.");
+                if (online != null) refuse(online, uploadId, "The blueprint could not be saved with the world.");
                 return;
             }
             // Checked again: another order may have landed while the file was written.
             BlockPos max = origin.offset(prepared.sizeX() - 1, prepared.sizeY() - 1, prepared.sizeZ() - 1);
             BuildProjects.Project clash = projects.overlapping(dimension, origin, max);
             if (clash != null || projects.forVillage(villageId).size() >= BuildProjects.MAX_PER_VILLAGE) {
-                if (online != null) reply(online, false, clash != null ? overlaps(clash) : tooMany());
+                if (online != null) refuse(online, uploadId, clash != null ? overlaps(clash) : tooMany());
                 return;
             }
             BuildProjects.Project project = new BuildProjects.Project(UUID.randomUUID(), villageId, dimension,
                     prepared.name(), hash, origin, prepared.sizeX(), prepared.sizeY(), prepared.sizeZ(),
                     prepared.blocks(), playerId, level.getGameTime());
+            for (Building building : village.getBuildings()) {
+                if (building.hasShell() && project.overlaps(building.shellMin(), building.shellMax())) {
+                    project.older.add(building.getItemFrameId());
+                }
+            }
             projects.add(project);
             // Read back from the saved file right away (not the copy in hand: the Builder must build what was saved).
             ProjectBlueprints.get(server, hash);
@@ -247,14 +327,16 @@ public final class BuildOrders {
                 String answer = "Ordered: " + prepared.name() + ". It waits for the Builder.";
                 // "Give my blocks" was ticked: only now, so a refused order takes nothing.
                 if (give) {
-                    Gave gave = giveFromInventory(online, village, target.villager(), project, prepared.materials());
+                    // Only what is missing there: blocks that already stand right are not asked for.
+                    Gave gave = giveFromInventory(online, village, target.villager(), project,
+                            SiteTally.missingAt(level, origin, prepared.turned()));
                     answer = gave.total() > 0
                             ? String.format(java.util.Locale.ROOT, "Ordered: %s, with %,d of your blocks.",
                                     prepared.name(), gave.total())
                             : "Ordered: " + prepared.name() + (gave.wanted() ? ". You carry none of its blocks."
                                     : ". Blocks given before cover it.");
                 }
-                reply(online, true, answer);
+                PacketDistributor.sendToPlayer(online, new BuildOrderPayloads.OrderResult(uploadId, true, answer, project.id));
             }
             changed(server, villageId);
         }, server);
@@ -315,14 +397,18 @@ public final class BuildOrders {
         }
         UUID villageId = desk.snapshot().villageId();
         BuildProjects projects = BuildProjects.get(player.server);
+        if (action == BuildOrderPayloads.RETRY) {
+            tryAgain(player, villageId, projects.finishedById(projectId));
+            return;
+        }
         BuildProjects.Project project = projects.byId(projectId);
         if (project == null || villageId == null || !project.villageId.equals(villageId)) return;
         switch (action) {
             case BuildOrderPayloads.PAUSE -> {
                 project.paused = !project.paused;
                 project.waitUntil = 0;
-                project.builderWaits.clear();
-                project.status = project.paused ? "Paused" : "Waiting for the Builder";
+                project.lookAgain();
+                project.status = project.paused ? BuildStatus.PAUSED : BuildStatus.WAITING;
                 projects.touched();
             }
             case BuildOrderPayloads.UP -> projects.move(projectId, -1);
@@ -335,7 +421,21 @@ public final class BuildOrders {
         changed(player.server, villageId);
     }
 
-    /** From the desk's Projects tab: cancel one of this village's orders. */
+    /** A finished order's blocks that were left out once more; the order takes a place and its spot again. */
+    private static void tryAgain(ServerPlayer player, @Nullable UUID villageId, @Nullable BuildProjects.Project done) {
+        if (done == null || !done.villageId.equals(villageId) || done.missed.length == 0) return;
+        BuildProjects projects = BuildProjects.get(player.server);
+        BuildProjects.Project clash = projects.overlapping(done.dimension, done.origin, done.max());
+        if (clash != null || projects.forVillage(villageId).size() >= BuildProjects.MAX_PER_VILLAGE) {
+            notice(player, false, clash != null ? overlaps(clash) : tooMany());
+            return;
+        }
+        projects.reopen(done);
+        notice(player, true, "The Builder will try the missing blocks of " + done.name + " again.");
+        changed(player.server, villageId);
+    }
+
+    /** From the desk's Projects tab: cancel one of this village's orders, or take a finished one off the list. */
     public static void cancel(ServerPlayer player, int villagerId, UUID projectId) {
         if (!(player.containerMenu instanceof BuilderDeskMenu desk) || desk.villagerId() != villagerId
                 || builderFor(player, villagerId) == null) {
@@ -347,7 +447,14 @@ public final class BuildOrders {
         for (BuildProjects.Project p : projects.forVillage(villageId == null ? new UUID(0, 0) : villageId)) {
             if (p.id.equals(projectId)) project = p;
         }
-        if (project == null) return;
+        if (project == null) {
+            BuildProjects.Project done = projects.finishedById(projectId);
+            if (done == null || !done.villageId.equals(villageId)) return;
+            projects.close(done);
+            if (!projects.fileUsed(done.fileHash)) ProjectBlueprints.forget(done.fileHash);
+            changed(player.server, villageId);
+            return;
+        }
         projects.remove(projectId);
         DynamicVillages.LOGGER.info("[Builder] {} cancelled {} at {}", player.getGameProfile().getName(), project.name,
                 project.origin.toShortString());
@@ -369,14 +476,16 @@ public final class BuildOrders {
         VillageManager village = held.isEmpty() ? null : TradesmanSalePolicy.villageOf(builder);
         if (village == null) return false;
         MinecraftServer server = player.server;
-        Item item = held.getItem();
+        Item item = held.getItem(), counted = BuildItems.counted(item);
         String name = held.getHoverName().getString();
         List<BuildProjects.Project> orders = BuildProjects.get(server).forVillage(village.getVillageId());
         int needed = 0;
+        boolean counting = false;
         BuildProjects.Project first = null;
         for (BuildProjects.Project project : orders) {
-            Blueprint blueprint = ProjectBlueprints.get(server, project.fileHash);
-            int still = blueprint == null ? 0 : BuildSite.stillNeeds(blueprint, project, item);
+            SiteTally tally = SiteTally.ready(server, project);
+            if (tally == null) counting |= !ProjectBlueprints.failed(project.fileHash);
+            int still = tally == null ? 0 : tally.missing(counted);
             if (still > 0 && first == null) first = project;
             needed += still;
         }
@@ -388,7 +497,10 @@ public final class BuildOrders {
         Item makes = forMaking > 0 ? madeFrom(level, village, builder, all, item) : null;
         if (first == null && makes == null) {
             // Only a block gets an answer: with a sword or bread in hand the screen just opens.
-            if (!orders.isEmpty() && item instanceof BlockItem) say(player, "The Builder doesn't need " + name + " for any order");
+            if (!orders.isEmpty() && item instanceof BlockItem) {
+                say(player, counting ? "The Builder is still counting what it needs. Try again in a moment."
+                        : "The Builder doesn't need " + name + " for any order");
+            }
             return false;
         }
         if (com.alex.test.village.tokens.VillageTokenBinding.isBound(held)) {
@@ -400,7 +512,7 @@ public final class BuildOrders {
             return false;
         }
         GivenBlocks given = GivenBlocks.get(server);
-        int missing = needed + forMaking - given.count(village.getVillageId(), item) - carried(builder, item);
+        int missing = needed + forMaking - given.count(village.getVillageId(), counted) - carried(builder, counted);
         if (missing <= 0) {
             say(player, "The Builder already has enough " + name + " for its orders");
             return false;
@@ -408,6 +520,7 @@ public final class BuildOrders {
         int amount = Math.min(missing, held.getCount());
         held.shrink(amount);
         given.add(village.getVillageId(), player.getUUID(), item, amount);
+        com.alex.test.village.brain.DiaryPlayer.blocks(builder, player, item);
         if (first != null) {
             say(player, "The Builder took " + amount + " " + name + " for " + first.name
                     + (missing > amount ? " (needs " + (missing - amount) + " more)" : ""));
@@ -503,15 +616,14 @@ public final class BuildOrders {
 
     /** The Projects tab's Give: what this order still needs, out of the player's inventory. True when it took any. */
     private static boolean giveForOrder(ServerPlayer player, NpcEntity builder, BuildProjects.Project project) {
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
-        if (blueprint == null) {
-            notice(player, false, ProjectBlueprints.failed(project.fileHash) ? "This order's blueprint can't be read"
-                    : "The blueprint is still loading. Try again in a moment.");
+        SiteTally tally = SiteTally.ready(player.server, project);
+        if (tally == null) {
+            notice(player, false, notCounted(project));
             return false;
         }
         VillageManager village = TradesmanSalePolicy.villageOf(builder);
         if (village == null || !village.getVillageId().equals(project.villageId)) return false;
-        Gave gave = giveFromInventory(player, village, builder, project, BuildSite.stillNeeded(blueprint, project));
+        Gave gave = giveFromInventory(player, village, builder, project, tally.missing());
         if (gave.total() > 0) {
             notice(player, true, String.format(java.util.Locale.ROOT, "Gave the Builder %,d blocks for %s: %s",
                     gave.total(), project.name, gave.list()));
@@ -522,6 +634,12 @@ public final class BuildOrders {
         notice(player, !gave.wanted(), gave.wanted() ? "You carry none of the blocks " + project.name + " still needs"
                 : "The Builder already has the blocks " + project.name + " still needs");
         return false;
+    }
+
+    /** Why nothing can be given for this order yet. */
+    private static String notCounted(BuildProjects.Project project) {
+        return ProjectBlueprints.failed(project.fileHash) ? "This order's blueprint can't be read"
+                : "The blocks are still being counted. Try again in a moment.";
     }
 
     /**
@@ -538,16 +656,15 @@ public final class BuildOrders {
         UUID villageId = desk.snapshot().villageId();
         BuildProjects.Project project = BuildProjects.get(player.server).byId(projectId);
         if (project == null || villageId == null || !project.villageId.equals(villageId)) return;
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
-        if (blueprint == null) {
-            notice(player, false, ProjectBlueprints.failed(project.fileHash) ? "This order's blueprint can't be read"
-                    : "The blueprint is still loading. Try again in a moment.");
+        SiteTally tally = SiteTally.ready(player.server, project);
+        if (tally == null) {
+            notice(player, false, notCounted(project));
             return;
         }
         VillageManager village = TradesmanSalePolicy.villageOf(builder);
         if (village == null || !village.getVillageId().equals(project.villageId)) return;
         String name = new ItemStack(item).getHoverName().getString();
-        int still = BuildSite.stillNeeds(blueprint, project, item);
+        int still = tally.missing(item);
         if (still <= 0) {
             notice(player, false, project.name + " needs no more " + name);
             return;
@@ -555,8 +672,10 @@ public final class BuildOrders {
         Gave gave = giveFromInventory(player, village, builder, project, Map.of(item, Math.min(still, amount)));
         if (gave.total() > 0) {
             boolean asItIs = gave.items().size() == 1 && gave.items().containsKey(item);
+            boolean doesForIt = gave.items().keySet().stream().allMatch(kind -> BuildItems.does(kind, item));
             notice(player, true, asItIs ? String.format(java.util.Locale.ROOT, "Gave the Builder %,d %s for %s",
                     gave.total(), name, project.name)
+                    : doesForIt ? "Gave the Builder " + gave.list() + " for " + project.name
                     : Tr.s("screen.dynamicvillages.builder.gave_to_make", "Gave the Builder %1$s for %2$s, to make %3$s",
                             gave.list(), project.name, name));
             player.level().playSound(null, builder.getX(), builder.getY(), builder.getZ(), SoundEvents.ITEM_PICKUP,
@@ -591,16 +710,23 @@ public final class BuildOrders {
                     - (builder == null ? 0 : carried(builder, item)));
             if (missing <= 0) continue;
             wanted = true;
-            int amount = takePlain(player, item, missing);
-            if (amount <= 0) continue;
-            given.add(villageId, player.getUUID(), item, amount);
-            took.put(item, amount);
-            total += amount;
+            for (Item kind : BuildItems.all(item)) {
+                int amount = takePlain(player, kind, missing);
+                if (amount <= 0) continue;
+                given.add(villageId, player.getUUID(), kind, amount);
+                took.put(kind, amount);
+                total += amount;
+                missing -= amount;
+            }
         }
         total += giveBlocksToMakeFrom(player, village, builder, all, needs, took);
         if (total > 0) {
             player.getInventory().setChanged();
             sendChangedSlots(player, before);
+            if (builder != null && builder.distanceToSqr(player) <= 64) {
+                took.entrySet().stream().max(Map.Entry.comparingByValue())
+                        .ifPresent(most -> com.alex.test.village.brain.DiaryPlayer.blocks(builder, player, most.getKey()));
+            }
             DynamicVillages.LOGGER.info("[Builder] {} gave {} blocks from the inventory for {}",
                     player.getGameProfile().getName(), total, order.name);
         }
@@ -668,15 +794,15 @@ public final class BuildOrders {
     }
 
     /**
-     * What the village's orders still need, by item, from the blueprints read so far (one
-     * not read yet counts nothing and starts reading). {@code skip}: an order left out, or null.
+     * What the village's orders still need, by item, of those counted so far (one not counted yet
+     * adds nothing and starts being counted). {@code skip}: an order left out, or null.
      */
     public static Map<Item, Integer> ordersStillNeed(MinecraftServer server, UUID villageId, @Nullable UUID skip) {
         Map<Item, Integer> all = new HashMap<>();
         for (BuildProjects.Project order : BuildProjects.get(server).forVillage(villageId)) {
             if (order.id.equals(skip)) continue;
-            Blueprint blueprint = ProjectBlueprints.get(server, order.fileHash);
-            if (blueprint != null) BuildSite.stillNeeded(blueprint, order).forEach((item, n) -> all.merge(item, n, Integer::sum));
+            SiteTally tally = SiteTally.ready(server, order);
+            if (tally != null) tally.missing().forEach((item, n) -> all.merge(item, n, Integer::sum));
         }
         return all;
     }
@@ -702,11 +828,29 @@ public final class BuildOrders {
                 && !com.alex.test.village.tokens.VillageTokenBinding.isBound(stack);
     }
 
-    /** The village's blocks of {@code item} the Builder carries (they go in before given ones). */
+    /** How many of {@code kinds} lie in the village's storage that players put there: theirs, so the Builder takes none of them. */
+    private static Map<Item, Integer> playersOwn(VillageManager village, ServerLevel level, Set<Item> kinds) {
+        Map<Item, Integer> out = new HashMap<>();
+        if (kinds.isEmpty()) return out;
+        for (Building building : village.getBuildings()) {
+            if (!(building instanceof StorageBuilding storage) || !storage.isValid()) continue;
+            for (StorageInventory chest : storage.inventories(level)) {
+                for (int i = 0; i < chest.size(); i++) {
+                    ItemStack stack = chest.peek(i);
+                    // Only what he would take from a player's hand.
+                    if (stack.isEmpty() || !plain(stack, stack.getItem()) || storage.mayUseAsMaterial(level, stack)) continue;
+                    for (Item kind : kinds) if (BuildItems.does(stack.getItem(), kind)) out.merge(kind, stack.getCount(), Integer::sum);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The village's blocks the Builder carries that do for {@code item} (they go in before given ones). */
     private static int carried(NpcEntity builder, Item item) {
         int count = 0;
         for (ItemStack stack : builder.getInventory().getSlots()) {
-            if (stack.is(item) && builder.getInventory().mayUseAsMaterial(stack)) count += stack.getCount();
+            if (BuildItems.does(stack.getItem(), item) && builder.getInventory().mayUseAsMaterial(stack)) count += stack.getCount();
         }
         return count;
     }
@@ -750,12 +894,13 @@ public final class BuildOrders {
     // Telling clients
     // =========================================================================
 
-    private static void reply(ServerPlayer player, boolean ok, String message) {
-        PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.OrderResult(ok, message));
+    /** Why the order with this number (the client's {@code uploadId}) was refused. */
+    private static void refuse(ServerPlayer player, int uploadId, String why) {
+        PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.OrderResult(uploadId, false, why, null));
     }
 
     /** An answer to a desk button: shown on the open desk (the action bar is hidden behind it). */
-    private static void notice(ServerPlayer player, boolean ok, String message) {
+    public static void notice(ServerPlayer player, boolean ok, String message) {
         PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.Notice(ok, message));
     }
 
@@ -769,16 +914,47 @@ public final class BuildOrders {
         }
     }
 
+    /** What whoever ordered it is told when it is done; {@code away}: at the next login. */
+    public static String finishedMessage(BuildProjects.Project project, boolean away) {
+        int missed = project.missed.length;
+        return (away ? "While you were away, the Builder finished " : "The Builder finished ") + project.name
+                + (missed == 0 ? "." : ", except " + missed + (missed == 1 ? " block" : " blocks")
+                + ". The Projects tab of the Builder's desk says which and why.");
+    }
+
     /** The outlines of every order in the player's world. */
     public static void sendSites(ServerPlayer player) {
         String dimension = player.serverLevel().dimension().location().toString();
         List<BuildOrderPayloads.SiteRow> rows = new ArrayList<>();
         for (BuildProjects.Project project : BuildProjects.get(player.server).all()) {
             if (!project.dimension.equals(dimension)) continue;
-            rows.add(new BuildOrderPayloads.SiteRow(project.id, project.name, project.origin, project.sizeX,
-                    project.sizeY, project.sizeZ));
+            List<BlockPos> spots = java.util.Arrays.stream(project.askedCells()).limit(BuildOrderPayloads.MAX_SPOTS)
+                    .mapToObj(project::pos).toList();
+            rows.add(new BuildOrderPayloads.SiteRow(project.id, project.name, project.fileHash, project.origin,
+                    project.sizeX, project.sizeY, project.sizeZ, spots));
         }
         PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.Sites(rows));
+    }
+
+    /**
+     * A player near a site draws the building see-through there: what to mark on it, when that is not what they know
+     * already, and its blueprint if they want it. Nothing for a site far off or in another world.
+     */
+    public static void ghost(ServerPlayer player, UUID projectId, boolean file, int known) {
+        BuildProjects.Project project = BuildProjects.get(player.server).byId(projectId);
+        if (project == null || !project.dimension.equals(player.serverLevel().dimension().location().toString())
+                || net.minecraft.world.phys.AABB.encapsulatingFullBlocks(project.origin, project.max())
+                        .distanceToSqr(player.position()) > BuildOrderPayloads.GHOST_ANSWER * BuildOrderPayloads.GHOST_ANSWER) return;
+        List<ResourceLocation> shortOf = project.shortOf.keySet().stream().limit(BuildOrderPayloads.MAX_GHOST_KINDS)
+                .map(net.minecraft.core.registries.BuiltInRegistries.ITEM::getKey).toList();
+        int[] putOff = project.putOff.keySet().intStream().sorted().limit(BuildOrderPayloads.MAX_GHOST_OFF).toArray();
+        int[] only = project.only.intStream().sorted().limit(BuildOrderPayloads.MAX_GHOST_ONLY).toArray();
+        int stamp = 31 * (31 * shortOf.hashCode() + java.util.Arrays.hashCode(putOff)) + java.util.Arrays.hashCode(only);
+        if (stamp == 0) stamp = 1;
+        if (stamp != known) {
+            PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.GhostMarks(project.id, stamp, shortOf, putOff, only));
+        }
+        if (file) BlueprintDownloads.start(player, project.fileHash);
     }
 
     /** The desk's Projects tab: this village's orders. */
@@ -788,11 +964,12 @@ public final class BuildOrders {
         List<BuildOrderPayloads.GivenRow> given = new ArrayList<>();
         if (villageId != null) {
             for (BuildProjects.Project project : BuildProjects.get(player.server).forVillage(villageId)) {
-                // Starts reading the order's file now (once per server run), so its Blocks list is ready when asked.
-                ProjectBlueprints.get(player.server, project.fileHash);
-                rows.add(new BuildOrderPayloads.ProjectRow(project.id, project.name, project.origin, project.sizeX,
-                        project.sizeY, project.sizeZ, project.blocks, project.status,
-                        playerName(player.server, project.orderedBy), project.progress, project.paused));
+                // Starts reading the order's file and counting its site now, so its Blocks list is ready when asked.
+                SiteTally.of(player.server, project);
+                rows.add(row(player.server, project, false));
+            }
+            for (BuildProjects.Project project : BuildProjects.get(player.server).finishedOf(villageId)) {
+                rows.add(row(player.server, project, true));
             }
             // Only the viewer's own given blocks: those are the ones they can take back.
             for (GivenBlocks.Pile pile : GivenBlocks.get(player.server).byGiver(villageId, player.getUUID())) {
@@ -805,9 +982,47 @@ public final class BuildOrders {
                 freeBy == null ? "" : freeBy.getGameProfile().getName()));
     }
 
+    private static BuildOrderPayloads.ProjectRow row(MinecraftServer server, BuildProjects.Project project, boolean finished) {
+        return new BuildOrderPayloads.ProjectRow(project.id, project.name, project.origin, project.sizeX, project.sizeY,
+                project.sizeZ, project.blocks, project.status, playerName(server, project.orderedBy), project.progress,
+                project.paused, finished, finished ? project.missed.length : 0);
+    }
+
     /**
-     * The Projects tab's Blocks list: what one order still places, per item (from the blueprint,
-     * from where the Builder is), with what the village has of it and what players gave.
+     * What a finished order left out, one row each. Looked at anew each time: what a player has put in since is no gap
+     * any more. With more than {@link #MOST_LOOKED_AT} it stays as it was when he finished.
+     */
+    private static void sendGaps(ServerPlayer player, BuildProjects.Project project) {
+        MinecraftServer server = player.server;
+        Blueprint blueprint = project.missed.length == 0 ? null : ProjectBlueprints.get(server, project.fileHash);
+        List<BuildOrderPayloads.GapRow> rows = new ArrayList<>();
+        // No file, no names, but the places and reasons are still known.
+        boolean ready = project.missed.length == 0 || blueprint != null || ProjectBlueprints.failed(project.fileHash);
+        ResourceLocation world = ResourceLocation.tryParse(project.dimension);
+        ServerLevel level = world == null ? null : server.getLevel(ResourceKey.create(Registries.DIMENSION, world));
+        if (blueprint != null && level != null && project.missed.length <= MOST_LOOKED_AT) {
+            int[] still = SiteTally.stillWrong(level, project, blueprint);
+            if (still.length < project.missed.length) {
+                BuildProjects.get(server).missing(project, still);
+                changed(server, project.villageId);
+            }
+        }
+        for (int cell : project.missed) {
+            if (!ready || rows.size() == BuildOrderPayloads.MAX_GAPS) break;
+            BlockPos pos = project.pos(cell);
+            BlockState wanted = blueprint == null ? Blocks.AIR.defaultBlockState()
+                    : blueprint.palette().get(blueprint.paletteIndex(cell));
+            // Where the blueprint has nothing, something is left standing.
+            boolean clear = blueprint != null && wanted.isAir();
+            Block block = clear && level != null && level.hasChunkAt(pos) ? level.getBlockState(pos).getBlock() : wanted.getBlock();
+            rows.add(new BuildOrderPayloads.GapRow(BuiltInRegistries.BLOCK.getKey(block), pos, project.reason(cell), clear));
+        }
+        PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.OrderBlocksReply(project.id, ready, List.of(), rows));
+    }
+
+    /**
+     * The Projects tab's Blocks list: what one order still places, per item (counted on the site,
+     * {@link SiteTally}), with what the village has of it and what players gave. For a finished one: what it left out.
      */
     public static void sendOrderBlocks(ServerPlayer player, int villagerId, UUID projectId) {
         if (!(player.containerMenu instanceof BuilderDeskMenu desk) || desk.villagerId() != villagerId
@@ -816,21 +1031,29 @@ public final class BuildOrders {
         }
         Target target = targetFor(player, villagerId);
         BuildProjects.Project project = BuildProjects.get(player.server).byId(projectId);
+        BuildProjects.Project done = project != null ? null : BuildProjects.get(player.server).finishedById(projectId);
+        if (target != null && done != null && done.villageId.equals(target.village().getVillageId())) sendGaps(player, done);
         if (target == null || project == null || !project.villageId.equals(target.village().getVillageId())) return;
-        Blueprint blueprint = ProjectBlueprints.get(player.server, project.fileHash);
+        SiteTally tally = SiteTally.ready(player.server, project);
         List<BuildOrderPayloads.BlockNeed> rows = new ArrayList<>();
-        if (blueprint != null) {
-            GivenBlocks given = GivenBlocks.get(player.server);
-            for (Map.Entry<Item, Integer> each : BuildSite.stillNeeded(blueprint, project).entrySet()) {
-                Item item = each.getKey();
-                // What the Builder already fetched is in its pack, no longer in storage.
-                int have = stored(target.village(), player.serverLevel(), item)
-                        + (target.villager() == null ? 0 : carried(target.villager(), item));
-                rows.add(new BuildOrderPayloads.BlockNeed(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item),
-                        each.getValue(), have, given.count(project.villageId, item)));
-            }
+        if (tally != null) {
+            Map<Item, Integer> before = neededBefore(player.server, target, project), missing = tally.missing();
+            Map<Item, Left> there = new HashMap<>();
+            Set<Item> few = new HashSet<>();
+            missing.forEach((item, need) -> {
+                // What the Builder already fetched is in its pack, no longer in storage. The orders before this one come first.
+                Left left = left(target, player.serverLevel(), item, before.getOrDefault(item, 0));
+                there.put(item, left);
+                if (left.stored() + left.carried() + left.given() < need) few.add(item);
+            });
+            Map<Item, Integer> own = playersOwn(target.village(), player.serverLevel(), few);
+            missing.forEach((item, need) -> {
+                Left left = there.get(item);
+                rows.add(new BuildOrderPayloads.BlockNeed(BuiltInRegistries.ITEM.getKey(item), need,
+                        left.stored() + left.carried(), left.given(), own.getOrDefault(item, 0)));
+            });
         }
-        PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.OrderBlocksReply(projectId, blueprint != null, rows));
+        PacketDistributor.sendToPlayer(player, new BuildOrderPayloads.OrderBlocksReply(projectId, tally != null, rows, List.of()));
     }
 
     private static String playerName(MinecraftServer server, @Nullable UUID id) {
@@ -878,12 +1101,18 @@ public final class BuildOrders {
 
     @SubscribeEvent
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) sendSites(player);
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        sendSites(player);
+        for (BuildProjects.Project project : BuildProjects.get(player.server).tell(player.getUUID())) {
+            player.displayClientMessage(Component.literal(finishedMessage(project, true)), false);
+        }
     }
 
     @SubscribeEvent
     public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) sendSites(player);
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        BlueprintDownloads.clear(player);
+        sendSites(player);
     }
 
     @SubscribeEvent
@@ -895,13 +1124,21 @@ public final class BuildOrders {
     public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             BlueprintUploads.clear(player);
+            BlueprintDownloads.clear(player);
             PENDING.remove(player.getUUID());
         }
     }
 
     @SubscribeEvent
+    public static void onServerStarted(ServerStartedEvent event) {
+        Set<String> used = BuildProjects.get(event.getServer()).files();
+        if (used != null) BlueprintStore.sweep(BlueprintStore.folder(event.getServer()), used);
+    }
+
+    @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         BlueprintUploads.clearAll();
+        BlueprintDownloads.clearAll();
         PENDING.clear();
     }
 }

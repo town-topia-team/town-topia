@@ -1,11 +1,15 @@
 package com.alex.test.town;
 
 import com.alex.test.ModItems;
+import com.alex.test.Tr;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.letters.Newcomer;
+import com.alex.test.village.letters.OpenJobs;
 import com.alex.test.village.tokens.VillageTokenBinding;
 import com.alex.test.village.building.ArcheryRangeBuilding;
 import com.alex.test.village.building.BarracksBuilding;
+import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.guard.CaptainAssignmentHandler;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.ForgeBuilding;
@@ -129,8 +133,11 @@ public final class MayorShop {
             new CatalogueEntry(ModItems.TAVERN, "Tavern", 36, false),
             new CatalogueEntry(ModItems.LIBRARY, "Library", 30, false),
             new CatalogueEntry(ModItems.MAGE_TOWER, "Mage Tower", 32, false),
+            new CatalogueEntry(ModItems.INFIRMARY, "Infirmary", 30, false),
             new CatalogueEntry(ModItems.DIG_SITE, "Dig Site", 20, false),
             new CatalogueEntry(ModItems.MAP_ROOM, "Map Room", 24, false),
+            new CatalogueEntry(ModItems.GOLEM_WORKSHOP, "Golem Workshop",
+                    com.alex.test.village.golem.SculptorBalance.WORKSHOP_PRICE, false),
 
             // --- Jobs -------------------------------------------------------
             new CatalogueEntry(ModItems.LUMBERJACK_TOKEN, "Lumberjack", 3, true),
@@ -168,6 +175,9 @@ public final class MayorShop {
                     SchoolBuilding.class, "School"),
             new CatalogueEntry(ModItems.CARTOGRAPHER_TOKEN, "Cartographer", 8, true,
                     com.alex.test.village.building.MapRoomBuilding.class, "Map Room"),
+            new CatalogueEntry(ModItems.SCULPTOR_TOKEN, "Golem Sculptor",
+                    com.alex.test.village.golem.SculptorBalance.SCULPTOR_PRICE, true,
+                    com.alex.test.village.building.GolemWorkshopBuilding.class, "Golem Workshop"),
             new CatalogueEntry(ModItems.BUILDER_TOKEN, "Builder", 4, true),
             new CatalogueEntry(ModItems.CLERIC_TOKEN, "Cleric", 12, true),
             new CatalogueEntry(ModItems.DRUID_TOKEN, "Druid", 10, true),
@@ -269,7 +279,8 @@ public final class MayorShop {
     public static List<TradeOfferEntry> offers(@Nullable VillageManager village, int size, @Nullable Player buyer) {
         List<TradeOfferEntry> offers = new ArrayList<>(CATALOGUE.size());
         for (CatalogueEntry entry : CATALOGUE) {
-            if (isCaptainRow(entry) && !CaptainAssignmentHandler.hasOpenBarracks(village, null)) continue;
+            Newcomer waiting = waitsFor(entry, village);
+            if (waiting == null && isCaptainRow(entry) && !CaptainAssignmentHandler.hasOpenBarracks(village, null)) continue;
             Item item = entry.item().get();
             int owned = owned(entry, village, buyer);
             offers.add(new TradeOfferEntry(
@@ -277,7 +288,8 @@ public final class MayorShop {
                     entry.displayName(),
                     priceAt(entry.basePrice(), size, owned),
                     entry.profession(),
-                    hintFor(entry, village, owned)));
+                    hintFor(entry, village, owned),
+                    waiting == null ? 0 : waiting.price()));
         }
         if (charterRefusal(village, buyer) == null) {
             offers.add(new TradeOfferEntry(
@@ -285,7 +297,7 @@ public final class MayorShop {
                     "Charter",
                     charterPrice(village, size),
                     false,
-                    "founds a new town in your realm, sharing its emeralds, tokens and goods: hang it in a new Town Hall"));
+                    "founds a new town in your realm, sharing its emeralds, tokens and goods: hang it in a new Town Hall", 0));
         }
         return List.copyOf(offers);
     }
@@ -419,7 +431,7 @@ public final class MayorShop {
         return count;
     }
 
-    private static boolean isOfType(Building building,
+    public static boolean isOfType(Building building,
                                     com.alex.test.village.tokens.ItemFrameTokenRegistry.TokenType type) {
         return switch (type) {
             case TWO_BED_HOUSE -> building instanceof com.alex.test.village.building.HouseBuilding house
@@ -442,8 +454,10 @@ public final class MayorShop {
             case ARCHERY_RANGE -> building instanceof ArcheryRangeBuilding;
             case WATCHTOWER -> building instanceof com.alex.test.village.building.WatchtowerBuilding;
             case MAGE_TOWER -> building instanceof com.alex.test.village.building.MageTowerBuilding;
+            case INFIRMARY -> building instanceof com.alex.test.village.building.InfirmaryBuilding;
             case DIG_SITE -> building instanceof com.alex.test.village.building.DigSiteBuilding;
             case MAP_ROOM -> building instanceof com.alex.test.village.building.MapRoomBuilding;
+            case GOLEM_WORKSHOP -> building instanceof com.alex.test.village.building.GolemWorkshopBuilding;
             default -> false;
         };
     }
@@ -514,6 +528,11 @@ public final class MayorShop {
             return new Purchase(false, "The Mayor does not sell that.", 0,
                     villageEmeralds(player.getInventory(), village));
         }
+        if (waitsFor(entry, village) != null) {
+            return new Purchase(false, Tr.s("shop.dynamicvillages.waits",
+                    "Nobody here knows that job yet. Invite somebody on the Village Board, or open it here."), 0,
+                    villageEmeralds(player.getInventory(), village));
+        }
         if (isCaptainRow(entry) && !CaptainAssignmentHandler.hasOpenBarracks(village, null)) {
             return new Purchase(false, CaptainAssignmentHandler.barracksCount(village) == 0
                     ? "A captain needs a Barracks. Buying a Barracks comes with its captain."
@@ -547,8 +566,8 @@ public final class MayorShop {
         UUID realmId = village.realmId();
         takeMatching(player.getInventory(), stack -> isVillageEmerald(stack, realmId), price);
         if (!player.getInventory().add(bought)) player.drop(bought, false);
-        // Every Barracks comes with the captain who will lead it.
-        boolean withCaptain = entry.item().get() == ModItems.BARRACKS.get();
+        // Every Barracks comes with the captain who will lead it, once a Captain is known here.
+        boolean withCaptain = entry.item().get() == ModItems.BARRACKS.get() && OpenJobs.isOpen(village, Profession.CAPTAIN);
         if (withCaptain) {
             ItemStack captain = new ItemStack(ModItems.CAPTAIN_TOKEN.get());
             VillageTokenBinding.bind(captain, village);
@@ -667,6 +686,26 @@ public final class MayorShop {
             if (stack.isEmpty()) inventory.setItem(slot, ItemStack.EMPTY);
             remaining -= taken;
         }
+    }
+
+    /** Who has to come (or be paid for) before {@code village} may buy this job token; null when it is for sale. */
+    @Nullable
+    private static Newcomer waitsFor(CatalogueEntry entry, @Nullable VillageManager village) {
+        if (!entry.profession()) return null;
+        Profession job = com.alex.test.village.villagers.registry.VillagerJobManager
+                .professionForToken(new ItemStack(entry.item().get()));
+        return OpenJobs.isOpen(village, job) ? null : Newcomer.forJob(job.name());
+    }
+
+    /** Pays once so that this job's token is for sale here from now on. */
+    public static Purchase openJob(net.minecraft.server.level.ServerPlayer player, @Nullable VillageManager village, String itemId) {
+        CatalogueEntry entry = find(itemId);
+        Newcomer who = entry == null || village == null ? null : waitsFor(entry, village);
+        if (who == null) {
+            return new Purchase(false, Tr.s("shop.dynamicvillages.open_already", "That job is already open here."), 0,
+                    villageEmeralds(player.getInventory(), village));
+        }
+        return com.alex.test.village.letters.BoardDesk.payAtTheMayor(player, village, who);
     }
 
     private static boolean isCaptainRow(CatalogueEntry entry) {

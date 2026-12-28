@@ -46,7 +46,8 @@ import java.util.UUID;
  * each post and shaded like any block a mob carries, so it darkens at night and in shade. Drawn
  * only, never placed: a real block would change the villagers' walking map and the building
  * checks, and could be left behind. The server sends the list ({@link BuildOrderPayloads.Sites})
- * on join, on a world change and whenever an order is added or cancelled.
+ * on join, on a world change and whenever an order is added or cancelled, or a spot on it starts or
+ * stops to need a player: those get a thin line round them.
  */
 public final class ConstructionSiteOutline {
     private ConstructionSiteOutline() {}
@@ -75,8 +76,26 @@ public final class ConstructionSiteOutline {
     private record Posts(int[] x, int[] z, int[] ground, int[] light, long at) {}
 
     public static void set(List<BuildOrderPayloads.SiteRow> rows) {
-        sites = List.copyOf(rows);
+        // The same list again (a status changed): it stays the same object, so nobody draws it anew.
+        if (!sites.equals(rows)) sites = List.copyOf(rows);
         POSTS.clear();
+    }
+
+    /** Every ordered build in this world, for the previews of a new one; another object once something on it changed. */
+    public static List<BuildOrderPayloads.SiteRow> sites() {
+        return sites;
+    }
+
+    /** The first ordered build whose box meets this one ({@code size} blocks from {@code min} on), as the server checks; or null. */
+    @Nullable
+    public static BuildOrderPayloads.SiteRow overlapping(BlockPos min, int sizeX, int sizeY, int sizeZ) {
+        for (BuildOrderPayloads.SiteRow site : sites) {
+            BlockPos at = site.origin();
+            if (min.getX() < at.getX() + site.sizeX() && min.getX() + sizeX > at.getX()
+                    && min.getY() < at.getY() + site.sizeY() && min.getY() + sizeY > at.getY()
+                    && min.getZ() < at.getZ() + site.sizeZ() && min.getZ() + sizeZ > at.getZ()) return site;
+        }
+        return null;
     }
 
     @SubscribeEvent
@@ -97,8 +116,35 @@ public final class ConstructionSiteOutline {
         ClientLevel level = minecraft.level;
         if (level == null || minecraft.options.hideGui) return;
         Vec3 camera = event.getCamera().getPosition();
-        if (tape) drawTape(minecraft, level, event, camera);
-        else drawNames(minecraft, event.getCamera(), camera);
+        if (tape) {
+            drawTape(minecraft, level, event, camera);
+            drawSpots(event, camera);
+        } else drawNames(minecraft, event.getCamera(), camera);
+    }
+
+    // =========================================================================
+    // Spots that need a player
+    // =========================================================================
+
+    /** A thin line round each block the Builder can't clear by himself (a full chest), in the colour of the site's name. */
+    private static void drawSpots(RenderLevelStageEvent event, Vec3 camera) {
+        MultiBufferSource.BufferSource buffers = null;
+        VertexConsumer out = null;
+        for (BuildOrderPayloads.SiteRow site : sites) {
+            for (BlockPos spot : site.spots()) {
+                if (spot.distToCenterSqr(camera) > NAME_RANGE * NAME_RANGE) continue;
+                AABB box = new AABB(spot).inflate(0.01);
+                if (!event.getFrustum().isVisible(box)) continue;
+                if (out == null) {
+                    if (bytes == null) bytes = new ByteBufferBuilder(1 << 16);
+                    buffers = MultiBufferSource.immediate(bytes);
+                    out = buffers.getBuffer(RenderType.lines());
+                }
+                LevelRenderer.renderLineBox(event.getPoseStack(), out, box.move(-camera.x, -camera.y, -camera.z),
+                        0.91F, 0.69F, 0.25F, 1.0F);
+            }
+        }
+        if (buffers != null) buffers.endBatch();
     }
 
     // =========================================================================

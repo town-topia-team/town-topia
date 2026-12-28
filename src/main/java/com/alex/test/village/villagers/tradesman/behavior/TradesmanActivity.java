@@ -2286,4 +2286,68 @@ public final class TradesmanActivity extends WorkActivity {
                 TradesmanSalePolicy.keepAmount(ctx.npc(), sample.getItem()), keepReserve(ctx),
                 foodPerVillager, ctx.mgr().getVillagers().size(), stock);
     }
+
+    // =========================================================================
+    // What the stall's window shows (12-28)
+    // =========================================================================
+
+    /** What he is at. BOX: at the sell box, taking goods out; PAYING: putting its emeralds back. */
+    public enum Now { LOADING, STORING, BOX, PAYING, ON_THE_WAY, WAITING, SELLING }
+
+    public Now now() {
+        if (sub instanceof DepositActivity) return Now.STORING;
+        return switch (phase) {
+            case LOADING -> Now.LOADING;
+            case BOX_TAKE -> Now.BOX;
+            case BOX_RETURN -> Now.PAYING;
+            case TO_MERCHANT -> Now.ON_THE_WAY;
+            case WAITING -> Now.WAITING;
+            case TALKING -> Now.SELLING;
+        };
+    }
+
+    /** The good the talk is about right now; null for the hello, the thanks and outside a talk. */
+    @Nullable
+    public Item selling() {
+        if (phase != Phase.TALKING || talk == null || salesConversation == null) return null;
+        int line = salesConversation.currentLine();
+        return line >= 0 && line < talk.size() ? talk.get(line).good() : null;
+    }
+
+    /** A good he would sell now, in whole lots. {@code box}: how many of the {@code units} are the sell box's; the rest is surplus. */
+    public record Sale(Item item, int units, int box) {}
+
+    /** What he would sell to the merchant now, by his own rules: the sell box's goods first, then the best paid. Counts the storage. */
+    public static List<Sale> sales(Context ctx) {
+        VisitorEntity merchant = merchant(ctx);
+        if (merchant == null || !workEnabled(ctx) || merchant.purse() == 0) return List.of();
+        MerchantStallBuilding stall = SellBox.stall(ctx.mgr());
+        Map<Item, Integer> box = new LinkedHashMap<>();
+        if (stall != null) box.putAll(wantedFromBox(ctx, merchant, SellBox.goods(ctx.level(), ctx.mgr(), stall)));
+        for (MerchantOffer offer : merchant.getOffers()) {
+            Item item = MerchantCatalog.item(offer);
+            int carried = MerchantPricing.isTradable(offer) ? boxCarried(ctx, item) : 0;
+            int lot = lotFor(ctx, merchant, item);
+            if (carried >= lot) box.merge(item, carried - carried % lot, Integer::sum);
+        }
+        Map<Item, Integer> all = new LinkedHashMap<>(box);
+        for (Good good : goods(ctx, merchant)) all.merge(good.item(), good.sellableUnits() - good.sellableUnits() % good.lot(), Integer::sum);
+        List<Sale> sales = new ArrayList<>();
+        all.forEach((item, units) -> sales.add(new Sale(item, units, box.getOrDefault(item, 0))));
+        return sales;
+    }
+
+    /** What he carries to sell to the merchant, per item. Reads only his pack. */
+    public static Map<Item, Integer> carriedForSale(Context ctx) {
+        VisitorEntity merchant = openMerchant(ctx);
+        Map<Item, Integer> carried = new LinkedHashMap<>();
+        if (merchant == null) return carried;
+        for (MerchantOffer offer : merchant.getOffers()) {
+            if (!MerchantPricing.isTradable(offer)) continue;
+            Item item = MerchantCatalog.item(offer);
+            int units = boxCarried(ctx, item) + (salePermitted(ctx, item) ? saleCount(ctx, item) : 0);
+            if (units >= lotFor(ctx, merchant, item)) carried.putIfAbsent(item, units);
+        }
+        return carried;
+    }
 }

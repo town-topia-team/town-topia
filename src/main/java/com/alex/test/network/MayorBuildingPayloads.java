@@ -11,6 +11,11 @@ import com.alex.test.ui.MayorStatsMenu;
 import com.alex.test.ui.MineRoomMenu;
 import com.alex.test.ui.RanchRoomMenu;
 import com.alex.test.ui.StorageRoomMenu;
+import com.alex.test.ui.ForgeRoomMenu;
+import com.alex.test.ui.KitchenRoomMenu;
+import com.alex.test.ui.LibraryRoomMenu;
+import com.alex.test.ui.StallRoomMenu;
+import com.alex.test.ui.SchoolRoomMenu;
 import com.alex.test.ui.TavernRoomMenu;
 import com.alex.test.ui.VillageMapMenu;
 import com.alex.test.village.VillageManager;
@@ -28,6 +33,18 @@ import com.alex.test.village.building.RanchRoomAccess;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.MapRoomAccess;
 import com.alex.test.village.building.MapRoomBuilding;
+import com.alex.test.village.building.ForgeBuilding;
+import com.alex.test.village.building.ForgeRoomAccess;
+import com.alex.test.village.building.GolemWorkshopAccess;
+import com.alex.test.village.building.GolemWorkshopBuilding;
+import com.alex.test.village.building.LibraryBuilding;
+import com.alex.test.village.building.LibraryRoomAccess;
+import com.alex.test.village.building.MerchantStallBuilding;
+import com.alex.test.village.building.StallRoomAccess;
+import com.alex.test.village.building.SchoolBuilding;
+import com.alex.test.village.building.SchoolRoomAccess;
+import com.alex.test.village.building.KitchenBuilding;
+import com.alex.test.village.building.KitchenRoomAccess;
 import com.alex.test.village.building.TavernBuilding;
 import com.alex.test.village.building.TavernRoomAccess;
 import com.alex.test.village.villagers.guard.behavior.GuardPostRegistry;
@@ -47,7 +64,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import javax.annotation.Nullable;
 import java.util.UUID;
 
-/** Messages of the Mayor's building overview: locating a building, opening a house, storage room, mine, Butchery, Ranch, Dig Site or Tavern. */
+/** Messages of the Mayor's building overview: locating a building, opening a house, storage room, mine, Butchery, Ranch, Dig Site, Tavern, Kitchen, Forge, Golem Workshop, School or Library. */
 public final class MayorBuildingPayloads {
     private MayorBuildingPayloads() {}
 
@@ -200,6 +217,118 @@ public final class MayorBuildingPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** Open an Infirmary's window from the Mayor, wherever it is (12-26). */
+    public record OpenInfirmary(int mayorId, UUID infirmaryId) implements CustomPacketPayload {
+        public static final Type<OpenInfirmary> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_infirmary"));
+        public static final StreamCodec<FriendlyByteBuf, OpenInfirmary> CODEC = new StreamCodec<>() {
+            @Override public OpenInfirmary decode(FriendlyByteBuf buf) {
+                return new OpenInfirmary(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenInfirmary payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.infirmaryId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Kitchen's window from the Mayor, wherever the Kitchen is (12-26). */
+    public record OpenKitchen(int mayorId, UUID kitchenId) implements CustomPacketPayload {
+        public static final Type<OpenKitchen> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_kitchen"));
+        public static final StreamCodec<FriendlyByteBuf, OpenKitchen> CODEC = new StreamCodec<>() {
+            @Override public OpenKitchen decode(FriendlyByteBuf buf) {
+                return new OpenKitchen(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenKitchen payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.kitchenId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Forge's window from the Mayor, wherever the Forge is (12-27). */
+    public record OpenForge(int mayorId, UUID forgeId) implements CustomPacketPayload {
+        public static final Type<OpenForge> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_forge"));
+        public static final StreamCodec<FriendlyByteBuf, OpenForge> CODEC = new StreamCodec<>() {
+            @Override public OpenForge decode(FriendlyByteBuf buf) {
+                return new OpenForge(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenForge payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.forgeId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Golem Workshop's window from the Mayor, wherever the workshop is (12-28). */
+    public record OpenGolemWorkshop(int mayorId, UUID workshopId) implements CustomPacketPayload {
+        public static final Type<OpenGolemWorkshop> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_golem_workshop"));
+        public static final StreamCodec<FriendlyByteBuf, OpenGolemWorkshop> CODEC = new StreamCodec<>() {
+            @Override public OpenGolemWorkshop decode(FriendlyByteBuf buf) {
+                return new OpenGolemWorkshop(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenGolemWorkshop payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.workshopId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a School's window from the Mayor, wherever the School is (12-28). */
+    public record OpenSchool(int mayorId, UUID schoolId) implements CustomPacketPayload {
+        public static final Type<OpenSchool> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_school"));
+        public static final StreamCodec<FriendlyByteBuf, OpenSchool> CODEC = new StreamCodec<>() {
+            @Override public OpenSchool decode(FriendlyByteBuf buf) {
+                return new OpenSchool(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenSchool payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.schoolId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Library's window from the Mayor, wherever the Library is (12-28). */
+    public record OpenLibrary(int mayorId, UUID libraryId) implements CustomPacketPayload {
+        public static final Type<OpenLibrary> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_library"));
+        public static final StreamCodec<FriendlyByteBuf, OpenLibrary> CODEC = new StreamCodec<>() {
+            @Override public OpenLibrary decode(FriendlyByteBuf buf) {
+                return new OpenLibrary(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenLibrary payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.libraryId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Open a Merchant Stall's window from the Mayor, wherever the stall is (12-28). */
+    public record OpenStall(int mayorId, UUID stallId) implements CustomPacketPayload {
+        public static final Type<OpenStall> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "mayor_open_stall"));
+        public static final StreamCodec<FriendlyByteBuf, OpenStall> CODEC = new StreamCodec<>() {
+            @Override public OpenStall decode(FriendlyByteBuf buf) {
+                return new OpenStall(buf.readVarInt(), buf.readUUID());
+            }
+            @Override public void encode(FriendlyByteBuf buf, OpenStall payload) {
+                buf.writeVarInt(payload.mayorId());
+                buf.writeUUID(payload.stallId());
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
     /** Open the village's map from the Mayor: for a Map Room of the Buildings list, or from the Land tab (no room). */
     public record OpenMap(int mayorId, java.util.Optional<UUID> roomId) implements CustomPacketPayload {
         public static final Type<OpenMap> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
@@ -216,7 +345,7 @@ public final class MayorBuildingPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** From a house, storage, mine, Butchery, Ranch, Dig Site, Tavern or map screen the Mayor opened: go back to the Mayor's screen. */
+    /** From a house, storage, mine, Butchery, Ranch, Dig Site, Tavern, Kitchen, Forge, Golem Workshop, School, Library or map screen the Mayor opened: go back to the Mayor's screen. */
     public record BackToMayor(int mayorId) implements CustomPacketPayload {
         public static final Type<BackToMayor> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_back_from_house"));
@@ -359,6 +488,96 @@ public final class MayorBuildingPayloads {
             }
             player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_tavern_is_no_longer", "That Tavern is no longer registered."));
         }));
+        registrar.playToServer(OpenInfirmary.TYPE, OpenInfirmary.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof com.alex.test.village.building.InfirmaryBuilding infirmary && infirmary.getItemFrameId().equals(payload.infirmaryId())) {
+                    com.alex.test.village.building.InfirmaryRoomAccess.open(player, village, infirmary, mayor);
+                    mayor.markUiOpened(player);
+                    return;
+                }
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_infirmary_is_no_longer", "That Infirmary is no longer registered."));
+        }));
+        registrar.playToServer(OpenKitchen.TYPE, OpenKitchen.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof KitchenBuilding kitchen && kitchen.getItemFrameId().equals(payload.kitchenId())) {
+                    KitchenRoomAccess.open(player, village, kitchen, mayor);
+                    mayor.markUiOpened(player);
+                    return;
+                }
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_kitchen_is_no_longer", "That Kitchen is no longer registered."));
+        }));
+        registrar.playToServer(OpenForge.TYPE, OpenForge.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            for (Building building : village.getBuildings()) {
+                if (building instanceof ForgeBuilding forge && forge.getItemFrameId().equals(payload.forgeId())) {
+                    ForgeRoomAccess.open(player, village, forge, mayor);
+                    mayor.markUiOpened(player);
+                    return;
+                }
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_forge_is_no_longer", "That Forge is no longer registered."));
+        }));
+        registrar.playToServer(OpenGolemWorkshop.TYPE, OpenGolemWorkshop.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            if (village.getBuilding(payload.workshopId()) instanceof GolemWorkshopBuilding workshop) {
+                GolemWorkshopAccess.open(player, village, workshop, mayor);
+                mayor.markUiOpened(player);
+                return;
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_golem_workshop_is_no_longer", "That Golem Workshop is no longer registered."));
+        }));
+        registrar.playToServer(OpenSchool.TYPE, OpenSchool.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            if (village.getBuilding(payload.schoolId()) instanceof SchoolBuilding school) {
+                SchoolRoomAccess.open(player, village, school, mayor);
+                mayor.markUiOpened(player);
+                return;
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_school_is_no_longer", "That School is no longer registered."));
+        }));
+        registrar.playToServer(OpenLibrary.TYPE, OpenLibrary.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            if (village.getBuilding(payload.libraryId()) instanceof LibraryBuilding library) {
+                LibraryRoomAccess.open(player, village, library, mayor);
+                mayor.markUiOpened(player);
+                return;
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_library_is_no_longer", "That Library is no longer registered."));
+        }));
+        registrar.playToServer(OpenStall.TYPE, OpenStall.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            MayorEntity mayor = mayorMenuOf(player, payload.mayorId());
+            VillageManager village = mayor == null ? null : mayor.resolveManager();
+            if (village == null) return;
+            if (village.getBuilding(payload.stallId()) instanceof MerchantStallBuilding stall) {
+                StallRoomAccess.open(player, village, stall, mayor);
+                mayor.markUiOpened(player);
+                return;
+            }
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.mayor.that_stall_is_no_longer", "That Merchant Stall is no longer registered."));
+        }));
         registrar.playToServer(OpenMap.TYPE, OpenMap.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (!com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
                     || !(ctx.player() instanceof ServerPlayer player)) return;
@@ -388,7 +607,15 @@ public final class MayorBuildingPayloads {
                     : player.containerMenu instanceof RanchRoomMenu ranch ? ranch.mayorId()
                     : player.containerMenu instanceof DigSiteRoomMenu dig ? dig.mayorId()
                     : player.containerMenu instanceof TavernRoomMenu tavern ? tavern.mayorId()
-                    : player.containerMenu instanceof VillageMapMenu map ? map.mayorId() : -1;
+                    : player.containerMenu instanceof KitchenRoomMenu kitchen ? kitchen.mayorId()
+                    : player.containerMenu instanceof ForgeRoomMenu forge ? forge.mayorId()
+                    : player.containerMenu instanceof com.alex.test.ui.InfirmaryRoomMenu infirmary ? infirmary.mayorId()
+                    : player.containerMenu instanceof SchoolRoomMenu school ? school.mayorId()
+                    : player.containerMenu instanceof LibraryRoomMenu library ? library.mayorId()
+                    : player.containerMenu instanceof StallRoomMenu stall ? stall.mayorId()
+                    : player.containerMenu instanceof VillageMapMenu map ? map.mayorId()
+                    // The Golem Workshop's window is no menu. Anybody this near may click the Mayor open anyway.
+                    : player.containerMenu == player.inventoryMenu ? payload.mayorId() : -1;
             if (openedBy < 0 || openedBy != payload.mayorId()) return;
             MayorEntity mayor = nearMayor(player, payload.mayorId());
             if (mayor == null) {

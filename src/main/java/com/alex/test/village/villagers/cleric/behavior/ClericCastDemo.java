@@ -2,9 +2,11 @@ package com.alex.test.village.villagers.cleric.behavior;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
-import com.alex.test.entity.HealingOrbEntity;
+import com.alex.test.entity.HealingBottleEntity;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.villagers.cleric.ClericBalance;
+import com.alex.test.village.villagers.cleric.ClericMoves;
+import com.alex.test.village.villagers.cleric.PatientPace;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -24,9 +26,9 @@ import java.util.UUID;
 
 /**
  * {@code /villager clericcast}: a cleric with no brain that throws healing
- * orbs on a loop, for looking at the throw, the orb on its palm, the flight
- * and the burst without waiting for someone to get hurt. Each throw is the
- * real one: same clip, same pacing by skill level, same orb and blessing.
+ * bottles on a loop, for looking at the three throws, the flight and the
+ * splash without waiting for someone to get hurt. Each throw is the real one:
+ * same clips in the same shuffled order, same aim, same potion for its level.
  *
  * <p>It throws at you, or with {@code dummy} at a second villager standing
  * across from it, whose health is knocked down before every throw so the
@@ -37,6 +39,8 @@ public final class ClericCastDemo {
 
     /** Standing between throws, so each one reads on its own: the blend out, a moment's rest, the blend in. */
     private static final int PAUSE_TICKS = 30;
+    /** One throw from standing, blend and all. */
+    private static final int WHOLE_THROW = ClericMoves.whole(VillagerAnimationState.IDLE, VillagerAnimationState.CLERIC_THROW_LOB);
     /** How far ahead of you the pair stands, and how far apart. */
     private static final double AHEAD = 5.0;
     private static final double SIDE = 3.5;
@@ -49,7 +53,9 @@ public final class ClericCastDemo {
         final int skill;
         int ticks;
         int pause;
-        boolean released;
+        final ClericMoves.Deck deck = ClericMoves.Deck.ofThrows();
+        VillagerAnimationState clip = VillagerAnimationState.IDLE;
+        PatientPace pace = new PatientPace();
 
         Demo(ServerLevel level, NpcEntity cleric, @Nullable NpcEntity dummy, UUID targetId, int skill) {
             this.level = level;
@@ -67,7 +73,7 @@ public final class ClericCastDemo {
     /**
      * Spawns a demo cleric in front of {@code caller}.
      *
-     * @param skill    the level the throw is paced and blessed at (1..100)
+     * @param skill    the level of the potion it throws (1..100)
      * @param useDummy throw at a second villager rather than at the caller
      */
     public static Component start(ServerLevel level, Entity caller, int skill, boolean useDummy) {
@@ -102,9 +108,9 @@ public final class ClericCastDemo {
         }
         DEMOS.add(new Demo(level, cleric, dummy, target, Math.clamp(skill, 1, ClericBalance.MAX_LEVEL)));
         return Component.literal("A demo cleric" + (rawLimbs ? " (raw limbs: rigid boxes, no bending)" : "")
-                + " is throwing healing orbs at "
+                + " is throwing healing bottles at "
                 + (useDummy ? "a dummy patient" : "you") + ", one throw every "
-                + String.format(java.util.Locale.ROOT, "%.1f", (ClericBalance.castTicks(skill) + PAUSE_TICKS) / 20.0)
+                + String.format(java.util.Locale.ROOT, "%.1f", (WHOLE_THROW + PAUSE_TICKS) / 20.0)
                 + " s. Stop it with /villager clericcast stop.");
     }
 
@@ -141,7 +147,6 @@ public final class ClericCastDemo {
         for (Iterator<Demo> it = DEMOS.iterator(); it.hasNext(); ) {
             Demo demo = it.next();
             if (!tick(demo)) {
-                demo.cleric.setHoldingOrb(false);
                 if (demo.cleric.isAlive()) demo.cleric.setAnimation(VillagerAnimationState.IDLE);
                 it.remove();
             }
@@ -166,24 +171,21 @@ public final class ClericCastDemo {
             return true;
         }
         if (demo.ticks == 0) {
-            // A fresh throw: the orb on the palm, the clip from its first frame.
-            cleric.setHoldingOrb(true);
-            cleric.startWorkAnimation(VillagerAnimationState.CAST, ClericBalance.castSpeed(demo.skill));
+            demo.clip = demo.deck.next(cleric.getRandom()::nextInt);
+            demo.pace = new PatientPace();
+            cleric.startWorkAnimation(demo.clip, 1f);
             if (demo.dummy != null) demo.dummy.setHealth(demo.dummy.getMaxHealth() * 0.4f);
         }
         demo.ticks++;
-        if (!demo.released && demo.ticks >= ClericBalance.releaseTicks(demo.skill)) {
-            demo.released = true;
-            cleric.setHoldingOrb(false);
-            HealingOrbEntity.throwAt(demo.level, cleric, HealingCast.handPosition(cleric), target,
-                    ClericCare.blessing(demo.skill), e -> e instanceof NpcEntity && e != cleric, landing -> {});
+        demo.pace.see(target.getX(), target.getZ());
+        if (demo.ticks == VillagerAnimationState.WORK_BLEND_TICKS + ClericMoves.THROW_RELEASE) {
+            HealingBottleEntity.throwAt(demo.level, cleric, ThrowBottle.hand(cleric, demo.clip), target, demo.pace,
+                    ClericCare.potion(demo.skill, false), e -> e instanceof NpcEntity && e != cleric, landing -> {});
         }
-        if (demo.ticks >= ClericBalance.castTicks(demo.skill)) {
-            // Back to standing between throws, so each one shows the blend out of
-            // the throw and the blend into the next (cast_controller).
+        if (demo.ticks >= WHOLE_THROW) {
+            // Back to standing between throws, so each one shows its way in and out.
             cleric.setAnimation(VillagerAnimationState.IDLE);
             demo.ticks = 0;
-            demo.released = false;
             demo.pause = PAUSE_TICKS;
         }
         return true;

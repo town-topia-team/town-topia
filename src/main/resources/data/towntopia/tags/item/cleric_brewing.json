@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:nether_wart",
+    "minecraft:melon_slice",
+    "minecraft:sugar_cane",
+    "minecraft:carrot",
+    "minecraft:coal",
+    "minecraft:beef",
+    "minecraft:spider_eye"
+  ]
+}

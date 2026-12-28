@@ -121,7 +121,7 @@ final class VillagerPreview {
             Profession.MAGE, Profession.RANCHER, Profession.COOK, Profession.BLACKSMITH, Profession.BUTCHER,
             Profession.MINER, Profession.RELIC_HUNTER, Profession.BUILDER, Profession.BARD, Profession.CLERIC,
             Profession.DRUID, Profession.ENCHANTER, Profession.TEACHER, Profession.TRADESMAN,
-            Profession.CARTOGRAPHER, Profession.NONE};
+            Profession.CARTOGRAPHER, Profession.SCULPTOR, Profession.NONE};
 
     /** Every job and skin, in arrow order. */
     static final List<Entry> ENTRIES = entries();
@@ -170,6 +170,8 @@ final class VillagerPreview {
     private static int nextId = -1_000_000;
 
     private final Map<Entry, NpcEntity> made = new HashMap<>();
+    /** Nomads by their own UUID, which picks their clothes: the Village Board's Hire page. */
+    private final Map<UUID, NpcEntity> nomads = new HashMap<>();
     /** What the armor is shown in now. */
     private Material material = Material.IRON;
     @Nullable private ClientLevel madeIn;
@@ -201,6 +203,7 @@ final class VillagerPreview {
     void tick() {
         ticks++;
         for (NpcEntity npc : made.values()) npc.tickCount++;
+        for (NpcEntity npc : nomads.values()) npc.tickCount++;
     }
 
     /** The world the villagers are made in; a new world drops the old ones. Null without a world. */
@@ -209,6 +212,7 @@ final class VillagerPreview {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != madeIn) {
             made.clear();
+            nomads.clear();
             probe = null;
             probeFailed = false;
             madeIn = level;
@@ -434,10 +438,33 @@ final class VillagerPreview {
     private boolean draw(GuiGraphics graphics, Entry entry, @Nullable VillagerTheme set, @Nullable VillagerTheme armor,
                          int x1, int y1, int x2, int y2, float turn, float tilt) {
         NpcEntity npc = villager(entry);
-        if (npc == null) return false;
+        return npc != null && draw(graphics, npc, drawnHeightPx(entry), set, armor, x1, y1, x2, y2, turn, tilt);
+    }
+
+    /** The nomad with this UUID as they look in the world, standing still. False when nothing was drawn. */
+    boolean drawNomad(GuiGraphics graphics, UUID id, int x1, int y1, int x2, int y2, float turn) {
+        ClientLevel level = broken ? null : level();
+        if (level == null) return false;
+        NpcEntity npc = nomads.get(id);
+        if (npc == null) {
+            try {
+                npc = new com.alex.test.entity.visitor.NomadEntity(DynamicVillages.NOMAD.get(), level);
+            } catch (RuntimeException e) {
+                fail(e);
+                return false;
+            }
+            npc.setId(nextId--);
+            npc.setUUID(id);
+            nomads.put(id, npc);
+        }
+        return draw(graphics, npc, 37.6F, null, null, x1, y1, x2, y2, turn, 0F);
+    }
+
+    private boolean draw(GuiGraphics graphics, NpcEntity npc, float heightPx, @Nullable VillagerTheme set,
+                         @Nullable VillagerTheme armor, int x1, int y1, int x2, int y2, float turn, float tilt) {
         Minecraft minecraft = Minecraft.getInstance();
         // A pixel of air over the highest hat, and a little room for the tilt.
-        float drawn = (drawnHeightPx(entry) + 1F) / 16F;
+        float drawn = (heightPx + 1F) / 16F;
         int scale = Math.max(1, (int) ((y2 - y1) * 0.92F / drawn));
         // Vanilla puts the middle of the villager's box in the middle; this lifts it so feet to hat top is centred.
         float yOffset = (drawn - npc.getBbHeight()) / 2F;
@@ -511,6 +538,7 @@ final class VillagerPreview {
     private void fail(RuntimeException e) {
         broken = true;
         made.clear();
+        nomads.clear();
         LOGGER.warn("[Theme tab] A preview villager could not be made or drawn; previews are off in this window", e);
     }
 }

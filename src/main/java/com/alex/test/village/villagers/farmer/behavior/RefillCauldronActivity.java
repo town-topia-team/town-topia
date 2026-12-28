@@ -1,7 +1,10 @@
 package com.alex.test.village.villagers.farmer.behavior;
 
 import com.alex.test.village.VillagerModel;
+import com.alex.test.animation.FarmMove;
+import com.alex.test.animation.FarmShow;
 import com.alex.test.animation.VillagerAnimationState;
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.EveningSchedule;
@@ -54,6 +57,8 @@ public final class RefillCauldronActivity extends Activity {
 
     /** How long tipping, pouring or filling takes. */
     public static final int ACTION_TICKS = 20;
+    /** And then he takes the bucket back to his side. */
+    private static final int REST_TICKS = 6;
     /** Backstop for the whole job, fetching and returning the bucket included. */
     private static final int TRIP_MAX_TICKS = 4800;
     /** Water sources given up on (dried up on arrival) before the job is. */
@@ -72,7 +77,9 @@ public final class RefillCauldronActivity extends Activity {
     private final CauldronStand tile = new CauldronStand();
     @Nullable private CauldronIndex.WaterSpot water;
     private int waterRetries;
-    private int actionTimer;
+    private int actionTimer, rest;
+    /** Done as part of his shift, where a sad villager works slower (VillagerBrain skips one work tick in four): his moves go at that pace too. */
+    private boolean atWorkPace;
     private int elapsed;
     private boolean claimed;
     private boolean waitLogged;
@@ -91,8 +98,14 @@ public final class RefillCauldronActivity extends Activity {
     /** Whether clean water went in. */
     public boolean poured() { return poured; }
 
+    /** See {@link #atWorkPace}. */
+    RefillCauldronActivity atWorkPace() {
+        atWorkPace = true;
+        return this;
+    }
+
     /** Tipping, pouring or filling right now: a few ticks nothing should cut short. */
-    public boolean inAction() { return phase == Phase.ACTION; }
+    public boolean inAction() { return phase == Phase.ACTION || rest > 0; }
 
     @Override
     protected void start(Context ctx) {
@@ -117,6 +130,12 @@ public final class RefillCauldronActivity extends Activity {
                 ctx.npc().setAnimation(VillagerAnimationState.IDLE);
                 phase = Phase.AT_CAULDRON;
             }
+        }
+
+        if (rest > 0) {
+            if (--rest == 0) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            else ctx.npc().setAnimation(clip());
+            return Status.RUNNING;
         }
 
         switch (phase) {
@@ -162,8 +181,9 @@ public final class RefillCauldronActivity extends Activity {
                 tile.keep(ctx);
                 if (action == Action.FILL) CraftingStation.face(ctx.npc(), water.water());
                 else CraftingStation.face(ctx.npc(), cauldron);
+                ctx.npc().setAnimation(clip());
                 if (--actionTimer > 0) return Status.RUNNING;
-                ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+                rest = REST_TICKS;
                 return finishAction(ctx);
             }
             case TO_WATER -> {
@@ -227,7 +247,18 @@ public final class RefillCauldronActivity extends Activity {
         action = next;
         actionTimer = ACTION_TICKS;
         phase = Phase.ACTION;
-        ctx.npc().setAnimation(VillagerAnimationState.CRAFTING);
+        if (next == Action.FILL) FarmerStand.settle(ctx, water.stand(), water.water());
+        NpcEntity npc = ctx.npc();
+        npc.startFarmShow(clip(), FarmShow.pack(ctx.level().getGameTime(), ACTION_TICKS + REST_TICKS, npc.nextFarmCount(),
+                atWorkPace && npc.isSad() ? FarmMove.Mood.SAD : FarmMove.Mood.PLAIN, false, false));
+    }
+
+    private VillagerAnimationState clip() {
+        return switch (action) {
+            case TIP -> VillagerAnimationState.FARM_BAIL;
+            case POUR -> VillagerAnimationState.FARM_POUR;
+            case FILL -> VillagerAnimationState.FARM_DIP;
+        };
     }
 
     private Status finishAction(Context ctx) {
@@ -309,7 +340,8 @@ public final class RefillCauldronActivity extends Activity {
                 now + FarmerCauldrons.REFILL_COOLDOWN_TICKS);
         releaseClaim(ctx);
         tile.release(ctx);
-        if (phase == Phase.ACTION) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        if (phase == Phase.ACTION || rest > 0) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        rest = 0;
         if (fetch != null) {
             fetch.stop(ctx);
             fetch = null;
@@ -381,7 +413,8 @@ public final class RefillCauldronActivity extends Activity {
             giveBack.stop(ctx);
             giveBack = null;
         }
-        if (phase == Phase.ACTION) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        if (phase == Phase.ACTION || rest > 0) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        rest = 0;
         ctx.model().stopMoving();
         FarmerCauldrons.forgetRefillCheck(ctx.model().npcId);
     }

@@ -45,6 +45,8 @@ public final class BuildingRequirements {
             case MAGE_TOWER -> Tr.c("building.dynamicvillages.mage_tower", "Mage Tower");
             case DIG_SITE -> Tr.c("building.dynamicvillages.dig_site", "Dig Site");
             case MAP_ROOM -> Tr.c("building.dynamicvillages.map_room", "Map Room");
+            case INFIRMARY -> Tr.c("building.dynamicvillages.infirmary", "Infirmary");
+            case GOLEM_WORKSHOP -> Tr.c("building.dynamicvillages.golem_workshop", "Golem Workshop");
         };
     }
 
@@ -63,7 +65,7 @@ public final class BuildingRequirements {
                     "a furnace where the miner burns logs into charcoal for torches (optional)",
                     "a composter where farmers turn spare seeds and plant scraps into bone meal (optional)");
             case KITCHEN -> List.of(
-                    "furnaces, smokers, blast furnaces and campfires as heat sources",
+                    "campfires (slow, no fuel needed), furnaces and smokers as stoves; a blast furnace cooks no food",
                     "crafting tables for recipes");
             case BUTCHERY -> List.of(
                     "a door: the butcher leads the animals in through it",
@@ -86,9 +88,17 @@ public final class BuildingRequirements {
             case LIBRARY -> List.of(
                     "bookshelves",
                     "enchanting tables as work stations");
+            case INFIRMARY -> List.of(
+                    "brewing stands, one per cleric, with open floor beside each",
+                    "beds for up to " + InfirmaryBuilding.CAPACITY + " hurt villagers; nobody lives in them",
+                    "a chest or barrel for finished potions (optional)");
             case MAP_ROOM -> List.of(
                     "cartography tables, one per Cartographer",
                     "open floor beside each table to stand on");
+            case GOLEM_WORKSHOP -> List.of(
+                    "a stonecutter with free floor beside it",
+                    "a clear 3x3 floor with 4 blocks of air above it, where golems are made",
+                    "an anvil, so hurt golems are mended faster (optional)");
             case SCHOOL -> List.of("lecterns as teaching stations, one per teacher",
                     "chairs facing a lectern as desks (optional)");
             case STALL -> List.of("a walled room behind a door, or open ground in front of the token",
@@ -158,6 +168,9 @@ public final class BuildingRequirements {
                     "no room at all — hang the token on any solid block, facing "
                             + "the way you want the shaft dug";
             case GUARD_POST -> "any standable block out in the open";
+            case GOLEM_WORKSHOP ->
+                    "an open yard, 7 by 7 blocks in front of a token on a wall or post, or a walled room with a door "
+                            + "and a ceiling at least 4 blocks high; hang the token beside that door";
             case BUTCHERY -> "a walled room with a door; hang the token beside the door";
             case WATCHTOWER ->
                     "a high platform reached by stairs or a ladder; hang the token on the platform, "

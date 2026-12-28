@@ -1,94 +1,91 @@
 package com.alex.test.village.villagers.cook;
 
+import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
+import com.alex.test.village.brain.WorkReason;
+import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.building.KitchenBuilding.HeatSource;
 import com.alex.test.village.building.KitchenStations;
 import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.stats.FoodCatalog;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.cook.behavior.CookActivity.Recipe;
-import com.alex.test.village.stats.DietMemory;
-import com.alex.test.village.stats.FoodCatalog;
 import com.alex.test.village.villagers.cook.settings.CookSettings;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.enchanter.settings.EnchanterSettingsSchema;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.supplies.WoodCutting;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * What the cook should make next, shared by live cooking ({@link CookActivity})
- * and the away cook ({@code economy/away/jobs/CookAway}) so both follow the
- * same rules.
+ * What the cook makes, shared by live cooking ({@link CookActivity}) and the away cook
+ * ({@code economy/away/jobs/CookAway}) so both follow the same rules.
  *
  * <ul>
- *   <li><b>Demand.</b> Each dish has a stock target. A dish is only cooked
- *       while storage (plus what the cook carries) holds fewer than that, so
- *       the cook no longer turns every ingredient in the village into food
- *       nobody needs yet. Once the cook has watched a day of eating
- *       ({@link CookDemand}), the target is about two days of what the
- *       village really eats, the Stock tab number being the most.</li>
- *   <li><b>Mode.</b> Among dishes below target: best food first, the
- *       emptiest shelf first, the most hunger per ingredient, or a varied
- *       menu. With under a day of cooked food in storage, the most hunger
- *       per ingredient whatever the mode.</li>
- *   <li><b>Stations.</b> Smoker 10 s a batch, furnace 20 s, campfire 60 s
- *       (twice vanilla; no fuel), crafting table 5 s; a blast furnace cooks no food
- *       (vanilla rules). Charcoal is furnace-only. A station is not lit for
- *       fewer than {@link #MIN_HEAT_BATCHES} batches while the dish is still
- *       on the shelf.</li>
- *   <li><b>Fuel.</b> Vanilla burn values: coal and charcoal smelt 8 items,
- *       a log or a plank 1.5. Charcoal is the way to get more out of the
- *       village's wood. Heat left in a station is kept for the next visit,
- *       and wood burns first while coal is below "Fuel to keep".</li>
+ *   <li><b>Choosing.</b> The storage room's Stock tab first, in the player's order. Then
+ *       {@link KitchenBrain}: the dish worth most to this village for a minute of his time.
+ *       This class only fills in its numbers from the game ({@link #shelf}).</li>
+ *   <li><b>One shopping trip.</b> {@link #shoppingList}: several dishes, with the planks, bowls
+ *       and sugar made for them, fetched in one go and cooked one after the other.</li>
+ *   <li><b>Stations.</b> Smoker 10 s, furnace 20 s, both 2 dishes at a time; campfire 60 s, 4 at
+ *       a time and no fuel; crafting table 5 s. A blast furnace cooks no food (vanilla rules).
+ *       Charcoal is furnace-only.</li>
+ *   <li><b>Fuel.</b> Vanilla burn values: coal and charcoal smelt 8 items, a log or a plank 1.5.
+ *       Heat left in a station is kept for the next visit, wood burns first while there is
+ *       hardly any coal, and spare logs become charcoal while there is little.</li>
+ *   <li><b>Left alone.</b> With a day of food ready, 16 wheat (animals and seed) and 16 logs stay
+ *       in storage; always the gold the player set aside and the enchanters' sugar cane.</li>
  * </ul>
  */
 public final class CookPlanner {
 
-    /** {@code CookSettingsSchema.MODES}, same order. */
-    public enum Mode { BEST_FOOD, BALANCED, STRETCH, VARIED }
-
-    /** Village size the Stock tab targets are meant for. */
-    public static final int TARGET_POPULATION = 10;
-
-    /** Days of what the village really eats the cook keeps on the shelf. */
-    public static final double DEMAND_DAYS = 2.0;
-    /** The fewest of a dish kept once eating is tracked, so an untried dish still gets made. */
-    public static final int MIN_SHELF = 8;
-    /** Nutrition a villager eats a day (10-04 diaries: 24.5 on average). */
-    public static final int DAILY_NUTRITION = 24;
-    /**
-     * Below this many days of cooked food in storage the cook feeds the
-     * village first: the most food per ingredient, whatever its mode.
-     */
-    public static final double HUNGRY_FOOD_DAYS = 1.0;
-    /**
-     * The fewest batches worth lighting a station for while the dish is
-     * still on the shelf; an empty shelf is cooked for at once.
-     */
-    public static final int MIN_HEAT_BATCHES = 3;
+    /** Dishes, and ticks of cooking, on one shopping list at most, and the share of the time left it may take. */
+    private static final int LIST_DISHES = 8;
+    private static final double LIST_TICKS = 5_000.0;
+    private static final double LIST_SHARE = 0.6;
+    /** Under this much coal and charcoal, wood goes on the fire first: some stays for torches. */
+    private static final int COAL_FOR_OTHERS = 4;
 
     /**
-     * A dish to cook, where, and how many batches the shelf still wants. {@code order} is
-     * the storage room's Stock tab row it is cooked for, or null for the cook's own targets.
+     * A dish to cook, where, and how many batches. {@code order} is the storage room's Stock tab
+     * row it is cooked for, or null for the village's own shelves.
      */
     public record Plan(Recipe recipe, @Nullable HeatSource heat, int batches, @Nullable StockReserves.Want order) {
         public Plan(Recipe recipe, @Nullable HeatSource heat, int batches) {
             this(recipe, heat, batches, null);
         }
+
+        public Plan times(int batches) {
+            return new Plan(recipe, heat, batches, order);
+        }
+
+        public Plan on(HeatSource heat) {
+            return new Plan(recipe, heat, batches, order);
+        }
+
+        public int output() {
+            return batches * recipe.outputPerBatch();
+        }
     }
+
+    /** What the cook can do in one trip: dishes he can carry back, slots for ingredients, work ticks left today. */
+    public record Bag(int room, int slots, double timeLeft) {}
 
     /** Charcoal made in one visit to the furnace. */
     public static final int CHARCOAL_BATCH = 4;
@@ -117,25 +114,46 @@ public final class CookPlanner {
     /** Items the cook can draw on, by count: storage, plus whatever it carries. */
     public static final class Pantry {
         private final Map<Item, Integer> counts;
-        /** Stock targets are set for {@value #TARGET_POPULATION} villagers; bigger villages scale them up. */
-        private double stockScale = 1.0;
-        /** Share of villagers bored of each dish, for {@link Mode#VARIED}. */
-        private Map<Item, Float> boredom = Map.of();
         /** The Stock tab rows the cook works on first, most urgent first. */
         private List<StockReserves.Want> orders = List.of();
         /** What those rows hold back: their ingredients, and the player's own dishes. */
         private Map<Item, Integer> held = Map.of();
-        /** Villagers the cook feeds, for {@link #foodDays}; 0 when unknown. */
+        /** Dishes the village's other cooks are making or bringing: as good as on the shelf. */
+        private Map<Item, Integer> coming = Map.of();
+        /** Whom the cook feeds; null when unknown. */
+        @Nullable private VillageManager village;
         private int villagers;
-        /** Items the kitchen's warm stations can still cook without new fuel. */
+        /** Items the kitchen's warm stations can still cook without new fuel, less what a list already uses. */
         private double warmth;
-        /** Dishes eaten from storage a day ({@link CookDemand}), or null before a day has been seen. */
-        @Nullable private Map<Item, Double> demand;
+        /** Ticks for one trip to storage and back. */
+        private double trip = 300;
         /** Sugar cane left for the village's enchanters' paper ({@link #CANE_KEPT_PER_ENCHANTER} each). */
         private int caneKept;
+        /** These are the village's own shelves ({@link #shelves}): wheat and logs are left on them. */
+        private boolean shelves;
+        /** {@link #shelves} of this pantry, until something is added. */
+        @Nullable private Pantry free;
+        /** Average joy per dish, worked out when first asked. */
+        @Nullable private Map<Item, Double> joy;
 
         public Pantry(Map<Item, Integer> counts) {
             this.counts = new HashMap<>(counts);
+        }
+
+        private Pantry(Pantry other) {
+            this(other.counts);
+            orders = other.orders;
+            held = other.held;
+            coming = other.coming;
+            village = other.village;
+            villagers = other.villagers;
+            warmth = other.warmth;
+            trip = other.trip;
+            caneKept = other.caneKept;
+            shelves = other.shelves;
+            // Worked out once for all copies: it asks every villager about every dish.
+            other.joy(Items.BREAD);
+            joy = other.joy;
         }
 
         /** Heat left in the kitchen's stations from earlier visits. */
@@ -144,14 +162,16 @@ public final class CookPlanner {
             return this;
         }
 
-        /** What the village eats a day, by dish; null keeps the Stock tab targets as they are. */
-        public Pantry withDemand(@Nullable Map<Item, Double> demand) {
-            this.demand = demand;
+        /** Dishes other cooks are making or carrying ({@link KitchenBoard#others}). */
+        public Pantry withComing(Map<Item, Integer> coming) {
+            this.coming = coming;
             return this;
         }
 
-        public int villagers() {
-            return villagers;
+        /** How long a trip to storage takes ({@link VillageKitchens#storageTrip}). */
+        public Pantry withTrip(double ticks) {
+            this.trip = ticks;
+            return this;
         }
 
         /** The storage room's Stock tab: rows to cook for, and what they hold back. */
@@ -165,21 +185,39 @@ public final class CookPlanner {
             return orders;
         }
 
+        public double trip() {
+            return trip;
+        }
+
+        /** The same pantry again, to change: what the Menu page's "what if" asks with. */
+        public Pantry copy() {
+            return new Pantry(this);
+        }
+
+        /** Whom the cook is cooking for. */
+        public Pantry forVillage(@Nullable VillageManager village) {
+            if (village == null) return this;
+            this.village = village;
+            joy = null;
+            villagers = village.getVillagers().size();
+            caneKept = caneKept(village);
+            return this;
+        }
+
         /**
-         * This pantry less what the Stock tab holds back: what the cook's own stock
-         * targets may use, and how full its shelves really are.
+         * This pantry less what the Stock tab holds back, and with the wheat and logs the
+         * cook leaves alone: what the village's own dishes may use, and how full its
+         * shelves really are.
          */
-        public Pantry withoutHeld() {
-            if (held.isEmpty()) return this;
-            Pantry free = new Pantry(counts);
-            held.forEach((item, n) -> free.counts.merge(item, -n, Integer::sum));
-            free.counts.replaceAll((item, n) -> Math.max(0, n));
-            free.stockScale = stockScale;
-            free.boredom = boredom;
-            free.villagers = villagers;
-            free.warmth = warmth;
-            free.demand = demand;
-            free.caneKept = caneKept;
+        public Pantry shelves() {
+            if (shelves) return this;
+            if (free == null) {
+                free = new Pantry(this);
+                held.forEach((item, n) -> free.counts.merge(item, -n, Integer::sum));
+                free.counts.replaceAll((item, n) -> Math.max(0, n));
+                free.held = Map.of();
+                free.shelves = true;
+            }
             return free;
         }
 
@@ -188,59 +226,32 @@ public final class CookPlanner {
             return Math.max(0, count(Items.SUGAR_CANE) - caneKept);
         }
 
-        /** Who the cook is cooking for: how many villagers, and what they are tired of. */
-        public Pantry forVillage(@Nullable VillageManager village) {
-            if (village == null) return this;
-            Collection<VillagerModel> villagers = village.getVillagers();
-            this.villagers = villagers.size();
-            stockScale = Math.max(1.0, villagers.size() / (double) TARGET_POPULATION);
-            if (villagers.isEmpty()) return this;
-            caneKept = caneKept(village);
-            Map<Item, Float> bored = new HashMap<>();
-            for (VillagerModel villager : villagers) {
-                DietMemory diet = villager.brain().needs().diet;
+        /** Of a dish: on the shelf, in his hands, and on its way from the other cooks. */
+        int have(Item dish) {
+            return Math.max(0, count(dish)) + coming.getOrDefault(dish, 0);
+        }
+
+        /** Wheat, and logs, left alone: only on the village's own shelves, and only with a day of food ready. */
+        public int kept() {
+            if (!shelves || villagers <= 0) return 0;
+            double food = 0;
+            for (Recipe recipe : CookActivity.recipes()) food += have(recipe.result()) * (double) recipe.nutrition();
+            return KitchenBrain.kept(food, villagers);
+        }
+
+        /** How much the villagers would enjoy {@code dish} now, on average: its taste, how new it is, who loves it. */
+        double joy(Item dish) {
+            if (joy == null) {
+                joy = new HashMap<>();
+                Collection<VillagerModel> eaters = village == null ? List.of() : village.getVillagers();
                 for (Recipe recipe : CookActivity.recipes()) {
-                    if (diet.timesEaten(recipe.result()) >= 2) {
-                        bored.merge(recipe.result(), 1f / villagers.size(), Float::sum);
-                    }
+                    Item item = recipe.result();
+                    double sum = 0;
+                    for (VillagerModel eater : eaters) sum += eater.brain().needs().diet.adjustment(item);
+                    joy.put(item, FoodCatalog.baseTaste(item) + (eaters.isEmpty() ? 0 : sum / eaters.size()));
                 }
             }
-            boredom = bored;
-            return this;
-        }
-
-        /**
-         * The shelf target for {@code item}: the Stock tab's number scaled to
-         * the village's size, which stays the most the cook keeps. Once a day
-         * of eating has been seen, about DEMAND_DAYS days of what
-         * the village really eats of it, never under MIN_SHELF, so
-         * a dish nobody has had yet still gets a try.
-         */
-        public int target(CookSettings settings, Item item) {
-            int target = settings.stockTarget(item);
-            if (target <= 0) return 0;
-            int scaled = (int) Math.round(target * stockScale);
-            if (demand == null) return scaled;
-            int eaten = (int) Math.ceil(DEMAND_DAYS * demand.getOrDefault(item, 0.0));
-            return Math.min(scaled, Math.max(MIN_SHELF, eaten));
-        }
-
-        /**
-         * Days the cooked food in this pantry would feed the village at
-         * DAILY_NUTRITION nutrition a villager; huge when the
-         * village size is unknown.
-         */
-        public double foodDays() {
-            if (villagers <= 0) return Double.MAX_VALUE;
-            double nutrition = 0;
-            for (Recipe recipe : CookActivity.recipes()) {
-                nutrition += count(recipe.result()) * (double) recipe.nutrition();
-            }
-            return nutrition / (villagers * (double) DAILY_NUTRITION);
-        }
-
-        public float boredom(Item item) {
-            return boredom.getOrDefault(item, 0f);
+            return joy.getOrDefault(dish, 0.0);
         }
 
         public int count(Item item) {
@@ -249,32 +260,47 @@ public final class CookPlanner {
 
         public void add(Item item, int delta) {
             counts.merge(item, delta, Integer::sum);
+            free = null;
         }
 
         public int count(TagKey<Item> tag) {
             int total = 0;
             for (Map.Entry<Item, Integer> entry : counts.entrySet()) {
-                if (is(entry.getKey(), tag)) total += Math.max(0, entry.getValue());
+                if (entry.getValue() > 0 && is(entry.getKey(), tag)) total += entry.getValue();
             }
             return total;
         }
 
-        /** The most plentiful item in {@code tag}, or null when there is none. */
-        @Nullable
-        public Item mostOf(TagKey<Item> tag) {
-            Item best = null;
-            int bestCount = 0;
+        /** The items of {@code tag} there are, most plentiful first. */
+        List<Map.Entry<Item, Integer>> all(TagKey<Item> tag) {
+            List<Map.Entry<Item, Integer>> all = new ArrayList<>();
             for (Map.Entry<Item, Integer> entry : counts.entrySet()) {
-                if (entry.getValue() > bestCount && is(entry.getKey(), tag)) {
-                    best = entry.getKey();
-                    bestCount = entry.getValue();
-                }
+                if (entry.getValue() > 0 && is(entry.getKey(), tag)) all.add(Map.entry(entry.getKey(), entry.getValue()));
             }
-            return best;
+            all.sort(Map.Entry.<Item, Integer>comparingByValue().reversed());
+            return all;
         }
 
         Map<Item, Integer> entries() {
             return counts;
+        }
+
+        /** {@code plan} is on the list: its ingredients and heat are spoken for, its dishes as good as made. */
+        void spend(Plan plan) {
+            boolean ordered = plan.order() != null;
+            Map<Item, Integer> stillHeld = ordered ? new HashMap<>(held) : held;
+            for (Map.Entry<Item, Integer> input : plan.recipe().inputsPerBatch().entrySet()) {
+                int n = input.getValue() * plan.batches();
+                add(input.getKey(), -n);
+                if (ordered) stillHeld.computeIfPresent(input.getKey(), (item, was) -> Math.max(0, was - n));
+            }
+            add(plan.recipe().result(), plan.output());
+            if (ordered) {
+                stillHeld.merge(plan.recipe().result(), plan.output(), Integer::sum);
+                held = stillHeld;
+            }
+            if (burnsFuel(plan.heat())) warmth -= plan.batches();
+            free = null;
         }
     }
 
@@ -331,6 +357,12 @@ public final class CookPlanner {
         };
     }
 
+    /** Batches cooking at the same time: only what is one dish a batch, two in an oven and four round a campfire. */
+    public static int pots(@Nullable HeatSource heat, Recipe recipe) {
+        if (heat == null || recipe.outputPerBatch() != 1) return 1;
+        return heat == HeatSource.CAMPFIRE ? CookBalance.CAMPFIRE_POTS : CookBalance.OVEN_POTS;
+    }
+
     /** The fastest heat source that can cook {@code recipe}; one that burns fuel only when there is fuel. */
     @Nullable
     public static HeatSource pickHeat(KitchenStations kitchen, Recipe recipe, boolean hasFuel) {
@@ -340,6 +372,20 @@ public final class CookPlanner {
             return heat;
         }
         return null;
+    }
+
+    /**
+     * The kinds of heat {@code recipe} can be cooked on instead of a busy {@code planned} one, that
+     * one first, then the fastest. One that burns fuel only when the planned one does: the fuel is
+     * on the list, or there is none.
+     */
+    public static List<HeatSource> heatsInstead(KitchenStations kitchen, Recipe recipe, HeatSource planned) {
+        List<HeatSource> heats = new ArrayList<>(List.of(planned));
+        for (HeatSource heat : HEAT_PREFERENCE) {
+            if (heat == planned || kitchen.getHeatPos(heat) == null || !canCook(heat, recipe)) continue;
+            if (!burnsFuel(heat) || burnsFuel(planned)) heats.add(heat);
+        }
+        return heats;
     }
 
     // =========================================================================
@@ -361,14 +407,9 @@ public final class CookPlanner {
         return smeltsPerFuel(item) > 0;
     }
 
-    /**
-     * Whether {@code item} may go on the fire for {@code recipe}. Wood is always
-     * allowed when making charcoal, or a village with no coal could never make
-     * its first piece.
-     */
-    public static boolean mayBurn(Item item, CookSettings settings, Recipe recipe) {
-        if (!isFuel(item)) return false;
-        return !isWood(item) || settings.burnsWood() || recipe.result() == Items.CHARCOAL;
+    /** Whether {@code item} may go on the fire: wood only with "Burn wood" on. */
+    public static boolean mayBurn(Item item, CookSettings settings) {
+        return isFuel(item) && (!isWood(item) || settings.burnsWood());
     }
 
     /**
@@ -377,44 +418,39 @@ public final class CookPlanner {
      */
     public static double fuelSmelts(Pantry pantry, CookSettings settings, Recipe recipe, int batches) {
         double smelts = pantry.warmth;
+        int logs = 0;
         for (Map.Entry<Item, Integer> entry : pantry.entries().entrySet()) {
             Item item = entry.getKey();
-            if (!mayBurn(item, settings, recipe)) continue;
+            if (!mayBurn(item, settings)) continue;
             int spare = entry.getValue() - recipe.inputsPerBatch().getOrDefault(item, 0) * batches;
-            if (spare > 0) smelts += spare * smeltsPerFuel(item);
+            if (spare <= 0) continue;
+            if (is(item, ItemTags.LOGS)) logs += spare;
+            else smelts += spare * smeltsPerFuel(item);
         }
-        return smelts;
+        return Math.max(0, smelts + Math.max(0, logs - pantry.kept()) * 1.5);
+    }
+
+    /** Whether there is hardly any coal and charcoal: then wood burns first, so some is left for torches. */
+    public static boolean coalScarce(Pantry pantry) {
+        return pantry.count(Items.COAL) + pantry.count(Items.CHARCOAL) < COAL_FOR_OTHERS;
     }
 
     /**
-     * Whether coal and charcoal are below the "Fuel to keep" setting: the
-     * village is short of them, so wood should burn first.
-     */
-    public static boolean coalScarce(Pantry pantry, CookSettings settings) {
-        return pantry.count(Items.COAL) + pantry.count(Items.CHARCOAL) < settings.fuelComfort();
-    }
-
-    /** {@link #bestFuel(Pantry, CookSettings, Recipe, boolean)}, judging coal from this pantry. */
-    @Nullable
-    public static Item bestFuel(Pantry pantry, CookSettings settings, Recipe recipe) {
-        return bestFuel(pantry, settings, recipe, coalScarce(pantry, settings));
-    }
-
-    /**
-     * The fuel to take: coal and charcoal, then planks (a log makes four), then
-     * logs, never eating into one batch of the recipe's own inputs. While coal
-     * is scarce, wood the cook may burn goes first, so the village's coal is
-     * kept for torches and for charcoal-less days.
+     * The fuel to take: coal and charcoal, then planks (a log makes four), then logs, with
+     * {@code logsKept} of those left where they are. While coal is scarce, wood goes first.
+     * Null when there is none he may burn.
      */
     @Nullable
-    public static Item bestFuel(Pantry pantry, CookSettings settings, Recipe recipe, boolean coalScarce) {
+    public static Item bestFuel(Pantry pantry, CookSettings settings, boolean coalScarce, int logsKept) {
         Item best = null;
         int bestRank = Integer.MAX_VALUE;
+        boolean logs = pantry.count(ItemTags.LOGS) > logsKept;
         for (Map.Entry<Item, Integer> entry : pantry.entries().entrySet()) {
             Item item = entry.getKey();
-            if (!mayBurn(item, settings, recipe)) continue;
-            if (entry.getValue() - recipe.inputsPerBatch().getOrDefault(item, 0) <= 0) continue;
-            int rank = !isWood(item) ? (coalScarce ? 3 : 0) : is(item, ItemTags.PLANKS) ? 1 : 2;
+            if (entry.getValue() <= 0 || !mayBurn(item, settings)) continue;
+            boolean log = is(item, ItemTags.LOGS);
+            if (log && !logs) continue;
+            int rank = !isWood(item) ? (coalScarce ? 3 : 0) : log ? 2 : 1;
             if (rank < bestRank) {
                 best = item;
                 bestRank = rank;
@@ -424,166 +460,247 @@ public final class CookPlanner {
     }
 
     // =========================================================================
-    // Demand
+    // Choosing: the numbers KitchenBrain asks for
     // =========================================================================
 
-    /** Dishes short of the stock target, counting everything in the pantry. */
-    public static int deficit(Pantry pantry, CookSettings settings, Recipe recipe) {
-        return Math.max(0, pantry.target(settings, recipe.result()) - pantry.count(recipe.result()));
-    }
-
-    /** Batches worth making this visit: the shelf's shortfall, capped by skill. */
-    public static int wantedBatches(Pantry pantry, CookSettings settings, Recipe recipe, int level) {
-        int deficit = deficit(pantry, settings, recipe);
-        int batches = (deficit + recipe.outputPerBatch() - 1) / recipe.outputPerBatch();
-        batches = Math.min(CookBalance.batchesPerVisit(level), batches);
-        // Fetching gold for batches the reserve would then veto pulled it out
-        // of storage for the whole trip, below the amount the player set aside.
-        Integer goldPerBatch = recipe.inputsPerBatch().get(Items.GOLD_INGOT);
-        if (goldPerBatch != null && goldPerBatch > 0) {
-            int spare = pantry.count(Items.GOLD_INGOT) - settings.goldReserve();
-            batches = Math.min(batches, Math.max(0, spare / goldPerBatch));
+    /** What {@link KitchenBrain} takes {@code recipe} for. */
+    public static KitchenBrain.Kind kind(Item dish) {
+        if (dish == Items.COOKIE) return KitchenBrain.Kind.TREAT;
+        if (dish == Items.BREAD) return KitchenBrain.Kind.BREAD;
+        if (dish == Items.GOLDEN_CARROT || dish == Items.GOLDEN_APPLE || dish == Items.DRIED_KELP) {
+            return KitchenBrain.Kind.EXTRA;
         }
-        return batches;
+        return KitchenBrain.Kind.MEAL;
     }
 
-    // =========================================================================
-    // Choosing
-    // =========================================================================
-
-    /** The dish to cook next, or null when every allowed dish is stocked or out of reach. */
-    @Nullable
-    public static Plan choose(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level) {
-        return choose(kitchen, pantry, settings, level, Set.of());
+    /** How many of {@code dish} a village of {@code people} wants ready: what milk and gold are brought in for. */
+    public static int usualGoal(int people, Item dish) {
+        Recipe recipe = StockReserves.recipeFor(dish);
+        return recipe == null ? 0 : (int) Math.ceil(KitchenBrain.usualGoal(people, recipe.nutrition(), kind(dish)));
     }
 
     /**
-     * The same, leaving out the dishes in {@code skip}: the away cook's dishes that hit a
-     * snag today (no bowls, no fuel, no room), so it goes on with the next one.
+     * The village's shelves as {@link KitchenBrain} sees them: one entry per recipe, in
+     * {@link CookActivity#recipes()} order, with how many to have ready. {@code skip} are
+     * dishes he leaves for now.
      */
-    @Nullable
-    public static Plan choose(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
-                              Set<Item> skip) {
-        // The player's Stock tab rows first, in their order.
-        Plan ordered = chooseOrder(kitchen, pantry, settings, level, skip);
-        if (ordered != null) return ordered;
-        pantry = pantry.withoutHeld();
-        // Hunger first: with less than a day of cooked food in storage, the
-        // most food per ingredient, whatever the mode. One cake (nine items)
-        // while the village eats raw carrots helps nobody.
-        Mode mode = pantry.foodDays() < HUNGRY_FOOD_DAYS ? Mode.STRETCH : settings.mode();
-        Recipe best = null;
-        double bestScore = 0;
+    public static KitchenBrain.Shelf shelf(KitchenStations kitchen, Pantry pantry, CookSettings settings,
+                                           int level, Set<Item> skip) {
+        Pantry shelves = pantry.shelves();
+        boolean table = kitchen.getCraftingTablePos() != null;
+        boolean stove = hasStove(kitchen);
+        List<KitchenBrain.Dish> dishes = new ArrayList<>();
         for (Recipe recipe : CookActivity.recipes()) {
-            if (skip.contains(recipe.result()) || !isCandidate(kitchen, pantry, settings, recipe, level)) continue;
-            double score = switch (mode) {
-                // Tastiest first; gold only when nothing as good is free. Ties
-                // keep table order.
-                case BEST_FOOD -> FoodCatalog.baseTaste(recipe.result())
-                        - (recipe.inputsPerBatch().containsKey(Items.GOLD_INGOT) ? 3 : 0);
-                // Emptiest shelf first.
-                case BALANCED -> shelfFill(pantry, settings, recipe);
-                case STRETCH -> stretch(recipe);
-                // Emptiest shelf, but away from what the village is tired of
-                // and a little toward the tastier dish.
-                case VARIED -> shelfFill(pantry, settings, recipe)
-                        - 2.0 * pantry.boredom(recipe.result())
-                        + 0.05 * FoodCatalog.baseTaste(recipe.result());
-            };
-            if (best == null || score > bestScore) {
-                best = recipe;
-                bestScore = score;
+            KitchenBrain.Dish dish = new KitchenBrain.Dish(BuiltInRegistries.ITEM.getKey(recipe.result()).getPath(),
+                    kind(recipe.result()), recipe.outputPerBatch(), recipe.nutrition(),
+                    recipe.inputsPerBatch().containsKey(Items.WHEAT));
+            dish.have = shelves.have(recipe.result());
+            dish.joy = shelves.joy(recipe.result());
+            HeatSource heat = null;
+            if (settings.allowsRecipe(recipe.result()) && (recipe.needsFurnace() ? stove : table)) {
+                dish.batches = batchesOf(shelves, settings, recipe, false);
+                dish.ready = skip.contains(recipe.result()) ? 0 : dish.batches;
+                if (dish.ready >= 1 && recipe.needsFurnace()) {
+                    double fuel = fuelSmelts(shelves, settings, recipe, 1);
+                    heat = pickHeat(kitchen, recipe, fuel >= 1);
+                    if (heat == null) dish.ready = 0;
+                    else if (burnsFuel(heat)) dish.ready = Math.min(dish.ready, Math.floor(fuel));
+                }
             }
+            dish.ticks = CookBalance.batchTicks(level, stationTicks(heat)) / (double) pots(heat, recipe);
+            dishes.add(dish);
         }
-        return best == null ? null : plan(kitchen, pantry, settings, best, level);
+        return KitchenBrain.look(shelves.villagers, Math.max(0, shelves.count(Items.WHEAT) - shelves.kept()), dishes);
+    }
+
+    private static boolean hasStove(KitchenStations kitchen) {
+        return HEAT_PREFERENCE.stream().anyMatch(heat -> kitchen.getHeatPos(heat) != null);
     }
 
     /**
-     * The first Stock tab row the cook can start on: the dish known at its level, a
-     * station for it, and one batch of inputs. Rows ignore the Recipes tab and the gold
-     * reserve, which are the village's limits, not the player's.
+     * Batches of {@code recipe} the pantry's ingredients cover, bowls and sugar he can still make
+     * included. A Stock tab row ({@code ordered}) may use the gold the player set aside: that is
+     * the village's limit, not the player's.
      */
-    @Nullable
-    public static Plan chooseOrder(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level) {
-        return chooseOrder(kitchen, pantry, settings, level, Set.of());
+    private static int batchesOf(Pantry pantry, CookSettings settings, Recipe recipe, boolean ordered) {
+        int batches = Integer.MAX_VALUE;
+        for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
+            batches = Math.min(batches, usable(pantry, settings, entry.getKey(), ordered) / Math.max(1, entry.getValue()));
+        }
+        return batches == Integer.MAX_VALUE ? 0 : batches;
     }
 
-    /** The same, leaving out the dishes in {@code skip}. */
+    /** How much of {@code item} the cook may cook with, counting the bowls and sugar he can still make. */
+    private static int usable(Pantry pantry, CookSettings settings, Item item, boolean ordered) {
+        int have = pantry.count(item);
+        if (item == Items.GOLD_INGOT && !ordered) have -= settings.goldReserve();
+        if (item == Items.WHEAT) have -= pantry.kept();
+        if (item == Items.BOWL) have += bowlsFromPlanks(pantry);
+        // The cook presses its own sugar from the cane the enchanters can spare.
+        if (item == Items.SUGAR) have += pantry.spareCane();
+        return Math.max(0, have);
+    }
+
+    /** Batches of {@code recipe} the ingredients on the shelves would make, ON or OFF on the Menu. */
+    static int possible(Pantry shelves, CookSettings settings, Recipe recipe) {
+        return batchesOf(shelves, settings, recipe, false);
+    }
+
+    /** The ingredients there are too few of for one batch of {@code recipe}. */
+    static List<Item> missing(Pantry shelves, CookSettings settings, Recipe recipe) {
+        List<Item> missing = new ArrayList<>();
+        for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
+            if (usable(shelves, settings, entry.getKey(), false) < entry.getValue()) missing.add(entry.getKey());
+        }
+        return missing;
+    }
+
+    /** The dish worth most to the village now, or null when its shelves want nothing he can make. */
     @Nullable
-    public static Plan chooseOrder(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
-                                   Set<Item> skip) {
+    private static Plan chooseForShelves(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
+                                         Set<Item> skip, KitchenBrain.Trip trip) {
+        KitchenBrain.Shelf shelf = shelf(kitchen, pantry, settings, level, skip);
+        KitchenBrain.Pick pick = KitchenBrain.choose(shelf, trip);
+        if (pick == null || pick.batches() < 1) return null;
+        Recipe recipe = CookActivity.recipes().get(shelf.dishes().indexOf(pick.dish()));
+        return new Plan(recipe, heatFor(kitchen, pantry.shelves(), settings, recipe), pick.batches());
+    }
+
+    @Nullable
+    private static HeatSource heatFor(KitchenStations kitchen, Pantry pantry, CookSettings settings, Recipe recipe) {
+        return recipe.needsFurnace()
+                ? pickHeat(kitchen, recipe, fuelSmelts(pantry, settings, recipe, 1) >= 1) : null;
+    }
+
+    /**
+     * The first Stock tab row the cook can start on: a station for it, and one batch of
+     * inputs. Rows ignore the Menu and the gold reserve, which are the village's limits,
+     * not the player's.
+     */
+    @Nullable
+    private static Plan chooseOrder(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
+                                    Set<Item> skip, int room) {
         for (StockReserves.Want want : pantry.orders()) {
             if (skip.contains(want.item())) continue;
             Recipe recipe = StockReserves.recipeFor(want.item());
-            if (recipe == null || !isOrderCandidate(kitchen, pantry, settings, recipe, level)) continue;
-            HeatSource heat = recipe.needsFurnace()
-                    ? pickHeat(kitchen, recipe, fuelSmelts(pantry, settings, recipe, 1) >= 1)
-                    : null;
-            int batches = Math.min(CookBalance.batchesPerVisit(level), StockReserves.batches(recipe, want.units()));
+            if (recipe == null) continue;
+            int can = batchesOf(pantry, settings, recipe, true);
+            if (can < 1) continue;
+            HeatSource heat = heatFor(kitchen, pantry, settings, recipe);
+            if (recipe.needsFurnace() ? heat == null : kitchen.getCraftingTablePos() == null) continue;
+            if (burnsFuel(heat)) can = Math.min(can, (int) Math.floor(fuelSmelts(pantry, settings, recipe, 1)));
+            int batches = Math.min(Math.min(CookBalance.batchesPerVisit(level), can),
+                    Math.min(StockReserves.batches(recipe, want.units()), Math.max(1, room / recipe.outputPerBatch())));
             return new Plan(recipe, heat, Math.max(1, batches), want);
         }
         return null;
     }
 
-    /** Whether a Stock tab row's dish can be started: known, a station, one batch of inputs. */
-    public static boolean isOrderCandidate(KitchenStations kitchen, Pantry pantry,
-                                           CookSettings settings, Recipe recipe, int level) {
-        if (!isUnlocked(recipe, level)) return false;
-        if (!hasInputs(pantry, settings, recipe, true)) return false;
-        if (!recipe.needsFurnace()) return kitchen.getCraftingTablePos() != null;
-        return pickHeat(kitchen, recipe, fuelSmelts(pantry, settings, recipe, 1) >= 1) != null;
+    // =========================================================================
+    // One shopping trip
+    // =========================================================================
+
+    /** Whether there is anything to cook, or charcoal to make: what the villager's brain asks. */
+    public static boolean hasWork(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
+                                  Set<Item> skip, Bag bag) {
+        return next(kitchen, pantry, settings, level, skip, bag, 0, 0, true) != null
+                || !skip.contains(Items.CHARCOAL) && charcoal(kitchen, pantry, settings) != null;
     }
 
-    /** Minus how full the shelf is against its target: the emptiest scores highest. */
-    private static double shelfFill(Pantry pantry, CookSettings settings, Recipe recipe) {
-        return -pantry.count(recipe.result())
-                / (double) Math.max(1, pantry.target(settings, recipe.result()));
-    }
-
-    /** Allowed, unlocked, short of its target, has a station, and one batch's inputs are in the pantry. */
-    public static boolean isCandidate(KitchenStations kitchen, Pantry pantry,
-                                      CookSettings settings, Recipe recipe, int level) {
-        if (!settings.allowsRecipe(recipe.result())) return false;
-        if (!isUnlocked(recipe, level)) return false;
-        if (deficit(pantry, settings, recipe) <= 0) return false;
-        if (!hasInputs(pantry, settings, recipe)) return false;
-        if (!recipe.needsFurnace()) return kitchen.getCraftingTablePos() != null;
-        if (tooSmallForHeat(pantry, settings, recipe, level)) return false;
-        return pickHeat(kitchen, recipe, fuelSmelts(pantry, settings, recipe, 1) >= 1) != null;
+    @Nullable
+    private static Plan next(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level, Set<Item> skip,
+                             Bag bag, int carried, double used, boolean first) {
+        Plan plan = chooseOrder(kitchen, pantry, settings, level, skip, bag.room() - carried);
+        if (plan != null) return plan;
+        return chooseForShelves(kitchen, pantry, settings, level, skip, new KitchenBrain.Trip(pantry.trip(), first,
+                CookBalance.batchesPerVisit(level), bag.room() - carried, bag.timeLeft() - pantry.trip() - used));
     }
 
     /**
-     * A heat dish not worth lighting a station for yet: fewer than
-     * {@link #MIN_HEAT_BATCHES} batches to make while the shelf still has
-     * some and the village is not short of food. The raw food waits in
-     * storage for a fuller visit (villagers leave it for the cook).
+     * What to cook on one trip to storage, in the order it is cooked: the player's orders first,
+     * in the order of the Stock tab, then table jobs, then stove by stove, charcoal last. Planks,
+     * bowls and sugar come before what they are for.
+     * Dishes are added while there is time for them, room to carry them back and slots for
+     * their ingredients. Empty when there is nothing to do.
      */
-    private static boolean tooSmallForHeat(Pantry pantry, CookSettings settings, Recipe recipe, int level) {
-        if (pantry.count(recipe.result()) <= 0 || pantry.foodDays() < HUNGRY_FOOD_DAYS) return false;
-        int batches = wantedBatches(pantry, settings, recipe, level);
-        for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
-            batches = Math.min(batches, pantry.count(entry.getKey()) / Math.max(1, entry.getValue()));
+    public static List<Plan> shoppingList(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
+                                          Set<Item> skip, Bag bag) {
+        List<Plan> list = new ArrayList<>();
+        Pantry left = new Pantry(pantry);
+        Set<Item> no = new HashSet<>(skip);
+        double most = Math.min(LIST_TICKS, bag.timeLeft() * LIST_SHARE);
+        double used = 0;
+        int carried = 0;
+        // Steps at the front that are for the player's orders.
+        int orders = 0;
+        for (int dishes = 0; dishes < LIST_DISHES && carried < bag.room() && used <= most; ) {
+            Plan plan = next(kitchen, left, settings, level, no, bag, carried, used, list.isEmpty());
+            if (plan == null) break;
+            List<Plan> steps = fitting(list, left, plan, bag.slots());
+            if (steps == null) {
+                no.add(plan.recipe().result());
+                continue;
+            }
+            for (Plan step : steps) {
+                left.spend(step);
+                used += roundsOf(step) * (double) CookBalance.batchTicks(level, stationTicks(step.heat()));
+            }
+            boolean front = plan.order() != null && orders == list.size();
+            list.addAll(steps);
+            if (front) orders = list.size();
+            carried += steps.get(steps.size() - 1).output();
+            dishes++;
+            if (plan.order() != null) no.add(plan.recipe().result());
         }
-        return batches < MIN_HEAT_BATCHES;
-    }
-
-    public static Plan plan(KitchenStations kitchen, Pantry pantry, CookSettings settings,
-                            Recipe recipe, int level) {
-        HeatSource heat = recipe.needsFurnace()
-                ? pickHeat(kitchen, recipe, fuelSmelts(pantry, settings, recipe, 1) >= 1)
-                : null;
-        return new Plan(recipe, heat, Math.max(1, wantedBatches(pantry, settings, recipe, level)));
+        list = KitchenBrain.cookingOrder(list, orders, CookPlanner::station);
+        // Food first: charcoal with what is left of the trip, or when there is nothing to cook.
+        if (!skip.contains(Items.CHARCOAL) && used <= most) {
+            Plan charcoal = charcoal(kitchen, left, settings);
+            if (charcoal != null && (list.isEmpty() || slots(list, List.of(charcoal)) <= bag.slots())) list.add(charcoal);
+        }
+        return list;
     }
 
     /**
-     * Hunger per ingredient item: what Stretch mode ranks by. Cookies (32 hunger
-     * from three items) and roast meat (one item each) lead; cake, nine items
-     * for one dish, comes last.
+     * {@code plan} with what is made for it first, in as many batches as the pack has slots for
+     * beside {@code list}; null when it does not fit at all. The list's first dish always fits
+     * with one batch: a cake alone wants six slots.
      */
-    private static double stretch(Recipe recipe) {
-        int items = 0;
-        for (int amount : recipe.inputsPerBatch().values()) items += amount;
-        return recipe.nutrition() * recipe.outputPerBatch() / (double) Math.max(1, items);
+    @Nullable
+    private static List<Plan> fitting(List<Plan> list, Pantry pantry, Plan plan, int slots) {
+        List<Plan> one = steps(pantry, plan.times(1));
+        if (one == null) return null;
+        int fewest = slots(list, one);
+        if (fewest > slots && !list.isEmpty()) return null;
+        int limit = Math.max(slots, fewest);
+        for (int batches = plan.batches(); batches > 1; batches--) {
+            List<Plan> steps = steps(pantry, plan.times(batches));
+            if (steps != null && slots(list, steps) <= limit) return steps;
+        }
+        return one;
+    }
+
+    /** Pack slots the ingredients of both take, and one for the fuel. */
+    private static int slots(List<Plan> list, List<Plan> more) {
+        List<Plan> all = new ArrayList<>(list);
+        all.addAll(more);
+        int slots = all.stream().anyMatch(plan -> burnsFuel(plan.heat())) ? 1 : 0;
+        for (Map.Entry<Item, Integer> need : KitchenBoard.needs(all).entrySet()) {
+            int stack = Math.max(1, need.getKey().getDefaultMaxStackSize());
+            slots += (need.getValue() + stack - 1) / stack;
+        }
+        return slots;
+    }
+
+    /** Which kind of station {@code plan} is cooked at, in the order he works them: the table, then the fastest stove. */
+    public static int station(Plan plan) {
+        return plan.heat() == null ? -1 : HEAT_PREFERENCE.indexOf(plan.heat());
+    }
+
+    /** Times the station runs for {@code plan}: several dishes cook at once. */
+    public static int roundsOf(Plan plan) {
+        int pots = pots(plan.heat(), plan.recipe());
+        return (plan.batches() + pots - 1) / pots;
     }
 
     /**
@@ -594,97 +711,81 @@ public final class CookPlanner {
     public static double lessons(Item result) {
         if (result == Items.BREAD || result == Items.BAKED_POTATO
                 || result == Items.COOKIE || result == Items.DRIED_KELP) return 0.5;
-        if (result == Items.MUSHROOM_STEW || result == Items.BEETROOT_SOUP) return 1.5;
+        if (result == Items.MUSHROOM_STEW || result == Items.BEETROOT_SOUP
+                || result == ModItems.CARROT_SOUP.get() || result == ModItems.PORK_STEW.get()) return 1.5;
         if (result == Items.CAKE || result == Items.PUMPKIN_PIE || result == Items.RABBIT_STEW
                 || result == Items.GOLDEN_CARROT || result == Items.GOLDEN_APPLE) return 2.0;
         if (isSideJob(result)) return 0.25;
         return 1.0;
     }
 
-    /** Whether a cook of {@code level} knows {@code recipe}: always. No food is locked behind a level. */
+    // =========================================================================
+    // Why he has nothing to do
+    // =========================================================================
+
     /**
-     * Why nothing can be cooked, for the villager screen (round 9 of
-     * docs/features/village-life/2026-12-04-why-not-working-every-job.plan.md), asked only after
-     * {@link #choose} found nothing. Every shelf at its target: ALL_WELL. A dish wanted but no
-     * makings for any of them: NO_INGREDIENTS. Else (makings there, but a station, fuel or a
-     * fuller visit is waited for): NONE, the screen says "Nothing to do".
+     * Why nothing can be cooked, for the villager screen, asked only after {@link #hasWork}
+     * said no: the ONE next thing that is missing (round 1 of
+     * docs/features/food/2026-12-25-food-balance.plan.md). First a stove that cooks food,
+     * then fuel, then ingredients; {@code playersOwn} are the ingredients in storage that are
+     * a player's, which the cook leaves alone. A day of cooked food on the shelves: ALL_WELL,
+     * whatever some dish lacks. Makings there and nothing in the way (a dish left for a
+     * moment): NONE, the screen says "Nothing to do".
      */
-    public static void whyIdle(Pantry pantry, CookSettings settings, int level) {
-        pantry = pantry.withoutHeld();
-        boolean wanted = false;
+    public static void whyIdle(KitchenStations kitchen, Pantry pantry, CookSettings settings, int level,
+                               Set<Item> playersOwn) {
+        KitchenBrain.Shelf shelf = shelf(kitchen, pantry, settings, level, Set.of());
+        Pantry shelves = pantry.shelves();
+        boolean stove = hasStove(kitchen);
+        boolean makings = false;
+        boolean noStove = false;
+        boolean noFuel = false;
         Item missing = null;
-        for (Recipe recipe : CookActivity.recipes()) {
-            if (!settings.allowsRecipe(recipe.result()) || !isUnlocked(recipe, level)) continue;
-            if (deficit(pantry, settings, recipe) <= 0) continue;
-            wanted = true;
-            if (hasInputs(pantry, settings, recipe)) return;
-            // Round E: name the first thing short for the first dish wanted ("Needed: Wheat").
-            if (missing == null) {
-                for (Map.Entry<Item, Integer> input : recipe.inputsPerBatch().entrySet()) {
-                    if (pantry.count(input.getKey()) < input.getValue()) {
-                        missing = input.getKey();
-                        break;
-                    }
-                }
+        Item players = null;
+        for (int i = 0; i < shelf.dishes().size(); i++) {
+            Recipe recipe = CookActivity.recipes().get(i);
+            if (!settings.allowsRecipe(recipe.result()) || shelf.dishes().get(i).missing() <= 0) continue;
+            if (batchesOf(shelves, settings, recipe, false) >= 1) {
+                makings = true;
+                if (!recipe.needsFurnace()) continue;
+                if (!stove) noStove = true;
+                else if (heatFor(kitchen, shelves, settings, recipe) == null) noFuel = true;
+                continue;
+            }
+            // Fish, rabbits, mushrooms and kelp come from no villager, and gold is an extra:
+            // a dish that waits for those is no reason to call the kitchen empty.
+            if (!villageGrows(recipe)) continue;
+            for (Item item : missing(shelves, settings, recipe)) {
+                if (players == null && playersOwn.contains(item)) players = item;
+                if (missing == null) missing = item;
             }
         }
-        if (wanted) com.alex.test.village.brain.WorkTrouble.because(com.alex.test.village.brain.WorkReason.NO_INGREDIENTS, missing);
-        else com.alex.test.village.brain.WorkTrouble.because(com.alex.test.village.brain.WorkReason.ALL_WELL);
+        boolean fed = shelf.days() >= 1;
+        if (noStove) because(WorkReason.NO_COOK_STOVE, null);
+        // Before the fuel: with a day of food ready he leaves the last logs, and that is no trouble.
+        else if (fed) because(WorkReason.ALL_WELL, null);
+        else if (noFuel) because(WorkReason.NEEDS_FUEL, null);
+        else if (makings) return;
+        else if (missing == null) because(WorkReason.ALL_WELL, null);
+        else if (players != null) because(WorkReason.PLAYERS_FOOD, players);
+        else because(WorkReason.NO_INGREDIENTS, missing);
     }
 
-    public static boolean isUnlocked(Recipe recipe, int level) {
-        return true;
+    private static void because(WorkReason reason, @Nullable Item item) {
+        if (item == null) WorkTrouble.because(reason);
+        else WorkTrouble.because(reason, item);
     }
 
-    private static boolean hasInputs(Pantry pantry, CookSettings settings, Recipe recipe) {
-        return hasInputs(pantry, settings, recipe, false);
-    }
+    /** Ingredients no villager brings in: only a player has them. */
+    private static final Set<Item> ONLY_PLAYERS_HAVE = Set.of(Items.COD, Items.SALMON, Items.RABBIT,
+            Items.RED_MUSHROOM, Items.BROWN_MUSHROOM, Items.KELP);
 
-    private static boolean hasInputs(Pantry pantry, CookSettings settings, Recipe recipe, boolean ignoreReserve) {
-        for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
-            Item item = entry.getKey();
-            int have = pantry.count(item);
-            if (item == Items.GOLD_INGOT && !ignoreReserve) have -= settings.goldReserve();
-            if (item == Items.BOWL) have += bowlsFromPlanks(pantry);
-            // The cook presses its own sugar from the cane the enchanters can spare.
-            if (item == Items.SUGAR) have += pantry.spareCane();
-            if (have < entry.getValue()) return false;
+    /** Whether the village can grow all of {@code recipe} itself, gold aside. */
+    static boolean villageGrows(Recipe recipe) {
+        for (Item item : recipe.inputsPerBatch().keySet()) {
+            if (item == Items.GOLD_INGOT || ONLY_PLAYERS_HAVE.contains(item)) return false;
         }
         return true;
-    }
-
-    /** Bowls the pantry's planks would make, and its logs once cut into planks. */
-    private static int bowlsFromPlanks(Pantry pantry) {
-        int planks = pantry.count(ItemTags.PLANKS) + pantry.count(ItemTags.LOGS) * WoodCutting.PLANKS_PER_LOG;
-        return planks / PLANKS_PER_BOWL_BATCH * BOWLS_PER_BATCH;
-    }
-
-    /** Dishes of Stock tab rows the cook could start on now. */
-    public static List<Recipe> orderCandidates(KitchenStations kitchen, Pantry pantry,
-                                               CookSettings settings, int level) {
-        List<Recipe> recipes = new java.util.ArrayList<>();
-        for (StockReserves.Want want : pantry.orders()) {
-            Recipe recipe = StockReserves.recipeFor(want.item());
-            if (recipe != null && !recipes.contains(recipe)
-                    && isOrderCandidate(kitchen, pantry, settings, recipe, level)) recipes.add(recipe);
-        }
-        return recipes;
-    }
-
-    /** Inputs of every dish the cook could still make: what it should not bank yet. */
-    public static Set<Item> worthKeeping(KitchenStations kitchen, Pantry pantry,
-                                         CookSettings settings, int level) {
-        Set<Item> keep = new HashSet<>();
-        for (Recipe recipe : orderCandidates(kitchen, pantry, settings, level)) {
-            keep.addAll(recipe.inputsPerBatch().keySet());
-        }
-        Pantry free = pantry.withoutHeld();
-        for (Recipe recipe : CookActivity.recipes()) {
-            if (isCandidate(kitchen, free, settings, recipe, level)) {
-                keep.addAll(recipe.inputsPerBatch().keySet());
-            }
-        }
-        return keep;
     }
 
     // =========================================================================
@@ -697,106 +798,103 @@ public final class CookPlanner {
     }
 
     /**
-     * Sugar for {@code plan}, one cane a sugar as in vanilla: as much as its
-     * batches still lack, and only for batches the other ingredients cover
-     * too, so no cane becomes sugar that then sits unused. Never the cane the
-     * enchanters' paper needs ({@link Pantry#spareCane}). Null when no sugar
-     * is to be made.
+     * {@code plan} after what has to be made for all its batches first: planks from logs, bowls
+     * from planks, sugar from the cane the enchanters can spare. Null when that cannot be made.
      */
     @Nullable
-    public static Plan sugar(Pantry pantry, Plan plan) {
-        Integer perBatch = plan.recipe().inputsPerBatch().get(Items.SUGAR);
-        if (perBatch == null || perBatch <= 0) return null;
-        int batches = plan.batches();
-        for (Map.Entry<Item, Integer> entry : plan.recipe().inputsPerBatch().entrySet()) {
-            Item item = entry.getKey();
-            if (item == Items.SUGAR) continue;
-            int have = pantry.count(item) + (item == Items.BOWL ? bowlsFromPlanks(pantry) : 0);
-            batches = Math.min(batches, have / Math.max(1, entry.getValue()));
+    static List<Plan> steps(Pantry pantry, Plan plan) {
+        List<Plan> steps = new ArrayList<>();
+        int bowls = plan.recipe().inputsPerBatch().getOrDefault(Items.BOWL, 0) * plan.batches()
+                - Math.max(0, pantry.count(Items.BOWL));
+        if (bowls > 0) {
+            List<Plan> wood = bowls(pantry, bowls);
+            if (wood == null) return null;
+            steps.addAll(wood);
         }
-        int wanted = batches * perBatch - pantry.count(Items.SUGAR);
-        int pressed = Math.min(wanted, pantry.spareCane());
-        if (pressed <= 0) return null;
-        Recipe recipe = new Recipe(Items.SUGAR, 1, Map.of(Items.SUGAR_CANE, 1), false, 0);
-        return new Plan(recipe, null, pressed);
+        int sugar = plan.recipe().inputsPerBatch().getOrDefault(Items.SUGAR, 0) * plan.batches()
+                - Math.max(0, pantry.count(Items.SUGAR));
+        if (sugar > 0) {
+            if (sugar > pantry.spareCane()) return null;
+            steps.add(new Plan(new Recipe(Items.SUGAR, 1, Map.of(Items.SUGAR_CANE, 1), false, 0), null, sugar));
+        }
+        steps.add(plan);
+        return steps;
+    }
+
+    /** Bowls the pantry's planks would make, and its logs once cut into planks. */
+    private static int bowlsFromPlanks(Pantry pantry) {
+        int planks = pantry.count(ItemTags.PLANKS) + pantry.count(ItemTags.LOGS) * WoodCutting.PLANKS_PER_LOG;
+        return planks / PLANKS_PER_BOWL_BATCH * BOWLS_PER_BATCH;
     }
 
     /**
-     * Bowls for {@code stewBatches} stews, from the most plentiful planks. With
-     * no three planks of one wood, a log is cut into four planks first (the
-     * plan returned is then the planks); null when there is neither.
+     * The table jobs that make {@code bowls} bowls: logs cut into planks when there are too few,
+     * then three planks of one wood at a time, and of mixed woods (as vanilla allows) at the end.
+     * Null when there is not enough wood.
      */
     @Nullable
-    public static Plan bowls(Pantry pantry, int stewBatches) {
-        int wanted = (stewBatches + BOWLS_PER_BATCH - 1) / BOWLS_PER_BATCH;
-        Item plank = pantry.mostOf(ItemTags.PLANKS);
-        int affordable = plank == null ? 0 : pantry.count(plank) / PLANKS_PER_BOWL_BATCH;
-        if (affordable > 0) {
-            Recipe recipe = new Recipe(Items.BOWL, BOWLS_PER_BATCH,
-                    Map.of(plank, PLANKS_PER_BOWL_BATCH), false, 0);
-            return new Plan(recipe, null, Math.max(1, Math.min(wanted, affordable)));
+    private static List<Plan> bowls(Pantry pantry, int bowls) {
+        int crafts = (bowls + BOWLS_PER_BATCH - 1) / BOWLS_PER_BATCH;
+        int need = crafts * PLANKS_PER_BOWL_BATCH;
+        List<Plan> steps = new ArrayList<>();
+        Map<Item, Integer> planks = new LinkedHashMap<>();
+        int total = 0;
+        for (Map.Entry<Item, Integer> wood : pantry.all(ItemTags.PLANKS)) {
+            planks.put(wood.getKey(), wood.getValue());
+            total += wood.getValue();
         }
-        // No three of one wood: three of any, as vanilla's bowl takes mixed planks. Before
-        // this, two oak and one spruce counted as bowls (hasInputs) but made none, and the
-        // cook stood stuck on the stew it had picked.
-        Map<Item, Integer> mixed = mixedPlanks(pantry);
-        if (mixed != null) {
-            return new Plan(new Recipe(Items.BOWL, BOWLS_PER_BATCH, mixed, false, 0), null, 1);
+        for (Map.Entry<Item, Integer> log : pantry.all(ItemTags.LOGS)) {
+            if (total >= need) break;
+            int cut = Math.min(log.getValue(),
+                    (need - total + WoodCutting.PLANKS_PER_LOG - 1) / WoodCutting.PLANKS_PER_LOG);
+            Item plank = WoodCutting.planksFor(log.getKey());
+            steps.add(new Plan(new Recipe(plank, WoodCutting.PLANKS_PER_LOG, Map.of(log.getKey(), 1), false, 0), null, cut));
+            planks.merge(plank, cut * WoodCutting.PLANKS_PER_LOG, Integer::sum);
+            total += cut * WoodCutting.PLANKS_PER_LOG;
         }
-        Item log = pantry.mostOf(ItemTags.LOGS);
-        if (log == null) return null;
-        int planksShort = wanted * PLANKS_PER_BOWL_BATCH - (plank == null ? 0 : pantry.count(plank));
-        int logs = (planksShort + WoodCutting.PLANKS_PER_LOG - 1) / WoodCutting.PLANKS_PER_LOG;
-        Recipe recipe = new Recipe(WoodCutting.planksFor(log), WoodCutting.PLANKS_PER_LOG,
-                Map.of(log, 1), false, 0);
-        return new Plan(recipe, null, Math.clamp(logs, 1, pantry.count(log)));
-    }
-
-    /** Three planks of the most plentiful woods, for one batch of bowls; null with fewer than three. */
-    @Nullable
-    private static Map<Item, Integer> mixedPlanks(Pantry pantry) {
-        if (pantry.count(ItemTags.PLANKS) < PLANKS_PER_BOWL_BATCH) return null;
-        List<Map.Entry<Item, Integer>> planks = new java.util.ArrayList<>();
-        for (Map.Entry<Item, Integer> entry : pantry.entries().entrySet()) {
-            if (entry.getValue() > 0 && is(entry.getKey(), ItemTags.PLANKS)) planks.add(entry);
+        if (total < need) return null;
+        for (Map.Entry<Item, Integer> wood : planks.entrySet()) {
+            int whole = Math.min(crafts, wood.getValue() / PLANKS_PER_BOWL_BATCH);
+            if (whole <= 0) continue;
+            steps.add(new Plan(new Recipe(Items.BOWL, BOWLS_PER_BATCH,
+                    Map.of(wood.getKey(), PLANKS_PER_BOWL_BATCH), false, 0), null, whole));
+            wood.setValue(wood.getValue() - whole * PLANKS_PER_BOWL_BATCH);
+            crafts -= whole;
         }
-        planks.sort(Map.Entry.<Item, Integer>comparingByValue().reversed());
-        Map<Item, Integer> inputs = new java.util.LinkedHashMap<>();
-        int left = PLANKS_PER_BOWL_BATCH;
-        for (Map.Entry<Item, Integer> entry : planks) {
-            int take = Math.min(left, entry.getValue());
-            inputs.put(entry.getKey(), take);
-            left -= take;
-            if (left == 0) break;
+        for (; crafts > 0; crafts--) {
+            Map<Item, Integer> mixed = new LinkedHashMap<>();
+            int left = PLANKS_PER_BOWL_BATCH;
+            for (Map.Entry<Item, Integer> wood : planks.entrySet()) {
+                int take = Math.min(left, wood.getValue());
+                if (take <= 0) continue;
+                mixed.put(wood.getKey(), take);
+                wood.setValue(wood.getValue() - take);
+                left -= take;
+            }
+            if (left > 0) return null;
+            steps.add(new Plan(new Recipe(Items.BOWL, BOWLS_PER_BATCH,
+                    java.util.Collections.unmodifiableMap(mixed), false, 0), null, 1));
         }
-        return left == 0 ? java.util.Collections.unmodifiableMap(inputs) : null;
+        return steps;
     }
 
     /**
-     * Whether the village would be better off with charcoal than with the pile
-     * of logs it is feeding into furnaces: coal and charcoal below the comfort
-     * level, and logs to spare.
+     * A furnace visit turning the most plentiful logs into charcoal, or null: with "Burn wood"
+     * on, little coal left, and logs to spare. A log burnt straight gives a fraction of the
+     * heat it gives as charcoal.
      */
-    public static boolean wantsCharcoal(Pantry pantry, CookSettings settings) {
-        if (!settings.makesCharcoal()) return false;
-        if (pantry.count(Items.COAL) + pantry.count(Items.CHARCOAL) >= settings.fuelComfort()) {
-            return false;
-        }
-        int logs = pantry.count(ItemTags.LOGS);
-        return logs > 0 && logs >= settings.logsToSpare();
-    }
-
-    /** A furnace visit turning the most plentiful logs into charcoal, or null. */
     @Nullable
     public static Plan charcoal(KitchenStations kitchen, Pantry pantry, CookSettings settings) {
-        if (kitchen.getHeatPos(HeatSource.FURNACE) == null) return null;
-        if (!wantsCharcoal(pantry, settings)) return null;
-        Item log = pantry.mostOf(ItemTags.LOGS);
-        if (log == null) return null;
-        // Nutrition 0: charcoal is fuel, and the table is otherwise ordered by
-        // what a dish is worth to eat.
-        Recipe recipe = new Recipe(Items.CHARCOAL, 1, Map.of(log, 1), true, 0);
-        if (fuelSmelts(pantry, settings, recipe, 1) < 1) return null;
-        return new Plan(recipe, HeatSource.FURNACE, CHARCOAL_BATCH);
+        if (!settings.burnsWood() || kitchen.getHeatPos(HeatSource.FURNACE) == null) return null;
+        if (pantry.count(Items.COAL) + pantry.count(Items.CHARCOAL) >= KitchenBrain.LOW_FUEL) return null;
+        List<Map.Entry<Item, Integer>> logs = pantry.all(ItemTags.LOGS);
+        if (logs.isEmpty()) return null;
+        int batches = Math.min(CHARCOAL_BATCH, logs.get(0).getValue());
+        // Those, and up to three more to burn under them.
+        if (pantry.count(ItemTags.LOGS) < KitchenBrain.KEPT + batches + 3) return null;
+        // Nutrition 0: charcoal is fuel, not a dish.
+        Recipe recipe = new Recipe(Items.CHARCOAL, 1, Map.of(logs.get(0).getKey(), 1), true, 0);
+        batches = Math.min(batches, (int) Math.floor(fuelSmelts(pantry, settings, recipe, batches)));
+        return batches < 1 ? null : new Plan(recipe, HeatSource.FURNACE, batches);
     }
 }

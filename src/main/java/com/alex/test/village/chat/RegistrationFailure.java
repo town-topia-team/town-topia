@@ -50,7 +50,16 @@ public enum RegistrationFailure {
     DIG_SITE_NO_ENTRANCE("Dig Site not registered: no fence gate or wooden door was found beside the token."),
     DIG_SITE_BLOCKED_ENTRANCE("Dig Site not registered: villagers cannot stand just inside the entrance at {x}, {y}, {z}."),
     DIG_SITE_UNREACHABLE("Dig Site not registered: villagers cannot reach the entrance at {x}, {y}, {z} from the village."),
-    DIG_SITE_CANNOT_ENTER("Dig Site not registered: villagers can reach the entrance at {x}, {y}, {z}, but cannot get onto the flat ground inside.");
+    DIG_SITE_CANNOT_ENTER("Dig Site not registered: villagers can reach the entrance at {x}, {y}, {z}, but cannot get onto the flat ground inside."),
+    GOLEM_TOKEN_FLAT("Golem Workshop not registered: the token lies flat. Hang it on the side of a wall or a post."),
+    GOLEM_YARD_TOO_FEW("Golem Workshop not registered: villagers can stand on only {count} blocks in front of the token. It needs {required}."),
+    GOLEM_YARD_UNREACHABLE("Golem Workshop not registered: villagers cannot reach the ground in front of the token."),
+    GOLEM_NO_PLINTH("Golem Workshop not registered: it has no flat 3 by 3 floor to make golems on."),
+    GOLEM_PLINTH_BLOCKED("Golem Workshop not registered: the block at {x}, {y}, {z} is in the way where golems are made."),
+    GOLEM_PLINTH_HOLE("Golem Workshop not registered: the floor where golems are made has a hole at {x}, {y}, {z}."),
+    GOLEM_NO_STONECUTTER("Golem Workshop not registered: it has no stonecutter."),
+    GOLEM_STONECUTTER_BOXED_IN("Golem Workshop not registered: there is no free floor beside the stonecutter at {x}, {y}, {z}."),
+    GOLEM_SHARED("Golem Workshop not registered: the workshop at {x}, {y}, {z} already uses this floor.");
 
     private final String template;
 
@@ -150,6 +159,24 @@ public enum RegistrationFailure {
                     "Dig Site not registered: villagers cannot reach the entrance at %2$s, %3$s, %4$s from the village.", args);
             case DIG_SITE_CANNOT_ENTER -> Tr.c("chat.dynamicvillages.failure.dig_site_cannot_enter",
                     "Dig Site not registered: villagers can reach the entrance at %2$s, %3$s, %4$s, but cannot get onto the flat ground inside.", args);
+            case GOLEM_TOKEN_FLAT -> Tr.c("chat.dynamicvillages.failure.golem_token_flat",
+                    "Golem Workshop not registered: the token lies flat. Hang it on the side of a wall or a post.", args);
+            case GOLEM_YARD_TOO_FEW -> Tr.c("chat.dynamicvillages.failure.golem_yard_too_few",
+                    "Golem Workshop not registered: villagers can stand on only %5$s blocks in front of the token. It needs %6$s.", args);
+            case GOLEM_YARD_UNREACHABLE -> Tr.c("chat.dynamicvillages.failure.golem_yard_unreachable",
+                    "Golem Workshop not registered: villagers cannot reach the ground in front of the token.", args);
+            case GOLEM_NO_PLINTH -> Tr.c("chat.dynamicvillages.failure.golem_no_plinth",
+                    "Golem Workshop not registered: it has no flat 3 by 3 floor to make golems on.", args);
+            case GOLEM_PLINTH_BLOCKED -> Tr.c("chat.dynamicvillages.failure.golem_plinth_blocked",
+                    "Golem Workshop not registered: the block at %2$s, %3$s, %4$s is in the way where golems are made.", args);
+            case GOLEM_PLINTH_HOLE -> Tr.c("chat.dynamicvillages.failure.golem_plinth_hole",
+                    "Golem Workshop not registered: the floor where golems are made has a hole at %2$s, %3$s, %4$s.", args);
+            case GOLEM_NO_STONECUTTER -> Tr.c("chat.dynamicvillages.failure.golem_no_stonecutter",
+                    "Golem Workshop not registered: it has no stonecutter.", args);
+            case GOLEM_STONECUTTER_BOXED_IN -> Tr.c("chat.dynamicvillages.failure.golem_stonecutter_boxed_in",
+                    "Golem Workshop not registered: there is no free floor beside the stonecutter at %2$s, %3$s, %4$s.", args);
+            case GOLEM_SHARED -> Tr.c("chat.dynamicvillages.failure.golem_shared",
+                    "Golem Workshop not registered: the workshop at %2$s, %3$s, %4$s already uses this floor.", args);
         };
     }
 }

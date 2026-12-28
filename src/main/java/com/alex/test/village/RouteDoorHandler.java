@@ -353,6 +353,12 @@ public final class RouteDoorHandler {
         return !openedDoors.isEmpty();
     }
 
+    /** True while this handler still holds a gate to shut: animals may walk out of it. */
+    public boolean holdsGate(ServerLevel level) {
+        for (BlockPos anchor : openedDoors) if (level.getBlockState(anchor).getBlock() instanceof FenceGateBlock) return true;
+        return false;
+    }
+
     /**
      * True when a villager or a player stands in the doorway of the door or
      * gate whose anchor is {@code anchor}, or the walker that opened it does

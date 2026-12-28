@@ -46,6 +46,7 @@ public final class BuilderPlans {
     /** A plan out in the world: whose Builder, which blueprint, where it works. */
     public static final class Plan {
         final UUID id;
+        /** His number when the plan was handed out. He gets a new one when he is loaded again: find him by {@link #villagerUuid}. */
         public final int villagerId;
         public final UUID villagerUuid;
         /** The Builder's village, so an order works while the Builder is out of sight. */

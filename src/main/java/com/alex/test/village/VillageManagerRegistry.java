@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -733,6 +734,13 @@ public final class VillageManagerRegistry extends SavedData {
     public VillageManager get(UUID villageId)      { return villages.get(villageId); }
     public Collection<VillageManager> all()        { return Collections.unmodifiableCollection(villages.values()); }
 
+    /** Whether this village still exists: running, paused, or waiting for its dimension to load. */
+    public boolean exists(UUID villageId) {
+        if (villages.containsKey(villageId)) return true;
+        for (SavedVillage saved : pending) if (saved.id().equals(villageId)) return true;
+        return false;
+    }
+
     /**
      * Every village's member list, as saved: running and paused villages, and those still waiting for their
      * dimension to load ({@link #all} has none of those yet when the world starts).
@@ -1005,7 +1013,8 @@ public final class VillageManagerRegistry extends SavedData {
                 shortId(manager.getVillageId()), claim.bedPos(), mayor.getNpcId().toString().substring(0, 8));
     }
 
-    public void handleVillagerDeath(ServerLevel level, NpcEntity npc) {
+    /** @param killer the player who killed it, or null */
+    public void handleVillagerDeath(ServerLevel level, NpcEntity npc, @Nullable UUID killer) {
         VillagerVillageLink link = npc.getVillageLink();
         VillageManager manager = null;
 
@@ -1020,6 +1029,8 @@ public final class VillageManagerRegistry extends SavedData {
 
         UUID villageId = manager.getVillageId();
         UUID villagerId = npc.getNpcId();
+        manager.afterEvents().died(manager, level, npc, killer);
+        manager.noticePlayers().forget(villagerId);
         boolean removed = manager.removeVillager(villagerId);
         Set<UUID> remembered = rememberedVillagersByVillage.get(villageId);
         if (remembered != null && remembered.remove(villagerId)) {
@@ -1660,6 +1671,14 @@ public final class VillageManagerRegistry extends SavedData {
         townHallSetups.noteChange(sl, pos);
     }
 
+    private void routePlayerBreak(ServerLevel sl, BlockPos pos, BlockState state) {
+        for (VillageManager mgr : villages.values()) if (dimMatch(mgr, sl)) mgr.routePlayerBreak(sl, pos, state);
+    }
+
+    private void routePlayerPlace(ServerLevel sl, BlockPos pos, BlockState previous) {
+        for (VillageManager mgr : villages.values()) if (dimMatch(mgr, sl)) mgr.routePlayerPlace(sl, pos, previous);
+    }
+
     private void routeToolModification(ServerLevel sl, BlockPos pos, BlockState before) {
         for (VillageManager mgr : villages.values())
             if (dimMatch(mgr, sl)) mgr.routeToolModification(pos, before);
@@ -1673,6 +1692,12 @@ public final class VillageManagerRegistry extends SavedData {
     private void routeBonemeal(ServerLevel sl, BlockPos pos) {
         for (VillageManager mgr : villages.values())
             if (dimMatch(mgr, sl)) mgr.routeBonemeal(pos);
+    }
+
+    /** Some block changed, whoever did it ({@code FarmGroundWatch}): the farmers of the village it lies in write it down. */
+    public void routeGroundChange(ServerLevel sl, BlockPos pos, com.alex.test.village.villagers.farmer.GroundChange change) {
+        for (VillageManager mgr : villages.values())
+            if (dimMatch(mgr, sl)) mgr.routeGroundChange(pos, change);
     }
 
     private void routeCropGrow(ServerLevel sl, BlockPos pos,
@@ -1709,6 +1734,15 @@ public final class VillageManagerRegistry extends SavedData {
     private void routeArmorStandChange(ServerLevel sl, BlockPos pos) {
         for (VillageManager mgr : villages.values())
             if (dimMatch(mgr, sl)) mgr.routeArmorStandChange(pos);
+    }
+
+    /**
+     * Lightning struck at {@code pos}: sleepers near it may sit up in bed (bed plan round 10). A strike is the one
+     * moment anything is looked at; nothing watches the sky.
+     */
+    private void routeLightning(ServerLevel sl, BlockPos pos) {
+        for (VillageManager mgr : villages.values())
+            if (dimMatch(mgr, sl)) com.alex.test.village.brain.GoHomeActivity.lightningStruck(mgr, pos, sl.getGameTime());
     }
 
     private void routeEntityLeave(ServerLevel sl, ItemFrame frame) {
@@ -2006,14 +2040,21 @@ public final class VillageManagerRegistry extends SavedData {
         @SubscribeEvent
         public static void onBlockBreak(BlockEvent.BreakEvent event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
-            VillageManagerRegistry.get(sl.getServer()).routeBreak(sl, event.getPos(), event.getState());
+            VillageManagerRegistry registry = VillageManagerRegistry.get(sl.getServer());
+            registry.routeBreak(sl, event.getPos(), event.getState());
+            if (VillageManager.isPlayersOwnHand(event.getPlayer())) registry.routePlayerBreak(sl, event.getPos(), event.getState());
         }
 
         @SubscribeEvent
         public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
             if (!(event.getLevel() instanceof ServerLevel sl) || sl.getServer() == null) return;
-            VillageManagerRegistry.get(sl.getServer()).routePlace(sl, event.getPos(),
-                    event.getBlockSnapshot().getState(), event.getPlacedBlock());
+            VillageManagerRegistry registry = VillageManagerRegistry.get(sl.getServer());
+            registry.routePlace(sl, event.getPos(), event.getBlockSnapshot().getState(), event.getPlacedBlock());
+            if (!VillageManager.isPlayersOwnHand(event.getEntity())) return;
+            // One click that changes several blocks (a wide hoe or a seed bag of another mod) names them all.
+            List<BlockSnapshot> changed = event instanceof BlockEvent.EntityMultiPlaceEvent wide
+                    ? wide.getReplacedBlockSnapshots() : List.of(event.getBlockSnapshot());
+            for (BlockSnapshot before : changed) registry.routePlayerPlace(sl, before.getPos(), before.getState());
         }
 
         /**
@@ -2075,6 +2116,8 @@ public final class VillageManagerRegistry extends SavedData {
                 registry.routeEntityJoin(sl, frame);
             } else if (event.getEntity() instanceof net.minecraft.world.entity.decoration.ArmorStand stand) {
                 registry.routeArmorStandChange(sl, stand.blockPosition());
+            } else if (event.getEntity() instanceof net.minecraft.world.entity.LightningBolt bolt) {
+                registry.routeLightning(sl, bolt.blockPosition());
             } else if (event.getEntity() instanceof NpcEntity npc
                     && !(npc instanceof AbstractTravelerEntity)
                     && !(npc instanceof MayorEntity)
@@ -2100,7 +2143,8 @@ public final class VillageManagerRegistry extends SavedData {
                 traveler.confirmExternalVisitEnd(sl, "death");
                 return;
             }
-            VillageManagerRegistry.get(sl.getServer()).handleVillagerDeath(sl, npc);
+            VillageManagerRegistry.get(sl.getServer()).handleVillagerDeath(sl, npc,
+                    event.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer by ? by.getUUID() : null);
         }
 
         /**
@@ -2247,6 +2291,41 @@ public final class VillageManagerRegistry extends SavedData {
                 routeFrameInteract(event.getLevel(), target);
                 return true;
             }
+            if (com.alex.test.village.building.GolemWorkshopAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the workshop looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.KitchenRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the room looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.ForgeRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the room looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.SchoolRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the room looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.LibraryRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the room looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.StallRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the stall looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
+            if (com.alex.test.village.building.InfirmaryRoomAccess.openFromFrame(player, frame)) {
+                // Like the mine: the click still has the room looked over again.
+                routeFrameInteract(event.getLevel(), target);
+                return true;
+            }
             if (com.alex.test.village.building.MapRoomAccess.openFromFrame(player, frame)) {
                 // Like the mine: the click still has the room looked over again.
                 routeFrameInteract(event.getLevel(), target);
@@ -2268,6 +2347,13 @@ public final class VillageManagerRegistry extends SavedData {
                     || com.alex.test.village.building.RanchRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.DigSiteRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.TavernRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.KitchenRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.ForgeRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.InfirmaryRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.GolemWorkshopAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.SchoolRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.LibraryRoomAccess.openFromFrame(player, frame)
+                    || com.alex.test.village.building.StallRoomAccess.openFromFrame(player, frame)
                     || com.alex.test.village.building.MapRoomAccess.openFromFrame(player, frame);
         }
 

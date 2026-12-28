@@ -131,6 +131,7 @@ public final class DiaryWork {
         // The smaller half of a job is only worth a line on a day without the other.
         if (kinds.containsKey("HARVEST")) kinds.remove("PLANTED");
         if (kinds.containsKey("FINDS")) kinds.remove("BRUSHED");
+        if (kinds.containsKey("GOLEMS") || kinds.containsKey("MENDED")) kinds.remove("CARVED");
         kinds.computeIfPresent("PLAYED", (kind, ticks) -> Math.max(1, Math.round(ticks / HOUR)));
         List<String[]> lines = new ArrayList<>();
         kinds.forEach((kind, count) -> lines.add(items.containsKey(kind)

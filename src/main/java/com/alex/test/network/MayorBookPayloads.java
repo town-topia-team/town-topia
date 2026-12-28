@@ -29,7 +29,9 @@ public final class MayorBookPayloads {
 
     public static void register(PayloadRegistrar registrar) {
         registrar.playToServer(Take.TYPE, Take.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
-            if (ctx.player() instanceof ServerPlayer player) MayorBook.take(player, payload.mayorId());
+            if (!(ctx.player() instanceof ServerPlayer player)) return;
+            if (payload.board()) MayorBook.takeBoard(player, payload.mayorId());
+            else MayorBook.take(player, payload.mayorId());
         }));
         registrar.playToClient(OpenGuide.TYPE, OpenGuide.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> MayorBookClient.openGuide(payload.reason())));
@@ -128,18 +130,22 @@ public final class MayorBookPayloads {
     /**
      * What the book's icon shows this player now ({@link MayorBookMarks}): a problem they have not seen (yellow), or a
      * first step finished since they last read the list (green).
+     *
+     * @param giver the Mayor who has something for them to collect ({@code MayorBook.gifts}), as entity id: a mark hangs
+     *              above its head; -1 none
      */
-    public record Mark(boolean problem, boolean step) implements CustomPacketPayload {
-        public static final Mark NONE = new Mark(false, false);
+    public record Mark(boolean problem, boolean step, int giver) implements CustomPacketPayload {
+        public static final Mark NONE = new Mark(false, false, -1);
         public static final Type<Mark> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_mark"));
         public static final StreamCodec<FriendlyByteBuf, Mark> CODEC = new StreamCodec<>() {
             @Override public Mark decode(FriendlyByteBuf buffer) {
-                return new Mark(buffer.readBoolean(), buffer.readBoolean());
+                return new Mark(buffer.readBoolean(), buffer.readBoolean(), buffer.readVarInt() - 1);
             }
             @Override public void encode(FriendlyByteBuf buffer, Mark payload) {
                 buffer.writeBoolean(payload.problem());
                 buffer.writeBoolean(payload.step());
+                buffer.writeVarInt(payload.giver() + 1);
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
@@ -162,16 +168,17 @@ public final class MayorBookPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
-    /** "Give me a Mayor's Book", from the Mayor's Overview. */
-    public record Take(int mayorId) implements CustomPacketPayload {
+    /** "Give me a Mayor's Book" or the village's free Village Board, from the Mayor's Overview. */
+    public record Take(int mayorId, boolean board) implements CustomPacketPayload {
         public static final Type<Take> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
                 DynamicVillages.MODID, "mayor_book_take"));
         public static final StreamCodec<FriendlyByteBuf, Take> CODEC = new StreamCodec<>() {
             @Override public Take decode(FriendlyByteBuf buffer) {
-                return new Take(buffer.readVarInt());
+                return new Take(buffer.readVarInt(), buffer.readBoolean());
             }
             @Override public void encode(FriendlyByteBuf buffer, Take payload) {
                 buffer.writeVarInt(payload.mayorId());
+                buffer.writeBoolean(payload.board());
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }

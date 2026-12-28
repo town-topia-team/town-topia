@@ -30,7 +30,10 @@ public final class PeddlerWares {
             new Ware("minecraft:wither_skeleton_skull", 24, 1),
             new Ware(GOAT_HORN, 6, 1),
             new Ware("minecraft:echo_shard", 10, 2),
-            new Ware(FORGED_LETTER, 8, 1));
+            new Ware(FORGED_LETTER, 8, 1),
+            // For the cleric's potions, without a trip to the Nether: the player plants the wart himself.
+            new Ware("minecraft:nether_wart", 3, 4),
+            new Ware("minecraft:soul_sand", 2, 8));
 
     /** Wares each night. */
     public static final int WARES_A_NIGHT = 4;

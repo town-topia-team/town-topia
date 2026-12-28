@@ -23,6 +23,16 @@ class FarmSoilMemoryTest {
      * without anyone saying so.
      */
     @Test
+    void aSpotComesBackOutOfItsNumber() {
+        for (int[] at : new int[][] {{0, 0, 0}, {-1, -64, -1}, {29_999_999, 319, -29_999_999}, {-500, 63, 12}}) {
+            long key = FarmSoilMemory.key(at[0], at[1], at[2]);
+            assertEquals(at[0], FarmSoilMemory.x(key));
+            assertEquals(at[1], FarmSoilMemory.y(key));
+            assertEquals(at[2], FarmSoilMemory.z(key));
+        }
+    }
+
+    @Test
     void skippingLakeChunksNeverChangesAnAnswer() {
         int soilReported = 0;
         for (long seed = 0; seed < 40; seed++) {

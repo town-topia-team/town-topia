@@ -7,6 +7,8 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.economy.OrderPickup;
+import com.alex.test.village.economy.OrderTaken;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
@@ -115,6 +117,8 @@ public final class BookOrders extends SavedData {
 
     private final Map<UUID, List<Order>> byVillage = new HashMap<>();
     private final Map<UUID, Deque<Done>> history = new HashMap<>();
+    /** Where the ordered books were at the last look, per village with orders. Not saved. */
+    private final Map<UUID, OrderTaken> looks = new HashMap<>();
 
     public static BookOrders get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
@@ -263,7 +267,7 @@ public final class BookOrders extends SavedData {
     }
 
     @Nullable
-    private static UUID orderOf(ItemStack stack) {
+    public static UUID orderOf(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         return data != null && data.getUnsafe().hasUUID(TAG_ORDER) ? data.getUnsafe().getUUID(TAG_ORDER) : null;
     }
@@ -279,11 +283,19 @@ public final class BookOrders extends SavedData {
      */
     public void tick(VillageManager village, ServerLevel level) {
         List<Order> orders = byVillage.get(village.getVillageId());
-        if (orders == null || orders.isEmpty()) return;
+        if (orders == null || orders.isEmpty()) {
+            looks.remove(village.getVillageId());
+            return;
+        }
         long now = level.getGameTime();
         if ((now + (village.getVillageId().hashCode() & 0x7fff)) % TICK_EVERY != 0) return;
         if (!makersLoaded(village)) return;
 
+        // A storage room not back yet after loading looks empty: no book in it was taken. What a player at one of the
+        // chests takes is counted when they close it (OrderPickup).
+        OrderTaken look = OrderPickup.someoneAtAChest(village.getVillageId()) ? null
+                : looks.computeIfAbsent(village.getVillageId(), id -> new OrderTaken());
+        if (look != null) look.look(village.storageInSight(level), !village.isStorageBroken(), now);
         Map<UUID, int[]> counted = count(village, level);
         boolean changed = false;
         for (Order order : new ArrayList<>(orders)) {
@@ -293,9 +305,9 @@ public final class BookOrders extends SavedData {
             order.held = held;
             order.stored = c[0];
             if (!order.once) continue;
-            int taken = Math.max(0, order.made - held);
-            if (taken > order.collected) {
-                order.collected = taken;
+            int taken = look == null ? 0 : look.taken(order.id, order.made - order.collected, held);
+            if (taken > 0) {
+                order.collected += taken;
                 changed = true;
             }
             if (!order.announced && order.made >= order.count && c[1] == 0 && order.stored > 0) {
@@ -303,15 +315,29 @@ public final class BookOrders extends SavedData {
                 notifyReady(level, order);
                 changed = true;
             }
-            if (order.collected >= order.count) {
-                orders.remove(order);
-                remember(village.getVillageId(), new Done(order.kind, order.level, order.count, COLLECTED,
-                        order.orderedByName, level.getDayTime()));
-                changed = true;
-            }
+            if (finishCollected(village, level, orders, order)) changed = true;
         }
         if (orders.isEmpty()) byVillage.remove(village.getVillageId());
         if (changed) setDirty();
+    }
+
+    /** A player took {@code amount} of the books of {@code order} out of a storage chest; below 0: put them in. */
+    public void pickedUp(VillageManager village, ServerLevel level, UUID id, int amount) {
+        List<Order> orders = byVillage.get(village.getVillageId());
+        Order order = find(village.getVillageId(), id);
+        if (orders == null || order == null || !order.once) return;
+        order.collected = Math.clamp(order.collected + amount, 0, order.made);
+        finishCollected(village, level, orders, order);
+        if (orders.isEmpty()) byVillage.remove(village.getVillageId());
+        setDirty();
+    }
+
+    private boolean finishCollected(VillageManager village, ServerLevel level, List<Order> orders, Order order) {
+        if (order.collected < order.count) return false;
+        orders.remove(order);
+        remember(village.getVillageId(), new Done(order.kind, order.level, order.count, COLLECTED,
+                order.orderedByName, level.getDayTime()));
+        return true;
     }
 
     /** Per order: {stored, carried} books with its mark. */

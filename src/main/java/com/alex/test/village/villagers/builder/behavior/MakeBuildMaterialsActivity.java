@@ -3,9 +3,11 @@ package com.alex.test.village.villagers.builder.behavior;
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.inventory.InventoryManager;
+import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.ChestActivity;
 import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.FetchFromStorageActivity;
@@ -18,7 +20,9 @@ import com.alex.test.village.villagers.builder.craft.MaterialPlanner;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner.Kind;
 import com.alex.test.village.villagers.builder.craft.RecipeBook;
 import com.alex.test.village.villagers.builder.project.BuildOrders;
+import com.alex.test.village.villagers.builder.project.BuildStatus;
 import com.alex.test.village.villagers.builder.project.GivenBlocks;
+import com.alex.test.village.villagers.builder.project.ShortWhy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.sounds.SoundEvents;
@@ -33,6 +37,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * The Builder making blocks an order is short of (round 5 of
@@ -69,14 +74,35 @@ final class MakeBuildMaterialsActivity extends Activity {
     @Nullable private BlockPos stand;
     private int timer;
     private int made;
-    private String doing = "";
-    private String failed = "";
+    private BuildStatus.Step doing = BuildStatus.Step.NONE;
+    /** What the fetch trip running is for. */
+    @Nullable private Item fetching;
+    private ShortWhy failed = ShortWhy.NONE;
+    /** His own site, passed on to the fetch trips ({@link ChestActivity#blameSpot}); null: no such place. */
+    @Nullable private Predicate<BlockPos> ownSpot;
+    /** Why the last walk or fetch trip failed. */
+    private ChestActivity.Failure tripFailure = ChestActivity.Failure.NONE;
 
     MakeBuildMaterialsActivity(MaterialPlanner.Plan plan, @Nullable UUID giver) {
         this.plan = plan;
         this.item = plan.item();
         this.wanted = plan.wanted();
         this.giver = giver;
+    }
+
+    /** As {@link ChestActivity#blameSpot}: where he may have shut himself in. */
+    void blameSpot(Predicate<BlockPos> spot) {
+        ownSpot = spot;
+    }
+
+    /** Why the last walk or fetch trip failed; STUCK: he got nowhere from his own site. */
+    ChestActivity.Failure tripFailure() {
+        return tripFailure;
+    }
+
+    /** No way to the station: from his own site that is his own wall, not the station's fault. */
+    private void noWay(Context ctx) {
+        if (ownSpot != null && ownSpot.test(NavGraph.feetCell(ctx.npc()))) tripFailure = ChestActivity.Failure.STUCK;
     }
 
     // =========================================================================
@@ -118,14 +144,36 @@ final class MakeBuildMaterialsActivity extends Activity {
                 RecipeBook.id(item), amount, Integer.MAX_VALUE);
     }
 
-    /** The order's line: "Making 64 Oak Stairs: crafting". */
-    String line() {
-        String making = "Making " + plan.makes() + " " + name(item) + (giver == null ? "" : " from given blocks");
-        return doing.isEmpty() ? making : making + ": " + doing;
+    /** Those of {@code items} he could make at least one of now, as {@code BuildSiteWork.make} would; the goods are counted once for all. */
+    static List<Item> makeable(Activity.Context ctx, UUID villageId, @Nullable UUID orderer, List<Item> items) {
+        MinecraftServer server = ctx.level().getServer();
+        MaterialPlanner.Book book = RecipeBook.withoutSmelting(server);
+        MaterialPlanner.Stations stations = stations(ctx.mgr());
+        List<Map<String, Integer>> given = new ArrayList<>();
+        for (UUID giver : GivenBlocks.get(server).givers(villageId, orderer)) {
+            given.add(RecipeBook.givenLedger(server, ctx.mgr(), giver, false));
+        }
+        Map<String, Integer> village = RecipeBook.villageLedger(ctx.level(), ctx.mgr(), ctx.npc(), false);
+        int slots = emptySlots(ctx);
+        List<Item> out = new ArrayList<>();
+        for (Item item : items) {
+            String id = RecipeBook.id(item);
+            if (MaterialPlanner.plan(book, village, stations, id, 1, slots).any()
+                    || given.stream().anyMatch(ledger -> MaterialPlanner.plan(book, ledger, stations, id, 1, Integer.MAX_VALUE).any())) {
+                out.add(item);
+            }
+        }
+        return out;
     }
 
-    /** Why it stopped, for the order's waiting line; empty when it didn't fail. */
-    String failed() {
+    /** The order's line: "Making 64 Oak Stairs: crafting". */
+    BuildStatus status() {
+        return BuildStatus.making(RecipeBook.item(item), plan.makes(), giver != null, doing,
+                doing == BuildStatus.Step.FETCHING ? fetching : null);
+    }
+
+    /** Why it stopped, for the order's waiting line; NONE when it didn't fail. */
+    ShortWhy failed() {
         return failed;
     }
 
@@ -173,8 +221,12 @@ final class MakeBuildMaterialsActivity extends Activity {
     private Status fetchTick(Context ctx) {
         if (fetch != null) {
             if (fetch.tickOuter(ctx) == Status.RUNNING) return Status.RUNNING;
+            tripFailure = fetch.failure();
             fetch.stop(ctx);
             fetch = null;
+            if (ownSpot != null && tripFailure == ChestActivity.Failure.STUCK) {
+                return fail(ctx, ShortWhy.OFF_SITE, "can't get off the site");
+            }
         }
         Map.Entry<String, Integer> missing = missing(ctx);
         if (missing == null) return beginStep(ctx, 0);
@@ -182,12 +234,12 @@ final class MakeBuildMaterialsActivity extends Activity {
         if (fetches >= MAX_FETCHES || fetches > 0 && carried <= carriedBefore) {
             // Storage held less than planned (someone took some, or it was spread thin): plan
             // again from what is really there, once.
-            if (replanned) return fail(ctx, "not enough in storage to make it from");
+            if (replanned) return fail(ctx, tooLittle(), "not enough in storage to make it from");
             replanned = true;
             MaterialPlanner.Plan again = villagePlan(ctx, item, wanted, emptySlots(ctx) + slotsHolding(ctx));
             if (!again.any()) {
-                return fail(ctx, again.why() == MaterialPlanner.Why.PACK_FULL ? "no room in its pack"
-                        : "not enough in storage to make it from");
+                return again.why() == MaterialPlanner.Why.PACK_FULL ? fail(ctx, ShortWhy.PACK_FULL, "no room in its pack")
+                        : fail(ctx, tooLittle(), "not enough in storage to make it from");
             }
             plan = again;
             fetches = 0;
@@ -198,13 +250,20 @@ final class MakeBuildMaterialsActivity extends Activity {
         }
         Item wantedItem = RecipeBook.item(missing.getKey());
         int stored = BuildOrders.stored(ctx.mgr(), ctx.level(), wantedItem);
-        if (stored <= 0) return fail(ctx, "no " + name(missing.getKey()) + " left in storage");
+        if (stored <= 0) return fail(ctx, ShortWhy.TOO_LITTLE, "no " + name(missing.getKey()) + " left in storage");
         int amount = Math.min(Math.min(missing.getValue(), stored), new ItemStack(wantedItem).getMaxStackSize());
         carriedBefore = carried;
         fetches++;
         fetch = FetchFromStorageActivity.forItem(new ItemStack(wantedItem), amount, "fetch_build");
-        doing = "fetching " + name(missing.getKey());
+        if (ownSpot != null) fetch.blameSpot(ownSpot);
+        doing = BuildStatus.Step.FETCHING;
+        fetching = wantedItem;
         return Status.RUNNING;
+    }
+
+    /** The trips brought too little: storage has no more, or he can't get to the chest that has it. */
+    private ShortWhy tooLittle() {
+        return tripFailure == ChestActivity.Failure.UNREACHABLE ? ShortWhy.FAR_STORAGE : ShortWhy.TOO_LITTLE;
     }
 
     /** The first input the pack still lacks, and how many. */
@@ -244,7 +303,7 @@ final class MakeBuildMaterialsActivity extends Activity {
         if (index >= plan.steps().size()) return done(ctx);
         Kind kind = plan.steps().get(index).recipe().kind();
         Station found = nearestStation(ctx, kind, station != null ? station.table() : null);
-        if (found == null) return fail(ctx, "no " + kind.station + " in the storage room");
+        if (found == null) return fail(ctx, ShortWhy.noStation(kind), "no " + kind.station + " in the storage room");
         if (station != null && station.table().equals(found.pos())) {
             startWork(ctx);
             return Status.RUNNING;
@@ -252,24 +311,30 @@ final class MakeBuildMaterialsActivity extends Activity {
         if (station != null) station.release(ctx);
         station = new CraftingStation(found.pos());
         stand = station.standFor(ctx, found.storage());
-        if (stand == null) return fail(ctx, "can't reach the " + kind.station);
+        if (stand == null) {
+            noWay(ctx);
+            return fail(ctx, ShortWhy.farStation(kind), "can't reach the " + kind.station);
+        }
         resetMove();
         phase = Phase.WALK;
-        doing = "walking to the " + kind.station;
+        doing = BuildStatus.Step.to(kind);
         return Status.RUNNING;
     }
 
     private Status walkTick(Context ctx) {
         Kind kind = plan.steps().get(step).recipe().kind();
         if (!moveTo(ctx, stand, VillagerModel.WALK_SPEED)) return Status.RUNNING;
-        if (ctx.npc().blockPosition().distSqr(stand) > ARRIVE_SQ) return fail(ctx, "can't reach the " + kind.station);
+        if (ctx.npc().blockPosition().distSqr(stand) > ARRIVE_SQ) {
+            noWay(ctx);
+            return fail(ctx, ShortWhy.farStation(kind), "can't reach the " + kind.station);
+        }
         switch (station.acquire(ctx)) {
             case WAIT -> {
-                doing = "waiting for the " + kind.station;
+                doing = BuildStatus.Step.waitFor(kind);
                 return Status.RUNNING;
             }
             case GIVE_UP -> {
-                return fail(ctx, "the " + kind.station + " was busy");
+                return fail(ctx, ShortWhy.busyStation(kind), "the " + kind.station + " was busy");
             }
             case MINE -> { }
         }
@@ -282,7 +347,7 @@ final class MakeBuildMaterialsActivity extends Activity {
         MaterialPlanner.Step now = plan.steps().get(step);
         timer = Math.max(1, now.runs() * ticksPerRun(now.recipe().kind()));
         phase = Phase.WORK;
-        doing = now.recipe().kind() == Kind.CUT ? "cutting" : "crafting";
+        doing = BuildStatus.Step.at(now.recipe().kind());
         ctx.npc().setAnimation(VillagerAnimationState.CRAFT_TABLE);
     }
 
@@ -300,7 +365,7 @@ final class MakeBuildMaterialsActivity extends Activity {
         if (--timer > 0) return Status.RUNNING;
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         if (!(giver == null ? swapInPack(ctx, now) : swapGiven(ctx, now))) {
-            return fail(ctx, "what it fetched went missing");
+            return fail(ctx, ShortWhy.TOO_LITTLE, "what it fetched went missing");
         }
         // A fresh copy for the eye: the real blocks are in the pack, or with the player who gave them.
         CraftingBubble.made(ctx.level(), station.table(), new ItemStack(RecipeBook.item(now.recipe().result())));
@@ -348,7 +413,7 @@ final class MakeBuildMaterialsActivity extends Activity {
     private Status done(Context ctx) {
         if (station != null) station.release(ctx);
         station = null;
-        if (made <= 0) return fail(ctx, "made none");
+        if (made <= 0) return fail(ctx, ShortWhy.TOO_LITTLE, "made none");
         String from = giver == null ? list(plan.takes()) : list(plan.takes()) + " given";
         diary(ctx, "BUILDER made " + made + " " + name(item) + " from " + from);
         DynamicVillages.LOGGER.debug("[BuilderCraft] {} made {} x{} from {}{}", ctx.npc().getName().getString(),
@@ -356,10 +421,11 @@ final class MakeBuildMaterialsActivity extends Activity {
         return Status.DONE;
     }
 
-    private Status fail(Context ctx, String why) {
+    /** {@code detail}: for the log, in English. */
+    private Status fail(Context ctx, ShortWhy why, String detail) {
         failed = why;
-        diary(ctx, "BUILDER couldn't make " + name(item) + ": " + why);
-        DynamicVillages.LOGGER.debug("[BuilderCraft] {} gave up making {}: {}", ctx.npc().getName().getString(), item, why);
+        diary(ctx, "BUILDER couldn't make " + name(item) + ": " + detail);
+        DynamicVillages.LOGGER.debug("[BuilderCraft] {} gave up making {}: {}", ctx.npc().getName().getString(), item, detail);
         return Status.FAILED;
     }
 

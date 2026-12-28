@@ -97,6 +97,7 @@ public final class AsciiMap {
                 case MAGE -> 'm';
                 case RELIC_HUNTER -> 'H';
                 case CARTOGRAPHER -> 'O';
+                case SCULPTOR -> 'U';
                 case NONE -> 'V';
             };
             marks.put(BlockPos.asLong(p.getX(), 0, p.getZ()), mark);

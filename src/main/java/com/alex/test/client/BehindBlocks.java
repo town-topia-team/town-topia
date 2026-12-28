@@ -1,5 +1,6 @@
 package com.alex.test.client;
 
+import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.Util;
@@ -196,8 +197,17 @@ final class BehindBlocks {
                 || villager.getLeashHolder() != null           // isLeashed() is only right once this was asked
                 // The Builder: his box reaches to the cell his block or tool goes to, which says nothing about him.
                 || villager.getBuildCell() != null || villager.landedBuildCell() != null
+                // Getting into or out of bed he is drawn up to 2.6 blocks from his body (BedCarry).
+                || climbsBed(villager.getAnimation())
+                // Sitting down on a chair or getting up from it: drawn up to a block away from where he is.
+                || villager.isChairSeated() && villager.chairArrival().slides(villager.tickCount)
+                || villager.chairRise().slides(villager.tickCount)
                 || VillagerLabels.statusShown()
                 || villager.isCustomNameVisible();
+    }
+
+    private static boolean climbsBed(VillagerAnimationState state) {
+        return state.isBedOn() || state.isBedUp() || state == VillagerAnimationState.BED_IN || state == VillagerAnimationState.BED_BOUNCE;
     }
 
     private static void newFrame(ClientLevel world, double cameraX, double cameraY, double cameraZ) {

@@ -157,8 +157,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     // which is what mixamo_gather did as a crafting loop.
     private static final RawAnimation ANIM_IDLE =
             RawAnimation.begin().thenLoop("mixamo_idle");
-    private static final RawAnimation ANIM_WALK =
-            RawAnimation.begin().thenLoop("mixamo_walk");
+
     /** Mixamo "Sad Walk": played instead of the walk while the villager is sad. */
     private static final RawAnimation ANIM_SAD_WALK =
             RawAnimation.begin().thenLoop("mixamo_sad_walk");
@@ -211,54 +210,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return clips;
     }
     /**
-     * The tilling clips, baked from tools/till/farmer-till-v3.html. Each stroke is 35 ticks, a
-     * real pull of the blade along the ground; a loop is two strokes. Never chained with
-     * thenPlay: GeckoLib puts a full transition between queued clips. The back-rub loops
-     * (farmer_till_beginner_rub2/4/6) are still in the animation file but no longer played:
-     * mid-tile the rest read as the till animation failing (10-17).
-     */
-    private static final RawAnimation ANIM_TILL =
-            RawAnimation.begin().thenLoop("farmer_till_beginner");
-    private static final RawAnimation ANIM_TILL_SKILLED =
-            RawAnimation.begin().thenLoop("farmer_till_skilled");
-    /**
      * Planting, baked in tools/field (10-17): a low squat, the fist goes into the soil and
      * the seed stays there (the pick_item_r bone hides it). Sow: one hand pokes and pinches,
      * the other braced on the soil. Press: pushes it in, both hands sweep and pat. Each is
-     * one 43-tick loop that repeats cleanly; one of the two per job ({@link #plantClip}).
+     * one 43-tick loop that repeats cleanly; one of the two per job. The Builder and the Relic Hunter
+     * kneel with them; a farmer has moves of his own ({@link #farmShowKind}).
      */
     private static final RawAnimation[] ANIM_PLANT = {
             RawAnimation.begin().thenLoop("farmer_plant_sow"),
             RawAnimation.begin().thenLoop("farmer_plant_press")};
-    /**
-     * Harvesting a farmland crop (tools/field): yank, squatting, both hands pull a handful
-     * and pile it on his left (crop in the left fist, pick_item); pluck, bent over, the right
-     * hand plucks twice a loop into the hip pocket (crop in the right fist, pick_item_r).
-     */
-    private static final RawAnimation[] ANIM_HARVEST = {
-            RawAnimation.begin().thenLoop("farmer_harvest_yank"),
-            RawAnimation.begin().thenLoop("farmer_harvest_pluck")};
-    /**
-     * Picking with the shears (tools/pick): the left hand steadies, the shears snip twice,
-     * the left hand catches the fruit (pick_item) and pockets it. [plain, flourish] for one
-     * block up, at the feet, a beginner at a bush, two up; the flourish (a look at the berry,
-     * or the thorn) is four picks long and plays on 1 job in 3 ({@link #pickClip}).
-     */
-    private static final RawAnimation[] ANIM_PICK = {
-            RawAnimation.begin().thenLoop("farmer_pick_mid"),
-            RawAnimation.begin().thenLoop("farmer_pick_mid_look")};
-    private static final RawAnimation[] ANIM_PICK_LOW = {
-            RawAnimation.begin().thenLoop("farmer_pick_low"),
-            RawAnimation.begin().thenLoop("farmer_pick_low_look")};
-    private static final RawAnimation[] ANIM_PICK_BUSH = {
-            RawAnimation.begin().thenLoop("farmer_pick_low"),
-            RawAnimation.begin().thenLoop("farmer_pick_low_thorn")};
-    private static final RawAnimation[] ANIM_PICK_HIGH = {
-            RawAnimation.begin().thenLoop("farmer_pick_high"),
-            RawAnimation.begin().thenLoop("farmer_pick_high_look")};
-    /** A melon or pumpkin cut off its stem with the axe: the butcher's chop down onto the block. */
-    private static final RawAnimation ANIM_HARVEST_CHOP =
-            RawAnimation.begin().thenLoop("mixamo_attack_down");
     /**
      * One capture behind two states: an overhead hammer swing reads as mining a block
      * and as beating metal on an anvil alike, so the miner and the blacksmith share it.
@@ -307,8 +267,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * once and held, restarted for every throw; its last frame is its first, the
      * orb hand raised in front of the chest.
      */
-    private static final RawAnimation ANIM_CAST =
-            RawAnimation.begin().thenPlayAndHold("mixamo_magic_cast");
     /**
      * The hurry loops ({@link HurryGait}), played by the walk controller in place of
      * the walk at a speed that follows the villager's pace ({@link RunPace}).
@@ -409,8 +367,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Hand-keyed: no stand-up-from-sitting take in the set. */
     private static final RawAnimation ANIM_SITUP =
             RawAnimation.begin().thenPlayAndHold("situp");
-    private static final RawAnimation ANIM_SLEEP_LYING_DOWN =
-            RawAnimation.begin().thenLoop("sleep_lying_down");
+    // Asleep in a bed: com.alex.test.animation.BedClips (sleep_lying_down, and the ways to lie of tools/bed).
     /**
      * Baked from tools/wallsleep: the same chain with the back to a wall, knees up.
      * The sit-down ends on wall_sleep's first frame and the stand-up starts on it.
@@ -625,6 +582,39 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return clips;
     }
 
+    /** The Delver's brush: every clip of a height, in the order of {@link com.alex.test.animation.BrushShow#variant}. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation[]> ANIM_BRUSH = brushClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation[]> brushClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation[]>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isRelicBrush()) continue;
+            RawAnimation[] all = new RawAnimation[com.alex.test.animation.BrushShow.variants()];
+            for (int i = 0; i < all.length; i++) all[i] = RawAnimation.begin().thenLoop(com.alex.test.animation.BrushShow.clip(state, i));
+            clips.put(state, all);
+        }
+        return clips;
+    }
+
+    /** Which of its four ways to brush the running work is, the same on the server and on every screen. */
+    public int brushVariant() {
+        return com.alex.test.animation.BrushShow.variant(workSequence(), getId());
+    }
+
+    /** The Golem Sculptor's clips and the three of a waking statue (tools/sculptor), named as the state in lower case; a once clip holds its last frame. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_SCULPTOR = sculptorClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> sculptorClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isSculptMove()) continue;
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isSculptorLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+
     /** The Cartographer's clips (tools/cartographer), named as the state in lower case like the cook's; a once clip holds its last frame. */
     private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_CARTO = cartoClips();
 
@@ -686,8 +676,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
         return clips;
     }
+    /** The Cleric's moves and those of the ones he works on, any villager (tools/cleric), one per state, named as the state in lower case. */
+    private static final java.util.Map<VillagerAnimationState, RawAnimation> ANIM_CLERIC = clericClips();
+
+    private static java.util.Map<VillagerAnimationState, RawAnimation> clericClips() {
+        var clips = new java.util.EnumMap<VillagerAnimationState, RawAnimation>(VillagerAnimationState.class);
+        for (VillagerAnimationState state : VillagerAnimationState.values()) {
+            if (!state.isClericWork() && !state.isClericPatient()) continue;   // in a sick bed: BedClips
+            String name = state.name().toLowerCase(java.util.Locale.ROOT);
+            clips.put(state, state.isClericLoop() ? RawAnimation.begin().thenLoop(name)
+                    : RawAnimation.begin().thenPlayAndHold(name));
+        }
+        return clips;
+    }
+
     /** Client: plays the lumberjack's moves at a tree, one after the other (LUMBER_CHOP). */
     private final LumberShowPlayer lumberShow = new LumberShowPlayer(this);
+    /** Client: plays the farmer's tiles and plants, each put together anew. */
+    private final com.alex.test.animation.FarmShowPlayer farmShow = new com.alex.test.animation.FarmShowPlayer(this);
+    /** Whichever of the two is on has the work track. */
+    private final com.alex.test.animation.PhaseKeepingController.Drive workShow = new com.alex.test.animation.PhaseKeepingController.Drive() {
+        private boolean farm;
+        @Override public boolean frame(float partialTick) { return (farm = farmShow.frame(partialTick)) || lumberShow.frame(partialTick); }
+        @Override public boolean easingIn() { return farm ? farmShow.easingIn() : lumberShow.easingIn(); }
+        @Override public double tick(double easeTicks) { return farm ? farmShow.tick(easeTicks) : lumberShow.tick(easeTicks); }
+    };
 
     private final AnimatableInstanceCache animatableCache = GeckoLibUtil.createInstanceCache(this);
 
@@ -720,8 +733,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * so they play like any hand-keyed clip.
      */
     private RawAnimation workAnimation(VillagerAnimationState animation) {
+        if (animation == getAnimation() && farmShowKind() != null) {
+            RawAnimation farm = farmShow.clip();
+            if (farm != null) return farm;
+        }
         if (animation.isTeacherWork()) return teacherClip(animation);
         if (animation.isEnchanterWork()) return ANIM_ENCHANTER.get(animation);
+        if (isInCare(animation)) return ANIM_CLERIC.get(animation);
+        if (animation.isSculptMove()) return ANIM_SCULPTOR.get(animation);
+        if (animation.isRelicBrush()) return ANIM_BRUSH.get(animation)[brushVariant()];
         return switch (animation) {
             case CHOP -> ANIM_CHOP;
             case DRUID_TREE_KNEEL, DRUID_TREE_COAX, DRUID_TREE_WHISPER, DRUID_TREE_SOIL, DRUID_TREE_RISE, DRUID_TREE_DRAW,
@@ -742,16 +762,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                  BUILDER_FIX_HIGH, BUILDER_DIG_UP, BUILDER_PLAN, BUILDER_KNOCK, BUILDER_PROUD ->
                     ANIM_BUILDER.get(animation);
             case LUMBER_CHOP -> lumberShow.clip();
-            case TILL -> ANIM_TILL;
-            case TILL_SKILLED -> ANIM_TILL_SKILLED;
             case PLANT -> ANIM_PLANT[farmVariant(0x51A7, 2)];
-            case HARVEST -> harvestClip();
-            case PICK -> pickClip(ANIM_PICK);
-            case PICK_LOW -> pickClip(ANIM_PICK_LOW);
-            case PICK_BUSH -> pickClip(ANIM_PICK_BUSH);
-            case PICK_HIGH -> pickClip(ANIM_PICK_HIGH);
-            case HARVEST_CHOP -> ANIM_HARVEST_CHOP;
-            case MINE -> getProfession() == Profession.MINER ? ANIM_MINER : ANIM_MINE;
+            case MINE -> isMinerAtRock() ? ANIM_MINER : ANIM_MINE;
             case FORGE -> ANIM_FORGE;
             case DANCE -> ANIM_DANCE;
             case JAZZ_PAIR_R -> ANIM_JAZZ_PAIR_R;
@@ -771,6 +783,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case GUITAR_PLAY -> ANIM_GUITAR_PLAY;
             case ATTACK -> ANIM_ATTACK;
             case GUARD_STANCE -> com.alex.test.animation.GuardClips.READY;
+            case GUARD_STAND_OVER -> com.alex.test.animation.GuardClips.STAND_OVER;
             case AIM -> ANIM_AIM;
             case MAGE_BOLT -> ANIM_MAGE_BOLT;
             case MAGE_NOVA -> ANIM_MAGE_NOVA;
@@ -783,7 +796,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case ENCHANT_SEIZE -> ANIM_ENCHANT_SEIZE;
             case ENCHANT_TRANCE -> ANIM_ENCHANT_TRANCE;
             case ENCHANT_RELEASE -> ANIM_ENCHANT_RELEASE;
-            // CAST has a controller of its own (cast_controller), for its longer blends.
             default -> null;
         };
     }
@@ -814,7 +826,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // starts at a per-villager offset so a freshly loaded village is not in lockstep.
         walkController = new PhasedLoopController<>(this, "walk_controller", BLEND, state -> {
             noteBuildLoad();
-            if (isInWaterOrBubble() || isChairSeated()) {
+            // Getting up from a chair (sleep_controller plays it): off the seat in one step and the clip carries the body,
+            // so the stand after it is there at once, as out of bed.
+            if (chairRise.on(tickCount + state.getPartialTick())) {
+                roseFromChair = true;
+                return stopWalk(true);
+            }
+            // Water is no reason to stand still (before 12-26 a wet toe was enough, and he slid through a ford):
+            // he wades, and swimming he treads water.
+            if (isChairSeated()) {
                 return stopWalk(false);
             }
             // An animation over this one is easing out (OverlayBlend): sit it out,
@@ -830,9 +850,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     || anim == VillagerAnimationState.CHAIR_SIT
                     || anim == VillagerAnimationState.SLEEP_SITTING_DOWN
                     || anim == VillagerAnimationState.SITUP
-                    || anim == VillagerAnimationState.SLEEP_LYING_DOWN
-                    || anim.isWallSleep()) {
-                return stopWalk(anim == VillagerAnimationState.SLEEP_LYING_DOWN || isSleeping());
+                    || liesInBedFor(anim)
+                    || anim.isWallSleep()
+                    || anim.isCampSeat()) {
+                return stopWalk(liesInBedFor(anim) || isSleeping());
             }
             if (anim == VillagerAnimationState.EAT && (!isSad() || !hasSadIdleClip())) {
                 return stopWalk(false);
@@ -840,6 +861,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // Coming back from any of those: blend in from the pose on screen.
             resumeWalk(state.getController());
             reloadWalkWhenLegsHandedBack(state);
+            // Up from its chair: the stand for one tick, which the clip ends in; a walk eases in from that.
+            if (roseFromChair) {
+                if (walkUnblendedTick == tickCount) {
+                    state.getController().setAnimation(standingClip());
+                    return PlayState.CONTINUE;
+                }
+                roseFromChair = false;
+            }
             if (anim == VillagerAnimationState.EAT) {
                 // The eat clip keys the upper body, head and both arms. A sad villager
                 // keeps its sad idle underneath for the legs; the eat controller is
@@ -888,8 +917,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             playingSadWalk = false;
             playingPacedWalk = false;
             playingHurry = HurryGait.NONE;
-            state.getController().setAnimation(loadUpSince >= 0 ? ANIM_BUILDER_CARRY_STAND
-                    : isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE);
+            state.getController().setAnimation(loadUpSince >= 0 ? ANIM_BUILDER_CARRY_STAND : standingClip());
             return PlayState.CONTINUE;
         });
         walkController.setAnimationSpeedHandler(NpcEntity::walkControllerSpeed);
@@ -900,7 +928,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // PhaseKeepingController: looping clips keep their beat, so the effects timed from a
         // clip's start (chop thunks, mine dust, till dirt) stay on the blows.
         // At a tree the lumberjack's show has the clock (LumberShowPlayer).
-        controllers.add(new com.alex.test.animation.PhaseKeepingController<NpcEntity>(this, "chop_controller", BLEND, lumberShow, state -> {
+        controllers.add(new com.alex.test.animation.PhaseKeepingController<NpcEntity>(this, "chop_controller", BLEND, workShow, state -> {
             RawAnimation clip = workClip(state);
             boolean enchanterAnew = clip != null && enchanterClipRestarting();
             if (clip != null) {
@@ -910,7 +938,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     if (tranceState() == null) state.getController().forceAnimationReset();
                     renderedWorkAnimationSequence = sequence;
                     workClipStartTick = tickCount;
-                    if (getAnimation().isBuilderWork()) noteBuilderClip();
+                    if (getAnimation().isBuilderWork() || getAnimation().isSculptorSetting()) noteBuilderClip();
                     if (getAnimation().isBongos()
                             && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
                         keep.startLate(bongoClipLate(sequence, state.getPartialTick()));
@@ -921,10 +949,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
                     }
-                    if (getAnimation().isSmithProps() && sequence == seenWorkSequence
+                    if ((getAnimation().isSmithProps() || getAnimation().isSculptMove() || getAnimation().isRelicBrush()) && sequence == seenWorkSequence
                             && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
                         double late = lateInMove(tickCount - seenWorkSequenceTick + state.getPartialTick(),
-                                getAnimation() == VillagerAnimationState.SMITH_TEND);
+                                getAnimation() == VillagerAnimationState.SMITH_TEND || getAnimation().isSculptorLoop() || getAnimation().isRelicBrush());
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
                     }
@@ -936,6 +964,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                         keep.startLate(late);
                         workClipStartTick = tickCount - (int) late;
                         teacherMoveStart = tickCount + state.getPartialTick() - late;
+                    }
+                    if (isInCare(getAnimation()) && state.getController() instanceof com.alex.test.animation.PhaseKeepingController<?> keep) {
+                        seeClericMove();
+                        // Both of a pair by the tick their clips came in, so the hands stay on the arm they bandage.
+                        double late = lateInMove(tickCount - clericMoveSeenTick + state.getPartialTick(),
+                                getAnimation().isClericLoop(), clericBlend);
+                        keep.startLate(late);
+                        workClipStartTick = tickCount - (int) late;
                     }
                     // Not the led walk, which comes without a number of its own; and a preview plays on a track that starts at 0.
                     if ((getAnimation().isRanchWork() || getAnimation().isButcherWork() && getAnimation() != VillagerAnimationState.BUTCHER_LEAD_WALK)
@@ -961,7 +997,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             int in = clip == null ? BLEND : getAnimation().isEnchanterWork() ? noteEnchanterClip() : swingsSword() ? guardClips.swingBlend()
                     : guardClips.shieldUp() ? guardClips.shieldBlend()
                     : getAnimation().isBuilderWork() ? builderBlend
-                    : getAnimation().isTeacherWork() ? teacherBlend : BLEND;
+                    : getAnimation().isTeacherWork() ? teacherBlend
+                    : isInCare(getAnimation()) ? clericBlend : BLEND;
             return workBlend.handle(state.getController(), clip, in, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).setAnimationSpeedHandler(npc -> {
@@ -973,30 +1010,18 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             return npc.isCombatReady() ? 1.0 : (double) npc.entityData.get(WORK_ANIMATION_SPEED);
         }));
 
-        // The cleric's throw, on a controller of its own so it can try longer
-        // GeckoLib blends without changing any other work clip (a preview, 10-04).
-        // In: CAST_BLEND_TICKS from the pose on screen. Out: eases into standing,
-        // walking or running (OverlayBlend, AnimationBlend.Group.CAST).
-        controllers.add(new FastController<NpcEntity>(this, "cast_controller",
-                VillagerAnimationState.CAST_BLEND_TICKS, state -> {
-            RawAnimation clip = getAnimation() == VillagerAnimationState.CAST ? ANIM_CAST : null;
-            if (clip != null) {
-                int sequence = this.entityData.get(WORK_ANIMATION_SEQUENCE);
-                if (sequence != renderedCastSequence) {
-                    state.getController().forceAnimationReset();
-                    renderedCastSequence = sequence;
-                }
-            }
-            return castBlend.handle(state.getController(), clip, VillagerAnimationState.CAST_BLEND_TICKS,
-                    tickCount, canBlendOut(), () -> baseClip(state));
-        }).setAnimationSpeedHandler(npc -> npc.getAnimation() == VillagerAnimationState.CAST
-                ? npc.workClipSpeed() : 1.0));
-
         // Sleep sequences: town-hall sit-sleep and bed lie-down.
         // On a chair the sitting pose holds whatever else is playing: eating and
         // conversation gestures are registered later, so they still win on the
         // arms while the legs stay bent over the seat.
-        controllers.add(new PhasedLoopController<>(this, "sleep_controller", SETTLE, state -> {
+        controllers.add(sleepController = new PhasedLoopController<>(this, "sleep_controller", SETTLE, state -> {
+            RawAnimation up = chairRise.clip(tickCount + state.getPartialTick());
+            if (up != null && !isSleeping()) {
+                resumeSleep(state.getController(), true);
+                sleepBlendIn(state.getController(), com.alex.test.animation.ChairWay.BLEND);
+                state.getController().setAnimation(up);
+                return PlayState.CONTINUE;
+            }
             if (isChairSeated() && !isSleeping()) {
                 // A seated gesture, meal or book easing out plays the chair sit
                 // itself (OverlayBlend): sit that out, as the walk controller does.
@@ -1006,24 +1031,43 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     return PlayState.STOP;
                 }
                 resumeSleep(state.getController(), true);
-                state.getController().setAnimation(ANIM_CHAIR_SIT);
+                // Sitting down starts on his feet, off the seat: the body is there at once, the limbs blend (FastController).
+                RawAnimation down = chairArrival.clip(tickCount + state.getPartialTick());
+                sleepBlendIn(state.getController(), down != null ? com.alex.test.animation.ChairWay.BLEND : SETTLE);
+                state.getController().setAnimation(down != null ? down : chairClip());
                 return PlayState.CONTINUE;
             }
             VillagerAnimationState sitState = getAnimation();
+            // Waking up, still lying in the bed: its wake move. Stood up already (a hit) with the state not yet
+            // followed: nothing of it, this track stops below. The same for the other moves played lying in a bed
+            // (hopped in, startled upright, lying back down).
+            if (sitState.isBedLyingMove() && isSleeping()) return playBedWake(state.getController(), sitState);
+            // Asleep in a bed, whichever way it lies: that way's loop, coming in its own way.
+            RawAnimation bedLoop = com.alex.test.animation.BedClips.loop(sitState);
+            if (bedLoop != null) return playBedLoop(state.getController(), bedLoop);
+            // On a floor with the legs out (sitting down, asleep, getting up): the three new clips once the game has
+            // all of them, with their own blends (bed plan round 11). Until then: the clips there were, as before, below.
+            RawAnimation floorClip = com.alex.test.animation.BedClips.floor(sitState);
+            if (floorClip != null) return playFloorClip(state.getController(), sitState, floorClip);
+            // Awake by the campfire (sitting down, sitting there, getting up): its three clips once the game has all
+            // of them. Until then the sit-down and the get-up there were, below; they shut the eyes, which
+            // client/CampEyes keeps open for these states.
+            RawAnimation campClip = com.alex.test.animation.BedClips.camp(sitState);
+            if (campClip != null) return playCampClip(state.getController(), sitState, campClip);
+            sleepBlendIn(state.getController(), SETTLE);
             if (sitState == VillagerAnimationState.SITDOWN
                     || sitState == VillagerAnimationState.CHAIR_SIT
                     || sitState == VillagerAnimationState.SLEEP_SITTING_DOWN
                     || sitState == VillagerAnimationState.SITUP
-                    || sitState == VillagerAnimationState.SLEEP_LYING_DOWN
-                    || sitState.isWallSleep()) {
-                // Getting into bed stays as it was: the body is laid flat at once,
-                // and limbs easing in on a body that has already turned look wrong.
-                resumeSleep(state.getController(), sitState != VillagerAnimationState.SLEEP_LYING_DOWN);
+                    || sitState.isWallSleep()
+                    || sitState.isCampSeat()) {
+                resumeSleep(state.getController(), true);
             } else {
                 sleepStopped = true;
             }
-            switch (getAnimation()) {
-                case SITDOWN -> {
+            switch (sitState) {
+                // CAMP_SIT without its own clips: the sit-down goes on being held on its last picture, sitting.
+                case SITDOWN, CAMP_SITDOWN, CAMP_SIT -> {
                     state.getController().setAnimation(ANIM_SITDOWN);
                     return PlayState.CONTINUE;
                 }
@@ -1035,12 +1079,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     state.getController().setAnimation(ANIM_SLEEP_SITTING_DOWN);
                     return PlayState.CONTINUE;
                 }
-                case SITUP -> {
+                case SITUP, CAMP_SITUP -> {
                     state.getController().setAnimation(ANIM_SITUP);
-                    return PlayState.CONTINUE;
-                }
-                case SLEEP_LYING_DOWN -> {
-                    state.getController().setAnimation(ANIM_SLEEP_LYING_DOWN);
                     return PlayState.CONTINUE;
                 }
                 case WALL_SITDOWN -> {
@@ -1068,10 +1108,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                     renderedEatAnimationSequence = sequence;
                     state.getController().forceAnimationReset();
                     eatClipStartTick = tickCount;
-                } else if (!eatClipRunning) {
+                    eatClipStartAt = tickCount + state.getPartialTick();
+                } else if (!eatClipRunning || clip != eatClipShown) {
                     eatClipStartTick = tickCount;
+                    eatClipStartAt = tickCount + state.getPartialTick();
                 }
             }
+            eatClipShown = clip;
             eatClipRunning = clip != null;
             return eatBlend.handle(state.getController(), clip, FLOURISH, tickCount,
                     canBlendOut(), () -> baseClip(state));
@@ -1110,13 +1153,65 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             RawAnimation clip = gestureClip();
             if (talkClipRestarting()) state.getController().forceAnimationReset();
             if (getAnimation().isTalk()) renderedTalkStyle = this.entityData.get(TALK_STYLE);
-            return gestureBlend.handle(state.getController(), clip, FLOURISH, tickCount,
+            // The stretch beside the bed (BED_UP, BED_UP_LOW) is all there on the frame the body stands up: the step
+            // from the bed to the tile is a cut (tools/bed/CONTRACT.md, 6); with a blend in the limbs would ease up
+            // from the pose they lay in.
+            // Getting ready for bed and a moment at home ease in from the stand over their own ticks, which whoever
+            // times them waits out (VillagerAnimationState.bedStandingBlend).
+            VillagerAnimationState gesture = getAnimation();
+            // The yawn on the walk to bed (bed plan round 7) keys torso, head and arms only: the walk track keeps the
+            // legs. The same clip again (a second yawn, the next evening's): this track let go of it without easing
+            // out, so GeckoLib would hold its last picture; from its first. And its end while the walk goes on: let go
+            // with no easing out, on the step where the walk's own arms are nearest (YawnWalk.HAND_BACK_PHASE). Eased
+            // out, the blend and the walk's reload after it hold the legs still for most of a second.
+            boolean yawning = com.alex.test.animation.BedClips.isYawn(clip);
+            if (yawning && yawn.takeAnew()) state.getController().forceAnimationReset();
+            if (yawning && yawn.takeDrop()) {
+                handBack.begin(tickCount + state.getPartialTick());
+                return gestureBlend.drop();
+            }
+            // Walking in the rain, an arm over the head: as the yawn, over the walk and let go of on its step.
+            boolean rainWalk = clip != null && clip == rainWalkClip();
+            if (rainWalk && this.rainWalk.takeAnew()) state.getController().forceAnimationReset();
+            if (rainWalk && this.rainWalk.takeDrop()) {
+                handBack.begin(tickCount + state.getPartialTick());
+                return gestureBlend.drop();
+            }
+            // A greeting in passing: the same.
+            boolean passes = clip != null && !passing.idle() && clip == passingClip();
+            if (passes && passing.takeAnew()) state.getController().forceAnimationReset();
+            // In the rain the arm that was over the head goes back there instead: the next clip, blended into.
+            if (passes && passing.takeDrop() && this.rainWalk.clip() == null) {
+                handBack.begin(tickCount + state.getPartialTick());
+                return gestureBlend.drop();
+            }
+            // The same short move once more: from its first picture.
+            if (shortMoveAnew) {
+                shortMoveAnew = false;
+                if (shortMove != null) state.getController().forceAnimationReset();
+            }
+            int blendIn = gesture.isBedUp() ? 0
+                    : gesture.isBedStandingMove() ? VillagerAnimationState.bedStandingBlend(gesture)
+                    : yawning ? com.alex.test.village.brain.YawnWalk.BLEND
+                    : rainWalk ? com.alex.test.animation.RainWalk.BLEND
+                    : passes ? com.alex.test.animation.PassingMove.BLEND : FLOURISH;
+            // Getting ready for bed again: the last time ended in the hop into the bed, where this track let go of
+            // the clip without easing out (nothing eases on a body in a bed). If nothing else has played here since
+            // (woken by the bell, not by its morning stretch), GeckoLib takes the same clip for still running and
+            // would hold its last picture, the top of the hop, for the whole move. From its first picture.
+            if (bedReadyRestart) {
+                bedReadyRestart = false;
+                if (clip != null && (gesture.isBedReady() || gesture.isBedOn())) state.getController().forceAnimationReset();
+            }
+            return gestureBlend.handle(state.getController(), clip, blendIn, tickCount,
                     canBlendOut(), () -> baseClip(state));
         }).sizedBy((npc, clip) -> npc.getAnimation().isTalk() && com.alex.test.animation.TalkClips.isTalk(clip)
-                ? com.alex.test.village.social.TalkManner.size(npc.entityData.get(TALK_STYLE)) : 1.0)
+                ? com.alex.test.village.social.TalkManner.size(npc.entityData.get(TALK_STYLE))
+                : clip.startsWith("notice_") ? npc.greetSize : 1.0)
                 .setAnimationSpeedHandler(npc -> npc.getAnimation().isTrade() && npc.isProfessionAnimationPreview()
                         ? (double) npc.entityData.get(WORK_ANIMATION_SPEED) : npc.talkClip() != null
-                        ? com.alex.test.village.social.TalkManner.speed(npc.entityData.get(TALK_STYLE)) : 1.0));
+                        ? com.alex.test.village.social.TalkManner.speed(npc.entityData.get(TALK_STYLE))
+                        : npc.shortMove != null || !npc.passing.idle() ? npc.greetPace : 1.0));
 
         // Crafting: CRAFT_TABLE at a crafting table, CRAFTING for other work in place,
         // WASH at a cauldron (played once; each wash restarts it on a new sequence).
@@ -1183,9 +1278,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // The lumberjack's preview is his own show, on the work track as at a real tree.
             // So is a guard's or captain's: every move on the tracks of a real fight. And the druid's own moves, and the
             // Builder's, which follow straight on: this track's longer blend cut off their ends.
-            if (!isProfessionAnimationPreview() || isMinerAtRock() || playsLumberShow() || getProfession().isGuardLike()
+            if (!isProfessionAnimationPreview() || isMinerAtRock() || farmShowKind() != null || playsLumberShow() || getProfession().isGuardLike()
                     || getAnimation().isDruidWork() || getAnimation().isTrade() || getAnimation().isBuilderWork()
-                    || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork()
+                    || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork() || isInCare(getAnimation()) || getAnimation().isSculptMove() || getAnimation().isRelicBrush()
                     || getAnimation() == VillagerAnimationState.READ) return PlayState.STOP;
             var clips = ProfessionAnimationPreview.clips(getProfession());
             var clip = clips.stream().filter(c -> c.state() == getAnimation()).findFirst().orElse(clips.getFirst());
@@ -1249,6 +1344,21 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // outside animator's clips (tools/flyguys, flyguys_animations file), preview only;
             // /villager flyguys puts them out with a chair, farmland and a lane
             "flyguys_walk", "flyguys_stand_from_chair", "flyguys_seed", "flyguys_walk_legs",
+            // the yawn on the walk to bed: the one bed move that is no animation state, so /villager npc_anim cannot play it
+            "bed_yawn_walk",
+            // the moves everybody shares (tools/everyday), which villagers pick themselves (StandStyle)
+            "stand_easy", "stand_hip", "stand_rocker", "stand_think", "stand_tap", "stand_neck", "stand_peer",
+            "stand_tired", "stand_leg", "stand_hips", "stand_back", "stand_belt", "stand_swing", "stand_sky",
+            "stand_breath", "stand_cold", "stand_bow_scan", "stand_bow_string", "stand_sad",
+            "stand_sad_toe", "stand_sad_face", "stand_kid_bounce", "stand_kid_twist", "stand_kid_balance",
+            "moment_scratch", "moment_stretch", "moment_shade", "moment_sky", "moment_dust", "moment_pebble",
+            "moment_fly", "moment_behind", "admire_nod", "admire_back",
+            // noticing the player, rain and thunder, after a raid or a death (ShortMove, StandStyle)
+            "notice_nod", "notice_heart", "notice_small", "notice_big", "notice_brow", "notice_bow", "notice_wide", "notice_clap",
+            "notice_twice", "notice_far", "notice_startled", "notice_size", "notice_tool", "notice_back", "notice_tired", "notice_sad",
+            "notice_away", "notice_kid_jump", "notice_kid_shy", "notice_kid_point",
+            "rain_shoulders", "rain_palm", "rain_visor", "rain_shake", "rain_kid", "thunder_flinch",
+            "won_arms", "won_kneel", "mourn_bow",
     };
 
     /**
@@ -1314,9 +1424,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** A {@code /villager npc_anim} preview is on: WALK loops in place instead of needing movement. */
     private static final EntityDataAccessor<Boolean> ANIM_PREVIEW =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
-    /** The cleric has a healing orb on its palm, from the start of a throw until the orb leaves. */
-    private static final EntityDataAccessor<Boolean> HOLDING_ORB =
-            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /**
      * An enchanter is writing a book at its table. Clients hear the enchanting
      * loop from it, and the trance up close keys off it too.
@@ -1368,9 +1475,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** He watches two others talk: his head is drawn turned to them ({@link #watchTalk}, client TalkGaze). */
     private static final EntityDataAccessor<Boolean> WATCHES_TALK =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
-    /** How it walks: a place in {@link com.alex.test.animation.WalkStyle}. Not saved. */
-    private static final EntityDataAccessor<Byte> WALK_STYLE =
-            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** At leisure he looks at something: his head is drawn turned to it ({@link #showLook}, client TalkGaze). */
+    private static final EntityDataAccessor<Boolean> SHOWS_LOOK =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
     /** Wellbeing at or below WellbeingSystem.SAD_THRESHOLD: sad walk, and slower walking (SAD_WALK_PACE) and work (SAD_WORK_PACE). */
     private static final EntityDataAccessor<Boolean> SAD =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
@@ -1455,6 +1562,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_STATE);
     private static final EntityDataAccessor<Optional<BlockPos>> BUILD_CELL =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS);
+    /**
+     * The yawn on the walk to bed (bed plan round 7): the game time it began (village/brain/YawnWalk.stamp), 0 for none
+     * or cut short. Not an animation state: the state stays the walk's. One number per yawn; every game counts its
+     * ticks by itself ({@link #tickYawn}), and one that first hears of it late shows nothing.
+     */
+    private static final EntityDataAccessor<Integer> YAWN_AT =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** Getting up from a chair: to which side and how (animation/ChairWay.code), 0 for not. Off the seat already; not saved. */
+    private static final EntityDataAccessor<Byte> CHAIR_RISE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** Whom it greets, from the first look at them to the last: the entity's number plus one, 0 for nobody. Not saved. */
+    private static final EntityDataAccessor<Integer> GREETED =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** What it is busy with on its chair ({@link com.alex.test.animation.SeatWork}): its place plus one, 0 for nothing. */
+    private static final EntityDataAccessor<Byte> SEAT_WORK =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** The short move it has begun and when, in one number (animation/ShortMove.stamp); 0 for none. Not saved. */
+    private static final EntityDataAccessor<Integer> SHORT_MOVE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
+    /** How it walks: a place in {@link com.alex.test.animation.WalkStyle}. Not saved. */
+    private static final EntityDataAccessor<Byte> WALK_STYLE =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** Knocked down in a fight ({@link com.alex.test.village.villagers.cleric.behavior.KnockedDown}): the seconds left, -1 while it gets up, 0 on its feet. */
+    private static final EntityDataAccessor<Integer> DOWN_SECONDS =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.INT);
 
     /** Stable identity linking this puppet to its logical {@link com.alex.test.village.VillagerModel}. */
     private UUID npcId = UUID.randomUUID();
@@ -1501,7 +1633,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Restarts a farmer's next work bout even when it uses the same clip. */
     private int renderedWorkAnimationSequence = -1;
     /** Client: the throw sequence cast_controller last started, so each throw restarts the clip. */
-    private int renderedCastSequence = -1;
     /** Client: the wash sequence crafting_controller last started, so each wash plays from frame zero. */
     private int renderedWashSequence = -1;
     /** Client: the same for the cook's clips, so each piece of a batch plays from frame zero. */
@@ -1514,7 +1645,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** One per controller that plays over the standing and walking loop; see OverlayBlend. */
     private final OverlayBlend workBlend = new OverlayBlend(AnimationBlend.Group.WORK);
-    private final OverlayBlend castBlend = new OverlayBlend(AnimationBlend.Group.CAST);
     private final OverlayBlend eatBlend = new OverlayBlend(AnimationBlend.Group.HANDS);
     private final OverlayBlend readBlend = new OverlayBlend(AnimationBlend.Group.HANDS);
     private final OverlayBlend gestureBlend = new OverlayBlend(AnimationBlend.Group.GESTURES);
@@ -1524,6 +1654,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private boolean walkStopped;
     private boolean walkStoppedForBed;
     private boolean walkReloadForOverlay;
+    /** The client tick the walk controller was given no blend in for getting out of bed ({@link #resumeWalk}); MIN_VALUE: not. */
+    private int walkUnblendedTick = Integer.MIN_VALUE;
     /** The same for the sleep controller's chair sit and sitting states. */
     private boolean sleepStopped;
     private boolean sleepReloadForOverlay;
@@ -1545,10 +1677,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * on. Never out of bed: the body stands up at once, as before.
      */
     private void resumeWalk(AnimationController<NpcEntity> controller) {
+        if (walkUnblendedTick != Integer.MIN_VALUE && tickCount != walkUnblendedTick) {
+            // The tick after the stand-up below: the usual blend again for whatever this track plays next.
+            if (walkController != null) walkController.blendIn(BLEND);
+            walkUnblendedTick = Integer.MIN_VALUE;
+        }
         if (!walkStopped) return;
         boolean reload = walkReloadForOverlay
                 || (AnimationBlend.enabled(AnimationBlend.Group.RESUME) && !walkStoppedForBed);
         if (reload) controller.forceAnimationReset();
+        // Out of bed, whatever got it up (the stretch beside it, the bell, a hit, its bed broken, a meal): the
+        // standing loop is there at once. The body is upright from this very frame, so a loop easing in from the
+        // bones of the lying body folds it flat over the bed: seen on film 12-24, a guard called out by the bell.
+        if (walkStoppedForBed && walkController != null) {
+            walkController.blendIn(0);
+            walkUnblendedTick = tickCount;
+        }
         walkStopped = false;
         walkStoppedForBed = false;
         walkReloadForOverlay = false;
@@ -1615,6 +1759,374 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /**
+     * The sleep controller for somebody asleep in a bed: the loop of the way it lies
+     * ({@link com.alex.test.animation.BedClips}; the one old loop for every way while the game lacks the new ones).
+     * Getting into bed stays as it was: the body is laid flat at once, and limbs easing in on a body that has already
+     * turned look wrong, so a loop that starts there has no blend in and {@link #resumeSleep} does not reload for it.
+     * Turning over, one loop straight after another, blends softly over
+     * {@link com.alex.test.animation.BedClips#TURN_TICKS}, eased in and out: at an even pace the body starts and
+     * stops its roll dead.
+     */
+    private PlayState playBedLoop(AnimationController<NpcEntity> controller, RawAnimation loop) {
+        RawAnimation playing = controller.getCurrentRawAnimation();
+        boolean turningOver = !sleepStopped && com.alex.test.animation.BedClips.isLoop(playing);
+        // Stirred, and asleep again (a player slept through the dawn just then): eased back, never a jump.
+        boolean settlingBack = !sleepStopped && com.alex.test.animation.BedClips.isMove(playing);
+        // Hopped into bed, or lain back down after a fright: that move ends flat on the back as a sleeper lies, and
+        // tonight's way to lie follows it as any turn-over does (bed plan round 6; tools/bed/CONTRACT.md, 7).
+        boolean turnsFromMove = settlingBack && com.alex.test.animation.BedClips.endsLying(playing);
+        boolean reloads = sleepStopped && sleepReloadForOverlay;
+        resumeSleep(controller, false);
+        // Only where the loop starts: GeckoLib reads the length again on every frame of the blend.
+        if (reloads || loop != playing && !loop.equals(playing)) {
+            if (turningOver || turnsFromMove) {
+                sleepBlendIn(controller, com.alex.test.animation.BedClips.TURN_TICKS,
+                        software.bernie.geckolib.animation.EasingType.EASE_IN_OUT_SINE);
+            } else {
+                sleepBlendIn(controller, settlingBack ? com.alex.test.animation.BedClips.WAKE_BLEND_TICKS : 0);
+            }
+        }
+        controller.setAnimation(loop);
+        return PlayState.CONTINUE;
+    }
+
+    /** The blend in of the sleep controller's next clip ({@link PhasedLoopController#blendIn}); {@code SETTLE} for all but a bed and the new floor clips. */
+    private static void sleepBlendIn(AnimationController<NpcEntity> controller, int ticks) {
+        sleepBlendIn(controller, ticks, null);
+    }
+
+    /** As above, at the pace of {@code easing}; null: an even pace. */
+    private static void sleepBlendIn(AnimationController<NpcEntity> controller, int ticks,
+                                     @Nullable software.bernie.geckolib.animation.EasingType easing) {
+        if (controller instanceof PhasedLoopController<NpcEntity> phased) phased.blendIn(ticks, easing);
+    }
+
+    /**
+     * The sleep controller for somebody on a floor with the legs out (SITDOWN, SLEEP_SITTING_DOWN, SITUP) once the
+     * game has the three new clips (bed plan round 11; {@link com.alex.test.animation.BedClips#floor}). The sit-down
+     * eases in from the stand, and the get-up from sitting asleep, over
+     * {@link com.alex.test.animation.BedClips#FLOOR_BLEND_TICKS}: the server waits those ticks and then the clip's
+     * (village/brain/BedMoves floorSitdownTicks, floorSitupTicks), so change the two together. The loop follows the
+     * sit-down in the pose that one ends in, over {@link com.alex.test.animation.BedClips#FLOOR_JOIN_TICKS}.
+     */
+    private PlayState playFloorClip(AnimationController<NpcEntity> controller, VillagerAnimationState floor, RawAnimation clip) {
+        RawAnimation playing = controller.getCurrentRawAnimation();
+        boolean same = clip == playing || clip.equals(playing);
+        boolean joins = !sleepStopped && floor == VillagerAnimationState.SLEEP_SITTING_DOWN
+                && com.alex.test.animation.BedClips.isFloorSitdown(playing);
+        boolean resumes = sleepStopped;
+        // This track sat out and comes back to the clip it showed last (sat down by the camp fire twice in one
+        // evening): from its first picture again, not held on its last.
+        if (resumes && same) controller.forceAnimationReset();
+        resumeSleep(controller, true);
+        // Only where the clip starts: GeckoLib reads the length again on every frame of the blend.
+        if (resumes || !same) {
+            sleepBlendIn(controller, joins ? com.alex.test.animation.BedClips.FLOOR_JOIN_TICKS
+                    : com.alex.test.animation.BedClips.FLOOR_BLEND_TICKS);
+        }
+        controller.setAnimation(clip);
+        return PlayState.CONTINUE;
+    }
+
+    /**
+     * The sleep controller for somebody sitting awake by a campfire (CAMP_SITDOWN, CAMP_SIT, CAMP_SITUP) once the
+     * game has its three clips ({@link com.alex.test.animation.BedClips#camp}); the same way {@link #playFloorClip}
+     * plays the floor sleep. The sit-down eases in from the stand, and the get-up from the loop (the server ends the
+     * seat with a round of it, BedMoves.campSeatTicks, but for bedtime), over {@link com.alex.test.animation.BedClips#CAMP_BLEND_TICKS}: the server waits those ticks and
+     * then the clip's (village/brain/BedMoves campSitdownTicks, campSitupTicks), so change the two together. The loop
+     * follows the sit-down in the pose that one ends in, over {@link com.alex.test.animation.BedClips#CAMP_JOIN_TICKS}.
+     */
+    private PlayState playCampClip(AnimationController<NpcEntity> controller, VillagerAnimationState seat, RawAnimation clip) {
+        RawAnimation playing = controller.getCurrentRawAnimation();
+        boolean same = clip == playing || clip.equals(playing);
+        boolean joins = !sleepStopped && seat == VillagerAnimationState.CAMP_SIT
+                && com.alex.test.animation.BedClips.isCampSitdown(playing);
+        boolean resumes = sleepStopped;
+        // This track sat out and comes back to the clip it showed last (a second seat by the fire in one evening):
+        // from its first picture again, not held on its last.
+        if (resumes && same) controller.forceAnimationReset();
+        resumeSleep(controller, true);
+        // Only where the clip starts: GeckoLib reads the length again on every frame of the blend.
+        if (resumes || !same) {
+            sleepBlendIn(controller, joins ? com.alex.test.animation.BedClips.CAMP_JOIN_TICKS
+                    : com.alex.test.animation.BedClips.CAMP_BLEND_TICKS);
+        }
+        controller.setAnimation(clip);
+        return PlayState.CONTINUE;
+    }
+
+    /** Client: the move played lying in a bed that the sleep track began last. */
+    private VillagerAnimationState patientMove = VillagerAnimationState.IDLE;
+
+    /**
+     * The sleep controller for somebody waking up, still lying in its bed (the BED_WAKE states, bed plan round 4):
+     * the wake move once, held on its last picture until the server stands the body beside the bed. Out of the
+     * sleeping loop it eases in over {@link com.alex.test.animation.BedClips#WAKE_BLEND_TICKS} (the server waits
+     * those ticks too); from a stopped track it is there at once, as a loop is. A game without the clip keeps the
+     * loop the villager slept in (on its back if this track shows none), so it just lies a little longer.
+     */
+    /*
+     * The other moves played lying in a bed (VillagerAnimationState.isBedLyingMove) come through here as well.
+     * Hopped into bed (BED_IN, round 6): the body lay down this very frame, out of the top of a hop, so the move is
+     * all there at once from a stopped track, as a loop is; nothing eases in on a body that has just turned flat.
+     * Startled upright out of sleep (BED_JOLT, round 10): out of the loop over com.alex.test.animation.BedClips
+     * .JOLT_BLEND_TICKS, faster than a wake move (the server waits those ticks too).
+     * Lying back down after it (BED_LIE_BACK): the two meet in a pose they share, so over
+     * com.alex.test.animation.BedClips.JOIN_TICKS. A game without the clip of one of those: the loop it lay in, on
+     * its back if this track shows none, exactly as a waking villager.
+     */
+    private PlayState playBedWake(AnimationController<NpcEntity> controller, VillagerAnimationState wake) {
+        RawAnimation playing = controller.getCurrentRawAnimation();
+        boolean fromLoop = !sleepStopped && com.alex.test.animation.BedClips.isLoop(playing);
+        boolean fromMove = !sleepStopped && com.alex.test.animation.BedClips.isMove(playing);
+        RawAnimation move = wake == VillagerAnimationState.BED_LIE_BACK ? com.alex.test.animation.BedClips.lieBack(bedDrops)
+                : com.alex.test.animation.BedClips.move(wake);
+        if (move == null) {
+            RawAnimation loop = fromLoop ? playing
+                    : com.alex.test.animation.BedClips.loop(VillagerAnimationState.SLEEP_LYING_DOWN);
+            return loop == null ? PlayState.STOP : playBedLoop(controller, loop);
+        }
+        boolean same = move == playing || move.equals(playing);
+        // This track sat out (the body stood) and comes back to the move it showed last: from its first picture
+        // again, not held on its last (hopped into bed twice with only a fright between).
+        boolean reloads = sleepStopped && (sleepReloadForOverlay || same);
+        if (sleepStopped && same) controller.forceAnimationReset();
+        resumeSleep(controller, false);
+        // Only where the move starts: GeckoLib reads the length again on every frame of the blend.
+        if (reloads || !same) {
+            sleepBlendIn(controller, wake == VillagerAnimationState.BED_IN ? com.alex.test.animation.BedClips.IN_BLEND_TICKS
+                    : fromLoop && wake == VillagerAnimationState.BED_JOLT ? com.alex.test.animation.BedClips.JOLT_BLEND_TICKS
+                    : fromLoop ? com.alex.test.animation.BedClips.WAKE_BLEND_TICKS
+                    // Awake in a sick bed: the cleric's own rule, which the server times by.
+                    : fromMove && wake.isPatientInBed() ? com.alex.test.village.villagers.cleric.ClericMoves.blend(patientMove, wake)
+                    : fromMove ? com.alex.test.animation.BedClips.JOIN_TICKS : 0);
+            patientMove = wake;
+        }
+        controller.setAnimation(move);
+        return PlayState.CONTINUE;
+    }
+
+    /**
+     * Client: the state is one played lying in a bed and the body lies there. Asleep always counts, as before. A
+     * waking villager that something stood up (a hit; Minecraft does that at once) stands a tick before its state
+     * follows: its wake move must not show on the standing body, and the standing loop must. The same for every
+     * other move played lying in a bed.
+     */
+    private boolean liesInBedFor(VillagerAnimationState anim) {
+        return anim.isBedSleep() || anim.isBedLyingMove() && isSleeping();
+    }
+
+    /**
+     * Client: the villager has just hopped into its bed (BED_IN, bed plan round 6), the mirror of
+     * {@link #landBesideBed}. The server laid it down in that tick; Minecraft puts a sleeper on its pillow block the
+     * moment its sleeping place arrives, but a glide toward a place sent earlier may still be running, and the tick
+     * before is still the tile it stood on, so the lying body would be drawn sliding in from there for a tick. The
+     * hop is a cut (tools/bed/CONTRACT.md, 6): it lies where it sleeps at once, the tick before as well.
+     */
+    private void landInBed() {
+        BlockPos bed = getSleepingPos().orElse(null);
+        if (bed == null) return;
+        // Where LivingEntity.setPosToBed puts a sleeper.
+        setPos(bed.getX() + 0.5, bed.getY() + 0.6875, bed.getZ() + 0.5);
+        lerpSteps = 0;
+        setOldPosAndRot();
+        yBodyRotO = yBodyRot;
+        yHeadRotO = yHeadRot;
+        lerpHeadSteps = 0;
+    }
+
+    /** Client: the tick (tickCount) this villager was first ticked getting ready for bed; MIN_VALUE: it is not. */
+    private int bedReadySince = Integer.MIN_VALUE;
+    /** Client: the way it faced the bed when its turn to the hop began, and the way the bed's foot end points; NaN: no turn yet, or no bed found. */
+    private float bedReadyToBed = Float.NaN, bedReadyToFoot = Float.NaN;
+    /** Client: it looked for the bed in front of it for this ready move already. */
+    private boolean bedReadyLooked;
+    /**
+     * Client: the drawn body of a villager getting ready for bed (BED_READY, BED_READY_TIRED). The server turns it to
+     * face the bed at once and, over the last ticks of the move, round to the way the bed's foot end points
+     * (village/brain/BedMoves.readyYaw), so that the hop is a jump with a twist. A facing reaches a client only as
+     * a glide that runs several ticks behind, and Minecraft's own rule turns a standing body after its head with
+     * half a second's wait: the body would be drawn part way round when the cut into the bed comes. So this client
+     * draws the turn by its own clock, counted from the tick it saw the move begin, with the same rule the server
+     * uses, toward the bed it finds in front of the villager. No bed found there: it follows the server's facing as
+     * fast as a worker turns to its work.
+     */
+    private void drawBedReadyTurn() {
+        // One tick ahead of the server (BedMoves.READY_LEAD): turned all the way before the lying body arrives.
+        com.alex.test.village.brain.BedMoves.Ready ready = getAnimation() == VillagerAnimationState.BED_READY_TIRED
+                ? com.alex.test.village.brain.BedMoves.Ready.TIRED : com.alex.test.village.brain.BedMoves.Ready.NORMAL;
+        int left = bedReadySince == Integer.MIN_VALUE ? Integer.MAX_VALUE
+                : com.alex.test.village.brain.BedMoves.readyTicksLeftSeen(ready, tickCount - bedReadySince);
+        if (left < com.alex.test.village.brain.BedMoves.READY_TURN && !bedReadyLooked) {
+            bedReadyLooked = true;
+            // The server faces it straight at the bed, one of the four ways; what arrived here may be a glide's
+            // in-between value.
+            Direction ahead = Direction.fromYRot(getYRot());
+            bedReadyToBed = ahead.toYRot();
+            BlockPos front = blockPosition().relative(ahead);
+            for (BlockPos at : new BlockPos[]{front, front.below(), front.above()}) {
+                BlockState there = level().getBlockState(at);
+                if (there.getBlock() instanceof net.minecraft.world.level.block.BedBlock
+                        && there.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)) {
+                    // A bed's facing points from its foot to its head.
+                    bedReadyToFoot = there.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)
+                            .getOpposite().toYRot();
+                    break;
+                }
+            }
+        }
+        if (left >= com.alex.test.village.brain.BedMoves.READY_TURN || Float.isNaN(bedReadyToFoot)) {
+            setYBodyRot(Mth.approachDegrees(yBodyRot, getYRot(), 25.0F));
+            return;
+        }
+        setYBodyRot(com.alex.test.village.brain.BedMoves.readyYaw(bedReadyToBed, bedReadyToFoot, Math.max(left, 0)));
+    }
+
+    /** Client: a getting-ready state has just arrived and its clip has not been started for it yet (gesture_controller). */
+    private boolean bedReadyRestart;
+
+    /** Client: a state arrived. Getting ready for bed starts its clock; anything else ends it. */
+    private void seeBedReady() {
+        boolean ready = getAnimation().isBedReady();
+        // A state arrives before this tick's own count goes up: the tick it is first drawn in is tick 0 of the move.
+        bedReadySince = ready ? tickCount + 1 : Integer.MIN_VALUE;
+        // Into the bed over its edge as well: cut short in the middle, the same clip would go on from there another night.
+        bedReadyRestart = ready || getAnimation().isBedOn();
+        bedReadyToBed = bedReadyToFoot = Float.NaN;
+        bedReadyLooked = false;
+    }
+
+    // The yawn on the walk to bed (bed plan round 7; when and how: village/brain/YawnWalk)
+
+    /**
+     * Server: a yawn over the walk begins now. Only torso, head and arms yawn (the clip keys nothing else), on the
+     * gesture track over whatever the legs do; the animation state is not touched. Sent once, as one number.
+     */
+    public void startYawn() {
+        if (level().isClientSide) return;
+        this.entityData.set(YAWN_AT, com.alex.test.village.brain.YawnWalk.stamp(level().getGameTime()));
+    }
+
+    /** Server: a yawn that may still show is cut short (it runs, climbs, swims, has reached its bed). None: nothing sent. */
+    public void endYawn() {
+        if (level().isClientSide || this.entityData.get(YAWN_AT) == 0) return;
+        this.entityData.set(YAWN_AT, 0);
+    }
+
+    /** Client: this villager's yawn as this game shows it. */
+    private final com.alex.test.village.brain.YawnWalk.Shown yawn = new com.alex.test.village.brain.YawnWalk.Shown();
+
+    /** Client, every tick: nearly always nothing is on and nothing is new, and nothing more is read. */
+    private void tickYawn() {
+        int stamp = this.entityData.get(YAWN_AT);
+        if (yawn.idle(stamp)) return;
+        yawn.tick(stamp, level().getGameTime(), walkPhase(), yawnCanShow());
+    }
+
+    /**
+     * Client: a yawn can be drawn on this body: it is up and about with nothing else on its upper body (the state is
+     * the walk's and the stand's), and this game has the clip. Where it cannot, the yawn is over and does not come back.
+     */
+    private boolean yawnCanShow() {
+        return getAnimation() == VillagerAnimationState.IDLE && !isSleeping() && !isChairSeated() && !isInWaterOrBubble()
+                && registeredAnimation() == null // an add-on's own move is playing
+                && com.alex.test.animation.BedClips.yawn() != null;
+    }
+
+    /** Client: the yawn shows now: its clip is on the gesture track, and the tool in its hand is not drawn. */
+    public boolean yawnShows() {
+        return yawn.plays() && yawnCanShow();
+    }
+
+    /**
+     * Client: the villager has just got out of bed into the stretch beside it (BED_UP, BED_UP_LOW). The server stood
+     * it beside the bed in that same tick, turned the way the bed's foot end points, and the new place reached this
+     * client just before the new state. Minecraft would now glide the body there over a few ticks, upright from the
+     * pillow, turning it as it goes; the stretch is made for a body that stands on its tile, turned that way, from
+     * its first picture (tools/bed/CONTRACT.md, 6: the hop is a cut). So the glide is finished at once: place,
+     * facing, the tick before as well, and no step left over for the walk to see.
+     */
+    private void landBesideBed() {
+        landOutOfBed();
+    }
+
+    /** Client: this body lay in a bed when its data last changed ({@link #seeOutOfBed}). */
+    private boolean seenInBed;
+    /** Client: the tick it was last seen getting up from there. */
+    private int leftBedAt = Integer.MIN_VALUE;
+    /** Client: carries what is drawn between the bed and the tile beside it. */
+    private final com.alex.test.animation.BedCarry bedCarry = new com.alex.test.animation.BedCarry();
+
+    /** Client: the way it gets over the edge of its bed this time, picked once as the state arrives; null: no such state. */
+    @Nullable private com.alex.test.village.brain.BedWays.Way bedWay;
+    /** Client: it is lying back after it dropped into bed (BedWays.Way.DROPS), so it falls back. Not after a fright. */
+    private boolean bedDrops;
+    /** Client: how it woke, and how it got ready for bed, as last seen here; null: not seen. */
+    @Nullable private com.alex.test.village.brain.BedMoves.Wake bedWoke;
+    @Nullable private com.alex.test.village.brain.BedMoves.Ready bedReadied;
+
+    /** Client: a state arrived: what the next move over the edge is picked by. */
+    private void seeBedWay() {
+        VillagerAnimationState now = getAnimation();
+        if (now.isBedReady()) bedReadied = now == VillagerAnimationState.BED_READY_TIRED
+                ? com.alex.test.village.brain.BedMoves.Ready.TIRED : com.alex.test.village.brain.BedMoves.Ready.NORMAL;
+        for (var wake : com.alex.test.village.brain.BedMoves.Wake.values()) {
+            if (now == VillagerAnimationState.bedWake(wake)) bedWoke = wake;
+        }
+        bedDrops = now == VillagerAnimationState.BED_LIE_BACK && bedWay == com.alex.test.village.brain.BedWays.Way.DROPS;
+        bedWay = null;
+        if (now.bedEdge() != null) bedWay();
+    }
+
+    /** Client: which way it gets over the edge of its bed ({@link com.alex.test.village.brain.BedWays}), for the state it is in. */
+    private com.alex.test.village.brain.BedWays.Way bedWay() {
+        if (bedWay != null) return bedWay;
+        VillagerAnimationState now = getAnimation();
+        boolean child = getProfession() == Profession.CHILD;
+        boolean low = now.isBedOnLow() || now == VillagerAnimationState.BED_OFF_LOW_L || now == VillagerAnimationState.BED_OFF_LOW_R;
+        long time = level().getDayTime();
+        var way = now.isBedOn() ? com.alex.test.village.brain.BedWays.in(getUUID(), time, child, low, bedReadied)
+                : com.alex.test.village.brain.BedWays.out(getUUID(), time, child, low, bedWoke);
+        // Just come into view: its state may have arrived before its job, and it is no child yet. Asked again as it is drawn.
+        if (tickCount > 0) bedWay = way;
+        return way;
+    }
+
+    /** Client: how far from its place this villager is drawn while it gets into or out of its bed. */
+    public com.alex.test.animation.BedCarry bedCarry() {
+        return bedCarry;
+    }
+
+    /**
+     * Client: a value arrived. The body that lay in a bed until now stands: whatever got it up, the server moved it
+     * off the bed in that tick, and the glide there would be drawn upright from the pillow, through the bed or the
+     * wall behind it. Minecraft's sleeping place goes before our state follows, so this asks the place.
+     */
+    private void seeOutOfBed() {
+        boolean lies = isSleeping();
+        if (seenInBed && !lies) {
+            landOutOfBed();
+            leftBedAt = tickCount;
+        }
+        seenInBed = lies;
+        if (lies) bedCarry.lies(this, getSleepingPos().get());
+    }
+
+    /** Client: ends the glide the body is in at once: place, facing, the tick before as well. */
+    private void landOutOfBed() {
+        if (lerpSteps > 0) {
+            setPos(lerpX, lerpY, lerpZ);
+            setYRot((float) lerpYRot);
+            setXRot((float) lerpXRot);
+            lerpSteps = 0;
+        }
+        setOldPosAndRot();
+        yBodyRot = yBodyRotO = getYRot();
+        yHeadRot = yHeadRotO = getYRot();
+        lerpHeadSteps = 0;
+    }
+
+    /**
      * chop_controller starts a new field clip this frame (a new work sequence) while the last
      * one still shows: the farmer goes straight on to the next job at the spot or the tile
      * beside it. GeckoLib starts that blend from the saved bone states, which the walk
@@ -1624,8 +2136,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * The druid's moves, the Builder's, the Teacher's and the cook's follow each other the same way.
      */
     private boolean farmClipRestarting() {
-        return workBlend.playing() && (isMinerAtRock() || getAnimation().isFarmWork() || getAnimation().isDruidWork()
-                || getAnimation().isBuilderWork() || getAnimation().isTeacherWork()
+        return workBlend.playing() && (isMinerAtRock() || getAnimation().isFarmWork() || farmShowKind() != null || getAnimation().isDruidWork()
+                || getAnimation().isBuilderWork() || getAnimation().isTeacherWork() || isInCare(getAnimation()) || getAnimation().isSculptMove() || getAnimation().isRelicBrush()
                 || workClipHeldLegs && getProfession().isGuardLike())
                 && this.entityData.get(WORK_ANIMATION_SEQUENCE) != renderedWorkAnimationSequence
                 // the cook's moves too, on their own controller
@@ -1643,14 +2155,15 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Whether any overlay is ending or easing out, so the walk controller sits this frame out. */
     private boolean overlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
         int t = tickCount;
+        if (chairClipMovesBody()) return false;
         return workBlend.ownsBase(t, workClip(state) != null)
-                || castBlend.ownsBase(t, getAnimation() == VillagerAnimationState.CAST)
                 || seatedOverlaysOwnBase(state);
     }
 
     /** The overlays registered after the sleep controller, which a chair sit has to sit out for. */
     private boolean seatedOverlaysOwnBase(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
         int t = tickCount;
+        if (chairClipMovesBody()) return false;
         return eatBlend.ownsBase(t, eatClip() != null)
                 || readBlend.ownsBase(t, readClip() != null)
                 || gestureBlend.ownsBase(t, gestureClip() != null)
@@ -1675,14 +2188,39 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return libraryHeldBody && readBlend.playing() && getAnimation() == VillagerAnimationState.LIB_CARRY;
     }
 
-    /** Easing out makes no sense asleep in bed or in water, where the base pose is not shown. */
+    /** Easing out makes no sense asleep in bed, where the base pose is not shown. */
     private boolean canBlendOut() {
-        return !isSleeping() && !isInWaterOrBubble();
+        return !isSleeping() && !chairClipMovesBody();
+    }
+
+    /**
+     * Minecraft kicks a hit mob's leg swing up as if it ran, which here reads as walking: he trod on the spot for half a
+     * second. The swing stays what it was; thrown back, he still takes the steps he really makes.
+     */
+    @Override
+    public void handleDamageEvent(net.minecraft.world.damagesource.DamageSource source) {
+        float swing = walkAnimation.speed();
+        super.handleDamageEvent(source);
+        walkAnimation.setSpeed(swing);
+    }
+
+    /**
+     * The clip onto or off a chair carries the body from the tile to the seat, on time with where the game has put it: no
+     * gesture that was still on eases out over it, or the way is gone through twice.
+     */
+    private boolean chairClipMovesBody() {
+        return chairRise.clip(tickCount) != null || chairArrival.clip(tickCount) != null;
+    }
+
+    /** Client: it is getting onto or off a chair with a shut book under its arm: the clip turns the body, and the book with it (CookProps). */
+    public boolean turnsWithItsBook(float partialTick) {
+        double now = tickCount + partialTick;
+        return getAnimation() == VillagerAnimationState.LIB_CARRY && (chairRise.on(now) || isChairSeated() && chairArrival.on(now));
     }
 
     /** What an overlay eases out into: the chair sit when seated, otherwise the standing and walking loop. */
     private RawAnimation baseClip(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
-        return isChairSeated() && !isSleeping() ? ANIM_CHAIR_SIT : baseLoopClip(state);
+        return isChairSeated() && !isSleeping() ? chairClip() : baseLoopClip(state);
     }
 
     /** chop_controller's clip: the work clip for the state, or the guard's stance standing still. */
@@ -1700,13 +2238,14 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                         isWalkingForAnimation(state), basePace(VillagerAnimationState.ATTACK))
                 : workAnimation(getAnimation());
         // A drill's ready stance gives way to the shield, like standing about does.
-        boolean shieldUp = (clip == null || getAnimation() == VillagerAnimationState.GUARD_STANCE)
+        boolean stance = getAnimation() == VillagerAnimationState.GUARD_STANCE || getAnimation() == VillagerAnimationState.GUARD_STAND_OVER;
+        boolean shieldUp = (clip == null || stance)
                 && !isSleeping() && !isEating() && showsShieldUp();
         if (shieldUp) {
             // Walking behind the shield: its upper half only, so the walk below shows.
             clip = guardClips.shield(isShieldHigh(), isWalkingForAnimation(state),
                     this.entityData.get(WORK_ANIMATION_SEQUENCE), tickCount);
-        } else if (getAnimation() == VillagerAnimationState.GUARD_STANCE && isWalkingForAnimation(state)) {
+        } else if (stance && isWalkingForAnimation(state)) {
             clip = null;   // off already: it keys the legs
         } else if (clip == null && !isSleeping() && !isEating() && isCombatReady() && !isWalkingForAnimation(state)) {
             // The ready stance keys the legs, so walking to its enemy the walk clip must win.
@@ -1753,8 +2292,77 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Nullable
     private RawAnimation eatClip() {
-        return getAnimation() == VillagerAnimationState.EAT ? ANIM_EAT : null;
+        if (getAnimation() != VillagerAnimationState.EAT) {
+            eatStyle = null;
+            return null;
+        }
+        RawAnimation own = usesBaseVillagerRig()
+                ? com.alex.test.animation.EverydayClips.eat(shownEatStyle(), isChairSeated()) : null;
+        return own != null ? own : ANIM_EAT;
     }
+
+    /** Client: how it eats this serving ({@link com.alex.test.animation.EatStyle}), and the serving that was worked out for. */
+    @Nullable private com.alex.test.animation.EatStyle eatStyle;
+    private int eatStyleSequence;
+    @Nullable private net.minecraft.world.item.Item eatStyleFood;
+    /** Client: the clip its meal began with, to begin the count again when the food turns out to be another. */
+    @Nullable private RawAnimation eatClipShown;
+    /** Client: when the eat clip started (its blend in included), with the part of a tick. */
+    private double eatClipStartAt;
+
+    /**
+     * Settled once a serving: the food can come a tick after the state, and it is gone from the hand before the clip is.
+     * Until it is there, the ordinary way.
+     */
+    private com.alex.test.animation.EatStyle shownEatStyle() {
+        int serving = getEatAnimationSequence();
+        ItemStack food = getOffhandItem();
+        // While the clip is still blending in, another food in the hand counts: the number of a serving comes before its food.
+        if (eatStyle == null || eatStyleSequence != serving
+                || !food.isEmpty() && food.getItem() != eatStyleFood && tickCount - eatClipStartTick <= FLOURISH) {
+            if (food.isEmpty()) return com.alex.test.animation.EatStyle.BITE;
+            eatStyle = eatStyleOf(food);
+            eatStyleFood = food.getItem();
+            eatStyleSequence = serving;
+        }
+        return eatStyle;
+    }
+
+    /** How this food is eaten, on both sides alike. */
+    public static com.alex.test.animation.EatStyle eatStyleOf(ItemStack food) {
+        net.minecraft.world.food.FoodProperties properties = com.alex.test.village.tokens.VillageItemOwnership.villagerFood(food, null);
+        ItemStack left = properties == null ? ItemStack.EMPTY : properties.usingConvertsTo().orElse(ItemStack.EMPTY);
+        com.alex.test.village.stats.FoodCatalog.Tier tier = com.alex.test.village.stats.FoodCatalog.tier(food, properties);
+        return com.alex.test.animation.EatStyle.of(
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(food.getItem()).getPath(),
+                food.getUseAnimation() == net.minecraft.world.item.UseAnim.DRINK || left.is(Items.GLASS_BOTTLE),
+                left.is(Items.BOWL),
+                tier == com.alex.test.village.stats.FoodCatalog.Tier.SPOILED || tier == com.alex.test.village.stats.FoodCatalog.Tier.RAW_MEAT,
+                tier.atLeast(com.alex.test.village.stats.FoodCatalog.Tier.LUXURY));
+    }
+
+    /** Client: the clip it eats with, by name, or null while it is not one of the everyday ones. */
+    @Nullable
+    public String everydayEatClip() {
+        RawAnimation clip = eatClip();
+        return clip == null || clip == ANIM_EAT ? null : clip.getAnimationStages().get(0).animationName();
+    }
+
+    /** Client: ticks into the eat clip itself, after its blend in; below 0 before. */
+    public float eatClipTick(float partialTick) {
+        return eatClipRunning ? (float) (tickCount + partialTick - eatClipStartAt - FLOURISH) : -1f;
+    }
+
+    /** Client: the food as it looks now: an empty bowl or bottle after the last swallow. */
+    public ItemStack eatenFoodNow(float partialTick) {
+        com.alex.test.animation.EatStyle style = shownEatStyle();
+        int[] bites = style.bites();
+        if (style.drinks && eatClipTick(partialTick) > bites[bites.length - 1] + 2)
+            return style == com.alex.test.animation.EatStyle.BOWL ? EMPTY_BOWL : EMPTY_BOTTLE;
+        return getOffhandItem();
+    }
+
+    private static final ItemStack EMPTY_BOWL = new ItemStack(Items.BOWL), EMPTY_BOTTLE = new ItemStack(Items.GLASS_BOTTLE);
 
     @Nullable
     private RawAnimation readClip() {
@@ -1784,6 +2392,19 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         VillagerAnimationState shown = getAnimation();
         // A talk move the file has no clip for: the gesture talks had before.
         return switch (shown.isTalk() ? com.alex.test.animation.TalkClips.before(shown) : shown) {
+            // Out of bed: the stretch beside it. A game without the clip (null): it just stands.
+            case BED_UP, BED_UP_LOW -> com.alex.test.animation.BedClips.move(shown);
+            case BED_OFF_L, BED_OFF_R, BED_OFF_F, BED_OFF_LOW_L, BED_OFF_LOW_R ->
+                    com.alex.test.animation.BedClips.move(shown, bedWay());
+            // Beside the bed before getting in, in over its edge, and the moments at home in the evening: the same, standing.
+            case BED_READY, BED_READY_TIRED, HOME_WARM, HOME_WINDOW, HOME_TUCK_IN ->
+                    seated ? null : com.alex.test.animation.BedClips.move(shown);
+            case BED_ON_L, BED_ON_R, BED_ON_F, BED_ON_LOW_L, BED_ON_LOW_R ->
+                    seated ? null : com.alex.test.animation.BedClips.move(shown, bedWay());
+            // Looking at a building; a game without the clips just stands and looks, as before.
+            case ADMIRE_NOD, ADMIRE_BACK -> seated || !usesBaseVillagerRig() ? null
+                    : com.alex.test.animation.EverydayClips.once(shown == VillagerAnimationState.ADMIRE_NOD
+                    ? com.alex.test.animation.EverydayClips.ADMIRE_NOD : com.alex.test.animation.EverydayClips.ADMIRE_BACK);
             case WAVE -> seated ? ANIM_CHAIR_CHEER : ANIM_CHEER;
             case SALUTE -> hasSwordMoves() ? com.alex.test.animation.GuardClips.SALUTE : ANIM_SALUTE;
             case POWER_UP -> !hasSwordMoves() ? ANIM_POWER_UP : showsShieldOnArm()
@@ -1822,8 +2443,94 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case TAVERN_DICE_THROW -> seated ? ANIM_TAVERN_DICE_THROW : null;
             case TAVERN_DICE_WIN -> seated ? ANIM_TAVERN_DICE_WIN : null;
             case TAVERN_DICE_GROAN -> seated ? ANIM_TAVERN_DICE_GROAN : null;
-            default -> null;
+            // No gesture of its own: on the walk to its bed, the yawn over the walk (null in a game without the clip).
+            default -> yawnShows() ? com.alex.test.animation.BedClips.yawn() : shortMove != null ? shortClip()
+                    : !passing.idle() ? passingClip() : rainWalkClip();
         };
+    }
+
+    /** Client: walking in the rain. */
+    private final com.alex.test.animation.RainWalk rainWalk = new com.alex.test.animation.RainWalk();
+
+    @Nullable
+    private RawAnimation rainWalkClip() {
+        String clip = rainWalk.clip();
+        return clip == null ? null : com.alex.test.animation.EverydayClips.loop(clip);
+    }
+
+    /** Client: when it ducks from the lightning that has just struck, or -1. */
+    private int thunderAt = -1;
+
+    /** Client: lightning struck near by. */
+    public void startleAtThunder() {
+        if (shortMove == null && random.nextInt(4) != 0) thunderAt = tickCount + 2 + random.nextInt(9);
+    }
+
+    /** Client: a short move this game sees to by itself, where one could show now. */
+    public void playShortHere(com.alex.test.animation.ShortMove move) {
+        if (shortMove != null || !shortMoveCanShow() || tickCount - lastStepTick < 5
+                || !move.fits(isChairSeated(), !getMainHandItem().isEmpty(), showsShieldOnArm())) return;
+        shortMove = move;
+        shortMoveSince = tickCount;
+        shortMoveAnew = true;
+        greetPace = greetSize = 1f;
+        greetsRight = false;
+        shortMoveLasts = com.alex.test.animation.ShortMove.BLEND + move.ticks;
+    }
+
+    private boolean shortMoveCanShow() {
+        VillagerAnimationState does = getAnimation();
+        return (does == VillagerAnimationState.IDLE || does == VillagerAnimationState.WALK || does == VillagerAnimationState.CHAIR_SIT)
+                && usesBaseVillagerRig() && !isSleeping() && !isInWaterOrBubble() && !isCombatReady() && !isPreviewingAnimation()
+                && registeredAnimation() == null // an add-on's own move is playing
+                && !chairArrival.on(tickCount) && !chairRise.on(tickCount);
+    }
+
+    /** Client: the short move it makes now ({@link com.alex.test.animation.ShortMove}), and since which tick. */
+    @Nullable private com.alex.test.animation.ShortMove shortMove;
+    private int shortMoveSeen, shortMoveSince, shortMoveLasts;
+    private boolean shortMoveAnew;
+    /** Client: how this one is made: how fast, how far, and with the right hand or to the right side. */
+    private float greetPace = 1f, greetSize = 1f;
+    private boolean greetsRight;
+
+    @Nullable
+    public com.alex.test.animation.ShortMove shortMove() {
+        return shortMove;
+    }
+
+    @Nullable
+    private RawAnimation shortClip() {
+        return shortMove == null ? null : com.alex.test.animation.EverydayClips.once(shortMove.clip(isChairSeated(), greetsRight));
+    }
+
+    /** Client, every tick: a new number begins a move, its time or anything else that wants the body ends it. */
+    private void tickShortMove() {
+        if (thunderAt >= 0 && tickCount >= thunderAt) {
+            thunderAt = -1;
+            playShortHere(com.alex.test.animation.ShortMove.THUNDER);
+        }
+        int stamp = this.entityData.get(SHORT_MOVE);
+        if (stamp == shortMoveSeen && shortMove == null) return;
+        boolean can = shortMoveCanShow();
+        if (stamp != shortMoveSeen) {
+            shortMoveSeen = stamp;
+            shortMove = can ? com.alex.test.animation.ShortMove.begins(stamp, level().getGameTime(), tickCount) : null;
+            if (shortMove != null && shortMove.where == com.alex.test.animation.ShortMove.Where.WALKING) {
+                com.alex.test.animation.ShortMove inPassing = shortMove;
+                shortMove = null;       // first: a short move under way keeps everything off the walk (rainWalkCanShow)
+                beginPassing(inPassing, stamp);
+            } else if (shortMove != null) {
+                madeAs(shortMove, stamp);
+                shortMoveLasts = shortMove.lasts(stamp, com.alex.test.animation.ShortMove.BLEND);
+            }
+            shortMoveSince = tickCount;
+            shortMoveAnew = shortMove != null;
+            return;
+        }
+        // Not longer than its clip, whose last picture is the stand's; and not on while it has begun to walk.
+        if (!can || tickCount - shortMoveSince >= shortMoveLasts
+                || com.alex.test.animation.ShortMove.walksOff(tickCount - shortMoveSince, tickCount - lastStepTick)) shortMove = null;
     }
 
     /** Client: the clip of the talk move he makes, standing or on his chair; null: none, or the file lacks it. */
@@ -1834,6 +2541,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Client: a talk move shows on him: no shield on the arm. */
     public boolean makesTalkMove() { return talkClip() != null; }
+
+    /** Client: glad of a raid won or mourning, a guard's shield is put away as in a talk: both arms have something to do. */
+    public boolean putsShieldAway() {
+        return shortMove != null && shortMove.hands == com.alex.test.animation.ShortMove.Hands.NO_SHIELD;
+    }
 
     /** Client: a talk move shows, so his tool or sword is not drawn; a thing he holds up for the other to see always is. */
     public boolean emptyHandsForTalk() { return makesTalkMove() && !isDisplayOnly(getMainHandItem()); }
@@ -1850,6 +2562,16 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 : move.lasts(manner.pace().speed) + 2;
         talkMoveBegan = level().getGameTime();
         talkMoveEnds = talkMoveBegan + move.lasts(manner.pace().speed);
+    }
+
+    /** Server: a real wave, one hand, as in a talk: hello, or good-bye. Ends by itself ({@link #isWaving}). */
+    public void waveTo(boolean goodBye) {
+        playTalk(goodBye ? com.alex.test.village.social.TalkMoves.Move.TALK_BYE : com.alex.test.village.social.TalkMoves.Move.TALK_HELLO,
+                new com.alex.test.village.social.TalkManner(false, com.alex.test.village.social.TalkManner.Pace.NORMAL, true));
+    }
+
+    public boolean isWaving() {
+        return getAnimation() == VillagerAnimationState.TALK_HELLO || getAnimation() == VillagerAnimationState.TALK_BYE;
     }
 
     /** Server: from when to when his last talk move is his ({@link #playTalk}), and when his last own line began. */
@@ -1890,23 +2612,151 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     /** Client: he talks with somebody or watches a talk, so his head turns where he looks. */
-    public boolean looksAtTalker() { return getAnimation().isTalk() || this.entityData.get(WATCHES_TALK); }
-
-    /** Client: a clip of its own lies over its walk. None does so far. */
-    public boolean liesOverWalk() {
-        return false;
+    public boolean looksAtTalker() {
+        return getAnimation().isTalk() || this.entityData.get(WATCHES_TALK);
     }
 
-    /** Client: where it looks on its way (client/WalkLayer). */
+    /** Server: until when his head is drawn turned ({@link #showLook}), and whom he looks at until when ({@link #looksTo}). */
+    private long showsLookUntil, looksUntil;
+    @Nullable private net.minecraft.world.entity.Entity looksTo;
+
+    /**
+     * Server, every tick somebody at leisure looks at something: his head is drawn turned to where his look control points.
+     * Unlike {@link #watchTalk} he stays free for everything else. On his feet his body follows after a second, by
+     * Minecraft's rule. Ends by itself.
+     */
+    public void showLook() {
+        showsLookUntil = level().getGameTime() + WATCH_LEASE_TICKS;
+        this.entityData.set(SHOWS_LOOK, true);
+    }
+
+    /** Server: he looks at {@code who} for so many ticks (as {@link #showLook}); on a chair only as far round as a neck goes. */
+    public void looksTo(net.minecraft.world.entity.Entity who, int ticks) {
+        looksTo = who;
+        looksUntil = level().getGameTime() + ticks;
+    }
+
+    /** Server: whatever he does next needs his eyes: no more {@link #looksTo}. */
+    public void stopLooking() {
+        looksTo = null;
+    }
+
+    /** Server: he looks at somebody ({@link #looksTo}): whoever turns him to his group waits. */
+    public boolean looksElsewhere() {
+        return looksTo != null;
+    }
+
+    /** Whether his head can turn that way from how he sits. On his feet he turns. */
+    public boolean headReaches(double x, double z) {
+        return !isChairSeated() || Math.abs(Mth.wrapDegrees(
+                (float) Math.toDegrees(Math.atan2(z - getZ(), x - getX())) - 90f - yBodyRot)) <= 100f;
+    }
+
+    private void tickLook() {
+        long now = level().getGameTime();
+        if (looksTo != null) {
+            if (now >= looksUntil || looksTo.isRemoved() || !looksTo.isAlive() || isUrgent() || getAnimation().tavernLook() == 0f) looksTo = null;
+            else if (greeting == null && headReaches(looksTo.getX(), looksTo.getZ())) {
+                getLookControl().setLookAt(looksTo, 30f, 30f);
+                showLook();
+            }
+        }
+        if (showsLookUntil != 0 && showsLookUntil <= now) {
+            showsLookUntil = 0;
+            this.entityData.set(SHOWS_LOOK, false);
+        }
+    }
+
+    /** Client: his head goes where he looks ({@link #showLook}). */
+    public boolean showsLook() {
+        return this.entityData.get(SHOWS_LOOK);
+    }
+
+    /** Client: whom it greets, from the first look to the last ({@link com.alex.test.animation.Greeting}), or null. */
+    @Nullable
+    public net.minecraft.world.entity.Entity greeted() {
+        int who = this.entityData.get(GREETED);
+        return who == 0 ? null : level().getEntity(who - 1);
+    }
+
+    /** Client: the greeting it makes in passing, over the walk. */
+    private final com.alex.test.animation.PassingMove passing = new com.alex.test.animation.PassingMove();
+    @Nullable private com.alex.test.animation.ShortMove passingMove;
+
+    /** Client: how the move of this number is made. */
+    private void madeAs(com.alex.test.animation.ShortMove move, int stamp) {
+        greetPace = move.pace(stamp);
+        greetSize = move.size(stamp);
+        greetsRight = move.is(com.alex.test.animation.ShortMove.Tag.TWIN) && com.alex.test.animation.ShortMove.right(stamp);
+    }
+
+    /** Client: the move it greets with just now, on the spot or in passing, or null. */
+    @Nullable
+    public com.alex.test.animation.ShortMove greetingMove() {
+        return shortMove != null ? shortMove : passing.shows() ? passingMove : null;
+    }
+
+    /** Client: it greets with the right hand of a move that has one for either ({@link com.alex.test.animation.ShortMove.Tag#TWIN}). */
+    public boolean greetsRight() {
+        return greetsRight;
+    }
+
+    @Nullable
+    private RawAnimation passingClip() {
+        String clip = passing.clip();
+        return clip == null ? null : com.alex.test.animation.EverydayClips.once(clip);
+    }
+
+    /** Client: over the plain walk only (or the Builder's with a block, for the nod over it). An arm against the rain waits meanwhile. */
+    private void beginPassing(com.alex.test.animation.ShortMove move, int stamp) {
+        if (!passing.idle() || Double.isNaN(greetWalkPhase()) || !greetWalkCanShow()
+                || getBuildLoad() != null && move != com.alex.test.animation.ShortMove.PASS_LOAD) return;
+        madeAs(move, stamp);
+        String clip = move.clip(false, greetsRight);
+        if (com.alex.test.animation.EverydayClips.once(clip) == null) return;
+        passingMove = move;
+        passing.begins(clip, move.ticks, greetPace);
+    }
+
+    /** Client: where the walk is in its loop, the Builder's with a block in his arms too. */
+    private double greetWalkPhase() {
+        return walkController != null && getBuildLoad() != null ? walkController.loopPhase("builder_carry") : walkPhase();
+    }
+
+    /** Client: from a clip over the walk back into the walk's swing (client/GreetLayer). */
+    private final com.alex.test.animation.HandBack handBack = new com.alex.test.animation.HandBack();
+
+    public com.alex.test.animation.HandBack handBack() {
+        return handBack;
+    }
+
+    /** Client: a greeting in passing or an arm against the rain lies over its walk. */
+    public boolean liesOverWalk() {
+        return !passing.idle() || rainWalk.clip() != null || yawnShows();
+    }
+
+    /** Client: what its greeting lays over the clip (client/GreetLayer). */
+    private final com.alex.test.animation.GreetPose greetPose = new com.alex.test.animation.GreetPose();
+
+    public com.alex.test.animation.GreetPose greetPose() {
+        return greetPose;
+    }
+
+    /** Client: it has not taken a step for a moment. */
+    public boolean standsStill() {
+        return tickCount - lastStepTick > 2;
+    }
+
+    /** Client: whether it sits at a table (looked up now and then). */
+    public boolean seemsAtTable() {
+        return isChairSeated() && sitsAtTable != com.alex.test.animation.StandStyle.Table.NONE;
+    }
+
+    /** Client: its looks at the player as they pass (client/PlayerGlance). */
     private final com.alex.test.animation.Glance glance = new com.alex.test.animation.Glance();
 
     public com.alex.test.animation.Glance glance() {
         return glance;
-    }
-
-    /** Sad or badly hurt. Known on both sides. */
-    public boolean isWeary() {
-        return isSad() || getHealth() < getMaxHealth() * 0.5f;
     }
 
     /** Server: the talk is over for him; whatever else he does by now is left alone. */
@@ -1937,7 +2787,229 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             return isSad() && hasSadWalkClip() ? ANIM_SAD_WALK : com.alex.test.animation.WalkClips.loop(shownWalk());
         }
         if (loadUpSince >= 0) return ANIM_BUILDER_CARRY_STAND;
-        return isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE;
+        return standingClip();
+    }
+
+    /** Client: how this one stands about and sits on a chair (tools/everyday; the rules are StandStyle's). */
+    private final com.alex.test.animation.StandPlan standPlan = new com.alex.test.animation.StandPlan();
+    /** Client: this tick's clips of it; null while the file lacks them, or it has another rig. */
+    @Nullable private RawAnimation standShown, sitShown;
+    private boolean standingSeen;
+    /** Client: the last tick it moved, drawn or not. */
+    private int lastStepTick = Integer.MIN_VALUE / 2;
+    /** Client: whether it freezes where it is, and when that is looked up again. */
+    private boolean standsInCold;
+    private int coldCheckAt;
+    /** Client: whether rain falls on it, and whether a table stands in front of its chair; when each is looked up again. */
+    private boolean standsInRain;
+    private com.alex.test.animation.StandStyle.Table sitsAtTable = com.alex.test.animation.StandStyle.Table.NONE;
+    private int rainCheckAt, tableCheckAt;
+
+    /** The loop it stands in now, or a small moment over it. */
+    private RawAnimation standingClip() {
+        if (getVehicle() instanceof net.minecraft.world.entity.animal.IronGolem golem) {
+            RawAnimation seat = com.alex.test.client.golem.GolemRider.clip(this, golem);
+            if (seat != null) return seat;
+        }
+        if (!standingSeen) tickStanding();
+        return standShown != null ? standShown : isSad() && hasSadIdleClip() ? ANIM_SAD_IDLE : ANIM_IDLE;
+    }
+
+    /** The loop it sits on a chair in. */
+    private RawAnimation chairClip() {
+        if (!standingSeen || sitShown == null) tickStanding();
+        return sitShown != null ? sitShown : ANIM_CHAIR_SIT;
+    }
+
+    /**
+     * Client, every tick and before the first frame: what it stands or sits in. Its own ways only while nothing else is
+     * going on; under a talk, a job, a meal or a book the easy one, which those clips were made for.
+     */
+    private void tickStanding() {
+        chairArrival.look(this, tickCount);
+        chairRise.look(this, this.entityData.get(CHAIR_RISE), tickCount);
+        if (!usesBaseVillagerRig()) return;
+        standingSeen = true;
+        double dx = getX() - xo, dz = getZ() - zo;
+        if (walkAnimation.speed() > WALK_SWING_THRESHOLD || dx * dx + dz * dz > 1.0E-4) {
+            lastStepTick = tickCount;
+            if (isRunning()) standPlan.runs(); else standPlan.strolls();
+        }
+        VillagerAnimationState anim = getAnimation();
+        // registeredAnimation: an add-on's own move is playing
+        boolean free = registeredAnimation() == null && !this.entityData.get(WATCHES_TALK) && !isPreviewingAnimation() && shortMove == null
+                // face to face with somebody it lets go first: no gazing at the sky
+                && !(showsLook() && tickCount - lastStepTick < HALT_LOOK_TICKS);
+        long time = level().getGameTime();
+        com.alex.test.animation.StandStyle.Who who = standsAs();
+        standPlan.rainsOn(who.wet());
+        if (!passing.idle()) passing.tick(greetWalkPhase(), greetWalkCanShow());
+        else if (!rainWalk.idle(who.wet())) rainWalk.tick(who, time, walkPhase(), rainWalkCanShow());
+        if (isChairSeated() && !isSleeping()) {
+            standPlan.moves();
+            free &= anim == VillagerAnimationState.IDLE || anim == VillagerAnimationState.CHAIR_SIT;
+            sitShown = null;
+            com.alex.test.animation.SeatWork work = free && !chairArrival.on(tickCount) ? seatWork() : null;
+            if (work != null) sitShown = com.alex.test.animation.EverydayClips.loop(work.clip);
+            if (sitShown == null) work = null;
+            if (work != seatWorkShown) {
+                seatWorkShown = work;
+                seatWorkSince = tickCount;
+            }
+            if (work != null) {
+                standPlan.leavesSeat();
+                return;
+            }
+            if (free && !chairArrival.on(tickCount)) {
+                if (tickCount >= tableCheckAt) {
+                    tableCheckAt = tickCount + 40;
+                    sitsAtTable = tableInFront();       // now and then: somebody may take it away
+                }
+                standPlan.sits(tickCount, time, who, seesMoments(), sitsAtTable);
+                com.alex.test.animation.StandStyle.SeatMoment seat = standPlan.seatMoment();
+                if (seat != null) sitShown = com.alex.test.animation.EverydayClips.once(seat.clip);
+            } else standPlan.leavesSeat();
+            if (sitShown == null) sitShown = com.alex.test.animation.EverydayClips.loop(free ? standPlan.sit(time, who).clip
+                    : com.alex.test.animation.StandStyle.Sit.EASY.clip);
+            return;
+        }
+        standPlan.leavesSeat();
+        seatWorkShown = null;
+        tableCheckAt = 0;
+        sitShown = null;
+        free &= (anim == VillagerAnimationState.IDLE || anim == VillagerAnimationState.WALK)
+                && tickCount - lastStepTick > WALK_GRACE_TICKS && !isSleeping() && !isPassenger() && !isInWaterOrBubble()
+                && onGround() && !isCombatReady() && !showsShieldUp() && !yawnShows() && getBuildLoad() == null
+                && !chairRise.on(tickCount);        // up from its chair it stands easy first: that is what the clip ends in
+        if (!free) {
+            standPlan.moves();
+            standShown = com.alex.test.animation.EverydayClips.loop(isSad()
+                    ? com.alex.test.animation.StandStyle.Stand.SAD.clip : com.alex.test.animation.StandStyle.Stand.EASY.clip);
+            return;
+        }
+        standPlan.stands(tickCount, time, who, seesMoments());
+        com.alex.test.animation.StandStyle.Moment moment = standPlan.moment();
+        standShown = moment == null ? null : com.alex.test.animation.EverydayClips.once(moment.clip);
+        if (standShown == null)
+            standShown = com.alex.test.animation.EverydayClips.loop(standPlan.stand(tickCount, time, who).clip);
+    }
+
+    /** Client: getting up from a chair; and whether the walk track has yet to take over from it. */
+    private final com.alex.test.animation.ChairRise chairRise = new com.alex.test.animation.ChairRise();
+    private boolean roseFromChair;
+
+    public com.alex.test.animation.ChairRise chairRise() {
+        return chairRise;
+    }
+
+    /** Client: sitting down on a chair, from whichever side it came. */
+    private final com.alex.test.animation.ChairArrival chairArrival = new com.alex.test.animation.ChairArrival();
+
+    public com.alex.test.animation.ChairArrival chairArrival() {
+        return chairArrival;
+    }
+
+    /** Whether the clips onto and off a chair are made for this body. */
+    public boolean usesChairClips() {
+        return usesBaseVillagerRig() && !isBaby() && !isSleeping();
+    }
+
+    /** Sad or badly hurt: it drops onto a chair and pushes itself up from it. Known on both sides. */
+    public boolean isWeary() {
+        return isSad() || getHealth() < getMaxHealth() * 0.5f;
+    }
+
+    /** Small moments only this near to a player, in blocks. */
+    private static final double MOMENT_SIGHT = 32;
+
+    /** Client: what it is shown busy with on its chair, and since which tick. */
+    @Nullable private com.alex.test.animation.SeatWork seatWorkShown;
+    private int seatWorkSince;
+
+    /** Client: as {@link #seatWork}, while it really shows. */
+    @Nullable
+    public com.alex.test.animation.SeatWork seatWorkShown() {
+        return seatWorkShown;
+    }
+
+    /** Client: how far into its loop that is, in ticks; its first picture while it blends in. */
+    public float seatWorkTicks() {
+        double phase = sleepController == null || seatWorkShown == null ? Double.NaN : sleepController.loopPhase(seatWorkShown.clip);
+        return Double.isNaN(phase) ? 0f : (float) (phase * seatWorkShown.ticks);
+    }
+
+    /** Client: its things come into the hands and go again, 0 to 1. */
+    public float seatWorkSize(float partialTick) {
+        return Mth.clamp((tickCount + partialTick - seatWorkSince - 4f) / 6f, 0f, 1f);
+    }
+
+    /** What it is busy with on its chair, or null. */
+    @Nullable
+    public com.alex.test.animation.SeatWork seatWork() {
+        int which = this.entityData.get(SEAT_WORK) - 1;
+        return which < 0 || which >= com.alex.test.animation.SeatWork.values().length ? null : com.alex.test.animation.SeatWork.values()[which];
+    }
+
+    /** Server: busy with that on its chair for so many ticks from now, unless it is said again; null: no longer. */
+    public void setSeatWork(@Nullable com.alex.test.animation.SeatWork work, int ticks) {
+        if (level().isClientSide) return;
+        seatWorkUntil = tickCount + ticks;
+        byte which = (byte) (work == null || !isChairSeated() ? 0 : work.ordinal() + 1);
+        if (this.entityData.get(SEAT_WORK) != which) this.entityData.set(SEAT_WORK, which);
+    }
+
+    private int seatWorkUntil;
+
+    private boolean seesMoments() {
+        // The five-argument one: the short one leaves out spectators.
+        return level().getNearestPlayer(getX(), getY(), getZ(), MOMENT_SIGHT, player -> true) != null;
+    }
+
+    /** The table, or anything as high, right in front of the chair it sits on. */
+    public com.alex.test.animation.StandStyle.Table tableInFront() {
+        BlockPos chair = seatedChairPos();
+        if (chair == null) return com.alex.test.animation.StandStyle.Table.NONE;
+        BlockState state = level().getBlockState(chair);
+        if (!(state.getBlock() instanceof WoodenChairBlock)) return com.alex.test.animation.StandStyle.Table.NONE;
+        BlockPos at = chair.relative(state.getValue(WoodenChairBlock.FACING));
+        net.minecraft.world.phys.shapes.VoxelShape shape = level().getBlockState(at).getCollisionShape(level(), at);
+        double top = shape.isEmpty() ? 0 : shape.max(net.minecraft.core.Direction.Axis.Y);
+        return top < 0.5 ? com.alex.test.animation.StandStyle.Table.NONE
+                : top < 0.95 || top > 1.05 ? com.alex.test.animation.StandStyle.Table.LOW : com.alex.test.animation.StandStyle.Table.HIGH;
+    }
+
+    /** Client: its arms are its own on the walk: nothing carried, no weapon out, no other clip over it. */
+    private boolean rainWalkCanShow() {
+        return getBuildLoad() == null && getAnimation() == VillagerAnimationState.IDLE && greetWalkCanShow();
+    }
+
+    /** Client: the same with something carried: a greeting may be of the head alone. */
+    private boolean greetWalkCanShow() {
+        // WALK is the same walk, set outright (the Bard on its way).
+        return (getAnimation() == VillagerAnimationState.IDLE || getAnimation() == VillagerAnimationState.WALK)
+                && !isSleeping() && !isChairSeated() && !isInWaterOrBubble()
+                && !isRunning() && !isCombatReady() && !showsShieldUp() && !yawnShows() && shortMove == null
+                && registeredAnimation() == null // an add-on's own move is playing
+                && !isPreviewingAnimation() && com.alex.test.animation.EverydayClips.loop(com.alex.test.animation.RainWalk.END) != null;
+    }
+
+    private com.alex.test.animation.StandStyle.Who standsAs() {
+        if (tickCount >= coldCheckAt) {
+            coldCheckAt = tickCount + 100;
+            standsInCold = level().getBiome(blockPosition()).value().coldEnoughToSnow(blockPosition());
+        }
+        if (!level().isRaining()) standsInRain = false;
+        else if (tickCount >= rainCheckAt) {
+            rainCheckAt = tickCount + 10;
+            standsInRain = level().isRainingAt(BlockPos.containing(getX(), getBoundingBox().maxY, getZ()));
+        }
+        ItemStack held = getMainHandItem();
+        // the UUID: npcId is another number on every client
+        return new com.alex.test.animation.StandStyle.Who(getUUID().getMostSignificantBits() ^ getUUID().getLeastSignificantBits(),
+                !held.isEmpty(), held.getItem() instanceof net.minecraft.world.item.BowItem, showsShieldOnArm(), isSad(),
+                isBaby() || getProfession() == Profession.CHILD, standsInCold, standsInRain,
+                getProfession() == Profession.TRADESMAN || getProfession() == Profession.RELIC_HUNTER,
+                Math.floorMod(level().getDayTime(), 24000L) >= 11500);
     }
 
     /** Client: tickCount when the Builder took the block he walks with into his arms, or -1 while he has none. */
@@ -1964,7 +3036,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Client: a new Builder clip starts this frame: after a move of his that ended as this one begins, no blend is needed. */
     private void noteBuilderClip() {
-        builderBlend = workBlend.playing() && lastBuilderClip != null && lastBuilderClip.builderLeadsOn() ? 1 : BUILDER_BLEND;
+        builderBlend = getAnimation().isSculptorSetting() ? VillagerAnimationState.WORK_BLEND_TICKS : workBlend.playing() && lastBuilderClip != null && lastBuilderClip.builderLeadsOn() ? 1 : BUILDER_BLEND;
         builderClipFromCarry = tickCount - loadUpLast <= 2;
         lastBuilderClip = getAnimation();
     }
@@ -2020,6 +3092,32 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Client: clip ticks into the Teacher's running move by the tick it came in, drawn or not; below 0 while it blends in. */
     public double teacherClipTicks() {
         return (tickCount - teacherMoveSeenTick) * workClipSpeed() - teacherBlend;
+    }
+
+    /** One of the Cleric's own moves, or of somebody he works on. */
+    private static boolean isInCare(VillagerAnimationState animation) {
+        return animation.isClericWork() || animation.isClericPatient();
+    }
+
+    /** Client: the Cleric's (or his patient's) running move, its work sequence, and the tick this client saw it come in, drawn or not; null for none. */
+    @Nullable private VillagerAnimationState clericMove;
+    private int clericMoveSequence, clericMoveSeenTick;
+    /** Client: its blend in, in ticks ({@link com.alex.test.village.villagers.cleric.ClericMoves#blend}: the server times by the same rule). */
+    private int clericBlend = VillagerAnimationState.WORK_BLEND_TICKS;
+
+    private void seeClericMove() {
+        VillagerAnimationState move = getAnimation();
+        if (!isInCare(move)) {
+            clericMove = null;
+            return;
+        }
+        int sequence = workSequence();
+        if (clericMove != null && sequence == clericMoveSequence) return;
+        clericBlend = clericMove == null || sequence != clericMoveSequence + 1 ? VillagerAnimationState.WORK_BLEND_TICKS
+                : com.alex.test.village.villagers.cleric.ClericMoves.blend(clericMove, move);
+        clericMove = move;
+        clericMoveSequence = sequence;
+        clericMoveSeenTick = tickCount;
     }
 
     /** Client: a reader's running move (READ too), whether on a chair, its work sequence, and the tick this client saw it start; null for none. */
@@ -2190,10 +3288,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public boolean bodyIsItsOwn() {
         VillagerAnimationState does = getAnimation();
         return (does == VillagerAnimationState.IDLE || does == VillagerAnimationState.WALK)
-                && !isSleeping() && !isPassenger() && !isChairSeated() && !isInWaterOrBubble() && !onClimbable()
+                && !isSleeping() && !isPassenger() && !isChairSeated() && !chairRise.on(tickCount) && !isInWaterOrBubble() && !onClimbable()
                 && !isRunning() && !isCombatReady() && !showsShieldUp() && getBuildLoad() == null && loadUpSince < 0
-                && !isPreviewingAnimation() && getMocapClip() == 0
-                && registeredAnimation() == null && usesBaseVillagerRig()
+                && shortMove == null && greeted() == null && !isPreviewingAnimation() && getMocapClip() == 0
+                && downSeconds() == 0 && registeredAnimation() == null && usesBaseVillagerRig()
                 && !this.entityData.get(WATCHES_TALK);
     }
 
@@ -2847,13 +3945,26 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 // So is a miner at the block it digs (MinerActivity.squareUp): its swings meet the rock straight ahead.
                 // The enchanter to its table or shelf (EnchanterActivity, CraftingStation.face): its book hangs over it.
                 // Two who talk to each other (TalkActor.faceEachOther).
+                // The cleric to whom he throws at or tends, and that one across him (Tending): the clips are made for that corner.
                 // A reader to the shelf, and round to the room with its book (LibraryActivity.hold).
-                if (isMinerAtRock() || isAtAnimal() || getAnimation().isDruidWork() || getAnimation().isBuilderWork()
+                // A farmer to the tile, plant, fruit, composter or water he works at (FarmerStand).
+                if (isMinerAtRock() || farmShowKind() != null || isAtAnimal() || getAnimation().isDruidWork() || getAnimation().isBuilderWork()
                         || getAnimation().isLibraryMove() && !isPassenger() && (getAnimation() != VillagerAnimationState.LIB_CARRY || isStandingStill())
                         || getAnimation().isTalk() && !isPassenger()
                                 && com.alex.test.village.social.TalkManner.faces(entityData.get(TALK_STYLE))
-                        || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork()) {
+                        || getAnimation().isTeacherWork() || getAnimation().isEnchanterWork() || getAnimation().isSculptMove() || isInCare(getAnimation()) && !isPassenger()
+                        || (shortMove != null || shortTicks > 0 || turnsToGreet()) && !isPassenger()
+                        // Crafting, cooking, forging, felling, drawing a map, a shot, a blow, a spell (isAimedWork).
+                        // On the move Minecraft's rule turns the body at once already.
+                        || getAnimation().isAimedWork() && isStandingStill() && !isPassenger()) {
                     setYBodyRot(Mth.approachDegrees(yBodyRot, getYRot(), 25.0F));
+                    return;
+                }
+                // Getting ready for bed: turned to the bed, then round to the hop (GoHomeActivity). A client draws
+                // that turn by its own clock (drawBedReadyTurn says why); the server's body is where it was put.
+                if ((getAnimation().isBedReady() || getAnimation().isBedOn()) && !isPassenger()) {
+                    if (level().isClientSide) drawBedReadyTurn();
+                    else setYBodyRot(getYRot());
                     return;
                 }
                 if (isLookingAround()) {
@@ -2911,7 +4022,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** A miner swinging at a block, or setting cobblestone in a hole ({@link MinerSwing}). */
     public boolean isMinerAtRock() {
-        return getAnimation() == VillagerAnimationState.MINE && getProfession() == Profession.MINER;
+        return getAnimation() == VillagerAnimationState.MINE && (getProfession() == Profession.MINER || getProfession() == Profession.RELIC_HUNTER);
     }
 
     /** Playing the guard-post look-around clip. */
@@ -2928,6 +4039,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** NPCs don't push each other — prevents mutual nav-blocking in narrow corridors. */
     @Override
     public boolean isPushable() {
+        if (downSeconds() != 0) return false;
         return false;
     }
 
@@ -3250,6 +4362,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         brainData.putBoolean(TAG_NAME_CHOSEN, true);
         showGivenName();
         if (!player.getAbilities().instabuild) held.shrink(1);
+        com.alex.test.village.brain.DiaryPlayer.named(this, player, wanted, old);
         player.displayClientMessage(Component.literal(old + " is now called " + wanted), true);
         return true;
     }
@@ -3260,6 +4373,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         if (reason.shouldDestroy() && level() instanceof ServerLevel sl && givenName() != null) {
             VillagerNameBook.get(sl.getServer()).release(givenName(), npcId);
         }
+        // Taken away in its sleep (a command, not its death): the bed is free again, or it reads as occupied for good.
+        if (reason.shouldDestroy() && !level().isClientSide && isSleeping()) stopSleeping();
         if (previewAnimal != null) com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.discard(previewAnimal);
         if (previewTree != null && reason.shouldDestroy()) previewTree.clear(level());
         // Killed, not unloaded: the block a preview put in front of him goes with him.
@@ -3407,10 +4522,20 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         brainData.put(TAG_PERSONALITY, saved);
     }
 
-    /** Carries a recruited nomad's personality onto the resident created for it. */
+    /**
+     * Carries a recruited nomad's personality onto the resident created for it. Its character (diary, talks, walk) goes by
+     * its id too, and that is a new one: it takes one that gives the same character. Before anybody knows it by its id.
+     */
     public void inheritNomadPersonality(NpcEntity nomad) {
         if (level().isClientSide || this instanceof MayorEntity) return;
-        savePersonality(nomad.personality());
+        com.alex.test.village.brain.Personality its = nomad.personality();
+        savePersonality(its);
+        if (nomad.getNpcId() == null) return;
+        String character = com.alex.test.ui.screen.DiaryTemper.of(its, nomad.getProfession(), nomad.getNpcId().hashCode());
+        for (int tries = 0; tries < 200; tries++) {
+            if (com.alex.test.ui.screen.DiaryTemper.of(its, nomad.getProfession(), npcId.hashCode()).equals(character)) return;
+            npcId = UUID.randomUUID();
+        }
     }
 
     private void ensureAssignedProfessionSkill() {
@@ -3546,7 +4671,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(TAVERN_DIE, 0);
         builder.define(BUILD_LOAD, Optional.empty());
         builder.define(BUILD_CELL, Optional.empty());
-        builder.define(HOLDING_ORB, false);
         builder.define(ENCHANTING, false);
         builder.define(ENCHANTING_ROOM_MIN, BlockPos.ZERO);
         builder.define(ENCHANTING_ROOM_MAX, BlockPos.ZERO);
@@ -3559,7 +4683,41 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(WORK_STATUS, "");
         builder.define(TALK_STYLE, 0);
         builder.define(WATCHES_TALK, false);
+        builder.define(SHOWS_LOOK, false);
+        builder.define(YAWN_AT, 0);
+        builder.define(CHAIR_RISE, (byte) 0);
+        builder.define(SHORT_MOVE, 0);
         builder.define(WALK_STYLE, (byte) 0);
+        builder.define(GREETED, 0);
+        builder.define(SEAT_WORK, (byte) 0);
+        builder.define(DOWN_SECONDS, 0);
+    }
+
+    /** Server side: lying on the ground after a monster struck it down; null on its feet. Saved with it. */
+    @Nullable private com.alex.test.village.villagers.cleric.behavior.KnockedDown knockedDown;
+    /** Its box is the low one of somebody on the ground. */
+    private boolean lowBox;
+
+    @Nullable
+    public com.alex.test.village.villagers.cleric.behavior.KnockedDown knockedDown() { return knockedDown; }
+
+    public void setKnockedDown(@Nullable com.alex.test.village.villagers.cleric.behavior.KnockedDown down) {
+        knockedDown = down;
+        if (down == null) showDownSeconds(0);
+    }
+
+    public void showDownSeconds(int seconds) {
+        if (this.entityData.get(DOWN_SECONDS) != seconds) this.entityData.set(DOWN_SECONDS, seconds);
+    }
+
+    /** Both sides: the seconds shown above it, -1 while it gets up, 0 when it is on its feet. */
+    public int downSeconds() { return this.entityData.get(DOWN_SECONDS); }
+
+    /** Arrows meant for the one standing over it fly over it. */
+    @Override
+    public net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose) {
+        net.minecraft.world.entity.EntityDimensions whole = super.getDefaultDimensions(pose);
+        return lowBox ? whole.scale(1f, 0.3f) : whole;
     }
 
     /** Whether this villager is drawn with rigid, unbent limbs (a debug view; see RAW_LIMBS). */
@@ -3569,15 +4727,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     public void setRawLimbs(boolean raw) {
         if (hasRawLimbs() != raw) this.entityData.set(RAW_LIMBS, raw);
-    }
-
-    /** Whether a healing orb sits on this cleric's palm (drawn by HeldItemGeoLayer). */
-    public boolean isHoldingOrb() {
-        return this.entityData.get(HOLDING_ORB);
-    }
-
-    public void setHoldingOrb(boolean holding) {
-        if (isHoldingOrb() != holding) this.entityData.set(HOLDING_ORB, holding);
     }
 
     /**
@@ -3767,36 +4916,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 && pos.z >= min.getZ() && pos.z <= max.getZ();
     }
 
-    /**
-     * Client: where the palm orb was last drawn, in world space, and on which
-     * tick. Written by HeldItemGeoLayer, which is the only place that knows
-     * where the hand really is; read by {@link #tickHandOrbSparkles}.
-     */
-    @Nullable private Vec3 handOrbAt;
-    private int handOrbAtTick;
-
-    /** Client: the palm orb was just drawn at {@code at}. */
-    public void noteHandOrbDrawn(Vec3 at) {
-        handOrbAt = at;
-        handOrbAtTick = tickCount;
-    }
-
-    private static final org.joml.Vector3f HAND_ORB_GREEN = new org.joml.Vector3f(0.45f, 1.0f, 0.4f);
-
-    /** Client: green sparkles around the orb on the cleric's palm while it is held. */
-    private void tickHandOrbSparkles() {
-        if (!isHoldingOrb() || handOrbAt == null || tickCount - handOrbAtTick > 2) return;
-        net.minecraft.util.RandomSource r = getRandom();
-        level().addParticle(new net.minecraft.core.particles.DustParticleOptions(HAND_ORB_GREEN, 0.7f),
-                handOrbAt.x + (r.nextDouble() - 0.5) * 0.3, handOrbAt.y + (r.nextDouble() - 0.5) * 0.3,
-                handOrbAt.z + (r.nextDouble() - 0.5) * 0.3, 0, 0.02, 0);
-        if (r.nextInt(3) == 0) {
-            level().addParticle(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
-                    handOrbAt.x + (r.nextDouble() - 0.5) * 0.25, handOrbAt.y + 0.1,
-                    handOrbAt.z + (r.nextDouble() - 0.5) * 0.25, 0, 0, 0);
-        }
-    }
-
     // -------------------------------------------------------------------------
     // Hurrying: run, sword run, injured run, jog
     // -------------------------------------------------------------------------
@@ -3831,6 +4950,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private final com.alex.test.animation.FootSteps footSteps = new com.alex.test.animation.FootSteps();
     /** Client: walk_controller, for where its loop is during a hop. */
     @Nullable private PhasedLoopController<NpcEntity> walkController;
+    /** Client: the track of chairs, floors and beds, for the things in the hands of somebody busy on a chair. */
+    @Nullable private PhasedLoopController<NpcEntity> sleepController;
     /** Client: the hurry loop's playback speed, set each tick (eased on the ground). */
     private double hurryRate = 1.0;
     private static final double HURRY_RATE_RISE = 0.35;
@@ -3987,6 +5108,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         double ease = target < hurryRate ? HURRY_RATE_FALL : (leapReleased ? LEAP_RELEASE_EASE : HURRY_RATE_RISE);
         hurryRate += (target - hurryRate) * ease;
     }
+
 
     /** Client: its footsteps, as the drawn feet come down ({@link com.alex.test.animation.FootSteps}); the server plays none. */
     private void tickFootsteps(double moved) {
@@ -4459,7 +5581,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
         int next = this.entityData.get(WORK_ANIMATION_SEQUENCE) + 1;
         // A smith's clip is one whole job: whoever comes by halfway must see it from there, so its sequence says when it began.
-        if (state.isSmithProps() && next - 1 != (int) level().getGameTime()) next = (int) level().getGameTime();
+        // So with the Sculptor's, and with the three who wake a statue: one clock for all of them.
+        if ((state.isSmithProps() || state.isSculptMove()) && next - 1 != (int) level().getGameTime()) next = (int) level().getGameTime();
         this.entityData.set(WORK_ANIMATION_SEQUENCE, next);
         setAnimation(state);
     }
@@ -4492,6 +5615,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         changesSeen++;
+        if (DOWN_SECONDS.equals(key) && lowBox != downSeconds() > 0) {
+            lowBox = downSeconds() > 0;
+            refreshDimensions();
+        }
+        if (level().isClientSide) seeOutOfBed();
+        if (ANIM_STATE.equals(key) && level().isClientSide && getAnimation().isBedUp()) {
+            landBesideBed();
+        }
+        // Into bed, the other way: the sleeping place came just before this state (a lower data id, same packet).
+        if (ANIM_STATE.equals(key) && level().isClientSide) {
+            Vec3 was = new Vec3(xo, yo, zo);
+            // Sat down on its edge and swung the legs up: it lies back from there, in the bed's own frame.
+            if ((getAnimation() == VillagerAnimationState.BED_IN || getAnimation() == VillagerAnimationState.BED_LIE_BACK
+                    || getAnimation() == VillagerAnimationState.BED_BOUNCE || getAnimation() == VillagerAnimationState.PATIENT_BED_IN
+                    || getAnimation().isBedSleep() && bedCarry.gettingIn()) && isSleeping()) landInBed();
+            seeBedReady();
+            seeBedWay();
+            bedCarry.state(this, getAnimation(), was, leftBedAt == tickCount,
+                    getProfession() == Profession.CHILD ? com.alex.test.village.brain.BedEdge.CHILD_SIZE : 1.0, bedWay);
+        }
+        // Just come into view while it climbs into bed: the state came before the job, so before it was a child.
+        if (PROFESSION_DATA.equals(key) && level().isClientSide && tickCount == 0 && getAnimation().isBedOn()
+                && getProfession() == Profession.CHILD) {
+            bedCarry.state(this, getAnimation(), position(), false, com.alex.test.village.brain.BedEdge.CHILD_SIZE, bedWay);
+        }
         if (!COOK_PROP.equals(key) || !level().isClientSide) return;
         ItemStack shown = getCookProp();
         if (!shown.isEmpty() && !ItemStack.isSameItem(shown, cookPropShown)) cookPropSince = tickCount;
@@ -4515,6 +5663,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         net.minecraft.world.phys.AABB box = super.getBoundingBoxForCulling();
         // The things a worker has on the block in front of him (client CookProps) reach 1.5 blocks ahead of him.
         if (getAnimation().propJob() != null) box = box.inflate(1, 0, 1);
+        // A sleeper's box is a flat one at the pillow; sitting up, and a child bouncing, reach far out of it.
+        if (getAnimation().isBedLyingMove()) box = box.inflate(1, 0, 1).expandTowards(0, 1.5, 0);
+        if (downSeconds() != 0) box = box.inflate(1.2, 0, 1.2).expandTowards(0, 1.5, 0);
         BlockPos cell = getBuildCell();
         if (cell == null) cell = landedBuildCell();
         return cell == null || !cell.closerThan(blockPosition(), 32) ? box
@@ -4609,15 +5760,19 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     }
 
     private double basePace(VillagerAnimationState state) {
-        if (state == VillagerAnimationState.GUARD_STANCE) return 1.0;
+        if (state == VillagerAnimationState.GUARD_STANCE || state == VillagerAnimationState.GUARD_STAND_OVER) return 1.0;
         double pace = entityData.get(WORK_ANIMATION_SPEED) * state.clipPace();
         // The bass and violin always play at their own tempo: plucks and bow turns land on the notes.
         if (state.isOnTheBeat()) return 1.0;
         // The Builder's block is in its cell when the real one appears there.
         return state == VillagerAnimationState.AIM || state.isMageCast()
                 || state.isBuilderWork()
+                // The Sculptor's block and his hits, and the three of a waking statue: on the server's clock.
+                || state.isSculptMove()
                 // Two readers over one page stay in step, and the hours of the evening are the same for a sad one.
                 || state.isLibraryMove() || state == VillagerAnimationState.READ
+                // The Cleric's hands are on somebody.
+                || state.isCareMove()
                 || state == VillagerAnimationState.JAZZ_PAIR_R
                 || state == VillagerAnimationState.JAZZ_PAIR_L ? pace : pace * sadWorkPace();
     }
@@ -4641,6 +5796,48 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         this.entityData.set(WORK_ANIMATION_SPEED, Math.clamp(speed, 0.25f, 3f));
         this.entityData.set(WORK_ANIMATION_SEQUENCE, (int) level().getGameTime());
         setAnimation(VillagerAnimationState.MINE);
+    }
+
+    /** Starts a farmer's job: every move of it is worked out from this one number, here and on every screen ({@link com.alex.test.animation.FarmShow}). */
+    public void startFarmShow(VillagerAnimationState animation, int number) {
+        if (level().isClientSide) return;
+        this.entityData.set(WORK_ANIMATION_SPEED, isProfessionAnimationPreview() ? entityData.get(WORK_ANIMATION_SPEED) : 1f);
+        this.entityData.set(WORK_ANIMATION_SEQUENCE, number);
+        setAnimation(animation);
+    }
+
+    /** What of the farmer's work his moves are for now, or null: other work, or no farmer. A miner scoops water and lava with his bucket moves. */
+    @Nullable
+    public com.alex.test.animation.FarmMove.Kind farmShowKind() {
+        if (getProfession() != Profession.FARMER && (getProfession() != Profession.MINER
+                || getAnimation() != VillagerAnimationState.FARM_DIP && getAnimation() != VillagerAnimationState.FARM_BAIL)) return null;
+        com.alex.test.animation.FarmMove.Kind kind = getAnimation().farmKind();
+        return kind != null && com.alex.test.animation.FarmShow.has(kind) ? kind : null;
+    }
+
+    /** Client: his moves at this job, as this computer shows them. */
+    public com.alex.test.animation.FarmShowPlayer farmShow() {
+        return farmShow;
+    }
+
+    /** Known on both sides, and the same for life: his pace, his swings and his order of moves come from it. */
+    public UUID farmOwnId() {
+        return getUUID();
+    }
+
+    /** Server: how many jobs he has begun, so no two in a row look the same. */
+    private int farmCount = -1;
+
+    public int nextFarmCount() {
+        if (farmCount < 0) farmCount = random.nextInt(com.alex.test.animation.FarmShow.COUNTS);
+        return farmCount = (farmCount + 1) % com.alex.test.animation.FarmShow.COUNTS;
+    }
+
+    /** A farmer swinging his hoe at a tile, or his axe at a melon or pumpkin. */
+    public boolean swingsFarmTool() {
+        VillagerAnimationState state = getAnimation();
+        return getProfession() == Profession.FARMER && (state == VillagerAnimationState.TILL
+                || state == VillagerAnimationState.TILL_SKILLED || state == VillagerAnimationState.HARVEST_CHOP);
     }
 
     /** Client: the miner's swing that was last started on screen, by its work sequence. */
@@ -4700,8 +5897,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /**
      * 0..count-1 for this farm job, from the synced bout counter and the entity id: every
      * client agrees, nothing is sent, and it stays put for the
-     * whole job (the two planting or harvesting clips start from different poses, so a
-     * switch mid job would jump). {@code salt} keeps planting and harvesting apart.
+     * whole job (the two planting clips start from different poses, so a switch mid job would jump).
      */
     private int farmVariant(int salt, int count) {
         int h = (entityData.get(WORK_ANIMATION_SEQUENCE) + salt) * 0x9E3779B1 + getId() * 0x85EBCA6B;
@@ -4709,85 +5905,6 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         h *= 0x2C1B3C6D;
         h ^= h >>> 13;
         return Math.floorMod(h >>> 3, count);
-    }
-
-    /** Client: the work sequence {@link #harvestClip} last looked at, and whether that harvest began from a field clip. */
-    private int harvestSequenceSeen = Integer.MIN_VALUE;
-    private boolean harvestFromLowPose;
-
-    /**
-     * The yank or the pluck ({@link #farmVariant}), but only the yank when the harvest goes
-     * straight on from a field clip still on screen (after planting the tile beside it, or a
-     * harvest): the pluck is bent over with soft knees, body 3-4 px higher than the yank's and
-     * the planting clips' squat (-2.6 against -5.6 / -6.9), so the farmer half stood up into it.
-     * Decided once per job, when its sequence is first seen, so the clip never switches mid job.
-     */
-    private RawAnimation harvestClip() {
-        int sequence = entityData.get(WORK_ANIMATION_SEQUENCE);
-        if (sequence != harvestSequenceSeen) {
-            harvestSequenceSeen = sequence;
-            harvestFromLowPose = workBlend.playing();
-        }
-        return ANIM_HARVEST[harvestFromLowPose ? 0 : farmVariant(0x4A2B, 2)];
-    }
-
-    /** The plain pick, or on 1 job in 3 its four-pick flourish (the look, or the thorn at a bush). */
-    private RawAnimation pickClip(RawAnimation[] clips) {
-        return clips[farmVariant(0x7C3F, 3) == 0 ? 1 : 0];
-    }
-
-    /**
-     * While the blade is dragged through the soil in farmer_till_*: [clip tick the blade bites,
-     * then points of (ticks after the bite, px right of him, px ahead of him)], read off the
-     * two-hand bake's stroke paths (tools/till/twohand.js, hitDt and path). Strokes alternate
-     * A, B in every loop, so the stroke number mod 2 picks the table.
-     */
-    private static final float[][] TILL_PULL_SKILLED = {
-            {12.5f, 0, 2.4f, 16f, 13, 2.4f, 9.4f}, {12.5f, 0, -0.6f, 16f, 13, -0.4f, 9.4f}};
-    private static final float[][] TILL_PULL_BEGINNER = {
-            {15, 0, 2.6f, 15.2f, 3, 2.8f, 13.5f, 7, 2.9f, 13.1f, 10, 3.3f, 9.6f},
-            {14, 0, 1.5f, 15.0f, 4, 2.9f, 12.5f, 6, 3.7f, 11.3f}};
-
-    /** Client: dirt thrown up at the blade, and a quiet scrape, while a tilling pull is under way. */
-    private void tickTillDirt() {
-        VillagerAnimationState state = getAnimation();
-        if (state != VillagerAnimationState.TILL && state != VillagerAnimationState.TILL_SKILLED) return;
-        if (isProfessionAnimationPreview() || !isAlive()) return;
-        double clip = (tickCount - workClipStartTick) * workClipSpeed() - VillagerAnimationState.WORK_BLEND_TICKS;
-        if (clip < 0) return;
-        int stroke = (int) (clip / 35) & 1;
-        float local = (float) (clip % 35);
-        float[] p = (state == VillagerAnimationState.TILL_SKILLED ? TILL_PULL_SKILLED : TILL_PULL_BEGINNER)[stroke];
-        float d = local - p[0];
-        int n = (p.length - 1) / 3;
-        if (d < 0 || d > p[1 + 3 * (n - 1)]) return;
-        float x = p[2], z = p[3];
-        for (int i = 1; i < n; i++) {
-            if (d <= p[1 + 3 * i]) {
-                float u = (d - p[1 + 3 * (i - 1)]) / Math.max(0.01f, p[1 + 3 * i] - p[1 + 3 * (i - 1)]);
-                float e = u * u * (3 - 2 * u);
-                x = Mth.lerp(e, p[2 + 3 * (i - 1)], p[2 + 3 * i]);
-                z = Mth.lerp(e, p[3 + 3 * (i - 1)], p[3 + 3 * i]);
-                break;
-            }
-            x = p[2 + 3 * i];
-            z = p[3 + 3 * i];
-        }
-        double yaw = Math.toRadians(yBodyRot);
-        double ahead = z / 16.0, right = x / 16.0;
-        double wx = getX() - Math.sin(yaw) * ahead - Math.cos(yaw) * right;
-        double wz = getZ() + Math.cos(yaw) * ahead - Math.sin(yaw) * right;
-        BlockPos ground = BlockPos.containing(wx, getY() - 0.5, wz);
-        BlockState soil = level().getBlockState(ground);
-        if (soil.isAir()) return;
-        var dust = new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, soil);
-        for (int i = 0; i < 2; i++) {
-            level().addParticle(dust, wx + (random.nextDouble() - 0.5) * 0.1, getY() + 0.04, wz + (random.nextDouble() - 0.5) * 0.1,
-                    (random.nextDouble() - 0.5) * 0.05, 0.04 + random.nextDouble() * 0.05, (random.nextDouble() - 0.5) * 0.05);
-        }
-        if (tickCount % 4 == 0) {
-            level().playLocalSound(wx, getY(), wz, soil.getSoundType().getStepSound(), SoundSource.NEUTRAL, 0.2f, 0.7f, false);
-        }
     }
 
     /** Client: the work sequence of the druid's running move, and the tick this client saw it start, drawn or not. */
@@ -4848,6 +5965,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** Client: the tick the smith's running clip started on, from when it came in while he is not drawn. */
     public int smithClipStartTick() {
         return workSequence() == renderedWorkAnimationSequence ? workClipStartTick : seenWorkSequenceTick;
+    }
+
+    /** Client: the bones show the running work move; not yet on the first frame or two of one while they are only replayed. */
+    public boolean isWorkMovePosed() {
+        return workSequence() == renderedWorkAnimationSequence;
     }
 
     /** Client: how far the smith's running clip is, in its own ticks, its blend in first. */
@@ -4941,6 +6063,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         // table, furnace, smoker or campfire; a cartographer its map table, road tile or post), so it
         // stands in the middle of its own tile facing square on, as at its work.
         if (getProfession() == com.alex.test.village.villagers.core.Profession.MINER
+                || getProfession() == com.alex.test.village.villagers.core.Profession.RELIC_HUNTER
+                || getProfession() == com.alex.test.village.villagers.core.Profession.FARMER
                 || getProfession() == com.alex.test.village.villagers.core.Profession.BLACKSMITH
                 || getProfession() == com.alex.test.village.villagers.core.Profession.BUTCHER
                 || getProfession() == com.alex.test.village.villagers.core.Profession.DRUID
@@ -4990,6 +6114,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         else if (clip.state().isBongos()) setBongoSequence();
         else if (previewTree != null) startLumberShow(previewTree.nextShow(this, treeEnding), speed);
         else if (isMinerAtRock()) startMinerSwing(speed);
+        else if (farmShowKind() != null) startPreviewFarmShow(clip.state());
         else entityData.set(WORK_ANIMATION_SEQUENCE, entityData.get(WORK_ANIMATION_SEQUENCE) + 1);
         professionPreviewTicks = clip.previewTicks(speed);
         professionPreviewElapsed = 0;
@@ -4999,6 +6124,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         setCookProp(previewTree == null ? previewCookProp(clip.state())
                 : (treeEnding & LumberShow.PLANT) != 0 ? new ItemStack(net.minecraft.world.item.Items.OAK_SAPLING) : ItemStack.EMPTY);
         if (isMinerAtRock()) placePreviewRock();
+        if (clip.state().isRelicBrush()) placePreviewEarth(clip.state());
         showPreviewTool(clip.state());
         setCustomName(Component.literal(getProfession().displayName() + " preview: "
                 + clip.label() + " (" + speed + "x)"));
@@ -5050,6 +6176,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private void placePreviewStation(VillagerAnimationState clip) {
         removePreviewStation();
         if (getProfession() != com.alex.test.village.villagers.core.Profession.BLACKSMITH
+                && getProfession() != com.alex.test.village.villagers.core.Profession.FARMER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.BUTCHER
                 && getProfession() != com.alex.test.village.villagers.core.Profession.DRUID
                 && getProfession() != com.alex.test.village.villagers.core.Profession.TRADESMAN
@@ -5068,6 +6195,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             case ENCH_LAY_OUT, ENCH_CRUSH, ENCH_WRITE, ENCH_REACH, ENCH_PAGE, ENCH_STRUGGLE, ENCH_SEAL, ENCH_PAPER, ENCH_BIND,
                  ENCH_FIT, ENCH_OMEN, ENCH_TAKEN, ENCH_HOLLOW, ENCH_TWITCH, ENCH_DROPPED, ENCH_SLAM ->
                     net.minecraft.world.level.block.Blocks.ENCHANTING_TABLE.defaultBlockState();
+            case HARVEST_CHOP -> net.minecraft.world.level.block.Blocks.MELON.defaultBlockState();
             case SMITH_NETHERITE -> net.minecraft.world.level.block.Blocks.SMITHING_TABLE.defaultBlockState();
             case BUTCHER_GRIND, BUTCHER_CHECK_EDGE -> net.minecraft.world.level.block.Blocks.GRINDSTONE.defaultBlockState()
                     .setValue(net.minecraft.world.level.block.GrindstoneBlock.FACE,
@@ -5132,24 +6260,48 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         previewStationPos = pos;
     }
 
+    /** A Delver preview's block of earth, at the height this clip is made for; for the floor beside him the floor will do. */
+    private void placePreviewEarth(VillagerAnimationState clip) {
+        BlockPos pos = blockPosition().relative(net.minecraft.core.Direction.fromYRot(getYRot()));
+        if (clip == VillagerAnimationState.RELIC_BRUSH_HIGH) pos = pos.above();
+        if (clip == VillagerAnimationState.RELIC_BRUSH_LOW || !level().getBlockState(pos).isAir()) return;
+        level().setBlock(pos, net.minecraft.world.level.block.Blocks.COARSE_DIRT.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);
+        previewStationPos = pos;
+    }
+
     /** That stone's hits, as at work: sound, chips and more cracks with each, gone with the last. */
     private void tickPreviewRock(int ticks) {
-        if (previewStationPos == null || !isMinerAtRock() || !(level() instanceof ServerLevel server)) return;
+        boolean melon = swingsFarmTool() && getAnimation() == VillagerAnimationState.HARVEST_CHOP;
+        if (previewStationPos == null || !melon && !isMinerAtRock() || !(level() instanceof ServerLevel server)) return;
         float speed = entityData.get(WORK_ANIMATION_SPEED);
-        int hits = ProfessionAnimationPreview.MINER_HITS;
+        java.util.List<Integer> blows = melon ? previewBlows() : java.util.List.of();
+        int hits = melon ? blows.size() : ProfessionAnimationPreview.MINER_HITS;
         for (int hit = 1; hit <= hits; hit++) {
-            if (ticks != MinerSwing.hitTick(hit, speed)) continue;
+            if (ticks != (melon ? (int) Math.ceil(blows.get(hit - 1) / speed) : MinerSwing.hitTick(hit, speed))) continue;
             if (hit < hits) {
                 com.alex.test.village.villagers.miner.MinerHit.strike(server, this, previewStationPos);
                 server.destroyBlockProgress(getId(), previewStationPos,
                         com.alex.test.village.villagers.miner.MinerHit.cracks(hit, hits));
             } else {
                 server.destroyBlockProgress(getId(), previewStationPos, -1);
-                if (server.getBlockState(previewStationPos).is(net.minecraft.world.level.block.Blocks.STONE)) {
+                if (server.getBlockState(previewStationPos).is(melon ? net.minecraft.world.level.block.Blocks.MELON : net.minecraft.world.level.block.Blocks.STONE)) {
                     server.destroyBlock(previewStationPos, false);
                 }
             }
         }
+    }
+
+    /** A preview of a farmer's job: another one each time round, as at work. */
+    private void startPreviewFarmShow(VillagerAnimationState animation) {
+        startFarmShow(animation, com.alex.test.animation.FarmShow.pack(level().getGameTime(), ProfessionAnimationPreview.farmTicks(animation),
+                nextFarmCount(), com.alex.test.animation.FarmMove.Mood.PLAIN, false, false));
+    }
+
+    /** The ticks his axe lands in the preview's melon. */
+    private java.util.List<Integer> previewBlows() {
+        var show = com.alex.test.animation.FarmShow.of(com.alex.test.animation.FarmMove.Kind.AXE, workSequence(),
+                com.alex.test.animation.FarmShow.ownNumber(farmOwnId()));
+        return show.moments().stream().filter(m -> m.cue().kind() == 'H').map(m -> com.alex.test.animation.FarmShow.tick(m.at())).toList();
     }
 
     /** Takes away the block {@link #placePreviewStation} put down, if it is still one of ours. */
@@ -5170,6 +6322,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 || state.is(net.minecraft.world.level.block.Blocks.CARTOGRAPHY_TABLE)
                 || state.is(net.minecraft.world.level.block.Blocks.BARREL)
                 || state.is(net.minecraft.world.level.block.Blocks.LECTERN)
+                || state.is(net.minecraft.world.level.block.Blocks.MELON)
+                || state.is(net.minecraft.world.level.block.Blocks.COARSE_DIRT)
                 || state.is(net.minecraft.world.level.block.Blocks.STONE)) {
             level().setBlock(previewStationPos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
                     net.minecraft.world.level.block.Block.UPDATE_ALL);
@@ -5183,7 +6337,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * presented, a cookie, a golden apple, the sugar cane; beetroot soup for the two stew clips,
      * which take the food's colour from it (client CookProps); for the smith's, what it has made. Empty for every other clip.
      */
-    private static ItemStack previewCookProp(VillagerAnimationState clip) {
+    public static ItemStack previewCookProp(VillagerAnimationState clip) {
         if (clip.isRanchWork()) return com.alex.test.village.villagers.rancher.RanchPreviewAnimal.prop(clip);
         if (clip.isButcherWork()) return com.alex.test.village.villagers.butcher.behavior.ButcherPreviewAnimal.prop(clip);
         // The thing the lesson is about: the one this move acts out, else a miner's.
@@ -5228,6 +6382,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** What a cartographer preview has in its hand, for the eye only: a shovel on the road, a fence for the post, else nothing. */
     private void showPreviewTool(VillagerAnimationState clip) {
+        if (farmShowKind() != null) {
+            setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(switch (farmShowKind()) {
+                case HOE -> net.minecraft.world.item.Items.IRON_HOE;
+                case AXE -> net.minecraft.world.item.Items.IRON_AXE;
+                case SOW, COMPOST -> net.minecraft.world.item.Items.WHEAT_SEEDS;
+                case MEAL -> net.minecraft.world.item.Items.BONE_MEAL;
+                case POD_LOW, POD, POD_HIGH -> net.minecraft.world.item.Items.COCOA_BEANS;
+                case SNIP_LOW, THORN, SNIP_MID, SNIP_HIGH -> net.minecraft.world.item.Items.SHEARS;
+                default -> net.minecraft.world.item.Items.AIR;
+            }));
+        }
+        if (getProfession() == Profession.RELIC_HUNTER) {
+            if (clip.isRelicBrush()) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.BRUSH), Long.MAX_VALUE);
+            else if (clip == VillagerAnimationState.MINE) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE), Long.MAX_VALUE);
+            else clearDisplayItem();
+        }
         if (getProfession() != com.alex.test.village.villagers.core.Profession.CARTOGRAPHER) return;
         if (clip == VillagerAnimationState.CARTO_SHOVEL) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.IRON_SHOVEL), Long.MAX_VALUE);
         else if (clip == VillagerAnimationState.CARTO_POST) holdDisplayItem(new ItemStack(net.minecraft.world.item.Items.OAK_FENCE), Long.MAX_VALUE);
@@ -5399,7 +6569,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * clip, counted from {@link #startEatAnimation}. The client starts the clip
      * after its blend in, so the bite is shifted by that.
      */
-    public static boolean isEatBiteTick(int ticksIntoClip) {
+    public boolean isEatBiteTick(int ticksIntoClip, ItemStack food) {
+        if (usesBaseVillagerRig()) return eatStyleOf(food).bitesAt(ticksIntoClip - FLOURISH);
         for (int bite : EAT_BITE_TICKS) {
             if (ticksIntoClip == FLOURISH + bite) return true;
         }
@@ -5413,9 +6584,13 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     public void eatBite(ItemStack food, float volume) {
         if (!(level() instanceof net.minecraft.server.level.ServerLevel server)) return;
-        server.playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_EAT, SoundSource.NEUTRAL,
+        com.alex.test.animation.EatStyle style = food.isEmpty() ? com.alex.test.animation.EatStyle.BITE : eatStyleOf(food);
+        // Drunk from a bowl it is a drinking sound too; the bottle's and the food's are their own.
+        server.playSound(null, getX(), getY(), getZ(), food.isEmpty() ? SoundEvents.GENERIC_EAT
+                        : style == com.alex.test.animation.EatStyle.BOWL ? SoundEvents.GENERIC_DRINK
+                        : style.drinks ? food.getDrinkingSound() : food.getEatingSound(), SoundSource.NEUTRAL,
                 volume, 0.9f + getRandom().nextFloat() * 0.2f);
-        if (food.isEmpty()) return;
+        if (food.isEmpty() || style.drinks) return;
         double yaw = Math.toRadians(yBodyRot);
         double forwardX = -Math.sin(yaw), forwardZ = Math.cos(yaw);
         double rightX = -Math.cos(yaw), rightZ = -Math.sin(yaw);
@@ -5483,6 +6658,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private static final float WALK_SWING_THRESHOLD = 0.03f;
     /** Ticks the walk keeps playing after the villager stops moving. */
     private static final int WALK_GRACE_TICKS = 3;
+    /** So long after its last step, looking at somebody, it stands in the plain way: as long as it lets somebody go first, and a little. */
+    private static final int HALT_LOOK_TICKS = 50;
 
     /**
      * Whether the walk clip should play, on the client.
@@ -5498,8 +6675,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      * {@value #WALK_GRACE_TICKS} ticks after the last movement.
      */
     private boolean isWalkingForAnimation(software.bernie.geckolib.animation.AnimationState<NpcEntity> state) {
+        if (getVehicle() instanceof net.minecraft.world.entity.animal.IronGolem) return false;     // the golem walks, he sits
         double dx = getX() - xo;
         double dz = getZ() - zo;
+        // It stopped to look at somebody (lets them go first): it means to stand, so no waiting in the middle of a step.
+        if (showsLook() && dx * dx + dz * dz <= 1.0E-4) return false;
         if (state.isMoving() || walkAnimation.speed() > WALK_SWING_THRESHOLD
                 || dx * dx + dz * dz > 1.0E-4) {
             lastWalkMotionTick = tickCount;
@@ -5539,6 +6719,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 : clip.startsWith("butcher_") ? "animations/butcher.animation.json"
                 : clip.startsWith("smith_") ? "animations/smith.animation.json"
                 : clip.startsWith("miner_") ? MinerSwing.FILE
+                : clip.startsWith(com.alex.test.animation.BrushShow.PREFIX) ? com.alex.test.animation.BrushShow.FILE
+                : clip.startsWith(com.alex.test.animation.FarmMove.PREFIX) ? com.alex.test.animation.FarmMove.FILE
+                : clip.startsWith(com.alex.test.animation.BedClips.PREFIX) ? com.alex.test.animation.BedClips.FILE
+                : com.alex.test.animation.EverydayClips.isName(clip) ? com.alex.test.animation.EverydayClips.FILE
                 : TRADE_CLIP_NAMES.contains(clip) ? "animations/tradesman_animations.animation.json"
                 : "animations/base_villager.animation.json";
     }
@@ -5560,6 +6744,24 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** 1, or WellbeingSystem.SAD_WALK_PACE while sad. */
     public float sadWalkPace() {
         return isSad() ? com.alex.test.village.stats.WellbeingSystem.SAD_WALK_PACE : 1f;
+    }
+
+    /** On a golem it only sits: it never steers it, or the golem's own goals would stand still under it. */
+    @Override
+    public boolean canControlVehicle() {
+        return !(getVehicle() instanceof net.minecraft.world.entity.animal.IronGolem) && super.canControlVehicle();
+    }
+
+    /** A golem's seat is on its shoulder, not on top of its head ({@code GolemSeat}). */
+    @Override
+    public void rideTick() {
+        super.rideTick();
+        if (getVehicle() instanceof net.minecraft.world.entity.animal.IronGolem golem) setPos(com.alex.test.village.golem.GolemSeat.place(golem));
+    }
+
+    /** On the shoulder of a golem. */
+    public boolean isOnGolem() {
+        return getVehicle() instanceof net.minecraft.world.entity.animal.IronGolem;
     }
 
     public boolean isChairSeated() {
@@ -5591,6 +6793,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
         ChairSeatEntity seat = DynamicVillages.CHAIR_SEAT.get().create(serverLevel);
         if (seat == null) return false;
+        endRise();
+        Vec3 stood = position();
         float yaw = state.getValue(WoodenChairBlock.FACING).toYRot();
         seat.moveTo(pos.getX() + 0.5, pos.getY() + chair.seatMountHeight(), pos.getZ() + 0.5, yaw, 0.0F);
         if (!serverLevel.addFreshEntity(seat)) return false;
@@ -5610,13 +6814,316 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         setYBodyRot(yaw);
         setYHeadRot(yaw);
         setAnimation(VillagerAnimationState.CHAIR_SIT);
+        sitsDownUntil = 0;
+        if (chairClipsSeen()) {
+            seat.positionRider(this);
+            boolean child = getProfession() == Profession.CHILD;
+            com.alex.test.animation.ChairWay way = com.alex.test.animation.ChairArrival.way(level(), pos, stood, position(), yaw, child);
+            if (way != null) sitsDownUntil = tickCount + com.alex.test.animation.ChairWay.BLEND + way.downTicks(child) + 2;
+        }
         return true;
+    }
+
+    /** Server: it has sat down on a chair just now and is still shown doing it; a meal, a book or a cup waits that long. */
+    public boolean isSittingDown() {
+        return tickCount < sitsDownUntil && isChairSeated();
+    }
+
+    private int sitsDownUntil;
+
+    /** How near a player has to be for anybody to see it sit down or get up, in blocks. */
+    private static final double CHAIR_SIGHT = 48;
+
+    /** Server: somebody is near enough to see it, and its body has the clips. The long call: the short one leaves out spectators. */
+    private boolean chairClipsSeen() {
+        return usesChairClips() && level().getNearestPlayer(getX(), getY(), getZ(), CHAIR_SIGHT, player -> true) != null;
+    }
+
+    /** Server: ticks left of getting up from a chair, and where it stands meanwhile. */
+    private int riseTicks;
+    private Vec3 roseAt = Vec3.ZERO;
+
+    /** Server: still getting up from a chair (it stands beside it already) or greeting somebody: walking off waits (VillagerModel). */
+    public boolean isHeldByMove() {
+        return riseTicks > 0 || shortTicks > 0 || greeting != null && greeting.holds();
+    }
+
+    /** Server: ticks left of a short move, and for how long it has stood or sat with nothing to do, and where. */
+    private int shortTicks, idleTicks, strideTicks;
+    /** So many ticks of walking and its legs are going on every screen: standing blends into the walk first, and nothing can lie over a walk that is not there. */
+    private static final int IN_STRIDE = 12;
+    /** A greeting in passing waits so long for the legs, then it is off. */
+    private static final int STRIDE_WAITS = 30;
+    private int strideWaited;
+
+    /** Server: on foot long enough for its walk to be seen. */
+    public boolean isInStride() {
+        return strideTicks >= IN_STRIDE;
+    }
+    private double idleX, idleZ;
+    /** Server: the greeting under way, whom, and with what (null: the wave of the talks). */
+    @Nullable private com.alex.test.animation.Greeting greeting;
+    @Nullable private net.minecraft.world.entity.Entity greets;
+    @Nullable private com.alex.test.animation.ShortMove greetsWith;
+    /** Server: with its right hand, or to its right side. */
+    private boolean greetsWithRight;
+    /** The players it has met. Saved. */
+    private final java.util.Set<UUID> knownPlayers = new java.util.LinkedHashSet<>();
+
+    public boolean knows(UUID player) {
+        return knownPlayers.contains(player);
+    }
+
+    public void meets(UUID player) {
+        knownPlayers.add(player);
+    }
+
+    /** On how many days it had them around. Saved. */
+    private final com.alex.test.village.brain.Acquaintances acquaintances = new com.alex.test.village.brain.Acquaintances();
+
+    public com.alex.test.village.brain.Acquaintances acquaintances() {
+        return acquaintances;
+    }
+
+    /** Server: ticks it has stood or sat about with nothing to do. */
+    public int idleFor() {
+        return idleTicks;
+    }
+
+    /** Server: its body is free for a short move now. */
+    public boolean canPlayShort() {
+        VillagerAnimationState does = getAnimation();
+        return (does == VillagerAnimationState.IDLE || does == VillagerAnimationState.CHAIR_SIT) && usesBaseVillagerRig()
+                && riseTicks == 0 && shortTicks == 0 && greeting == null && !isSittingDown() && (!isPassenger() || isChairSeated()) && !isUrgent()
+                && !isPreviewingAnimation() && !isProfessionAnimationPreview() && onGroundOrSeat() && getBuildLoad() == null && seatWork() == null
+                && !this.entityData.get(WATCHES_TALK);
+    }
+
+    /** Server: the same for somebody standing, or on its way somewhere: it stops for it and walks on (VillagerModel holds the walk). */
+    public boolean canStopForShort() {
+        return getBuildLoad() == null && canGreetOnWay();
+    }
+
+    /** Server: the same with something in its arms, which it does not stop with. */
+    public boolean canGreetOnWay() {
+        VillagerAnimationState does = getAnimation();
+        return (does == VillagerAnimationState.IDLE || does == VillagerAnimationState.WALK) && usesBaseVillagerRig()
+                && riseTicks == 0 && shortTicks == 0 && greeting == null && !isPassenger() && !isUrgent() && !onClimbable()
+                && !isPreviewingAnimation() && !isProfessionAnimationPreview() && onGround()
+                && !this.entityData.get(WATCHES_TALK);
+    }
+
+    private boolean onGroundOrSeat() {
+        return onGround() || isChairSeated();
+    }
+
+    /** Server: one short move, over the way it stands or sits. Whatever it begins to do meanwhile ends it. */
+    public void playShort(com.alex.test.animation.ShortMove move) {
+        if (level().isClientSide) return;
+        shortTicks = com.alex.test.animation.ShortMove.BLEND + move.ticks;
+        this.entityData.set(SHORT_MOVE, move.stamp(level().getGameTime()));
+    }
+
+    /** Server: no time for more than a look: the head goes after {@code who} for so many ticks. */
+    public void lookAfter(net.minecraft.world.entity.Entity who, int ticks) {
+        if (level().isClientSide || greeting != null) return;
+        // Its facing lags behind its body after a look at something, and the body would go there now.
+        if (idleFor() > 0 && !isChairSeated()) setYRot(yBodyRot);
+        greeting = com.alex.test.animation.Greeting.look(ticks);
+        greets = who;
+        greetsWith = null;
+        this.entityData.set(GREETED, who.getId() + 1);
+    }
+
+    /**
+     * Server: greets {@code who}, in its own order ({@link com.alex.test.animation.Greeting}); {@code move} null: the wave of the talks.
+     *
+     * @param right with the right hand, or to the right side, where the move has both
+     * @param quick they are gone in a moment
+     */
+    public void greet(net.minecraft.world.entity.Entity who, @Nullable com.alex.test.animation.ShortMove move, boolean right, boolean quick) {
+        if (level().isClientSide) return;
+        int ticks = move == null ? 0 : com.alex.test.animation.ShortMove.BLEND + move.ticks;      // its own once it begins
+        int linger = com.alex.test.animation.Greeting.LINGER + random.nextInt(com.alex.test.animation.Greeting.LINGER_MORE);
+        greeting = move != null && move.where == com.alex.test.animation.ShortMove.Where.WALKING
+                ? com.alex.test.animation.Greeting.passing(ticks, linger, quick)
+                : com.alex.test.animation.Greeting.onTheSpot(ticks, linger,
+                        !isChairSeated() && move != com.alex.test.animation.ShortMove.BACK, move == com.alex.test.animation.ShortMove.STARTLED, quick);
+        strideWaited = 0;
+        greets = who;
+        greetsWith = move;
+        greetsWithRight = right;
+        greetsState = null;
+        greetsGoodBye = false;
+        // It turns from how it stands: after a look at something its facing lags behind its body.
+        if (greeting.holds() && !isChairSeated()) setYRot(yBodyRot);
+        this.entityData.set(GREETED, who.getId() + 1);
+    }
+
+    /** Server: the same with a clip of its own state (the Mayor's salute), which runs out by itself. */
+    public void greetAs(net.minecraft.world.entity.Entity who, VillagerAnimationState state) {
+        greet(who, null, false, false);
+        greetsState = state;
+    }
+
+    /** Server: the same with the wave good-bye. */
+    public void waveOff(net.minecraft.world.entity.Entity who) {
+        greet(who, null, false, false);
+        greetsGoodBye = true;
+    }
+
+    /** Server: something else comes first: whatever is left of a greeting is dropped. */
+    public void leaveGreeting() {
+        if (greeting != null) endGreeting();
+    }
+
+    /** Server: {@code player} has clicked him: a greeting of somebody else ends, or he would turn to and fro between the two. */
+    public void greetsOnly(net.minecraft.world.entity.Entity player) {
+        if (greeting != null && greets != player) endGreeting();
+    }
+
+    /** Server: the state a greeting plays instead of the wave ({@link #greetAs}); whether that wave is a good-bye. */
+    @Nullable private VillagerAnimationState greetsState;
+    private boolean greetsGoodBye;
+
+    /** Server: the wave, or the state it greets with, is on. */
+    private boolean showsGreeting() {
+        return greetsState == null ? isWaving() : getAnimation() == greetsState;
+    }
+
+    private void endGreeting() {
+        greeting = null;
+        greets = null;
+        this.entityData.set(GREETED, 0);
+        if (this.entityData.get(SHORT_MOVE) != 0) this.entityData.set(SHORT_MOVE, 0);
+    }
+
+    /** From how far off a greeting not yet begun is left. */
+    private static final double TOO_FAR = 24;
+
+    private void tickGreeting(boolean free) {
+        net.minecraft.world.entity.Entity who = greets;
+        boolean gone = who == null || who.isRemoved() || !who.isAlive() || who.level() != level() || distanceToSqr(who) > TOO_FAR * TOO_FAR;
+        if (!free || isUrgent() || gone && greeting.beforeMove()) {
+            endGreeting();
+            return;
+        }
+        float off = gone ? 0 : Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(who.getZ() - getZ(), who.getX() - getX())) - 90f - getYRot());
+        com.alex.test.animation.Greeting.Phase before = greeting.phase();
+        // Over the walk, and its legs only just begin: the move waits for them, the eyes are there already.
+        if (greetsWith != null && greetsWith.where == com.alex.test.animation.ShortMove.Where.WALKING && greeting.beforeMove() && !isInStride()) {
+            if (++strideWaited > STRIDE_WAITS) endGreeting();
+            return;
+        }
+        float turn = greeting.tick(off, greetsWith == null && showsGreeting());
+        if (greeting.begins()) {
+            // Something came into its hands since it was picked.
+            if (greetsWith != null && !greetsWith.handFits(greetsWithRight, !getMainHandItem().isEmpty(), showsShieldOnArm())) {
+                endGreeting();
+                return;
+            }
+            if (greetsWith == null && greetsState != null) setAnimation(greetsState);
+            else if (greetsWith == null) waveTo(greetsGoodBye);
+            else {
+                int stamp = greetsWith.stamp(level().getGameTime(), greetsWithRight);
+                greeting.lasts(greetsWith.lasts(stamp, greetsWith.where == com.alex.test.animation.ShortMove.Where.WALKING
+                        ? com.alex.test.animation.PassingMove.BLEND : com.alex.test.animation.ShortMove.BLEND));
+                this.entityData.set(SHORT_MOVE, stamp);
+            }
+        }
+        if (greeting.phase() != before && greeting.phase() == com.alex.test.animation.Greeting.Phase.LINGER
+                && this.entityData.get(SHORT_MOVE) != 0) this.entityData.set(SHORT_MOVE, 0);
+        if (greeting.phase() == com.alex.test.animation.Greeting.Phase.OVER) {
+            endGreeting();
+            return;
+        }
+        if (gone || !greeting.holds()) return;
+        getLookControl().setLookAt(who, 30f, 30f);
+        if (isChairSeated()) return;
+        if (turn != 0) setYRot(getYRot() + turn);
+        setYBodyRot(getYRot());
+    }
+
+    /** Whether its body comes round to somebody it greets, on this side: the drawn body goes by that, not by where the head looks. */
+    private boolean turnsToGreet() {
+        if (!level().isClientSide) return greeting != null && greeting.holds();
+        return this.entityData.get(GREETED) != 0 && standsStill();
+    }
+
+    private void endShort() {
+        shortTicks = 0;
+        if (this.entityData.get(SHORT_MOVE) != 0) this.entityData.set(SHORT_MOVE, 0);
+    }
+
+    /** Server, every tick. */
+    private void tickMoves() {
+        if (riseTicks > 0) tickRise();
+        if (this.entityData.get(SEAT_WORK) != 0 && (tickCount >= seatWorkUntil || !isChairSeated() || isUrgent())) setSeatWork(null, 0);
+        VillagerAnimationState does = getAnimation();
+        boolean still = does == VillagerAnimationState.IDLE || does == VillagerAnimationState.CHAIR_SIT;
+        // A walk is shown in the state IDLE too: standing is not having moved.
+        double dx = getX() - idleX, dz = getZ() - idleZ;
+        idleTicks = still && dx * dx + dz * dz < 1.0E-4 ? idleTicks + 1 : 0;
+        strideTicks = dx * dx + dz * dz > 6.0E-4 && !isPassenger() ? strideTicks + 1 : 0;
+        idleX = getX();
+        idleZ = getZ();
+        boolean free = still || does == VillagerAnimationState.WALK || isWaving() || greeting != null && greetsState != null && does == greetsState;
+        if (greeting != null) tickGreeting(free);
+        if (shortTicks > 0 && (--shortTicks == 0 || !free || isUrgent())) endShort();
+    }
+
+    /** Server: it has something to run from, to fight or to get out of: no time to walk round anybody. */
+    public boolean isInAHurry() {
+        return hurtTime > 0 || isOnFire() || getTarget() != null || isCombatReady() || isRunning() || isInWaterOrBubble();
+    }
+
+    /** Hurt, burning, fighting, running, in water, or busy with an add-on's own move: nothing it does for show goes on. */
+    private boolean isUrgent() {
+        return registeredAnimation() != null || hurtTime > 0 || isOnFire() || getTarget() != null || isCombatReady() || isSleeping() || isRunning() || isInWaterOrBubble();
+    }
+
+    /** Server: up at once, whatever is left of it: it has to run, or somebody took it. */
+    public void endRise() {
+        if (greeting != null) endGreeting();
+        endShort();
+        riseTicks = 0;
+        if (this.entityData.get(CHAIR_RISE) != 0) this.entityData.set(CHAIR_RISE, (byte) 0);
+    }
+
+    /** Anything that will not wait ends it: hurt, burning, a fight, running, a move of its own, moved elsewhere. */
+    private void tickRise() {
+        VillagerAnimationState does = getAnimation();
+        boolean plain = does == VillagerAnimationState.IDLE || does == VillagerAnimationState.WALK || does == VillagerAnimationState.CHAIR_SIT
+                || does == VillagerAnimationState.LIB_CARRY;       // the book under its arm: the rest of it gets up
+        if (--riseTicks <= 0 || !plain || isUrgent() || isPassenger() || position().distanceToSqr(roseAt) > 0.04) endRise();
+    }
+
+    /**
+     * Server, on the floor beside the chair it has just left: which side that is, for the clients to show, and how long it
+     * stands there for it. Nobody near, hurt, or on no side of it: up at once, as ever.
+     */
+    private void startRise(BlockPos chair, Vec3 sat, float yaw) {
+        endRise();
+        if (!chairClipsSeen() || hurtTime > 0 || isOnFire() || getTarget() != null || isRunning() || Math.abs(getY() - chair.getY()) > 0.1) return;
+        com.alex.test.animation.ChairWay way = com.alex.test.animation.ChairArrival.way(level(), chair, position(), sat, yaw,
+                getProfession() == Profession.CHILD);
+        if (way == null) return;
+        riseTicks = com.alex.test.animation.ChairWay.BLEND + way.upTicks();
+        roseAt = position();
+        // The way it stands once it is up.
+        setYRot(yaw + way.faces);
+        setYBodyRot(yaw + way.faces);
+        setYHeadRot(yaw + way.faces);
+        this.entityData.set(CHAIR_RISE, way.code(com.alex.test.animation.ChairWay.style(isWeary(), getRandom().nextInt())));
+        if (level() instanceof ServerLevel serverLevel) VillageChairs.leaving(serverLevel, chair, getUUID(), riseTicks);
     }
 
     /** Gets off the chair, stepping out to the front if there is room. */
     public void standUpFromChair() {
         if (!(getVehicle() instanceof ChairSeatEntity seat)) return;
         BlockPos chair = seat.chairPos();
+        Vec3 sat = position();
+        BlockState chairState = level().getBlockState(chair);
         stopRiding();
         // The empty seat removes itself on its next tick, but past the simulation distance it never
         // ticks (FarAwake): removed here.
@@ -5624,6 +7131,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         setDeltaMovement(Vec3.ZERO);
         if (getAnimation() == VillagerAnimationState.CHAIR_SIT) setAnimation(VillagerAnimationState.IDLE);
         if (level() instanceof ServerLevel serverLevel) VillageChairs.release(serverLevel, chair, getUUID());
+        if (!level().isClientSide && chairState.getBlock() instanceof WoodenChairBlock)
+            startRise(chair, sat, chairState.getValue(WoodenChairBlock.FACING).toYRot());
     }
 
     /**
@@ -5825,6 +7334,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         setDeltaMovement(0.0, movement.y, 0.0);
     }
 
+    /** The block right before somebody, at the height of their feet: where the work clips expect a table or an anvil. */
+    public static BlockPos blockInFront(NpcEntity npc) {
+        return npc.blockPosition().relative(net.minecraft.core.Direction.fromYRot(npc.getYRot()));
+    }
+
     /**
      * Cancels horizontal movement without requiring a specific animation state.
      * Used by activities that need a brief committed pose, such as a guard swing.
@@ -5865,6 +7379,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     private float capeWalkDist, capeBob;
     /** The cape's swing in degrees, this tick and last, for CapeGeoLayer to blend. */
     public float capeBack, capeBackO, capeSide, capeSideO, capeLift, capeLiftO;
+    /** Client: this sleeper's snores (client.SleepSounds); made the first time it is seen asleep in a bed. */
+    @Nullable public com.alex.test.village.brain.Snoring.Clock snoreClock;
 
     /**
      * Works the vanilla cape angles out once a tick and eases toward them.
@@ -5966,6 +7482,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return !isOnTrip() && super.canBeSeenByAnyone();
     }
 
+    /** One knocked down is passed by, as long as somebody on his feet is near. */
+    @Override
+    public boolean canBeSeenAsEnemy() {
+        return (knockedDown == null || !knockedDown.isLeftAlone()) && super.canBeSeenAsEnemy();
+    }
+
     @Override
     public boolean isPickable() {
         return !isOnTrip() && super.isPickable();
@@ -5980,6 +7502,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             return;
         }
         if (!level().isClientSide && isProfessionAnimationPreview()) holdProfessionPreviewInPlace();
+        if (knockedDown != null && isAlive() && level() instanceof ServerLevel world) knockedDown.tick(world);
         boolean chairPreview = !level().isClientSide && getTags().contains(CHAIR_PREVIEW_TAG);
         if (chairPreview) {
             if (!(getVehicle() instanceof ChairSeatEntity)) {
@@ -5999,6 +7522,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         }
         if (!level().isClientSide) expireDisplayItem();
         if (!level().isClientSide) expireWatching();
+        if (!level().isClientSide) tickLook();
+        if (!level().isClientSide) tickMoves();
+        if (!level().isClientSide && !mealsBack.isEmpty()) takeMealsBack();
         if (!level().isClientSide && villageLink != null) rejectDisallowedEquipment();
         if (!level().isClientSide && villageLink != null
                 && (tickCount + getId()) % ARMOR_STOW_CHECK_TICKS == 0) {
@@ -6013,14 +7539,20 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             tickClientHurryPace();
             tickBubbleRenderState();
             if (getProfession() == Profession.CAPTAIN) moveCloak();
-            tickHandOrbSparkles();
-            tickTillDirt();
             lumberShow.tick();
+            farmShow.tick();
+            if (getProfession() == Profession.BUILDER) tickDigGrip();
             tickDruidMove();
             seeTeacherMove();
+            seeClericMove();
             com.alex.test.client.TeacherSounds.tick(this);
             seeLibraryMove();
             com.alex.test.client.LibrarySounds.tick(this);
+            com.alex.test.client.SleepSounds.tick(this);
+            tickYawn();
+            tickShortMove();
+            tickStanding();
+            com.alex.test.client.WalkLayer.tick(this);
             com.alex.test.client.TalkGaze.tick(this);
             if (seenWorkSequence != workSequence()) {
                 sawWorkBegin = seenWorkSequence != Integer.MIN_VALUE;
@@ -6028,7 +7560,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 seenWorkSequenceTick = tickCount;
                 // A smith already at it when he came into view here: his sequence is the game time he began (startWorkAnimation).
                 int since = (int) level().getGameTime() - seenWorkSequence;
-                if (!sawWorkBegin && getAnimation().isSmithProps() && since > 0 && since < 24000) seenWorkSequenceTick -= since;
+                if (!sawWorkBegin && (getAnimation().isSmithProps() || getAnimation().isSculptMove()) && since > 0 && since < 24000) seenWorkSequenceTick -= since;
             }
             com.alex.test.client.SmithBlows.tick(this);
             tickEnchanterClip();
@@ -6416,6 +7948,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (!level().isClientSide) {
+            // On the ground, fighting for its life: nothing to talk about.
+            if (knockedDown != null) return InteractionResult.SUCCESS;
             // A water bucket rinses a dirty villager instead of opening the menu;
             // with no dirt the click falls through to the menu as usual.
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;
@@ -6457,6 +7991,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
      */
     private void rinseWithBucket(Player player, InteractionHand hand, ItemStack bucket) {
         setDirt(0f);
+        com.alex.test.village.brain.DiaryPlayer.rinsed(this, player);
         player.setItemInHand(hand, BucketItem.getEmptySuccessItem(bucket, player));
         level().playSound(null, getX(), getY(), getZ(), SoundEvents.BUCKET_EMPTY, SoundSource.PLAYERS, 1f, 1f);
         level().playSound(null, getX(), getY(), getZ(), SoundEvents.GENERIC_SPLASH, SoundSource.NEUTRAL, 0.6f, 1.1f);
@@ -6583,12 +8118,83 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** In every save since the stuck watch stopped using the saved Glowing flag (2026-12-23). */
     private static final String TAG_GLOW_CLEANED = "WatchGlowCleaned";
 
+    /** Server: the food it has out of its pack for the meal it is at (EatActivity); null when it is at none. */
+    @Nullable
+    private java.util.function.Supplier<java.util.List<ItemStack>> mealOut;
+    /** Loaded in the middle of a meal: goes back into the pack in the first tick. */
+    private final java.util.List<ItemStack> mealsBack = new java.util.ArrayList<>();
+
+    public void setMealOut(@Nullable java.util.function.Supplier<java.util.List<ItemStack>> food) {
+        mealOut = food;
+    }
+
+    /** Client: the Builder's digging tool, 0 = held as its swing was made, 1 = as it is carried. Between two blocks it stays as it is. */
+    private float digGrip = 1f, digGripBefore = 1f;
+    private boolean digGripSeen;
+    private int digGripWait;
+    private static final int DIG_GRIP_WAITS = 6;
+    private static final float DIG_GRIP_STEP = 0.2f;
+
+    private void tickDigGrip() {
+        boolean swings = getAnimation() == VillagerAnimationState.MINE;
+        digGripBefore = digGrip;
+        if (getMainHandItem().isEmpty() || !digGripSeen) {
+            digGrip = digGripBefore = swings ? 0f : 1f;       // whatever it takes next, it takes the right way at once; so when it comes into view
+            digGripWait = 0;
+            digGripSeen = true;
+        } else if (swings) {
+            digGrip = Math.max(0f, digGrip - DIG_GRIP_STEP);
+            digGripWait = DIG_GRIP_WAITS;
+        } else if (digGripWait > 0 && !getAnimation().isBuilderWork()) {
+            digGripWait--;
+        } else {
+            digGrip = Math.min(1f, digGrip + DIG_GRIP_STEP);
+        }
+    }
+
+    public float digGrip(float partialTick) {
+        return Mth.lerp(partialTick, digGripBefore, digGrip);
+    }
+
+    private void saveMealOut(CompoundTag tag) {
+        if (level().isClientSide || mealOut == null && mealsBack.isEmpty()) return;
+        java.util.List<ItemStack> all = new java.util.ArrayList<>(mealsBack);
+        if (mealOut != null) all.addAll(mealOut.get());
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        for (ItemStack food : all) if (!food.isEmpty()) list.add(food.save(level().registryAccess()));
+        if (!list.isEmpty()) tag.put("MealOut", list);
+    }
+
+    private void takeMealsBack() {
+        for (ItemStack food : mealsBack) if (!getInventory().addItem(food)) spawnAtLocation(food);
+        mealsBack.clear();
+        setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);       // the bite it was at, only shown there
+    }
+
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        saveMealOut(tag);
         ensureProfessionSkillsInitialized();
         tag.putUUID("NpcId", npcId);
+        if (knockedDown != null) tag.put("KnockedDown", knockedDown.save());
         tag.putBoolean(TAG_GLOW_CLEANED, true);
+        if (!knownPlayers.isEmpty()) {
+            net.minecraft.nbt.ListTag known = new net.minecraft.nbt.ListTag();
+            for (UUID player : knownPlayers) known.add(net.minecraft.nbt.NbtUtils.createUUID(player));
+            tag.put("KnownPlayers", known);
+        }
+        if (!acquaintances.all().isEmpty()) {
+            net.minecraft.nbt.ListTag days = new net.minecraft.nbt.ListTag();
+            acquaintances.all().forEach((player, met) -> {
+                CompoundTag one = new CompoundTag();
+                one.putUUID("Player", player);
+                one.putInt("Days", met.count());
+                one.putLong("Last", met.last());
+                days.add(one);
+            });
+            tag.put("PlayerDays", days);
+        }
         if (!level().isClientSide && villageLink != null) {
             try {
                 VillageManagerRegistry.flushBrainForSave(this);
@@ -6633,10 +8239,22 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         loadedFromSave = true;
+        // A bite it was at when the world closed: only shown there, the food itself is in a pack or in MealOut.
+        if (com.alex.test.village.tokens.VillageItemOwnership.isVillagerFood(getOffhandItem())) setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+        mealsBack.clear();
+        for (Tag meal : tag.getList("MealOut", Tag.TAG_COMPOUND)) ItemStack.parse(level().registryAccess(), meal).ifPresent(mealsBack::add);
         if (tag.hasUUID("NpcId")) npcId = tag.getUUID("NpcId");
         // Once per villager from an older save: a stuck watch glow left on. A summoned one has no NpcId and keeps its own.
         if (tag.hasUUID("NpcId") && !tag.getBoolean(TAG_GLOW_CLEANED)) setGlowingTag(false);
         if (tag.contains("BrainData")) brainData = tag.getCompound("BrainData");
+        if (tag.contains("KnockedDown")) {
+            setKnockedDown(com.alex.test.village.villagers.cleric.behavior.KnockedDown.load(this, tag.getCompound("KnockedDown")));
+        }
+        knownPlayers.clear();
+        for (Tag known : tag.getList("KnownPlayers", Tag.TAG_INT_ARRAY)) knownPlayers.add(net.minecraft.nbt.NbtUtils.loadUUID(known));
+        acquaintances.clear();
+        for (Tag met : tag.getList("PlayerDays", Tag.TAG_COMPOUND))
+            if (met instanceof CompoundTag one && one.hasUUID("Player")) acquaintances.put(one.getUUID("Player"), one.getInt("Days"), one.getLong("Last"));
         if (tag.getBoolean("OnTrip")) setOnTrip(true);
         lieDownFrom = tag.contains("LieDownFrom", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("LieDownFrom")) : null;
         if (tag.contains("LumberjackSkin", Tag.TAG_INT)) {

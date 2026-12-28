@@ -31,7 +31,7 @@ import java.util.Objects;
  * menu's lines and the usual Update payload, so the server and the saved settings are the same
  * as with the plain list.
  */
-final class BardMusicPage {
+final class BardMusicPage extends SettingsPage {
 
     private static final int TEXT = 0xFFFFFFFF;
     private static final int MUTED = 0xFFAAAAAA;

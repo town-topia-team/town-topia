@@ -47,7 +47,8 @@ public final class PlacementHelp {
 
     public static boolean covers(TokenType type) {
         // The Dig Site since 12-21: "the pit is only 0 tiles" was missed by a player with no hole dug yet.
-        return type == TokenType.WATCHTOWER || type == TokenType.ARCHERY_RANGE || type == TokenType.DIG_SITE;
+        return type == TokenType.WATCHTOWER || type == TokenType.ARCHERY_RANGE || type == TokenType.DIG_SITE
+                || type == TokenType.GOLEM_WORKSHOP;
     }
 
     /** A plain example size for {@code tiles} blocks of ground, nearly square: 20 is "5 by 4". */
@@ -60,6 +61,10 @@ public final class PlacementHelp {
     /** The plain words for a failure; {@code low} matters only for a tower that is too low. */
     public static Problem problem(TokenType type, RegistrationFailure reason, BlockPos at,
                                   int count, int required, TowerLow low) {
+        if (type == TokenType.GOLEM_WORKSHOP) {
+            Problem own = GolemWorkshopHelp.problem(reason, at, count, required);
+            if (own != null) return own;
+        }
         String where = at.getX() + ", " + at.getY() + ", " + at.getZ();
         switch (reason) {
             case WRONG_TOWN_HALL:
@@ -222,6 +227,7 @@ public final class PlacementHelp {
      * as components, so each step is translated for each player.
      */
     private static List<Component> stepLines(TokenType type) {
+        if (type == TokenType.GOLEM_WORKSHOP) return List.of(GolemWorkshopHelp.recipe());
         if (type == TokenType.DIG_SITE) {
             return List.of(Tr.c("chat.dynamicvillages.placement.recipe.dig_site",
                     "How to build a Dig Site:\n1. Fence or wall in a yard, with a fence gate or a wooden door.\n"
@@ -266,6 +272,14 @@ public final class PlacementHelp {
             case DIG_SITE_UNREACHABLE, DIG_SITE_CANNOT_ENTER -> 5;
             case DIG_SITE_SHARED -> 6;
             case DIG_SITE_NO_LADDER_SPOT -> 7;
+            // The Golem Workshop: the token, the ground or the room (above), the golem's floor, the stonecutter.
+            case GOLEM_TOKEN_FLAT -> 1;
+            case GOLEM_YARD_TOO_FEW -> 2;
+            case GOLEM_YARD_UNREACHABLE -> 4;
+            case GOLEM_NO_PLINTH, GOLEM_SHARED -> 5;
+            case GOLEM_PLINTH_BLOCKED, GOLEM_PLINTH_HOLE -> 6;
+            case GOLEM_NO_STONECUTTER -> 7;
+            case GOLEM_STONECUTTER_BOXED_IN -> 8;
             default -> 0;
         };
     }

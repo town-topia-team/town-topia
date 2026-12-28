@@ -19,7 +19,7 @@ class SaleCallTest {
 
     @Test
     void notFromAMealABedOrAHidingPlace() {
-        for (String doing : List.of("flee", "shelter", "eat", "pre_task_hunger", "sleep", "go_home", "fetch_food"))
+        for (String doing : List.of("flee", "shelter", "eat", "pre_task_hunger", "sleep", "go_home", "sick_bed", "fetch_food"))
             assertFalse(SaleCall.may(doing, false, false), doing);
         assertFalse(SaleCall.may("wander", true, false), "hungry");
         assertFalse(SaleCall.may(null, false, true), "asleep");

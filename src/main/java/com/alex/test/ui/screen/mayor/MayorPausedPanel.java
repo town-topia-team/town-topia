@@ -67,6 +67,21 @@ final class MayorPausedPanel {
 
     private MayorPausedPanel() {}
 
+    /** The last purchase's answer, or else what a new token does. Only people the owner trusts buy one (claims, 7a). */
+    private static List<FormattedCharSequence> noteLines(Font font, MayorStatsMenu menu, int width) {
+        String note = !menu.status().isEmpty() ? menu.status()
+                : !MayorStatsScreen.may(menu, ClaimLock.Act.SHOP) ? Tr.s("screen.dynamicvillages.paused.not_trusted",
+                        "Only people %s trusts may buy a new token here.", MayorStatsScreen.ownerName(menu))
+                : Tr.s("screen.dynamicvillages.paused.note",
+                        "A new token wakes this same village. Older tokens stop working.");
+        return font.split(Component.literal(note), width - CONTENT_X * 2 - 12);
+    }
+
+    /** How high this page is; the screen puts it in the middle of where the whole window would be. */
+    static int height(Font font, MayorStatsMenu menu, int width) {
+        return NOTE_Y + noteLines(font, menu, width).size() * LINE_H + NOTE_BOTTOM_GAP + CONTENT_X;
+    }
+
     static void render(GuiGraphics graphics, Font font, MayorStatsMenu menu,
                        int left, int top, int width, int mouseX, int mouseY) {
         int contentW = width - CONTENT_X * 2;
@@ -74,14 +89,8 @@ final class MayorPausedPanel {
         // The last purchase's answer, or else what a new token does. It may wrap,
         // and the window ends just under it, with no empty space left below.
         boolean answered = !menu.status().isEmpty();
-        // Village claims round 7a: only people the owner trusts buy the new token.
         boolean mayBuy = MayorStatsScreen.may(menu, ClaimLock.Act.SHOP);
-        String note = answered ? menu.status()
-                : !mayBuy ? Tr.s("screen.dynamicvillages.paused.not_trusted",
-                        "Only people %s trusts may buy a new token here.", MayorStatsScreen.ownerName(menu))
-                : Tr.s("screen.dynamicvillages.paused.note",
-                        "A new token wakes this same village. Older tokens stop working.");
-        List<FormattedCharSequence> noteLines = font.split(Component.literal(note), cardW);
+        List<FormattedCharSequence> noteLines = noteLines(font, menu, width);
         int bodyBottom = NOTE_Y + noteLines.size() * LINE_H + NOTE_BOTTOM_GAP;
         int height = bodyBottom + CONTENT_X;
 

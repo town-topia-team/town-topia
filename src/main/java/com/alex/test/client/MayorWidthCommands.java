@@ -16,18 +16,18 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import java.util.Locale;
 
 /**
- * {@code /mayorwidth}: try the Mayor window at other widths without changing the game window. Not saved: copy a
- * width that looks right into {@code MayorLook.NORMAL_WIDTH} / {@code THEME_WIDTH}.
+ * {@code /mayorwidth}: try the Mayor window at other sizes without changing the game window. Not saved: copy a
+ * size that looks right into {@code MayorLook.NORMAL_WIDTH} / {@code HEIGHT}.
  *
  * <pre>
- *   /mayorwidth                  both widths, and what they are on this screen
- *   /mayorwidth &lt;356-460&gt;        every tab (usually 380)
- *   /mayorwidth theme &lt;356-460&gt;  the Theme tab and a set's page (usually 420)
- *   /mayorwidth reset            back to 380 and 420
+ *   /mayorwidth                   the sizes, and what they are on this screen
+ *   /mayorwidth &lt;356-480&gt;         every tab (usually 480)
+ *   /mayorwidth height &lt;200-314&gt;  how high (usually 314)
+ *   /mayorwidth reset             back to 480 and 314
  * </pre>
  *
- * Never wider than the screen allows; odd numbers round down. Typed in chat, so the Mayor is closed meanwhile: the
- * width shows the next time it opens.
+ * Never bigger than the screen allows; odd numbers round down. Typed in chat, so the Mayor is closed meanwhile: the
+ * size shows the next time it opens.
  */
 @EventBusSubscriber(value = Dist.CLIENT)
 public final class MayorWidthCommands {
@@ -40,16 +40,16 @@ public final class MayorWidthCommands {
                 .executes(ctx -> report(ctx.getSource()));
         root.then(Commands.literal("reset").executes(ctx -> {
             MayorStatsScreen.setTestWidth(0);
-            MayorStatsScreen.setTestThemeWidth(0);
+            MayorStatsScreen.setTestHeight(0);
             return report(ctx.getSource());
         }));
-        // The window's narrowest (MayorLook.MIN_WIDTH) and about as wide as a 1080p screen allows.
-        root.then(Commands.literal("theme").then(Commands.argument("width", IntegerArgumentType.integer(356, 460))
+        // From the window's smallest (MayorLayout) to its usual size.
+        root.then(Commands.literal("height").then(Commands.argument("height", IntegerArgumentType.integer(200, 314))
                 .executes(ctx -> {
-                    MayorStatsScreen.setTestThemeWidth(IntegerArgumentType.getInteger(ctx, "width"));
+                    MayorStatsScreen.setTestHeight(IntegerArgumentType.getInteger(ctx, "height"));
                     return report(ctx.getSource());
                 })));
-        root.then(Commands.argument("width", IntegerArgumentType.integer(356, 460)).executes(ctx -> {
+        root.then(Commands.argument("width", IntegerArgumentType.integer(356, 480)).executes(ctx -> {
             MayorStatsScreen.setTestWidth(IntegerArgumentType.getInteger(ctx, "width"));
             return report(ctx.getSource());
         }));
@@ -58,10 +58,11 @@ public final class MayorWidthCommands {
 
     private static int report(CommandSourceStack source) {
         int screen = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+        int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
         String text = String.format(Locale.ROOT,
-                "Mayor window: %d wide, Settings > Theme %d (on this screen %d and %d). Shows the next time the Mayor opens.",
-                MayorStatsScreen.wantedWidth(false), MayorStatsScreen.wantedWidth(true),
-                MayorStatsScreen.windowWidthFor(screen, false), MayorStatsScreen.windowWidthFor(screen, true));
+                "Mayor window: %d wide, %d high (on this screen %d and %d). Shows the next time the Mayor opens.",
+                MayorStatsScreen.wantedWidth(), MayorStatsScreen.wantedHeight(),
+                MayorStatsScreen.windowWidthFor(screen), MayorStatsScreen.windowHeightFor(screenHeight));
         source.sendSuccess(() -> Component.literal(text).withStyle(ChatFormatting.AQUA), false);
         return 1;
     }

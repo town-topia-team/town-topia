@@ -11,6 +11,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.PathfinderMob;
 
+import com.alex.test.entity.NpcEntity;
+import net.minecraft.world.entity.animal.IronGolem;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,7 +49,7 @@ public final class WideMapWalk {
     }
 
     private static final double MAX_WIDTH = 2.0;
-    private static final double MAX_HEIGHT = WideTiles.BODY_HEIGHT;
+    private static final double MAX_HEIGHT = WideTiles.TALL_BODY;
     /** A big tile this close to the body's middle: on the map (a big body's middle may sit on a tile edge). */
     private static final int ON_MAP_XZ = 2;
     private static final int ON_MAP_Y = 2;
@@ -187,7 +189,7 @@ public final class WideMapWalk {
         if (route == null && pending == null) {
             // Once a second at most; the stretch under way walks on meanwhile.
             if (now - lastPlan < PLAN_GAP_TICKS) return true;
-            RouteRules rules = tileRules(level, graph, body.blockPosition(), now);
+            RouteRules rules = tileRules(level, graph, body.blockPosition(), now, tall());
             if (rules == null) return false;
             NavNode start = graph.nearestRoutable(NavGraph.routeStart(graph, body), ON_MAP_XZ, ON_MAP_Y, rules::mayEnter);
             if (start == null) return false;
@@ -281,7 +283,7 @@ public final class WideMapWalk {
             answeredAt = now;
         }
         if (reachPending == null && now - reachAt >= REACH_TICKS) {
-            RouteRules rules = tileRules(level, graph, body.blockPosition(), now);
+            RouteRules rules = tileRules(level, graph, body.blockPosition(), now, tall());
             NavNode start = rules == null ? null
                     : graph.nearestRoutable(NavGraph.routeStart(graph, body), ON_MAP_XZ, ON_MAP_Y, rules::mayEnter);
             if (start != null) {
@@ -306,11 +308,11 @@ public final class WideMapWalk {
         return null;
     }
 
-    /** Big (a villager-sized raider has its own map walk), but no bigger than the big tiles, and on foot. */
+    /** Big (a villager-sized raider has its own map walk), but no bigger than the big tiles, and on foot; an Archer on a golem's shoulder is no hindrance. */
     public boolean fits() {
         double width = body.getBbWidth();
         double height = body.getBbHeight();
-        return !body.isPassenger() && !body.isVehicle()
+        return !body.isPassenger() && (!body.isVehicle() || body instanceof IronGolem && body.getFirstPassenger() instanceof NpcEntity)
                 && (width > RaiderMapWalk.MAX_WIDTH || height > RaiderMapWalk.MAX_HEIGHT)
                 && width <= MAX_WIDTH && height <= MAX_HEIGHT + 1.0E-6;
     }
@@ -439,17 +441,21 @@ public final class WideMapWalk {
         return null;
     }
 
+    private double tall() {
+        return body.getBbHeight() > WideTiles.BODY_HEIGHT ? WideTiles.TALL_BODY : WideTiles.BODY_HEIGHT;
+    }
+
     /**
      * The big-body rules round {@code at}: the newest finished tile map near enough, while a new one
      * is made a slice a tick once it is 30 s old (or none is near); null until one is finished.
      */
     @Nullable
-    private static RouteRules tileRules(ServerLevel level, NavGraph graph, BlockPos at, long now) {
+    private static RouteRules tileRules(ServerLevel level, NavGraph graph, BlockPos at, long now, double tall) {
         MAPS.removeIf(map -> now < map.startedAt || now - map.startedAt > 4 * TILES_TICKS);
         TileMap done = null;
         TileMap making = null;
         for (TileMap map : MAPS) {
-            if (map.tiles.graph() != graph || map.tiles.centre().distSqr(at) > TILES_MOVED_SQ) continue;
+            if (map.tiles.graph() != graph || map.tiles.tall() != tall || map.tiles.centre().distSqr(at) > TILES_MOVED_SQ) continue;
             if (map.tiles.rules() == null) {
                 if (making == null) making = map;
             } else if (done == null) {
@@ -461,7 +467,7 @@ public final class WideMapWalk {
                 || (WalkFeel.raidBigFresh && now - done.startedAt >= TILES_FRESH_TICKS
                     && graph.changedSince(done.tiles.version(), at, FRESH_XZ, FRESH_Y));
         if (stale && making == null) {
-            making = new TileMap(WideTiles.start(graph, at, TILES_XZ, TILES_Y), now);
+            making = new TileMap(WideTiles.start(graph, at, TILES_XZ, TILES_Y, tall), now);
             MAPS.add(0, making);
             while (MAPS.size() > TILES_KEPT) MAPS.remove(MAPS.size() - 1);
         }

@@ -54,8 +54,10 @@ public final class RouteLine {
     private final int[] tileOf;
     private final double[] arc;
     private final List<StepMark> steps;
+    private final double halfWidth;
 
-    private RouteLine(List<RouteTile> tiles, double[] xs, double[] zs, int[] tileOf, List<StepMark> steps) {
+    private RouteLine(List<RouteTile> tiles, double[] xs, double[] zs, int[] tileOf, List<StepMark> steps, double halfWidth) {
+        this.halfWidth = halfWidth;
         this.tiles = tiles;
         this.xs = xs;
         this.zs = zs;
@@ -69,6 +71,11 @@ public final class RouteLine {
 
     /** Straightens {@code route} (at least one tile) over {@code area}. */
     public static RouteLine build(List<RouteTile> route, OpenArea area) {
+        return build(route, area, HALF_WIDTH);
+    }
+
+    /** The same for a body of another width (a snow golem: 0.35). */
+    public static RouteLine build(List<RouteTile> route, OpenArea area, double halfWidth) {
         int n = route.size();
         if (n == 0) throw new IllegalArgumentException("empty route");
         boolean[] hard = new boolean[n];
@@ -85,7 +92,7 @@ public final class RouteLine {
         while (i < n - 1) {
             int limit = i + 1;
             while (limit < n - 1 && !hard[limit]) limit++;
-            picked.add(furthestClear(route, i, Math.min(limit, i + MAX_STRETCH_TILES), area));
+            picked.add(furthestClear(route, i, Math.min(limit, i + MAX_STRETCH_TILES), area, halfWidth));
             i = picked.get(picked.size() - 1);
         }
 
@@ -99,7 +106,7 @@ public final class RouteLine {
             tileOf[p] = picked.get(p);
         }
 
-        RouteLine line = new RouteLine(List.copyOf(route), xs, zs, tileOf, new ArrayList<>());
+        RouteLine line = new RouteLine(List.copyOf(route), xs, zs, tileOf, new ArrayList<>(), halfWidth);
         // Every non-walking step has both its tiles picked, one after the other: the step is
         // crossed from middle to middle, its shared edge half a block along.
         for (int p = 0; p + 1 < tileOf.length; p++) {
@@ -116,13 +123,13 @@ public final class RouteLine {
      * off with distance: when it does not quite (a far tile clear past a blocked nearer one), the
      * answer is still a tile whose stretch was tested clear, just not always the furthest.
      */
-    private static int furthestClear(List<RouteTile> route, int from, int hi, OpenArea area) {
+    private static int furthestClear(List<RouteTile> route, int from, int hi, OpenArea area, double halfWidth) {
         int lo = from + 1;
         if (hi <= lo) return lo;
-        if (isClear(route, from, hi, area)) return hi;
+        if (isClear(route, from, hi, area, halfWidth)) return hi;
         while (hi - lo > 1) {
             int mid = (lo + hi) >>> 1;
-            if (isClear(route, from, mid, area)) lo = mid; else hi = mid;
+            if (isClear(route, from, mid, area, halfWidth)) lo = mid; else hi = mid;
         }
         return lo;
     }
@@ -131,7 +138,7 @@ public final class RouteLine {
      * True when a body-wide box slid from tile {@code from}'s middle to tile {@code to}'s stays
      * over level, open ground the whole way.
      */
-    static boolean isClear(List<RouteTile> route, int from, int to, OpenArea area) {
+    static boolean isClear(List<RouteTile> route, int from, int to, OpenArea area, double halfWidth) {
         RouteTile a = route.get(from);
         RouteTile b = route.get(to);
         for (int k = from + 1; k <= to; k++) {
@@ -142,7 +149,7 @@ public final class RouteLine {
         if (length > MAX_STRETCH) return false;
         double stand = a.stand();
         if (area.hasRoads() && leavesRoad(route, from, to, area)) return false;
-        return sweepClear(a.centreX(), a.centreZ(), b.centreX(), b.centreZ(), HALF_WIDTH + MARGIN,
+        return sweepClear(a.centreX(), a.centreZ(), b.centreX(), b.centreZ(), halfWidth + MARGIN,
                 (x, z) -> onRoute(route, from, to, x, z) || area.open(x, z, stand));
     }
 
@@ -195,6 +202,11 @@ public final class RouteLine {
             if (t.x() == x && t.z() == z) return true;
         }
         return false;
+    }
+
+    /** Half the width of the body this line was made for. */
+    public double halfWidth() {
+        return halfWidth;
     }
 
     public int points() {

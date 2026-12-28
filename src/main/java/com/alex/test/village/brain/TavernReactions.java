@@ -23,8 +23,8 @@ import static com.alex.test.village.brain.TavernLifeBalance.*;
 final class TavernReactions {
     private TavernReactions() {}
 
-    /** What to do and when; {@code doing} null = a nod. */
-    record Cue(@Nullable VillagerAnimationState doing, long at) {}
+    /** What to do, when, and to whom it is meant; {@code doing} null = a nod. */
+    record Cue(@Nullable VillagerAnimationState doing, long at, java.util.UUID to) {}
 
     private static final Map<UUID, Cue> CUES = new HashMap<>();
 
@@ -32,25 +32,36 @@ final class TavernReactions {
     static void laughed(ServerLevel level, NpcEntity from, long now) {
         if (level.getRandom().nextInt(LAUGH_SPREAD_ONE_IN) != 0) return;
         for (NpcEntity n : onlookers(level, from, LAUGH_COMPANY_RADIUS, 1))
-            cue(n, VillagerAnimationState.TAVERN_LAUGH, now, 6, 16);
+            cue(n, from, VillagerAnimationState.TAVERN_LAUGH, now, 6, 16);
+    }
+
+    /** A story begins: the others close by look at the teller, and the teller at the nearest of them. */
+    static void storyBegins(ServerLevel level, NpcEntity teller) {
+        NpcEntity nearest = null;
+        for (NpcEntity n : onlookers(level, teller, STORY_REACT_RADIUS, REACT_MAX)) {
+            n.looksTo(teller, STORY_LOOK_TICKS);
+            if (teller.headReaches(n.getX(), n.getZ())
+                    && (nearest == null || n.distanceToSqr(teller) < nearest.distanceToSqr(teller))) nearest = n;
+        }
+        if (nearest != null) teller.looksTo(nearest, STORY_LOOK_TICKS);
     }
 
     /** A story nearly told: the others close by (the same table) laugh or nod at its end. */
     static void storyEnds(ServerLevel level, NpcEntity teller, long now) {
         for (NpcEntity n : onlookers(level, teller, STORY_REACT_RADIUS, REACT_MAX))
-            cue(n, n.getRandom().nextInt(STORY_LAUGH_ONE_IN) == 0 ? VillagerAnimationState.TAVERN_LAUGH : null, now, 2, 14);
+            cue(n, teller, n.getRandom().nextInt(STORY_LAUGH_ONE_IN) == 0 ? VillagerAnimationState.TAVERN_LAUGH : null, now, 2, 14);
     }
 
     /** The slam of an arm wrestle: those watching clap or raise their tankard to the winner. */
     static void slam(ServerLevel level, NpcEntity winner, long now) {
         for (NpcEntity n : onlookers(level, winner, WATCH_RADIUS, REACT_MAX))
-            cue(n, n.getRandom().nextBoolean() ? VillagerAnimationState.TAVERN_CLAP : VillagerAnimationState.TAVERN_RAISE, now, 2, 10);
+            cue(n, winner, n.getRandom().nextBoolean() ? VillagerAnimationState.TAVERN_CLAP : VillagerAnimationState.TAVERN_RAISE, now, 2, 10);
     }
 
     /** A dice round won: those close by who did not play raise their tankard to the winner. */
     static void diceWin(ServerLevel level, NpcEntity winner, long now) {
         for (NpcEntity n : onlookers(level, winner, DICE_WATCH_RADIUS, REACT_MAX))
-            cue(n, VillagerAnimationState.TAVERN_RAISE, now, 4, 14);
+            cue(n, winner, VillagerAnimationState.TAVERN_RAISE, now, 4, 14);
     }
 
     /** {@link TavernLife}: the cue due for this guest now (taken away), or null; one too old is dropped. */
@@ -67,8 +78,8 @@ final class TavernReactions {
         CUES.clear();
     }
 
-    private static void cue(NpcEntity n, @Nullable VillagerAnimationState doing, long now, int minDelay, int maxDelay) {
-        CUES.put(n.getUUID(), new Cue(doing, now + minDelay + n.getRandom().nextInt(maxDelay - minDelay + 1)));
+    private static void cue(NpcEntity n, NpcEntity to, @Nullable VillagerAnimationState doing, long now, int minDelay, int maxDelay) {
+        CUES.put(n.getUUID(), new Cue(doing, now + minDelay + n.getRandom().nextInt(maxDelay - minDelay + 1), to.getUUID()));
     }
 
     /** Free tavern guests (tankard in hand, doing nothing, not cued yet) within {@code radius} of {@code from}, at most {@code max}, shuffled. */

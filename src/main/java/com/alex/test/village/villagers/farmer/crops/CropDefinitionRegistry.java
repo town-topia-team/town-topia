@@ -54,13 +54,11 @@ public final class CropDefinitionRegistry {
         return null;
     }
 
-    /** The deterministic default planting definition: first id-ordered farmland crop. */
-    @Nullable
-    public static CropDefinition defaultFarmlandCrop() {
-        for (CropDefinition definition : definitions) {
-            if (definition.planting() instanceof CropPlantingStrategy.Farmland) return definition;
-        }
-        return null;
+    /** Whether a field can be made of it. Torchflowers and pitcher plants give no seed back: they keep their own plots. */
+    public static boolean spreads(CropDefinition crop) {
+        return crop.planting() instanceof CropPlantingStrategy.Farmland
+                && !crop.matchesCropBlock(net.minecraft.world.level.block.Blocks.TORCHFLOWER_CROP)
+                && !crop.matchesCropBlock(net.minecraft.world.level.block.Blocks.PITCHER_CROP);
     }
 
     /**

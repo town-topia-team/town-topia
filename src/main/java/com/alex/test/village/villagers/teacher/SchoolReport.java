@@ -43,16 +43,17 @@ public final class SchoolReport {
         rows.add("Teachers\t" + (teachers.isEmpty() ? "None" : String.join(", ", teachers)));
 
         int inClass = 0;
-        String now = "Closed";
+        // Two classes can be at different things: each is said once.
+        java.util.Set<String> now = new java.util.LinkedHashSet<>();
         for (SchoolClasses.ClassKey key : SchoolClasses.openClasses(level)) {
             if (!key.school().equals(school.getItemFrameId())) continue;
             inClass += SchoolClasses.pupilsIn(level, key).size();
             Profession subject = SchoolClasses.subject(level, key);
-            now = switch (SchoolClasses.mode(level, key)) {
+            now.add(switch (SchoolClasses.mode(level, key)) {
                 case RECESS -> "Recess";
                 case TRIP -> "Field trip" + (subject != null ? ": " + SchoolSubjects.lessonName(subject) : "");
                 case CLASS -> subject != null ? "Lesson: " + SchoolSubjects.lessonName(subject) : "In class";
-            };
+            });
         }
         rows.add("Children\t" + inClass + " in class, " + enrolled + " enrolled");
 
@@ -70,8 +71,9 @@ public final class SchoolReport {
             }
         }
         rows.add("Classes\t" + lecterns.size() + " (" + desks + " desks, " + places + " places)");
-        rows.add("Now\t" + now);
-        rows.add("Next bell\t" + SchoolDay.nextBell(level.getDayTime(), true));
+        rows.add("Now\t" + (now.isEmpty() ? "Closed" : String.join(", ", now)));
+        rows.add("Next bell\t" + SchoolDay.nextBell(level.getDayTime(),
+                SchoolRoomReport.isOn(village, school, com.alex.test.village.villagers.teacher.settings.TeacherSettingsSchema.RECESS)));
         return rows;
     }
 }

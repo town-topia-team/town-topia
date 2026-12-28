@@ -67,7 +67,7 @@ public final class FarmerInventory {
         if (isSupportedSeed(stack)) {
             Item item = stack.getItem();
             return settings.shouldPlant(item) && keepsPlantingReserve(item)
-                    && (!isBushSeed(item) || bushSpotsOpen(farmer));
+                    && (!isBushSeed(item) && !isWart(item) || spotsOpen(farmer, isWart(item)));
         }
         return stack.is(net.minecraft.world.item.Items.BONE_MEAL) && settings.useBoneMeal();
     }
@@ -79,12 +79,19 @@ public final class FarmerInventory {
                 instanceof com.alex.test.village.villagers.farmer.crops.CropPlantingStrategy.OnSoil;
     }
 
+    /** Nether wart: he puts one back where he pulled one, so he carries some only for bare soul sand. */
+    private static boolean isWart(Item item) {
+        CropDefinition definition = CropDefinitionRegistry.byPlantingItem(item);
+        return definition != null && definition.planting()
+                instanceof com.alex.test.village.villagers.farmer.crops.CropPlantingStrategy.OnPlacedSoil;
+    }
+
     /**
-     * Whether the farmer's village has a free spot for a new bush. With every
+     * Whether the farmer's village has a free spot for a new bush, or bare soul sand for {@code wart}. With every
      * patch full, berries kept as seeds were berries no one ever planted, a
      * stack in each farmer's pocket that never reached storage.
      */
-    private static boolean bushSpotsOpen(com.alex.test.entity.NpcEntity farmer) {
+    private static boolean spotsOpen(com.alex.test.entity.NpcEntity farmer, boolean wart) {
         if (!(farmer.level() instanceof net.minecraft.server.level.ServerLevel level)
                 || farmer.getVillageLink() == null) return true;
         java.util.UUID villageId = farmer.getVillageLink().villageId();
@@ -93,7 +100,7 @@ public final class FarmerInventory {
         if (village == null && com.alex.test.village.VillageManager.INSTANCE.getVillageId().equals(villageId)) {
             village = com.alex.test.village.VillageManager.INSTANCE;
         }
-        return village == null || village.farmers().berrySpotsOpen();
+        return village == null || (wart ? village.farmers().wartSpotsOpen() > 0 : village.farmers().berrySpotsOpen());
     }
 
     /**

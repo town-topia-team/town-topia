@@ -38,6 +38,11 @@ public abstract class MoveToCommand {
 
     /** The doors, gates and trapdoors this walk opened, to shut behind it. */
     final RouteDoorHandler doorHandler = new RouteDoorHandler();
+
+    /** Whether it has a door or gate open that it is still to shut. */
+    public boolean holdsDoor() {
+        return doorHandler.hasDoors();
+    }
     /**
      * Takes the doors this walk could not shut when it ended because someone
      * stood in them; see {@link #closeAllOpenedDoors}. Null: shut them all at once.

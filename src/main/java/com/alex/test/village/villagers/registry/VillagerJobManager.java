@@ -27,6 +27,7 @@ import com.alex.test.village.villagers.cleric.ClericAssignmentHandler;
 import com.alex.test.village.villagers.druid.DruidAssignmentHandler;
 import com.alex.test.village.villagers.enchanter.EnchanterAssignmentHandler;
 import com.alex.test.village.villagers.teacher.TeacherAssignmentHandler;
+import com.alex.test.village.villagers.sculptor.SculptorAssignmentHandler;
 import com.alex.test.village.villagers.tradesman.TradesmanAssignmentHandler;
 import com.alex.test.village.villagers.archer.ArcherAssignmentHandler;
 import net.minecraft.network.chat.Component;
@@ -107,6 +108,7 @@ public final class VillagerJobManager {
             case MAGE -> com.alex.test.village.villagers.mage.MageAssignmentHandler.assignFirstTime(villager);
             case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler.assignFirstTime(villager);
             case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler.assignFirstTime(villager);
+            case SCULPTOR -> SculptorAssignmentHandler.assignFirstTime(villager);
         };
     }
 
@@ -234,7 +236,52 @@ public final class VillagerJobManager {
                     Tr.c("chat.dynamicvillages.job.could_not_become_cartographer",
                     "This villager could not become a cartographer."));
         }
+        if (SculptorAssignmentHandler.isSculptorToken(player.getItemInHand(hand))) {
+            return assignProfession(villager, player, hand, Profession.SCULPTOR,
+                    SculptorAssignmentHandler::assignFirstTime,
+                    Tr.c("chat.dynamicvillages.job.could_not_become_sculptor",
+                    "This villager could not become a golem sculptor."));
+        }
         return InteractionResult.PASS;
+    }
+
+    /**
+     * Why this player may not use this job token in this village, or null: the player is not trusted there, or the
+     * token is another village's. Villagers and nomads both ask here. A token with no stamp passes: the caller
+     * refuses it in its own words.
+     */
+    @Nullable
+    public static Component trustOrTokenRefusal(VillageManager village, Player player, ItemStack token) {
+        // Village claims round 7c: giving a resident a job takes Friend or better there (Visitors only look).
+        if (player instanceof ServerPlayer claimant
+                && !com.alex.test.village.claims.ClaimLock.mayIn(claimant, village,
+                        com.alex.test.village.claims.ClaimLock.Act.USE)) {
+            return Tr.c("chat.dynamicvillages.claim.job_locked",
+                    "[Village] Only people %s trusts may give jobs here.", village.claim().ownerName())
+                    .withStyle(ChatFormatting.RED);
+        }
+        if (VillageTokenBinding.belongsToAnotherVillage(token, village)) {
+            return Tr.c("chat.dynamicvillages.job.village_this_token_belongs_to_another", "[Village] This token belongs to another village.")
+                    .withStyle(ChatFormatting.RED);
+        }
+        return null;
+    }
+
+    /** Why the village has no place for this job, or null. {@code candidate} is the villager itself; null for a nomad. */
+    @Nullable
+    public static Component workplaceRefusal(VillageManager village, Profession job, @Nullable NpcEntity candidate) {
+        if (job == Profession.CAPTAIN && !CaptainAssignmentHandler.hasOpenBarracks(village, candidate)) {
+            return noCaptaincyMessage(village);
+        }
+        if (job == Profession.MAGE
+                && !com.alex.test.village.villagers.mage.MageAssignmentHandler.hasHiringPlace(village)) {
+            return Tr.c("chat.dynamicvillages.job.mage_needs_tower",
+                    "A mage is hired at a Mage Tower or a Barracks. Build one in this village first.");
+        }
+        if (job == Profession.SCULPTOR && !SculptorAssignmentHandler.hasWorkshop(village)) {
+            return noWorkshopMessage();
+        }
+        return null;
     }
 
     private static InteractionResult assignProfession(
@@ -254,19 +301,10 @@ public final class VillagerJobManager {
             return InteractionResult.SUCCESS;
         }
         VillageManager village = resolveManager(villager, level);
-        // Village claims round 7c: giving a resident a job takes Friend or better there (Visitors only look).
-        if (village != null && player instanceof ServerPlayer claimant
-                && !com.alex.test.village.claims.ClaimLock.mayIn(claimant, village,
-                        com.alex.test.village.claims.ClaimLock.Act.USE)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.claim.job_locked",
-                    "[Village] Only people %s trusts may give jobs here.", village.claim().ownerName())
-                    .withStyle(ChatFormatting.RED));
-            return InteractionResult.SUCCESS;
-        }
         ItemStack token = player.getItemInHand(hand);
-        if (village != null && VillageTokenBinding.belongsToAnotherVillage(token, village)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.village_this_token_belongs_to_another", "[Village] This token belongs to another village.")
-                    .withStyle(ChatFormatting.RED));
+        Component refusal = village == null ? null : trustOrTokenRefusal(village, player, token);
+        if (refusal != null) {
+            player.sendSystemMessage(refusal);
             return InteractionResult.SUCCESS;
         }
         if (village == null || village.getLevel() != level
@@ -282,16 +320,9 @@ public final class VillagerJobManager {
                     "This villager's job is already %s.", jobName(targetProfession)));
             return InteractionResult.SUCCESS;
         }
-        if (targetProfession == Profession.CAPTAIN
-                && !CaptainAssignmentHandler.hasOpenBarracks(village, villager)) {
-            player.sendSystemMessage(noCaptaincyMessage(village));
-            return InteractionResult.SUCCESS;
-        }
-
-        if (targetProfession == Profession.MAGE
-                && !com.alex.test.village.villagers.mage.MageAssignmentHandler.hasHiringPlace(village)) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.job.mage_needs_tower",
-                    "A mage is hired at a Mage Tower or a Barracks. Build one in this village first."));
+        refusal = workplaceRefusal(village, targetProfession, villager);
+        if (refusal != null) {
+            player.sendSystemMessage(refusal);
             return InteractionResult.SUCCESS;
         }
 
@@ -317,6 +348,7 @@ public final class VillagerJobManager {
             return InteractionResult.SUCCESS;
         }
         logJobChange(village, level, villager, before, targetProfession);
+        com.alex.test.village.brain.DiaryPlayer.hired(villager, player, targetProfession);
 
         VillageTokenBinding.bind(token, village);
         token.shrink(1);
@@ -341,6 +373,11 @@ public final class VillagerJobManager {
         }
         player.sendSystemMessage(result);
         return InteractionResult.SUCCESS;
+    }
+
+    private static Component noWorkshopMessage() {
+        return Tr.c("chat.dynamicvillages.job.sculptor_needs_workshop",
+                "A Golem Sculptor needs a finished Golem Workshop. Build one in this village first.");
     }
 
     private static int captainLevel(NpcEntity villager) {
@@ -377,6 +414,11 @@ public final class VillagerJobManager {
             player.sendSystemMessage(noCaptaincyMessage(village));
             return;
         }
+        // The workshop can break while the window is open.
+        if (pending.target() == Profession.SCULPTOR && !SculptorAssignmentHandler.hasWorkshop(village)) {
+            player.sendSystemMessage(noWorkshopMessage());
+            return;
+        }
         Profession before = villager.getProfession();
         if (!commitSwitch(villager, pending.target(), slot,
                 npc -> applyFirstTime(npc, pending.target()))) {
@@ -385,6 +427,7 @@ public final class VillagerJobManager {
             return;
         }
         logJobChange(village, level, villager, before, pending.target());
+        com.alex.test.village.brain.DiaryPlayer.hired(villager, player, pending.target());
         villager.getBrainData().getCompound("Skills").remove(replaced.profession().name());
         VillageManager owner = resolveManager(villager, level);
         VillagerModel ownerModel = owner == null ? null : owner.getModel(villager.getNpcId());
@@ -432,6 +475,8 @@ public final class VillagerJobManager {
     /** "Tom took a new job: Miner" in the village log, with the job it had before. */
     private static void logJobChange(VillageManager village, ServerLevel level, NpcEntity villager, Profession before,
                                      Profession now) {
+        // Every way a villager takes a job by token ends here: that opens the job in this village (village/letters).
+        com.alex.test.village.letters.OpenJobs.tokenUsed(village, now);
         VillageLog.record(village, level, VillageLog.Kind.JOB,
                 Tr.c("log.dynamicvillages.job", "%s took a new job: %s", villager.getDisplayName(), jobName(now)),
                 before == Profession.NONE

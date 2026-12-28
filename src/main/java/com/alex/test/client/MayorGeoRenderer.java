@@ -46,5 +46,6 @@ public final class MayorGeoRenderer extends GeoEntityRenderer<MayorEntity> {
                        MultiBufferSource bufferSource, int packedLight) {
         super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight);
         ThoughtBubbleRenderer.render(entity, poseStack, bufferSource, partialTick);
+        GiftMarkRenderer.render(entity, poseStack, bufferSource, partialTick);
     }
 }

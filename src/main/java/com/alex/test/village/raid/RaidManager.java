@@ -308,6 +308,8 @@ public final class RaidManager {
     private boolean rescued;
     /** The captive got away (rescued, or its captor fell): the kidnappers have failed. */
     private boolean captiveFreed;
+    /** The player who is just now freeing the captive, for the villagers' diaries. Not saved. */
+    @Nullable private String captiveSaver;
     /** Not saved: who the snatcher is going for, re-picked every 5 seconds. */
     @Nullable private UUID victimId;
     private long victimPickedAt;
@@ -2289,6 +2291,7 @@ public final class RaidManager {
         }
         boolean omen = faction == RaidFaction.CHALLENGE;
         int finishedOmen = omen ? omenLevel : 0;
+        if (result.isWin()) village.afterEvents().raidWon(village, level, fighters, deaths > 0 || result == RaidResult.COSTLY);
         payFighters(result, finishedOmen);
         if (result == RaidResult.FLAWLESS || result == RaidResult.VICTORY) holdFeast(level);
         fame = Math.max(0, Math.min(RaidMath.MAX_FAME,
@@ -2810,6 +2813,13 @@ public final class RaidManager {
         if (kind == null) return;
         beaten++;
         if (kind == RaiderKind.WARLORD) onWarlordDown(level, raider);
+        // With this one down their captive is free: the one who drags it off, or the last of them at the camp.
+        if (faction == RaidFaction.KIDNAPPERS && captiveId != null && killer instanceof net.minecraft.server.level.ServerPlayer saver
+                && (raiderId.equals(snatcherId) && !captiveAtCamp || alive.isEmpty())) {
+            VillagerModel held = village.getModel(captiveId);
+            if (held != null) com.alex.test.village.brain.DiaryPlayer.freed(held.puppet(), saver);
+            captiveSaver = saver.getGameProfile().getName();
+        }
         if (raiderId.equals(snatcherId)) {
             RaidKidnap.markCaptor(raider, false);
             if (captiveId != null && !captiveAtCamp) {
@@ -2868,7 +2878,8 @@ public final class RaidManager {
         }
         return entity instanceof net.minecraft.world.entity.player.Player
                 || entity instanceof com.alex.test.entity.NpcEntity
-                || entity instanceof net.minecraft.world.entity.animal.IronGolem;
+                || entity instanceof net.minecraft.world.entity.animal.IronGolem
+                || com.alex.test.village.golem.SmallGolem.of(entity) != null;
     }
 
     /**
@@ -2985,10 +2996,12 @@ public final class RaidManager {
         VillagerModel model = village.getModel(victim.getNpcId());
         if (model == null) return;
         captiveId = victim.getNpcId();
+        captiveSaver = null;
         capturedAt = level.getGameTime();
         model.stopMoving();
         // Seated, it would stay in its chair (sitting stops its walking every tick).
         if (victim.isChairSeated()) victim.standUpFromChair();
+        victim.endRise();
         model.setBrainSuspended(true);
         victim.setActivityLabel("taken!");
         RaidKidnap.markCaptor(raider, true);
@@ -3005,6 +3018,7 @@ public final class RaidManager {
                 Tr.c("chat.dynamicvillages.raid.captive.taken", "Kidnappers took %s! Stop them before they reach their camp.",
                         captiveName()), victim.blockPosition());
         LOGGER.info("[Raid {}] kidnappers took {}", shortId(), captiveName().getString());
+        com.alex.test.village.brain.DiaryNews.onCaptive(village, level, model, false, null);
         dirty();
     }
 
@@ -3044,7 +3058,9 @@ public final class RaidManager {
                 npc.setActivityLabel(byRescue ? "rescued" : "free");
                 if (byRescue && model.brain() != null) model.brain().needs().addWellbeing(20f);
             }
+            com.alex.test.village.brain.DiaryNews.onCaptive(village, level, model, true, captiveSaver);
         }
+        captiveSaver = null;
         if (snatcherId != null) {
             Entity snatcher = level.getEntity(snatcherId);
             if (snatcher != null) RaidKidnap.markCaptor(snatcher, false);
@@ -3191,8 +3207,10 @@ public final class RaidManager {
                 return true;
             }
         }
+        captiveSaver = player.getGameProfile().getName();
         freeCaptive(level, true, Tr.c("chat.dynamicvillages.raid.captive.rescued",
                 "%1$s freed %2$s! The kidnappers have lost their prize.", player.getName(), npc.getDisplayName()));
+        com.alex.test.village.brain.DiaryPlayer.freed(npc, player);
         return true;
     }
 
@@ -3281,10 +3299,11 @@ public final class RaidManager {
                     Tr.c("chat.dynamicvillages.raid.trophy_hung", "The %s hangs in the Town Hall. The village is prouder: +2 fame.",
                             RaidTrophies.itemFor(kind).getDescription()), null);
         }
+        // Only in the Village Log, not in chat.
         for (RaidFaction kind : change.removed()) {
-            RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GRAY,
-                    Tr.c("chat.dynamicvillages.raid.trophy_gone", "The %s no longer hangs in the Town Hall: -2 fame.",
-                            RaidTrophies.itemFor(kind).getDescription()), null);
+            VillageLog.record(village, level, VillageLog.Kind.TOWN_HALL,
+                    Tr.c("log.dynamicvillages.trophy_gone", "The %s no longer hangs in the Town Hall: -2 fame.",
+                            RaidTrophies.itemFor(kind).getDescription()), null, village.getBellPos());
         }
     }
 
@@ -3395,6 +3414,7 @@ public final class RaidManager {
         for (VillagerModel model : village.getVillagers()) {
             if (model.brain() != null) model.brain().needs().addWellbeing(result.moodChange());
         }
+        if (result.isWin()) village.afterEvents().raidWon(village, level, fighters, deaths > 0 || result == RaidResult.COSTLY);
         payFighters(result, 0);
         if (result == RaidResult.FLAWLESS || result == RaidResult.VICTORY) holdFeast(level);
         fame = Math.max(0, Math.min(RaidMath.MAX_FAME, fame + 2 * result.fameChange()));
@@ -3775,6 +3795,23 @@ public final class RaidManager {
     public int bestOmenWon() {
         ensureLoaded();
         return bestOmenWon;
+    }
+
+    /** The raid now or on its way in a few words, for the Overview; null while all is quiet. {@link #statusLine} says more. */
+    @Nullable
+    public Component alertLine() {
+        ensureLoaded();
+        if (challengeActive) return Tr.c("screen.dynamicvillages.mayor.overview.raid.now", "Raid now: %s", factionTitle(RaidFaction.CHALLENGE));
+        if (stage == Stage.IDLE || faction == null) return null;
+        Component who = factionTitle(faction);
+        return switch (stage) {
+            case WARNING -> faction == RaidFaction.CHALLENGE
+                    ? Tr.c("screen.dynamicvillages.mayor.overview.raid.soon", "Raid any moment: %s", who)
+                    : Tr.c("screen.dynamicvillages.mayor.overview.raid.tomorrow", "Raid tomorrow: %s", who);
+            case CAMP -> Tr.c("screen.dynamicvillages.mayor.overview.raid.camp", "Raiders camp nearby: %s", who);
+            case RETREAT -> Tr.c("screen.dynamicvillages.mayor.overview.raid.retreat", "Raiders on the run: %s", who);
+            default -> Tr.c("screen.dynamicvillages.mayor.overview.raid.now", "Raid now: %s", who);
+        };
     }
 
     /**

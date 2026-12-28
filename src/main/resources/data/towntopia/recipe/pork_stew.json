@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "minecraft:cooked_porkchop" },
+    { "item": "minecraft:carrot" },
+    { "item": "minecraft:bowl" }
+  ],
+  "result": {
+    "count": 1,
+    "id": "towntopia:pork_stew"
+  }
+}

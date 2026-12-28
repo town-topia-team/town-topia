@@ -68,6 +68,9 @@ public abstract class Activity {
      */
     public boolean keepsChairSeat() { return false; }
 
+    /** Every tick between its being chosen and its beginning, while the villager gets out of bed for it: keeps a place it has claimed. */
+    protected void waitsToBegin(Context ctx) {}
+
     /**
      * Whether the villager carries on with this, right now, while a player has
      * its screen open. The default stops it: it stands still, faces the player,

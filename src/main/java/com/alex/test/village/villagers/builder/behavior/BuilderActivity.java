@@ -53,6 +53,12 @@ public final class BuilderActivity extends WorkActivity {
     @Nullable private Building target;
     @Nullable private MoveActivity move;
     private int inspectTimer;
+    /** "Could not reach building" goes into the diary at most once a minute; the game time of the next one. */
+    private static final int UNREACHED_LINE_TICKS = 1200;
+    private long nextUnreachedLine;
+    /** Why an order stands still goes to his screen this often (1 s). */
+    private static final int TELL_TICKS = 20;
+    private long nextTold;
     private final BuildSiteWork building = new BuildSiteWork();
 
     /** A villager killed or discarded (not unloaded): the build work forgets it. */
@@ -80,6 +86,11 @@ public final class BuilderActivity extends WorkActivity {
             diary(ctx, "BUILDER build switched off: half-done build work stopped");
         }
         buildWasOn = buildOn;
+        // Said from here: nobody asks him why he does not work while he does something, and he looks at houses meanwhile.
+        if (ctx.level().getGameTime() >= nextTold) {
+            nextTold = ctx.level().getGameTime() + TELL_TICKS;
+            if (!BuildSiteWork.tellWhy(ctx) && WorkTrouble.noted(ctx.npc()) != WorkReason.NONE) WorkTrouble.clear(ctx.npc());
+        }
 
         // Between inspections: an ordered build, if there is one to work on now.
         if (target == null && buildOn
@@ -104,10 +115,16 @@ public final class BuilderActivity extends WorkActivity {
             move.stop(ctx);
             move = null;
             if (status == Status.FAILED) {
-                diary(ctx, "BUILDER could not reach building at "
-                        + target.getDoorPos().toShortString());
+                // With no way anywhere this comes round every other tick: one line a minute says it (12-28).
+                long now = ctx.level().getGameTime();
+                if (now >= nextUnreachedLine) {
+                    nextUnreachedLine = now + UNREACHED_LINE_TICKS;
+                    diary(ctx, "BUILDER could not reach building at "
+                            + target.getDoorPos().toShortString());
+                }
                 markVisited(ctx, target);
                 target = null;
+                building.walkFailed(ctx);
                 return Status.RUNNING;
             }
             beginInspecting(ctx);
@@ -203,6 +220,11 @@ public final class BuilderActivity extends WorkActivity {
 
     private static void diary(Context ctx, String message) {
         ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " " + message);
+    }
+
+    /** An order waits for something: noted for his screen, though there are houses to look at. */
+    public static boolean tellWhy(Context ctx) {
+        return BuildSiteWork.tellWhy(ctx);
     }
 
     /** Cheap pre-check for brain scoring. */

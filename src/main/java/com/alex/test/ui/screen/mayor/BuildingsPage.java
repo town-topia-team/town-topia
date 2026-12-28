@@ -6,6 +6,7 @@ import com.alex.test.network.MayorBuildingPayloads;
 import com.alex.test.town.BuildingInstanceEntry;
 import com.alex.test.town.BuildingStatsEntry;
 import com.alex.test.town.VillagerStatsEntry;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.stats.CrowdingBalance;
 import net.minecraft.client.gui.GuiGraphics;
@@ -17,6 +18,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import javax.annotation.Nullable;
 
 import static com.alex.test.ui.screen.mayor.MayorLook.*;
 
@@ -26,29 +28,23 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class BuildingsPage extends MayorPart {
 
-    // Type buttons, the search box, then two columns of cards like the villagers.
-    // The same 4-pixel gap separates the summary cards, the buttons, the search box and the list.
-    static final int BUILDING_GAP = 4;
-    private static final int BUILDING_CHIP_Y = INFO_SELECTOR_Y + INFO_SELECTOR_H + BUILDING_GAP;
-    private static final int BUILDING_CHIP_H = 17;
-    private static final int BUILDING_SEARCH_Y = BUILDING_CHIP_Y + BUILDING_CHIP_H + BUILDING_GAP;
-    private static final int BUILDING_SEARCH_H = 16;
-    private static final int BUILDING_LIST_Y = BUILDING_SEARCH_Y + BUILDING_SEARCH_H + BUILDING_GAP;
-    private static final int BUILDING_ROW_H = 23;
-    private static final int FULL_BUILDING_ROWS = 6;
+    /** A building's card in the list and the gap under it, at the least. */
+    private static final int ROW_STEP = 23;
     private static final int PROBLEM_BUTTON_H = 12;
     /** Where the facts start in a building's card, below its name and place. */
     private static final int DETAIL_BODY_OFFSET = 37;
     private static final int DETAIL_LINE_H = 11;
-    private static final int FULL_DETAIL_LINES = (FULL_DETAIL_H - DETAIL_BODY_OFFSET - 3) / DETAIL_LINE_H;
+    /** Free under the last line of facts. */
+    private static final int DETAIL_BOTTOM = 3;
     private static final int HEADER_STAT_GAP = 14;
 
-    /** The type buttons. The Town Hall and guard posts (OTHER) have no button of their own; they show under All. */
+    /** The type buttons; together they hold every building, so their counts add up to All. */
     private static final BuildingInstanceEntry.Category[] CATEGORIES = {
             null,
             BuildingInstanceEntry.Category.HOUSE,
             BuildingInstanceEntry.Category.WORK,
-            BuildingInstanceEntry.Category.STORAGE};
+            BuildingInstanceEntry.Category.STORAGE,
+            BuildingInstanceEntry.Category.OTHER};
 
     /**
      * A line of a building's facts, with an optional value on the right and a
@@ -69,36 +65,28 @@ final class BuildingsPage extends MayorPart {
     private BuildingInstanceEntry.Category categoryFilter;
     /** What is typed in the search box. */
     private String searchText = "";
-    private int listScroll;
     private int selected = -1;
     private int detailScroll;
 
     /** The list of cards. */
-    final ScrollList list = new ScrollList() {
+    final CardList list = new CardList(COLUMNS, ROW_STEP) {
         @Override public boolean shown() { return screen.tab() == MayorStatsScreen.Tab.INFO && infoTab.buildingListShown(); }
-        @Override public int x() { return left() + CONTENT_X + 6; }
-        @Override public int y() { return top() + BUILDING_LIST_Y; }
-        @Override public int width() { return listW(true); }
-        @Override public int height() { return listH(); }
-        @Override public boolean sideBar() { return true; }
-        @Override public int scroll() { return listScroll; }
-        @Override public void setScroll(int value) { listScroll = value; }
-        @Override public int maxScroll() { return listMaxScroll(); }
-        @Override public int thumbHeight() { return sideThumbHeight(listH(), visibleRows(), gridRows(shownBuildings().size())); }
+        @Override Box area() { return belowBox(searchBox()); }
+        @Override int size() { return shownBuildings().size(); }
     };
 
     /** One building's facts. */
     final ScrollList detail = new ScrollList() {
         @Override public boolean shown() { return screen.tab() == MayorStatsScreen.Tab.INFO && infoTab.buildingDetailShown(); }
-        @Override public int x() { return left() + CONTENT_X + 6; }
-        @Override public int y() { return top() + DETAIL_Y; }
-        @Override public int width() { return listW(true); }
-        @Override public int height() { return detailH(); }
+        @Override public int x() { return detailRoom().x(); }
+        @Override public int y() { return detailRoom().y(); }
+        @Override public int width() { return detailRoom().w() - MayorLayout.SCROLLBAR_GAP - MayorLayout.SCROLLBAR_W; }
+        @Override public int height() { return detailRoom().h(); }
         @Override public boolean sideBar() { return true; }
         @Override public int scroll() { return detailScroll; }
         @Override public void setScroll(int value) { detailScroll = value; }
         @Override public int maxScroll() { return Math.max(0, detailLineCount() - visibleLines()); }
-        @Override public int thumbHeight() { return sideThumbHeight(detailH(), visibleLines(), detailLineCount()); }
+        @Override public int thumbHeight() { return MayorLayout.thumb(detailRoom().h(), visibleLines(), detailLineCount()); }
     };
 
     BuildingsPage(MayorStatsScreen screen, InfoTab infoTab) {
@@ -108,15 +96,14 @@ final class BuildingsPage extends MayorPart {
 
     /** The search box over the list; the screen adds it as a widget (it calls this from its init). */
     EditBox makeSearch() {
-        EditBox search = new EditBox(font, left() + CONTENT_X + 6,
-                top() + BUILDING_SEARCH_Y, innerW(), BUILDING_SEARCH_H,
+        EditBox search = new EditBox(font, searchBox().x(), searchBox().y(), searchBox().w(), searchBox().h(),
                 Tr.c("screen.dynamicvillages.mayor.search_buildings", "Search buildings"));
         search.setHint(Tr.c("screen.dynamicvillages.mayor.search_by_name_place_or_villager", "Search by name, place or villager..."));
         search.setMaxLength(128);
         search.setValue(searchText);
         search.setResponder(value -> {
             searchText = value;
-            listScroll = 0;
+            list.toTop();
         });
         return search;
     }
@@ -137,33 +124,30 @@ final class BuildingsPage extends MayorPart {
     }
 
     // ---------------------------------------------------------------------
-    // Fitting small screens
+    // Where things are
     // ---------------------------------------------------------------------
 
-    private int visibleRows() {
-        return FULL_BUILDING_ROWS - screen.rowsLost(BUILDING_ROW_H, FULL_BUILDING_ROWS, 2);
+    /** The type buttons, under the tab's two buttons. */
+    private Box typeRow() {
+        return underBox(barBox(), SUBNAV_H);
     }
 
-    private int listH() {
-        return BUILDING_ROW_H * visibleRows() + 2;
+    private Box typeButton(int index) {
+        return layout().share(typeRow(), index, CATEGORIES.length);
     }
 
+    private Box searchBox() {
+        return underBox(typeRow(), SUBNAV_H);
+    }
+
+    /** One building's card, its scrollbar's place included. */
+    private Box detailRoom() {
+        return belowBox(infoTab.navRow());
+    }
+
+    /** The lines of facts the card shows at a time. */
     private int visibleLines() {
-        return FULL_DETAIL_LINES - screen.rowsLost(DETAIL_LINE_H, FULL_DETAIL_LINES, 3);
-    }
-
-    private int detailH() {
-        return FULL_DETAIL_H - (FULL_DETAIL_LINES - visibleLines()) * DETAIL_LINE_H;
-    }
-
-    /** How much shorter the window is drawn on the list page. */
-    int listCut() {
-        return (FULL_BUILDING_ROWS - visibleRows()) * BUILDING_ROW_H;
-    }
-
-    /** How much shorter the window is drawn on a building's page. */
-    int detailCut() {
-        return (FULL_DETAIL_LINES - visibleLines()) * DETAIL_LINE_H;
+        return Math.max(1, MayorLayout.lines(detailRoom().h(), DETAIL_BODY_OFFSET, DETAIL_LINE_H, DETAIL_BOTTOM));
     }
 
     // ---------------------------------------------------------------------
@@ -189,17 +173,6 @@ final class BuildingsPage extends MayorPart {
         int count = 0;
         for (BuildingInstanceEntry entry : instances()) if (entry.category() == category) count++;
         return count;
-    }
-
-    /** The type buttons fill exactly the width of the search box; the last one takes the leftover pixels. */
-    int categoryButtonW(int index) {
-        int width = (innerW() - BUILDING_GAP * (CATEGORIES.length - 1)) / CATEGORIES.length;
-        if (index < CATEGORIES.length - 1) return width;
-        return innerW() - (CATEGORIES.length - 1) * (width + BUILDING_GAP);
-    }
-
-    private int categoryButtonX(int index) {
-        return left() + CONTENT_X + 6 + index * (categoryButtonW(0) + BUILDING_GAP);
     }
 
     /** What a row says on its right: the problem when there is one, else beds or "Working". */
@@ -241,10 +214,6 @@ final class BuildingsPage extends MayorPart {
         return shown;
     }
 
-    private int listMaxScroll() {
-        return Math.max(0, gridRows(shownBuildings().size()) - visibleRows());
-    }
-
     /** The list, or the open building's page. */
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
         if (selected >= instances().size()) selected = -1;
@@ -253,85 +222,55 @@ final class BuildingsPage extends MayorPart {
     }
 
     private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + 6;
-
         for (int i = 0; i < CATEGORIES.length; i++) {
-            BuildingInstanceEntry.Category category = CATEGORIES[i];
-            int count = categoryCount(category);
-            int bx = categoryButtonX(i);
-            int by = top() + BUILDING_CHIP_Y;
-            int bw = categoryButtonW(i);
-            boolean on = categoryFilter == category;
-            boolean hovered = count > 0 && inside(mouseX, mouseY, bx, by, bw, BUILDING_CHIP_H);
-            graphics.fill(bx, by, bx + bw, by + BUILDING_CHIP_H, PANEL_BORDER);
-            graphics.fill(bx + 1, by + 1, bx + bw - 1, by + BUILDING_CHIP_H - 1,
-                    on ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
-            if (on) graphics.fill(bx + 1, by + BUILDING_CHIP_H - 2, bx + bw - 1, by + BUILDING_CHIP_H, ACCENT);
-            String label = categoryLabel(category) + " " + count;
-            graphics.drawString(font, label, bx + (bw - font.width(label)) / 2, by + (BUILDING_CHIP_H - 8) / 2,
-                    on ? TEXT : count > 0 ? MUTED : 0xFF5A5A5A, false);
+            int count = categoryCount(CATEGORIES[i]);
+            drawBarButton(graphics, typeButton(i), null, categoryLabel(CATEGORIES[i]) + " " + count,
+                    categoryFilter == CATEGORIES[i], count > 0, mouseX, mouseY);
         }
 
-        int y = top() + BUILDING_LIST_Y;
         List<Integer> shown = shownBuildings();
-        int totalRows = gridRows(shown.size());
-        int maxScroll = Math.max(0, totalRows - visibleRows());
-        int listW = listW(maxScroll > 0);
-        int cardW = cardWidth(listW);
-        drawListFrame(graphics, x, y, listW, listH());
-        listScroll = Math.min(listScroll, maxScroll);
+        list.drawFrame(graphics);
+        for (int i = list.first(); i < list.end(); i++) {
+            BuildingInstanceEntry entry = instances().get(shown.get(i));
+            Box card = list.card(i);
+            Box red = problemButton(entry, card);
+            boolean onProblem = red != null && inside(mouseX, mouseY, red);
+            boolean hovered = !onProblem && inside(mouseX, mouseY, card);
+            graphics.fill(card.x(), card.y(), card.right(), card.bottom(), hovered ? ROW_HOVER : ROW);
+            graphics.renderFakeItem(icon(entry.iconItemId()), card.x() + 4, card.y() + (card.h() - 16) / 2);
 
-        graphics.enableScissor(x + 1, y + 1, x + listW - 1, y + listH() - 1);
-        for (int row = 0; row < visibleRows(); row++) {
-            for (int column = 0; column < VILLAGER_COLUMNS; column++) {
-                int position = (listScroll + row) * VILLAGER_COLUMNS + column;
-                if (position >= shown.size()) break;
-                BuildingInstanceEntry entry = instances().get(shown.get(position));
-                int cardX = cardX(x, column, cardW);
-                int cardY = cardY(row);
-                int cardH = cardHeight(row);
-                boolean onProblem = problemButtonAt(entry, cardX, cardY, cardW, cardH, mouseX, mouseY);
-                boolean hovered = !onProblem && inside(mouseX, mouseY, cardX, cardY, cardW, cardH);
-                graphics.fill(cardX, cardY, cardX + cardW, cardY + cardH, hovered ? ROW_HOVER : ROW);
-                graphics.renderFakeItem(icon(entry.iconItemId()), cardX + 3, cardY + (cardH - 16) / 2);
-
-                int textX = cardX + 22;
-                int textRight = cardX + cardW - 5;
-                String problem = problemLabel(entry);
-                if (problem != null) {
-                    // Dark red with light red text: still clearly a button, without shouting.
-                    int buttonW = font.width(shownProblem(problem)) + 8;
-                    int buttonX = textRight - buttonW;
-                    int buttonY = cardY + (cardH - PROBLEM_BUTTON_H) / 2;
-                    graphics.fill(buttonX, buttonY, buttonX + buttonW, buttonY + PROBLEM_BUTTON_H,
-                            onProblem ? 0xFFE07A6E : 0xFF9A3B33);
-                    graphics.fill(buttonX + 1, buttonY + 1, buttonX + buttonW - 1, buttonY + PROBLEM_BUTTON_H - 1,
-                            onProblem ? 0xFF7E2B25 : 0xFF4A1C19);
-                    graphics.drawString(font, shownProblem(problem), buttonX + 4, buttonY + 2,
-                            onProblem ? 0xFFFFFFFF : 0xFFF2A39A, false);
-                    textRight = buttonX - 4;
-                } else if (entry.hasBeds()) {
-                    String beds = Tr.s("screen.dynamicvillages.mayor.beds_count", "%1$s/%2$s beds", entry.residents().size(), entry.capacity());
-                    graphics.drawString(font, beds, textRight - font.width(beds), cardY + (cardH - 8) / 2,
-                            MUTED, false);
-                    textRight -= font.width(beds) + 4;
+            int textX = card.x() + 24;
+            int textRight = card.right() - 5;
+            if (red != null) {
+                // Dark red with light red text: still clearly a button, without shouting.
+                graphics.fill(red.x(), red.y(), red.right(), red.bottom(), onProblem ? 0xFFE07A6E : 0xFF9A3B33);
+                graphics.fill(red.x() + 1, red.y() + 1, red.right() - 1, red.bottom() - 1,
+                        onProblem ? 0xFF7E2B25 : 0xFF4A1C19);
+                graphics.drawString(font, shownProblem(problemLabel(entry)), red.x() + 4, red.y() + 2,
+                        onProblem ? 0xFFFFFFFF : 0xFFF2A39A, false);
+                textRight = red.x() - 4;
+            } else {
+                String state = statusLabel(entry);
+                // "Working" only beside a whole name: all is well, so the name comes first.
+                int nameW = font.width(entry.type());
+                if (entry.hasBeds() || textX + nameW + 6 + font.width(state) <= textRight) {
+                    graphics.drawString(font, state, textRight - font.width(state), card.y() + (card.h() - 8) / 2,
+                            entry.hasBeds() ? MUTED : ACCENT, false);
+                    textRight -= font.width(state) + 4;
                 }
-                graphics.drawString(font, trim(entry.type(), textRight - textX), textX, cardY + 2, TEXT, false);
-                graphics.drawString(font, trim(position(entry.door()), textRight - textX), textX, cardY + 12,
-                        DIM, false);
             }
+            int textY = twoLinesY(card, 10);
+            graphics.drawString(font, trim(entry.type(), textRight - textX), textX, textY, TEXT, false);
+            graphics.drawString(font, trim(position(entry.door()), textRight - textX), textX, textY + 10, DIM, false);
         }
-        graphics.disableScissor();
 
-        if (instances().isEmpty()) {
-            drawEmpty(graphics, x, y, listW, listH(), Tr.s("screen.dynamicvillages.mayor.no_buildings_yet", "No buildings yet"));
-        } else if (shown.isEmpty()) {
-            drawEmpty(graphics, x, y, listW, listH(), Tr.s("screen.dynamicvillages.mayor.no_buildings_found", "No buildings found"));
+        if (shown.isEmpty()) {
+            Box frame = list.frame();
+            drawEmpty(graphics, frame.x(), frame.y(), frame.w(), frame.h(), instances().isEmpty()
+                    ? Tr.s("screen.dynamicvillages.mayor.no_buildings_yet", "No buildings yet")
+                    : Tr.s("screen.dynamicvillages.mayor.no_buildings_found", "No buildings found"));
         }
-        if (maxScroll > 0) {
-            drawSideScrollbar(graphics, x + listW + SHOP_SCROLLBAR_GAP, y, listH(),
-                    listScroll, maxScroll, visibleRows(), totalRows);
-        }
+        list.drawBar(graphics);
     }
 
     /** The red button's text for a building with something wrong, or null when all is well. */
@@ -354,21 +293,13 @@ final class BuildingsPage extends MayorPart {
         };
     }
 
-    private int cardHeight(int row) {
-        return BUILDING_ROW_H - (row == visibleRows() - 1 ? 0 : 2);
-    }
-
-    private int cardY(int row) {
-        return top() + BUILDING_LIST_Y + 1 + row * BUILDING_ROW_H;
-    }
-
-    private boolean problemButtonAt(BuildingInstanceEntry entry, int cardX, int cardY, int cardW, int cardH,
-                                    double mouseX, double mouseY) {
+    /** A card's red button, or null when nothing is wrong with the building. */
+    @Nullable
+    private Box problemButton(BuildingInstanceEntry entry, Box card) {
         String problem = problemLabel(entry);
-        if (problem == null) return false;
-        int buttonW = font.width(shownProblem(problem)) + 8;
-        int buttonX = cardX + cardW - 5 - buttonW;
-        return inside(mouseX, mouseY, buttonX, cardY + (cardH - PROBLEM_BUTTON_H) / 2, buttonW, PROBLEM_BUTTON_H);
+        if (problem == null) return null;
+        int w = font.width(shownProblem(problem)) + 8;
+        return new Box(card.right() - 5 - w, card.y() + (card.h() - PROBLEM_BUTTON_H) / 2, w, PROBLEM_BUTTON_H);
     }
 
     void renderProblemTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -386,41 +317,16 @@ final class BuildingsPage extends MayorPart {
                 mouseX, mouseY);
     }
 
-    /** The mod's usual scrollbar: a 4-wide track beside the list, not inside it. */
-    private static void drawSideScrollbar(GuiGraphics graphics, int x, int y, int height,
-                                          int scroll, int maxScroll, int visible, int total) {
-        int thumbH = sideThumbHeight(height, visible, total);
-        int thumbY = y + (height - thumbH) * scroll / maxScroll;
-        graphics.fill(x, y, x + SHOP_SCROLLBAR_W, y + height, 0xFF333333);
-        graphics.fill(x, thumbY, x + SHOP_SCROLLBAR_W, thumbY + thumbH, 0xFF888888);
-    }
-
-    private static int sideThumbHeight(int height, int visible, int total) {
-        return Math.max(18, height * visible / Math.max(1, total));
-    }
-
     /**
      * The card under the cursor: {index into the snapshot, 1 when on its red button else 0},
      * or null.
      */
     private int[] cardAt(double mouseX, double mouseY) {
-        int x = left() + CONTENT_X + 6;
-        List<Integer> shown = shownBuildings();
-        int cardW = cardWidth(listW(listMaxScroll() > 0));
-        for (int row = 0; row < visibleRows(); row++) {
-            for (int column = 0; column < VILLAGER_COLUMNS; column++) {
-                int position = (listScroll + row) * VILLAGER_COLUMNS + column;
-                if (position >= shown.size()) return null;
-                int cardX = cardX(x, column, cardW);
-                int cardY = cardY(row);
-                int cardH = cardHeight(row);
-                if (!inside(mouseX, mouseY, cardX, cardY, cardW, cardH)) continue;
-                int index = shown.get(position);
-                boolean button = problemButtonAt(instances().get(index), cardX, cardY, cardW, cardH, mouseX, mouseY);
-                return new int[]{index, button ? 1 : 0};
-            }
-        }
-        return null;
+        int position = list.at(mouseX, mouseY);
+        if (position < 0) return null;
+        int index = shownBuildings().get(position);
+        Box red = problemButton(instances().get(index), list.card(position));
+        return new int[]{index, red != null && inside(mouseX, mouseY, red) ? 1 : 0};
     }
 
     // ---------------------------------------------------------------------
@@ -430,8 +336,10 @@ final class BuildingsPage extends MayorPart {
     /**
      * "Manage beds" for a house or the Town Hall (the Mayor's bed can be picked, 10-24), "Inspect beds" for a
      * Barracks, "Manage storage" for a storage room, "Manage mine" for a mine, "Manage Butchery" for a Butchery,
-     * "Manage Ranch" for a Ranch (10-24), "Manage Dig Site" for a Dig Site and "Manage Tavern" for a Tavern (12-21), "Open the map" for a Map Room,
-     * else null.
+     * "Manage Ranch" for a Ranch (10-24), "Manage Dig Site" for a Dig Site and "Manage Tavern" for a Tavern (12-21),
+     * "Manage Kitchen" for a Kitchen (12-26), "Open the Forge" for a Forge (12-27), "Open the Workshop" for a Golem
+     * Workshop, "Open the School" for a School, "Open the Library" for a Library and "Open the Stall" for a
+     * Merchant Stall (12-28), "Open the map" for a Map Room, else null.
      */
     private static String manageLabel(BuildingInstanceEntry entry) {
         if (entry.barracks()) return Tr.s("screen.dynamicvillages.mayor.inspect_beds", "Inspect beds");
@@ -442,6 +350,13 @@ final class BuildingsPage extends MayorPart {
         if (isRanch(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_ranch", "Manage Ranch");
         if (isDigSite(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_dig_site", "Manage Dig Site");
         if (isTavern(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_tavern", "Manage Tavern");
+        if (isInfirmary(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_infirmary", "Open the Infirmary");
+        if (isKitchen(entry)) return Tr.s("screen.dynamicvillages.mayor.manage_kitchen", "Manage Kitchen");
+        if (isForge(entry)) return Tr.s("screen.dynamicvillages.mayor.open_forge", "Open the Forge");
+        if (isGolemWorkshop(entry)) return Tr.s("screen.dynamicvillages.mayor.open_golem_workshop", "Open the Workshop");
+        if (isSchool(entry)) return Tr.s("screen.dynamicvillages.mayor.open_school", "Open the School");
+        if (isLibrary(entry)) return Tr.s("screen.dynamicvillages.mayor.open_library", "Open the Library");
+        if (isStall(entry)) return Tr.s("screen.dynamicvillages.mayor.open_stall", "Open the Stall");
         if (isMapRoom(entry)) return Tr.s("screen.dynamicvillages.mayor.open_village_map", "Open the map");
         return null;
     }
@@ -483,6 +398,39 @@ final class BuildingsPage extends MayorPart {
     }
 
     /** By its icon, like {@link #isMine}. */
+    private static boolean isInfirmary(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":infirmary").equals(entry.iconItemId());
+    }
+
+    private static boolean isForge(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":forge").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isGolemWorkshop(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":golem_workshop").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isSchool(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":school").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isLibrary(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":library").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
+    private static boolean isStall(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":stall").equals(entry.iconItemId());
+    }
+
+    private static boolean isKitchen(BuildingInstanceEntry entry) {
+        return (DynamicVillages.MODID + ":kitchen").equals(entry.iconItemId());
+    }
+
+    /** By its icon, like {@link #isMine}. */
     private static boolean isMapRoom(BuildingInstanceEntry entry) {
         return (DynamicVillages.MODID + ":map_room").equals(entry.iconItemId());
     }
@@ -490,14 +438,6 @@ final class BuildingsPage extends MayorPart {
     /** By its icon, like {@link #isMine}. Its beds open the bed screen, though it has no capacity of its own. */
     private static boolean isTownHall(BuildingInstanceEntry entry) {
         return (DynamicVillages.MODID + ":town_hall").equals(entry.iconItemId());
-    }
-
-    private int manageWidth(String label) {
-        return font.width(label) + 20;
-    }
-
-    private int manageX(String label) {
-        return left() + CONTENT_X + 6 + innerW() - 72 - 4 - manageWidth(label);
     }
 
     /** One building's page: Back, Manage beds and Locate on top, its facts in the card. */
@@ -508,44 +448,22 @@ final class BuildingsPage extends MayorPart {
             return;
         }
         BuildingInstanceEntry entry = instances.get(selected);
-        int x = left() + CONTENT_X + 6;
-        int y = top() + INFO_LIST_Y;
-        int width = innerW();
-
         // Same buttons as a villager's page.
-        boolean backHovered = inside(mouseX, mouseY, x, y, 66, SUBNAV_H);
-        graphics.fill(x, y, x + 66, y + SUBNAV_H, PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + 65, y + SUBNAV_H - 1, backHovered ? ROW_HOVER : ROW);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
         String manage = manageLabel(entry);
-        if (manage != null) {
-            int manageX = manageX(manage);
-            int manageW = manageWidth(manage);
-            boolean manageHovered = inside(mouseX, mouseY, manageX, y, manageW, SUBNAV_H);
-            boolean refused = manageRefused(entry);
-            graphics.fill(manageX, y, manageX + manageW, y + SUBNAV_H, PANEL_BORDER);
-            graphics.fill(manageX + 1, y + 1, manageX + manageW - 1, y + SUBNAV_H - 1,
-                    refused ? ROW : manageHovered ? ROW_HOVER : ROW_SELECTED);
-            graphics.drawString(font, manage, manageX + (manageW - font.width(manage)) / 2, y + 5,
-                    refused ? MUTED : TEXT, false);
-            if (refused && manageHovered) {
-                screen.setDeferredTooltip(font.split(Component.literal(menu.byBook() ? Tr.s(
-                        "screen.dynamicvillages.mayor.manage_by_book", "Visit the Mayor to open this room.") : Tr.s(
-                        "screen.dynamicvillages.mayor.storage_not_trusted",
-                        "Only people %s trusts may open the storage room.", MayorStatsScreen.ownerName(menu))), 200));
-            }
+        boolean refused = manageRefused(entry);
+        infoTab.drawNav(graphics, manage, refused, mouseX, mouseY);
+        if (manage != null && refused && inside(mouseX, mouseY, infoTab.manageButton(manage))) {
+            screen.setDeferredTooltip(font.split(Component.literal(menu.byBook() ? Tr.s(
+                    "screen.dynamicvillages.mayor.manage_by_book", "Visit the Mayor to open this room.") : Tr.s(
+                    "screen.dynamicvillages.mayor.storage_not_trusted",
+                    "Only people %s trusts may open the storage room.", MayorStatsScreen.ownerName(menu))), 200));
         }
-        int locateX = x + width - 72;
-        boolean locateHovered = inside(mouseX, mouseY, locateX, y, 72, SUBNAV_H);
-        graphics.fill(locateX, y, locateX + 72, y + SUBNAV_H, PANEL_BORDER);
-        graphics.fill(locateX + 1, y + 1, locateX + 71, y + SUBNAV_H - 1,
-                locateHovered ? ROW_HOVER : ROW_SELECTED);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2, y + 5, TEXT, false);
 
-        int cardY = top() + DETAIL_Y;
+        Box room = detailRoom();
+        int cardY = room.y();
         int cardW = detailCardW();
-        drawListFrame(graphics, x, cardY, cardW, detailH());
-        int textX = x + 9;
+        drawListFrame(graphics, room.x(), cardY, cardW, room.h());
+        int textX = room.x() + 9;
         int textW = detailTextW();
         // Status and room tiles line up on the right; hover one to learn what it means.
         List<HeaderStat> stats = headerStats(entry);
@@ -592,8 +510,8 @@ final class BuildingsPage extends MayorPart {
             }
         }
         if (maxScroll > 0) {
-            drawSideScrollbar(graphics, x + cardW + SHOP_SCROLLBAR_GAP, cardY, detailH(),
-                    detailScroll, maxScroll, visibleLines(), lines.size());
+            drawScrollbar(graphics, new Box(room.right() - MayorLayout.SCROLLBAR_W, cardY, MayorLayout.SCROLLBAR_W, room.h()),
+                    MayorLayout.thumb(room.h(), visibleLines(), lines.size()), detailScroll, maxScroll);
         }
     }
 
@@ -631,9 +549,9 @@ final class BuildingsPage extends MayorPart {
         List<BuildingInstanceEntry> instances = instances();
         if (selected < 0 || selected >= instances.size()) return;
         List<HeaderStat> stats = headerStats(instances.get(selected));
-        int textX = left() + CONTENT_X + 6 + 9;
+        int textX = detailRoom().x() + 9;
         int[] xs = headerStatXs(stats, textX + detailTextW());
-        int cardY = top() + DETAIL_Y;
+        int cardY = detailRoom().y();
         for (int i = 0; i < stats.size(); i++) {
             if (inside(mouseX, mouseY, xs[i] - 2, cardY + 5, headerStatW(stats.get(i)) + 4, 24)) {
                 // Each paragraph wraps on its own; an empty one leaves a blank line.
@@ -651,13 +569,12 @@ final class BuildingsPage extends MayorPart {
     /** Whether the chosen building's facts need the scrollbar, measured at the narrow width. */
     private boolean detailScrolls() {
         if (selected < 0 || selected >= instances().size()) return false;
-        return facts(instances().get(selected), listW(true) - 18).size()
-                > visibleLines();
+        return facts(instances().get(selected), detail.width() - 18).size() > visibleLines();
     }
 
     /** The building card, like the lists, takes the scrollbar's place when it has none. */
     private int detailCardW() {
-        return listW(detailScrolls());
+        return detailScrolls() ? detail.width() : detailRoom().w();
     }
 
     private int detailTextW() {
@@ -827,11 +744,10 @@ final class BuildingsPage extends MayorPart {
 
     private boolean clickList(double mouseX, double mouseY) {
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (inside(mouseX, mouseY, categoryButtonX(i), top() + BUILDING_CHIP_Y,
-                    categoryButtonW(i), BUILDING_CHIP_H)) {
+            if (inside(mouseX, mouseY, typeButton(i))) {
                 if (categoryCount(CATEGORIES[i]) > 0) {
                     categoryFilter = CATEGORIES[i];
-                    listScroll = 0;
+                    list.toTop();
                 }
                 return true;
             }
@@ -857,14 +773,12 @@ final class BuildingsPage extends MayorPart {
         List<BuildingInstanceEntry> instances = instances();
         if (selected < 0 || selected >= instances.size()) return false;
         BuildingInstanceEntry entry = instances.get(selected);
-        int x = left() + CONTENT_X + 6;
-        int y = top() + INFO_LIST_Y;
-        if (inside(mouseX, mouseY, x, y, 66, SUBNAV_H)) {
+        if (inside(mouseX, mouseY, infoTab.backButton())) {
             selected = -1;
             return true;
         }
         String manage = manageLabel(entry);
-        if (manage != null && inside(mouseX, mouseY, manageX(manage), y, manageWidth(manage), SUBNAV_H)) {
+        if (manage != null && inside(mouseX, mouseY, infoTab.manageButton(manage))) {
             if (manageRefused(entry)) return true;
             PacketDistributor.sendToServer(entry.hasBeds() || isTownHall(entry)
                     ? new MayorBuildingPayloads.OpenHouse(menu.mayorId(), entry.id())
@@ -873,18 +787,25 @@ final class BuildingsPage extends MayorPart {
                     : isRanch(entry) ? new MayorBuildingPayloads.OpenRanch(menu.mayorId(), entry.id())
                     : isDigSite(entry) ? new MayorBuildingPayloads.OpenDigSite(menu.mayorId(), entry.id())
                     : isTavern(entry) ? new MayorBuildingPayloads.OpenTavern(menu.mayorId(), entry.id())
+                    : isInfirmary(entry) ? new MayorBuildingPayloads.OpenInfirmary(menu.mayorId(), entry.id())
+                    : isKitchen(entry) ? new MayorBuildingPayloads.OpenKitchen(menu.mayorId(), entry.id())
+                    : isForge(entry) ? new MayorBuildingPayloads.OpenForge(menu.mayorId(), entry.id())
+                    : isGolemWorkshop(entry) ? new MayorBuildingPayloads.OpenGolemWorkshop(menu.mayorId(), entry.id())
+                    : isSchool(entry) ? new MayorBuildingPayloads.OpenSchool(menu.mayorId(), entry.id())
+                    : isLibrary(entry) ? new MayorBuildingPayloads.OpenLibrary(menu.mayorId(), entry.id())
+                    : isStall(entry) ? new MayorBuildingPayloads.OpenStall(menu.mayorId(), entry.id())
                     : isMapRoom(entry) ? new MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.of(entry.id()))
                     : new MayorBuildingPayloads.OpenStorage(menu.mayorId(), entry.id()));
             return true;
         }
-        if (inside(mouseX, mouseY, x + innerW() - 72, y, 72, SUBNAV_H)) {
+        if (inside(mouseX, mouseY, infoTab.locateButton())) {
             PacketDistributor.sendToServer(new MayorBuildingPayloads.Locate(menu.mayorId(), entry.id(), entry.door()));
             return true;
         }
         // A resident's line opens that villager.
-        int textX = x + 9;
+        int textX = detailRoom().x() + 9;
         int textW = detailTextW();
-        int bodyY = top() + DETAIL_Y + DETAIL_BODY_OFFSET;
+        int bodyY = detailRoom().y() + DETAIL_BODY_OFFSET;
         if (inside(mouseX, mouseY, textX - 2, bodyY - 2, textW + 4, visibleLines() * DETAIL_LINE_H)) {
             List<DetailLine> lines = facts(entry, textW);
             int index = detailScroll + ((int) mouseY - bodyY + 2) / DETAIL_LINE_H;

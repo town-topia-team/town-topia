@@ -100,6 +100,11 @@ public final class RangePracticeActivity extends Activity {
     }
 
     @Override
+    protected void waitsToBegin(Context ctx) {
+        if (session != null) ArcheryLanes.renew(ctx.level(), session.target(), session.stand(), ctx.model().npcId);
+    }
+
+    @Override
     protected Status tick(Context ctx) {
         NpcEntity npc = ctx.npc();
         VillagerStats needs = ctx.brain().needs();

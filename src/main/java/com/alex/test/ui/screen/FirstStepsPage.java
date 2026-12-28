@@ -92,10 +92,11 @@ public final class FirstStepsPage {
     // The words
     // ---------------------------------------------------------------------
 
-    private static ItemStack icon(FirstStep step) {
+    public static ItemStack icon(FirstStep step) {
         return new ItemStack(switch (step) {
             case STORAGE -> ModItems.STORAGE_ROOM.get();
             case BEDS -> Items.RED_BED;
+            case BOARD -> ModItems.VILLAGE_BOARD.get();
             case FARMER -> ModItems.FARMER_TOKEN.get();
             case COOK -> ModItems.COOK_TOKEN.get();
             case GUARD -> ModItems.GUARD_TOKEN.get();
@@ -106,10 +107,11 @@ public final class FirstStepsPage {
         });
     }
 
-    private static String title(FirstStep step) {
+    public static String title(FirstStep step) {
         return switch (step) {
             case STORAGE -> Tr.s("guide.dynamicvillages.steps.storage", "Set up a storage room");
             case BEDS -> Tr.s("guide.dynamicvillages.steps.beds", "A bed for everyone");
+            case BOARD -> Tr.s("guide.dynamicvillages.steps.board", "Put up the Village Board");
             case FARMER -> Tr.s("guide.dynamicvillages.steps.farmer", "Hire a Farmer");
             case COOK -> Tr.s("guide.dynamicvillages.steps.cook", "Hire a Cook");
             case GUARD -> Tr.s("guide.dynamicvillages.steps.guard", "Hire a Guard");
@@ -120,12 +122,14 @@ public final class FirstStepsPage {
         };
     }
 
-    private static String why(FirstStep step) {
+    public static String why(FirstStep step) {
         return switch (step) {
             case STORAGE -> Tr.s("guide.dynamicvillages.steps.storage.why",
                     "Villagers keep what they make here and take what they need.");
             case BEDS -> Tr.s("guide.dynamicvillages.steps.beds.why",
                     "Everyone wants a home to sleep in at night.");
+            case BOARD -> Tr.s("guide.dynamicvillages.steps.board.why",
+                    "People who want to live here hang their letters on it.");
             case FARMER -> Tr.s("guide.dynamicvillages.steps.farmer.why",
                     "Plants and harvests the fields of your village.");
             case COOK -> Tr.s("guide.dynamicvillages.steps.cook.why",
@@ -143,16 +147,18 @@ public final class FirstStepsPage {
         };
     }
 
-    private static String how(FirstStep step) {
+    public static String how(FirstStep step) {
         return switch (step) {
             case STORAGE -> Tr.s("guide.dynamicvillages.steps.storage.how",
                     "Buy a Storage token from the Mayor. Hang it in an item frame next to the door of a room with chests.");
             case BEDS -> Tr.s("guide.dynamicvillages.steps.beds.how",
                     "Buy a House token, put beds in a room and hang the token next to its door. Villagers pick a bed on their first night.");
+            case BOARD -> Tr.s("guide.dynamicvillages.steps.board.how",
+                    "It lies in the gift chest of a new village, or the Mayor gives you one on the Overview. Place it inside your village and right click it.");
             case FARMER -> Tr.s("guide.dynamicvillages.steps.farmer.how",
                     "Buy a Farmer token, hold it and right click a villager.");
             case COOK -> Tr.s("guide.dynamicvillages.steps.cook.how",
-                    "Build a Kitchen first: a room with a furnace and a crafting table, and its token next to the door. Then give a villager a Cook token.");
+                    "Build a Kitchen first: a room with a campfire and a crafting table, and its token next to the door. A campfire needs no fuel. Then give a villager a Cook token.");
             case GUARD -> Tr.s("guide.dynamicvillages.steps.guard.how",
                     "Buy a Guard token, hold it and right click a villager.");
             case TRADESMAN -> Tr.s("guide.dynamicvillages.steps.tradesman.how",
@@ -170,7 +176,7 @@ public final class FirstStepsPage {
     private static String wiki(FirstStep step) {
         return TownTopiaWiki.HOME + switch (step) {
             case STORAGE, BEDS, LEARNING, TAVERN -> "buildings/";
-            case FARMER, COOK, TRADESMAN -> "jobs/";
+            case BOARD, FARMER, COOK, TRADESMAN -> "jobs/";
             case GUARD, RAID -> "defending-your-village/";
         };
     }

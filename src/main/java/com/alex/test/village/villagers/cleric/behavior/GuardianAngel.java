@@ -44,7 +44,20 @@ public final class GuardianAngel {
     private static final String TAG_DAY = "ClericGuardianDay";
     private static final String TAG_COUNT = "ClericGuardianCount";
 
+    /** Clerics who saved somebody and have not made the sign for it yet, and since when. */
+    private static final java.util.Map<java.util.UUID, Long> SIGN_DUE = new java.util.HashMap<>();
+    private static final int SIGN_WITHIN_TICKS = 60;
+
     private GuardianAngel() {}
+
+    /** Whether {@code cleric} saved somebody a moment ago and should show it; asked once per save. */
+    static boolean takeSign(NpcEntity cleric) {
+        if (SIGN_DUE.isEmpty()) return false;
+        Long at = SIGN_DUE.remove(cleric.getUUID());
+        if (at == null) return false;
+        long since = cleric.level().getGameTime() - at;
+        return since >= 0 && since <= SIGN_WITHIN_TICKS;
+    }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onVillagerDeath(LivingDeathEvent event) {
@@ -81,8 +94,9 @@ public final class GuardianAngel {
 
         event.setCanceled(true);
         CompoundTag data = angel.getBrainData();
+        int used = savesUsed(data, day);
         data.putLong(TAG_DAY, day);
-        data.putInt(TAG_COUNT, savesUsed(data, day) + 1);
+        data.putInt(TAG_COUNT, used + 1);
         dying.setHealth(ClericBalance.GUARDIAN_HEALTH);
         dying.clearFire();
         // Only what was hurting it: a potion given it by a player stays.
@@ -98,6 +112,7 @@ public final class GuardianAngel {
         level.playSound(null, dying.getX(), dying.getY(), dying.getZ(), SoundEvents.TOTEM_USE,
                 dying.getSoundSource(), 0.8f, 1.2f);
         angel.showBubble(ThoughtIcon.TOPIC_HEALING, false, 60);
+        if (angel != dying) SIGN_DUE.put(angel.getUUID(), level.getGameTime());
         if (savedBrain != null) {
             savedBrain.rememberAndShow(MemoryTopic.CARED_FOR, ThoughtIcon.EMOTE_RELIEF, 60, level);
             savedBrain.useStarvingHeal("guardian angel from " + ClericCare.nameOf(angel), level);
@@ -112,7 +127,7 @@ public final class GuardianAngel {
     }
 
     @Nullable
-    private static VillageManager residentManager(NpcEntity npc, ServerLevel level) {
+    static VillageManager residentManager(NpcEntity npc, ServerLevel level) {
         VillagerVillageLink link = npc.getVillageLink();
         if (link == null) return null;
         VillageManager manager = VillageManagerRegistry.get(level.getServer()).get(link.villageId());

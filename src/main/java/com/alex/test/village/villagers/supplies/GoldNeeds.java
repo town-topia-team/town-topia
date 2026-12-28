@@ -7,6 +7,7 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.villagers.cook.CookPlanner;
 import com.alex.test.village.villagers.cook.settings.CookSettings;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.server.level.ServerLevel;
@@ -82,8 +83,9 @@ public final class GoldNeeds {
             if (npc.getProfession() != Profession.COOK) continue;
             CookSettings settings = CookSettings.of(npc);
             if (!settings.works()) continue;
-            int dishes = shortOf(settings, Items.GOLDEN_CARROT, carrots, MAX_CARROTS)
-                    + shortOf(settings, Items.GOLDEN_APPLE, apples, MAX_APPLES) * 8;
+            int people = village.getVillagers().size();
+            int dishes = shortOf(settings, Items.GOLDEN_CARROT, carrots, MAX_CARROTS, people)
+                    + shortOf(settings, Items.GOLDEN_APPLE, apples, MAX_APPLES, people) * 8;
             // Golden food only uses gold above the reserve; no dish wanted, no reserve to fill.
             if (dishes > 0) target = Math.max(target, settings.goldReserve() + dishes);
         }
@@ -94,10 +96,8 @@ public final class GoldNeeds {
     }
 
     /** How many of {@code dish} the cook's shelf lacks, at most {@code cap}; 0 when it may not make it. */
-    private static int shortOf(CookSettings settings, Item dish, int stored, int cap) {
+    private static int shortOf(CookSettings settings, Item dish, int stored, int cap, int people) {
         if (!settings.allowsRecipe(dish)) return 0;
-        int target = settings.stockTarget(dish);
-        if (target <= 0) return 0;
-        return Math.min(cap, Math.max(0, target - stored));
+        return Math.min(cap, Math.max(0, CookPlanner.usualGoal(people, dish) - stored));
     }
 }

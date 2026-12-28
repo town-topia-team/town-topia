@@ -81,6 +81,7 @@ public final class HouseRoomPayloads {
             if (menu == null) return;
             VillageManager village = menu.serverVillage();
             String refusal = "";
+            VillageManager.SavedBedAssignment had = village.bedClaimOf(payload.villagerId());
             if (!mayManageBeds((ServerPlayer) ctx.player(), village)) {
                 refusal = manageRefusal(village);
             } else if (menu.serverBuilding() instanceof TownHallBuilding hall) {
@@ -98,6 +99,7 @@ public final class HouseRoomPayloads {
                 refusal = "The house is full: " + house.getCapacity() + " of " + house.getCapacity()
                         + " beds are taken. Move one of its villagers instead.";
             }
+            if (refusal.isEmpty()) com.alex.test.village.brain.DiaryPlayer.bedGiven(village, payload.villagerId(), ctx.player(), had);
             sync((ServerPlayer) ctx.player(), menu, refusal);
         }));
         registrar.playToServer(Unassign.TYPE, Unassign.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
@@ -111,6 +113,7 @@ public final class HouseRoomPayloads {
             var claim = village.bedClaimOf(payload.villagerId());
             if (claim != null && claim.buildingId().equals(payload.frameId())) {
                 village.releaseBedFor(payload.villagerId());
+                com.alex.test.village.brain.DiaryPlayer.bedTaken(village, payload.villagerId());
             }
             sync((ServerPlayer) ctx.player(), menu, "");
         }));

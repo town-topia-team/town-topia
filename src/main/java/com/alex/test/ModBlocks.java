@@ -63,6 +63,10 @@ public final class ModBlocks {
     public static final DeferredHolder<Block, ZalithPianoBenchBlock> ZALITH_PIANO_BENCH =
             BLOCKS.register("zalith_piano_bench", () -> new ZalithPianoBenchBlock(pianoProperties(2.0F)));
 
+    /** The Village Board (village/letters): 2 wide, 2 high, placed like the piano. */
+    public static final DeferredHolder<Block, com.alex.test.block.VillageBoardBlock> VILLAGE_BOARD =
+            BLOCKS.register("village_board", () -> new com.alex.test.block.VillageBoardBlock(pianoProperties(2.5F)));
+
     /** The chairs' other 10 woods (round 5, 10-24): {@code <wood>_zalith_piano} and {@code <wood>_zalith_piano_bench}. */
     public static final Map<String, DeferredHolder<Block, ZalithPianoBlock>> ZALITH_PIANO_VARIANTS =
             registerPianoVariants("zalith_piano", () -> new ZalithPianoBlock(pianoProperties(2.5F)));

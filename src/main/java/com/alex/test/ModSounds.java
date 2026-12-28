@@ -90,6 +90,8 @@ public final class ModSounds {
 
     /** The Night Peddler's crow (12-21): Minecraft has no crow, so its two harshest parrot cries, slowed (sounds.json). */
     public static final DeferredHolder<SoundEvent, SoundEvent> PEDDLER_CROW = simple("peddler_crow");
+    /** A villager snoring, in bed or over a book: Minecraft's sleeping fox under a name of our own, so that the subtitle says who snores. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> VILLAGER_SNORE = simple("villager_snore");
 
     private static DeferredHolder<SoundEvent, SoundEvent> simple(String id) {
         return SOUNDS.register(id, () -> SoundEvent.createVariableRangeEvent(

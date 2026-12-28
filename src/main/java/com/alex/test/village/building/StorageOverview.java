@@ -57,7 +57,7 @@ public final class StorageOverview {
         }
         if (kept.frameId().equals(frameId)) return kept;
         return new StorageRoomPayloads.OverviewStatus(frameId, kept.roomUsed(), kept.roomSlots(), kept.villageUsed(),
-                kept.villageSlots(), kept.rooms(), kept.bins(), kept.binItems(), kept.rows());
+                kept.villageSlots(), kept.rooms(), kept.bins(), kept.binItems(), kept.rows(), kept.main());
     }
 
     /** The village's limits changed: its kept counts are dropped, so the next ask shows the change. */
@@ -121,7 +121,15 @@ public final class StorageOverview {
                     count[OverviewTally.PLAYER_ROOM], count[OverviewTally.OTHER], count[OverviewTally.OTHER_PLAYER]));
         }
         return new StorageRoomPayloads.OverviewStatus(frameId, roomUsed, roomSlots, villageUsed, villageSlots,
-                rooms.size(), bins, binItems, List.copyOf(rows));
+                rooms.size(), bins, binItems, List.copyOf(rows), mainOf(level, room, village));
+    }
+
+    private static int mainOf(ServerLevel level, StorageBuilding room, @Nullable VillageManager village) {
+        if (village == null) return StorageRoomPayloads.OverviewStatus.NOT_MAIN;
+        StorageBuilding main = com.alex.test.village.golem.copper.errand.MainStorage.of(village, level);
+        boolean chosen = main != null && main.getItemFrameId().equals(StorageLimits.get(level.getServer()).mainRoom(village.getVillageId()));
+        if (main != room) return chosen ? StorageRoomPayloads.OverviewStatus.OTHER_CHOSEN : StorageRoomPayloads.OverviewStatus.NOT_MAIN;
+        return chosen ? StorageRoomPayloads.OverviewStatus.CHOSEN : StorageRoomPayloads.OverviewStatus.BIGGEST;
     }
 
     /**

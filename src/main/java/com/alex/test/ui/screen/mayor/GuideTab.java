@@ -1,6 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.client.MayorBookClient;
 import com.alex.test.network.MayorBookPayloads;
 import com.alex.test.ui.screen.FirstStepsPage;
@@ -20,9 +21,8 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class GuideTab extends MayorPart {
 
-    private static final int BUTTONS_Y = 61;
-    private static final int PAGE_Y = BUTTONS_Y + SUBNAV_H + 2;
-    private static final int BUTTON_GAP = 6;
+    /** The free edge {@link GuidePages} keeps round what it draws. */
+    private static final int PAGE_EDGE = 8;
     /** The little "+" that brings hidden first steps back. */
     private static final int BACK_W = 18;
 
@@ -68,44 +68,33 @@ final class GuideTab extends MayorPart {
     // The row of buttons: Steps (or the "+" at the end while hidden), then the guide's pages
     // ---------------------------------------------------------------------
 
-    private int buttonW() {
-        int count = Section.values().length;
-        return menu.stepsHidden() ? (innerW() - BACK_W - BUTTON_GAP * count) / count
-                : (innerW() - BUTTON_GAP * count) / (count + 1);
+    private Box button(Section each) {
+        if (!menu.stepsHidden()) return barButton(each.ordinal() + 1, Section.values().length + 1);
+        Box bar = barBox();
+        Box rest = new Box(bar.x(), bar.y(), bar.w() - BACK_W - blockGap(), bar.h());
+        return layout().share(rest, each.ordinal(), Section.values().length);
     }
 
-    /** The {@code index}th button from the left. */
-    private int buttonX(int index) {
-        return left() + CONTENT_X + 6 + index * (buttonW() + BUTTON_GAP);
-    }
-
-    private int buttonX(Section each) {
-        return buttonX(menu.stepsHidden() ? each.ordinal() : each.ordinal() + 1);
-    }
-
-    private int stepsX() {
-        return menu.stepsHidden() ? left() + CONTENT_X + 6 + innerW() - BACK_W : buttonX(0);
-    }
-
-    private int stepsW() {
-        return menu.stepsHidden() ? BACK_W : buttonW();
+    private Box stepsButton() {
+        if (!menu.stepsHidden()) return barButton(0, Section.values().length + 1);
+        Box bar = barBox();
+        return new Box(bar.right() - BACK_W, bar.y(), BACK_W, bar.h());
     }
 
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
-        int y = top() + BUTTONS_Y;
         boolean hidden = menu.stepsHidden();
-        drawSegment(graphics, stepsX(), y, stepsW(), section == null, hidden ? "+"
-                : trim(Tr.s("guide.dynamicvillages.tab.steps", "Steps"), buttonW() - 6), mouseX, mouseY);
+        drawBarButton(graphics, stepsButton(), null, hidden ? "+" : Tr.s("guide.dynamicvillages.tab.steps", "Steps"),
+                section == null, mouseX, mouseY);
         for (Section each : Section.values()) {
-            drawSegment(graphics, buttonX(each), y, buttonW(), section == each,
-                    trim(GuidePages.label(each), buttonW() - 6), mouseX, mouseY);
+            drawBarButton(graphics, button(each), null, GuidePages.label(each), section == each, mouseX, mouseY);
         }
-        // The page's own edge space (8) starts a little outside the buttons, so its cards line up with them.
-        int x = left() + CONTENT_X - 2;
-        int right = left() + CONTENT_X + contentW() + 2;
+        // The page keeps its own space (8) at its edges, so it is given that much more: its cards line up with the buttons.
+        int x = innerX() - PAGE_EDGE;
+        int right = innerX() + innerW() + PAGE_EDGE;
+        int pageY = belowBox(barBox()).y() - PAGE_EDGE;
         if (section == null) {
             if (shownDone != menu.stepsDone()) makePages();
-            steps.render(graphics, x, top() + PAGE_Y, right, screen.bodyEnd(), mouseX, mouseY);
+            steps.render(graphics, x, pageY, right, screen.bodyEnd(), mouseX, mouseY);
             long now = net.minecraft.Util.getMillis();
             if (!seenSent || MayorBookClient.hasStep() && now >= nextSeen) {
                 seenSent = true;
@@ -113,10 +102,10 @@ final class GuideTab extends MayorPart {
                 PacketDistributor.sendToServer(new MayorBookPayloads.SawSteps(menu.mayorId()));
             }
         } else {
-            pages.render(graphics, section, x, top() + PAGE_Y, right, screen.bodyEnd(), mouseX, mouseY);
+            pages.render(graphics, section, x, pageY, right, screen.bodyEnd(), mouseX, mouseY);
         }
         if (pages.tooltip() != null) screen.setDeferredTooltip(pages.tooltip());
-        if (hidden && inside(mouseX, mouseY, stepsX(), y, stepsW(), SUBNAV_H)) {
+        if (hidden && inside(mouseX, mouseY, stepsButton())) {
             screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("guide.dynamicvillages.steps.back.tip",
                     "Shows the first steps\nof your village again."))));
         }
@@ -124,14 +113,13 @@ final class GuideTab extends MayorPart {
 
     boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button != 0) return false;
-        int y = top() + BUTTONS_Y;
-        if (inside(mouseX, mouseY, stepsX(), y, stepsW(), SUBNAV_H)) {
+        if (inside(mouseX, mouseY, stepsButton())) {
             if (menu.stepsHidden()) hide(false);
             else show(null);
             return true;
         }
         for (Section each : Section.values()) {
-            if (inside(mouseX, mouseY, buttonX(each), y, buttonW(), SUBNAV_H)) {
+            if (inside(mouseX, mouseY, button(each))) {
                 show(each);
                 return true;
             }

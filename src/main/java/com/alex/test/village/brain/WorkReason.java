@@ -126,7 +126,61 @@ public enum WorkReason {
 
     // Cartographer (docs/features/cartographer): what the player drew on the village map.
     /** Lumberjack: trees stand, but none in the areas it may cut in. */
-    NO_TREES_IN_AREA(Tone.WAITING, Items.FILLED_MAP);
+    NO_TREES_IN_AREA(Tone.WAITING, Items.FILLED_MAP),
+
+    // Cook (docs/features/food/2026-12-25-food-balance.plan.md, round 1): the one next thing it is missing.
+    /** Ingredients are there, but nothing to burn, and no campfire (which needs no fuel). */
+    NEEDS_FUEL(Tone.WAITING, Items.COAL),
+    /** Ingredients are there, but the kitchen has only a blast furnace, which cooks no food. */
+    NO_COOK_STOVE(Tone.WAITING, Items.CAMPFIRE),
+    /** The only ingredients in storage are a player's, which it may not cook. */
+    PLAYERS_FOOD(Tone.WAITING, Items.WHEAT),
+
+    // Golem Sculptor (docs/features/golems).
+    /** Not enough iron for the next golem, past what the player told it to leave in storage; or for the smith's next piece. */
+    NEEDS_IRON(Tone.WAITING, Items.IRON_BLOCK),
+    /** The iron is there, but no carved pumpkin for the head. */
+    NEEDS_PUMPKIN(Tone.WAITING, Items.CARVED_PUMPKIN),
+    /** A golem made in this hall could not get out of it by the door. */
+    GOLEM_NO_WAY_OUT(Tone.WAITING, Items.OAK_DOOR),
+    /** A statue is done, and no Druid or Mage lives here to wake it (or not the one the player asked for). */
+    GOLEM_NEEDS_CASTER(Tone.WAITING, Items.CARVED_PUMPKIN),
+    /** A hurt golem sits there and there is not one ingot for it. */
+    GOLEM_MEND_NEEDS_IRON(Tone.WAITING, Items.IRON_INGOT),
+    /** A copper golem to make, and too little copper. */
+    NEEDS_COPPER(Tone.WAITING, Items.COPPER_INGOT),
+    /** A hurt copper golem and not one copper ingot. */
+    GOLEM_MEND_NEEDS_COPPER(Tone.WAITING, Items.COPPER_INGOT),
+    /** A statue stands there, but he looks after as many golems as he can. */
+    GOLEMS_ENOUGH(Tone.WAITING, Items.CARVED_PUMPKIN),
+    /** A statue is done, but the two who wake it have no floor to stand on. */
+    GOLEM_NO_ROOM(Tone.WAITING, Items.CARVED_PUMPKIN),
+    /** They live here, but there is not enough of what their magic costs. */
+    GOLEM_NEEDS_MAGIC(Tone.WAITING, Items.AMETHYST_SHARD),
+    /** A statue is done, but the villager who is to lend a hand with it had no time yet. */
+    GOLEM_NEEDS_HELPER(Tone.WAITING, Items.CARVED_PUMPKIN),
+    /** Grey: a snow golem is next, and the Mage has yet to conjure the snow. */
+    NEEDS_SNOW(Tone.DOING, Items.SNOW_BLOCK),
+    /** A snow golem is next, and no Mage lives here to conjure the snow. */
+    SNOW_NEEDS_MAGE(Tone.WAITING, Items.SNOW_BLOCK),
+    /** A Mage lives here, but storage has nothing it may pay for the snow with. */
+    SNOW_NEEDS_MAGIC(Tone.WAITING, Items.AMETHYST_SHARD),
+    /** An upgrade is chosen, but it lacks a villager, goods or his level: the workshop window says which. */
+    GOLEM_UPGRADE_WAITS(Tone.WAITING, Items.ANVIL),
+
+    // Blacksmith (docs/features/blacksmith/2026-12-27-smith-chooses-better.md).
+    /** Something is wanted, but what it is made of ran out; the item says what (iron has {@link #NEEDS_IRON}). */
+    NEEDS_MATERIALS(Tone.WAITING, Items.CHEST),
+    /** Everybody has their gear, but something the player asked for in the Stock tab cannot be made yet. */
+    ORDER_WAITS(Tone.WAITING, Items.CHEST),
+
+    // Builder (docs/features/builder/2026-12-28-builder-fix-and-polish.md, round 10).
+    /** Nothing is left to build before more blocks come; the item is one of them. */
+    BUILD_NEEDS_BLOCKS(Tone.WAITING, Items.BRICKS),
+    /** A chest with something in it, or another building's room, stands where a block goes. */
+    BUILD_IN_THE_WAY(Tone.WAITING, Items.CHEST),
+    /** Every order is paused on his desk. */
+    BUILD_PAUSED(Tone.WAITING, Items.CLOCK);
 
     /** How the villager screen colours it: grey all is well, gold waiting on the player, red something is broken. */
     public enum Tone { DOING, WAITING, STUCK }

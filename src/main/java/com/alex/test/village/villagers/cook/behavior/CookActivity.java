@@ -1,11 +1,13 @@
 package com.alex.test.village.villagers.cook.behavior;
 
+import com.alex.test.ModItems;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.ClaimsRegistry;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.CraftingBubble;
@@ -23,20 +25,23 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.cook.CookBalance;
-import com.alex.test.village.villagers.cook.CookDemand;
 import com.alex.test.village.villagers.cook.CookMoves;
 import com.alex.test.village.villagers.cook.CookPlanner;
 import com.alex.test.village.villagers.cook.CookPlanner.Pantry;
 import com.alex.test.village.villagers.cook.CookPlanner.Plan;
+import com.alex.test.village.villagers.cook.KitchenBoard;
+import com.alex.test.village.villagers.cook.KitchenBrain;
+import com.alex.test.village.villagers.cook.KitchenQueue;
+import com.alex.test.village.villagers.cook.LastStep;
 import com.alex.test.village.villagers.cook.VillageKitchens;
 import com.alex.test.village.villagers.cook.settings.CookSettings;
-import com.alex.test.village.villagers.supplies.ProfessionSupplyRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
@@ -45,9 +50,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,15 +67,15 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * The Cook's working day: turn the village's raw food into meals, until the
- * shelves are stocked.
+ * The Cook's working day: turn the village's raw food into meals.
  *
- * <p>Every dish the cook can make is one row in {@link #RECIPES}, ordered
- * highest-nutrition first. What to make next is {@link CookPlanner}'s call:
- * only dishes storage holds fewer of than their stock target, chosen by the
- * cook's production mode. Two kinds of station exist: the crafting table, and
- * heat (smoker, furnace or campfire); a recipe declares which one it needs via
- * {@link Recipe#needsFurnace()}. Each station is worked by one cook at a time.
+ * <p>Every dish the cook can make is one row in {@link #RECIPES}. What to make next is
+ * {@link CookPlanner}'s call: a list of dishes for one trip to storage, kept on the
+ * {@link KitchenBoard} so a meal or a talk in between does not lose it. He fetches everything
+ * for it, cooks it from the top down, and takes the dishes to storage when he goes for the next
+ * list. Two kinds of station exist: the crafting table, and heat (smoker, furnace or campfire);
+ * a recipe declares which one it needs via {@link Recipe#needsFurnace()}. Each station is worked
+ * by one cook at a time, and an oven or a campfire cooks several dishes at once.
  */
 public final class CookActivity extends WorkActivity {
 
@@ -107,14 +115,13 @@ public final class CookActivity extends WorkActivity {
      * applied to the stack as a food component when it is made. That is what
      * makes cooking worth doing over eating the ingredients raw — and it is the
      * only way a cake is edible at all, since vanilla cake has no food data and
-     * is eaten a slice at a time off a placed block. It is also why stews give
-     * no bowl back: the replaced food component has no bowl to return.
+     * is eaten a slice at a time off a placed block. A stew's bowl comes back
+     * through {@code brain.MealLeftovers}, not through the food itself.
      */
     private static final List<Recipe> RECIPES = List.of(
             // --- rich: worth a detour, and the reason to build an economy ---
-            // Vanilla cake: 3 wheat + 2 sugar + 1 egg + 3 milk buckets. Milk
-            // buckets are consumed outright — nothing in this codebase models
-            // bucket return, the same simplification furnace fuel already makes.
+            // Vanilla cake: 3 wheat + 2 sugar + 1 egg + 3 milk buckets, which come
+            // back empty (consumeInputs).
             new Recipe(Items.CAKE, 1,
                     ingredients(Items.WHEAT, 3, Items.SUGAR, 2,
                             Items.EGG, 1, Items.MILK_BUCKET, 3), false, 13),
@@ -146,10 +153,19 @@ public final class CookActivity extends WorkActivity {
                             Items.BOWL, 1), false, 9),
             new Recipe(Items.BEETROOT_SOUP, 1,
                     ingredients(Items.BEETROOT, 6, Items.BOWL, 1), false, 9),
+            // Our own dishes (ModItems): what a village does with a heap of carrots. The pork comes
+            // first of the stew's inputs: that is what lies in the pan.
+            new Recipe(ModItems.PORK_STEW.get(), 2,
+                    ingredients(Items.PORKCHOP, 1, Items.CARROT, 3, Items.BOWL, 2), true, 9),
+            new Recipe(ModItems.GLAZED_CARROTS.get(), 1,
+                    ingredients(Items.CARROT, 3, Items.SUGAR, 1), true, 9),
+            new Recipe(ModItems.CARROT_SOUP.get(), 1,
+                    ingredients(Items.CARROT, 3, Items.BOWL, 1), false, 9),
             new Recipe(Items.COOKED_SALMON, 1, ingredients(Items.SALMON, 1), true, 8),
             new Recipe(Items.COOKED_COD, 1, ingredients(Items.COD, 1), true, 7),
             // --- staples: always available, always last --------------------
-            new Recipe(Items.BREAD, 1, ingredients(Items.WHEAT, WHEAT_PER_BREAD), false, 7),
+            // A cook gets two loaves out of the wheat a villager makes one of (BakeBreadActivity).
+            new Recipe(Items.BREAD, 2, ingredients(Items.WHEAT, WHEAT_PER_BREAD), false, 7),
             // Vanilla baked potato: 1 potato, smelted.
             new Recipe(Items.BAKED_POTATO, 1, ingredients(Items.POTATO, 1), true, 7),
             // Vanilla cookie: 2 wheat + 1 cocoa bean -> 8 cookies.
@@ -187,22 +203,24 @@ public final class CookActivity extends WorkActivity {
     @Nullable private Recipe recipe;
     /** The heat {@link #recipe} cooks on; null at the crafting table. */
     @Nullable private HeatSource heat;
-    /** Batches the shelf wanted when this dish was picked. */
+    /** Batches of it on the list. */
     private int plannedBatches;
     /** The storage room's Stock tab row {@link #recipe} is cooked for, or null. */
     @Nullable private StockReserves.Want order;
     /**
      * Items the fire in front of the cook can still smelt. A piece of fuel goes
-     * in only when this drops below one, as a vanilla furnace would take it,
-     * and whatever is left goes cold when the cook walks away.
+     * in only when this is too little for the next round, and whatever is left
+     * stays in the station for the next visit.
      */
     private double fuelCredit;
     @Nullable private MoveActivity move;
+    private final LastStep lastStep = new LastStep();
     @Nullable private Activity sub;
     private boolean finishAfterSub;
     private int workTimer;
+    /** Batches of the dish still to make at this station, and how many of them cook right now. */
     private int itemsToProcess;
-    private boolean blockedAtStation;
+    private int round;
     @Nullable private BlockPos station;
     /** Where to stand and face for {@link #station}; holds the claim on it. */
     @Nullable private CraftingStation workStation;
@@ -211,12 +229,23 @@ public final class CookActivity extends WorkActivity {
     private boolean settling;
     /** Set while another villager is at the station and this one is waiting. */
     private boolean waiting;
+    /** While waiting: game time of the next look for something to make meanwhile. */
+    private long nextLook;
+    private static final int LOOK_TICKS = 20;
+    /** Crafting tables in the village's kitchens when he last looked. */
+    private int tables;
     private boolean furnaceLit;
     private boolean workedThisSession;
     /** A mid-shift deposit ran and no batch has finished since. */
     private boolean depositedSinceLastBatch;
-    /** The heat station a dish just finished on, so the next dish in hand for it goes on straight away. */
-    @Nullable private HeatSource lastHeat;
+    /** What {@link #sub} fetches, and whether it is for the fire. */
+    @Nullable private Item fetching;
+    private boolean fetchesFuel;
+    /** Ingredients that ran out under his hands once since the last batch, and fuel he could not get at. */
+    private final Set<Item> gone = new HashSet<>();
+    private final Set<Item> noFuel = new HashSet<>();
+    /** Pack slots his own lunch takes. */
+    private static final int LUNCH_SLOTS = com.alex.test.village.villagers.supplies.LunchPacker.SURE_KINDS;
 
     // The cook's moves (docs/features/cook/2026-12-21-cook-animations-redo.plan.md):
     // only the looks. A batch takes exactly as long as before; CookMoves lays its
@@ -234,10 +263,10 @@ public final class CookActivity extends WorkActivity {
     private int cookedTick = -1;
     /** The loop playing as the batch under way ends, which the next batch goes on with; null for none. */
     @Nullable private CookMoves.Running running;
-    /** Batches this visit to the station set out to make: a stew is chopped in its first half, stirred in its second. */
-    private int visitBatches;
-    /** How many of them he will really get to before he carries enough: the last one gets the dish's ending. */
-    private int expectedBatches;
+    /** Rounds this visit to the station set out to make: a stew is chopped in its first half, stirred in its second. */
+    private int expectedRounds;
+    /** Rounds done so far. */
+    private int roundsDone;
     /** The fuel the batch under way burned, shown while it goes in; null when none was. */
     @Nullable private Item burnedFuel;
     /** The batch under way ends with the dish held up (the last of a showpiece, when there is time for it). */
@@ -260,12 +289,17 @@ public final class CookActivity extends WorkActivity {
 
     @Override
     protected Status doTick(Context ctx) {
+        KitchenBoard.touch(ctx.npc().getNpcId(), ctx.level().getGameTime());
+        if (tables > 0) {
+            KitchenQueue.worked(ctx.mgr().getVillageId(), ctx.level().getGameTime(), tables, waiting && heat == null);
+        }
         // A shrug holds the legs too, so he stands it out (it ends itself): walking off he glided.
         if (ctx.level().getGameTime() < shrugUntil && ctx.npc().getAnimation() == VillagerAnimationState.SHRUG) {
             return Status.RUNNING;
         }
 
         if (!CookSettings.of(ctx.npc()).works() && workTimer <= 0 && sub == null) {
+            if (!list(ctx).isEmpty()) dropList(ctx, "switched off");
             return depositOrFinish(ctx);
         }
 
@@ -279,26 +313,35 @@ public final class CookActivity extends WorkActivity {
             STORAGE_COUNTS.remove(ctx.mgr());
             if (finishAfterSub) return Status.DONE;
             if (status == Status.FAILED) {
-                // chooseNext() would pick the same trip again next tick: storage
-                // still lists the item, so a cook with a full inventory walked
-                // to the chest, found nowhere to put the fetch, and repeated
-                // that forever without ever reaching its deposit.
-                diary(ctx, "COOK " + (wasDeposit ? "deposit" : "fetch") + " failed, ending shift");
-                if (wasDeposit) return workedThisSession ? Status.DONE : Status.FAILED;
-                return depositOrFinish(ctx);
+                // The same trip again next tick would fail the same way: a cook with a full pack
+                // walked to the chest, found nowhere to put the fetch, and repeated that for ever.
+                if (wasDeposit) {
+                    diary(ctx, "COOK deposit failed, ending shift");
+                    return workedThisSession ? Status.DONE : Status.FAILED;
+                }
+                fetchFailed(ctx);
             }
+            fetching = null;
+            fetchesFuel = false;
             return Status.RUNNING;
         }
 
         if (move != null) {
             Status status = move.tickOuter(ctx);
-            if (status == Status.RUNNING) return Status.RUNNING;
+            if (status == Status.RUNNING) {
+                boolean walkOver = stand != null && ctx.model().hasRecentMoveSuccess(stand);
+                if (lastStep.askAgain(walkOver, walkOver && nobodyOn(ctx, stand))) {
+                    move = new MoveActivity(stand, VillagerModel.WALK_SPEED, true);
+                }
+                return Status.RUNNING;
+            }
             move.stop(ctx);
             move = null;
             if (status == Status.FAILED) {
-                diary(ctx, "COOK could not reach station " + station);
+                HeatSource source = heat;
                 abandonRecipe(ctx);
-                return depositOrFinish(ctx);
+                leaveStation(ctx, source, "could not reach station " + station);
+                return Status.RUNNING;
             }
             settling = true;
             return Status.RUNNING;
@@ -322,11 +365,6 @@ public final class CookActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
-        if (blockedAtStation) {
-            blockedAtStation = false;
-            return depositOrFinish(ctx);
-        }
-
         if (workTimer > 0) return tickProcessing(ctx);
 
         return chooseNext(ctx);
@@ -336,7 +374,6 @@ public final class CookActivity extends WorkActivity {
     public void doStop(Context ctx) {
         if (sub != null) { sub.stop(ctx); sub = null; }
         if (move != null) { move.stop(ctx); move = null; }
-        blockedAtStation = false;
         // Clears the prop too.
         abandonRecipe(ctx);
         extinguishFurnace(ctx);
@@ -369,208 +406,236 @@ public final class CookActivity extends WorkActivity {
     }
 
     // =========================================================================
-    // Selection
+    // Selection: one shopping trip at a time
     // =========================================================================
 
+    /**
+     * The next step of the list on the slate ({@link KitchenBoard}): everything for it is fetched
+     * in one trip, then it is cooked from the top down. With no list left: what he made goes to
+     * storage, and a new list is written there.
+     */
     private Status chooseNext(Context ctx) {
         VillageKitchens kitchen = findKitchen(ctx);
         if (kitchen == null) return depositOrFinish(ctx);
-
-        // Bank the dishes before starting the next one. The cook used to
-        // deposit only once storage ran dry, so a well-stocked kitchen filled
-        // all nine slots with food and then had no room for the next fetch.
-        // Once per batch at most: if the trip leaves the inventory full of
-        // things that must be kept, the next fetch fails and ends the shift
-        // instead of sending the cook back to the chest again.
-        if (!depositedSinceLastBatch
-                && (productsCarried(ctx) >= CookBalance.carryItems(ctx.brain().cookSkillLevel())
-                    || !hasFreeSlot(ctx))
-                && DepositActivity.countDepositable(ctx) > 0) {
-            depositedSinceLastBatch = true;
-            // Off to storage: the station it may still hold is free meanwhile.
-            releaseStation(ctx);
-            sub = new DepositActivity();
-            return Status.RUNNING;
-        }
-
-        // The dish the shelves need most, by the cook's mode. This stays the
-        // SAME dish across ticks while it is still short and obtainable
-        // (fetching moves ingredients from storage to the cook, which leaves
-        // the pantry's totals alone), so gathering a four-ingredient cake over
-        // several storage trips is not abandoned partway for whatever
-        // lower-priority recipe happens to already sit fully in hand.
+        tables = kitchen.getCraftingTablePositions().size();
         CookSettings settings = CookSettings.of(ctx.npc());
-        Pantry pantry = pantry(ctx);
-        // Still at a station with another dish for it in hand (brought along
-        // by fetchCompanion): cook that before walking anywhere.
-        if (lastHeat != null) {
-            HeatSource here = lastHeat;
-            lastHeat = null;
-            Plan next = firstCraftableFromCarried(ctx, kitchen, pantry, settings, here);
-            if (next != null) return startCooking(ctx, kitchen, next);
+        List<Plan> list = list(ctx);
+        if (list.isEmpty()) {
+            // Nothing more for the station he stood at: the next cook may have it.
+            releaseStation(ctx);
+            if ((madeInHand(ctx) > 0 || !hasFreeSlot(ctx)) && mayBank(ctx)) return bank(ctx);
+            list = CookPlanner.shoppingList(kitchen, pantry(ctx), settings, ctx.brain().cookSkillLevel(),
+                    leftForNow(ctx), bag(ctx));
+            if (list.isEmpty()) return depositOrFinish(ctx);
+            startList(ctx, list);
         }
-        // Nothing more for the station it stood at: the next cook may have it.
-        releaseStation(ctx);
-        Plan plan = CookPlanner.choose(kitchen, pantry, settings, ctx.brain().cookSkillLevel());
-        // Nothing worth cooking. Before giving up, see whether the kitchen
-        // should be laying in fuel instead -- a village that burns its logs
-        // straight gets a fraction of the heat charcoal would have given it.
-        if (plan == null) plan = CookPlanner.charcoal(kitchen, pantry, settings);
-        if (plan != null) {
-            Status status = pursue(ctx, kitchen, pantry, settings, plan);
-            if (status != null) return status;
+        Status trip = gather(ctx, kitchen, settings, list);
+        if (trip != null) {
+            releaseStation(ctx);
+            return trip;
         }
-
-        // Nothing left to work toward via storage. Only now fall back to
-        // whatever leftover carried items happen to already complete a
-        // (lower-priority) recipe the shelves still want.
-        Plan carried = firstCraftableFromCarried(ctx, kitchen, pantry, settings);
-        if (carried != null) return startCooking(ctx, kitchen, carried);
-
-        return depositOrFinish(ctx);
+        return startCooking(ctx, kitchen, list.get(0));
     }
 
     /**
-     * Cook {@code plan} if it is in hand, else fetch the next thing it lacks:
-     * bowls (made from planks, or from a log cut into planks, when storage has
-     * none), sugar (pressed from spare sugar cane), an ingredient, or fuel.
-     * Null when it can neither start nor fetch anything.
+     * Fetches the next thing the list still lacks: ingredients first, then fuel for all of it.
+     * One item at a time, going from chest to chest without walking back in between. Null when
+     * everything is in hand.
      */
     @Nullable
-    private Status pursue(Context ctx, VillageKitchens kitchen, Pantry pantry,
-                          CookSettings settings, Plan plan) {
-        Recipe target = plan.recipe();
-        Integer bowlsPerBatch = target.inputsPerBatch().get(Items.BOWL);
-        if (bowlsPerBatch != null && pantry.count(Items.BOWL) < bowlsPerBatch) {
-            Plan bowls = CookPlanner.bowls(pantry, plan.batches());
-            return bowls == null ? null : pursue(ctx, kitchen, pantry, settings, bowls);
-        }
-        Integer sugarPerBatch = target.inputsPerBatch().get(Items.SUGAR);
-        if (sugarPerBatch != null) {
-            Plan sugar = CookPlanner.sugar(pantry, plan);
-            if (sugar != null) return pursue(ctx, kitchen, pantry, settings, sugar);
-            if (pantry.count(Items.SUGAR) < sugarPerBatch) return null;
-        }
-
-        if (craftableBatches(ctx, target, plan.batches(), plan.order() != null) <= 0) {
-            // Fetch one missing ingredient for it. Only one
-            // FetchFromStorageActivity runs at a time; the cook goes from
-            // chest to chest without walking back in between.
-            for (Map.Entry<Item, Integer> entry : target.inputsPerBatch().entrySet()) {
-                Item item = entry.getKey();
-                if (countItem(ctx, item) >= entry.getValue()) continue;
-                if (storageWithItem(ctx, item) == null) continue;
-                int amount = Math.min(entry.getValue() * plan.batches(), item.getDefaultMaxStackSize());
-                sub = FetchFromStorageActivity.forItem(
-                        ingredientSample(ctx, item), amount, "fetch_" + itemName(item));
+    private Status gather(Context ctx, VillageKitchens kitchen, CookSettings settings, List<Plan> list) {
+        for (Map.Entry<Item, Integer> need : KitchenBoard.needs(list).entrySet()) {
+            Item item = need.getKey();
+            int missing = need.getValue() - countItem(ctx, item);
+            if (missing <= 0) continue;
+            if (storageWithItem(ctx, item) == null) {
+                // Somebody was quicker. Once: a new list from what there is. Twice: another dish.
+                if (gone.add(item)) dropList(ctx, "no more " + itemName(item));
+                else leave(ctx, KitchenBoard.dishesWith(list, item), "no " + itemName(item));
                 return Status.RUNNING;
             }
-            return null;
+            return fetch(ctx, ingredientSample(ctx, item), missing);
         }
-
-        // A fuller visit: other dishes the same station can cook come along.
-        if (plan.heat() != null && plan.order() == null) {
-            Status companion = fetchCompanion(ctx, kitchen, pantry, settings, plan);
-            if (companion != null) return companion;
-        }
-
-        // Fuel for the whole visit in one trip, counting the heat the station
-        // kept from last time.
-        if (CookPlanner.burnsFuel(plan.heat())) {
-            double have = CookPlanner.fuelSmelts(carriedPantry(ctx), settings, target, 1)
-                    + warmthAt(ctx, stationFor(ctx, kitchen, target, plan.heat(), null));
-            int needed = visitHeatBatches(ctx, kitchen, pantry, settings, plan);
-            if (have < needed) {
-                Item fuel = CookPlanner.bestFuel(new Pantry(storageCounts(ctx)), settings, target,
-                        CookPlanner.coalScarce(pantry, settings));
-                if (fuel != null) {
-                    int amount = (int) Math.ceil((needed - have) / CookPlanner.smeltsPerFuel(fuel));
-                    sub = FetchFromStorageActivity.forItem(new ItemStack(fuel),
-                            Math.clamp(amount, 1, fuel.getDefaultMaxStackSize()), "fetch_fuel");
-                    return Status.RUNNING;
-                }
-                if (have < 1) return null;
+        double lacking = 0;
+        for (HeatSource source : HeatSource.values()) {
+            if (!CookPlanner.burnsFuel(source)) continue;
+            int batches = 0;
+            Recipe any = null;
+            for (Plan plan : list) {
+                if (plan.heat() != source) continue;
+                batches += plan.batches();
+                any = plan.recipe();
             }
+            // Counting the heat the station kept from last time.
+            if (any != null) lacking += Math.max(0, batches - warmthAt(ctx, stationFor(ctx, kitchen, any, source, null)));
         }
-        return startCooking(ctx, kitchen, plan);
+        lacking -= CookPlanner.fuelSmelts(spareInHand(ctx, list), settings, list.get(0).recipe(), 0);
+        if (lacking <= 0.001) return null;
+        Pantry all = pantry(ctx);
+        Pantry storage = new Pantry(storageCounts(ctx)).withOrders(List.of(), held(ctx)).shelves();
+        noFuel.forEach(item -> storage.add(item, -storage.count(item)));
+        // An order is the player's: it may take the last logs.
+        boolean ordered = list.stream().anyMatch(plan -> plan.order() != null && CookPlanner.burnsFuel(plan.heat()));
+        int logsKept = ordered ? 0 : all.shelves().kept();
+        Item fuel = CookPlanner.bestFuel(storage, settings, CookPlanner.coalScarce(all), logsKept);
+        // None to be had: he cooks on what is in the stove and in his hands until that is gone.
+        if (fuel == null) return null;
+        fetchesFuel = true;
+        int amount = (int) Math.ceil(lacking / CookPlanner.smeltsPerFuel(fuel));
+        int spareLogs = storage.count(ItemTags.LOGS) - logsKept;
+        if (new ItemStack(fuel).is(ItemTags.LOGS) && amount > spareLogs) {
+            // Too few logs above those he leaves: coal instead, as his list has one slot for fuel.
+            Item other = CookPlanner.bestFuel(storage, settings, false, Integer.MAX_VALUE);
+            amount = other == null ? spareLogs : (int) Math.ceil(lacking / CookPlanner.smeltsPerFuel(other));
+            if (other != null) fuel = other;
+        }
+        return fetch(ctx, new ItemStack(fuel), amount);
     }
 
-    /** Most other dishes brought along to one station visit. */
-    private static final int MAX_COMPANIONS = 2;
-    /** Inventory slots a companion fetch leaves free, for what the visit cooks. */
-    private static final int COMPANION_FREE_SLOTS = 2;
+    private Status fetch(Context ctx, ItemStack sample, int amount) {
+        fetching = sample.getItem();
+        sub = FetchFromStorageActivity.forItem(sample, Math.clamp(amount, 1, fetching.getDefaultMaxStackSize()),
+                "fetch_" + itemName(fetching));
+        return Status.RUNNING;
+    }
+
+    /** The fetch of {@link #fetching} came to nothing: something else is cooked first, or burned. */
+    private void fetchFailed(Context ctx) {
+        Item item = fetching;
+        boolean fuel = fetchesFuel;
+        fetching = null;
+        fetchesFuel = false;
+        diary(ctx, "COOK could not fetch " + (item == null ? "?" : itemName(item)));
+        if (item == null) {
+            dropList(ctx, "no fetch");
+        } else if (fuel) {
+            noFuel.add(item);
+        } else {
+            leave(ctx, KitchenBoard.dishesWith(list(ctx), item), "cannot fetch " + itemName(item));
+        }
+    }
+
+    // ---------------------------------------------------------------- the slate
+
+    private static List<Plan> list(Context ctx) {
+        return KitchenBoard.list(ctx.npc().getNpcId(), ctx.level().getGameTime());
+    }
+
+    private static Set<Item> leftForNow(Context ctx) {
+        return KitchenBoard.left(ctx.npc().getNpcId(), ctx.level().getGameTime());
+    }
+
+    private static void write(Context ctx, List<Plan> list) {
+        KitchenBoard.write(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), list, ctx.level().getGameTime());
+    }
+
+    private void startList(Context ctx, List<Plan> list) {
+        write(ctx, list);
+        for (Plan plan : list) claim(ctx, plan);
+        diary(ctx, "COOK list: " + list.stream().map(plan -> itemName(plan.recipe().result()) + " x" + plan.output())
+                .collect(Collectors.joining(", ")));
+    }
+
+    /** An order this cook is making is not planned again by another cook. */
+    private static void claim(Context ctx, Plan plan) {
+        if (plan.order() == null || !plan.order().once()) return;
+        StockReserves.get(ctx.level().getServer()).claim(ctx.mgr().getVillageId(), plan.order().row(),
+                ctx.npc().getNpcId(), plan.output(), ctx.level().getGameTime());
+    }
+
+    private static void letGo(Context ctx, Plan plan) {
+        letGo(ctx.level(), ctx.mgr().getVillageId(), ctx.npc().getNpcId(), plan);
+    }
+
+    private static void letGo(ServerLevel level, UUID village, UUID cook, Plan plan) {
+        if (plan.order() == null || !plan.order().once()) return;
+        StockReserves.get(level.getServer()).release(village, plan.order().row(), cook);
+    }
 
     /**
-     * Fetches the next missing ingredient of a dish that can share
-     * {@code plan}'s station visit: heat dishes the shelves want, on the same
-     * station, whose ingredients are all in storage, up to
-     * {@value #MAX_COMPANIONS} of them. Null when there is nothing to fetch.
-     * Bowl dishes stay out: their bowls are a crafting trip of their own.
+     * {@code villager} is dead, gone or has another job: if it was a cook, the orders on its list
+     * are free for the next one at once. Not for a raid, a meal or the night: it comes back to its list.
      */
-    @Nullable
-    private Status fetchCompanion(Context ctx, VillageKitchens kitchen, Pantry pantry,
-                                  CookSettings settings, Plan plan) {
-        if (freeSlots(ctx) < COMPANION_FREE_SLOTS) return null;
-        int level = ctx.brain().cookSkillLevel();
-        Pantry free = pantry.withoutHeld();
-        int inHand = 0;
-        for (Recipe candidate : RECIPES) {
-            if (candidate == plan.recipe() || !candidate.needsFurnace()) continue;
-            if (candidate.inputsPerBatch().containsKey(Items.BOWL)) continue;
-            if (!CookPlanner.isCandidate(kitchen, free, settings, candidate, level)) continue;
-            if (CookPlanner.pickHeat(kitchen, candidate, true) != plan.heat()) continue;
-            if (craftableBatches(ctx, candidate, 1, false) > 0) {
-                if (++inHand >= MAX_COMPANIONS) return null;
-                continue;
-            }
-            int batches = CookPlanner.wantedBatches(free, settings, candidate, level);
-            if (batches <= 0) continue;
-            boolean allInStorage = true;
-            for (Item item : candidate.inputsPerBatch().keySet()) {
-                if (countItem(ctx, item) < candidate.inputsPerBatch().get(item)
-                        && storageWithItem(ctx, item) == null) allInStorage = false;
-            }
-            if (!allInStorage) continue;
-            for (Map.Entry<Item, Integer> entry : candidate.inputsPerBatch().entrySet()) {
-                Item item = entry.getKey();
-                if (countItem(ctx, item) >= entry.getValue()) continue;
-                int amount = Math.min(entry.getValue() * batches, item.getDefaultMaxStackSize());
-                sub = FetchFromStorageActivity.forItem(
-                        ingredientSample(ctx, item), amount, "fetch_" + itemName(item));
-                return Status.RUNNING;
-            }
-        }
-        return null;
+    public static void forget(ServerLevel level, UUID village, UUID villager) {
+        for (Plan plan : KitchenBoard.forget(villager)) letGo(level, village, villager, plan);
     }
 
-    /**
-     * Batches the coming station visit will cook: the plan's own, and every
-     * other wanted dish for the same station already in hand.
-     */
-    private static int visitHeatBatches(Context ctx, VillageKitchens kitchen, Pantry pantry,
-                                        CookSettings settings, Plan plan) {
-        int total = Math.max(1, craftableBatches(ctx, plan.recipe(), plan.batches(), plan.order() != null));
-        if (plan.order() != null) return total;
-        int level = ctx.brain().cookSkillLevel();
-        Pantry free = pantry.withoutHeld();
-        for (Recipe candidate : RECIPES) {
-            if (candidate == plan.recipe() || !candidate.needsFurnace()) continue;
-            if (!settings.allowsRecipe(candidate.result())
-                    || CookPlanner.deficit(free, settings, candidate) <= 0) continue;
-            if (CookPlanner.pickHeat(kitchen, candidate, true) != plan.heat()) continue;
-            total += craftableBatches(ctx, candidate,
-                    CookPlanner.wantedBatches(free, settings, candidate, level), false);
-        }
-        return total;
+    /** The list is off; the next one starts from what he has in hand and what storage holds now. */
+    private static void dropList(Context ctx, String why) {
+        for (Plan plan : list(ctx)) letGo(ctx, plan);
+        write(ctx, List.of());
+        diary(ctx, "COOK new list: " + why);
     }
 
-    private static int freeSlots(Context ctx) {
+    /** {@code dishes} cannot be made right now: he leaves them for a minute and makes a new list. */
+    private static void leave(Context ctx, Set<Item> dishes, String why) {
+        for (Item dish : dishes) {
+            KitchenBoard.leave(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), dish, ctx.level().getGameTime());
+        }
+        dropList(ctx, why);
+    }
+
+    /** Leaves every dish of the list that wants the kind of station {@code source} (null: the table). */
+    private static void leaveStation(Context ctx, @Nullable HeatSource source, String why) {
+        Set<Item> dishes = new HashSet<>();
+        List<Plan> list = list(ctx);
+        for (Plan plan : list) if (plan.heat() == source) dishes.addAll(KitchenBoard.dishesOf(list, plan));
+        leave(ctx, dishes, why);
+    }
+
+    /** The top of the list by {@code batches}; off the list once all of it is made. */
+    private static void tick(Context ctx, int batches) {
+        List<Plan> list = new ArrayList<>(list(ctx));
+        if (list.isEmpty()) return;
+        Plan top = list.get(0);
+        if (top.batches() > batches) {
+            list.set(0, top.times(top.batches() - batches));
+        } else {
+            list.remove(0);
+            letGo(ctx, top);
+        }
+        write(ctx, list);
+    }
+
+    /** What he can do in one trip: dishes to carry back, slots for ingredients, ticks until his work ends. */
+    private static CookPlanner.Bag bag(Context ctx) {
         InventoryManager inv = ctx.npc().getInventory();
-        int free = 0;
+        int other = 0;
         for (int i = 0; i < InventoryManager.SIZE; i++) {
-            if (inv.getSlot(i).isEmpty()) free++;
+            ItemStack stack = inv.getSlot(i);
+            if (!stack.isEmpty() && !(inv.mayCook(stack) && isForCooking(stack.getItem()))) other++;
         }
-        return free;
+        // A slot for what comes off the stove first, and for the lunch he picks up at storage.
+        int slots = InventoryManager.SIZE - 1 - Math.max(other, LUNCH_SLOTS);
+        long dayTime = ctx.level().getDayTime();
+        long time = EveningSchedule.timeOfDay(dayTime);
+        if (time >= EveningSchedule.WAKE_TIME) time -= EveningSchedule.DAY_TICKS;
+        return new CookPlanner.Bag(
+                Math.max(1, CookBalance.carryItems(ctx.brain().cookSkillLevel()) - madeInHand(ctx)),
+                Math.max(2, slots), Math.max(0, ctx.brain().tonight(dayTime).endWork() - time));
+    }
+
+    private static boolean isForCooking(Item item) {
+        return INGREDIENTS.contains(item) || item == Items.SUGAR_CANE || CookPlanner.isSideJob(item)
+                || CookPlanner.isFuel(item);
+    }
+
+    /** Dishes he made and has not taken to storage yet; his own lunch is not among them. */
+    private static int madeInHand(Context ctx) {
+        return KitchenBoard.madeBy(ctx.npc().getNpcId()).values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    /** Whether a trip to put things away makes sense: once per batch at most, or a full pack sends him back for ever. */
+    private boolean mayBank(Context ctx) {
+        return !depositedSinceLastBatch && DepositActivity.countDepositable(ctx) > 0;
+    }
+
+    private Status bank(Context ctx) {
+        depositedSinceLastBatch = true;
+        // Off to storage: the station he may still hold is free meanwhile.
+        releaseStation(ctx);
+        sub = new DepositActivity();
+        return Status.RUNNING;
     }
 
     private Status startCooking(Context ctx, VillageKitchens kitchen, Plan plan) {
@@ -578,11 +643,7 @@ public final class CookActivity extends WorkActivity {
         heat = plan.heat();
         plannedBatches = plan.batches();
         order = plan.order();
-        // A row this cook is making is not planned again by another cook.
-        if (order != null && order.once()) {
-            StockReserves.get(ctx.level().getServer()).claim(ctx.mgr().getVillageId(), order.row(),
-                    ctx.npc().getNpcId(), plannedBatches * recipe.outputPerBatch(), ctx.level().getGameTime());
-        }
+        claim(ctx, plan);
         station = stationFor(ctx, kitchen, recipe, heat, null);
         return startWalkToStation(ctx, kitchen);
     }
@@ -590,22 +651,30 @@ public final class CookActivity extends WorkActivity {
     /**
      * Head for {@link #station}. A station (the crafting table, a smoker,
      * furnace or campfire) is worked by one villager at a time: while somebody
-     * else is at it the cook waits where it is, and this is called again each
-     * tick until the station frees up.
+     * else is at it the cook makes something else of its list ({@link #meanwhile}),
+     * or waits where it is, and this is called again each tick until the station frees up.
      *
      * <p>Only the table used to be claimed, so every cook with something to
      * cook on heat went to the same smoker and they all cooked on it at once.
      */
     private Status startWalkToStation(Context ctx, VillageKitchens kitchen) {
         if (recipe == null || station == null) {
+            HeatSource gone = heat;
             abandonRecipe(ctx);
+            leaveStation(ctx, gone, "the station is gone");
             return Status.RUNNING;
         }
         // Waiting at a busy table or smoker: another of its kind may have come free.
         BlockPos pick = stationFor(ctx, kitchen, recipe, heat, station);
         if (pick != null) station = pick;
+        long now = ctx.level().getGameTime();
+        if ((!waiting || now >= nextLook) && takenByAnother(ctx, station)) {
+            // Looked at once a second while he waits: whether a stove would burn takes a count of the whole storage.
+            nextLook = now + LOOK_TICKS;
+            if (meanwhile(ctx, kitchen)) return Status.RUNNING;
+        }
         if (workStation == null || !workStation.table().equals(station)) {
-            if (workStation != null) workStation.release(ctx);
+            if (workStation != null) releaseStation(ctx);
             workStation = new CraftingStation(station);
         }
         waiting = false;
@@ -626,9 +695,10 @@ public final class CookActivity extends WorkActivity {
             case GIVE_UP -> {
                 waitClip = false;
                 shrug(ctx);
-                diary(ctx, "COOK gave up waiting for station " + station);
+                HeatSource busy = heat;
                 abandonRecipe(ctx);
-                blockedAtStation = true; // to storage or done, once the shrug is over
+                // Something for another station, once the shrug is over.
+                leaveStation(ctx, busy, "gave up waiting for station " + station);
                 return Status.RUNNING;
             }
             case MINE -> endWaitClip(ctx);
@@ -640,17 +710,83 @@ public final class CookActivity extends WorkActivity {
                 ? room.getStandBeside(ctx.level(), station, ctx.mgr().getGraph(), ctx.npc().blockPosition())
                 : workStation.standFor(ctx, room);
         if (stand == null) {
-            diary(ctx, "COOK no stand beside station " + station);
+            HeatSource blocked = heat;
             abandonRecipe(ctx);
+            leaveStation(ctx, blocked, "no stand beside station " + station);
             return Status.RUNNING;
         }
         // On the tile itself, not just near it: the furnace may stand between him and the tile before its mouth.
         if (NavGraph.feetCell(ctx.npc()).equals(stand)) {
             settling = true;
         } else {
+            lastStep.setOff();
             move = new MoveActivity(stand, VillagerModel.WALK_SPEED, true);
         }
         return Status.RUNNING;
+    }
+
+    /** Whether no other villager stands on {@code tile}, as the route search sees it. */
+    private static boolean nobodyOn(Context ctx, BlockPos tile) {
+        return ctx.level().getEntitiesOfClass(NpcEntity.class, new AABB(tile).inflate(1),
+                other -> other != ctx.npc() && other.isAlive() && NavGraph.feetCell(other).equals(tile)).isEmpty();
+    }
+
+    /**
+     * The table or stove he wants is taken: another kind of stove for the same dish, or the next
+     * dish of his list that has a free one goes first ({@link KitchenBrain#meanwhile}). Everything
+     * for the list is in his pack already. False when there is nothing of the kind, and he waits.
+     */
+    private boolean meanwhile(Context ctx, VillageKitchens kitchen) {
+        List<Plan> steps = list(ctx);
+        Map<Item, Integer> carried = KitchenBoard.needs(steps);
+        int level = ctx.brain().cookSkillLevel();
+        List<Plan> list = KitchenBrain.meanwhile(steps, new KitchenBrain.Work<>() {
+            @Override
+            public Plan now(Plan plan) {
+                return startable(ctx, kitchen, plan);
+            }
+
+            @Override
+            public boolean ordered(Plan plan) {
+                return plan.order() != null;
+            }
+
+            @Override
+            public double ticks(Plan plan) {
+                return CookPlanner.roundsOf(plan) * (double) CookBalance.batchTicks(level, CookPlanner.stationTicks(plan.heat()));
+            }
+
+            @Override
+            public boolean inHand(List<Plan> order) {
+                // Before its bowls a stew would need some from storage.
+                return KitchenBoard.needs(order).equals(carried);
+            }
+        });
+        if (list.isEmpty()) return false;
+        diary(ctx, "COOK " + itemName(list.get(0).recipe().result()) + " first: " + station.toShortString() + " is taken");
+        abandonRecipe(ctx);
+        // Back to the list: another stove may still need fuel.
+        write(ctx, list);
+        return true;
+    }
+
+    /** {@code plan} as he could start it now: at its own station, or on another kind of stove; null when those are taken or would not burn. */
+    @Nullable
+    private static Plan startable(Context ctx, VillageKitchens kitchen, Plan plan) {
+        if (plan.heat() == null) {
+            return takenByAnother(ctx, stationFor(ctx, kitchen, plan.recipe(), null, null)) ? null : plan;
+        }
+        for (HeatSource source : CookPlanner.heatsInstead(kitchen, plan.recipe(), plan.heat())) {
+            BlockPos at = stationFor(ctx, kitchen, plan.recipe(), source, null);
+            if (!takenByAnother(ctx, at) && wouldBurn(ctx, source, at)) return source == plan.heat() ? plan : plan.on(source);
+        }
+        return null;
+    }
+
+    private static boolean takenByAnother(Context ctx, @Nullable BlockPos station) {
+        if (station == null) return true;
+        UUID holder = ctx.mgr().getClaims().holder(station);
+        return holder != null && !holder.equals(ctx.model().npcId);
     }
 
     /** Drops the current dish and lets go of the station for the next villager. */
@@ -660,11 +796,7 @@ public final class CookActivity extends WorkActivity {
 
     /** As {@link #abandonRecipe(Context)}; {@code keepStation} holds on to the station's claim. */
     private void abandonRecipe(Context ctx, boolean keepStation) {
-        if (order != null) {
-            StockReserves.get(ctx.level().getServer()).release(ctx.mgr().getVillageId(), order.row(),
-                    ctx.npc().getNpcId());
-            order = null;
-        }
+        order = null;
         // The heat stays in the station for the next visit (see WARM_STATIONS).
         if (station != null && CookPlanner.burnsFuel(heat)) keepWarmth(ctx, station, fuelCredit);
         recipe = null;
@@ -683,7 +815,9 @@ public final class CookActivity extends WorkActivity {
         lightTick = -1;
         cookedTick = -1;
         running = null;
-        visitBatches = 0;
+        roundsDone = 0;
+        expectedRounds = 0;
+        round = 0;
         burnedFuel = null;
         presenting = false;
         ctx.npc().setCookProp(ItemStack.EMPTY);
@@ -716,29 +850,28 @@ public final class CookActivity extends WorkActivity {
             leaveGoneStation(ctx);
             return;
         }
-        if (!canContinueRecipe(ctx, recipe, order)) {
-            abandonRecipe(ctx);
+        if (!mayMake(ctx, recipe, order)) {
+            // Switched off on the Menu, or the order is gone: off the list with it.
+            tick(ctx, Integer.MAX_VALUE);
+            abandonRecipe(ctx, true);
             return;
         }
         itemsToProcess = craftableBatches(ctx, recipe, plannedBatches, order != null);
         if (itemsToProcess <= 0) {
-            abandonRecipe(ctx);
+            leaveTop(ctx, "nothing in hand for it");
             return;
         }
-        ItemStack first = producedStack(ctx, recipe, recipe.outputPerBatch());
-        if (!fitsAfterBatch(ctx, recipe, first)) {
-            abandonRecipe(ctx);
-            blockedAtStation = true;
+        if (!fitsAfterBatch(ctx, recipe, producedStack(ctx, recipe, recipe.outputPerBatch()))) {
+            makeRoom(ctx);
             return;
         }
         CraftingStation.face(ctx.npc(), station);
         // Cook on what the last visit left in the fire first.
         if (CookPlanner.burnsFuel(heat)) fuelCredit += takeWarmth(ctx, station);
-        visitBatches = itemsToProcess;
-        expectedBatches = Math.min(visitBatches, batchesUntilFull(ctx, recipe));
+        roundsDone = 0;
+        expectedRounds = rounds(itemsToProcess);
         if (!startBatch(ctx)) {
-            abandonRecipe(ctx);
-            shrug(ctx);
+            noHeat(ctx);
             return;
         }
         // A cold furnace or smoker lights when cook_fuel_in puts the fuel in
@@ -746,19 +879,62 @@ public final class CookActivity extends WorkActivity {
         if (heat != null && lightTick < 0) lightFurnace(ctx, true);
         diary(ctx, "COOK " + itemName(recipe.result()) + " x" + itemsToProcess
                 + " at " + (heat == null ? "table" : heat.name().toLowerCase(Locale.ROOT))
-                + " " + station.toShortString()
-                + " mode=" + CookSettings.of(ctx.npc()).mode().name().toLowerCase(Locale.ROOT));
+                + " " + station.toShortString());
+    }
+
+    /** Times the station runs for {@code batches} of the dish in hand. */
+    private int rounds(int batches) {
+        int pots = CookPlanner.pots(heat, recipe);
+        return (batches + pots - 1) / pots;
+    }
+
+    /** The dish at the top of the list cannot be made after all: another one first. */
+    private void leaveTop(Context ctx, String why) {
+        List<Plan> list = list(ctx);
+        Set<Item> dishes = list.isEmpty() ? Set.of() : KitchenBoard.dishesOf(list, list.get(0));
+        abandonRecipe(ctx, true);
+        leave(ctx, dishes, why);
+    }
+
+    /** No slot for the dish: to storage with what he made, and on with the list; with nothing to put away, another dish. */
+    private void makeRoom(Context ctx) {
+        diary(ctx, "COOK no room for " + itemName(recipe.result()));
+        if (!mayBank(ctx)) {
+            leaveTop(ctx, "no room");
+            return;
+        }
+        abandonRecipe(ctx);
+        bank(ctx);
+    }
+
+    /** Whether he could cook at that stove: it needs no fuel, is still warm, or there is something to burn. */
+    private static boolean wouldBurn(Context ctx, HeatSource source, @Nullable BlockPos at) {
+        if (!CookPlanner.burnsFuel(source) || warmthAt(ctx, at) >= 1.0) return true;
+        Pantry shelves = pantry(ctx).shelves();
+        return CookPlanner.bestFuel(shelves, CookSettings.of(ctx.npc()), false, shelves.kept()) != null;
+    }
+
+    /** The fire is out and nothing to burn: he shrugs, and makes what needs none. */
+    private void noHeat(Context ctx) {
+        HeatSource cold = heat;
+        abandonRecipe(ctx);
+        leaveStation(ctx, cold, "out of fuel");
+        shrug(ctx);
     }
 
     /**
-     * Feeds the fire if the batch needs it, then lays out the batch's moves and
-     * starts the first. False only when the fire needs fuel and none is left.
+     * Feeds the fire if the round needs it, then lays out its moves and starts the first.
+     * Several dishes cook at once where the station has the room ({@link CookPlanner#pots}).
+     * False only when the fire needs fuel and none is left.
      */
     private boolean startBatch(Context ctx) {
         burnedFuel = null;
+        round = Math.min(itemsToProcess, CookPlanner.pots(heat, recipe));
         if (CookPlanner.burnsFuel(heat)) {
-            if (!ensureHeat(ctx)) return false;
-            fuelCredit -= 1;
+            while (fuelCredit < round && burnOne(ctx)) { }
+            round = Math.min(round, (int) Math.floor(fuelCredit));
+            if (round < 1) return false;
+            fuelCredit -= round;
         }
         int level = ctx.brain().cookSkillLevel();
         int stationTicks = CookPlanner.stationTicks(heat);
@@ -775,12 +951,11 @@ public final class CookActivity extends WorkActivity {
      */
     private void planMoves(Context ctx) {
         batchTicks = workTimer;
-        int done = visitBatches - itemsToProcess;
         // The plate stands on an oven's top, so not where a chimney or a second oven does.
         boolean clearTop = heat == null || station != null && ctx.level().getBlockState(station.above()).isAir();
         // RandomGenerator needs only nextLong(): the villager's own random serves.
         CookMoves.Plan plan = CookMoves.plan(new CookMoves.Batch(moveStation(heat), itemName(recipe.result()),
-                        batchTicks, done, Math.max(done + 1, expectedBatches), burnedFuel != null, kissNext, clearTop),
+                        batchTicks, roundsDone, Math.max(roundsDone + 1, expectedRounds), burnedFuel != null, kissNext, clearTop),
                 running, ctx.npc().getRandom()::nextLong);
         kissNext = false;
         pieces = plan.pieces();
@@ -833,7 +1008,7 @@ public final class CookActivity extends WorkActivity {
             // The waits show no food, only the peel leaning on the oven, and that only with an item.
             case COOK_PEEL_IN, COOK_HEAT_PEEK, COOK_HEAT_STAND, COOK_SMOKE_WAVE -> mainInput(recipe);
             // Raw until its first toss; from the second batch on it stays cooked, or it would turn raw again in the pan.
-            case COOK_PAN_SHAKE, COOK_PAN_FLIP -> elapsed < cookedTick && itemsToProcess == visitBatches
+            case COOK_PAN_SHAKE, COOK_PAN_FLIP -> elapsed < cookedTick && roundsDone == 0
                     ? mainInput(recipe) : cookedInPan(recipe);
             case COOK_PEEL_OUT, COOK_SHOW_PLATE -> new ItemStack(recipe.result());
             default -> clip.isCookTable() ? new ItemStack(recipe.result()) : ItemStack.EMPTY;
@@ -850,7 +1025,8 @@ public final class CookActivity extends WorkActivity {
 
     /** What lies in the pan once cooked: the dish, but the stew's meat (its bowl would be tossed as well). */
     private static ItemStack cookedInPan(Recipe recipe) {
-        return new ItemStack(recipe.result() == Items.RABBIT_STEW ? Items.COOKED_RABBIT : recipe.result());
+        return new ItemStack(recipe.result() == Items.RABBIT_STEW ? Items.COOKED_RABBIT
+                : recipe.result() == ModItems.PORK_STEW.get() ? Items.COOKED_PORKCHOP : recipe.result());
     }
 
     /** The kind of station the moves are planned for; a blast furnace plays the furnace's. */
@@ -863,20 +1039,21 @@ public final class CookActivity extends WorkActivity {
         };
     }
 
-    /** At least one item's worth of heat, burning a carried fuel if needed ({@link #burnedFuel}). */
-    private boolean ensureHeat(Context ctx) {
-        if (fuelCredit >= 1) return true;
-        if (recipe == null) return false;
+    /** Puts one piece of the fuel he carries on the fire ({@link #burnedFuel}); false when he has none to spare. */
+    private boolean burnOne(Context ctx) {
         CookSettings settings = CookSettings.of(ctx.npc());
-        Item fuel = CookPlanner.bestFuel(carriedPantry(ctx), settings, recipe,
-                CookPlanner.coalScarce(pantry(ctx), settings));
-        if (fuel == null || !consumeItems(ctx, fuel, 1)) {
-            diary(ctx, "COOK out of fuel for " + itemName(recipe.result()));
-            return false;
-        }
+        Item fuel = CookPlanner.bestFuel(spareInHand(ctx, list(ctx)), settings, CookPlanner.coalScarce(pantry(ctx)), 0);
+        if (fuel == null || !consumeItems(ctx, fuel, 1)) return false;
         fuelCredit += CookPlanner.smeltsPerFuel(fuel);
         burnedFuel = fuel;
         return true;
+    }
+
+    /** What he carries beyond the ingredients of {@code list}: the logs for charcoal do not go on the fire. */
+    private static Pantry spareInHand(Context ctx, List<Plan> list) {
+        Pantry spare = carriedPantry(ctx);
+        KitchenBoard.needs(list).forEach((item, n) -> spare.add(item, -n));
+        return spare;
     }
 
     private boolean stationThere(Context ctx) {
@@ -893,8 +1070,9 @@ public final class CookActivity extends WorkActivity {
         takeWarmth(ctx, station); // its heat went with it
         fuelCredit = 0;
         stopAtStation(ctx);
-        lastHeat = null;
         releaseStation(ctx);
+        // The dishes for it go on another station, or wait.
+        dropList(ctx, "the station is gone");
     }
 
     private Status tickProcessing(Context ctx) {
@@ -917,69 +1095,85 @@ public final class CookActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
-        if (recipe == null || craftableBatches(ctx, recipe, 1, order != null) <= 0) {
+        if (recipe == null) {
             stopAtStation(ctx);
             return Status.RUNNING;
         }
-        int amount = recipe.outputPerBatch();
         int cookLevel = ctx.brain().cookSkillLevel();
-        if (isBonusStaple(recipe) && ctx.npc().getRandom().nextDouble()
-                < CookBalance.extraStapleChance(cookLevel)) {
-            amount++;
-        } else if (!isBonusStaple(recipe) && cookLevel >= CookBalance.BAKERS_HANDS_LEVEL
-                && com.alex.test.village.tokens.VillageFood.isDish(recipe.result())
-                && recipe.result() != Items.CAKE // a cake does not stack
-                && ctx.npc().getRandom().nextDouble() < CookBalance.BAKERS_HANDS_CHANCE) {
-            // Baker's Hands: any other dish may come out one extra too.
-            amount++;
+        int done = 0;
+        int dishes = 0;
+        boolean full = false;
+        for (; done < round; done++) {
+            if (craftableBatches(ctx, recipe, 1, order != null) <= 0) break;
+            int amount = recipe.outputPerBatch();
+            if (isBonusStaple(recipe) && ctx.npc().getRandom().nextDouble()
+                    < CookBalance.extraStapleChance(cookLevel)) {
+                amount++;
+            } else if (!isBonusStaple(recipe) && cookLevel >= CookBalance.BAKERS_HANDS_LEVEL
+                    && com.alex.test.village.tokens.VillageFood.isDish(recipe.result())
+                    && recipe.result() != Items.CAKE // a cake does not stack
+                    && ctx.npc().getRandom().nextDouble() < CookBalance.BAKERS_HANDS_CHANCE) {
+                // Baker's Hands: any other dish may come out one extra too.
+                amount++;
+            }
+            ItemStack cooked = producedStack(ctx, recipe, amount);
+            if (!fitsAfterBatch(ctx, recipe, cooked)) {
+                full = true;
+                break;
+            }
+            if (!consumeInputs(ctx, recipe)) break;
+            // Counted before it goes in: the pack takes the stack itself.
+            int count = cooked.getCount();
+            ctx.npc().getInventory().addItem(cooked);
+            if (order != null && order.once()) {
+                StockReserves.get(ctx.level().getServer()).onMade(ctx.mgr().getVillageId(), order.row(),
+                        ctx.npc().getNpcId(), recipe.result(), count);
+            }
+            KitchenBoard.made(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), recipe.result(), count, order != null);
+            ctx.brain().onCookBatchCompleted(ctx, recipe.result());
+            // One extra: the next round opens with the chef's kiss.
+            if (amount > recipe.outputPerBatch()) kissNext = true;
+            dishes += amount;
         }
-        ItemStack cooked = producedStack(ctx, recipe, amount);
-        if (!fitsAfterBatch(ctx, recipe, cooked)) {
-            diary(ctx, "COOK no room for " + itemName(recipe.result()) + ", stopping");
-            stopAtStation(ctx);
-            return depositOrFinish(ctx);
-        }
-        if (!consumeInputs(ctx, recipe)) {
-            stopAtStation(ctx);
+        // Heat for what did not get cooked is still in the stove.
+        if (CookPlanner.burnsFuel(heat)) fuelCredit += round - done;
+        if (done == 0) {
+            extinguishFurnace(ctx);
+            ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            if (full) makeRoom(ctx);
+            else leaveTop(ctx, "its ingredients are gone");
             return Status.RUNNING;
-        }
-        ctx.npc().getInventory().addItem(cooked);
-        CraftingBubble.made(ctx.level(), station, cooked, HAT_TOP);
-        if (order != null && order.once()) {
-            StockReserves.get(ctx.level().getServer()).onMade(ctx.mgr().getVillageId(), order.row(),
-                    ctx.npc().getNpcId(), recipe.result(), cooked.getCount());
         }
         depositedSinceLastBatch = false;
+        workedThisSession = true;
+        gone.clear();
+        CraftingBubble.made(ctx.level(), station, producedStack(ctx, recipe, dishes), HAT_TOP);
         ctx.level().playSound(null, station,
                 recipe.needsFurnace() ? SoundEvents.FURNACE_FIRE_CRACKLE
                         : SoundEvents.VILLAGER_WORK_FARMER,
                 SoundSource.NEUTRAL, 0.6f, 1.0f);
-        workedThisSession = true;
-        ctx.brain().onCookBatchCompleted(ctx, recipe.result());
         // Bowls, sugar, charcoal and planks are for its own dishes: no dish of the day.
         if (!CookPlanner.isSideJob(recipe.result())) {
-            com.alex.test.village.brain.DiaryWork.made(ctx, "DISH", recipe.result(), amount);
+            com.alex.test.village.brain.DiaryWork.made(ctx, "DISH", recipe.result(), dishes);
         }
-        // One extra: the next batch opens with the chef's kiss.
-        if (amount > recipe.outputPerBatch()) kissNext = true;
-        itemsToProcess--;
-        boolean more = itemsToProcess > 0 && canContinueRecipe(ctx, recipe, order)
-                && craftableBatches(ctx, recipe, 1, order != null) > 0
-                && productsCarried(ctx) < CookBalance.carryItems(ctx.brain().cookSkillLevel());
+        itemsToProcess -= done;
+        roundsDone++;
+        tick(ctx, done);
+        boolean more = !full && itemsToProcess > 0 && mayMake(ctx, recipe, order)
+                && craftableBatches(ctx, recipe, 1, order != null) > 0;
         if (more && startBatch(ctx)) {
             return Status.RUNNING;
         }
         boolean shown = presenting; // stopAtStation forgets it
-        stopAtStation(ctx);
         if (more) {
-            // Another batch was wanted and the fire had no fuel for it: the station is free while he shrugs.
-            lastHeat = null;
-            releaseStation(ctx);
-            shrug(ctx);
-        } else if (!shown) {
-            // The visit's last batch: a small nod, unless the dish was just held up for show.
-            ctx.npc().nod();
+            // Another round was wanted and the fire had no fuel for it: the station is free while he shrugs.
+            extinguishFurnace(ctx);
+            noHeat(ctx);
+            return Status.RUNNING;
         }
+        stopAtStation(ctx);
+        // The dish is done: a small nod, unless it was just held up for show.
+        if (!shown) ctx.npc().nod();
         return Status.RUNNING;
     }
 
@@ -990,13 +1184,11 @@ public final class CookActivity extends WorkActivity {
     }
 
     private void stopAtStation(Context ctx) {
-        // The next dish in hand for this station is cooked before leaving it,
-        // so the station stays this cook's until chooseNext has looked.
-        lastHeat = heat;
+        // The next dish may be for this station too: it stays this cook's until he walks off.
         extinguishFurnace(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         // Clears the prop as well.
-        abandonRecipe(ctx, lastHeat != null);
+        abandonRecipe(ctx, true);
     }
 
     public static boolean isBonusStaple(Recipe recipe) {
@@ -1146,91 +1338,38 @@ public final class CookActivity extends WorkActivity {
     }
 
     /**
-     * Highest-priority dish the shelves still want that the cook can start
-     * with what it already carries, fuel included.
-     */
-    @Nullable
-    private static Plan firstCraftableFromCarried(Context ctx, VillageKitchens kitchen,
-                                                  Pantry pantry, CookSettings settings) {
-        return firstCraftableFromCarried(ctx, kitchen, pantry, settings, null);
-    }
-
-    /** The same, only dishes for heat station {@code only} when it is not null. */
-    @Nullable
-    private static Plan firstCraftableFromCarried(Context ctx, VillageKitchens kitchen,
-                                                  Pantry pantry, CookSettings settings,
-                                                  @Nullable HeatSource only) {
-        pantry = pantry.withoutHeld();
-        // Carried fuel, and the heat the stations kept from earlier visits.
-        Pantry carried = carriedPantry(ctx).withWarmth(kitchenWarmth(ctx));
-        for (Recipe candidate : RECIPES) {
-            if (only != null && !candidate.needsFurnace()) continue;
-            if (!settings.allowsRecipe(candidate.result())) continue;
-            if (!CookPlanner.isUnlocked(candidate, ctx.brain().cookSkillLevel())) continue;
-            if (!canAffordGold(ctx, candidate)) continue;
-            if (CookPlanner.deficit(pantry, settings, candidate) <= 0) continue;
-            HeatSource candidateHeat = null;
-            if (candidate.needsFurnace()) {
-                candidateHeat = CookPlanner.pickHeat(kitchen, candidate,
-                        CookPlanner.fuelSmelts(carried, settings, candidate, 1) >= 1);
-                if (candidateHeat == null || (only != null && candidateHeat != only)) continue;
-            } else if (kitchen.getCraftingTablePos() == null) {
-                continue;
-            }
-            int batches = CookPlanner.wantedBatches(pantry, settings, candidate,
-                    ctx.brain().cookSkillLevel());
-            if (craftableBatches(ctx, candidate, batches, false) <= 0) continue;
-            return new Plan(candidate, candidateHeat, batches);
-        }
-        return null;
-    }
-
-    /**
-     * What the cook holds onto through a deposit: inputs of a dish the
-     * shelves still want, and fuel, planks or logs while there is a use for
-     * them.
-     *
-     * <p>{@link #INGREDIENTS} alone kept every input of every recipe forever,
-     * so potatoes with no furnace, carrots fetched for a golden carrot the
-     * gold reserve then vetoed, or the eggs of a cake whose milk ran out sat
-     * in the cook's nine slots for good. Built once per deposit pass, since
-     * it looks through storage.
+     * What the cook holds onto through a deposit: what the list on the slate still needs, and fuel
+     * for it. After work, and with no list, nothing: it all goes back to storage, where the others
+     * can use it too. Built once per deposit pass.
      */
     public static Predicate<ItemStack> depositKeepRule(Context ctx) {
         CookSettings settings = CookSettings.of(ctx.npc());
-        VillageKitchens kitchen = findKitchen(ctx);
-        if (!settings.works() || kitchen == null) return stack -> false;
-        Pantry pantry = pantry(ctx);
-        int level = ctx.brain().cookSkillLevel();
-        Set<Item> keep = CookPlanner.worthKeeping(kitchen, pantry, settings, level);
-        boolean fuelWanted = false;
-        for (Recipe candidate : CookPlanner.orderCandidates(kitchen, pantry, settings, level)) {
-            if (candidate.needsFurnace()) fuelWanted = true;
+        List<Plan> list = settings.works() && com.alex.test.village.brain.VillagerBrain.isWorkHours(ctx)
+                ? list(ctx) : List.of();
+        if (list.isEmpty()) return stack -> false;
+        Set<Item> needed = KitchenBoard.needs(list).keySet();
+        boolean fire = list.stream().anyMatch(plan -> CookPlanner.burnsFuel(plan.heat()));
+        return stack -> needed.contains(stack.getItem()) || fire && CookPlanner.mayBurn(stack.getItem(), settings);
+    }
+
+    /**
+     * Units of each pack slot that are for the dishes on his list, slot by slot in pack order: not
+     * his lunch, and not counted as one ({@code supplies.WorkFood}).
+     */
+    public static int[] heldForCooking(com.alex.test.entity.NpcEntity npc) {
+        int[] held = new int[InventoryManager.SIZE];
+        List<Plan> list = KitchenBoard.list(npc.getNpcId(), npc.level().getGameTime());
+        if (list.isEmpty()) return held;
+        Map<Item, Integer> needs = KitchenBoard.needs(list);
+        InventoryManager inv = npc.getInventory();
+        for (int slot = 0; slot < held.length; slot++) {
+            ItemStack stack = inv.getSlot(slot);
+            int need = stack.isEmpty() ? 0 : needs.getOrDefault(stack.getItem(), 0);
+            if (need <= 0 || !inv.mayCook(stack)) continue;
+            held[slot] = Math.min(need, stack.getCount());
+            needs.put(stack.getItem(), need - held[slot]);
         }
-        Pantry free = pantry.withoutHeld();
-        for (Recipe candidate : RECIPES) {
-            if (candidate.needsFurnace()
-                    && CookPlanner.isCandidate(kitchen, free, settings, candidate, level)) {
-                fuelWanted = true;
-                break;
-            }
-        }
-        boolean charcoalWanted = CookPlanner.charcoal(kitchen, pantry, settings) != null;
-        boolean planksWanted = keep.contains(Items.BOWL);
-        // No three planks of one wood: the log it brought to cut into planks.
-        Item plank = pantry.mostOf(ItemTags.PLANKS);
-        boolean logsForPlanks = planksWanted && (plank == null || pantry.count(plank) < 3);
-        // Cane it brought to press into sugar for a pie or cake.
-        boolean caneWanted = keep.contains(Items.SUGAR);
-        boolean burnFuel = fuelWanted || charcoalWanted;
-        return stack -> {
-            Item item = stack.getItem();
-            if (keep.contains(item)) return true;
-            if ((charcoalWanted || logsForPlanks) && stack.is(ItemTags.LOGS)) return true;
-            if (planksWanted && stack.is(ItemTags.PLANKS)) return true;
-            if (caneWanted && stack.is(Items.SUGAR_CANE)) return true;
-            return burnFuel && CookPlanner.isFuel(item);
-        };
+        return held;
     }
 
     private static String itemName(Item item) {
@@ -1238,29 +1377,21 @@ public final class CookActivity extends WorkActivity {
     }
 
     /**
-     * Whether the cook should keep making {@code recipe}: still allowed and
-     * affordable, and still short of its stock target. Charcoal is kept up
-     * while the village is short of fuel; bowls, sugar and planks (made for a
-     * dish, not for the shelf) are always finished. A Stock
-     * tab row is kept up while the row still wants more, whatever the Recipes
-     * tab and the gold reserve say.
+     * Whether the dish on the list may still be made: it is ON on the Menu and the player's gold
+     * stays; an order, while the storage room's Stock tab still asks for it, whatever the Menu
+     * says. Bowls, sugar, planks and charcoal always.
      */
-    private static boolean canContinueRecipe(Context ctx, Recipe recipe, @Nullable StockReserves.Want order) {
+    private static boolean mayMake(Context ctx, Recipe recipe, @Nullable StockReserves.Want order) {
         CookSettings settings = CookSettings.of(ctx.npc());
         if (!settings.works()) return false;
         if (order != null) {
-            if (!CookPlanner.isUnlocked(recipe, ctx.brain().cookSkillLevel())) return false;
             for (StockReserves.Want want : pantry(ctx).orders()) {
                 if (want.item() == recipe.result() && java.util.Objects.equals(want.row(), order.row())) return true;
             }
             return false;
         }
-        if (recipe.result() == Items.CHARCOAL) return CookPlanner.wantsCharcoal(pantry(ctx), settings);
-        if (CookPlanner.isSideJob(recipe.result())) return true;
-        return settings.allowsRecipe(recipe.result())
-                && CookPlanner.isUnlocked(recipe, ctx.brain().cookSkillLevel())
-                && canAffordGold(ctx, recipe)
-                && CookPlanner.deficit(pantry(ctx).withoutHeld(), settings, recipe) > 0;
+        return CookPlanner.isSideJob(recipe.result())
+                || settings.allowsRecipe(recipe.result()) && canAffordGold(ctx, recipe);
     }
 
     /**
@@ -1280,7 +1411,8 @@ public final class CookActivity extends WorkActivity {
     // Pantry: storage and carried counts
     // =========================================================================
 
-    private record StorageCounts(long gameTime, Map<Item, Integer> counts) {}
+    /** {@code playersOwn}: ingredients that lie there but are a player's, so the cook leaves them. */
+    private record StorageCounts(long gameTime, Map<Item, Integer> counts, Set<Item> playersOwn) {}
 
     /**
      * Each village's storage, counted once per tick. Every choice the cook
@@ -1290,23 +1422,42 @@ public final class CookActivity extends WorkActivity {
     private static final Map<Object, StorageCounts> STORAGE_COUNTS = new WeakHashMap<>();
 
     private static Map<Item, Integer> storageCounts(Context ctx) {
-        long now = ctx.level().getGameTime();
-        StorageCounts cached = STORAGE_COUNTS.get(ctx.mgr());
+        return storageCounts(ctx.mgr(), ctx.level());
+    }
+
+    private static Map<Item, Integer> storageCounts(com.alex.test.village.VillageManager mgr, ServerLevel level) {
+        long now = level.getGameTime();
+        StorageCounts cached = STORAGE_COUNTS.get(mgr);
         if (cached != null && cached.gameTime() == now) return cached.counts();
         Map<Item, Integer> counts = new HashMap<>();
-        for (Building building : ctx.mgr().getBuildings()) {
+        Set<Item> playersOwn = new HashSet<>();
+        for (Building building : mgr.getBuildings()) {
             if (!(building instanceof StorageBuilding storage) || !storage.isValid()) continue;
-            for (var chest : storage.inventories(ctx.level())) {
+            for (var chest : storage.inventories(level)) {
                 for (int i = 0; i < chest.size(); i++) {
                     ItemStack stack = chest.peek(i);
-                    if (!stack.isEmpty() && storage.mayUseAsMaterial(ctx.level(), stack)) {
+                    if (!stack.isEmpty() && storage.mayCook(level, stack)) {
                         counts.merge(stack.getItem(), stack.getCount(), Integer::sum);
+                    } else if (!stack.isEmpty() && INGREDIENTS.contains(stack.getItem())) {
+                        playersOwn.add(stack.getItem());
                     }
                 }
             }
         }
-        STORAGE_COUNTS.put(ctx.mgr(), new StorageCounts(now, counts));
+        STORAGE_COUNTS.put(mgr, new StorageCounts(now, counts, playersOwn));
         return counts;
+    }
+
+    /** Ingredients in storage that are a player's own ({@link StorageCounts}). */
+    public static Set<Item> playersIngredients(Context ctx) {
+        return playersIngredients(ctx.mgr(), ctx.level());
+    }
+
+    /** The same with no cook at hand; the village's storage must be loaded. */
+    public static Set<Item> playersIngredients(com.alex.test.village.VillageManager mgr, ServerLevel level) {
+        storageCounts(mgr, level);
+        StorageCounts counted = STORAGE_COUNTS.get(mgr);
+        return counted == null ? Set.of() : counted.playersOwn();
     }
 
     // =========================================================================
@@ -1327,10 +1478,14 @@ public final class CookActivity extends WorkActivity {
 
     /** Items {@code station} can still cook on the heat left in it. */
     private static double warmthAt(Context ctx, @Nullable BlockPos station) {
+        return warmthAt(ctx.mgr(), ctx.level(), station);
+    }
+
+    private static double warmthAt(com.alex.test.village.VillageManager mgr, ServerLevel level, @Nullable BlockPos station) {
         if (station == null) return 0.0;
-        Map<BlockPos, Warmth> stations = WARM_STATIONS.get(ctx.mgr());
+        Map<BlockPos, Warmth> stations = WARM_STATIONS.get(mgr);
         Warmth warmth = stations == null ? null : stations.get(station);
-        return warmth == null || warmth.until() < ctx.level().getGameTime() ? 0.0 : warmth.credit();
+        return warmth == null || warmth.until() < level.getGameTime() ? 0.0 : warmth.credit();
     }
 
     /** The heat left in {@code station}, taken out to cook on. */
@@ -1349,37 +1504,78 @@ public final class CookActivity extends WorkActivity {
                 .put(station.immutable(), new Warmth(total, ctx.level().getGameTime() + WARM_TICKS));
     }
 
-    /** Heat left in all of the village's stations. */
-    private static double kitchenWarmth(Context ctx) {
-        Map<BlockPos, Warmth> stations = WARM_STATIONS.get(ctx.mgr());
-        if (stations == null) return 0.0;
-        long now = ctx.level().getGameTime();
-        stations.values().removeIf(warmth -> warmth.until() < now);
-        double total = 0.0;
-        for (Warmth warmth : stations.values()) total += warmth.credit();
-        return total;
+    /** The heat left in the stove he would go to: the one kind of oven he prefers, and of those the one he would pick. */
+    private static double stoveWarmth(Context ctx, VillageKitchens kitchen) {
+        for (HeatSource source : List.of(HeatSource.SMOKER, HeatSource.FURNACE)) {
+            if (kitchen.getHeatPos(source) != null) {
+                return warmthAt(ctx, stationFor(ctx, kitchen, RECIPES.stream().filter(Recipe::needsFurnace)
+                        .findFirst().orElseThrow(), source, null));
+            }
+        }
+        return 0;
     }
 
     /**
-     * Storage plus everything the cook carries, with what the village eats a
-     * day (watched here, see {@link CookDemand}) and the heat its stations
-     * still hold.
+     * Storage plus everything the cook carries, with the heat his stove still holds, what the
+     * other cooks are making, and how far storage is.
      */
-    private static Pantry pantry(Context ctx) {
-        Map<Item, Integer> storage = storageCounts(ctx);
-        CookDemand.observe(ctx.npc().getBrainData(), ctx.level().getGameTime(),
-                EveningSchedule.dayIndex(ctx.level().getDayTime()), storage);
-        Pantry pantry = new Pantry(storage).forVillage(ctx.mgr())
-                .withDemand(CookDemand.perDay(ctx.npc().getBrainData()))
-                .withWarmth(kitchenWarmth(ctx))
+    public static Pantry pantry(Context ctx) {
+        return pantry(ctx, KitchenBoard.others(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), ctx.level().getGameTime()));
+    }
+
+    /** The same for the cook's Menu page: what the others have only planned is not there yet. */
+    public static Pantry shownPantry(Context ctx) {
+        return pantry(ctx, KitchenBoard.onTheWay(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), ctx.level().getGameTime()));
+    }
+
+    private static Pantry pantry(Context ctx, Map<Item, Integer> coming) {
+        Pantry pantry = new Pantry(storageCounts(ctx)).forVillage(ctx.mgr())
+                .withComing(coming)
                 .withOrders(StockReserves.get(ctx.level().getServer()).wants(ctx.mgr(), ctx.level(),
                         Profession.COOK, ctx.npc().getNpcId()), held(ctx));
+        VillageKitchens kitchen = findKitchen(ctx);
+        if (kitchen != null) {
+            pantry.withWarmth(stoveWarmth(ctx, kitchen)).withTrip(kitchen.storageTrip(ctx.mgr()));
+        }
         InventoryManager inv = ctx.npc().getInventory();
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack stack = inv.getSlot(i);
-            if (!stack.isEmpty() && inv.mayUseAsMaterial(stack)) pantry.add(stack.getItem(), stack.getCount());
+            if (!stack.isEmpty() && inv.mayCook(stack)) pantry.add(stack.getItem(), stack.getCount());
         }
         return pantry;
+    }
+
+    /**
+     * The same for the village as a whole, for a window opened with no cook at hand: storage, what
+     * all its cooks have made and what they carry to cook with. The village's storage must be loaded.
+     */
+    public static Pantry pantry(com.alex.test.village.VillageManager mgr, ServerLevel level) {
+        Pantry pantry = new Pantry(storageCounts(mgr, level)).forVillage(mgr)
+                .withComing(KitchenBoard.onTheWay(mgr.getVillageId(), null, level.getGameTime()))
+                .withOrders(StockReserves.get(level.getServer()).wants(mgr, level, Profession.COOK, null),
+                        held(mgr, level));
+        for (com.alex.test.village.VillagerModel villager : mgr.getVillagers()) {
+            com.alex.test.entity.NpcEntity cook = villager.puppet();
+            if (cook == null || cook.getProfession() != Profession.COOK) continue;
+            InventoryManager inv = cook.getInventory();
+            for (int i = 0; i < InventoryManager.SIZE; i++) {
+                ItemStack stack = inv.getSlot(i);
+                // Dishes in a pack are among those being made already.
+                if (!stack.isEmpty() && !DISHES.contains(stack.getItem()) && inv.mayCook(stack)) {
+                    pantry.add(stack.getItem(), stack.getCount());
+                }
+            }
+        }
+        VillageKitchens kitchen = VillageKitchens.of(mgr);
+        if (kitchen == null) return pantry;
+        double warmth = 0;
+        for (HeatSource source : List.of(HeatSource.SMOKER, HeatSource.FURNACE)) {
+            List<BlockPos> stoves = kitchen.getHeatPositions(source);
+            if (stoves.isEmpty()) continue;
+            for (BlockPos stove : stoves) warmth = Math.max(warmth, warmthAt(mgr, level, stove));
+            break;
+        }
+        return pantry.withWarmth(warmth).withTrip(kitchen.storageTrip(mgr));
     }
 
     /**
@@ -1387,10 +1583,14 @@ public final class CookActivity extends WorkActivity {
      * rows still need, and the player's dishes, which are not on the village's shelf.
      */
     private static Map<Item, Integer> held(Context ctx) {
-        StockReserves reserves = StockReserves.get(ctx.level().getServer());
-        Map<Item, Integer> held = new HashMap<>(reserves.heldFor(ctx.mgr(), ctx.level(), Profession.COOK));
+        return held(ctx.mgr(), ctx.level());
+    }
+
+    private static Map<Item, Integer> held(com.alex.test.village.VillageManager mgr, ServerLevel level) {
+        StockReserves reserves = StockReserves.get(level.getServer());
+        Map<Item, Integer> held = new HashMap<>(reserves.heldFor(mgr, level, Profession.COOK));
         for (Item dish : DISHES) {
-            int locked = reserves.lockedAmount(ctx.mgr().getVillageId(), dish);
+            int locked = reserves.lockedAmount(mgr.getVillageId(), dish);
             if (locked > 0) held.merge(dish, locked, Integer::sum);
         }
         return held;
@@ -1401,7 +1601,7 @@ public final class CookActivity extends WorkActivity {
         InventoryManager inv = ctx.npc().getInventory();
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack stack = inv.getSlot(i);
-            if (!stack.isEmpty() && inv.mayUseAsMaterial(stack)) pantry.add(stack.getItem(), stack.getCount());
+            if (!stack.isEmpty() && inv.mayCook(stack)) pantry.add(stack.getItem(), stack.getCount());
         }
         return pantry;
     }
@@ -1416,32 +1616,7 @@ public final class CookActivity extends WorkActivity {
         InventoryManager inv = ctx.npc().getInventory();
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack stack = inv.getSlot(i);
-            if (inv.mayUseAsMaterial(stack) && stack.getItem() == item) total += stack.getCount();
-        }
-        return total;
-    }
-
-    /** Finished dishes carried, counted the way DepositActivity will bank them. */
-    /** Batches of this dish until he carries enough and stops, whatever was planned. */
-    private static int batchesUntilFull(Context ctx, Recipe recipe) {
-        int each = recipe.outputPerBatch();
-        for (var input : recipe.inputsPerBatch().entrySet()) {
-            // A bowl or sugar he made himself leaves his hands again.
-            if (ProfessionSupplyRules.isProfessionProduct(ctx.npc(), new ItemStack(input.getKey()))) each -= input.getValue();
-        }
-        if (each <= 0) return Integer.MAX_VALUE;
-        int room = CookBalance.carryItems(ctx.brain().cookSkillLevel()) - productsCarried(ctx);
-        return Math.max(1, (room + each - 1) / each);
-    }
-
-    private static int productsCarried(Context ctx) {
-        int total = 0;
-        InventoryManager inv = ctx.npc().getInventory();
-        for (int i = 0; i < InventoryManager.SIZE; i++) {
-            ItemStack stack = inv.getSlot(i);
-            if (inv.mayUseAsMaterial(stack) && ProfessionSupplyRules.isProfessionProduct(ctx.npc(), stack)) {
-                total += stack.getCount();
-            }
+            if (inv.mayCook(stack) && stack.getItem() == item) total += stack.getCount();
         }
         return total;
     }
@@ -1469,7 +1644,7 @@ public final class CookActivity extends WorkActivity {
         for (Map.Entry<Item, Integer> entry : recipe.inputsPerBatch().entrySet()) {
             int remaining = entry.getValue();
             for (int i = 0; i < InventoryManager.SIZE && remaining > 0; i++) {
-                if (!inv.mayUseAsMaterial(inv.getSlot(i)) || after[i].getItem() != entry.getKey()) continue;
+                if (!inv.mayCook(inv.getSlot(i)) || after[i].getItem() != entry.getKey()) continue;
                 int take = Math.min(remaining, after[i].getCount());
                 after[i].shrink(take);
                 remaining -= take;
@@ -1491,7 +1666,7 @@ public final class CookActivity extends WorkActivity {
         int remaining = amount;
         for (int i = 0; i < InventoryManager.SIZE && remaining > 0; i++) {
             ItemStack stack = inv.getSlot(i);
-            if (!inv.mayUseAsMaterial(stack) || stack.getItem() != item) continue;
+            if (!inv.mayCook(stack) || stack.getItem() != item) continue;
             int take = Math.min(remaining, stack.getCount());
             inv.reduceSlot(i, take);
             remaining -= take;
@@ -1509,9 +1684,9 @@ public final class CookActivity extends WorkActivity {
         return VillageKitchens.of(ctx.mgr());
     }
 
-    /** What the cook fetches by: food only the village's own, never a player's. */
+    /** What the cook fetches by: the village's own food, and of a player's only fish, rabbits and mushrooms. */
     private static ItemStack ingredientSample(Context ctx, Item item) {
-        return com.alex.test.village.tokens.VillageItemOwnership.materialSample(item, ctx.mgr());
+        return com.alex.test.village.tokens.VillageItemOwnership.cookSample(item, ctx.mgr());
     }
 
     @Nullable
@@ -1580,18 +1755,20 @@ public final class CookActivity extends WorkActivity {
     public static boolean hasWork(Context ctx) {
         CookSettings settings = CookSettings.of(ctx.npc());
         if (!settings.works()) {
+            // Switched off at a meal: the orders on his list are for another cook.
+            if (!list(ctx).isEmpty()) dropList(ctx, "switched off");
             return WorkTrouble.because(WorkReason.WORK_SWITCHED_OFF);
         }
         VillageKitchens kitchen = findKitchen(ctx);
         if (kitchen == null) return WorkTrouble.because(WorkReason.NO_WORKPLACE);
+        // In the middle of a list: a meal or a talk came between.
+        if (!list(ctx).isEmpty()) return true;
         Pantry pantry = pantry(ctx);
-        boolean work = CookPlanner.choose(kitchen, pantry, settings, ctx.brain().cookSkillLevel()) != null
-                // Laying in fuel is work too. Without this a village with logs
-                // and no coal scored the cook at zero and it stood in the
-                // square all day next to the charcoal it was meant to make.
-                || CookPlanner.charcoal(kitchen, pantry, settings) != null
-                || firstCraftableFromCarried(ctx, kitchen, pantry, settings) != null;
-        if (!work) CookPlanner.whyIdle(pantry, settings, ctx.brain().cookSkillLevel());
+        int level = ctx.brain().cookSkillLevel();
+        // Laying in fuel is work too: a village with logs and no coal would have a cook
+        // standing in the square all day next to the charcoal it was meant to make.
+        boolean work = CookPlanner.hasWork(kitchen, pantry, settings, level, leftForNow(ctx), bag(ctx));
+        if (!work) CookPlanner.whyIdle(kitchen, pantry, settings, level, playersIngredients(ctx));
         return work;
     }
 }

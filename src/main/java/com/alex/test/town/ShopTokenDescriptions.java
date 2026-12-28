@@ -41,6 +41,11 @@ public final class ShopTokenDescriptions {
                     "Hang on the outside of a wall around a dug pit, beside its door or gate. Delvers dig there for clay, stone, sherds and old finds.");
             case DynamicVillages.MODID + ":map_room" -> Tr.s("item.dynamicvillages.map_room.desc",
                     "Where Cartographers draw the village map. Hang beside the door of a room with a cartography table.");
+            case DynamicVillages.MODID + ":infirmary" -> Tr.s("item.dynamicvillages.infirmary.desc",
+                    "Where clerics brew and badly hurt villagers lie in bed until they are well. "
+                    + "Needs a brewing stand and beds; nobody lives in these beds.");
+            case DynamicVillages.MODID + ":golem_workshop" -> Tr.s("item.dynamicvillages.golem_workshop.desc",
+                    "Where a Golem Sculptor makes iron, snow and copper golems. Hang on a wall or post at the edge of an open yard, or beside the door of a tall room. Needs a stonecutter.");
             case DynamicVillages.MODID + ":forge" -> Tr.s("item.dynamicvillages.forge.desc",
                     "A workshop for village blacksmiths.");
             case DynamicVillages.MODID + ":stall" -> Tr.s("item.dynamicvillages.stall.desc",
@@ -78,6 +83,8 @@ public final class ShopTokenDescriptions {
                     "Digs up clay, stone, sherds and old relics at a Dig Site, makes pots, and grinds spare stone into gravel, sand and flint.");
             case DynamicVillages.MODID + ":cartographer_token" -> Tr.s("item.dynamicvillages.cartographer_token.desc",
                     "Walks the village and draws its map in a Map Room.");
+            case DynamicVillages.MODID + ":sculptor_token" -> Tr.s("item.dynamicvillages.sculptor_token.desc",
+                    "Makes iron and copper golems for your village in a Golem Workshop, and snow golems if you have a Mage. Mends them when they are hurt.");
             case DynamicVillages.MODID + ":cook_token" -> Tr.s("item.dynamicvillages.cook_token.desc",
                     "Prepares meals in a kitchen.");
             case DynamicVillages.MODID + ":butcher_token" -> Tr.s("item.dynamicvillages.butcher_token.desc",
@@ -102,7 +109,7 @@ public final class ShopTokenDescriptions {
                     "Builds what you pick at its desk, using blocks from storage or from you. "
                     + "With nothing to build, it checks that buildings still work.");
             case DynamicVillages.MODID + ":cleric_token" -> Tr.s("item.dynamicvillages.cleric_token.desc",
-                    "Throws healing orbs at the hurt, brings food to the hungry and cheers up the sad.");
+                    "Brews healing bottles and throws them to hurt guards, bandages the wounded and cheers up the sad.");
             case DynamicVillages.MODID + ":druid_token" -> Tr.s("item.dynamicvillages.druid_token.desc",
                     "Speeds up crops and saplings, and regrows worked-out mines.");
             case DynamicVillages.MODID + ":enchanter_token" -> Tr.s("item.dynamicvillages.enchanter_token.desc",

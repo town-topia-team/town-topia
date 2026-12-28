@@ -71,6 +71,7 @@ public final class AwayXp {
         double lessons = CookPlanner.lessons(result)
                 * (madeToday < CookBalance.REPEAT_FULL_BATCHES ? 1.0 : CookBalance.REPEAT_SHARE);
         boolean dish = VillageFood.isDish(result);
+        ctx.kitchen().firstDish(ctx, result);
         CompoundTag learned = data.getCompound(VillagerBrain.TAG_COOK_DISHES_LEARNED);
         if (dish && !learned.contains(key)) {
             learned.putBoolean(key, true);

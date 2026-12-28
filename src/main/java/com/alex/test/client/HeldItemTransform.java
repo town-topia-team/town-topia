@@ -104,12 +104,11 @@ public final class HeldItemTransform implements Tunable {
     public static final Adjust SHOVEL = new Adjust("shovel", -2f, 1f, 0f, 0f, 0f, 0f, 1f);
 
     /**
-     * The till stroke gets the hand to 10.3px off the floor and no lower -- the fold is
-     * in the torso, not the arm -- so a default-size hoe stops about 4px short of the
-     * ground it is supposed to be working, and a longer one closes that. Rolled round the
-     * arm so the shaft angles away from the villager rather than into it.
+     * As big as in a player's hand (1.17 on this rig's 0.8); it was 1.45 until 12-25, to reach the
+     * ground in the old till stroke. Rolled round the arm so the shaft angles away from the villager
+     * rather than into it. The farmer's own carry and swings use the axe's placement (HeldItemGeoLayer).
      */
-    public static final Adjust HOE = new Adjust("hoe", -1f, 1f, -1f, 0f, -30f, 0f, 1.45f);
+    public static final Adjust HOE = new Adjust("hoe", -1f, 1f, -1f, 0f, -30f, 0f, 1.17f);
 
     /**
      * Everything that is not a tool: bread, blocks, whatever else ends up in a hand.
@@ -162,8 +161,15 @@ public final class HeldItemTransform implements Tunable {
      */
     public static final Adjust TANKARD = new Adjust("tankard", -1.6f, 1.9f, -2.7f, 36f, -122f, 65f, 1f);
 
+    /**
+     * Anything a villager only shows or uses for a moment (a letter, a crop, a sherd, a sword at the smith's), held as a
+     * player holds it and as big: the item's own third person place and size, on a player's 15/16 body.
+     * Until 12-28 these sat centred in the fist at about four fifths of that. Nudge with {@code /helditem shown}.
+     */
+    public static final Adjust SHOWN = new Adjust("shown", 0f, 0f, 0f, 0f, 0f, 0f, 0.9375f);
+
     private static final List<Adjust> ADJUSTMENTS =
-            java.util.stream.Stream.of(SWORD, AXE, PICKAXE, SHOVEL, HOE, OTHER, SHIELD, BOW_AIM, BOW_CARRY, MAP_SHOVEL_HOLD, TANKARD)
+            java.util.stream.Stream.of(SWORD, AXE, PICKAXE, SHOVEL, HOE, OTHER, SHIELD, BOW_AIM, BOW_CARRY, MAP_SHOVEL_HOLD, SHOWN, TANKARD)
                     .filter(tool -> tool != MAP_SHOVEL_HOLD || com.alex.test.village.villagers.cartographer.CartographerSwitch.ON).toList();
 
     /** The adjustment for whatever is being held, chosen by the item's own tag. */

@@ -48,6 +48,9 @@ public class DynamicVillagesClient {
         NeoForge.EVENT_BUS.register(VillageBorderRenderer.class);
         NeoForge.EVENT_BUS.register(VillageAlertOutline.class);
         NeoForge.EVENT_BUS.register(BuildingLocateHighlight.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.golem.GolemStatueLines.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.golem.SnowTrailView.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.client.golem.FrozenView.class);
         NeoForge.EVENT_BUS.register(StorageChestButton.class);
         NeoForge.EVENT_BUS.register(StorageTokenHint.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.MerchantRugPrices.class);
@@ -57,6 +60,7 @@ public class DynamicVillagesClient {
         NeoForge.EVENT_BUS.register(com.alex.test.ui.screen.BuilderPlanClient.class);
         NeoForge.EVENT_BUS.register(com.alex.test.ui.screen.BuildOrderClient.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.ConstructionSiteOutline.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.ui.screen.SiteGhosts.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.ClaimLandClient.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.KeptAnimals.class);
         NeoForge.EVENT_BUS.register(com.alex.test.client.JoinTips.class);
@@ -76,8 +80,9 @@ public class DynamicVillagesClient {
     @SubscribeEvent
     static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(DynamicVillages.CHAIR_SEAT.get(), ChairSeatRenderer::new);
-        event.registerEntityRenderer(DynamicVillages.HEALING_ORB.get(),
-                com.alex.test.client.HealingOrbRenderer::new);
+        event.registerBlockEntityRenderer(ModBlockEntities.VILLAGE_BOARD.get(), com.alex.test.client.VillageBoardRenderer::new);
+        event.registerEntityRenderer(DynamicVillages.HEALING_BOTTLE.get(),
+                net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
         // The bolt is light, not a thing: nothing is drawn but its particle trail.
         event.registerEntityRenderer(DynamicVillages.ARCANE_BOLT.get(),
                 net.minecraft.client.renderer.entity.NoopRenderer::new);
@@ -116,12 +121,18 @@ public class DynamicVillagesClient {
                 FarmerSettingsScreen::new);
         event.register(
                 DynamicVillages.GENERIC_SETTINGS_MENU.get(),
-                GenericSettingsScreen::new);
+                GenericSettingsScreen::windowFor);
         event.register(DynamicVillages.STORAGE_ROOM_MENU.get(), StorageRoomScreen::new);
         event.register(DynamicVillages.HOUSE_ROOM_MENU.get(), com.alex.test.ui.screen.HouseRoomScreen::new);
         event.register(DynamicVillages.MINE_ROOM_MENU.get(), com.alex.test.ui.screen.MineRoomScreen::new);
         event.register(DynamicVillages.DIG_SITE_ROOM_MENU.get(), com.alex.test.ui.screen.DigSiteRoomScreen::new);
         event.register(DynamicVillages.TAVERN_ROOM_MENU.get(), com.alex.test.ui.screen.TavernRoomScreen::new);
+        event.register(DynamicVillages.KITCHEN_ROOM_MENU.get(), com.alex.test.ui.screen.KitchenRoomScreen::new);
+        event.register(DynamicVillages.FORGE_ROOM_MENU.get(), com.alex.test.ui.screen.ForgeRoomScreen::new);
+        event.register(DynamicVillages.SCHOOL_ROOM_MENU.get(), com.alex.test.ui.screen.SchoolRoomScreen::new);
+        event.register(DynamicVillages.LIBRARY_ROOM_MENU.get(), com.alex.test.ui.screen.LibraryRoomScreen::new);
+        event.register(DynamicVillages.STALL_ROOM_MENU.get(), com.alex.test.ui.screen.StallRoomScreen::new);
+        event.register(DynamicVillages.INFIRMARY_ROOM_MENU.get(), com.alex.test.ui.screen.InfirmaryRoomScreen::new);
         if (com.alex.test.village.villagers.cartographer.CartographerSwitch.ON) {
             event.register(DynamicVillages.VILLAGE_MAP_MENU.get(), com.alex.test.ui.screen.VillageMapScreen::new);
         }

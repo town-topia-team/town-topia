@@ -22,7 +22,6 @@ import com.alex.test.village.villagers.farmer.behavior.GetShearsActivity;
 import com.alex.test.village.villagers.farmer.crops.CropDefinition;
 import com.alex.test.village.villagers.farmer.crops.CropDefinitionRegistry;
 import com.alex.test.village.villagers.farmer.crops.CropMaturity;
-import com.alex.test.village.villagers.farmer.crops.CropPlantingStrategy;
 import com.alex.test.village.villagers.farmer.settings.FarmerSettings;
 import com.alex.test.village.villagers.tools.ToolSpeed;
 import com.mojang.logging.LogUtils;
@@ -59,7 +58,8 @@ import java.util.Set;
  *       melons and pumpkins, cane, cocoa, berries, glow berries.</li>
  *   <li>Drops: the block's own loot ({@code FarmerActivity.harvestBlock}), averaged, plus the skill's
  *       extra food on the first food drop ({@code extraFoodChance}, {@code eligibleBonusProduct}).
- *       Berries: 1 + 0 or 1 + 1 when full, plus the extra food chance ({@code pickBerries}).</li>
+ *       Berries: 1 + 0 or 1 + 1 when full, plus the extra food chance ({@code pickBerries}).
+ *       Nether wart: its own drops, one put back at once.</li>
  *   <li>Soil: back to dirt after a harvest unless it keeps ({@code soilRetentionChance}, as an
  *       average); the hoe tills it again ({@code FarmerActivity.till}, needs water near, one wear a
  *       till); with no hoe or Tilling off it stays dirt. A tiller (Planting off, Tilling on) re-tills
@@ -187,6 +187,11 @@ public final class FarmerAway implements AwayJob {
                 if (outOfTime) break;
                 if (pod.ripe() && harvesting) pickPod(pod);
                 else if (pod.empty()) plantPod(pod);
+            }
+            for (AwayFarm.Wart plant : farm.wart()) {
+                if (outOfTime) break;
+                if (plant.ripe() && harvesting) pullWart(plant);
+                else if (plant.empty()) plantWart(plant);
             }
             if (harvesting) {
                 for (AwayFarm.Bush bush : farm.bushes()) {
@@ -361,6 +366,28 @@ public final class FarmerAway implements AwayJob {
             job();
         }
 
+        /** Pulled and one put back in the same move, as live. */
+        private void pullWart(AwayFarm.Wart plant) {
+            if (!settings.isPlantEnabled(Items.NETHER_WART)) return;
+            Map<Item, Double> drops = farm.drops(plant.state(), plant.pos, ItemStack.EMPTY, npc);
+            if (blocked(drops)) return;
+            if (!spend(FarmerBalance.plantHarvestTicks(hoeSpeed(), level(), VillagerAnimationState.HARVEST) + depositShare(drops))) return;
+            give(drops, false);
+            plant.harvest();
+            harvests++;
+            job();
+            if (settings.shouldPlant(Items.NETHER_WART) && takeSeed(Items.NETHER_WART)) plant.plant();
+        }
+
+        /** Bare soul sand of a patch, from the farmer's own wart or what is stored. */
+        private void plantWart(AwayFarm.Wart plant) {
+            if (!settings.shouldPlant(Items.NETHER_WART) || !seedAtHand(Items.NETHER_WART)) return;
+            if (!spend(FarmerBalance.plantHarvestTicks(hoeSpeed(), level())) || !takeSeed(Items.NETHER_WART)) return;
+            plant.plant();
+            plants++;
+            job();
+        }
+
         private void pickBush(AwayFarm.Bush bush) {
             if (!settings.isPlantEnabled(Items.SWEET_BERRIES)) return;
             int shears = shearsSlot();
@@ -398,17 +425,22 @@ public final class FarmerAway implements AwayJob {
         // Seeds, tools, items
         // ---------------------------------------------------------------------
 
-        /** Live's blank-plot crop: a farmland crop the farmer carries and may plant, the default first. Not a stem (no fruit cell). */
+        /** For the rare plot no crop was chosen for: the one it may plant and carries most seed of. Not a stem (no fruit cell). */
         @Nullable
         private CropDefinition blankCrop() {
             CropDefinition chosen = null;
-            CropDefinition fallback = CropDefinitionRegistry.defaultFarmlandCrop();
+            int most = 0;
             for (CropDefinition definition : CropDefinitionRegistry.all()) {
-                if (!(definition.planting() instanceof CropPlantingStrategy.Farmland)
+                if (!CropDefinitionRegistry.spreads(definition)
                         || definition.maturity() instanceof CropMaturity.AttachedFruit) continue;
                 Item seed = definition.representativePlantingItem().orElse(null);
                 if (seed == null || !settings.shouldPlant(seed) || !pack.contains(seed)) continue;
-                if (chosen == null || definition == fallback) chosen = definition;
+                int carried = 0;
+                for (var stack : pack.getSlots()) if (stack.is(seed)) carried += stack.getCount();
+                if (carried > most) {
+                    most = carried;
+                    chosen = definition;
+                }
             }
             return chosen;
         }

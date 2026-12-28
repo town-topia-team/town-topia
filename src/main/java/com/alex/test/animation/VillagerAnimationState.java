@@ -29,8 +29,7 @@ public enum VillagerAnimationState {
      */
     PLANT(15),
     /**
-     * Pulling a farmland crop (farmer_harvest_yank: two hands, a handful a loop;
-     * farmer_harvest_pluck: one hand, two plucks a loop). One of the two per job.
+     * Pulling up a crop that grows in the ground ({@link #farmKind}); grain is {@link #FARM_GATHER}.
      */
     HARVEST(16),
     /**
@@ -71,19 +70,14 @@ public enum VillagerAnimationState {
      */
     AIM(27),
     /**
-     * Farmer picking fruit one block up (farmer_pick_mid, baked in tools/pick): the
+     * Farmer picking fruit one block up: the
      * left hand steadies the plant, the shears snip twice, the left hand catches and
-     * pockets. 1 job in 3 plays farmer_pick_mid_look (holds a berry up to look at it).
+     * pockets. Put together from loose pieces ({@link FarmShow}).
      * Also cane one block up, and a cocoa bean set on a log. {@link #PICK_LOW},
      * {@link #PICK_BUSH} and {@link #PICK_HIGH} are the same pick at the feet and two up.
      */
     PICK(28),
-    /**
-     * Cleric throwing a healing orb (mixamo_magic_cast, Mixamo's Standing 1H
-     * Magic Attack 01): the orb rests on the right palm, the arm winds back and
-     * snaps forward, and the orb leaves at {@link #CAST_RELEASE_TICKS}.
-     */
-    CAST(29),
+    // 29 was the cleric's orb throw (until 12-26); its number stays free.
     /**
      * A defender psyching itself up at the barracks drill (mixamo_power_up,
      * Mixamo's Sword And Shield Power Up): crouches, flexes and roars.
@@ -114,6 +108,8 @@ public enum VillagerAnimationState {
      * (guard_ready, the stance it holds before an enemy). DrillActivity renews it every tick.
      */
     GUARD_STANCE(220),
+    /** A guard over somebody who was knocked down: wide and low, shield out, looking left and right (guard_stand_over, looped). */
+    GUARD_STAND_OVER(555),
     /**
      * Mage casting an Arcane Bolt (mixamo_mage_bolt, Mixamo's Standing 1H Magic
      * Attack 02): the casting hand winds back past the hip and flicks forward,
@@ -238,26 +234,23 @@ public enum VillagerAnimationState {
     LUMBER_CHOP(55),
 
     /**
-     * A farmer of level 50 or more tilling (farmer_till_skilled, baked from the sketch in
-     * tools/till/farmer-till-v3.html): down on one knee, one long smooth pull per stroke,
-     * two rows side by side a loop. {@link #TILL} is the beginner's: bent double, the blade
-     * catches and is wrenched free. The hoe sits in the fist as in the walking grip for both.
+     * A farmer of level 50 or more tilling: the same moves as {@link #TILL} ({@link #farmKind}), fewer of them.
      */
     TILL_SKILLED(56),
 
-    /** Picking fruit level with the feet, down on the right knee (farmer_pick_low, 1 job in 3 _low_look). */
+    /** Picking fruit level with the feet, with the shears ({@link #farmKind}). */
     PICK_LOW(57),
 
     /**
      * A farmer below {@code FarmerActivity.SKILLED_PICK_LEVEL} picking a berry bush: as
-     * {@link #PICK_LOW}, but 1 job in 3 the thorn pricks him (farmer_pick_low_thorn).
+     * {@link #PICK_LOW}, but careful of the thorns.
      */
     PICK_BUSH(58),
 
-    /** Picking fruit two blocks up, on his toes (farmer_pick_high, 1 job in 3 _high_look). */
+    /** Picking fruit two blocks up, on his toes. */
     PICK_HIGH(59),
 
-    /** Cutting a melon or pumpkin off its stem with the axe: the overhead chop down (mixamo_attack_down). */
+    /** Cutting a melon or pumpkin off its stem with the axe: {@link FarmShow}. */
     HARVEST_CHOP(60),
 
     /**
@@ -484,6 +477,30 @@ public enum VillagerAnimationState {
     DRUID_PIT_TAMP(155),
 
     /*
+     * The farmer's own (tools/farm): with PLANT, HARVEST and the picks they say which of his moves he is at ({@link #farmKind});
+     * each job is put together anew from loose pieces ({@link FarmShow}).
+     */
+    /** Bone meal over a growing crop. */
+    FARM_MEAL(156),
+    /** Ripe grain, gathered in. */
+    FARM_GATHER(157),
+    /** A cocoa bean pressed onto its log. */
+    FARM_POD(158),
+    /** Sugar cane snapped off by hand. */
+    FARM_CANE(159),
+    /** Tipping things into a composter, one every {@link FarmShow#ITEM_TICKS}. */
+    FARM_COMPOST(160),
+    /** Pressing a full composter down and scooping the bone meal out. */
+    FARM_SCOOP(161),
+    /** Dipping a bucket at the water, pouring it into a cauldron, and bailing a dirty one out. */
+    FARM_DIP(162),
+    FARM_POUR(163),
+    FARM_BAIL(164),
+    /** {@link #FARM_POD} at his feet, and as high as he reaches. */
+    FARM_POD_LOW(165),
+    FARM_POD_HIGH(166),
+
+    /*
      * The rancher's clips (tools/rancher/CONTRACT.md, ids 200-209): the animal in front of it, real things in its
      * fists, drawn along baked paths like the cook's. All {@link #RANCH_TICKS} long; the job itself happens at the
      * clip's {@link #ranchMoment}. RancherActivity owns how long they last.
@@ -667,12 +684,160 @@ public enum VillagerAnimationState {
     /** ... "shh!" to somebody on its left or right. */
     LIB_SHH_L(475), LIB_SHH_R(476),
     /** ... at the shelf again: a book at its feet that sticks, and gives all at once. It needs the block behind it. */
-    LIB_PULL_STUCK(477);
+    LIB_PULL_STUCK(477),
+    /** ... LIB_CALM begun at its half, the page turns soon: who stopped there goes on with it (BookReader). */
+    LIB_CALM_LATE(478),
+    /** ... three small moves: a finger along the line, shifting in the seat, a look round the room. */
+    LIB_LINE(503), LIB_SHIFT(504), LIB_ROUND(505),
+
+    /**
+     * Asleep in a bed, the other ways to lie (tools/bed; which one when: village/brain/SleepStyle). On the back is
+     * {@link #SLEEP_LYING_DOWN}, the id saved worlds know. "Is it asleep in a bed?" asks {@link #isBedSleep()}, never one state.
+     */
+    BED_SIDE_L(480), BED_SIDE_R(481), BED_CURLED(482), BED_SPRAWL(483), BED_BELLY(484),
+
+    /**
+     * Getting out of bed (village/brain/BedMoves; GoHomeActivity runs it). The four BED_WAKE states are played lying in
+     * the bed's frame ({@link #isBedWake()}); then, in one tick, the villager stands beside the bed and BED_UP plays
+     * standing (BED_UP_LOW after BED_WAKE_LOW, a bed with a block right above it; both: {@link #isBedUp()}). A waking
+     * villager is not asleep ({@link #isBedSleep()} is false) but its body still lies in the bed: what draws or moves
+     * the body asks {@link #isInBed()}. Id 494 is kept for the yawn on the walk home.
+     */
+    BED_WAKE(485), BED_WAKE_SPRING(486), BED_WAKE_SLOW(487), BED_UP(489), BED_WAKE_LOW(493), BED_UP_LOW(497),
+
+    /**
+     * Getting into bed (bed plan round 6; village/brain/BedMoves, GoHomeActivity runs it). BED_READY or, for a weary
+     * one, BED_READY_TIRED plays standing on the tile beside the bed ({@link #isBedReady()}): it ends in a hop. Then,
+     * in one tick, the villager lies in the bed and BED_IN plays in the bed's frame: lands sitting, swings back,
+     * shuts its eyes. Then it is asleep in tonight's way. BED_IN is a body in a bed ({@link #isInBed()}), not asleep.
+     */
+    BED_READY(490), BED_READY_TIRED(491), BED_IN(492),
+
+    /**
+     * Over the bed's edge (village/brain/BedEdge): out of it (BED_OFF, after a wake move that ends sitting up; one of
+     * {@link #isBedUp()}) and into it (BED_ON, after the yawn of BED_READY; {@link #isBedOn()}; BED_LIE_BACK follows in
+     * the bed). One per edge: the long side on the sitter's left, on its right, the foot end. The villager stands on
+     * its tile the whole time, the clip holds the body over the mattress. BED_WAKE_BRISK: a wake move like BED_WAKE.
+     */
+    BED_OFF_L(520), BED_OFF_R(521), BED_OFF_F(522), BED_ON_L(523), BED_ON_R(524), BED_ON_F(525), BED_WAKE_BRISK(526),
+    /** The same over a long side of a bed with a block right above it: slides out flat after BED_WAKE_LOW, and in, straight to sleep. */
+    BED_OFF_LOW_L(527), BED_OFF_LOW_R(528), BED_ON_LOW_L(529), BED_ON_LOW_R(530),
+
+    /**
+     * Woken by a scare at night (round 10): BED_JOLT, startled bolt upright in the bed (upright at
+     * BedMoves.JOLT_UPRIGHT, then a tail that is held), and BED_LIE_BACK, lying back down from there. Both lie in the
+     * bed's frame ({@link #isInBed()}).
+     */
+    BED_JOLT(488), BED_LIE_BACK(498),
+    /** A happy child sitting in its bed gets up on its feet, bounces twice and lands sitting; BED_LIE_BACK follows. */
+    BED_BOUNCE(531),
+    /** A child's bad dream: sits up, hugs its knees, lies down again, all in its bed. */
+    BED_KID_DREAM(532),
+
+    // The Cleric's own moves (tools/cleric, 12-26): clips named like the state in lower case, how long: village/villagers/cleric/ClericMoves.
+    /** At the aid post between two jobs: low, a hand on his satchel, his eyes on the fight (looped). */
+    CLERIC_READY(533),
+    /** Throws a healing bottle: big and overhand, quick from the hip, or with two steps and a hop. */
+    CLERIC_THROW_LOB(534), CLERIC_THROW_TOSS(535), CLERIC_THROW_HOP(536),
+    /** Waves a hurt one in and drops to a knee; takes him over; wraps the bandage, presses on it (both looped); ties off, sends him back. */
+    CLERIC_TEND_CALL(537), CLERIC_TEND_TAKE(538), CLERIC_TEND_WRAP(539), CLERIC_TEND_PRESS(540), CLERIC_TEND_DONE(541),
+    /** Turns away and drinks a bottle himself. */
+    CLERIC_DRINK(542),
+    /** Reads the battle blessing from his book and sweeps his arm at the guards. */
+    CLERIC_BLESSING(543),
+    /** An arrow hit him: ducks, arms over his head. */
+    CLERIC_FLINCH(544),
+    /** Holds the totem up in both hands: somebody was saved from death. */
+    CLERIC_ANGEL(545),
+    /** On his knees over somebody who was knocked down; pulls him up by the arm. */
+    CLERIC_RESCUE_WORK(546), CLERIC_RESCUE_UP(547),
+    /** The one he tends, any villager: down on a knee, holding still (looped), up again. In step with CLERIC_TEND_*. */
+    PATIENT_KNEEL(548), PATIENT_HOLD(549), PATIENT_UP(550),
+    /** Knocked down in a fight: falls, props himself up and reaches out (looped), is worked on, is pulled up. In step with CLERIC_RESCUE_*. */
+    DOWN_FALL(551), DOWN_HOLD(552), DOWN_TENDED(553), DOWN_UP(554),
+    /**
+     * His day: at the brewing stand he pours a bottle in, shakes one, smells it, holds it to the light, packs two in his satchel;
+     * _HIGH when the stand is one block up. Looks somebody over, hands a bottle over, ends the morning prayer.
+     */
+    CLERIC_BREW_POUR(556), CLERIC_BREW_POUR_HIGH(557), CLERIC_BREW_SHAKE(558), CLERIC_BREW_SNIFF(559), CLERIC_BREW_LIGHT(560),
+    CLERIC_BREW_PACK(561), CLERIC_BREW_PACK_HIGH(562), CLERIC_EXAMINE(563), CLERIC_GIVE(564), CLERIC_PRAYER_BLESS(565),
+    /** The one he gives a bottle to, any villager: takes it and drinks it. In step with CLERIC_GIVE. */
+    PATIENT_TAKE(566),
+    /**
+     * In his Infirmary (tools/cleric/Ward.java): at the bedside, the bed on his left, on his right, or from its foot end; hands food over;
+     * drops wart and melon in the stand (_HIGH: one block up); a potion on the shelf; throws one at a monster.
+     */
+    CLERIC_BED_TEND_L(567), CLERIC_BED_TEND_R(568), CLERIC_BED_TEND_F(569), CLERIC_BED_FEED(570),
+    CLERIC_BREW_DROP(571), CLERIC_BREW_DROP_HIGH(572), CLERIC_SHELF(573), CLERIC_THROW_HARD(574),
+    /** Standing, before a fight: drinks a potion of strength. */
+    PATIENT_GULP(575),
+    /**
+     * Awake in a sick bed ({@link #isPatientInBed()}), all in the bed's frame: lies back from sitting on its edge, looks about, sighs,
+     * tries his arm, sits up again; is tended and fed, in step with CLERIC_BED_TEND_* and CLERIC_BED_FEED.
+     */
+    PATIENT_BED_IN(576), PATIENT_BED_LOOK(577), PATIENT_BED_SIGH(578), PATIENT_BED_TRY(579), PATIENT_BED_OUT(580),
+    PATIENT_BED_TENDED_L(581), PATIENT_BED_TENDED_R(582), PATIENT_BED_TENDED_F(583),
+    PATIENT_BED_FED_L(584), PATIENT_BED_FED_R(585), PATIENT_BED_FED_F(586),
+
+    /**
+     * At home in the evening (rounds 8 and 9; {@link #isHomeMoment()}): standing in front of a fire or a furnace
+     * warming its hands, standing at a window looking out, and HOME_TUCK_IN, standing beside the pillow of a child's
+     * bed, bent over it to tuck the child in (its own quiet clip, no book). Played once, standing, as a gesture is.
+     */
+    HOME_WARM(495), HOME_WINDOW(496), HOME_TUCK_IN(499),
+
+    /**
+     * Looking at a building ({@code AdmireTownActivity}): nodding up along it, or a step back to see it whole. Played once,
+     * standing, on the gesture track (tools/everyday, {@link #ADMIRE_TICKS}).
+     */
+    ADMIRE_NOD(510), ADMIRE_BACK(511),
+
+    /**
+     * Awake by the campfire in the evening (bed plan round 11, tools/bed/CONTRACT.md 9.14; {@link #isCampSeat()};
+     * village/visitors/TravelerNight runs it for nomads): sitting down on the ground, the loop sitting there, getting
+     * up again. A seat, never a sleep: the eyes stay open, and nothing that means "asleep" lists these. The sleepers'
+     * seat is SITDOWN / SLEEP_SITTING_DOWN / SITUP, whose sit-down shuts the eyes.
+     */
+    CAMP_SITDOWN(500), CAMP_SIT(501), CAMP_SITUP(502),
+
+    /**
+     * The Golem Sculptor (tools/sculptor, animations/sculptor.animation.json), square to the block he works on, the middle of his
+     * tile one block from its middle. Low, mid, high = the block at his feet, at his chest, over his head. A block of the statue goes in ...
+     */
+    SCULPT_SET_LOW(600), SCULPT_SET_MID(601), SCULPT_SET_HIGH(602),
+    /** ... carving, looped: ways that take turns at each height ... */
+    SCULPT_CARVE_LOW_A(603), SCULPT_CARVE_LOW_B(604), SCULPT_CARVE_MID_A(605), SCULPT_CARVE_MID_B(606), SCULPT_CARVE_MID_C(607),
+    SCULPT_CARVE_HIGH_A(608), SCULPT_CARVE_HIGH_B(609),
+    /** ... a short break between two of those: blows the dust off, steps back and judges, wipes his brow ... */
+    SCULPT_PAUSE_LOW(610), SCULPT_PAUSE_MID(611), SCULPT_PAUSE_HIGH(612),
+    /** ... mending a golem that sits before him: a plate hammered on (looped), an ingot rubbed into a crack (looped), a pat at the end ... */
+    SCULPT_MEND_PLATE(613), SCULPT_MEND_INGOT(614), SCULPT_MEND_PAT(615),
+    /** ... before the finished statue. */
+    SCULPT_PROUD(616),
+    /** A statue wakes: three on one clock, 12.0 s, the golem there at {@link #WAKING_GOLEM_TICKS}. Where their hands are: WakingHands. */
+    SCULPTOR_WAKING(617), MAGE_WAKING(618), DRUID_WAKING(619),
+    /** Who lends him a hand with a statue, each its own craft, looped (GolemHelpActivity). */
+    HELP_SMITH(620), HELP_RUNE(621), HELP_BLESS(622), HELP_HUM(623),
+    /** Mending a snow golem, looped: snow patted on with both hands, then stroked smooth. Bare hands, no props. */
+    SCULPT_SNOW_PAT(624), SCULPT_SNOW_SMOOTH(625),
+    /** Those who work on an upgrade of a golem, looped (GolemFittingActivity): hauls a strap tight, nails a board on, beds moss and plants it. */
+    HELP_STRAP(626), HELP_PEG(627), HELP_PLANT(628),
+    /** One of the eight round a golem that is to become a Colossus: palms held out to it, looped (ColossusRite). */
+    GOLEM_RING(629),
+    /** A copper golem before him, down on one knee: dents knocked out (looped), the green scraped off with the chisel (looped). */
+    SCULPT_COPPER_KNOCK(630), SCULPT_COPPER_SCRAPE(631),
+    /** {@link #SCULPTOR_WAKING} for a statue only two blocks high. */
+    SCULPTOR_WAKING_LOW(632),
+    /** The Delver brushing earth away: the floor beside him on one knee, a block before his knees, one before his chest ({@link BrushShow}, looped). */
+    RELIC_BRUSH_LOW(633), RELIC_BRUSH_MID(634), RELIC_BRUSH_HIGH(635);
 
     private final int id;
 
     /** GeckoLib transition used by the shared work controller. */
     public static final int WORK_BLEND_TICKS = 8;
+
+    /** In the clips of the waking: the tick the statue is a golem, from the clip's own time 0 (the blend in, WORK_BLEND_TICKS, comes before it). */
+    public static final int WAKING_GOLEM_TICKS = 160;
 
     /** The butcher's new clips at normal pace, their blend in counted. */
     public static final int BUTCHER_BLOW_TICKS = 28, BUTCHER_BLOW_HIT = 13, BUTCHER_GRIND_TICKS = 80;
@@ -681,20 +846,6 @@ public enum VillagerAnimationState {
             BUTCHER_CUT_CHICKEN_TICKS = 64, BUTCHER_FINISH_TICKS = 80, BUTCHER_GATHER_TICKS = 40, BUTCHER_LEAD_ON_TICKS = 38;
     /** Ticks into gathering when the drops go, and into putting the lead on when the rope is there: the clips' own moments. */
     public static final int BUTCHER_GATHER_TAKE = 22, BUTCHER_LEAD_ON_ROPE = 23;
-
-    /**
-     * Where mixamo_magic_cast lets the orb go, in clip ticks after the blend:
-     * the forearm straightens fastest between 0.77 s and 0.87 s, and the hand
-     * is at the front of that snap at 0.85 s.
-     */
-    public static final int CAST_RELEASE_TICKS = 17;
-
-    /**
-     * The cleric's throw blends in over this many clip ticks, half again the
-     * work blend: a preview (10-04) of longer GeckoLib blends, tried on this
-     * one clip first because switches between mocap clips read as a snap.
-     */
-    public static final int CAST_BLEND_TICKS = 12;
 
     /**
      * Where mixamo_mage_bolt lets the bolt go, in clip ticks after the blend:
@@ -757,8 +908,6 @@ public enum VillagerAnimationState {
     /** carto_roll: the sheet leaves the table at 0.30 s, is rolled up from 1.50 s, its end taps the table at 2.45 and 2.60 s, and it drops into the tube at 3.30 s. */
     public static final int CARTO_ROLL_LIFT_TICKS = 6, CARTO_ROLL_UP_TICKS = 30, CARTO_ROLL_TAP_TICKS = 49,
             CARTO_ROLL_TAP_2_TICKS = 52, CARTO_ROLL_TUBE_TICKS = 66;
-
-    // Blending back out of the throw is AnimationBlend.Group.CAST (10 ticks by default).
 
     /**
      * Gesture states (salute, power-up, kick) blend in over this many ticks
@@ -872,6 +1021,28 @@ public enum VillagerAnimationState {
         return isBass() || isViolin() || isFlute() || isGuitar() || isBongos();
     }
 
+    /**
+     * Work, a blow, a shot or a spell aimed at one thing, whose job turns him to it at once ({@code setYRot}). Standing
+     * still, the drawn body comes round while the clip blends in; by Minecraft's own rule it would wait half a second
+     * for the head first, and the clip began facing the wrong way. The jobs named one by one in
+     * {@code NpcEntity.createBodyControl} are not in here.
+     */
+    public boolean isAimedWork() {
+        return switch (this) {
+            case ATTACK, CRAFTING, CRAFT_TABLE, MINE, FORGE, PLANT, AIM, LUMBER_CHOP, SALUTE -> true;
+            default -> isMageCast() || isCookProps() || isSmithProps() || isCartoWork() || isRelicBrush();
+        };
+    }
+
+    /** How far a tavern guest's head goes after what he looks at during this clip: 0 where the clip needs it for itself (a drink, a doze). */
+    public float tavernLook() {
+        return switch (this) {
+            case IDLE, CHAIR_SIT, WALK -> 1f;
+            case TAVERN_STORY, TAVERN_LAUGH, TAVERN_RAISE, TAVERN_CLAP -> 0.8f;
+            default -> 0f;
+        };
+    }
+
     /** One of the mage's casts: paced to its release frame, so sadness never slows it. */
     public boolean isMageCast() {
         return this == MAGE_BOLT || this == MAGE_NOVA || this == MAGE_CHAIN
@@ -897,17 +1068,98 @@ public enum VillagerAnimationState {
         return isCookProps() ? "cook" : isSmithProps() ? "smith" : isRanchWork() ? "rancher"
                 : isEnchanterWork() ? "enchanter" : isButcherProps() ? "butcher" : isTrade() ? "trade"
                 : isTeacherWork() && this != TEACH_WATCH ? "teacher"
-                : isLibraryMove() && this != LIB_BROWSE || this == READ ? "library" : null;
+                : isLibraryMove() && this != LIB_BROWSE || this == READ ? "library"
+                : isClericProps() ? "cleric"
+                : isSculptorProps() ? "sculptor" : null;
+    }
+
+    /** Any clip of tools/sculptor: the Golem Sculptor's own, the Mage's and the Druid's in the waking, his helpers'. */
+    public boolean isSculptMove() {
+        return id >= SCULPT_SET_LOW.id && id <= SCULPTOR_WAKING_LOW.id;
+    }
+
+    /** A Sculptor's clip with a hammer, a chisel, a plate or an ingot in it, drawn along baked paths (client CookProps). */
+    public boolean isSculptorProps() {
+        return id >= SCULPT_CARVE_LOW_A.id && id <= SCULPTOR_WAKING.id && this != SCULPT_MEND_PAT || this == HELP_SMITH || this == HELP_PEG || id >= SCULPT_COPPER_KNOCK.id && id <= SCULPTOR_WAKING_LOW.id;
+    }
+
+    /** A Sculptor's clip that loops until something ends it; the others play once and hold their last frame. */
+    public boolean isSculptorLoop() {
+        return id >= SCULPT_CARVE_LOW_A.id && id <= SCULPT_CARVE_HIGH_B.id || this == SCULPT_MEND_PLATE || this == SCULPT_MEND_INGOT || id >= HELP_SMITH.id && id <= SCULPT_COPPER_SCRAPE.id;
+    }
+
+    /** The Sculptor putting a block of the statue in. */
+    public boolean isSculptorSetting() {
+        return id >= SCULPT_SET_LOW.id && id <= SCULPT_SET_HIGH.id;
+    }
+
+    /** The tick the block is in the world and leaves his hands, from the clip's own time 0 (the blend in comes before it); -1 for the others. */
+    public int sculptorBlockTick() {
+        return switch (this) {
+            case SCULPT_SET_LOW -> 36;   // 1.8000s
+            case SCULPT_SET_MID -> 35;   // 1.7500s
+            case SCULPT_SET_HIGH -> 39;  // 1.9500s
+            default -> -1;
+        };
+    }
+
+    /** The Delver's brush on a block of earth ({@link BrushShow}). */
+    public boolean isRelicBrush() {
+        return id >= RELIC_BRUSH_LOW.id && id <= RELIC_BRUSH_HIGH.id;
+    }
+
+    /** One of the three figures while a statue wakes. */
+    public boolean isWaking() {
+        return id >= SCULPTOR_WAKING.id && id <= DRUID_WAKING.id;
+    }
+
+    /** Any of the Cleric's own clips (tools/cleric). */
+    public boolean isClericWork() {
+        return id >= CLERIC_READY.id && id <= CLERIC_RESCUE_UP.id || id >= CLERIC_BREW_POUR.id && id <= CLERIC_PRAYER_BLESS.id
+                || id >= CLERIC_BED_TEND_L.id && id <= CLERIC_THROW_HARD.id;
+    }
+
+    /** One he works on, whatever that one's job is: on a knee or on the ground. Not in a sick bed: {@link #isPatientInBed()}. */
+    public boolean isClericPatient() {
+        return id >= PATIENT_KNEEL.id && id <= DOWN_UP.id || this == PATIENT_TAKE || this == PATIENT_GULP;
+    }
+
+    /** The Cleric and the one he helps move together, or the patient alone on the server's own clock: a sad one keeps the pace too, or the hands miss. */
+    public boolean isCareMove() {
+        return id >= CLERIC_TEND_CALL.id && id < CLERIC_DRINK.id || id >= CLERIC_RESCUE_WORK.id && id <= DOWN_UP.id
+                || this == CLERIC_GIVE || this == PATIENT_TAKE || this == PATIENT_GULP
+                || id >= CLERIC_BED_TEND_L.id && id < CLERIC_BREW_DROP.id || isPatientInBed();
+    }
+
+    /** Awake in a sick bed: a body in a bed ({@link #isBedLyingMove()}) with a clip of the Cleric's file. */
+    public boolean isPatientInBed() {
+        return id >= PATIENT_BED_IN.id && id <= PATIENT_BED_FED_F.id;
+    }
+
+    /** A clip of the two above that loops until something ends it; the others play once and hold their last frame. */
+    public boolean isClericLoop() {
+        return this == CLERIC_READY || this == CLERIC_TEND_WRAP || this == CLERIC_TEND_PRESS || this == PATIENT_HOLD || this == DOWN_HOLD;
+    }
+
+    /** The bottle, bandage, book or totem is drawn along the clip's baked path. */
+    private boolean isClericProps() {
+        return (isClericWork() || isClericPatient() || isPatientInBed()) && this != CLERIC_READY && this != CLERIC_TEND_CALL && this != CLERIC_FLINCH
+                && this != CLERIC_RESCUE_UP && this != DOWN_FALL && this != DOWN_HOLD && this != CLERIC_EXAMINE && this != CLERIC_PRAYER_BLESS;
     }
 
     /** A move of a reader with a book from the library (tools/library), at the shelf or with the book. READ shows LIB_CALM's clip. */
     public boolean isLibraryMove() {
-        return id >= LIB_BROWSE.id && id <= LIB_PULL_STUCK.id;
+        return id >= LIB_BROWSE.id && id <= LIB_CALM_LATE.id || isLibrarySmall();
+    }
+
+    /** The small moves of a reader, whose ids lie apart from the others'. */
+    private boolean isLibrarySmall() {
+        return this == LIB_LINE || this == LIB_SHIFT || this == LIB_ROUND;
     }
 
     /** A library clip that loops until something ends it; the others play once and hold their last frame. */
     public boolean isLibraryLoop() {
-        return this == LIB_BROWSE || this == LIB_CARRY || this == LIB_CALM;
+        return this == LIB_BROWSE || this == LIB_CARRY || this == LIB_CALM || this == LIB_CALM_LATE;
     }
 
     /** Standing square to a bookshelf. */
@@ -917,7 +1169,7 @@ public enum VillagerAnimationState {
 
     /** The book is open and it reads in it or acts out what it read: this time counts as reading. */
     public boolean isReadingPose() {
-        return this == READ || id >= LIB_SETTLE.id && id <= LIB_SHH_R.id && this != LIB_DONE;
+        return this == READ || this == LIB_CALM_LATE || isLibrarySmall() || id >= LIB_SETTLE.id && id <= LIB_SHH_R.id && this != LIB_DONE;
     }
 
     /** A move, an answer or the listening of a villager in a talk, alone or with the other one (village/social/TalkMoves). */
@@ -979,15 +1231,269 @@ public enum VillagerAnimationState {
         return id >= ENCH_WRITE.id && id <= ENCH_STRUGGLE.id;
     }
 
+    /** Which of the farmer's moves this is, or null. The Builder and others show some of these states too, with clips of their own. */
+    @javax.annotation.Nullable
+    public FarmMove.Kind farmKind() {
+        return switch (this) {
+            case TILL, TILL_SKILLED -> FarmMove.Kind.HOE;
+            case HARVEST_CHOP -> FarmMove.Kind.AXE;
+            case PLANT -> FarmMove.Kind.SOW;
+            case FARM_MEAL -> FarmMove.Kind.MEAL;
+            case HARVEST -> FarmMove.Kind.ROOT;
+            case FARM_GATHER -> FarmMove.Kind.GATHER;
+            case PICK_LOW -> FarmMove.Kind.SNIP_LOW;
+            case PICK_BUSH -> FarmMove.Kind.THORN;
+            case PICK -> FarmMove.Kind.SNIP_MID;
+            case PICK_HIGH -> FarmMove.Kind.SNIP_HIGH;
+            case FARM_POD -> FarmMove.Kind.POD;
+            case FARM_CANE -> FarmMove.Kind.CANE;
+            case FARM_POD_LOW -> FarmMove.Kind.POD_LOW;
+            case FARM_POD_HIGH -> FarmMove.Kind.POD_HIGH;
+            case FARM_COMPOST -> FarmMove.Kind.COMPOST;
+            case FARM_SCOOP -> FarmMove.Kind.SCOOP;
+            case FARM_DIP -> FarmMove.Kind.DIP;
+            case FARM_POUR -> FarmMove.Kind.POUR;
+            case FARM_BAIL -> FarmMove.Kind.TIP;
+            default -> null;
+        };
+    }
+
     /** A farmer at the soil or a plant: tilling, planting, harvesting, picking, cutting a melon. */
     public boolean isFarmWork() {
         return this == TILL || this == TILL_SKILLED || this == PLANT || this == HARVEST
-                || this == HARVEST_CHOP || isFarmerPick();
+                || this == HARVEST_CHOP || isFarmerPick() || id >= FARM_MEAL.id && id <= FARM_CANE.id
+                || this == FARM_POD_LOW || this == FARM_POD_HIGH;
     }
 
     /** Sitting down against a wall, asleep there, or getting up from it (tools/wallsleep clips). */
     public boolean isWallSleep() {
         return this == WALL_SITDOWN || this == WALL_SLEEP || this == WALL_SITUP;
+    }
+
+    /**
+     * Sitting awake on the ground by a campfire: sitting down there, the loop, getting up (CAMP_SITDOWN, CAMP_SIT,
+     * CAMP_SITUP). Whatever asks "is it seated" (no walking legs, no turning to a player, stood up when the night's
+     * poses end) asks this as well as the sleepers' seat; whatever asks "is it asleep" does not.
+     */
+    public boolean isCampSeat() {
+        return this == CAMP_SITDOWN || this == CAMP_SIT || this == CAMP_SITUP;
+    }
+
+    /**
+     * The clip of a state of the camp seat in animations/bed.animation.json (tools/bed); null for any other state.
+     * Shown only when the file has all three (animation/BedClips.camp); else the sit-down and the get-up there were
+     * before, with the eyes kept open (client/CampEyes).
+     */
+    @javax.annotation.Nullable
+    public String campClip() {
+        return switch (this) {
+            case CAMP_SITDOWN -> com.alex.test.village.brain.BedMoves.CAMP_SITDOWN_CLIP;
+            case CAMP_SIT -> com.alex.test.village.brain.BedMoves.CAMP_SIT_CLIP;
+            case CAMP_SITUP -> com.alex.test.village.brain.BedMoves.CAMP_SITUP_CLIP;
+            default -> null;
+        };
+    }
+
+    /**
+     * Asleep lying in a bed, whichever way: on the back ({@link #SLEEP_LYING_DOWN}, which the Mayor and travellers
+     * always use) or one of the other five. A new state of a villager lying in its bed goes in here, so that no
+     * check forgets it.
+     */
+    public boolean isBedSleep() {
+        return this == SLEEP_LYING_DOWN || id >= BED_SIDE_L.id && id <= BED_BELLY.id;
+    }
+
+    /** The state that shows a way to lie in bed. */
+    public static VillagerAnimationState bedSleep(com.alex.test.village.brain.SleepStyle.Pose pose) {
+        return switch (pose) {
+            case BACK -> SLEEP_LYING_DOWN;
+            case SIDE_L -> BED_SIDE_L;
+            case SIDE_R -> BED_SIDE_R;
+            case CURLED -> BED_CURLED;
+            case SPRAWL -> BED_SPRAWL;
+            case BELLY -> BED_BELLY;
+        };
+    }
+
+    /**
+     * The loop of a way to lie in bed, in animations/bed.animation.json (tools/bed); null for any other state.
+     * A game without that clip shows {@code sleep_lying_down} instead (animation/BedClips).
+     */
+    @javax.annotation.Nullable
+    public String bedLoopClip() {
+        return switch (this) {
+            case SLEEP_LYING_DOWN -> "bed_back";
+            case BED_SIDE_L -> "bed_side_l";
+            case BED_SIDE_R -> "bed_side_r";
+            case BED_CURLED -> "bed_curled";
+            case BED_SPRAWL -> "bed_sprawl";
+            case BED_BELLY -> "bed_belly";
+            default -> null;
+        };
+    }
+
+    /** Waking up, still lying in the bed's frame: the first half of getting out of bed. */
+    public boolean isBedWake() {
+        return this == BED_WAKE || this == BED_WAKE_SPRING || this == BED_WAKE_BRISK || this == BED_WAKE_SLOW || this == BED_WAKE_LOW;
+    }
+
+    /**
+     * The body lies in a bed's frame: asleep ({@link #isBedSleep()}) or in a move played lying there
+     * ({@link #isBedLyingMove()}). Whatever draws, holds or moves the body asks this; "is it asleep?" (snoring, the
+     * sleeping loops, the pose refresh) asks {@link #isBedSleep()}.
+     */
+    public boolean isInBed() {
+        return isBedSleep() || isBedLyingMove();
+    }
+
+    /**
+     * A move played once lying in a bed's frame, by a villager that is not asleep: waking up ({@link #isBedWake()}),
+     * getting in (BED_IN), startled upright (BED_JOLT), lying back down (BED_LIE_BACK), a child bouncing (BED_BOUNCE).
+     * A new move played lying in a
+     * bed goes in here, and so into {@link #isInBed()}.
+     */
+    public boolean isBedLyingMove() {
+        return isBedWake() || this == BED_IN || this == BED_JOLT || this == BED_LIE_BACK || this == BED_BOUNCE || this == BED_KID_DREAM
+                || isPatientInBed();
+    }
+
+    /** Beside its bed, about to get in: the first half of getting into bed (it stands, and ends in a hop). Not a body in a bed. */
+    public boolean isBedReady() {
+        return this == BED_READY || this == BED_READY_TIRED;
+    }
+
+    /** The state that shows a way to get ready for bed. */
+    public static VillagerAnimationState bedReady(com.alex.test.village.brain.BedMoves.Ready ready) {
+        return ready == com.alex.test.village.brain.BedMoves.Ready.TIRED ? BED_READY_TIRED : BED_READY;
+    }
+
+    /** Looking at a building: one of its two moves is on. */
+    public boolean isAdmiring() {
+        return this == ADMIRE_NOD || this == ADMIRE_BACK;
+    }
+
+    /** How long both last: the gesture track's 6 ticks of blend, then the clip's 3.4 s (EverydayClipsTest compares). */
+    public static final int ADMIRE_TICKS = 6 + 68;
+
+    /** A moment at home in the evening, played once standing in front of the thing (a fire, a window, a child's bed). */
+    public boolean isHomeMoment() {
+        return this == HOME_WARM || this == HOME_WINDOW || this == HOME_TUCK_IN;
+    }
+
+    /**
+     * A move of the bed file played once standing, on the gesture track: the stretch out of bed
+     * ({@link #isBedUp()}), getting ready for bed ({@link #isBedReady()}), a home moment ({@link #isHomeMoment()}).
+     * Made with empty hands, and each keys the whole body.
+     */
+    public boolean isBedStandingMove() {
+        return isBedUp() || isBedReady() || isBedOn() || isHomeMoment();
+    }
+
+    /**
+     * How many ticks a standing move of the bed file eases in from the stand before its own first picture
+     * ({@link #isBedStandingMove()}; 0 for any other state). The stretch out of bed is a cut (the hop), the others
+     * blend; whoever times one of them waits these ticks and then the clip's ({@link #cycleTicks}).
+     */
+    public static int bedStandingBlend(VillagerAnimationState state) {
+        if (state.isBedReady()) return com.alex.test.village.brain.BedMoves.READY_BLEND;
+        if (state.isBedOn()) return com.alex.test.village.brain.BedMoves.ON_BLEND;
+        if (state.isHomeMoment()) return com.alex.test.village.brain.BedMoves.HOME_BLEND;
+        return 0;
+    }
+
+    /** The state that shows a way to wake up in bed. */
+    public static VillagerAnimationState bedWake(com.alex.test.village.brain.BedMoves.Wake wake) {
+        return switch (wake) {
+            case NORMAL -> BED_WAKE;
+            case SPRING -> BED_WAKE_SPRING;
+            case BRISK -> BED_WAKE_BRISK;
+            case SLOW -> BED_WAKE_SLOW;
+            case LOW -> BED_WAKE_LOW;
+        };
+    }
+
+    /** Getting out of bed, its place on the tile beside it: the second half of getting up. Not a body in a bed. */
+    public boolean isBedUp() {
+        return this == BED_UP || this == BED_UP_LOW || this == BED_OFF_L || this == BED_OFF_R || this == BED_OFF_F
+                || this == BED_OFF_LOW_L || this == BED_OFF_LOW_R;
+    }
+
+    /** Getting into bed over its edge, its place still on the tile: after the yawn, before lying back. Not a body in a bed. */
+    public boolean isBedOn() {
+        return this == BED_ON_L || this == BED_ON_R || this == BED_ON_F || isBedOnLow();
+    }
+
+    /** {@link #isBedOn} under a block right above the bed: it ends flat on the back, eyes shut. */
+    public boolean isBedOnLow() {
+        return this == BED_ON_LOW_L || this == BED_ON_LOW_R;
+    }
+
+    /** The edge of the bed this state goes over, out or in; null for any other state. */
+    @javax.annotation.Nullable
+    public com.alex.test.village.brain.BedEdge bedEdge() {
+        return switch (this) {
+            case BED_OFF_L, BED_ON_L, BED_OFF_LOW_L, BED_ON_LOW_L -> com.alex.test.village.brain.BedEdge.LEFT;
+            case BED_OFF_R, BED_ON_R, BED_OFF_LOW_R, BED_ON_LOW_R -> com.alex.test.village.brain.BedEdge.RIGHT;
+            case BED_OFF_F, BED_ON_F -> com.alex.test.village.brain.BedEdge.FOOT;
+            default -> null;
+        };
+    }
+
+    /** The state that follows a way to wake up, cut to with no blend. {@code edge}: for a wake that sits, the edge it gets out over. */
+    public static VillagerAnimationState bedUp(com.alex.test.village.brain.BedMoves.Wake wake,
+                                               @javax.annotation.Nullable com.alex.test.village.brain.BedEdge edge) {
+        if (wake == com.alex.test.village.brain.BedMoves.Wake.LOW) {
+            return edge == com.alex.test.village.brain.BedEdge.LEFT ? BED_OFF_LOW_L
+                    : edge == com.alex.test.village.brain.BedEdge.RIGHT ? BED_OFF_LOW_R : BED_UP_LOW;
+        }
+        if (!wake.sits() || edge == null) return BED_UP;
+        return switch (edge) {
+            case LEFT -> BED_OFF_L;
+            case RIGHT -> BED_OFF_R;
+            case FOOT -> BED_OFF_F;
+        };
+    }
+
+    /** The state of getting into bed over this edge. {@code low}: under a block right above it (a long side only). */
+    public static VillagerAnimationState bedOn(com.alex.test.village.brain.BedEdge edge, boolean low) {
+        if (low && edge.low()) return edge == com.alex.test.village.brain.BedEdge.LEFT ? BED_ON_LOW_L : BED_ON_LOW_R;
+        return switch (edge) {
+            case LEFT -> BED_ON_L;
+            case RIGHT -> BED_ON_R;
+            case FOOT -> BED_ON_F;
+        };
+    }
+
+    /**
+     * The clip of a move around the bed that is played once, in animations/bed.animation.json (tools/bed); null for
+     * any other state. A game without that clip: animation/BedClips says what shows instead.
+     */
+    @javax.annotation.Nullable
+    public String bedMoveClip() {
+        return switch (this) {
+            case BED_WAKE -> com.alex.test.village.brain.BedMoves.Wake.NORMAL.clip;
+            case BED_WAKE_SPRING -> com.alex.test.village.brain.BedMoves.Wake.SPRING.clip;
+            case BED_WAKE_BRISK -> com.alex.test.village.brain.BedMoves.Wake.BRISK.clip;
+            case BED_OFF_L, BED_OFF_R, BED_OFF_F -> bedEdge().offClip;
+            case BED_ON_L, BED_ON_R, BED_ON_F -> bedEdge().onClip;
+            case BED_OFF_LOW_L, BED_OFF_LOW_R -> bedEdge().offLowClip;
+            case BED_ON_LOW_L, BED_ON_LOW_R -> bedEdge().onLowClip;
+            case BED_WAKE_SLOW -> com.alex.test.village.brain.BedMoves.Wake.SLOW.clip;
+            case BED_WAKE_LOW -> com.alex.test.village.brain.BedMoves.Wake.LOW.clip;
+            case BED_UP -> com.alex.test.village.brain.BedMoves.UP_CLIP;
+            case BED_UP_LOW -> com.alex.test.village.brain.BedMoves.UP_LOW_CLIP;
+            case BED_READY -> com.alex.test.village.brain.BedMoves.Ready.NORMAL.clip;
+            case BED_READY_TIRED -> com.alex.test.village.brain.BedMoves.Ready.TIRED.clip;
+            case BED_IN -> com.alex.test.village.brain.BedMoves.IN_CLIP;
+            case BED_JOLT -> com.alex.test.village.brain.BedMoves.JOLT_CLIP;
+            case BED_LIE_BACK -> com.alex.test.village.brain.BedMoves.LIE_BACK_CLIP;
+            case BED_BOUNCE -> com.alex.test.village.brain.BedMoves.BOUNCE_CLIP;
+            case BED_KID_DREAM -> com.alex.test.village.brain.BedMoves.KID_DREAM_CLIP;
+            case HOME_WARM -> com.alex.test.village.brain.BedMoves.HOME_WARM_CLIP;
+            case HOME_WINDOW -> com.alex.test.village.brain.BedMoves.HOME_WINDOW_CLIP;
+            case HOME_TUCK_IN -> com.alex.test.village.brain.BedMoves.TUCK_IN_CLIP;
+            default -> null;
+        };
     }
 
     /** Any clip of the cook's work, and the campfire wait everyone plays. */
@@ -1138,7 +1644,21 @@ public enum VillagerAnimationState {
 
     public static float getDuration(VillagerAnimationState state){
         if (state.isTalk()) return cycleTicks(state) + com.alex.test.village.social.TalkMoves.BLEND_TICKS + 2;
+        if (state.isClericWork() || state.isClericPatient()) return Float.POSITIVE_INFINITY; // the cleric who plays them ends them, for both (Tending, ClericSolo)
         if (state.isLibraryMove()) return Float.POSITIVE_INFINITY; // LibraryActivity and BookReader own them
+        if (state.isInBed()) return Float.POSITIVE_INFINITY;       // whoever lays it in the bed gets it up again
+        if (state.isCampSeat()) return Float.POSITIVE_INFINITY;    // TravelerNight sits it down and gets it up again
+        // GoHomeActivity ends the stretch beside the bed after BedMoves.UP ticks; this only catches one nobody ends.
+        if (state == BED_UP) return com.alex.test.village.brain.BedMoves.UP + 10;
+        if (state == BED_UP_LOW) return com.alex.test.village.brain.BedMoves.UP_LOW + 10;
+        if (state.isBedUp()) return com.alex.test.village.brain.BedMoves.OFF + 10;
+        // Getting ready for bed: GoHomeActivity lays it in the bed after the blend and the clip; a home moment:
+        // whoever started it ends it then. This only catches one nobody ends (each ends as the stand, or in the hop).
+        // A child climbs in for longer than the state's own ticks.
+        if (state.isBedOn()) return com.alex.test.village.brain.BedMoves.onTicks(true, state.isBedOnLow()) + 10;
+        if (state.isBedReady() || state.isHomeMoment()) return bedStandingBlend(state) + cycleTicks(state) + 10;
+        if (state.isAdmiring()) return ADMIRE_TICKS;
+        if (state.isSculptMove() || state.isRelicBrush()) return Float.POSITIVE_INFINITY; // whoever plays them ends them
         switch (state){
             case CARTO_LOOK, CARTO_NOTE, CARTO_DRAW, CARTO_ROLL, CARTO_STUDY, CARTO_SHOVEL, CARTO_POST -> {
                 return Float.POSITIVE_INFINITY; } // CartographerActivity owns them
@@ -1184,7 +1704,8 @@ public enum VillagerAnimationState {
                  PLAY_GUITAR, GUITAR_JAM, GUITAR_PLAY -> {
                 return Float.POSITIVE_INFINITY;
             }
-            case PLANT, HARVEST, PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, HARVEST_CHOP -> {
+            case PLANT, HARVEST, PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, HARVEST_CHOP, FARM_MEAL, FARM_GATHER, FARM_POD, FARM_CANE,
+                 FARM_COMPOST, FARM_SCOOP, FARM_DIP, FARM_POUR, FARM_BAIL, FARM_POD_LOW, FARM_POD_HIGH -> {
                 return Float.POSITIVE_INFINITY; // FarmerActivity owns the full work bout
             }
             case THINK       -> { return 70; }   // 3.5 s
@@ -1225,11 +1746,11 @@ public enum VillagerAnimationState {
                  SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT, SMITH_BOOK -> { return Float.POSITIVE_INFINITY; } // BlacksmithActivity / BookFitting own it
             case READ        -> { return Float.POSITIVE_INFINITY; } // LibraryActivity owns the session
             case AIM         -> { return 80; }   // the shot and its follow-through
-            case CAST        -> { return Float.POSITIVE_INFINITY; } // ClericActivity paces each throw
             case POWER_UP    -> { return POWER_UP_TICKS + 2; }
             case KICK        -> { return KICK_TICKS + 2; }
             case LOOK_AROUND -> { return LOOK_AROUND_TICKS + 2; }
             case GUARD_STANCE -> { return 6; }   // DrillActivity renews it
+            case GUARD_STAND_OVER -> { return 100; }   // GuardActivity.tickStandOver renews it
             case MAGE_BOLT   -> { return 60; }   // the cast and its follow-through
             // MageActivity ends each cast itself; these only bound a cast left running.
             case MAGE_NOVA   -> { return 70; }
@@ -1301,9 +1822,21 @@ public enum VillagerAnimationState {
 
     /** Full clip length from the shipped villager animation JSON, rounded to ticks. */
     public static int cycleTicks(VillagerAnimationState state) {
+        if (state.isClericWork() || state.isClericPatient() || state.isPatientInBed()) return com.alex.test.village.villagers.cleric.ClericMoves.ticks(state);
         if (state.isTalk()) return com.alex.test.village.social.TalkMoves.of(state).ticks();
         if (state.isLibraryMove()) return com.alex.test.village.brain.LibraryMoves.ticks(state, false);
         return switch (state) {
+            // sculpt_* and *_waking: as long as tools/sculptor bakes them
+            case SCULPT_SET_LOW, SCULPT_SET_MID, SCULPT_CARVE_LOW_A, SCULPT_CARVE_MID_A, SCULPT_CARVE_MID_B, SCULPT_CARVE_HIGH_A, SCULPT_COPPER_SCRAPE -> 64;
+            case SCULPT_SET_HIGH -> 68;
+            case SCULPT_CARVE_LOW_B, SCULPT_PAUSE_LOW -> 56;
+            case SCULPT_CARVE_MID_C, SCULPT_CARVE_HIGH_B, SCULPT_PAUSE_MID, SCULPT_PAUSE_HIGH -> 60;
+            case SCULPT_MEND_PLATE -> 72;
+            case SCULPT_MEND_INGOT, SCULPT_PROUD -> 80;
+            case SCULPT_MEND_PAT -> 52;
+            case SCULPTOR_WAKING, SCULPTOR_WAKING_LOW, MAGE_WAKING, DRUID_WAKING -> 240;
+            case HELP_SMITH, HELP_RUNE, HELP_BLESS, HELP_HUM, HELP_STRAP, HELP_PEG, HELP_PLANT, GOLEM_RING -> 100;
+            case SCULPT_SNOW_PAT, SCULPT_SNOW_SMOOTH, SCULPT_COPPER_KNOCK -> 48;
             case CARTO_LOOK -> CARTO_LOOK_TICKS;     // carto_look 10.0000s, looped
             case CARTO_NOTE -> CARTO_NOTE_TICKS;     // carto_note 4.0000s, held
             case CARTO_DRAW -> CARTO_DRAW_TICKS;     // carto_draw 6.0000s, looped
@@ -1320,11 +1853,16 @@ public enum VillagerAnimationState {
             case BUILDER_PROUD -> BUILDER_PROUD_TICKS;
             case CHOP    -> 48;   // rok_chop     2.4000s
             case LUMBER_CHOP -> (int) LumberMove.SIDE.ticks; // one swing; a tree is a row of them (LumberShow)
-            case TILL, TILL_SKILLED -> 35;   // one pull of farmer_till_* (70 ticks = two pulls, 210 = six)
+            case TILL, TILL_SKILLED -> 35;   // one stroke of a tile's time (FarmerBalance)
             case PLANT   -> 43;   // farmer_plant_sow / _press 2.1500s
-            case HARVEST -> 43;   // farmer_harvest_yank / _pluck 2.1500s
-            // farmer_pick_low / _mid / _high 2.2000s; the _look and _thorn ones are four picks (8.8 s)
-            case PICK, PICK_LOW, PICK_BUSH, PICK_HIGH -> 44;
+            case RELIC_BRUSH_LOW, RELIC_BRUSH_MID, RELIC_BRUSH_HIGH -> BrushShow.TICKS; // relic_brush_* 8.0000s
+            case HARVEST -> 43;   // one stroke of a harvest's time
+            // one stroke of a pick's time (FarmerBalance)
+            case PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, FARM_POD, FARM_CANE, FARM_POD_LOW, FARM_POD_HIGH -> 44;
+            case FARM_COMPOST -> FarmShow.ITEM_TICKS;
+            case FARM_SCOOP -> 24;
+            case FARM_DIP, FARM_POUR, FARM_BAIL -> 20;
+            case FARM_MEAL, FARM_GATHER -> 43;
             case HARVEST_CHOP -> ATTACK_DOWN_TICKS; // mixamo_attack_down 2.2667s
             case MINE, FORGE -> 50;   // what the miner's block times are counted in (MinerBalance), not his clip's length (MinerSwing)
             case CRAFTING -> 45;      // mixamo_attack_down 2.2667s
@@ -1352,7 +1890,6 @@ public enum VillagerAnimationState {
             case VIOLIN_DANCE -> 48;            // bard_violin_dance 2.4000s, six beats
             case ATTACK  -> 33;   // mixamo_slash 1.6667s
             case AIM     -> 33;   // ki_bow_shot  1.6400s
-            case CAST    -> 46;   // mixamo_magic_cast 2.3000s
             case POWER_UP -> 47;  // mixamo_power_up 2.3667s
             case KICK    -> 24;   // mixamo_kick 1.2000s
             case MAGE_BOLT -> 44; // mixamo_mage_bolt 2.2000s
@@ -1394,7 +1931,35 @@ public enum VillagerAnimationState {
             case WALL_SITDOWN -> 44;             // wall_sitdown 2.2000s, held
             case WALL_SLEEP -> 160;              // wall_sleep 8.0000s
             case WALL_SITUP -> 48;               // wall_situp 2.4000s, held
-            case COOK_CAMP_WAIT -> 80;           // cook_camp_wait 4.0000s, looped
+            // bed_wake*, bed_up: held; the lengths live in BedMoves (BedMovesTest holds them against the clips)
+            case BED_WAKE -> com.alex.test.village.brain.BedMoves.WAKE;
+            case BED_WAKE_SPRING -> com.alex.test.village.brain.BedMoves.WAKE_SPRING;
+            case BED_WAKE_BRISK -> com.alex.test.village.brain.BedMoves.WAKE_BRISK;
+            case BED_OFF_L, BED_OFF_R, BED_OFF_F -> com.alex.test.village.brain.BedMoves.OFF;
+            case BED_ON_L, BED_ON_R, BED_ON_F -> com.alex.test.village.brain.BedMoves.ON;
+            case BED_OFF_LOW_L, BED_OFF_LOW_R -> com.alex.test.village.brain.BedMoves.OFF_LOW;
+            case BED_ON_LOW_L, BED_ON_LOW_R -> com.alex.test.village.brain.BedMoves.ON_LOW;
+            case BED_WAKE_SLOW -> com.alex.test.village.brain.BedMoves.WAKE_SLOW;
+            case BED_WAKE_LOW -> com.alex.test.village.brain.BedMoves.WAKE_LOW;
+            case BED_UP -> com.alex.test.village.brain.BedMoves.UP;
+            case BED_UP_LOW -> com.alex.test.village.brain.BedMoves.UP_LOW;
+            // bed_ready*, bed_in, bed_lie_back, bed_home_*: held, lengths in BedMoves as well
+            case BED_READY -> com.alex.test.village.brain.BedMoves.READY;
+            case BED_READY_TIRED -> com.alex.test.village.brain.BedMoves.READY_TIRED;
+            case BED_IN -> com.alex.test.village.brain.BedMoves.IN;
+            case BED_LIE_BACK -> com.alex.test.village.brain.BedMoves.LIE_BACK;
+            case BED_BOUNCE -> com.alex.test.village.brain.BedMoves.BOUNCE;
+            case BED_KID_DREAM -> com.alex.test.village.brain.BedMoves.KID_DREAM;
+            case HOME_WARM -> com.alex.test.village.brain.BedMoves.HOME_WARM;
+            case HOME_WINDOW -> com.alex.test.village.brain.BedMoves.HOME_WINDOW;
+            case HOME_TUCK_IN -> com.alex.test.village.brain.BedMoves.TUCK_IN;
+            // bed_jolt: the tick it sits bolt upright; the clip goes on after it (a tail the game holds or cuts)
+            case BED_JOLT -> com.alex.test.village.brain.BedMoves.JOLT_UPRIGHT;
+            // bed_camp_*: the awake seat by a campfire; sit-down and get-up held, lengths in BedMoves as well
+            case CAMP_SITDOWN -> com.alex.test.village.brain.BedMoves.CAMP_SITDOWN;
+            case CAMP_SIT -> 160;               // bed_camp_sit 8.0000s, looped
+            case CAMP_SITUP -> com.alex.test.village.brain.BedMoves.CAMP_SITUP;
+            case COOK_CAMP_WAIT -> 80;          // cook_camp_wait 4.0000s, looped
             // smith_*: as long as tools/smith bakes them (CONTRACT.md); only smith_tend is looped
             case SMITH_MAKE_3 -> 201;
             case SMITH_MAKE_2 -> 145;

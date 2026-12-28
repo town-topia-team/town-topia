@@ -128,7 +128,7 @@ public final class BookOrderStatus {
         }
         if (writer.skill() < kind.unlockLevel()) return "Learned at enchanter level " + kind.unlockLevel();
         if (bookLevel > EnchanterBalance.skillCap(writer.skill())) {
-            return "Needs a level " + levelFor(bookLevel) + " enchanter";
+            return "Needs a level " + EnchanterBalance.levelFor(bookLevel) + " enchanter";
         }
         if (bookLevel > EnchanterBalance.shelfCap(writer.shelves())) {
             return "Needs " + EnchanterBalance.shelvesFor(bookLevel) + " bookshelves in the library";
@@ -138,17 +138,6 @@ public final class BookOrderStatus {
             return "Switched off in the enchanter's settings";
         }
         return null;
-    }
-
-    /** The skill level that first writes {@code bookLevel} books. */
-    private static int levelFor(int bookLevel) {
-        return switch (bookLevel) {
-            case 2 -> EnchanterBalance.SCHOLAR_LEVEL;
-            case 3 -> EnchanterBalance.ADEPT_LEVEL;
-            case 4 -> EnchanterBalance.ARCANIST_LEVEL;
-            case 5 -> EnchanterBalance.MASTER_LEVEL;
-            default -> 1;
-        };
     }
 
     private static Writer writer(VillageManager village, long dayTime) {

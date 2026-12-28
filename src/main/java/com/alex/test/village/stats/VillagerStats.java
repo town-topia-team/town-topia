@@ -27,6 +27,13 @@ public class VillagerStats {
     boolean sleepRolledTonight;
     /** Recent meals, favourite and disliked food. */
     public final DietMemory diet = new DietMemory();
+    /** Happiness stops rising here ({@link MealVariety}): worked out from {@link #diet}, and after loading from {@link #mealNote}. */
+    private float moodCeiling = 100f;
+    /** What the villager's screen says about its meals ({@link MealVariety#note}). */
+    public static final String TAG_MEAL_NOTE = "MealNote";
+    private int mealNote;
+    /** Happiness as the last {@link #clamp} left it. */
+    private float settledMood = 100f;
     /** Cleric heals a starving villager may get before it starves to death (user 10-19). */
     public static final int STARVING_HEALS = 3;
     private static final String TAG_STARVING_HEALS = "starving_heals_left";
@@ -88,6 +95,21 @@ public class VillagerStats {
         return applied;
     }
 
+    /** Its last meals looked at again: how happy they let it get. {@code excused}: no village or no food in it, nothing counts then. */
+    public void refreshMealVariety(boolean excused) {
+        int meals = diet.mealsRemembered();
+        int dishes = diet.differentDishes();
+        moodCeiling = MealVariety.ceiling(meals, dishes, excused);
+        mealNote = MealVariety.note(meals, dishes, excused);
+    }
+
+    /** Happiness set outright (a test, a show): it stays where it is put, whatever the meals were. */
+    public void setWellbeing(float value) {
+        wellbeing = value;
+        settledMood = value;
+        clamp();
+    }
+
     public void onFleeStarted() {
         wellbeingSystem.onFleeStarted(this);
         clamp();
@@ -143,11 +165,15 @@ public class VillagerStats {
     public void clamp() {
         hunger = StatMath.clampPercent(hunger);
         wellbeing = StatMath.clampPercent(wellbeing);
+        // Only a gain stops at the ceiling. What is above it already stays, and the days wear it down.
+        if (wellbeing > moodCeiling && wellbeing > settledMood) wellbeing = Math.max(moodCeiling, settledMood);
+        settledMood = wellbeing;
     }
 
     public void save(CompoundTag tag) {
         hungerSystem.save(this, tag);
         wellbeingSystem.save(this, tag);
+        tag.putInt(TAG_MEAL_NOTE, mealNote);
         diet.save(tag);
         tag.putInt(TAG_STARVING_HEALS, starvingHealsLeft);
     }
@@ -159,6 +185,10 @@ public class VillagerStats {
         if (tag.contains(TAG_STARVING_HEALS)) {
             starvingHealsLeft = Math.max(0, Math.min(STARVING_HEALS, tag.getInt(TAG_STARVING_HEALS)));
         }
+        // Until its meals are looked at again: a night skipped right after loading pays its sleep before that.
+        mealNote = tag.getInt(TAG_MEAL_NOTE);
+        moodCeiling = mealNote == 0 ? 100f : MealVariety.noteCeiling(mealNote);
+        settledMood = 100f;
         clamp();
     }
 }

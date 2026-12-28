@@ -1,10 +1,13 @@
 package com.alex.test.village;
 
 import net.minecraft.world.entity.PathfinderMob;
+import com.alex.test.village.follow.KeepBehind;
 import com.alex.test.village.follow.LinePursuit;
 import com.alex.test.village.follow.OpenArea;
 import com.alex.test.village.follow.RouteLine;
 import com.alex.test.village.follow.RouteTile;
+import com.alex.test.village.follow.SideStep;
+import com.alex.test.village.follow.StandBack;
 import com.alex.test.village.follow.StepKind;
 import com.alex.test.village.follow.StepRules;
 import com.mojang.logging.LogUtils;
@@ -166,6 +169,35 @@ public final class FollowWalk extends MoveToCommand {
     /** Room kept beside the body on a corner's curve (step 5); the straightened line keeps 0.1. */
     private static final double ROUND_MARGIN = 0.05;
 
+    // Stepping aside (12-26): a way round somebody on the line, follow/SideStep
+
+    /** Room kept beside the body on the way round, as on a corner's curve. */
+    private static final double ASIDE_MARGIN = 0.05;
+    /** The way is back on the line this far before a door, a stair, a jump: whatever is met straight on. */
+    private static final double ASIDE_BEFORE_STEP = 1.0;
+    /** The body stands no further than this off the floor of its stretch: not in a hop, not on something. */
+    private static final double ASIDE_ON_FLOOR = 0.3;
+    /** After letting somebody go first a villager does not wait again for so long, on this walk or the next. */
+    private static final int STAND_BACK_REST = 200;
+    /** The same after a wait of a moment only. */
+    private static final int SHORT_WAIT_REST = 20;
+    private static final float TURNS_BY = 22f;
+    /** While it waits its eyes are on them, so many ticks at a time. */
+    private static final int LOOKS_ON = 5;
+    /** Per villager: the game tick from which it may wait again. Server thread only; weak keys, so a gone body is forgotten. */
+    private static final Map<PathfinderMob, Long> STANDS_BACK_FROM = new java.util.WeakHashMap<>();
+    private static final Map<PathfinderMob, KeepBehind> KEEPS_BEHIND = new java.util.WeakHashMap<>();
+
+    /** It looks for somebody coming towards it every so many ticks. */
+    private static final int PASS_LOOK_EVERY = 3;
+    /** So much further aside a tick, out and back. */
+    private static final double PASS_DRIFT = 0.04;
+    /** So far ahead there has to be room beside its line. */
+    private static final double PASS_ROOM = 3.2;
+
+    /** The villager's pace at the shared walk speed, blocks a tick; the pace goes with the speed's square. */
+    private static final double WALK_PACE = 0.163;
+
     /** The ladder leg takes over this close to the end of the ground before it. */
     private static final double LADDER_HAND_OVER = 0.3;
 
@@ -241,6 +273,8 @@ public final class FollowWalk extends MoveToCommand {
     private final OpenArea area;
     private final float speed;
     private final boolean detailed;
+    /** Half the body's width ({@link WalkBody#halfWidth}): 0.3 for everybody but a snow golem. */
+    private final double half;
     /** Route indices of door, gate and open trapdoor tiles, in order. */
     private final int[] narrow;
     /** Route indices of door and gate tiles, in order: the ones the door handler opens. */
@@ -337,7 +371,26 @@ public final class FollowWalk extends MoveToCommand {
     private int roadTicks;
     private boolean roadPaced;
 
-    private FollowWalk(NavGraph graph, FollowRoute.Result route, OpenArea area, float speed, boolean detailed) {
+    /** The way round somebody on its line, if it is on one. */
+    private final SideStep aside = new SideStep();
+    /** The wait for somebody it cannot go round. */
+    private final StandBack standBack = new StandBack();
+
+    /** Behind somebody at their pace right now: a way past them is reckoned with its own. */
+    private boolean slowsDown;
+    /** When it last began to turn on the spot; never for longer than a half turn takes. */
+    private int turnsSince = -1000;
+    /** This walk among the others under way (null until it first walks at leisure), and how far to its right it is just now for one it passes. */
+    @Nullable private Walkers.One walker;
+    private double passShift;
+    private int asidesSeen;
+    /** Kept to the route's own tiles after a stuck: no way round anybody. */
+    private boolean strict;
+    private double pace;
+    /** This tick's answers of {@link #freeNow}. */
+    private final Map<Long, Boolean> freeNow = new HashMap<>();
+
+    private FollowWalk(NavGraph graph, FollowRoute.Result route, OpenArea area, float speed, boolean detailed, double half) {
         super(route.feet());
         this.graph = graph;
         this.cutKind = route.cutKind();
@@ -351,6 +404,7 @@ public final class FollowWalk extends MoveToCommand {
         this.area = area;
         this.speed = speed;
         this.detailed = detailed;
+        this.half = half;
         int n = tiles.size();
         int narrowCount = 0, doorCount = 0;
         for (byte k : kind) {
@@ -437,8 +491,9 @@ public final class FollowWalk extends MoveToCommand {
             stats.timed(System.nanoTime() - started);
             return stats.refuse(built.refused());
         }
-        FollowWalk walk = new FollowWalk(graph, built, area, speed, !smoothed);
+        FollowWalk walk = new FollowWalk(graph, built, area, speed, !smoothed, WalkBody.halfWidth(npc));
         walk.stats = stats;
+        walk.strict = !smoothed && stuckRepaths > 0;
         stats.timed(System.nanoTime() - started);
         stats.started++;
         if (WalkBody.isRunning(npc) || speed >= HURRIED_SPEED) stats.running++;
@@ -476,8 +531,9 @@ public final class FollowWalk extends MoveToCommand {
         OpenArea area = FollowRoute.area(graph, excluded, !smoothed && stuckRepaths > 0, RoadPace.roadsFor(graph, npc, speed));
         FollowRoute.Result built = FollowRoute.build(level, npc, nodes, false, area);
         if (built.refused() != null) return null;
-        FollowWalk walk = new FollowWalk(graph, built, area, speed, !smoothed);
+        FollowWalk walk = new FollowWalk(graph, built, area, speed, !smoothed, WalkBody.halfWidth(npc));
         walk.stats = Stats.of(npc);
+        walk.strict = !smoothed && stuckRepaths > 0;
         return walk;
     }
 
@@ -507,6 +563,10 @@ public final class FollowWalk extends MoveToCommand {
         offLineTicks = 0;
         blockedTicks = 0;
         threading = false;
+        aside.end();
+        standBack.end();
+        if (walker != null) Walkers.leave(walker);
+        passShift = 0.0;
         paceProgress = Double.NaN;
         paceSeen = null;
         paceLastRiser = Double.NEGATIVE_INFINITY;
@@ -524,7 +584,7 @@ public final class FollowWalk extends MoveToCommand {
         } else {
             ladder = null;
             lineFirst = tile;
-            line = RouteLine.build(tiles.subList(tile, sec.to() + 1), area);
+            line = RouteLine.build(tiles.subList(tile, sec.to() + 1), area, half);
             pursuit = new LinePursuit(line, this::roundClear);
             roundedSeen = 0;
             ahead = Math.min(tile + 1, sec.to());
@@ -551,6 +611,7 @@ public final class FollowWalk extends MoveToCommand {
             status = ladder != null ? tickLadder(npc, level) : tickLine(npc, level);
         }
         wasOnGround = npc.onGround();
+        if (status != Status.RUNNING && walker != null) Walkers.leave(walker);
         return status;
     }
 
@@ -656,6 +717,7 @@ public final class FollowWalk extends MoveToCommand {
         if (onGround && !inWater && hopPushTicks == 0 && waitingForHatch()) return holdForHatch(npc);
         double x = npc.getX(), z = npc.getZ();
 
+        pursuit.beside(aside.until());
         pursuit.update(x, z);
         if (pursuit.rounded() != roundedSeen) {
             stats.rounded += pursuit.rounded() - roundedSeen;
@@ -687,11 +749,32 @@ public final class FollowWalk extends MoveToCommand {
         aimX = threading ? threadAimX : pursuit.aimX();
         aimZ = threading ? threadAimZ : pursuit.aimZ();
         boolean stairs = !hopping && nearStairs(level, npc);
+        SideStep.Doing round = lookAside(npc, level, onGround && !inWater && !hopping && !stairs);
+        if (round == SideStep.Doing.ROUND) {
+            threading = false;
+            aimX = aside.aimX();
+            aimZ = aside.aimZ();
+            passShift = 0.0;
+            note = "going round somebody";
+        } else if (passesBy(npc, level, onGround && !inWater && !hopping && !stairs && !threading && !standBack.waiting())) {
+            note = "passing somebody";
+        } else if (note.endsWith("somebody") || note.endsWith("somebody go first")) {
+            note = "following the line";
+        }
+        if (standsBack(npc, level, onGround && !inWater && !hopping && !jumpWanted && (round != SideStep.Doing.ROUND || aside.isShut()))) return holdStill(npc, "letting somebody go first");
+        if (round == SideStep.Doing.ROUND && aside.stepsOut() && turnsFirst(npc)) {
+            // Unlike the wait it counts as getting nowhere, so that nothing can turn it on the spot for good.
+            int since = ticksSinceGain;
+            Status held = holdStill(npc, "going round somebody");
+            ticksSinceGain = since + 1;
+            return held;
+        }
         if (stairs) WalkBody.stairAssist(npc, STAIR_ASSIST_TICKS);
         roadPaced = !hopping && !threading && !stairs && onGround && !inWater && openRoadAhead(npc, level, mark, lastSection);
         WalkBody.roadPace(npc, roadPaced);
         // Own height as the wanted height: Minecraft's move control never jumps by itself.
-        npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, roadPaced ? RoadPace.ROAD_SPEED : speed);
+        npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, behindSomebody(npc, level, roadPaced ? RoadPace.ROAD_SPEED : speed,
+                onGround && !inWater && !hopping && !jumpWanted && !threading && !stairs && round != SideStep.Doing.ROUND));
         if (WalkFeel.ease && !hopping && !threading && lastSection) easeTowardEnd(npc);
         stepNow = stepWord(npc, mark, onGround, inWater, hopping || jumpWanted);
         timePace(npc, mark, onGround, inWater, lastSection);
@@ -750,12 +833,12 @@ public final class FollowWalk extends MoveToCommand {
             double start = mark.riserArc() - PACE_WINDOW;
             double after = line.length() - (mark.riserArc() + PACE_WINDOW);
             if (p >= start && p < start + PACE_ENTRY && !threading && stepAlone(mark)
-                    && after >= (lastSection ? END_EASE_FROM : RouteLine.HALF_WIDTH)) {
+                    && after >= (lastSection ? END_EASE_FROM : half)) {
                 paceMark = mark;
                 paceTicks = 0;
                 return;
             }
-            if (p >= start - RouteLine.HALF_WIDTH) return;
+            if (p >= start - half) return;
         }
         if (!onGround || hopPushTicks > 0 || threading || npc.horizontalCollision) return;
         if (lastSection && pursuit.remaining() < END_EASE_FROM) return;
@@ -794,7 +877,7 @@ public final class FollowWalk extends MoveToCommand {
     private double jumpAt(PathfinderMob npc) {
         if (walkingClimb(npc)) return VANILLA_JUMP_AT;
         if (speedNow < RUN_SPEED) return JUMP_AT;
-        return Mth.clamp(RouteLine.HALF_WIDTH + JUMP_LEAD_TICKS * speedNow, JUMP_AT, JUMP_AT_MOST);
+        return Mth.clamp(half + JUMP_LEAD_TICKS * speedNow, JUMP_AT, JUMP_AT_MOST);
     }
 
     /**
@@ -808,7 +891,7 @@ public final class FollowWalk extends MoveToCommand {
         if (npc.getY() >= far.stand() - HOP_CLEARED_SLACK) return false;
         double toRiser = pursuit.toRiser(mark);
         double at = jumpAt(npc);
-        boolean due = toRiser <= at && toRiser > -RouteLine.HALF_WIDTH;
+        boolean due = toRiser <= at && toRiser > -half;
         boolean pressed = npc.horizontalCollision && toRiser <= Math.max(PRESSED_JUMP_AT, at);
         if (!due && !pressed) return false;
         if (inWater) {
@@ -844,7 +927,7 @@ public final class FollowWalk extends MoveToCommand {
         RouteTile far = tiles.get(lineFirst + mark.tile() + 1);
         if (npc.getY() >= far.stand() - HOP_CLEARED_SLACK) return;
         double toRiser = pursuit.toRiser(mark);
-        if (toRiser > Math.max(jumpAt(npc), PRESSED_JUMP_AT) + TAKEOFF_SLACK || toRiser <= -RouteLine.HALF_WIDTH) return;
+        if (toRiser > Math.max(jumpAt(npc), PRESSED_JUMP_AT) + TAKEOFF_SLACK || toRiser <= -half) return;
         if (mark != hopMark) {
             hopMark = mark;
             hopsAtMark = 0;
@@ -993,7 +1076,7 @@ public final class FollowWalk extends MoveToCommand {
             } else {
                 if (along < -DOOR_APPROACH || Math.abs(across) > DOOR_ACROSS) return false;
                 double aim = along + DOOR_LOOKAHEAD;
-                if (along < DOOR_ENTRY && Math.abs(across) > DOOR_ALIGN) aim = Math.min(aim, DOOR_HOLD);
+                if (along < DOOR_ENTRY && Math.abs(across) > DOOR_ALIGN - (half - RouteLine.HALF_WIDTH)) aim = Math.min(aim, DOOR_HOLD);
                 aim = Math.min(aim, straight && !last ? 1.0 : 0.0);
                 threadAimX = gx + ux * aim;
                 threadAimZ = gz + uz * aim;
@@ -1110,13 +1193,228 @@ public final class FollowWalk extends MoveToCommand {
         double stand = tiles.get(k).stand();
         int lo = Math.max(lineFirst, k - 3);
         int hi = Math.min(sections[sectionIndex].to(), k + 3);
-        return RouteLine.sweepClear(ax, az, bx, bz, RouteLine.HALF_WIDTH + ROUND_MARGIN, (x, z) -> {
+        return RouteLine.sweepClear(ax, az, bx, bz, half + ROUND_MARGIN, (x, z) -> {
             for (int i = lo; i <= hi; i++) {
                 RouteTile t = tiles.get(i);
                 if (t.x() == x && t.z() == z && Math.abs(t.stand() - stand) <= RouteLine.FLAT) return true;
             }
             return area.open(x, z, stand);
         });
+    }
+
+    /**
+     * Stepping aside (12-26, {@link WalkFeel#aside}): whether somebody stands or walks on the line ahead, and the way
+     * round them. Only ever another point to aim at, for as long as it lasts, like the lining up for a door: the line, the
+     * progress along it and every stuck rule go on as they are. {@code plain}: on the ground, no stair, jump or water.
+     */
+    private SideStep.Doing lookAside(PathfinderMob npc, ServerLevel level, boolean plain) {
+        double usual = usualPace();
+        pace = pace == 0.0 ? usual : pace + 0.2 * (speedNow - pace);
+        if (!WalkFeel.aside || !plain || strict || speed >= HURRIED_SPEED || threading && !aside.active()
+                || standBack.waiting() && standBack.ticks() < StandBack.LEAST || !WalkBody.stepsAside(npc)) {
+            aside.end();
+            return SideStep.Doing.NOTHING;
+        }
+        List<SideStep.Other> people = Passers.playersNear(level, npc);
+        if (people.isEmpty() && !aside.active()) return SideStep.Doing.NOTHING;
+        double limit = plainUntil();
+        double stand = tiles.get(lineFirst + line.tileIndex(pursuit.segment())).stand();
+        if (limit <= pursuit.progress() || Math.abs(npc.getY() - stand) > ASIDE_ON_FLOOR) {
+            aside.end();
+            return SideStep.Doing.NOTHING;
+        }
+        freeNow.clear();
+        SideStep.Doing doing = aside.update(npc.getX(), npc.getZ(), slowsDown ? usual : Mth.clamp(pace, usual * 0.6, usual * 1.2), line, pursuit.progress(),
+                limit, people, (ax, az, bx, bz) -> clearNow(npc, level, ax, az, bx, bz),
+                standBack.waiting() && standBack.ticks() >= StandBack.REAL);
+        if (aside.rounds() != asidesSeen) {
+            asidesSeen = aside.rounds();
+            stats.asides++;
+        }
+        return doing;
+    }
+
+    /**
+     * Stepping aside, round 2 (12-26, {@link WalkFeel#standBack}): whether it stands still this tick, a step before somebody
+     * on its line there is no way round. {@code mayStand}: on the ground, in no jump, on no way round. The doors it opened
+     * stay open: the door handler shuts none this near.
+     */
+    private boolean standsBack(PathfinderMob npc, ServerLevel level, boolean mayStand) {
+        boolean was = standBack.waiting();
+        if (!WalkFeel.standBack || !mayStand || strict || speed >= HURRIED_SPEED || !WalkBody.stepsAside(npc)) {
+            standBack.end();
+        } else {
+            List<SideStep.Other> people = Passers.playersNear(level, npc);
+            if (people.isEmpty() && !was) return false;
+            boolean mayBegin = !was && level.getGameTime() >= STANDS_BACK_FROM.getOrDefault(npc, 0L);
+            standBack.update(npc.getX(), npc.getZ(), usualPace(), line, pursuit.progress(), people, mayBegin && !doorHandler.holdsGate(level) && WalkBody.mayStandBack(npc));
+        }
+        if (standBack.waiting()) {
+            if (!was) {
+                // From its beginning: a new route in the middle of it (a goal that moves) begins no second one.
+                STANDS_BACK_FROM.put(npc, level.getGameTime() + StandBack.MOST + STAND_BACK_REST);
+                stats.standBacks++;
+            }
+            // A little at a time: a new route in the middle of it ends the look with the wait.
+            WalkBody.waitsFor(npc, standBack.who(), LOOKS_ON);
+            return true;
+        }
+        if (was) {
+            // Nothing to nod about either when it has found a way round them.
+            boolean real = standBack.ticks() >= StandBack.REAL && !aside.active();
+            STANDS_BACK_FROM.put(npc, level.getGameTime() + (real ? STAND_BACK_REST : SHORT_WAIT_REST));
+            if (real) WalkBody.waitedFor(npc, standBack.who());
+        }
+        return false;
+    }
+
+    /** It stood before somebody and steps off to the side: it turns there first, a few ticks, instead of all at once. */
+    private boolean turnsFirst(PathfinderMob npc) {
+        float to = (float) Math.toDegrees(Mth.atan2(aimZ - npc.getZ(), aimX - npc.getX())) - 90f;
+        float left = Mth.wrapDegrees(to - npc.getYRot());
+        if (Math.abs(left) <= TURNS_BY || walkTicks - turnsSince > 180f / TURNS_BY && walkTicks - turnsSince < 40) return false;
+        if (walkTicks - turnsSince >= 40) turnsSince = walkTicks;
+        npc.setYRot(npc.getYRot() + Mth.clamp(left, -TURNS_BY, TURNS_BY));
+        return true;
+    }
+
+    /** Stepping aside (12-27, {@link KeepBehind}): the speed to go at, less than {@code usual} behind somebody who walks slowly ahead. */
+    private double behindSomebody(PathfinderMob npc, ServerLevel level, double usual, boolean plain) {
+        slowsDown = false;
+        if (!WalkFeel.standBack || !plain || strict || speed >= HURRIED_SPEED || !WalkBody.stepsAside(npc)) return usual;
+        List<SideStep.Other> people = Passers.playersNear(level, npc);
+        // Nor with a gate open behind it: the animals walk out.
+        if (people.isEmpty() || doorHandler.holdsGate(level) || !WalkBody.mayStandBack(npc)) return usual;
+        double of = usual / VillagerModel.WALK_SPEED, full = WALK_PACE * of * of;
+        double pace = KEEPS_BEHIND.computeIfAbsent(npc, n -> new KeepBehind())
+                .pace(level.getGameTime(), npc.getX(), npc.getZ(), full, line, pursuit.progress(), people);
+        if (pace >= full) return usual;
+        slowsDown = true;
+        return usual * Math.sqrt(pace / full);
+    }
+
+    /**
+     * Stepping aside, round 3 (12-26, {@link WalkFeel#passBy}): two villagers coming towards each other go a little to
+     * their right each. Moves this tick's aim sideways, at the most {@link com.alex.test.village.follow.PassBy#APART} / 2 and a
+     * little, a bit more each tick and as gently back; the line and every stuck rule stay as they are.
+     */
+    private boolean passesBy(PathfinderMob npc, ServerLevel level, boolean plain) {
+        if (!WalkFeel.passBy || !plain || strict || speed >= HURRIED_SPEED || !WalkBody.stepsAside(npc)) {
+            if (walker != null) Walkers.leave(walker);
+            passShift = 0.0;
+            return false;
+        }
+        if (walker == null) walker = new Walkers.One(shift -> roomBeside(npc, level, shift));
+        Walkers.here(level, walker, npc);
+        if (!Walkers.passing(walker) && passShift == 0.0 && (level.getGameTime() + npc.getId()) % PASS_LOOK_EVERY == 0) {
+            lookAlongLine();
+            if (walker.straight > 1.0) Walkers.look(walker);
+            if (walker.with != null) stats.passes++;
+        }
+        if (walker.shift == 0.0 && passShift == 0.0) return false;
+        passShift += Mth.clamp(walker.shift - passShift, -PASS_DRIFT, PASS_DRIFT);
+        double sideX = aimX - walker.dz * passShift, sideZ = aimZ + walker.dx * passShift;
+        freeNow.clear();
+        if (!clearNow(npc, level, npc.getX(), npc.getZ(), sideX, sideZ)) {
+            // Something in the way after all: both let it be.
+            walker.part();
+            passShift = 0.0;
+            return false;
+        }
+        aimX = sideX;
+        aimZ = sideZ;
+        return true;
+    }
+
+    /** Which way its line goes from here, and how far it is straight and plain, for {@link #walker}. */
+    private void lookAlongLine() {
+        int seg = pursuit.segment(), last = line.points() - 1;
+        walker.straight = 0.0;
+        if (seg >= last) return;
+        double dx = line.x(seg + 1) - line.x(seg), dz = line.z(seg + 1) - line.z(seg), len = Math.hypot(dx, dz);
+        if (len < 1.0E-6) return;
+        walker.dx = dx / len;
+        walker.dz = dz / len;
+        double end = plainUntil();
+        int p = seg + 1;
+        while (p < last && line.arc(p) < end) {
+            double ax = line.x(p + 1) - line.x(p), az = line.z(p + 1) - line.z(p), l = Math.hypot(ax, az);
+            if (l > 1.0E-6 && (ax * walker.dx + az * walker.dz) / l < 0.99) break;
+            p++;
+        }
+        walker.straight = Math.min(end, line.arc(p)) - pursuit.progress();
+    }
+
+    /** Whether it could walk the next blocks of its line so far to its right. */
+    private boolean roomBeside(PathfinderMob npc, ServerLevel level, double shift) {
+        if (line == null) return false;
+        double far = Math.min(PASS_ROOM, walker.straight), rx = -walker.dz * shift, rz = walker.dx * shift;
+        double x = npc.getX(), z = npc.getZ();
+        double on = Math.min(1.0, far);
+        double ax = x + walker.dx * on + rx, az = z + walker.dz * on + rz;
+        freeNow.clear();
+        return clearNow(npc, level, x, z, ax, az)
+                && clearNow(npc, level, ax, az, x + walker.dx * far + rx, z + walker.dz * far + rz);
+    }
+
+    /** Free and level ground all the way for the body with a little room, as the world is now. {@link #freeNow} is this tick's memory. */
+    private boolean clearNow(PathfinderMob npc, ServerLevel level, double ax, double az, double bx, double bz) {
+        double stand = tiles.get(lineFirst + line.tileIndex(pursuit.segment())).stand();
+        return RouteLine.sweepClear(ax, az, bx, bz, half + ASIDE_MARGIN,
+                (x, z) -> freeNow.computeIfAbsent((long) x << 32 ^ z & 0xFFFFFFFFL, k -> freeNow(level, npc, x, z, stand)));
+    }
+
+    /** What it covers in a tick of plain ground at this walk's speed. */
+    private double usualPace() {
+        double of = speed / VillagerModel.WALK_SPEED;
+        return WALK_PACE * of * of;
+    }
+
+    /**
+     * How far along the line everything is plain: level with where the body is, and nothing that must be met straight on
+     * (doors, gates, stairs, jumps, a ladder). Nothing at all when it is on such a step now.
+     */
+    private double plainUntil() {
+        int seg = pursuit.segment(), last = line.points() - 1;
+        double stand = line.tile(seg).stand(), far = pursuit.progress() + 9.0;
+        for (int p = seg; p < last; p++) {
+            RouteTile a = line.tile(p), b = line.tile(p + 1);
+            if (a.toNext().kind() != StepKind.WALK && line.tileIndex(p + 1) == line.tileIndex(p) + 1
+                    || Math.abs(b.stand() - stand) > RouteLine.FLAT) {
+                return p == seg ? 0.0 : line.arc(p) - 0.3;
+            }
+            if (b.anchor()) return line.arc(p + 1) - ASIDE_BEFORE_STEP;
+            if (line.arc(p + 1) > far) return line.arc(p + 1);
+        }
+        return sectionIndex == sections.length - 1 ? line.length() : line.length() - ASIDE_BEFORE_STEP;
+    }
+
+    /**
+     * Whether the body may step onto column {@code x, z} beside its line: free in the map or a tile of the route, and free
+     * in the world as it is now (the map may be some seconds old). Never into a crop or onto a field.
+     */
+    private boolean freeNow(ServerLevel level, PathfinderMob npc, int x, int z, double stand) {
+        boolean own = false;
+        int from = lineFirst + line.tileIndex(pursuit.segment());
+        int to = Math.min(sections[sectionIndex].to(), lineFirst + line.tileIndex(Math.min(pursuit.segment() + 2, line.points() - 1)));
+        for (int i = Math.max(lineFirst, from - 2); i <= to && !own; i++) {
+            RouteTile t = tiles.get(i);
+            own = t.x() == x && t.z() == z && !t.anchor() && Math.abs(t.stand() - stand) <= RouteLine.FLAT;
+        }
+        if (!own) {
+            if (!area.open(x, z, stand)) return false;
+            probe.set(x, Mth.floor(stand + 0.1), z);
+            if (level.getBlockState(probe).getBlock() instanceof net.minecraft.world.level.block.BushBlock bush
+                    && (bush instanceof net.minecraft.world.level.block.CropBlock || bush instanceof net.minecraft.world.level.block.StemBlock
+                    || bush instanceof net.minecraft.world.level.block.AttachedStemBlock
+                    || bush instanceof net.minecraft.world.level.block.SweetBerryBushBlock)) return false;
+            probe.set(x, Mth.floor(stand - 0.1), z);
+            if (level.getBlockState(probe).getBlock() instanceof net.minecraft.world.level.block.FarmBlock) return false;
+            // A floor there now, dry: not an open hatch, a hole somebody has just dug, or water just poured (the map is some seconds old).
+            if (!level.getFluidState(probe).isEmpty() || !level.getFluidState(probe.set(x, Mth.floor(stand + 0.1), z)).isEmpty()
+                    || level.noBlockCollision(npc, new AABB(x + 0.3, stand - 0.2, z + 0.3, x + 0.7, stand - 0.02, z + 0.7))) return false;
+        }
+        return level.noBlockCollision(npc, new AABB(x + 0.01, stand + RouteLine.FLAT + 0.05, z + 0.01, x + 0.99, stand + 1.9, z + 0.99));
     }
 
     /** The body's box, lifted a step and moved {@link #PROBE_AHEAD} toward the aim; null at the aim. */
@@ -1383,13 +1681,20 @@ public final class FollowWalk extends MoveToCommand {
 
     /** One tick standing still on the ground for a hatch to come free: no stuck counted. */
     private Status holdForHatch(PathfinderMob npc) {
+        return holdStill(npc, "waiting for someone to step off a hatch");
+    }
+
+    /** One tick standing still where it is, on purpose: no stuck rule counts it, and no pace is measured from it. */
+    private Status holdStill(PathfinderMob npc, String why) {
         npc.getMoveControl().setWantedPosition(npc.getX(), npc.getY(), npc.getZ(), speed);
         threading = false;
         ticksSinceGain = 0;
         blockedTicks = 0;
         offLineTicks = 0;
+        paceMark = null;
+        paceProgress = Double.NaN;
         stepNow = "wait";
-        note = "waiting for someone to step off a hatch";
+        note = why;
         return Status.RUNNING;
     }
 
@@ -1705,6 +2010,8 @@ public final class FollowWalk extends MoveToCommand {
     private static final class Stats {
         static final Stats VILLAGERS = new Stats("[Follow]");
         static final Stats RAIDERS = new Stats("[FollowRaid]");
+        /** Copper golems (12-27) and snow golems (12-28). */
+        static final Stats GOLEMS = new Stats("[FollowGolem]");
         private static final long WINDOW = 1200L;
         private static long windowStart = Long.MIN_VALUE;
         private final String tag;
@@ -1713,6 +2020,12 @@ public final class FollowWalk extends MoveToCommand {
         int bumpSteps, bumpBeside;
         /** Level corners the body curved through (step 5). */
         int rounded;
+        /** Ways round somebody on the line (stepping aside, 12-26). */
+        int asides;
+        /** Waits for somebody it could not go round. */
+        int standBacks;
+        /** Times it made room for another villager coming towards it (counted once for the two). */
+        int passes;
         /** D1: doors whose pass waited because the body was past their middle but not in their lane. */
         int doorLaneWaits;
         /** Walks that began off the route (walked straight to its first tile), and cut routes walked to the cut. */
@@ -1739,7 +2052,7 @@ public final class FollowWalk extends MoveToCommand {
 
         /** The counts a walk of {@code body} goes to: villagers' (and travellers'), or raiders'. */
         static Stats of(PathfinderMob body) {
-            return WalkBody.teachesMap(body) ? VILLAGERS : RAIDERS;
+            return WalkBody.teachesMap(body) ? VILLAGERS : WalkBody.isSmallGolem(body) ? GOLEMS : RAIDERS;
         }
 
         void timedGround(int rise, double gain) {
@@ -1797,10 +2110,12 @@ public final class FollowWalk extends MoveToCommand {
             windowStart = now;
             VILLAGERS.flushPace();
             RAIDERS.clearPace();
+            GOLEMS.clearPace();
             AStarPathfinder.SearchStats.flush();
             RoutePriceCheck.flush();
             VILLAGERS.flushLine();
             RAIDERS.flushLine();
+            GOLEMS.flushLine();
         }
 
         private void flushLine() {
@@ -1810,15 +2125,15 @@ public final class FollowWalk extends MoveToCommand {
             LOGGER.info("{} last 60 s: {} walks ({} running), {} done, {} stuck {}, refused {}, cut short {}"
                             + " ({} reached), joined from off the route {}, hops {} ({} up,"
                             + " {} fell back, {} own take-offs), ladders {}, doors {} ({} waited for their lane),"
-                            + " steps blamed {}, blocks in the way {} on the route / {} beside, corners rounded {},"
+                            + " steps blamed {}, blocks in the way {} on the route / {} beside, corners rounded {}, went round somebody {}, let somebody go first {}, passed a villager {},"
                             + " build avg {} ms worst {} ms",
                     tag, started, running, done, stuckCount, stuck, refused, cuts, cutReached, joinedFar,
                     hops, cleared, fellBack, ownTakeoffs,
-                    ladders, doors, doorLaneWaits, blamed, bumpSteps, bumpBeside, rounded,
+                    ladders, doors, doorLaneWaits, blamed, bumpSteps, bumpBeside, rounded, asides, standBacks, passes,
                     String.format(Locale.ROOT, "%.2f", avgMs),
                     String.format(Locale.ROOT, "%.2f", worstBuildNanos / 1.0E6));
             started = running = done = hops = cleared = fellBack = ownTakeoffs = ladders = doors = blamed = 0;
-            bumpSteps = bumpBeside = rounded = joinedFar = cutReached = doorLaneWaits = 0;
+            bumpSteps = bumpBeside = rounded = asides = standBacks = passes = joinedFar = cutReached = doorLaneWaits = 0;
             builds = 0;
             buildNanos = worstBuildNanos = 0L;
             refused.clear();

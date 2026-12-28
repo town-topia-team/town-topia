@@ -17,6 +17,10 @@ import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.items.IItemHandler;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -33,8 +37,8 @@ import java.util.Set;
 public final class BuildSite {
     private BuildSite() {}
 
-    /** What a cell needs now. */
-    public enum Need { NOTHING, CLEAR, PLACE }
+    /** What a cell needs now. TURN: dirt lies there already and becomes a path or farmland, for no item. */
+    public enum Need { NOTHING, CLEAR, PLACE, TURN }
 
     /** Cells in one phase: the whole box. */
     public static int cells(Blueprint blueprint) {
@@ -43,6 +47,12 @@ public final class BuildSite {
 
     /** The cell (blueprint coordinates) at {@code index} of {@code phase}. */
     public static BlockPos local(Blueprint blueprint, int phase, int index) {
+        int cell = cell(blueprint, phase, index);
+        return new BlockPos(blueprint.xOf(cell), blueprint.yOf(cell), blueprint.zOf(cell));
+    }
+
+    /** The same cell as its number in the blueprint ({@link Blueprint#index}). */
+    public static int cell(Blueprint blueprint, int phase, int index) {
         int sx = blueprint.sizeX(), sz = blueprint.sizeZ(), perLayer = sx * sz;
         int layer = index / perLayer, inLayer = index % perLayer;
         int y = phase == BuildProjects.Project.CLEAR ? blueprint.sizeY() - 1 - layer : layer;
@@ -50,7 +60,7 @@ public final class BuildSite {
         // Snake rows; odd layers also run the other way, so a layer starts where the last ended.
         if (layer % 2 == 1) z = sz - 1 - z;
         int x = (z + layer) % 2 == 0 ? step : sx - 1 - step;
-        return new BlockPos(x, y, z);
+        return blueprint.index(x, y, z);
     }
 
     /** The layer of {@code index}, to notice when a layer ends. */
@@ -79,19 +89,28 @@ public final class BuildSite {
         return changed;
     }
 
+    /**
+     * The Builder at the far end is done with his cell: {@code back} goes one down. When it passes the cursor the
+     * whole layer is done and the cursor goes to the next one's first cell. Said here and not left to
+     * {@link #settleBack}: one below a layer's first cell lies on another layer, which there means "not set", so a
+     * finished layer was run over again and again.
+     */
+    public static void doneAtBack(BuildProjects.Project project) {
+        int perLayer = project.sizeX * project.sizeZ, layer = project.cursor / perLayer;
+        boolean here = project.back >= 0 && project.back / perLayer == layer;
+        project.back--;
+        if (here && project.back < project.cursor) {
+            project.cursor = (layer + 1) * perLayer;
+            project.back = -1;
+        }
+    }
+
     /** True for a cell of the current phase already done from the far end (none with one Builder). */
     public static boolean doneFromBack(Blueprint blueprint, BuildProjects.Project project, int index) {
         int perLayer = blueprint.sizeX() * blueprint.sizeZ();
         // A back left on another layer (just after the cursor moved up, or an old save) means nothing.
         return project.back >= 0 && project.back / perLayer == project.cursor / perLayer
                 && index > project.back && index / perLayer == project.back / perLayer;
-    }
-
-    /** How many cells of the cursor's layer the far end has done (0 with one Builder). */
-    public static int cellsDoneFromBack(Blueprint blueprint, BuildProjects.Project project) {
-        int perLayer = blueprint.sizeX() * blueprint.sizeZ();
-        if (project.back < 0 || project.back / perLayer != project.cursor / perLayer) return 0;
-        return (project.back / perLayer + 1) * perLayer - 1 - project.back;
     }
 
     /** The blueprint's state for this cell, or null when it leaves the world alone. */
@@ -121,9 +140,11 @@ public final class BuildSite {
         if (WalkFeel.buildLive && builtAsWanted(world, wanted)) return Need.NOTHING;
         // The piano and its bench: never built (an older copy or a file may hold one) and never cleared away.
         if (ZalithPianoBlock.isPianoOrBench(wanted) || ZalithPianoBlock.isPianoOrBench(world)) return Need.NOTHING;
-        // No item brings back grass, podzol, mycelium, a path or farmland (Silk Touch aside), so any
-        // dirt already there will do. Digging it out would leave a hole: copied floors are full of these.
-        if (isDirtCover(wanted) && isDirtLike(world)) return Need.NOTHING;
+        // Any dirt already there will do for grass, podzol and mycelium: it is never dug out for them (copied
+        // floors are full of these). For a path or farmland it is turned into that, or crops could not go in.
+        if (BuildItems.isGround(wanted) && isDirtLike(world)) {
+            return phase == BuildProjects.Project.SOLID && turns(level, pos, world, wanted) ? Need.TURN : Need.NOTHING;
+        }
         // The other way round: grass (or mycelium, podzol) grows over dirt by itself. Digging it out would only
         // grow back, and every pass would do it again.
         if (WalkFeel.buildDirtGrass && wanted.is(Blocks.DIRT)
@@ -136,8 +157,22 @@ public final class BuildSite {
         if (wanted.isAir() || wanted.getBlock() instanceof LiquidBlock) return Need.NOTHING;
         if (!placedOnItsOwn(wanted)) return Need.NOTHING;
         if (solid(wanted) != (phase == BuildProjects.Project.SOLID)) return Need.NOTHING;
-        if (wanted.getBlock().asItem() == net.minecraft.world.item.Items.AIR) return Need.NOTHING;
+        if (BuildItems.of(wanted) == net.minecraft.world.item.Items.AIR) return Need.NOTHING;
         return blocking ? Need.CLEAR : Need.PLACE;
+    }
+
+    /** The steps {@link #work} counts. */
+    public static final int TO_CLEAR = 1, TO_PLACE = 2;
+
+    /**
+     * What is left to do at this cell over all phases: {@link #TO_CLEAR}, {@link #TO_PLACE}, both or 0. Dirt that
+     * still becomes a path or farmland ({@link Need#TURN}) is not counted: it costs nothing, and bare farmland
+     * dries out again by itself.
+     */
+    public static int work(Level level, BlockPos pos, BlockState wanted) {
+        int work = need(level, pos, wanted, BuildProjects.Project.CLEAR) == Need.CLEAR ? TO_CLEAR : 0;
+        Need placing = need(level, pos, wanted, solid(wanted) ? BuildProjects.Project.SOLID : BuildProjects.Project.REST);
+        return placing == Need.PLACE || placing == Need.CLEAR ? work | TO_PLACE : work;
     }
 
     /**
@@ -182,10 +217,10 @@ public final class BuildSite {
         return true;
     }
 
-    /** Dirt with something on top that the Builder can't get as an item. */
-    private static boolean isDirtCover(BlockState state) {
-        return state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)
-                || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
+    /** The dirt there is not yet the path or farmland wanted, and can be: under a solid block it would turn back at once. */
+    private static boolean turns(Level level, BlockPos pos, BlockState world, BlockState wanted) {
+        return WalkFeel.buildGround && (wanted.is(Blocks.DIRT_PATH) || wanted.is(Blocks.FARMLAND))
+                && !world.is(wanted.getBlock()) && wanted.canSurvive(level, pos);
     }
 
     private static boolean isDirtLike(BlockState state) {
@@ -233,59 +268,30 @@ public final class BuildSite {
         return null;
     }
 
-    /** A chest, barrel or other container that still holds something. */
-    public static boolean holdsItems(Level level, BlockPos pos) {
-        BlockEntity entity = level.getBlockEntity(pos);
-        return entity instanceof Container container && !container.isEmpty();
-    }
 
     /**
-     * Items of {@code item} this project still places from where the Builder is: the rest of the
-     * placing phase it is in and every one after. Read from the blueprint only, so blocks already
-     * standing right count too, and cells put off earlier in the pass don't.
+     * Items, fluid or power in the block, whatever mod it is from: asked the way a pipe would, from every side.
+     * A vanilla {@link Container} answers for itself (its pipe view of a double chest shows the other half too).
      */
-    public static int stillNeeds(Blueprint blueprint, BuildProjects.Project project, net.minecraft.world.item.Item item) {
-        int count = 0, cells = cells(blueprint);
-        for (int phase = BuildProjects.Project.SOLID; phase <= BuildProjects.Project.REST; phase++) {
-            if (phase < project.phase) continue;
-            for (int i = phase == project.phase ? project.cursor : 0; i < cells; i++) {
-                if (phase == project.phase && doneFromBack(blueprint, project, i)) continue;
-                BlockState wanted = wanted(blueprint, local(blueprint, phase, i));
-                if (wanted == null || wanted.getBlock().asItem() != item
-                        || solid(wanted) != (phase == BuildProjects.Project.SOLID)) continue;
-                count += BlueprintMaterials.itemsPerBlock(wanted);
+    public static boolean holdsAnything(Level level, BlockPos pos) {
+        BlockEntity entity = level.getBlockEntity(pos);
+        if (entity == null) return false;
+        boolean container = entity instanceof Container;
+        if (container && !((Container) entity).isEmpty()) return true;
+        BlockState state = level.getBlockState(pos);
+        for (int i = -1; i < Direction.values().length; i++) {
+            Direction side = i < 0 ? null : Direction.values()[i];
+            IItemHandler items = container ? null : level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, entity, side);
+            for (int slot = 0; items != null && slot < items.getSlots(); slot++) {
+                if (!items.getStackInSlot(slot).isEmpty()) return true;
             }
-        }
-        return count;
-    }
-
-    /** {@link #stillNeeds} for every item at once, in one pass over the cells. */
-    public static java.util.Map<net.minecraft.world.item.Item, Integer> stillNeeded(Blueprint blueprint,
-                                                                                     BuildProjects.Project project) {
-        java.util.Map<net.minecraft.world.item.Item, Integer> counts = new java.util.HashMap<>();
-        int cells = cells(blueprint);
-        for (int phase = BuildProjects.Project.SOLID; phase <= BuildProjects.Project.REST; phase++) {
-            if (phase < project.phase) continue;
-            for (int i = phase == project.phase ? project.cursor : 0; i < cells; i++) {
-                if (phase == project.phase && doneFromBack(blueprint, project, i)) continue;
-                BlockState wanted = wanted(blueprint, local(blueprint, phase, i));
-                if (wanted == null || solid(wanted) != (phase == BuildProjects.Project.SOLID)) continue;
-                int each = BlueprintMaterials.itemsPerBlock(wanted);
-                net.minecraft.world.item.Item item = wanted.getBlock().asItem();
-                if (each > 0 && item != net.minecraft.world.item.Items.AIR) counts.merge(item, each, Integer::sum);
+            IFluidHandler fluids = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, state, entity, side);
+            for (int tank = 0; fluids != null && tank < fluids.getTanks(); tank++) {
+                if (!fluids.getFluidInTank(tank).isEmpty()) return true;
             }
+            IEnergyStorage power = level.getCapability(Capabilities.EnergyStorage.BLOCK, pos, state, entity, side);
+            if (power != null && power.getEnergyStored() > 0) return true;
         }
-        return counts;
-    }
-
-    /** 0 to 100: clearing is the first tenth, solid blocks up to 75, the rest after. */
-    public static int progress(Blueprint blueprint, int phase, int cursor) {
-        float part = Math.min(1F, cursor / (float) Math.max(1, cells(blueprint)));
-        float done = switch (phase) {
-            case BuildProjects.Project.CLEAR -> part * 0.10F;
-            case BuildProjects.Project.SOLID -> 0.10F + part * 0.65F;
-            default -> 0.75F + part * 0.25F;
-        };
-        return Math.min(99, Math.round(done * 100));
+        return false;
     }
 }

@@ -3,6 +3,7 @@ package com.alex.test.ui.screen.mayor;
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
 import com.alex.test.network.RaidPayloads;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.village.DefenderTeamRules;
 import net.minecraft.client.gui.GuiGraphics;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -19,11 +20,6 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
 final class SettingsTab extends MayorPart {
 
     enum Section { VILLAGE, PROFESSIONS, THEME, PERFORMANCE }
-
-    /** Where the four buttons sit, and where every section's page starts under them. */
-    static final int BUTTONS_Y = 61;
-    static final int PAGE_Y = 88;
-    private static final int BUTTON_GAP = 6;
 
     private Section section = Section.VILLAGE;
     /** Village rules > Raids row clicked: the Raids page (history, fame) shows instead of the rules. */
@@ -82,34 +78,28 @@ final class SettingsTab extends MayorPart {
         };
     }
 
-    /** Each of the four buttons: the body's inner width shared out, {@link #BUTTON_GAP} apart. */
-    private int buttonW() {
-        return (innerW() - BUTTON_GAP * 3) / 4;
-    }
-
-    private int buttonX(Section each) {
-        return left() + CONTENT_X + 6 + each.ordinal() * (buttonW() + BUTTON_GAP);
-    }
-
     /** The section button under the mouse, or null. */
     private Section buttonAt(double mouseX, double mouseY) {
         for (Section each : Section.values()) {
-            if (inside(mouseX, mouseY, buttonX(each), top() + BUTTONS_Y, buttonW(), SUBNAV_H)) return each;
+            if (inside(mouseX, mouseY, barButton(each.ordinal(), Section.values().length))) return each;
         }
         return null;
+    }
+
+    /** The top of every section's page, under the buttons. */
+    Box pageBox() {
+        return belowBox(barBox());
     }
 
     /** The bottom of what Village rules shows now (the rules or Raids), for the screen's page scroll. */
     int pageBottom() {
         if (raidsOpen) return raids.contentBottom();
-        return VillageRulesPage.RULES_BOTTOM;
+        return rules.contentBottom();
     }
 
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
-        int y = top();
         for (Section each : Section.values()) {
-            drawSegment(graphics, buttonX(each), y + BUTTONS_Y, buttonW(), section == each,
-                    trim(label(each), buttonW() - 6), mouseX, mouseY);
+            drawBarButton(graphics, barButton(each.ordinal(), Section.values().length), null, label(each), section == each, mouseX, mouseY);
         }
 
         if (section == Section.THEME) {

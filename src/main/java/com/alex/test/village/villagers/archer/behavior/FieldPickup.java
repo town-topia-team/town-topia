@@ -29,7 +29,8 @@ import java.util.UUID;
  * <ul>
  *   <li>what the defenders' kills dropped that the village can use (see
  *       {@code ArcherEvents}): arrows from skeletons, string from spiders (the
- *       only string the village gets, for new bows), bones for the farmers;</li>
+ *       only string the village gets, for new bows), bones for the farmers,
+ *       spider eyes for the cleric's potions;</li>
  *   <li>a fallen villager's gear (see {@code NpcEntity#dropAllDeathLoot}),
  *       which would otherwise vanish after five minutes.</li>
  * </ul>

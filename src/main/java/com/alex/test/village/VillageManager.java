@@ -207,6 +207,8 @@ public final class VillageManager {
      * per tick (see {@link #deferInitialize}).
      */
     @Nullable private DeferredInit deferredInit;
+    /** What players did in the fields before this village's map and the farmers' notes were there. */
+    private final List<Runnable> handsBeforeMap = new ArrayList<>();
 
     /** Chunks a slice-built map held loaded, let go a few per tick once its knowledge scan is done. */
     @Nullable private ChunkHold wakeHold;
@@ -416,6 +418,19 @@ public final class VillageManager {
     /** Who stands in which building, for overcrowding; counted once a second. */
     private final VillageCrowding crowding = new VillageCrowding();
     /** Monsters the village is afraid of that have not moved or hurt anyone for a while. */
+    /** Who greets which player, and when. */
+    private final com.alex.test.village.brain.NoticePlayers noticePlayers = new com.alex.test.village.brain.NoticePlayers();
+
+    private final com.alex.test.village.brain.AfterEvents afterEvents = new com.alex.test.village.brain.AfterEvents();
+
+    public com.alex.test.village.brain.AfterEvents afterEvents() {
+        return afterEvents;
+    }
+
+    public com.alex.test.village.brain.NoticePlayers noticePlayers() {
+        return noticePlayers;
+    }
+
     private final com.alex.test.village.shelter.QuietDangers quietDangers =
             new com.alex.test.village.shelter.QuietDangers();
     /** The cauldrons farmers wash in, and what refills remember about them. */
@@ -710,6 +725,7 @@ public final class VillageManager {
                         if (pendingKnowledgeScan != null) return false;
                     }
                     deferredInit = null;
+                    catchUpWithHands();
                     return true;
                 }
             }
@@ -728,15 +744,23 @@ public final class VillageManager {
                 if (farmState != null) farmerManager.restoreState(farmState);
             }
             pendingKnowledgeScan = null;
+            catchUpWithHands();
             return true;
         }
+    }
+
+    /** Loading the farmers' notes replaces all there are, so what a player did while the map was drawn comes after it. */
+    private void catchUpWithHands() {
+        List<Runnable> hands = List.copyOf(handsBeforeMap);
+        handsBeforeMap.clear();
+        hands.forEach(Runnable::run);
     }
 
     private void doInitialize(ServerLevel sl, BlockPos origin, int chunkRadius) {
         pendingFullBuild = null;
         fullBuildRequested = false;
         pendingKnowledgeScan = null;
-        farmerManager.clear();
+        farmerManager.startOver();
         clearTaskState();
 
         NavGraph prebuilt = origin.equals(prebuiltOrigin) ? prebuiltGraph : null;
@@ -841,6 +865,7 @@ public final class VillageManager {
         resizeHold = null;
         resizeWaitingForLand = false;
         deferredInit = null;
+        handsBeforeMap.clear();
         for (VillagerModel m : allVillagers.values()) m.stopMoving();
         mayorSpawnManager.teardown();
         clearTaskState();
@@ -868,7 +893,7 @@ public final class VillageManager {
         lumberjackTrees.clear();
         // The world is saved after this event; keep a snapshot of the farm
         // memory and in-progress farmer jobs so that save can still write them.
-        farmerManager.clearForShutdown();
+        if (farmerManager.clearForShutdown(level)) markPersistentStateDirty();
         pendingGrowChecks.clear();
         growRetries.clear();
         pendingBonemealChecks.clear();
@@ -1260,6 +1285,8 @@ public final class VillageManager {
         socialCoordinator.tick(this, sl);
         crowding.tick(sl, this);
         quietDangers.tick(sl);
+        noticePlayers.tick(this, sl);
+        afterEvents.tick(this, sl);
         mark = lap(TP_SOCIAL, mark);
 
         List<VillagerModel> brainSnapshot = new ArrayList<>(allVillagers.values());
@@ -1291,8 +1318,11 @@ public final class VillageManager {
         // 6b. Stock tab orders: collected, lost and finished ones (throttled inside).
         com.alex.test.village.economy.StockReserves.get(sl.getServer()).tick(this, sl);
         com.alex.test.village.villagers.enchanter.BookOrders.get(sl.getServer()).tick(this, sl);
+        com.alex.test.village.villagers.cleric.potions.PotionOrders.get(sl.getServer()).tick(this, sl);
         // Once a village day: the Discard bins' dawn clear-out (storage plan 12-21 round 4).
         com.alex.test.village.building.StorageLimits.get(sl.getServer()).tick(this, sl);
+        // Letters from newcomers: a new one in the morning, their wishes, and who walks in today.
+        com.alex.test.village.letters.LettersClock.tick(this, sl);
         // The village map's worn trails: where villagers walked in the last second.
         com.alex.test.village.cartography.VillageMaps.tick(this, sl);
         // A bigger border that was ordered: grows, or gives the money back.
@@ -2417,6 +2447,9 @@ public final class VillageManager {
         claims.releaseAll(villagerId);
         releaseTreeJobs(villagerId);
         farmerManager.release(villagerId);
+        if (level != null) {
+            com.alex.test.village.villagers.cook.behavior.CookActivity.forget(level, getVillageId(), villagerId);
+        }
         releaseBedFor(villagerId);
         knownCaptains.remove(villagerId);
 
@@ -2474,6 +2507,7 @@ public final class VillageManager {
 
         BlockPos pos = event.getPos();
         farmerManager.onBlockChanged(pos);
+        if (isPlayersOwnHand(event.getPlayer())) routePlayerBreak(sl, pos, event.getState());
         if (NavGraph.blockChangeAffectsNavigation(sl, pos, event.getState(),
                 Blocks.AIR.defaultBlockState())) {
             markDirtyAt(pos.getX(), pos.getY(), pos.getZ(), involvesWater(event.getState(), null));
@@ -2492,6 +2526,7 @@ public final class VillageManager {
         if (!isDimensionMatch(sl)) return;
         BlockPos pos = event.getPos();
         farmerManager.onBlockPlaced(sl, pos);
+        if (isPlayersOwnHand(event.getEntity())) routePlayerPlace(sl, pos, event.getBlockSnapshot().getState());
         if (NavGraph.blockChangeAffectsNavigation(sl, pos,
                 event.getBlockSnapshot().getState(), event.getPlacedBlock())) {
             markDirtyAt(pos.getX(), pos.getY(), pos.getZ(),
@@ -2676,6 +2711,34 @@ public final class VillageManager {
         cauldrons.onBlockChanged(this, pos);
     }
 
+    /** A real player, not a machine that acts as one. */
+    static boolean isPlayersOwnHand(@Nullable net.minecraft.world.entity.Entity who) {
+        return who instanceof net.minecraft.server.level.ServerPlayer
+                && !(who instanceof net.neoforged.neoforge.common.util.FakePlayer);
+    }
+
+    /** What a player does in a field tells the farmers what belongs there. The block still stands. */
+    void routePlayerBreak(ServerLevel sl, BlockPos pos, BlockState state) {
+        BlockPos at = pos.immutable();
+        if (isInGraphBounds(at.getX(), at.getZ())) playersHand(() -> farmerManager.onPlayerBroke(sl, at, state));
+    }
+
+    /** The same for what a player plants, hoes or builds; it is in the world already. */
+    void routePlayerPlace(ServerLevel sl, BlockPos pos, BlockState previous) {
+        BlockPos at = pos.immutable();
+        if (isInGraphBounds(at.getX(), at.getZ())) playersHand(() -> farmerManager.onPlayerPlaced(sl, at, previous));
+    }
+
+    private void playersHand(Runnable told) {
+        if (deferredInit != null) {
+            handsBeforeMap.add(told);
+            return;
+        }
+        told.run();
+        // Unlike a field, what a player meant cannot be read from the world again.
+        markPersistentStateDirty();
+    }
+
     /** @see #onToolModify */
     public void routeToolModification(BlockPos pos, BlockState before) {
         // A graph not built yet will read the block as it is when it is.
@@ -2694,6 +2757,11 @@ public final class VillageManager {
     public void routeBonemeal(BlockPos pos) {
         if (!isInGraphBounds(pos.getX(), pos.getZ())) return;
         pendingBonemealChecks.add(pos);
+    }
+
+    /** Only written down, and only inside the border: this is asked in the middle of any block change. */
+    void routeGroundChange(BlockPos pos, com.alex.test.village.villagers.farmer.GroundChange change) {
+        if (isInGraphBounds(pos.getX(), pos.getZ())) farmerManager.noteChangedGround(pos, change);
     }
 
     /** @see #onCropGrow */
@@ -2809,6 +2877,8 @@ public final class VillageManager {
      * Runs once per removal; nothing checks for this on a timer.
      */
     void onBuildingRemoved(Building gone) {
+        // What the house had for its villagers' evening (bookshelf, fire, window) goes with it (bed plan round 8).
+        com.alex.test.village.brain.HomeThings.forget(gone.getItemFrameId());
         if (level == null) return;
         for (VillagerModel model : allVillagers.values()) {
             if (!(model.brain().currentActivity() instanceof GoHomeActivity home)) continue;
@@ -3136,6 +3206,22 @@ public final class VillageManager {
     /** Some saved building is missing only because it was not put back yet, or its land is not loaded. */
     public boolean isAnyBuildingOutOfSight() {
         return buildings.savedBuildingLoading(null);
+    }
+
+    /** An Infirmary of this village is missing from {@link #getBuildings} only because it is not put back yet or its land is not loaded. */
+    public boolean isInfirmaryOutOfSight() {
+        return buildings.savedTypeLoading(com.alex.test.village.building.InfirmaryBuilding.SAVED_TYPE);
+    }
+
+    /** Every storage room of the village, or null while one of them cannot be looked into: then nothing may be called gone. */
+    @Nullable
+    public java.util.Set<UUID> storageInSight(ServerLevel level) {
+        return buildings.storageInSight(level);
+    }
+
+    /** A storage room of the village is broken or could not be put back: goods may lie in it, though nobody can look. */
+    public boolean isStorageBroken() {
+        return buildings.isStorageBroken();
     }
 
     /**

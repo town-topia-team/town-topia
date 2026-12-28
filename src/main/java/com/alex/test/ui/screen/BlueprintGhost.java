@@ -52,7 +52,7 @@ final class BlueprintGhost {
      */
     static final int MAX_REAL_BLOCKS = 4_000;
     private static final float[] TINT = {0.62f, 1f, 0.66f};
-    private static final int BOX_COLOR = 0x7086D38F;
+    static final int BOX_COLOR = 0x7086D38F;
 
     /**
      * One turned and mirrored blueprint and what the desk needs of it. Per column
@@ -169,6 +169,11 @@ final class BlueprintGhost {
         pending = CompletableFuture.supplyAsync(() -> compute(from, prepared, r, m, cap), Util.backgroundExecutor());
     }
 
+    /** Background thread: the shape of a blueprint that is turned already, with at most {@code cap} shell cells. */
+    static Shape shape(Blueprint turned, int cap) {
+        return compute(turned, null, Rotation.NONE, Mirror.NONE, cap);
+    }
+
     /** Background thread: turn, pick the shell, measure the columns. */
     private static Shape compute(Blueprint from, @Nullable BlueprintPreviewView.Prepared fromPrepared,
                                  Rotation rotation, Mirror mirror, int cap) {
@@ -222,7 +227,7 @@ final class BlueprintGhost {
         if (current.realBlocks()) {
             recordings = record(minecraft, world, current);
         } else {
-            boxes = buildBoxes(current);
+            boxes = buildBoxes(current, BOX_COLOR, 0);
         }
     }
 
@@ -254,7 +259,11 @@ final class BlueprintGhost {
 
     /** The stand-in world the block models are tesselated against. */
     static BlueprintPreviewView.PreviewLevel previewLevel(Minecraft minecraft, ClientLevel world, Shape shape) {
-        BlockPos anchor = minecraft.player != null ? minecraft.player.blockPosition() : BlockPos.ZERO;
+        return previewLevel(world, shape, minecraft.player != null ? minecraft.player.blockPosition() : BlockPos.ZERO);
+    }
+
+    /** The same with grass and leaves in the colours of {@code anchor}. */
+    static BlueprintPreviewView.PreviewLevel previewLevel(ClientLevel world, Shape shape, BlockPos anchor) {
         return new BlueprintPreviewView.PreviewLevel(shape.blueprint(), world, anchor);
     }
 
@@ -295,9 +304,9 @@ final class BlueprintGhost {
         }
     }
 
-    /** One box per run of equal columns along X, in the blueprint's own coordinates. */
+    /** One box per run of equal columns along X, in the blueprint's own coordinates, {@code in} blocks smaller on every side. */
     @Nullable
-    static VertexBuffer buildBoxes(Shape shape) {
+    static VertexBuffer buildBoxes(Shape shape, int color, float in) {
         int sx = shape.sizeX(), sz = shape.sizeZ();
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
             BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
@@ -309,7 +318,7 @@ final class BlueprintGhost {
                     while (end < sx && shape.solidLow()[z * sx + end] == lo && shape.solidHigh()[z * sx + end] == hi) {
                         end++;
                     }
-                    if (lo >= 0) VillageModelView.box(out, x, lo, z, end, hi + 1, z + 1, BOX_COLOR);
+                    if (lo >= 0) VillageModelView.box(out, x + in, lo + in, z + in, end - in, hi + 1 - in, z + 1 - in, color);
                     x = end;
                 }
             }

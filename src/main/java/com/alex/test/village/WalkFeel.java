@@ -153,6 +153,21 @@ public final class WalkFeel {
      */
     public static volatile boolean cornerRound = true;
     /**
+     * Stepping aside (12-26, {@code follow/SideStep}): a walking villager goes round a player who stands or walks
+     * on its line, over free level ground. Off: straight through them, as before.
+     */
+    public static volatile boolean aside = true;
+    /**
+     * Stepping aside, round 2 (12-26, {@code follow/StandBack}): with no room beside a player on its line a walking
+     * villager stops a step before them for up to 2 s, then goes on through as before. Off: never stops.
+     */
+    public static volatile boolean standBack = true;
+    /**
+     * Stepping aside, round 3 (12-26, {@code follow/PassBy}): two villagers walking towards each other each go a little to
+     * their right, with room for both. Off: through each other, as before.
+     */
+    public static volatile boolean passBy = true;
+    /**
      * Climb-cost step 1 (10-18): a walking villager climbs a full block like a Minecraft mob on
      * its own path: jump half a block before it, lose pace against the face, creep over, land
      * slowly and pick up again, about 0.45 s more than level ground. Runs keep their leap. Off:
@@ -290,6 +305,36 @@ public final class WalkFeel {
      * also needs {@link #raidChase}. See {@code village/raid/WideMapWalk}.
      */
     public static volatile boolean raidBig = true;
+    /**
+     * Golem walking round 2 (12-28): all of a copper golem's walks go by the village map, not only its errands. Off: Minecraft's
+     * pathfinder, as before. See {@code village/golem/walk/GolemNavigation}.
+     */
+    public static volatile boolean golemNav = true;
+    /**
+     * Golem walking round 3 (12-28): a snow golem walks by the village map too, on the villagers' own walker with its real width (0.35 to each side
+     * instead of 0.3). Off: Minecraft's pathfinder, as before.
+     */
+    public static volatile boolean golemSnow = true;
+    /**
+     * Golem walking round 4 (12-28): an iron golem and a Colossus walk by a map of the places their whole body fits on ({@code village/golem/walk/WideNet}).
+     * Off: Minecraft's pathfinder, as before.
+     */
+    public static volatile boolean golemWide = true;
+    /**
+     * Golem walking round 5 (12-28): with open level ground between, a big golem goes straight at whoever it follows or fights, anew every tick; a snow
+     * golem backs off onto ground the village map knows only.
+     */
+    public static volatile boolean golemChase = true;
+    /**
+     * Golem walking round 6 (12-28): what a golem does when there is no way through: as near as it can get, round the spot it got stuck at, waiting for
+     * whoever stands in front of it, and never back to Minecraft's pathfinder.
+     */
+    public static volatile boolean golemNoWay = true;
+    /**
+     * Golem walking round 8 (12-28): outside the village's map a golem of the village walks by a small map of its own ({@code village/golem/walk/FieldMap}).
+     * Off: Minecraft's pathfinder there, as before.
+     */
+    public static volatile boolean golemField = true;
     /**
      * Raider bug list 8 (10-19): the kidnapped villager is led at its captor's pace (the captor's
      * speed against its own, a little quicker when over 4 blocks behind, never over a run) and gets
@@ -680,7 +725,8 @@ public final class WalkFeel {
     public static volatile boolean buildDirtGrass = true;
     /**
      * Builder full review round 2 (10-25): a blueprint's beehive comes without its bees, a furnace without its stored
-     * experience. Off: each build of a copy hands them out again.
+     * experience. Since Builder plan round 1 (12-28) also: chests, tanks and upgrades of any mod come empty, beds free,
+     * lecterns, jukeboxes, shelves, composters and hives unused. Off: each build of a copy hands them out again.
      */
     public static volatile boolean buildStripMore = true;
     /**
@@ -703,6 +749,30 @@ public final class WalkFeel {
      * his hands get at the cell first, else the nearest spot he can walk to that sees it, and from there he throws. Off: 5.
      */
     public static volatile boolean buildFar = true;
+    /**
+     * Builder plan round 1a (12-28): his map hears of his own blocks before every trip to storage; a way out that fails from
+     * his own site is tried once more and never blamed on the chest; still shut in, he is stood beside the site. Off: he
+     * pushes at his own wall, gives the chest up for 3 minutes, and can stay shut in for days.
+     */
+    public static volatile boolean buildFree = true;
+    /**
+     * Builder plan round 2 (12-28): grass, podzol, mycelium, paths and farmland cost one Dirt each (a Grass Block does too) and
+     * are laid as they should look; dirt that lies there already becomes the path or farmland wanted. Off: he waits for a
+     * Grass Block or a Farmland item no village can get, and leaves dirt as dirt.
+     */
+    public static volatile boolean buildGround = true;
+
+    /**
+     * The Builder leaves a gap where a block is to be had nowhere, builds on (three layers over the lowest gap at
+     * most) and comes back when some arrive (Builder plan round 4). Off: the first missing block stops everything.
+     */
+    public static volatile boolean buildGaps = true;
+
+    /**
+     * The Builder sends an animal off the cell a block goes into, and sets it beside it when it can't get away by
+     * itself (Builder plan round 5). Off: he only waits three seconds and puts the block off.
+     */
+    public static volatile boolean buildNudge = true;
 
     /**
      * Round 4, drawing only: the most the drawn body turns per tick while
@@ -738,6 +808,9 @@ public final class WalkFeel {
         if (bumpLearn) on.append(" bumplearn");
         if (stuckLoop) on.append(" stuckloop");
         if (cornerRound) on.append(" cornerround");
+        if (aside) on.append(" aside");
+        if (standBack) on.append(" standback");
+        if (passBy) on.append(" passby");
         if (vanillaClimb) on.append(" vanillaclimb");
         if (roadPace) on.append(" roadpace");
         if (roadChoice) on.append(" roadchoice");
@@ -771,6 +844,12 @@ public final class WalkFeel {
         if (raidMap) on.append(" raidmap");
         if (raidChase) on.append(" raidchase");
         if (raidBig) on.append(" raidbig");
+        if (golemNav) on.append(" golemnav");
+        if (golemSnow) on.append(" golemsnow");
+        if (golemWide) on.append(" golemwide");
+        if (golemChase) on.append(" golemchase");
+        if (golemNoWay) on.append(" golemnoway");
+        if (golemField) on.append(" golemfield");
         if (captivePace) on.append(" captivepace");
         if (raidReplan) on.append(" raidreplan");
         if (raidNear) on.append(" raidnear");

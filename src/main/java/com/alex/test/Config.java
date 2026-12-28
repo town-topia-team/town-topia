@@ -88,6 +88,14 @@ public final class Config {
                             "land, so they can be large.")
                     .defineInRange("deletedVillageBackups", 0, 0, 1000);
 
+    private static final ModConfigSpec.BooleanValue GOLEMS_NEED_SCULPTOR =
+            BUILDER
+                    .comment(
+                            "Inside a village's border golems are built in the Golem Workshop, and a Druid or a Mage",
+                            "wakes them. Anywhere else in the village the blocks stay blocks. Turned off, golems come",
+                            "to life at once in villages too, as in Minecraft. Outside villages nothing changes.")
+                    .define("golemsNeedSculptor", true);
+
     private static final ModConfigSpec.IntValue MAX_RAIDERS_ALIVE =
             BUILDER
                     .comment(
@@ -317,6 +325,11 @@ public final class Config {
     /** Whether a writing Enchanter's trance may give players Darkness at all. */
     public static boolean enchanterDarkness() {
         return !SPEC.isLoaded() || ENCHANTER_DARKNESS.getAsBoolean();
+    }
+
+    /** Whether an iron golem built in a village stays a statue until the Golem Sculptor has it woken (GolemRule). */
+    public static boolean golemsNeedSculptor() {
+        return !SPEC.isLoaded() || GOLEMS_NEED_SCULPTOR.getAsBoolean();
     }
 
     /** Whether operators have {@code /village delete}. */

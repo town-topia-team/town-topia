@@ -166,4 +166,14 @@ class BuilderMoveTest {
         assertFalse(BuilderMove.handyToDig(0, -1, 0));
         assertTrue(BuilderMove.handyToDig(2, -1, 0));
     }
+
+    @Test
+    void theMinerStaysOnHisFeet() {
+        for (int dx = -6; dx <= 6; dx++) for (int dy = -4; dy <= 5; dy++) for (int dz = -6; dz <= 6; dz++) {
+            for (boolean other : new boolean[] {false, true}) {
+                BuilderMove.Pick pick = BuilderMove.pickStanding(dx, dy, dz, other, 30f);
+                assertTrue(!pick.move().kneels() && !pick.move().oneHand(), dx + " " + dy + " " + dz + ": " + pick.move());
+            }
+        }
+    }
 }

@@ -425,6 +425,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     /** His tracks go on and nothing is drawn: GeckoLib's own drawing of the body with nothing to draw into only poses it. */
     private void poseUnseen(NpcEntity entity) {
         float partialTick = net.minecraft.client.Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        if (entity.isChairSeated()) entity.chairArrival().look(entity, entity.tickCount + partialTick);
         BakedGeoModel model = getGeoModel().getBakedModel(getGeoModel().getModelResource(entity, this));
         super.actuallyRender(new PoseStack(), entity, model, null, null, null, false, partialTick, 0, 0, -1);
         software.bernie.geckolib.loading.math.MolangQueries.clearActor();
@@ -499,6 +500,44 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         // In the world's entity pass: one buffer per texture for the whole crowd (CrowdBatching).
         MultiBufferSource source = CrowdBatching.wrap(bufferSource);
         try {
+            // Sitting down from in front of the chair: drawn on the way there (ChairArrival).
+            var arrival = entity.chairArrival();
+            double now = entity.tickCount + partialTick;
+            net.minecraft.world.phys.Vec3 drawnAt = entity.getPosition(partialTick);
+            if (entity.isChairSeated()) arrival.look(entity, now);
+            boolean slides = entity.isChairSeated() && arrival.slides(now);
+            // Getting up from it: drawn on the seat still, then on the way to where it stands (ChairRise).
+            boolean rises = !slides && entity.chairRise().slides(now);
+            float body = entity.yBodyRot, bodyO = entity.yBodyRotO, head = entity.yHeadRot, headO = entity.yHeadRotO;
+            if (slides) {
+                net.minecraft.world.phys.Vec3 shift = arrival.shift(now).add(entity.getPosition(partialTick)).subtract(drawnAt);
+                float turn = arrival.turn(now);
+                entity.yBodyRot = body + turn;
+                entity.yBodyRotO = bodyO + turn;
+                entity.yHeadRot = head + turn;
+                entity.yHeadRotO = headO + turn;
+                poseStack.pushPose();
+                poseStack.translate(shift.x, shift.y, shift.z);
+            } else if (rises) {
+                net.minecraft.world.phys.Vec3 shift = entity.chairRise().shift(now, drawnAt);
+                // From the way it faces in this very picture: from the tick's, a turn to walk off twisted it for one picture.
+                float faces = net.minecraft.util.Mth.rotLerp(partialTick, bodyO, body);
+                float turn = net.minecraft.util.Mth.wrapDegrees(entity.chairRise().yaw(now, faces) - faces);
+                entity.yBodyRot = body + turn;
+                entity.yBodyRotO = bodyO + turn;
+                entity.yHeadRot = head + turn;
+                entity.yHeadRotO = headO + turn;
+                poseStack.pushPose();
+                poseStack.translate(shift.x, shift.y, shift.z);
+            }
+            // Getting into or out of its bed: what is left of the way between the bed and the tile (BedCarry).
+            net.minecraft.world.phys.Vec3 carried = slides || rises ? null : entity.bedCarry().shift(now);
+            if (carried != null) {
+                poseStack.pushPose();
+                poseStack.translate(carried.x, carried.y, carried.z);
+            }
+            // On a golem's shoulder, or on the way up or down.
+            boolean rides = com.alex.test.client.golem.GolemRider.begin(entity, poseStack, partialTick);
             DetailCull.begin(entity, poseStack);
             StandIn.begin(entity);
             try {
@@ -506,11 +545,21 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
             } finally {
                 StandIn.end();
                 DetailCull.end();
+                if (rides) poseStack.popPose();
+                if (carried != null) poseStack.popPose();
+                if (slides || rises) {
+                    poseStack.popPose();
+                    entity.yBodyRot = body;
+                    entity.yBodyRotO = bodyO;
+                    entity.yHeadRot = head;
+                    entity.yHeadRotO = headO;
+                }
             }
             if (StandIn.showsCopyOf(entity))
                 renderStandInCopy(entity, entityYaw, partialTick, poseStack, source, packedLight);
             long bubble = ClientCostLog.partStart();
             ThoughtBubbleRenderer.render(entity, poseStack, source, partialTick);
+            DownCountdown.render(entity, poseStack, source);
             ClientCostLog.partEnd(ClientCostLog.Part.BUBBLE, bubble);
         } finally {
             ClientCostLog.villagerEnd(cost);

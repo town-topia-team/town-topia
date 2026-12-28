@@ -37,6 +37,7 @@ public final class NpcUiInteractionHandler {
     }
 
     public void markOpened(NpcEntity npc, ServerPlayer player) {
+        npc.greetsOnly(player);
         playerId = player.getUUID();
         menuSeen = false;
         if (npc.level() instanceof ServerLevel level) {
@@ -88,6 +89,12 @@ public final class NpcUiInteractionHandler {
     /** A player has this NPC's screen (trade, stats) open right now. */
     public boolean isMenuOpen(NpcEntity npc, ServerLevel level) {
         return resolvePlayerWithMenu(npc, level) != null;
+    }
+
+    /** The player who has this NPC's screen open right now, or null. */
+    @Nullable
+    public ServerPlayer menuPlayer(NpcEntity npc, ServerLevel level) {
+        return resolvePlayerWithMenu(npc, level);
     }
 
     @Nullable

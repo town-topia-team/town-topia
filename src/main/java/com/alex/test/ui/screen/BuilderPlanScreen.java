@@ -57,13 +57,19 @@ final class BuilderPlanScreen extends Screen {
         return BuildOrderClient.youCarry(ghost.carried().materials());
     }
 
-    private int h() { return carry() > 0 ? H + GIVE_H : H; }
+    /** What has to be cleared away there, over two rows when it is long. */
+    private List<FormattedCharSequence> groundRows() {
+        List<FormattedCharSequence> rows = font.split(Component.literal(ghost.ground().line()), W - 16);
+        return rows.size() > 2 ? rows.subList(0, 2) : rows;
+    }
+
+    private int h() { return (carry() > 0 ? H + GIVE_H : H) + (groundRows().size() - 1) * 10; }
     private int left() { return (width - W) / 2; }
     private int top() { return (height - h()) / 2; }
     private int buttonY() { return top() + h() - 8 - BUTTON_H; }
     private int buttonW(String label) { return font.width(label) + 16; }
     private int tickX() { return left() + (W - StorageUi.tickBoxWidth(font, GIVE_LABEL)) / 2; }
-    private int tickY() { return top() + 82; }
+    private int tickY() { return top() + 82 + (groundRows().size() - 1) * 10; }
 
     private boolean overTick(double mouseX, double mouseY) {
         return carry() > 0 && inside(mouseX, mouseY, tickX(), tickY(), StorageUi.tickBoxWidth(font, GIVE_LABEL), 10);
@@ -101,12 +107,15 @@ final class BuilderPlanScreen extends Screen {
                 + (shape == null ? "" : String.format(Locale.ROOT, " · %d×%d×%d", shape.sizeX(), shape.sizeY(),
                 shape.sizeZ()));
         graphics.drawCenteredString(font, StorageUi.trim(font, facing, W - 16), x + W / 2, y + 22, MUTED);
-        int blocked = ghost.inTheWay();
-        String ground = blocked < 0 ? "Checking the ground..."
-                : blocked == 0 ? "Nothing in the way"
-                : blocked + (blocked == 1 ? " block" : " blocks") + " in the way. The Builder clears them.";
-        graphics.drawCenteredString(font, StorageUi.trim(font, ground, W - 16), x + W / 2, y + 34,
-                blocked > 0 ? GOLD : blocked == 0 ? ACCENT : MUTED);
+        GroundScan ground = ghost.ground();
+        int groundY = y + 34;
+        for (FormattedCharSequence row : groundRows()) {
+            graphics.drawCenteredString(font, row, x + W / 2, groundY,
+                    ground.busy() ? MUTED : ground.any() ? GOLD : ACCENT);
+            groundY += 10;
+        }
+        // Everything below moves down with a second row.
+        y += groundY - (y + 44);
         var materials = ghost.carried().materials();
         String cost = materials == null ? "Counting the blocks..."
                 : String.format(Locale.ROOT, "Needs %,d blocks", materials.total())

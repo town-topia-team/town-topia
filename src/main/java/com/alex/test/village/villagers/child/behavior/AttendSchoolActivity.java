@@ -266,7 +266,7 @@ public final class AttendSchoolActivity extends WorkActivity {
             return Status.RUNNING;
         }
 
-        followTeacher(ctx);
+        if (!ctx.npc().isSittingDown()) followTeacher(ctx);
         if (++ticksInClass >= SESSION_TICKS) return Status.DONE;
         return Status.RUNNING;
     }

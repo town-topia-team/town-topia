@@ -131,6 +131,8 @@ public final class EveningState {
     public void onDepositStarted()  { depositAttempts++; }
     public void onDepositFinished() { depositDone = true; }
     public void onMealStarted()     { mealDone = true; }
+    /** Called away before the first bite. */
+    void onMealNotEaten()           { mealDone = false; }
     public void onLeftEarly()       { leftEarly = true; }
     public void onTavernFailed()    { tavernFailed = true; }
     public void onBardSetFailed()   { bardSetFailed = true; }

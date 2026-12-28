@@ -61,7 +61,10 @@ public final class EveningSchedule {
     /** Share of a village's civilians that goes to bed early each night. */
     public static final double EARLY_SHARE = 0.10;
 
-    /** The world's dawn: the same value {@link VillagerBrain#isNight} ends night at. */
+    /**
+     * The world's dawn: the value {@link VillagerBrain#isNight} ends night at, before each villager's
+     * id spread and its own sleep-in ({@link WakeTimes}) are added.
+     */
     public static final int WAKE_TIME = 23_200;
 
     /**
@@ -91,7 +94,11 @@ public final class EveningSchedule {
 
     /** Where a villager is in its evening. */
     public enum Phase {
-        /** Work hours, or still asleep before dawn. */
+        /**
+         * Work hours, or still asleep: before dawn, and after it for the villager's own sleep-in
+         * ({@link WakeTimes}, up to 750 ticks past 23,200). DAY alone never means "awake": ask
+         * the villager's own clock too ({@code VillagerBrain.isNight(ctx)}).
+         */
         DAY,
         /** Work over: end-of-shift deposit, then home to relax. */
         WIND_DOWN,

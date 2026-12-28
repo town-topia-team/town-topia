@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.ConstructionSiteOutline;
+import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -10,9 +12,7 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.ShaderInstance;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ClipContext;
@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix3f;
+
 import org.joml.Matrix4f;
 
 import javax.annotation.Nullable;
@@ -40,30 +40,22 @@ import java.util.List;
  * {@link BlueprintGhost#MAX_REAL_BLOCKS} outside blocks show as green column boxes.
  *
  * <p>Checks, like the desk: every column inside the village border, no registered
- * building in the way (both red, and the spot can't be confirmed). Blocks already
- * standing where the blueprint puts a block are found a slice per tick and shown as
- * red boxes; they don't stop a confirm.
+ * building and no ordered one in the way (red, and the spot can't be confirmed). Ordered
+ * buildings near it show as amber boxes. Blocks the Builder has to clear away are found a
+ * slice per tick ({@link GroundScan}) and shown as red boxes; they don't stop a confirm.
  */
 final class PlanWorldGhost {
     /** How far away the loose ghost follows the look, in blocks. */
     static final int REACH = 64;
     /** How far down from the looked-at spot the ghost looks for ground to stand on. */
     private static final int GROUND_SEARCH = 24;
-    /** Blueprint cells checked against the world per tick. */
-    private static final int SCAN_PER_TICK = 24_000;
+    /** Ordered buildings are drawn this far round it, in blocks. */
+    private static final int ORDER_RANGE = 128;
     /** Red boxes drawn at most. */
     private static final int MAX_RED = 4_096;
     private static final int RED_BLOCK = 0x70E05040, RED_COLUMN = 0x50E07A6E;
-    private static final int GOOD_LINE = 0xFF7FE08A, BAD_LINE = 0xFFFF6A5E;
+    private static final int GOOD_LINE = 0xFF7FE08A, BAD_LINE = 0xFFFF6A5E, ORDER_LINE = 0xFFF0A020;
 
-    private static final RenderType GHOST = RenderType.create("dynamicvillages_plan_ghost",
-            DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS, 256, false, true,
-            RenderType.CompositeState.builder()
-                    .setLightmapState(RenderStateShard.LIGHTMAP)
-                    .setShaderState(RenderStateShard.RENDERTYPE_TRANSLUCENT_SHADER)
-                    .setTextureState(RenderStateShard.BLOCK_SHEET_MIPPED)
-                    .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                    .createCompositeState(false));
 
     private final BuilderPlanClient.Carried carried;
     private final BlueprintGhost ghost = new BlueprintGhost();
@@ -79,25 +71,25 @@ final class PlanWorldGhost {
     private boolean dirty;
 
     // What the checks found.
-    private boolean inside = true;
+    private boolean inside = true, inWorld = true;
     @Nullable private String clashName;
+    /** An ordered building whose box meets this one's, and the list of orders that was looked at. */
+    @Nullable private BuildOrderPayloads.SiteRow order;
+    private List<BuildOrderPayloads.SiteRow> sites = List.of();
+    private boolean recheck;
     private final List<int[]> redColumns = new ArrayList<>();
-    private final List<int[]> inTheWay = new ArrayList<>();
-    private int inTheWayCount, scanIndex = -1;
+    private final GroundScan ground = new GroundScan(MAX_RED);
 
     // GPU, made on the render thread.
     private boolean blocksBaked;
     /** Shell blocks the world ghost draws as real blocks; more than this shows as column boxes. */
-    private static final int WORLD_MAX_REAL_BLOCKS = 60_000;
+    static final int WORLD_MAX_REAL_BLOCKS = 60_000;
     /** Blocks tesselated per frame while a big ghost is being baked. */
-    private static final int RECORD_PER_FRAME = 1_500;
-    @Nullable private java.util.Map<RenderType, RoomSchematicView.Recorder> recording;
-    @Nullable private BlueprintPreviewView.PreviewLevel recordLevel;
-    @Nullable private int[] recordCells;
-    private int recordIndex;
+    static final int RECORD_PER_FRAME = 1_500;
+    private final GhostMesh blocks = new GhostMesh();
     /** One layer at a time: the highest layer shown, or -1 for the whole blueprint. */
     private int layer = -1;
-    @Nullable private VertexBuffer blocks, boxes, red, frame;
+    @Nullable private VertexBuffer boxes, red, frame;
     private boolean redDirty, frameDirty;
 
     PlanWorldGhost(BuilderPlanClient.Carried carried) {
@@ -144,7 +136,7 @@ final class PlanWorldGhost {
     }
 
     boolean valid() {
-        return placed() && inside && clashName == null;
+        return placed() && inside && clashName == null && order == null && inWorld;
     }
 
     /** Why it can't go here, or null when it can. */
@@ -152,12 +144,14 @@ final class PlanWorldGhost {
         if (!placed()) return "Look at the ground where it should go";
         if (!inside) return "Part of it is outside the village border";
         if (clashName != null) return "It clashes with " + clashName;
+        if (order != null) return "It overlaps an order: " + order.name();
+        if (!inWorld) return "It sticks out of the world: too high or too low";
         return null;
     }
 
-    /** Blocks already standing where the blueprint puts one; -1 while still looking. */
-    int inTheWay() {
-        return scanIndex >= 0 ? -1 : inTheWayCount;
+    /** What the Builder has to clear away here. */
+    GroundScan ground() {
+        return ground;
     }
 
     Rotation rotation() {
@@ -244,14 +238,18 @@ final class PlanWorldGhost {
         }
         if (dirty && origin != null) {
             dirty = false;
-            check(shape);
-            inTheWay.clear();
-            inTheWayCount = 0;
-            scanIndex = 0;
+            recheck = true;
+            ground.start(shape.blueprint(), origin);
+        }
+        if (origin != null && (recheck || sites != ConstructionSiteOutline.sites())) {
+            // It moved, or an order came or went.
+            recheck = false;
+            sites = ConstructionSiteOutline.sites();
+            check(world, shape);
             redDirty = true;
             frameDirty = true;
         }
-        if (scanIndex >= 0 && origin != null) scan(world, shape);
+        if (ground.step(world)) redDirty = true;
     }
 
     /**
@@ -277,11 +275,13 @@ final class PlanWorldGhost {
         placed = true;
     }
 
-    /** Border and registered buildings, per column, like the desk's check. */
-    private void check(BlueprintGhost.Shape shape) {
+    /** Ordered buildings by their whole box, border and registered buildings per column, like the desk's check. */
+    private void check(ClientLevel world, BlueprintGhost.Shape shape) {
         int[] border = carried.border();
         int ox = origin.getX(), oy = origin.getY(), oz = origin.getZ();
         int sx = shape.sizeX(), sz = shape.sizeZ();
+        order = ConstructionSiteOutline.overlapping(origin, sx, shape.sizeY(), sz);
+        inWorld = oy >= world.getMinBuildHeight() && oy + shape.sizeY() <= world.getMaxBuildHeight();
         List<BuilderDeskMenu.BuildingRow> near = new ArrayList<>();
         for (BuilderDeskMenu.BuildingRow row : carried.buildings()) {
             if (row.shellMax().getX() >= ox && row.shellMin().getX() < ox + sx
@@ -313,30 +313,6 @@ final class PlanWorldGhost {
         }
     }
 
-    /** A slice of the blueprint's blocks against the world: what already stands where one goes. */
-    private void scan(ClientLevel world, BlueprintGhost.Shape shape) {
-        Blueprint blueprint = shape.blueprint();
-        List<BlockState> palette = blueprint.palette();
-        int volume = blueprint.volume();
-        int end = Math.min(volume, scanIndex + SCAN_PER_TICK);
-        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        for (int i = scanIndex; i < end; i++) {
-            int p = blueprint.paletteIndex(i);
-            if (p == Blueprint.VOID) continue;
-            BlockState wanted = palette.get(p);
-            if (wanted.isAir()) continue;
-            int x = blueprint.xOf(i), y = blueprint.yOf(i), z = blueprint.zOf(i);
-            at.set(origin.getX() + x, origin.getY() + y, origin.getZ() + z);
-            if (!world.hasChunkAt(at)) continue;
-            BlockState there = world.getBlockState(at);
-            if (there.isAir() || there.canBeReplaced() || there == wanted) continue;
-            inTheWayCount++;
-            if (inTheWay.size() < MAX_RED) inTheWay.add(new int[] {x, y, z});
-        }
-        scanIndex = end >= volume ? -1 : end;
-        if (scanIndex < 0) redDirty = true;
-    }
-
     // =========================================================================
     // Drawing
     // =========================================================================
@@ -346,7 +322,7 @@ final class PlanWorldGhost {
         BlueprintGhost.Shape shape = ghost.shape();
         if (shape == null || origin == null || minecraft.level == null) return;
         if (!blocksBaked) bake(minecraft, minecraft.level, shape);
-        if (redDirty) buildRed();
+        if (redDirty) buildRed(shape);
         if (frameDirty) buildFrame(shape);
 
         Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(
@@ -355,29 +331,10 @@ final class PlanWorldGhost {
         Matrix4f projection = RenderSystem.getProjectionMatrix();
         boolean good = valid();
 
-        if (blocks != null) {
-            GHOST.setupRenderState();
-            ShaderInstance shader = RenderSystem.getShader();
-            if (shader != null) {
-                if (good) {
-                    RenderSystem.setShaderColor(0.75F, 1.0F, 0.8F, 0.55F);
-                } else {
-                    RenderSystem.setShaderColor(1.0F, 0.6F, 0.55F, 0.55F);
-                }
-                blocks.bind();
-                // Depth first, then colour where it matches: only the nearest faces show.
-                RenderSystem.depthMask(true);
-                RenderSystem.colorMask(false, false, false, false);
-                blocks.drawWithShader(modelView, projection, shader);
-                RenderSystem.colorMask(true, true, true, true);
-                RenderSystem.depthMask(false);
-                RenderSystem.depthFunc(org.lwjgl.opengl.GL11.GL_LEQUAL);
-                blocks.drawWithShader(modelView, projection, shader);
-                VertexBuffer.unbind();
-                RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
-                RenderSystem.depthMask(true);
-            }
-            GHOST.clearRenderState();
+        if (good) {
+            GhostMesh.draw(List.of(blocks), modelView, projection, 0.75F, 1.0F, 0.8F, 0.55F);
+        } else {
+            GhostMesh.draw(List.of(blocks), modelView, projection, 1.0F, 0.6F, 0.55F, 0.55F);
         }
 
         RenderSystem.enableBlend();
@@ -401,37 +358,17 @@ final class PlanWorldGhost {
         if (shape.prepared().capped()) {
             // Too big even here: column boxes (and no layers).
             blocksBaked = true;
-            boxes = BlueprintGhost.buildBoxes(shape);
+            boxes = BlueprintGhost.buildBoxes(shape, BlueprintGhost.BOX_COLOR, 0);
             return;
         }
-        if (recording == null) {
-            recording = new java.util.LinkedHashMap<>();
-            recordLevel = BlueprintGhost.previewLevel(minecraft, world, shape);
-            recordCells = layer < 0 ? shape.prepared().cells() : layerCells(shape);
-            recordIndex = 0;
+        if (!blocks.baking()) {
+            blocks.start(BlueprintGhost.previewLevel(minecraft, world, shape), shape,
+                    layer < 0 ? shape.prepared().cells() : layerCells(shape));
         }
-        int end = Math.min(recordCells.length, recordIndex + RECORD_PER_FRAME);
-        BlueprintGhost.recordRange(minecraft, recordLevel, shape, recordCells, recordIndex, end, recording);
-        recordIndex = end;
-        if (end < recordCells.length) return;
-        blocksBaked = true;
-        List<BlueprintGhost.Recording> recordings = BlueprintGhost.recordings(recording);
-        recording = null;
-        recordLevel = null;
-        recordCells = null;
-        float[] plain = {1.0F, 1.0F, 1.0F};
-        Matrix4f identity = new Matrix4f();
-        Matrix3f normal = new Matrix3f();
-        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1 << 20)) {
-            BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
-            for (BlueprintGhost.Recording recording : recordings) {
-                recording.vertices().replay(out, identity, normal, plain);
-            }
-            blocks = VillageModelView.upload(blocks, out, VertexBuffer.Usage.STATIC);
-        }
+        if (blocks.step(minecraft, RECORD_PER_FRAME, 0)) blocksBaked = true;
     }
 
-    private void buildRed() {
+    private void buildRed(BlueprintGhost.Shape shape) {
         redDirty = false;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(4096)) {
             BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
@@ -439,7 +376,11 @@ final class PlanWorldGhost {
                 VillageModelView.box(out, c[0] - 0.01F, c[1] - 0.01F, c[2] - 0.01F, c[0] + 1.01F, c[3] + 1.01F,
                         c[2] + 1.01F, RED_COLUMN);
             }
-            for (int[] b : inTheWay) {
+            for (BuildOrderPayloads.SiteRow site : sites) {
+                VillageModelView.overlapBox(out, origin, shape.sizeX(), shape.sizeY(), shape.sizeZ(), site, origin.getX(),
+                        origin.getY(), origin.getZ(), RED_COLUMN);
+            }
+            for (int[] b : ground.busy() ? List.<int[]>of() : ground.seen()) {
                 VillageModelView.box(out, b[0] - 0.02F, b[1] - 0.02F, b[2] - 0.02F, b[0] + 1.02F, b[1] + 1.02F,
                         b[2] + 1.02F, RED_BLOCK);
             }
@@ -453,6 +394,13 @@ final class PlanWorldGhost {
             BufferBuilder out = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
             VillageModelView.outline(out, 0, 0, 0, shape.sizeX(), shape.sizeY(), shape.sizeZ(),
                     valid() ? GOOD_LINE : BAD_LINE);
+            for (BuildOrderPayloads.SiteRow site : sites) {
+                BlockPos at = site.origin().subtract(origin);
+                if (at.getX() > shape.sizeX() + ORDER_RANGE || at.getX() + site.sizeX() < -ORDER_RANGE
+                        || at.getZ() > shape.sizeZ() + ORDER_RANGE || at.getZ() + site.sizeZ() < -ORDER_RANGE) continue;
+                VillageModelView.outline(out, at.getX(), at.getY(), at.getZ(), at.getX() + site.sizeX(),
+                        at.getY() + site.sizeY(), at.getZ() + site.sizeZ(), ORDER_LINE);
+            }
             frame = VillageModelView.upload(frame, out, VertexBuffer.Usage.DYNAMIC);
         }
     }
@@ -498,13 +446,10 @@ final class PlanWorldGhost {
     }
 
     private void dropBlocks() {
-        recording = null;
-        recordLevel = null;
-        recordCells = null;
         blocksBaked = false;
-        if (blocks != null) blocks.close();
+        blocks.close();
         if (boxes != null) boxes.close();
-        blocks = boxes = null;
+        boxes = null;
     }
 
     /** Frees every buffer and stops any turn being worked out. */

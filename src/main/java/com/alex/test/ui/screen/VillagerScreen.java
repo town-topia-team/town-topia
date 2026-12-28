@@ -9,6 +9,7 @@ import com.alex.test.network.GuardSettingsPayloads;
 import com.alex.test.network.LumberjackSettingsPayloads;
 import com.alex.test.network.ProfessionReplacementPayload;
 import com.alex.test.village.brain.PersonalityTraits;
+import com.alex.test.village.stats.MealVariety;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.core.ProfessionSkill;
 import com.alex.test.village.villagers.core.ProfessionSkills;
@@ -31,6 +32,7 @@ import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import com.alex.test.village.brain.WorkReason;
+import com.alex.test.village.villagers.builder.project.BuildStatus;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 
@@ -617,6 +619,28 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         return entity instanceof LivingEntity living ? living : null;
     }
 
+    /** What its last meals do to its happiness, under the happiness bar (MealVariety). */
+    private static List<Component> mealLines(int note) {
+        int dishes = MealVariety.noteDishes(note);
+        int most = MealVariety.noteCeiling(note);
+        List<Component> lines = new java.util.ArrayList<>();
+        if (dishes >= MealVariety.WELL_FED) {
+            lines.add(Tr.c("screen.dynamicvillages.villager.meals.many", "Ate %s different dishes lately.", dishes)
+                    .withStyle(ChatFormatting.GREEN));
+            lines.add(Tr.c("screen.dynamicvillages.villager.meals.learns", "Learns its job %s%% faster.",
+                    Math.round((MealVariety.learning(dishes) - 1f) * 100f)).withStyle(ChatFormatting.GRAY));
+            return lines;
+        }
+        lines.add((switch (dishes) {
+            case 0 -> Tr.c("screen.dynamicvillages.villager.meals.none", "No proper dish lately: stops rising at %s.", most);
+            case 1 -> Tr.c("screen.dynamicvillages.villager.meals.one", "Only one proper dish lately: stops rising at %s.", most);
+            default -> Tr.c("screen.dynamicvillages.villager.meals.two", "Only two dishes lately: stops rising at %s.", most);
+        }).withStyle(ChatFormatting.GOLD));
+        lines.add(Tr.c("screen.dynamicvillages.villager.meals.hint", "Three different dishes fix that.")
+                .withStyle(ChatFormatting.GRAY));
+        return lines;
+    }
+
     private void drawStat(GuiGraphics graphics, int x, int y, Item icon, int color, int stat) {
         if (stat == VillagerMenu.STAT_HEALTH) {
             graphics.blitSprite(HEALTH_HEART_SPRITE, x + 1, y + 1, 13, 13);
@@ -981,7 +1005,13 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
             lines.add(Component.literal(WorkReasonText.title(why, menu.getProfession())).withColor(WorkReasonText.colour(why)));
             for (Component line : WorkReasonText.fix(why, menu.getProfession())) lines.add(line.copy().withStyle(ChatFormatting.GRAY));
             Item needed = menu.getWorkItem();
-            if (needed != null) lines.add(WorkReasonText.needed(needed));
+            BuildStatus held = menu.getHeldStatus();
+            if (held != null) {
+                // The Builder: which order, and all it waits for.
+                lines.add(Component.literal(menu.getHeldOrder()));
+                font.getSplitter().splitLines(held.text(), 200, net.minecraft.network.chat.Style.EMPTY)
+                        .forEach(line -> lines.add(Component.literal(line.getString()).withStyle(ChatFormatting.GRAY)));
+            } else if (needed != null) lines.add(WorkReasonText.needed(needed));
             graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
             return;
         }
@@ -1026,10 +1056,13 @@ public final class VillagerScreen extends AbstractContainerScreen<VillagerMenu> 
         for (int i = 0; i < STAT_Y.length; i++) {
             int stat = STAT_INDICES[i];
             if (inside(localX, localY, STAT_X, STAT_Y[i], STAT_WIDTH, 16)) {
-                graphics.renderTooltip(font, Component.translatable(
+                List<Component> lines = new java.util.ArrayList<>();
+                lines.add(Component.translatable(
                         "screen.dynamicvillages.status_value",
                         Component.translatable(STAT_LABELS[i]),
-                        menu.getStatValue(stat), menu.getStatMaximum(stat)), mouseX, mouseY);
+                        menu.getStatValue(stat), menu.getStatMaximum(stat)));
+                if (stat == VillagerMenu.STAT_WELLBEING && menu.getMealNote() > 0) lines.addAll(mealLines(menu.getMealNote()));
+                graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
                 return;
             }
         }

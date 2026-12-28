@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  * particles only -- nothing renders the entity itself (a NoopRenderer) --
  * so it reads as magic, not a thrown thing.
  *
- * <p>Like the cleric's healing orb it is locked onto its mob: it flies
+ * <p>It is locked onto its mob: it flies
  * through blocks and through everyone else, and can only ever hit the mob it
  * was cast at. The mage casts only at hostile mobs it has a clear view of, so
  * a villager, player, pet or golem stepping into the line is never hurt. It

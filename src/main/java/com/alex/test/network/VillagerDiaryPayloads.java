@@ -4,8 +4,11 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.client.ClientVillagerDiary;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.ui.VillagerMenu;
+import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.DiaryBook;
+import com.alex.test.village.brain.DiaryRibbons;
 import com.alex.test.village.brain.EveningSchedule;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -15,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -51,6 +55,8 @@ public final class VillagerDiaryPayloads {
         registrar.playToServer(Request.TYPE, Request.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> offer(payload, ctx.player())));
         registrar.playToClient(Page.TYPE, Page.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> ClientVillagerDiary.set(payload)));
+        registrar.playToClient(Cover.TYPE, Cover.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> ClientVillagerDiary.set(payload)));
     }
 
@@ -102,13 +108,27 @@ public final class VillagerDiaryPayloads {
         long today = DiaryBook.pageOf(npc, level.getDayTime());
         long day = request.day() < 0 || request.day() > today ? -1 : request.day();
         MinecraftServer server = level.getServer();
-        DiaryBook.readDay(npc.getNpcId(), day, today, page -> server.execute(() -> {
+        // The first page asked for (today, when the tab opens) brings the cover and its ribbons along.
+        boolean cover = request.day() < 0;
+        DiaryBook.readDay(npc.getNpcId(), day, today, cover, page -> server.execute(() -> {
             ASKS.done(player.getUUID(), turn);
             if (player.hasDisconnected() || !(player.containerMenu instanceof VillagerMenu open)
                     || open.getVillagerId() != request.villagerId()) return;
+            if (cover) PacketDistributor.sendToPlayer(player, coverOf(npc, request.villagerId(), page.found(), level));
             PacketDistributor.sendToPlayer(player, new Page(request.villagerId(), page.day(), page.today(),
                     page.firstDay(), withoutTheDead(page.entries(), server)));
         }));
+    }
+
+    /** What stands inside the cover: from the book ({@code found}) and from the villager itself. */
+    private static Cover coverOf(NpcEntity npc, int id, DiaryRibbons.Found found, ServerLevel level) {
+        com.alex.test.village.names.VillagerNameBook names = com.alex.test.village.names.VillagerNameBook.get(level.getServer());
+        Map.Entry<String, Integer> friend = DiaryBook.closestFriend(npc, names::isTaken);
+        VillagerModel model = npc.resolveVillageModel(level);
+        Item food = model == null || model.brain() == null ? null : model.brain().needs().diet.favourite();
+        String name = npc.givenName();
+        return new Cover(id, name == null ? "" : name, friend == null ? "" : friend.getKey(), friend == null ? 0 : friend.getValue(),
+                food == null ? "" : BuiltInRegistries.ITEM.getKey(food).toString(), found);
     }
 
     /**
@@ -137,6 +157,66 @@ public final class VillagerDiaryPayloads {
             }
         };
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** The inside of the cover and the ribbons (honest diary round 5): sent once, when the tab is opened. "" and 0: nothing to tell. */
+    public record Cover(int villagerId, String name, String friend, int talks, String food, DiaryRibbons.Found found)
+            implements CustomPacketPayload {
+        public static final Type<Cover> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "villager_diary_cover"));
+        private static final int MOST_WHAT = 8;
+        public static final StreamCodec<FriendlyByteBuf, Cover> CODEC = new StreamCodec<>() {
+            @Override public Cover decode(FriendlyByteBuf buffer) {
+                int id = buffer.readVarInt();
+                String name = buffer.readUtf(MAX_ENTRY), friend = buffer.readUtf(MAX_ENTRY);
+                int talks = buffer.readVarInt();
+                String food = buffer.readUtf(MAX_ENTRY);
+                long came = buffer.readVarLong();
+                boolean born = buffer.readBoolean();
+                long bestDay = buffer.readVarLong();
+                String bestItem = buffer.readUtf(MAX_ENTRY);
+                int bestCount = buffer.readVarInt();
+                int count = Math.clamp(buffer.readVarInt(), 0, DiaryRibbons.MOST);
+                List<DiaryRibbons.Ribbon> ribbons = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    long day = buffer.readVarLong();
+                    DiaryRibbons.Kind kind = buffer.readEnum(DiaryRibbons.Kind.class);
+                    int told = Math.clamp(buffer.readVarInt(), 0, MOST_WHAT);
+                    List<String> what = new ArrayList<>(told);
+                    for (int w = 0; w < told; w++) what.add(buffer.readUtf(MAX_ENTRY));
+                    ribbons.add(new DiaryRibbons.Ribbon(day, kind, List.copyOf(what)));
+                }
+                return new Cover(id, name, friend, talks, food,
+                        new DiaryRibbons.Found(came, born, bestDay, bestItem, bestCount, List.copyOf(ribbons)));
+            }
+            @Override public void encode(FriendlyByteBuf buffer, Cover payload) {
+                DiaryRibbons.Found found = payload.found();
+                buffer.writeVarInt(payload.villagerId());
+                buffer.writeUtf(cut(payload.name()), MAX_ENTRY);
+                buffer.writeUtf(cut(payload.friend()), MAX_ENTRY);
+                buffer.writeVarInt(payload.talks());
+                buffer.writeUtf(cut(payload.food()), MAX_ENTRY);
+                buffer.writeVarLong(found.came());
+                buffer.writeBoolean(found.born());
+                buffer.writeVarLong(found.bestDay());
+                buffer.writeUtf(cut(found.bestItem()), MAX_ENTRY);
+                buffer.writeVarInt(found.bestCount());
+                int count = Math.min(DiaryRibbons.MOST, found.ribbons().size());
+                buffer.writeVarInt(count);
+                for (DiaryRibbons.Ribbon ribbon : found.ribbons().subList(0, count)) {
+                    buffer.writeVarLong(ribbon.day());
+                    buffer.writeEnum(ribbon.kind());
+                    int told = Math.min(MOST_WHAT, ribbon.what().size());
+                    buffer.writeVarInt(told);
+                    for (String what : ribbon.what().subList(0, told)) buffer.writeUtf(cut(what), MAX_ENTRY);
+                }
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    private static String cut(String text) {
+        return text.length() <= MAX_ENTRY ? text : text.substring(0, MAX_ENTRY);
     }
 
     /** One day: its entries ("time TAB KIND TAB args"), oldest first, plus today and the book's first day. */

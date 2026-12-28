@@ -11,7 +11,7 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 
 /**
  * Crosshair hint for a registered token that opens a management screen: the storage room,
- * the bed screen of houses, barracks, the Mage Tower and the Town Hall, and the Mine screen.
+ * the bed screen of houses, barracks, the Mage Tower and the Town Hall, the Mine screen and the other rooms with a window.
  * The token's physical UI entry point.
  */
 public final class StorageTokenHint {
@@ -22,7 +22,7 @@ public final class StorageTokenHint {
     private static String managed(@javax.annotation.Nullable ItemFrameTokenRegistry.TokenType type) {
         if (type == null) return null;
         return switch (type) {
-            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH, DIG_SITE, TAVERN, MAP_ROOM ->
+            case STORAGE, TWO_BED_HOUSE, FOUR_BED_HOUSE, SIX_BED_HOUSE, BARRACKS, MAGE_TOWER, MINE, TOWN_HALL, BUTCHERY, RANCH, DIG_SITE, TAVERN, KITCHEN, FORGE, INFIRMARY, MAP_ROOM, GOLEM_WORKSHOP, SCHOOL, LIBRARY, STALL ->
                     com.alex.test.village.building.BuildingRequirements.displayName(type);
             default -> null;
         };

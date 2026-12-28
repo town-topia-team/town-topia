@@ -179,7 +179,7 @@ public final class ThoughtBubbleRenderer {
      * colour, UV and light, and no normal or overlay to set — writing either
      * would not match the format.
      */
-    private static void quad(PoseStack poseStack, MultiBufferSource bufferSource,
+    static void quad(PoseStack poseStack, MultiBufferSource bufferSource,
                              ResourceLocation texture,
                              float x0, float y0, float x1, float y1, float z, int alpha) {
         VertexConsumer buffer = bufferSource.getBuffer(RenderType.text(texture));

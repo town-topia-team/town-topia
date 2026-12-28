@@ -48,6 +48,9 @@ final class BuilderDeskSettingsTab {
     private final BuilderDeskMenu menu;
     private final List<Cell> cells = new ArrayList<>();
     private int left, top, right, bottom;
+    /** How far the rows are scrolled up, and the y each column's last one ends at: a column that fits stands still. */
+    private int scroll;
+    private int[] ends = {};
     private boolean creative;
     private Font font;
 
@@ -84,17 +87,8 @@ final class BuilderDeskSettingsTab {
             int x = left + PAD + s * (columnW + PAD);
             int y = top + PAD + 14; // under the section title
             List<GenericSettingsMenu.RowLine> lines = sections.get(s);
+            // Never narrower than a name needs: what doesn't fit under each other is scrolled to.
             int perRow = Math.max(1, (columnW + 4) / (GRID_MIN_W + 4));
-            // A short window: more switches per row (down to 80 wide) so the list still fits.
-            int entries = 0, others = 0;
-            for (GenericSettingsMenu.RowLine line : lines) {
-                if (line.entryId() != null) entries++;
-                else others++;
-            }
-            int fitRows = Math.max(1, (bottom - top - PAD - 14 - 12 - others * ROW_STEP) / ROW_STEP);
-            int needed = (entries + fitRows - 1) / fitRows;
-            int widest = Math.max(1, (columnW + 4) / (80 + 4));
-            perRow = Math.max(perRow, Math.min(widest, needed));
             int cellW = (columnW - (perRow - 1) * 4) / perRow;
             int slot = 0;
             SettingsSchema.Row gridRow = null;
@@ -133,6 +127,27 @@ final class BuilderDeskSettingsTab {
                 cells.add(new Cell(s, FREE, x, y, columnW, null));
             }
         }
+        ends = new int[count];
+        for (Cell cell : cells) {
+            ends[cell.section()] = Math.max(ends[cell.section()], cell.y() + (cell.line() == -1 ? 10 : ROW_H));
+        }
+    }
+
+    // The section titles stand still; the rows under them scroll.
+    private int listTop() { return top + PAD + 12; }
+    private int listBottom() { return bottom - 4; }
+    private int maxScroll(int section) { return Math.max(0, ends[section] - listBottom()); }
+
+    private int maxScroll() {
+        int most = 0;
+        for (int s = 0; s < ends.length; s++) most = Math.max(most, maxScroll(s));
+        return most;
+    }
+
+    boolean mouseScrolled(double mouseX, double mouseY, double scrollY) {
+        if (font == null || maxScroll() == 0 || !inside(mouseX, mouseY, left, top, right - left, bottom - top)) return false;
+        scroll = Math.clamp(scroll - Math.round(scrollY * ROW_STEP), 0, maxScroll());
+        return true;
     }
 
     // =========================================================================
@@ -141,6 +156,7 @@ final class BuilderDeskSettingsTab {
 
     void render(GuiGraphics graphics, Font font, int left, int top, int right, int bottom, int mouseX, int mouseY) {
         layout(font, left, top, right, bottom);
+        scroll = Math.clamp(scroll, 0, maxScroll());
         graphics.fill(left, top, right, bottom, PANEL_DARK);
         List<List<GenericSettingsMenu.RowLine>> sections = sections();
         if (sections.isEmpty()) {
@@ -155,8 +171,14 @@ final class BuilderDeskSettingsTab {
             graphics.drawString(font, BuilderSettingsSchema.SCHEMA.sections().get(s).title(), x, top + PAD, TEXT, false);
             if (s > 0) graphics.fill(x - PAD / 2 - 1, top + PAD, x - PAD / 2, bottom - PAD, PANEL_BORDER);
         }
-        for (Cell cell : cells) {
-            if (cell.y() + ROW_H > bottom - 2) continue; // no room left (very small window)
+        if (maxScroll() > 0) {
+            StorageUi.scrollbar(graphics, right - 7, listTop(), listBottom() - listTop(), scroll, maxScroll(),
+                    listBottom() - listTop());
+        }
+        graphics.enableScissor(left, listTop(), right, listBottom());
+        for (Cell laid : cells) {
+            Cell cell = scrolled(laid);
+            if (cell.y() + ROW_H <= listTop() || cell.y() >= listBottom()) continue;
             if (cell.line() == FREE) {
                 boolean hover = inside(mouseX, mouseY, cell.x(), cell.y(), cell.width(), ROW_H);
                 graphics.fill(cell.x(), cell.y(), cell.x() + cell.width(), cell.y() + ROW_H, hover ? ROW_HOVER : ROW);
@@ -177,6 +199,19 @@ final class BuilderDeskSettingsTab {
                 toggle(graphics, font, cell, line);
             }
         }
+        graphics.disableScissor();
+    }
+
+    /** The line where it is drawn now. */
+    private Cell scrolled(Cell cell) {
+        int up = Math.min(scroll, maxScroll(cell.section()));
+        return up == 0 ? cell
+                : new Cell(cell.section(), cell.line(), cell.x(), cell.y() - up, cell.width(), cell.caption());
+    }
+
+    /** The room for a switch's name; {@code words}: ON or OFF stands beside the switch. */
+    private static int labelRoom(Cell cell, boolean words) {
+        return cell.width() - SWITCH_W - 6 - 12 - (words ? 26 : 0);
     }
 
     private void toggle(GuiGraphics graphics, Font font, Cell cell, GenericSettingsMenu.RowLine line) {
@@ -186,8 +221,7 @@ final class BuilderDeskSettingsTab {
 
     private static void drawSwitch(GuiGraphics graphics, Font font, Cell cell, String label, boolean on, boolean words) {
         int switchX = cell.x() + cell.width() - SWITCH_W - 6;
-        int labelRoom = switchX - cell.x() - 12 - (words ? 26 : 0);
-        graphics.drawString(font, StorageUi.trim(font, label, labelRoom), cell.x() + 6, cell.y() + 6, TEXT,
+        graphics.drawString(font, StorageUi.trim(font, label, labelRoom(cell, words)), cell.x() + 6, cell.y() + 6, TEXT,
                 false);
         if (words) {
             graphics.drawString(font, on ? "ON" : "OFF", switchX - 24, cell.y() + 6, on ? ON : OFF_TEXT, false);
@@ -247,8 +281,10 @@ final class BuilderDeskSettingsTab {
 
     @Nullable
     private Cell cellAt(double mouseX, double mouseY) {
-        for (Cell cell : cells) {
-            if ((cell.line() >= 0 || cell.line() == FREE) && cell.y() + ROW_H <= bottom - 2
+        if (mouseY < listTop() || mouseY >= listBottom()) return null;
+        for (Cell laid : cells) {
+            Cell cell = scrolled(laid);
+            if ((cell.line() >= 0 || cell.line() == FREE)
                     && inside(mouseX, mouseY, cell.x(), cell.y(), cell.width(), ROW_H)) {
                 return cell;
             }
@@ -290,7 +326,7 @@ final class BuilderDeskSettingsTab {
         return true;
     }
 
-    /** The hover text of the row under the mouse (the schema's own words), or null. */
+    /** The hover text of the row under the mouse (the schema's own words, under its name if that is cut), or null. */
     @Nullable
     String tooltip(double mouseX, double mouseY) {
         Cell cell = cellAt(mouseX, mouseY);
@@ -306,6 +342,9 @@ final class BuilderDeskSettingsTab {
                 }
             }
         }
-        return description == null || description.isEmpty() ? null : description;
+        boolean cut = font.width(line.label()) > (isStepper(line) ? stepperLayout(font, line, cell)[0] - cell.x() - 10
+                : labelRoom(cell, line.entryId() == null));
+        if (description == null || description.isEmpty()) return cut ? line.label() : null;
+        return cut ? line.label() + "\n" + description : description;
     }
 }

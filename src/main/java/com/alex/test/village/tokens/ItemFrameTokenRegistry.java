@@ -40,7 +40,11 @@ public final class ItemFrameTokenRegistry {
         // Appended: the Relic Hunters' pit (see DigSiteBuilding).
         DIG_SITE("dig_site"),
         // Appended: the Cartographers' room (see MapRoomBuilding).
-        MAP_ROOM("map_room");
+        MAP_ROOM("map_room"),
+        // Appended: the clerics' room (see InfirmaryBuilding).
+        INFIRMARY("infirmary"),
+        // Appended: the Golem Sculptor's yard or hall (see GolemWorkshopBuilding).
+        GOLEM_WORKSHOP("golem_workshop");
 
         private final String savedBuildingType;
         private final int housingCapacity;
@@ -93,7 +97,9 @@ public final class ItemFrameTokenRegistry {
         if (item == ModItems.WATCHTOWER.get()) return TokenType.WATCHTOWER;
         if (item == ModItems.MAGE_TOWER.get()) return TokenType.MAGE_TOWER;
         if (item == ModItems.DIG_SITE.get()) return TokenType.DIG_SITE;
+        if (item == ModItems.INFIRMARY.get()) return TokenType.INFIRMARY;
         if (CartographerSwitch.ON && item == ModItems.MAP_ROOM.get()) return TokenType.MAP_ROOM;
+        if (item == ModItems.GOLEM_WORKSHOP.get()) return TokenType.GOLEM_WORKSHOP;
         return null;
     }
 
@@ -113,10 +119,13 @@ public final class ItemFrameTokenRegistry {
                 || type == TokenType.TAVERN
                 || type == TokenType.LIBRARY
                 || type == TokenType.MAP_ROOM
+                || type == TokenType.INFIRMARY
                 || type == TokenType.SCHOOL
                 || type == TokenType.STALL
                 || type == TokenType.BARRACKS
                 || type == TokenType.MAGE_TOWER
+                // Beside a door it can be a hall; anywhere else it is a yard.
+                || type == TokenType.GOLEM_WORKSHOP
                 // An Archery Range beside a door is a room too (beside a gate, a fenced yard).
                 || type == TokenType.ARCHERY_RANGE;
     }
@@ -155,6 +164,9 @@ public final class ItemFrameTokenRegistry {
         return type.savedBuildingType().equals(savedBuildingType)
                 || type == TokenType.STALL
                 && MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(savedBuildingType)
+                // One Golem Workshop token, two shapes: a hall or a yard.
+                || type == TokenType.GOLEM_WORKSHOP
+                && com.alex.test.village.building.GolemWorkshopBuilding.YARD_SAVED_TYPE.equals(savedBuildingType)
                 // One Archery Range token, two shapes too: a fenced yard or a walled room.
                 || type == TokenType.ARCHERY_RANGE
                 && com.alex.test.village.building.ArcheryRangeBuilding.ROOM_SAVED_TYPE.equals(savedBuildingType);

@@ -205,9 +205,21 @@ public final class ThoughtBubbles {
 
     /** Weather is a shared experience and the cheapest conversation topic going. */
     private static void recordWeather(NpcEntity npc, ServerLevel level, VillagerMemory memory, long gameTime) {
-        if (level.isThundering())      note(npc, level, memory, MemoryTopic.STORM, gameTime);
-        else if (level.isRaining())    note(npc, level, memory, MemoryTopic.RAIN, gameTime);
+        if (level.isThundering())      weather(npc, level, memory, MemoryTopic.STORM, gameTime);
+        else if (level.isRaining())    weather(npc, level, memory, MemoryTopic.RAIN, gameTime);
         else if (level.isDay())        memory.record(MemoryTopic.FINE_WEATHER, gameTime);
+    }
+
+    /** The weather is one for the whole world; the diary book says what of it falls where the villager is: nothing in a desert. */
+    private static void weather(NpcEntity npc, ServerLevel level, VillagerMemory memory, MemoryTopic topic, long gameTime) {
+        if (!memory.record(topic, gameTime) || npc == null || !npc.isAlive()) return;
+        net.minecraft.core.BlockPos here = npc.blockPosition();
+        String falls = switch (level.getBiome(here).value().getPrecipitationAt(here)) {
+            case NONE -> null;
+            case SNOW -> "SNOW";
+            case RAIN -> topic.name();
+        };
+        if (falls != null) com.alex.test.village.brain.DiaryBook.felt(npc, level.getDayTime(), falls);
     }
 
     /** What a contented villager thinks about when nothing is wrong. */

@@ -61,37 +61,36 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         returnTarget = new ReturnTarget(mayorId, null, System.currentTimeMillis());
     }
 
-    /** {@code /mayorwidth}: widths tried for a test, not saved; 0 = the usual 380 and 420. */
+    /** {@code /mayorwidth}: sizes tried for a test, not saved; 0 = the usual {@link MayorLook#NORMAL_WIDTH} and {@link MayorLook#HEIGHT}. */
     private static int testWidth;
-    private static int testThemeWidth;
+    private static int testHeight;
 
     public static void setTestWidth(int width) {
         testWidth = width;
     }
 
-    public static void setTestThemeWidth(int width) {
-        testThemeWidth = width;
+    public static void setTestHeight(int height) {
+        testHeight = height;
     }
 
-    /** The width wanted on every tab, or on the Theme tab and a set's page, before the screen's limit. */
-    public static int wantedWidth(boolean theme) {
-        if (theme) return testThemeWidth > 0 ? testThemeWidth : THEME_WIDTH;
+    /** The height wanted before the screen's limit. */
+    public static int wantedHeight() {
+        return testHeight > 0 ? testHeight : HEIGHT;
+    }
+
+    /** The width wanted on every tab, before the screen's limit. */
+    public static int wantedWidth() {
         return testWidth > 0 ? testWidth : NORMAL_WIDTH;
     }
 
-    /**
-     * The window's width on a screen this many GUI pixels wide: the wanted width (380, or 420 on the Theme tab and a
-     * set's page) where the screen has room, keeping 4 free on each side, never under 356. Even, so whatever is
-     * centred inside lands on whole pixels.
-     */
-    public static int windowWidthFor(int screenWidth, boolean theme) {
-        int w = Math.max(MIN_WIDTH, Math.min(wantedWidth(theme), screenWidth - 2 * SCREEN_MARGIN));
-        return w - w % 2;
+    /** The window's height at the Mayor on a screen this many GUI pixels high. */
+    public static int windowHeightFor(int screenHeight) {
+        return MayorLayout.windowHeight(screenHeight, wantedHeight(), MayorLayout.Cover.NONE);
     }
 
-    /** Settings > Theme and a set's page are wider than the other tabs. */
-    private boolean themeWide() {
-        return (tab == Tab.SETTINGS && settings.section() == SettingsTab.Section.THEME) || themeSet.isOpen();
+    /** The window's width at the Mayor on a screen this many GUI pixels wide. */
+    public static int windowWidthFor(int screenWidth) {
+        return MayorLayout.windowWidth(screenWidth, wantedWidth(), MayorLayout.Cover.NONE);
     }
 
     private static final int TAB_Y = 24;
@@ -113,10 +112,6 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     /** The Supporters button: a square left of the Wiki button, same height, grey like the other controls. */
     private static final int SUPPORTERS_BUTTON_W = 18;
     private static final int SUPPORTERS_BUTTON_GAP = 4;
-    /** Free space kept above and below the window when it has to shrink. */
-    private static final int SCREEN_MARGIN = 4;
-    /** The window never shrinks below this; lists keep at least two rows. */
-    private static final int MIN_FRAME_HEIGHT = 200;
     /** A tooltip's background and border reach this far past its text. */
     private static final int TIP_BORDER = 4;
     private static final int TIP_MOUSE_GAP = 12;
@@ -136,6 +131,8 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     private final PerformanceTab performance;
     private final LogTab logTab;
     private final LandTab land;
+    /** The village from above (Land > Map). */
+    private final VillageMap map = new VillageMap();
     /** Only in a window opened by the Mayor's Book. */
     private final GuideTab guide;
     /** Every list that scrolls, in a fixed order; each says itself whether it is on screen. */
@@ -146,10 +143,14 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     private EditBox buildingSearch;
     /** Land > People, for the owner: a player's name to add. */
     private EditBox landNameBox;
-    /** The window's height on this screen: 284, or less on a small GUI. */
+    /** The window's height on this screen: 314, or less on a small GUI. */
     private int frameHeight = HEIGHT;
     /** The window's width on this screen, set in {@link #init}; every width inside comes from it. */
     private int windowW = MIN_WIDTH;
+    /** Where everything goes in a window of that size, made again in {@link #init}. */
+    private MayorLayout layout = new MayorLayout(MIN_WIDTH, HEIGHT);
+    /** The book round the window when the Mayor's Book opened it. */
+    private MayorLayout.Cover cover = MayorLayout.Cover.NONE;
     /** How far a fixed page (rules, a villager, the miner) is scrolled on a small screen. */
     private int pageScroll;
     private Page lastPage;
@@ -193,22 +194,25 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
 
     @Override
     protected void init() {
-        // A small GUI (scale Auto on a 1080p or 720p screen) is shorter than the
-        // full 284: the window then starts near the top and each page trims
-        // list rows, or scrolls, to end above the screen's bottom.
-        frameHeight = Math.min(HEIGHT, Math.max(MIN_FRAME_HEIGHT, height - 2 * SCREEN_MARGIN));
+        // A small GUI (scale Auto on a 1080p or 720p screen) has less room than the window wants: its lists then hold
+        // fewer rows and its long pages scroll. The Mayor's Book puts its cover round it, which takes room too.
+        cover = menu.byBook() ? MayorLayout.Cover.forBook(width, height, wantedWidth(), wantedHeight()) : MayorLayout.Cover.NONE;
+        frameHeight = MayorLayout.windowHeight(height, wantedHeight(), cover);
         imageHeight = frameHeight;
         // Before super.init, which centres the window by imageWidth, and before the search boxes take their width.
-        windowW = windowWidthFor(width, themeWide());
+        windowW = MayorLayout.windowWidth(width, wantedWidth(), cover);
+        layout = new MayorLayout(windowW, frameHeight);
         imageWidth = windowW;
         super.init();
+        // The book stands in the middle of the screen, not the window in it: the spine is wider than the other side.
+        leftPos += (cover.left() - cover.right()) / 2;
         // The Village rules page's Raids row: its setting and status line come on their own.
         PacketDistributor.sendToServer(new RaidPayloads.RequestInfo(menu.mayorId()));
         villagerSearch = addRenderableWidget(info.villagers().makeSearch());
         buildingSearch = addRenderableWidget(info.buildings().makeSearch());
         landNameBox = addRenderableWidget(land.makeNameBox());
         landNameBox.visible = false;
-        renameBox = addRenderableWidget(rename.makeBox(leftPos + CONTENT_X + 6, topPos + 56, innerW()));
+        renameBox = addRenderableWidget(rename.makeBox(leftPos + layout.content().x(), topPos + 56, layout.content().w()));
         if (rename.isOpen()) setFocused(renameBox);
         if (tab == Tab.OVERVIEW) overview.opened();
 
@@ -249,22 +253,17 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         return windowW;
     }
 
+    /** Where things go in the window as it is now; places count from its corner. */
+    MayorLayout layout() {
+        return layout;
+    }
+
     /** The dark body: the window less its edge on each side (340 in a 356 window). */
-    int contentW() {
-        return windowW - CONTENT_X * 2;
+    private int contentW() {
+        return layout.body().w();
     }
 
-    /** Inside the body, 6 from each side (328 in a 356 window). */
-    int innerW() {
-        return contentW() - 12;
-    }
-
-    /** Beside the scrollbar (322 in a 356 window), or as wide as {@link #innerW} for a list with none. */
-    int listW(boolean scrolls) {
-        return scrolls ? innerW() - SHOP_SCROLLBAR_GAP - SHOP_SCROLLBAR_W : innerW();
-    }
-
-    /** Settings > Theme (the screen keeps it: a skin set's page and the window width go by it). */
+    /** Settings > Theme (the screen keeps it: a skin set's page goes by it). */
     ThemeTab theme() {
         return theme;
     }
@@ -272,6 +271,10 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     /** Settings > Performance. */
     PerformanceTab performance() {
         return performance;
+    }
+
+    VillageMap map() {
+        return map;
     }
 
     Tab tab() {
@@ -286,7 +289,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         deferredTooltip = lines;
     }
 
-    /** The window's height on this screen: 284, or less on a small GUI (never under 200). */
+    /** The window's height on this screen: 314, or less on a small GUI (never under 200). */
     int frameHeight() {
         return frameHeight;
     }
@@ -379,6 +382,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         if (rename.isOpen() && (menu.pausedTownHall() != null || menu.unclaimed())) rename.close();
+        if (cover != MayorLayout.Cover.NONE && !panelOnly()) BookCover.draw(graphics, cover, leftPos, topPos, windowW, frameHeight);
         if (rename.isOpen()) {
             villagerSearch.visible = false;
             buildingSearch.visible = false;
@@ -392,7 +396,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             villagerSearch.visible = false;
             buildingSearch.visible = false;
             landNameBox.visible = false;
-            MayorPausedPanel.render(graphics, font, menu, leftPos, topPos, windowW, mouseX, mouseY);
+            MayorPausedPanel.render(graphics, font, menu, leftPos, topPos + (frameHeight - MayorPausedPanel.height(font, menu, windowW)) / 2, windowW, mouseX, mouseY);
             return;
         }
         // A running village nobody owns (claims on) gets only its Claim page.
@@ -400,7 +404,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             villagerSearch.visible = false;
             buildingSearch.visible = false;
             landNameBox.visible = false;
-            MayorClaimPanel.render(graphics, font, menu, leftPos, topPos, windowW, mouseX, mouseY);
+            MayorClaimPanel.render(graphics, font, menu, leftPos, topPos + (frameHeight - MayorClaimPanel.height(font, windowW)) / 2, windowW, mouseX, mouseY);
             return;
         }
         int x = leftPos;
@@ -504,7 +508,8 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             int trackH = bodyBottom() - BODY_Y - 8;
             int thumbH = Math.max(16, trackH * trackH / (trackH + max));
             int thumbY = trackY + (trackH - thumbH) * pageScroll / max;
-            int barX = x + CONTENT_X + contentW() - 4;
+            // In the middle of the free strip between the page and the body's edge.
+            int barX = x + layout.content().right() + (layout.pad() - 3) / 2;
             graphics.fill(barX, trackY, barX + 3, trackY + trackH, 0xFF333333);
             graphics.fill(barX, thumbY, barX + 3, thumbY + thumbH, 0xFF888888);
         }
@@ -512,13 +517,10 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Into or out of Settings > Theme (or a set's page): the window takes its other width, centred again with its
-        // search boxes, before it is drawn. As a game window resize does.
-        if (windowWidthFor(width, themeWide()) != windowW) rebuildWidgets();
         super.render(graphics, mouseX, mouseY, partialTick);
         if (panelOnly() || rename.isOpen()) return;
         if (wikiOpen) {
-            wiki.renderTooltip(graphics, leftPos, topPos, mouseX, mouseY);
+            wiki.renderTooltip(graphics, leftPos, topPos, frameHeight, mouseX, mouseY);
             return;
         }
         if (supportersOpen) {
@@ -656,10 +658,8 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
 
     /**
      * In a 356 window the row is the body's width (open tab 110, icons 40). A wider body's extra room is shared out
-     * evenly: each tab gets a sixth, the open one also the pixels left over, so the row still ends with the body
-     * (380 wide: open tab 114, icons 44; the 420 Theme tab: 124 and 50). Sized for the window as it is now, so on
-     * Theme the row, the title and the Wiki button widen with the frame (asked 10-23: a narrower row looked off).
-     * Seven tabs (Land, 10-24) do not fit at 40: the icon tabs narrow instead (380: 36, open 112; 356: 32, open 112).
+     * evenly, the open tab also gets the pixels left over, so the row always ends with the body. Seven tabs do not fit
+     * at 40 in a narrow window: the icon tabs narrow instead (356: 32, open 112).
      */
     private int tabW(Tab target) {
         int count = tabs.size();
@@ -805,38 +805,9 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         };
     }
 
-    /** Pixels the full 284-high window is taller than the screen allows. */
-    int need() {
-        return HEIGHT - frameHeight;
-    }
-
-    /** Whole rows a list gives up so its page fits, never leaving fewer than {@code minRows}. */
-    int rowsLost(int step, int fullRows, int minRows) {
-        int need = need();
-        return need <= 0 ? 0 : Math.min(fullRows - minRows, (need + step - 1) / step);
-    }
-
-    /**
-     * How much shorter than 284 this page is drawn. A list page loses whole
-     * rows, and the window's bottom moves up with them, so no gap is left.
-     * A fixed page keeps the window's height and scrolls instead.
-     */
-    private int pageCut() {
-        return switch (page()) {
-            case BUILDINGS -> info.buildings().listCut();
-            case BUILDING_DETAIL -> info.buildings().detailCut();
-            case VILLAGERS -> info.villagers().listCut();
-            case SHOP -> shop.listCut();
-            case LOG -> logTab.listCut();
-            case PROFESSIONS -> settings.professions().listCut();
-            // The Wiki view, the Theme tab, a skin set's page and the Land map (its cells shrink) fit the shortest window.
-            // The Supporters page scrolls its own names, and the Guide its pages, so they fit the shortest window too.
-            case OVERVIEW, VILLAGER_DETAIL, RULES, MINER, LAND, THEME, THEME_SET, PERFORMANCE, GUIDE, WIKI, SUPPORTERS -> need();
-        };
-    }
-
+    /** Every page is as high as the window. */
     private int viewHeight() {
-        return HEIGHT - pageCut();
+        return frameHeight;
     }
 
     /** The body's bottom edge, the same gutter under it as at its sides. */
@@ -852,15 +823,15 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
     /** How far a fixed page scrolls: its content's bottom past the body's. */
     private int pageScrollMax() {
         int contentBottom = switch (page()) {
-            case VILLAGER_DETAIL -> DETAIL_Y + info.villagers().cardH();
+            case VILLAGER_DETAIL -> info.villagers().cardBottom();
             case OVERVIEW -> overview.pageBottom();
             case RULES -> settings.pageBottom();
-            case MINER -> INFO_BOTTOM;
+            case MINER -> settings.professions().subPageBottom();
             case THEME -> theme.pageBottom();
             case PERFORMANCE -> performance.pageBottom();
             default -> 0;
         };
-        return Math.max(0, contentBottom - (bodyBottom() - (HEIGHT - CONTENT_X - INFO_BOTTOM)));
+        return Math.max(0, contentBottom - layout.content().bottom());
     }
 
     // ---------------------------------------------------------------------
@@ -935,15 +906,15 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             return true;
         }
         if (menu.pausedTownHall() != null) {
-            return MayorPausedPanel.mouseClicked(menu, leftPos, topPos, windowW, mouseX, mouseY)
+            return MayorPausedPanel.mouseClicked(menu, leftPos, topPos + (frameHeight - MayorPausedPanel.height(font, menu, windowW)) / 2, windowW, mouseX, mouseY)
                     || super.mouseClicked(mouseX, mouseY, button);
         }
         if (menu.unclaimed()) {
-            return MayorClaimPanel.mouseClicked(menu, leftPos, topPos, windowW, mouseX, mouseY)
+            return MayorClaimPanel.mouseClicked(menu, leftPos, topPos + (frameHeight - MayorClaimPanel.height(font, windowW)) / 2, windowW, mouseX, mouseY)
                     || super.mouseClicked(mouseX, mouseY, button);
         }
         if (wikiOpen) {
-            WikiPanel.Click click = wiki.mouseClicked(this, mouseX, mouseY, button, leftPos, topPos);
+            WikiPanel.Click click = wiki.mouseClicked(this, mouseX, mouseY, button, leftPos, topPos, frameHeight);
             if (click == WikiPanel.Click.NONE) return super.mouseClicked(mouseX, mouseY, button);
             if (click == WikiPanel.Click.LEAVE) closeWiki();
             return true;
@@ -1069,7 +1040,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         for (ScrollList list : scrollLists) {
             if (!list.shown()) continue;
             int width = list.width()
-                    + (list.sideBar() ? SHOP_SCROLLBAR_GAP + SHOP_SCROLLBAR_W : 0);
+                    + (list.sideBar() && list.maxScroll() > 0 ? MayorLayout.SCROLLBAR_GAP + MayorLayout.SCROLLBAR_W : 0);
             if (inside(mouseX, mouseY, list.x(), list.y(), width, list.height())) {
                 return list;
             }
@@ -1087,7 +1058,7 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
             int width = list.width();
             int height = list.height();
             boolean hit = list.sideBar()
-                    ? inside(mouseX, mouseY, x + width + SHOP_SCROLLBAR_GAP - 1, y, SHOP_SCROLLBAR_W + 2, height)
+                    ? inside(mouseX, mouseY, x + width + MayorLayout.SCROLLBAR_GAP - 1, y, MayorLayout.SCROLLBAR_W + 2, height)
                     : inside(mouseX, mouseY, x + width - 8, y, 8, height);
             if (hit) return list;
         }
@@ -1112,6 +1083,12 @@ public final class MayorStatsScreen extends AbstractContainerScreen<MayorStatsMe
         if (delta > 0) return Math.max(0, current - 1);
         if (delta < 0) return Math.min(max, current + 1);
         return current;
+    }
+
+    @Override
+    public void removed() {
+        super.removed();
+        map.close();
     }
 
     /** The paused page or the Claim page fills the whole window: no tabs, Wiki or tab ticks behind it. */

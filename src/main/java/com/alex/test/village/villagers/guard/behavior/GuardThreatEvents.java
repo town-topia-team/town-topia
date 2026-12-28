@@ -74,6 +74,7 @@ public final class GuardThreatEvents {
                     target -> !monster.isInWaterOrBubble()
                             && !(target instanceof MayorEntity)
                             && !com.alex.test.village.raid.RaidKidnap.isCaptive(target)
+                            && com.alex.test.village.villagers.cleric.behavior.KnockedDown.mayBeAttacked(target)
                             && !isSpiderInDaylight(monster)));
         } else if (monster instanceof Creeper) {
             // Creepers leave villagers alone -- unless a guard of that villager's
@@ -347,6 +348,11 @@ public final class GuardThreatEvents {
     @Nullable
     private static Mob sourceMonster(LivingDamageEvent.Post event) {
         return monsterBehind(event.getSource());
+    }
+
+    /** A monster dealt this very blow, itself or with what it shot. */
+    public static boolean isBlowOfMonster(net.minecraft.world.damagesource.DamageSource source) {
+        return monsterBehind(source) != null;
     }
 
     @Nullable

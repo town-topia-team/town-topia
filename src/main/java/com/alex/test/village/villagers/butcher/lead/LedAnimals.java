@@ -124,6 +124,13 @@ public final class LedAnimals {
         return lead.walk.tick(npc, animal);
     }
 
+    /** Whether {@code npc} has an animal on a lead. */
+    public static boolean leads(NpcEntity npc) {
+        if (LEADS.isEmpty()) return false;
+        for (Lead lead : LEADS.values()) if (lead.holder.equals(npc.getUUID())) return true;
+        return false;
+    }
+
     /** Marks a lead as {@code /vtest lead}'s: the safety net ticks its walk itself. */
     public static void setDebugFollow(Animal animal, boolean on) {
         Lead lead = LEADS.get(animal.getUUID());

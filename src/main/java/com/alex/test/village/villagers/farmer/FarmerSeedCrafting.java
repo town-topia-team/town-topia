@@ -40,6 +40,12 @@ public final class FarmerSeedCrafting {
         return null;
     }
 
+    /** How many seeds could be made of this much of the fruit. */
+    static int seedsFrom(Item seed, int fruit) {
+        for (Recipe recipe : RECIPES) if (recipe.seed() == seed) return fruit * recipe.seedsPerFruit();
+        return 0;
+    }
+
     @Nullable
     public static Plan plan(ServerLevel level, VillageManager village, NpcEntity farmer) {
         FarmerSettings settings = FarmerSettings.of(farmer);

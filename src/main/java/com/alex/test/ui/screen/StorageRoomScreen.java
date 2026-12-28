@@ -1351,7 +1351,9 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                             : Tr.s("screen.dynamicvillages.storage.picked_decide", "Picked items decide for %s of these; clear them in Items.", withItems))
                     : filterUsers(picked, StorageBuilding.DepositFilter.NONE) == picked.size()
                     ? Tr.s("screen.dynamicvillages.storage.note.nothing", "Villagers never put anything here but can still take what is inside.")
-                    : Tr.s("screen.dynamicvillages.storage.note.category", "Villagers bring matching items here and can still take what is inside. Click several categories to combine them; click one again to keep it out (red), and once more to clear it.");
+                    : Tr.s("screen.dynamicvillages.storage.note.category", "Villagers bring matching items here and can still take what is inside. Click several categories to combine them; click one again to keep it out (red), and once more to clear it.")
+                    + (picked.stream().anyMatch(each -> StorageBuilding.DepositFilter.isAnything(each.filters())) ? ""
+                            : " " + Tr.s("screen.dynamicvillages.storage.note.golems", "Copper golems leave them here until the chest is over three quarters full."));
             renderGridBand(graphics, picked, allLocked || !mayChange(), note, mouseX, mouseY);
         } else {
             renderPicker(graphics, picked, allLocked || !mayChange(), mouseX, mouseY);
@@ -1938,7 +1940,12 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                             .withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
             return;
         }
-        if (hovered == null) return;
+        if (hovered == null) {
+            if (!roomMode() && !binSelected() && !selectedMarkers().isEmpty() && inside(mouseX, mouseY, sideLeft(), sideTop() + LOCK_Y, SIDE_W, 16)) graphics.renderComponentTooltip(font, List.of(
+                    Tr.c("screen.dynamicvillages.storage.lock", "Lock settings"),
+                    Tr.c("screen.dynamicvillages.storage.lock.golems", "Copper golems carry no goods out of a locked chest.").withStyle(ChatFormatting.GRAY)), mouseX, mouseY);
+            return;
+        }
         if (hovered.equals(menu.doorPos())) {
             graphics.renderComponentTooltip(font, List.of(Tr.c("screen.dynamicvillages.room.door", "Door"),
                     Tr.c("screen.dynamicvillages.storage.door.desc", "Click to set every container at once").withStyle(ChatFormatting.GRAY)),
@@ -1962,7 +1969,9 @@ public final class StorageRoomScreen extends AbstractContainerScreen<StorageRoom
                 Component.literal(accepts).withStyle(ChatFormatting.GRAY),
                 Tr.c("screen.dynamicvillages.storage.items", "%s items", marker.items()).withStyle(ChatFormatting.GRAY)));
         if (marker.locked()) lines.add(Tr.c("screen.dynamicvillages.storage.locked", "Locked").withStyle(ChatFormatting.GOLD));
-        if (!roomMode()) lines.add(Tr.c("screen.dynamicvillages.storage.shift_click_more", "Shift+click to select more").withStyle(ChatFormatting.DARK_GRAY));
+        else if (!marker.framed().isEmpty() || !marker.chosen().isEmpty())
+            lines.add(Tr.c("screen.dynamicvillages.storage.golems_leave", "Copper golems leave these items here").withStyle(ChatFormatting.GRAY));
+        if (!roomMode() && lines.size() < 4) lines.add(Tr.c("screen.dynamicvillages.storage.shift_click_more", "Shift+click to select more").withStyle(ChatFormatting.DARK_GRAY));
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
     }
 

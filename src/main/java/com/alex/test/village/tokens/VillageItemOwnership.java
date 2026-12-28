@@ -23,7 +23,8 @@ public final class VillageItemOwnership {
     /**
      * Items with food data that are not food to a villager
      * ({@code data/towntopia/tags/item/not_villager_food.json}): the ominous
-     * bottle, which 1.21 gives 1 hunger only so a player can drink it.
+     * bottle, which 1.21 gives 1 hunger only so a player can drink it, and the
+     * spider eye, which is for the cleric's potions.
      */
     public static final TagKey<Item> NOT_VILLAGER_FOOD = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "not_villager_food"));
@@ -49,8 +50,29 @@ public final class VillageItemOwnership {
     public static boolean mayUse(ItemStack stack, VillageTokenBinding owner) {
         if (stack.isEmpty() || owner == null) return false;
         // A malformed binding is still a binding. It must not get the unbound exception.
-        if (VillageTokenBinding.isBound(stack)) return owner.equals(VillageTokenBinding.read(stack));
-        return PlayerGear.isPlayerGear(stack) || isFarmSupply(stack) || isPlayerFood(stack);
+        if (VillageTokenBinding.isBound(stack)) return VillageTokenBinding.isOwnedBy(stack, owner);
+        return PlayerGear.isPlayerGear(stack) || isFarmSupply(stack) || isPlayerFood(stack) || isWildFood(stack);
+    }
+
+    /**
+     * What the cook may cook with: the village's own, and the fish, rabbits, mushrooms and kelp a
+     * player put in storage. No villager brings those, so without them five dishes on the Menu
+     * could never be made. The dish is the village's. Nobody else may use a player's food as
+     * material ({@link #mayUseAsMaterial}).
+     */
+    public static boolean mayCook(ItemStack stack, VillageTokenBinding owner) {
+        return mayUseAsMaterial(stack, owner)
+                || !stack.isEmpty() && owner != null && !VillageTokenBinding.isBound(stack) && isWildFood(stack);
+    }
+
+    private static boolean isWildFood(ItemStack stack) {
+        return isWildFood(stack.getItem());
+    }
+
+    /** Fish, rabbits, mushrooms and kelp: only a player brings them. */
+    public static boolean isWildFood(Item item) {
+        return item == Items.COD || item == Items.SALMON || item == Items.RABBIT || item == Items.KELP
+                || item == Items.RED_MUSHROOM || item == Items.BROWN_MUSHROOM;
     }
 
     /**
@@ -61,7 +83,7 @@ public final class VillageItemOwnership {
      */
     public static boolean mayUseAsMaterial(ItemStack stack, VillageTokenBinding owner) {
         if (stack.isEmpty() || owner == null) return false;
-        if (VillageTokenBinding.isBound(stack)) return owner.equals(VillageTokenBinding.read(stack));
+        if (VillageTokenBinding.isBound(stack)) return VillageTokenBinding.isOwnedBy(stack, owner);
         return isWoodenTool(stack) || isFarmSupply(stack);
     }
 
@@ -78,6 +100,11 @@ public final class VillageItemOwnership {
         ItemStack sample = new ItemStack(item);
         if (village != null && isEdible(sample)) VillageTokenBinding.bind(sample, village);
         return sample;
+    }
+
+    /** As {@link #materialSample}, for the cook: a player's fish, rabbits, mushrooms and kelp match too. */
+    public static ItemStack cookSample(Item item, VillageManager village) {
+        return isWildFood(item) ? new ItemStack(item) : materialSample(item, village);
     }
 
     /**
@@ -109,7 +136,7 @@ public final class VillageItemOwnership {
     }
 
     public static boolean mayTrade(ItemStack stack, VillageTokenBinding owner) {
-        return !stack.isEmpty() && owner != null && owner.equals(VillageTokenBinding.read(stack));
+        return !stack.isEmpty() && owner != null && VillageTokenBinding.isOwnedBy(stack, owner);
     }
 
     /** Use only for new supplies issued by a profession assignment. */

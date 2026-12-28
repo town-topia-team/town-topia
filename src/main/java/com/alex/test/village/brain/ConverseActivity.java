@@ -364,6 +364,7 @@ public final class ConverseActivity extends Activity {
             }
         } else if (tavernPair(ctx.npc())) {
             ctx.npc().getLookControl().setLookAt(partner, 30f, 30f);
+            ctx.npc().showLook();
         } else if (touches == null || !touches.drives(ctx.npc())) {
             TalkActor.faceEachOther(ctx.npc(), partner);
         }

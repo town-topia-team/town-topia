@@ -8,6 +8,7 @@ import com.alex.test.village.building.Building;
 import com.alex.test.village.building.RanchBuilding;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.villagers.cook.CookPlanner;
 import com.alex.test.village.villagers.cook.settings.CookSettings;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.rancher.settings.RancherSettingsSchema;
@@ -185,7 +186,7 @@ public final class BucketNeeds {
             Profession profession = npc.getProfession();
             if (profession == Profession.FARMER) farmers++;
             if (profession == Profession.RANCHER && milks(npc)) milker = true;
-            if (profession == Profession.COOK && wantsCake(npc, storedCakes)) cakeWanted = true;
+            if (profession == Profession.COOK && wantsCake(npc, storedCakes, village.getVillagers().size())) cakeWanted = true;
             InventoryManager inv = npc.getInventory();
             if (inv == null) continue;
             for (int i = 0; i < InventoryManager.SIZE; i++) {
@@ -223,11 +224,10 @@ public final class BucketNeeds {
     }
 
     /** A cook at work whose shelf is short of cake. */
-    private static boolean wantsCake(NpcEntity npc, int storedCakes) {
+    private static boolean wantsCake(NpcEntity npc, int storedCakes, int people) {
         CookSettings settings = CookSettings.of(npc);
         if (!settings.works() || !settings.allowsRecipe(Items.CAKE)) return false;
-        int target = settings.stockTarget(Items.CAKE);
-        return target > 0 && storedCakes < target;
+        return storedCakes < CookPlanner.usualGoal(people, Items.CAKE);
     }
 
     /** An adult cow in one of the village's ranches. */

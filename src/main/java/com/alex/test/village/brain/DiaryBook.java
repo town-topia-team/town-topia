@@ -32,7 +32,8 @@ import java.util.function.Consumer;
  * <p>Kinds: {@code WHY reason [item]} (held up), {@code BANK item count} (put in storage),
  * {@code DO kind [detail]} (the day's timeline), {@code EVENT kind [detail]} (village happenings),
  * {@code FEEL kind} (how the day ended), {@code JOB kind count [item]} (what it got done at work, {@link DiaryWork}),
- * {@code READ kind} (the book it read at the library, {@link LibraryMoves.Kind}),
+ * {@code SORTED reason} (a trouble of this page is over, {@link DiaryTrouble}), {@code THERE plan} (it got to the place it
+ * chose for the evening), {@code READ kind} (the book it read at the library, {@link LibraryMoves.Kind}),
  * {@code NOT_THERE plan [instead]} (at bedtime or when the page turns: it never got to the place it chose for the evening).
  * Never in the file: {@code PAST kind args} (what it remembers of earlier days, worked out when a page is read,
  * {@link DiaryPast}). Never shown: {@code BOOK} (the first line since villagers carry a bookmark, {@link DiaryRewind}).
@@ -50,8 +51,11 @@ public final class DiaryBook {
 
     private DiaryBook() {}
 
-    /** One day of the book, as the screen gets it. {@code entries}: "time TAB KIND TAB args", oldest first. */
-    public record Page(long day, long today, long firstDay, List<String> entries) {}
+    /**
+     * One day of the book, as the screen gets it. {@code entries}: "time TAB KIND TAB args", oldest first. {@code found}: the
+     * whole book's special days, only when asked for.
+     */
+    public record Page(long day, long today, long firstDay, List<String> entries, DiaryRibbons.Found found) {}
 
     /** BrainData keys: the page the villager writes on, and whether it is asleep now (polish round 1). */
     static final String TAG_PAGE = "DiaryPage", TAG_ASLEEP = "DiaryAsleep";
@@ -124,19 +128,30 @@ public final class DiaryBook {
         if (!data.contains(TAG_UP) || up < 0 || up > SAME_NIGHT) data.putString(TAG_REST, "");
     }
 
-    /** It lies asleep now: outside against a wall, or in its bed (the Mayor: in its hall). Asked every tick it sleeps. */
-    public static void lies(NpcEntity npc, boolean outside) {
+    /**
+     * It lies asleep now: outside against a wall, or in its bed (the Mayor: in its hall). Asked every tick it sleeps.
+     * True when it has only just lain down there.
+     */
+    public static boolean lies(NpcEntity npc, boolean outside) {
         CompoundTag data = npc.getBrainData();
         String where = outside ? "OUTSIDE" : "BED";
-        if (data.getBoolean(TAG_LYING) && where.equals(data.getString(TAG_REST))) return;
+        if (data.getBoolean(TAG_LYING) && where.equals(data.getString(TAG_REST))) return false;
         data.putBoolean(TAG_LYING, true);
         data.putString(TAG_REST, where);
+        return true;
     }
 
     /** It is still going to bed, or up again on its way to another one: it does not lie anywhere now. */
     public static void gotUp(NpcEntity npc) {
         CompoundTag data = npc.getBrainData();
         if (data.getBoolean(TAG_LYING)) data.putBoolean(TAG_LYING, false);
+    }
+
+    /** Whether it lies asleep now, and where; on its way to bed it is still awake. */
+    static DiaryTrouble.Rest rest(NpcEntity npc) {
+        CompoundTag data = npc.getBrainData();
+        if (!data.getBoolean(TAG_ASLEEP) || !data.getBoolean(TAG_LYING)) return DiaryTrouble.Rest.AWAKE;
+        return data.getString(TAG_REST).equals("OUTSIDE") ? DiaryTrouble.Rest.OUTSIDE : DiaryTrouble.Rest.IN_BED;
     }
 
     /** The rest of its night was lived without its body (nobody near): it reached its bed, or slept outside without one. */
@@ -168,6 +183,8 @@ public final class DiaryBook {
         if (plan.name().equals(going)) {
             data.remove(TAG_GOING);
             data.remove(TAG_INSTEAD);
+            long page = data.getLong(TAG_GOING_PAGE), ticks = villageTime(npc.level().getDayTime()) - 24_000L * page;
+            if (page <= data.getLong(TAG_PAGE) && ticks >= 0L) addTo(npc, page, ticks, "THERE", going);
         } else {
             data.putString(TAG_INSTEAD, plan.name());
         }
@@ -205,12 +222,17 @@ public final class DiaryBook {
     }
 
     /** Memories the diary writes as feelings (polish round 5); the rest are said by other lines or too common. */
-    private static final Set<String> FEELINGS = Set.of("RAIN", "STORM", "WORK_DONE", "SKILL_UP",
+    private static final Set<String> FEELINGS = Set.of("RAIN", "STORM", "SNOW", "WORK_DONE", "SKILL_UP",
             "GOOD_MEAL", "FAVOURITE_MEAL", "BORING_FOOD", "SPOILED_FOOD", "CARED_FOR", "LONELY", "CROWDED", "MAYOR_VISIT",
             "TRADED", "SCHOOL_DAY", "DANGER", "INJURY", "MISERY");
 
     /** A new memory: written as a feeling once a page per topic, and only the topics the diary shows. */
     public static void felt(NpcEntity npc, long dayTime, String topic) {
+        felt(npc, dayTime, topic, null);
+    }
+
+    /** As above; {@code wish} is the food it misses while it eats the same old one, written down when a kitchen can make it. */
+    public static void felt(NpcEntity npc, long dayTime, String topic, @Nullable net.minecraft.world.item.Item wish) {
         if (npc == null || !FEELINGS.contains(topic)) return;
         CompoundTag data = npc.getBrainData();
         // Polish round 13: nothing felt in its sleep (rain, a full house) is written; danger and injury still are.
@@ -220,7 +242,11 @@ public final class DiaryBook {
         if (seen.contains(topic) && seen.getLong(topic) == page) return;
         seen.putLong(topic, page);
         data.put("DiaryFelt", seen);
-        add(npc, dayTime, "FELT", topic);
+        if (wish != null && com.alex.test.village.tokens.VillageFood.isDish(wish)) {
+            add(npc, dayTime, "FELT", topic, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wish).toString());
+        } else {
+            add(npc, dayTime, "FELT", topic);
+        }
     }
 
     /**
@@ -254,6 +280,26 @@ public final class DiaryBook {
         return isFriend(npc, name) ? "FRIEND" : "-";
     }
 
+    /** Somebody is called {@code now} instead of {@code before}: whoever knows it goes on counting under the new name. */
+    static void renamed(com.alex.test.village.VillageManager village, String before, String now) {
+        for (com.alex.test.village.VillagerModel member : List.copyOf(village.getVillagers())) {
+            NpcEntity npc = member.puppet();
+            if (npc == null) continue;
+            CompoundTag counts = npc.getBrainData().getCompound("DiaryFriends");
+            int chats = counts.getInt(before);
+            // Whoever had the new name earlier was somebody else.
+            counts.remove(now);
+            counts.remove(before);
+            if (chats > 0) counts.putInt(now, chats);
+            if (!counts.isEmpty() || npc.getBrainData().contains("DiaryFriends")) npc.getBrainData().put("DiaryFriends", counts);
+        }
+    }
+
+    /** Whether it lay in a bed the last time it slept. */
+    static boolean sleptInBed(NpcEntity npc) {
+        return npc.getBrainData().getString(TAG_REST).equals("BED");
+    }
+
     /** Whether {@code npc} has talked with {@code name} at least {@link #FRIEND_AT} times and with hardly anybody more. */
     public static boolean isFriend(NpcEntity npc, @javax.annotation.Nullable String name) {
         if (name == null || name.isBlank()) return false;
@@ -263,31 +309,19 @@ public final class DiaryBook {
         return mine >= FRIEND_AT && higher < 3;
     }
 
-    /**
-     * How many pages in a row (this one included) the villager has had {@code reason} (polish round 4: "Still no
-     * hoe. Day 3 of this."). Kept on the villager.
-     */
-    public static int noteTroubleDay(NpcEntity npc, String reason, long dayTime) {
-        long page = pageOf(npc, dayTime);
-        CompoundTag data = npc.getBrainData();
-        CompoundTag runs = data.getCompound("DiaryTrouble");
-        CompoundTag run = runs.getCompound(reason);
-        long last = run.contains("p") ? run.getLong("p") : Long.MIN_VALUE;
-        int streak = last == page ? Math.max(1, run.getInt("n")) : last == page - 1 ? run.getInt("n") + 1 : 1;
-        run.putLong("p", page);
-        run.putInt("n", Math.min(99, streak));
-        runs.put(reason, run);
-        data.put("DiaryTrouble", runs);
-        return streak;
-    }
-
     /** The time now on the page the villager writes on: 0 = 6:00 of that page's day, over 24,000 = the morning after. */
     static long ticksOnPage(NpcEntity npc, long dayTime) {
         return villageTime(dayTime) - 24_000L * pageOf(npc, dayTime);
     }
 
+    /** The page it is on, without turning it: for a look that may write nothing. */
+    static long openPage(NpcEntity npc, long dayTime) {
+        CompoundTag data = npc.getBrainData();
+        return data.contains(TAG_PAGE) ? data.getLong(TAG_PAGE) : pageOf(npc, dayTime);
+    }
+
     /** {@code dayTime} on the village calendar, which never goes back a day. A line's page x 24,000 + its ticks is the same. */
-    private static long villageTime(long dayTime) {
+    static long villageTime(long dayTime) {
         return Math.floorMod(dayTime, 24_000L) + 24_000L * EveningSchedule.dayIndex(dayTime);
     }
 
@@ -382,16 +416,30 @@ public final class DiaryBook {
 
     /**
      * Reads one day (a negative {@code day} = today) on the file thread and hands it to {@code done}
-     * there; the caller moves it back to the game thread.
+     * there; the caller moves it back to the game thread. {@code cover}: look through the whole book for its special days
+     * as well (it is read whole anyway).
      */
-    public static void readDay(UUID npcId, long day, long today, Consumer<Page> done) {
+    public static void readDay(UUID npcId, long day, long today, boolean cover, Consumer<Page> done) {
         Path dir = VillagerDiary.folder();
         if (dir == null) {
-            done.accept(new Page(day < 0 ? today : day, today, today, List.of()));
+            done.accept(new Page(day < 0 ? today : day, today, today, List.of(), DiaryRibbons.NOTHING));
             return;
         }
         Path file = fileOf(dir, npcId);
-        VillagerDiary.onFileThread(() -> done.accept(read(file, day < 0 ? today : day, today)));
+        VillagerDiary.onFileThread(() -> done.accept(read(file, day < 0 ? today : day, today, cover)));
+    }
+
+    /** Whom it talked with most, with the count; only a friend, and only somebody {@code known} still. Null for nobody. */
+    @Nullable
+    public static java.util.Map.Entry<String, Integer> closestFriend(NpcEntity npc, java.util.function.Predicate<String> known) {
+        CompoundTag counts = npc.getBrainData().getCompound("DiaryFriends");
+        String best = null;
+        for (String name : counts.getAllKeys()) {
+            int more = best == null ? 1 : counts.getInt(name) - counts.getInt(best);
+            // Two talked with as often: the same one every time the book is opened.
+            if (counts.getInt(name) >= FRIEND_AT && (more > 0 || more == 0 && name.compareTo(best) < 0) && known.test(name)) best = name;
+        }
+        return best == null ? null : java.util.Map.entry(best, counts.getInt(best));
     }
 
     static Path fileOf(Path dir, UUID npcId) {
@@ -440,8 +488,9 @@ public final class DiaryBook {
         return tab < 0 ? line : line.substring(0, tab);
     }
 
-    private static Page read(Path file, long day, long today) {
+    private static Page read(Path file, long day, long today, boolean cover) {
         List<String> entries = new ArrayList<>();
+        DiaryRibbons.Found found = DiaryRibbons.NOTHING;
         long first = today;
         if (Files.exists(file)) {
             try {
@@ -460,6 +509,7 @@ public final class DiaryBook {
                     }
                     if (lineDay.equals(want) && entries.size() < MAX_ENTRIES) entries.add(line.substring(lineDay.length() + 1));
                 }
+                if (cover) found = DiaryRibbons.of(book);
                 String past = DiaryPast.of(book, day);
                 if (past != null) {
                     if (entries.size() >= MAX_ENTRIES) entries.remove(entries.size() - 1);
@@ -469,6 +519,6 @@ public final class DiaryBook {
                 LOGGER.debug("[DiaryBook] could not read {}: {}", file, e.toString());
             }
         }
-        return new Page(day, today, Math.min(first, today), List.copyOf(entries));
+        return new Page(day, today, Math.min(first, today), List.copyOf(entries), found);
     }
 }

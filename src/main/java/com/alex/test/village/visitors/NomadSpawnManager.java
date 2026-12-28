@@ -365,11 +365,19 @@ public final class NomadSpawnManager {
      * the morning leave spread, so a guest leaving after its night here does not
      * hold back the morning's roll.
      */
-    private boolean hasNomadsStaying(long now) {
-        for (long departure : activeDepartures.values()) {
-            if (departure > now + TravelerLifecycleRules.LEAVING_SOON_TICKS) return true;
+    private boolean hasNomadsStaying(ServerLevel level, long now) {
+        var letters = com.alex.test.village.letters.LettersData.get(level.getServer()).of(village);
+        for (Map.Entry<UUID, Long> entry : activeDepartures.entrySet()) {
+            // Somebody who wrote a letter took the nomads' place on the morning they came, not on the days after.
+            if (letters.isVisitor(entry.getKey())) continue;
+            if (entry.getValue() > now + TravelerLifecycleRules.LEAVING_SOON_TICKS) return true;
         }
         return false;
+    }
+
+    /** A guest whose stay was settled later (a newcomer who has shown their work): leaves at this game time. */
+    public void stayUntil(UUID nomadId, long gameTime) {
+        if (activeDepartures.replace(nomadId, gameTime) != null) village.markPersistentDataDirty();
     }
 
     /** Sends this nomad off now (its fire was broken, or it had nowhere to camp). */
@@ -480,6 +488,8 @@ public final class NomadSpawnManager {
         // A camp's fire was broken last night: nobody comes today. The morning
         // is skipped, not counted, so the scripted days come a day later.
         if (village.travelerCamp().isSnubbed(today)) return;
+        // Nor on the morning somebody who wrote a letter comes: they take the nomads' place.
+        if (com.alex.test.village.letters.LettersData.get(level.getServer()).of(village).takesMorning(today)) return;
         // Persist before rolling so reloads and time changes cannot reroll it.
         lastMorningDay = today;
         if (morningsSinceFounding >= 0 && morningsSinceFounding < MORNINGS_COUNT_CAP) {
@@ -503,7 +513,7 @@ public final class NomadSpawnManager {
         }
         // Mornings with nomads still staying (or on their way) neither roll nor
         // count. Nomads already walking out do not hold the morning back.
-        if (!pending.isEmpty() || hasNomadsStaying(now)) return;
+        if (!pending.isEmpty() || hasNomadsStaying(level, now)) return;
         rollMorning(level, justWoke);
     }
 
@@ -713,6 +723,32 @@ public final class NomadSpawnManager {
      */
     @Nullable
     private NomadEntity spawnAt(ServerLevel level, BlockPos site, TravelerLifecycleRules.StayPlan plan) {
+        return spawnAt(level, site, plan, null);
+    }
+
+    /** Longer than any raid or wait for a player: a newcomer's real leave time is set once they have shown their work. */
+    private static final long NEWCOMER_FIRST_STAY_TICKS = 20L * TravelerLifecycleRules.DAY_TICKS;
+
+    /**
+     * Somebody who wrote a letter (village/letters) walks in from the edge like a nomad, or null when no spot is free now.
+     *
+     * @param atHall no way in was found for a while: they stand at the Town Hall instead
+     */
+    @Nullable
+    public NomadEntity spawnNewcomer(ServerLevel level, com.alex.test.village.letters.Newcomer who, boolean atHall) {
+        List<BlockPos> sites = new ArrayList<>();
+        for (BlockPos site : NomadArrivalSites.candidates(level, village, level.random, Set.of())) sites.add(site);
+        if (atHall) sites.add(village.getVisitorGatheringSpot());
+        for (BlockPos site : sites) {
+            NomadEntity nomad = spawnAt(level, site, TravelerLifecycleRules.StayPlan.DUSK, who);
+            if (nomad != null) return nomad;
+        }
+        return null;
+    }
+
+    @Nullable
+    private NomadEntity spawnAt(ServerLevel level, BlockPos site, TravelerLifecycleRules.StayPlan plan,
+                                @Nullable com.alex.test.village.letters.Newcomer who) {
         NomadEntity nomad = DynamicVillages.NOMAD.get().create(level);
         if (nomad == null) return null;
         TravelerLifecycleRules.Departure schedule = TravelerLifecycleRules.departureFor(plan,
@@ -723,6 +759,11 @@ public final class NomadSpawnManager {
         nomad.setVillageId(village.getVillageId());
         nomad.moveTo(site.getX() + 0.5, site.getY(), site.getZ() + 0.5, 0, 0);
         nomad.setOnGround(true);
+        if (who != null) {
+            departure = level.getGameTime() + NEWCOMER_FIRST_STAY_TICKS;
+            nomad.setDepartureAtGameTime(departure);
+            nomad.arriveAs(who);
+        }
         if (!level.noCollision(nomad) || !level.addFreshEntity(nomad)) return null;
         // Every site already has a graph route to the gate (NomadArrivalSites.usable),
         // and NomadLogic walks it on the graph from the first tick. No vanilla path
