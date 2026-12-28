@@ -1,0 +1,279 @@
+package com.alex.test.village.brain;
+
+import com.alex.test.ModSounds;
+import com.alex.test.api.VillagerAnimations;
+import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.NavGraph;
+import com.alex.test.village.VillagerModel;
+import com.alex.test.village.raid.toller.CallRules;
+import com.alex.test.village.raid.toller.CalledClips;
+import com.alex.test.village.raid.toller.Toller;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+
+import javax.annotation.Nullable;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The Toller has called this villager (docs/features/raids/2026-12-27-toller-raid.plan.md): its head snaps up, it walks to him
+ * with dead arms and stands before him with its head bowed, until a player holds the mouse button on it, his bell is struck or
+ * he is gone. Then it wakes with a gasp and runs for shelter. What it did before was ended the usual way, so work, bed and
+ * carried things are in order; the brain lets nothing else in meanwhile. A world loaded again has no Toller: it wakes.
+ */
+public final class CalledActivity extends Activity {
+
+    public static final String NAME = "called";
+
+    private enum Phase { SNAP, WALK, BOW, KNEEL, WOKEN }
+
+    /** Speed asked for: 0.7 blocks a second (Minecraft's speed goes with its square; a villager's own is 0.5). */
+    private static final float SPEED = 0.255F;
+    /** Its place is two blocks from him; it is there when it is this near to it, or to him when it has none. */
+    private static final double AT_PLACE = 0.75, BEFORE_HIM = 2.3, SAME_FLOOR = 2.5;
+    /** He has gone on without it when he is this far from where it stands bowed. */
+    private static final double LEFT_BEHIND = 20;
+    /** Its way is asked for again when he has gone this far from where he was, at most so often. */
+    private static final double HE_MOVED_SQ = 2 * 2;
+    private static final int ASK_TICKS = 20, FAILS = 4, WALK_MOST = 20 * 90;
+    /** Its feet turn to him this late in the snap: the head goes first. */
+    private static final int BODY_TURNS = 16;
+
+    @Nullable private final UUID caller;
+    private final CallRules.Hold hold = new CallRules.Hold();
+    private Phase phase;
+    private long since;
+    /** Where he was when it last asked for its way, and its own place before him then (null: none free). */
+    @Nullable private BlockPos aim, place;
+    private long askedAt = Long.MIN_VALUE / 2;
+    private int fails;
+    private boolean wake, over, leftBehind;
+
+    public CalledActivity(Toller by) {
+        caller = by.getUUID();
+        phase = Phase.SNAP;
+    }
+
+    private CalledActivity() {
+        caller = null;
+        phase = Phase.WOKEN;
+    }
+
+    /** For a villager saved while it was called: it comes to itself. */
+    static CalledActivity comingRound() {
+        return new CalledActivity();
+    }
+
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public boolean carriesOnWithScreenOpen() {
+        return true;
+    }
+
+    public boolean isCalledBy(Toller toller) {
+        return toller.getUUID().equals(caller);
+    }
+
+    /** On its way to him (or about to set off): he calls nobody else meanwhile. */
+    public boolean isOnItsWay() {
+        return phase == Phase.SNAP || phase == Phase.WALK;
+    }
+
+    /** It has come to itself and may do something else now. */
+    boolean isOver() {
+        return over;
+    }
+
+    /** It wakes at its next tick. */
+    public void wake() {
+        wake = true;
+    }
+
+    /** A player's mouse button is down on it. Always true: the click is used up, also one that goes on after it woke. */
+    public boolean heldBy(ServerPlayer player, InteractionHand hand) {
+        long now = player.level().getGameTime();
+        boolean goingOn = hold.isHeld(now), enough = hold.press(player.getUUID(), now);
+        if (phase == Phase.WOKEN) return true;
+        if (enough) wake();
+        else if (!goingOn || now % 6 == 0) player.swing(hand, true);
+        return true;
+    }
+
+    @Override
+    protected void start(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        npc.standUpFromChair();
+        if (npc.isSleeping()) npc.stopSleeping();
+        ctx.model().stopMoving();
+        npc.getNavigation().stop();
+        begin(ctx, phase);
+    }
+
+    private void begin(Context ctx, Phase next) {
+        phase = next;
+        since = ctx.level().getGameTime();
+        ctx.npc().setCalled(next == Phase.WOKEN ? NpcEntity.NOT_CALLED : NpcEntity.CALLED);
+        show(ctx, clip());
+    }
+
+    private VillagerAnimations.State clip() {
+        return switch (phase) {
+            case SNAP -> CalledClips.SNAP;
+            case WALK -> CalledClips.WALK;
+            case BOW -> CalledClips.BOW;
+            case KNEEL -> CalledClips.KNEEL;
+            case WOKEN -> CalledClips.WOKEN;
+        };
+    }
+
+    private static void show(Context ctx, VillagerAnimations.State clip) {
+        VillagerAnimations.play(ctx.npc(), clip, 1);
+    }
+
+    @Override
+    protected Status tick(Context ctx) {
+        if (over) return Status.DONE;       // nothing took its place
+        NpcEntity npc = ctx.npc();
+        long now = ctx.level().getGameTime();
+        int gone = (int) (now - since);
+        Toller toller = caller != null && ctx.level().getEntity(caller) instanceof Toller he && he.isAlive() ? he : null;
+        if (phase != Phase.WOKEN && (wake || isLetGo(toller, gone))) {
+            // Woken by somebody: he has it no more. Left behind or let go: he has had it.
+            if (wake && !leftBehind && toller != null && toller.raid() != null) toller.raid().freed(npc);
+            ctx.model().stopMoving();
+            begin(ctx, Phase.WOKEN);
+            ctx.level().playSound(null, npc.getX(), npc.getEyeY(), npc.getZ(), ModSounds.CALLED_WOKEN.get(), SoundSource.NEUTRAL, 1.0F,
+                    0.95F + npc.getRandom().nextFloat() * 0.12F);
+            return Status.RUNNING;
+        }
+        if (phase == Phase.WOKEN) {
+            npc.getNavigation().stop();
+            if (gone < CalledClips.WOKEN_TICKS) return Status.RUNNING;
+            if (toller == null) return Status.DONE;
+            // Taken up by the brain at its next tick, so that nothing else is begun in between.
+            over = true;
+            ctx.brain().forceActivity(FleeActivity.toShelter(toller));
+            return Status.RUNNING;
+        }
+        if (phase != Phase.KNEEL && toller.hasThemKneel()) {
+            ctx.model().stopMoving();
+            begin(ctx, Phase.KNEEL);
+            return Status.RUNNING;
+        }
+        if (phase == Phase.KNEEL) {
+            npc.getNavigation().stop();
+            return Status.RUNNING;
+        }
+        npc.setCalled(hold.isHeld(now) ? NpcEntity.CALLED_HELD : NpcEntity.CALLED);
+        npc.watchTalk();
+        npc.getLookControl().setLookAt(toller, 40, 40);
+        switch (phase) {
+            case SNAP -> {
+                npc.getNavigation().stop();
+                if (gone >= BODY_TURNS) turnTo(npc, toller, 9);
+                if (gone >= CalledClips.SNAP_TICKS) begin(ctx, isBefore(npc, toller) ? Phase.BOW : Phase.WALK);
+            }
+            case WALK -> walk(ctx, toller, now, gone);
+            case BOW -> {
+                npc.getNavigation().stop();
+                if (gone % 10 == 1 && toller.raid() != null) toller.raid().reached(npc);
+                turnTo(npc, toller, 6);
+                if (npc.distanceTo(toller) > LEFT_BEHIND) {
+                    leftBehind = true;
+                    wake();
+                }
+            }
+            default -> {}
+        }
+        // Walking orders and the like set it back to standing about.
+        if (VillagerAnimations.playing(npc) != clip()) show(ctx, clip());
+        return Status.RUNNING;
+    }
+
+    /** He is gone or going. On its knees it stays there until the ground has him. */
+    private boolean isLetGo(@Nullable Toller toller, int gone) {
+        return phase == Phase.KNEEL ? gone >= CalledClips.KNEEL_TICKS : toller == null || toller.clip().isInGround();
+    }
+
+    private void walk(Context ctx, Toller toller, long now, int gone) {
+        if (isBefore(ctx.npc(), toller)) {
+            ctx.model().stopMoving();
+            begin(ctx, Phase.BOW);
+            return;
+        }
+        if (gone > WALK_MOST) {
+            wake();
+            return;
+        }
+        BlockPos he = toller.blockPosition();
+        boolean stands = !ctx.model().isMoving();
+        if (now - askedAt < ASK_TICKS || !stands && aim != null && aim.distSqr(he) < HE_MOVED_SQ) return;
+        if (stands && aim != null && ++fails >= FAILS) {
+            wake();
+            return;
+        }
+        if (!stands) fails = 0;
+        NavGraph graph = ctx.mgr().getGraph();
+        askedAt = now;
+        aim = he;
+        if (graph == null) return;
+        place = fails > 1 ? null : placeBefore(ctx, graph, he);
+        ctx.model().requestMoveTo(graph, place == null ? he : place, SPEED);
+    }
+
+    /** The free cell two blocks round him that is nearest to it, so that several do not stand in one another. */
+    @Nullable
+    private BlockPos placeBefore(Context ctx, NavGraph graph, BlockPos he) {
+        Set<BlockPos> taken = new HashSet<>();
+        for (VillagerModel other : ctx.mgr().getVillagers()) {
+            CalledActivity called = other == ctx.model() || other.brain() == null ? null : other.brain().called();
+            if (called != null && called.place != null) taken.add(called.place);
+        }
+        BlockPos best = null;
+        double near = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = -1; dy <= 1; dy++) {
+            int off = dx * dx + dz * dz;
+            if (off < 4 || off > 5) continue;
+            BlockPos cell = he.offset(dx, dy, dz);
+            double far = ctx.npc().distanceToSqr(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
+            if (far >= near || taken.contains(cell) || graph.nodeAt(cell.getX(), cell.getY(), cell.getZ()) == null) continue;
+            best = cell;
+            near = far;
+        }
+        return best;
+    }
+
+    private boolean isBefore(NpcEntity npc, Toller toller) {
+        if (Math.abs(toller.getY() - npc.getY()) > SAME_FLOOR) return false;
+        double dx = toller.getX() - npc.getX(), dz = toller.getZ() - npc.getZ(), off = dx * dx + dz * dz;
+        if (off > (BEFORE_HIM + 1) * (BEFORE_HIM + 1)) return false;
+        if (place == null) return off <= BEFORE_HIM * BEFORE_HIM;
+        double px = place.getX() + 0.5 - npc.getX(), pz = place.getZ() + 0.5 - npc.getZ();
+        return px * px + pz * pz <= AT_PLACE * AT_PLACE;
+    }
+
+    private static void turnTo(NpcEntity npc, Toller toller, float most) {
+        float yaw = (float) (Mth.atan2(toller.getZ() - npc.getZ(), toller.getX() - npc.getX()) * Mth.RAD_TO_DEG) - 90;
+        float turned = Mth.approachDegrees(npc.getYRot(), yaw, most);
+        npc.setYRot(turned);
+        npc.setYBodyRot(turned);
+    }
+
+    @Override
+    public void stop(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        ctx.model().stopMoving();
+        if (npc == null) return;
+        npc.setCalled(NpcEntity.NOT_CALLED);
+        VillagerAnimations.State playing = VillagerAnimations.playing(npc);
+        if (playing != null && CalledClips.isOne(playing)) VillagerAnimations.stop(npc);
+    }
+}

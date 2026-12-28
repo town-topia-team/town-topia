@@ -24,6 +24,8 @@ public class NpcClientEvents {
         event.registerEntityRenderer(DynamicVillages.NIGHT_PEDDLER.get(), NightPeddlerRenderer::new);
         event.registerEntityRenderer(DynamicVillages.RAID_WARLORD.get(), RaidWarlordRenderer::new);
         event.registerEntityRenderer(DynamicVillages.RAIDING_THIEF.get(), RaidThiefRenderer::new);
+        event.registerEntityRenderer(DynamicVillages.TOLLER.get(), TollerRenderer::new);
+        event.registerEntityRenderer(DynamicVillages.TOLLER_BOLT.get(), TollerBoltRenderer::new);
         event.registerEntityRenderer(DynamicVillages.MINI_MERCHANT_PREVIEW.get(), MiniMerchantRenderer::new);
         event.registerEntityRenderer(DynamicVillages.MID_MERCHANT_PREVIEW.get(), MiniMerchantRenderer::new);
         event.registerEntityRenderer(DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), MiniMerchantRenderer::new);

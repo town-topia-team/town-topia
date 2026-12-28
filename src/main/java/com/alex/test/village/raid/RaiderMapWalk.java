@@ -12,6 +12,7 @@ import com.alex.test.village.VillageManager;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.warlord.RaidWarlord;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -521,6 +522,13 @@ final class RaiderMapWalk {
         });
     }
 
+    /** What this body may walk on now; null while the village has no map. */
+    @Nullable
+    RouteRules rulesNow(ServerLevel level) {
+        NavGraph graph = raid.village().getGraph();
+        return graph == null ? null : rules(raid.village(), graph, level.getGameTime());
+    }
+
     /** On foot, and no bigger than a villager (the Warlord, a ravager or a horse is not). */
     boolean fits() {
         return !raider.isPassenger() && !raider.isVehicle() && !(raider instanceof RaidWarlord)
@@ -530,7 +538,8 @@ final class RaiderMapWalk {
     /** Illagers (and witches) open doors and gates, as Minecraft lets them in a raid; the dead do not. */
     private RouteRules rules(VillageManager village, NavGraph graph, long now) {
         if (rules == null || rulesGraph != graph || now - rulesAt >= RULES_TICKS) {
-            rules = RouteRules.raider(village, graph, raider instanceof Raider);
+            rules = raider instanceof Toller ? RouteRules.toller((ServerLevel) raider.level(), village, graph)
+                    : RouteRules.raider(village, graph, raider instanceof Raider);
             rulesGraph = graph;
             rulesAt = now;
         }

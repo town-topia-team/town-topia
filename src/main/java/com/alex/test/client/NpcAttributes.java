@@ -48,6 +48,8 @@ public class NpcAttributes {
                 com.alex.test.village.raid.warlord.RaidWarlord.createAttributes().build());
         event.put(DynamicVillages.RAIDING_THIEF.get(),
                 com.alex.test.village.raid.RaidThief.createAttributes().build());
+        event.put(DynamicVillages.TOLLER.get(),
+                com.alex.test.village.raid.toller.Toller.createAttributes().build());
         event.put(DynamicVillages.MINI_MERCHANT_PREVIEW.get(),
                 com.alex.test.entity.MiniMerchantPreview.createAttributes().build());
         event.put(DynamicVillages.MID_MERCHANT_PREVIEW.get(),

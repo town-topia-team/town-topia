@@ -5,6 +5,7 @@ import com.alex.test.village.building.RanchBuilding;
 import net.minecraft.core.BlockPos;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 
 import javax.annotation.Nullable;
 import java.util.HashSet;
@@ -27,7 +28,7 @@ import java.util.Set;
 public final class RouteRules {
 
     /** Every tile, as villagers have always routed. */
-    public static final RouteRules VILLAGER = new RouteRules(true, true, true, Set.of(), null);
+    public static final RouteRules VILLAGER = new RouteRules(true, true, true, Set.of(), null, Set.of());
 
     private final boolean opensDoors;
     private final boolean climbs;
@@ -36,14 +37,17 @@ public final class RouteRules {
     private final Set<Long> closedGates;
     /** Round 5: feet-cell keys of the only tiles a big body may use; null for every other body. */
     @Nullable private final LongSet wideTiles;
+    /** Feet-cell keys of tiles this body stays out of (the Toller: rooms with a roof over them). */
+    private final Set<Long> keepsOut;
 
     private RouteRules(boolean opensDoors, boolean climbs, boolean passesTrapdoors, Set<Long> closedGates,
-                       @Nullable LongSet wideTiles) {
+                       @Nullable LongSet wideTiles, Set<Long> keepsOut) {
         this.opensDoors = opensDoors;
         this.climbs = climbs;
         this.passesTrapdoors = passesTrapdoors;
         this.closedGates = closedGates;
         this.wideTiles = wideTiles;
+        this.keepsOut = keepsOut;
     }
 
     /**
@@ -51,7 +55,22 @@ public final class RouteRules {
      * new one when the ranches may have changed (a raid's start is often enough).
      */
     public static RouteRules raider(VillageManager village, NavGraph graph, boolean opensDoors) {
-        return new RouteRules(opensDoors, false, false, opensDoors ? ranchGates(village, graph) : Set.of(), null);
+        return new RouteRules(opensDoors, false, false, opensDoors ? ranchGates(village, graph) : Set.of(), null, Set.of());
+    }
+
+    /**
+     * The Toller's rules (12-27): doors and gates of the streets and walls, no ranch gate, no ladder, and never
+     * through a room of any building: he goes round the houses. Server thread only, as {@link #raider}.
+     */
+    public static RouteRules toller(ServerLevel level, VillageManager village, NavGraph graph) {
+        Set<Long> rooms = new HashSet<>();
+        for (Building building : village.getBuildings()) {
+            for (BlockPos tile : building.getNavMeshBlocks()) {
+                // A field, a pen or a yard has no roof: he may cross those.
+                if (!level.canSeeSky(tile)) rooms.add(NavNode.key(tile.getX(), tile.getY(), tile.getZ()));
+            }
+        }
+        return new RouteRules(true, false, false, ranchGates(village, graph), null, Set.copyOf(rooms));
     }
 
     /**
@@ -59,7 +78,7 @@ public final class RouteRules {
      * It opens nothing, climbs nothing and passes no open trapdoor.
      */
     static RouteRules wide(LongSet tiles) {
-        return new RouteRules(false, false, false, Set.of(), tiles);
+        return new RouteRules(false, false, false, Set.of(), tiles, Set.of());
     }
 
     /** True for {@link #VILLAGER}: the route search skips the check altogether. */
@@ -74,6 +93,7 @@ public final class RouteRules {
 
     /** True when a route under these rules may step onto {@code node}. */
     public boolean mayEnter(NavNode node) {
+        if (!keepsOut.isEmpty() && keepsOut.contains(NavNode.key(node.x, node.feetY, node.z))) return false;
         if (wideTiles != null && !wideTiles.contains(NavNode.key(node.x, node.feetY, node.z))) return false;
         if (node.climb && !climbs) return false;
         if (node.openTrapdoor && !passesTrapdoors) return false;

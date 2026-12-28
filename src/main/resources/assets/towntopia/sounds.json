@@ -263,5 +263,28 @@
       { "name": "minecraft:mob/parrot/death3", "pitch": 0.62 },
       { "name": "minecraft:mob/parrot/death4", "pitch": 0.62 }
     ]
-  }
+  },
+  "toller_toll": { "subtitle": "subtitles.dynamicvillages.toller_toll", "sounds": [ { "name": "towntopia:toller/toll", "attenuation_distance": 48 } ] },
+  "toller_creak": { "subtitle": "subtitles.dynamicvillages.toller_creak", "sounds": [ "towntopia:toller/creak1", "towntopia:toller/creak2", "towntopia:toller/creak3" ] },
+  "toller_breath": { "subtitle": "subtitles.dynamicvillages.toller_breath", "sounds": [ "towntopia:toller/breath" ] },
+  "toller_clang": { "subtitle": "subtitles.dynamicvillages.toller_clang", "sounds": [ { "name": "towntopia:toller/clang", "attenuation_distance": 24 } ] },
+  "toller_clang_perfect": { "subtitle": "subtitles.dynamicvillages.toller_clang_perfect", "sounds": [ { "name": "towntopia:toller/clang_perfect", "attenuation_distance": 32 } ] },
+  "toller_knock": { "subtitle": "subtitles.dynamicvillages.toller_knock", "sounds": [ "towntopia:toller/knock" ] },
+  "toller_shove": { "subtitle": "subtitles.dynamicvillages.toller_shove", "sounds": [ "towntopia:toller/shove" ] },
+  "toller_groan": { "subtitle": "subtitles.dynamicvillages.toller_groan", "sounds": [ { "name": "minecraft:mob/evocation_illager/hurt1", "pitch": 0.55 }, { "name": "minecraft:mob/evocation_illager/hurt2", "pitch": 0.55 }, { "name": "minecraft:mob/evocation_illager/death1", "pitch": 0.6 } ] },
+  "toller_laugh": { "subtitle": "subtitles.dynamicvillages.toller_laugh", "sounds": [ { "name": "minecraft:mob/evocation_illager/celebrate", "pitch": 0.55, "attenuation_distance": 32 } ] },
+  "toller_windup": { "subtitle": "subtitles.dynamicvillages.toller_windup", "sounds": [ "towntopia:toller/windup" ] },
+  "toller_hum": { "subtitle": "subtitles.dynamicvillages.toller_hum", "sounds": [ { "name": "towntopia:toller/hum", "attenuation_distance": 28 } ] },
+  "toller_tap": { "subtitle": "subtitles.dynamicvillages.toller_tap", "sounds": [ { "name": "towntopia:toller/tap", "attenuation_distance": 28 } ] },
+  "toller_ring_hit": { "subtitle": "subtitles.dynamicvillages.toller_ring_hit", "sounds": [ "towntopia:toller/ring_hit" ] },
+  "toller_ground_note": { "subtitle": "subtitles.dynamicvillages.toller_ground_note", "sounds": [ { "name": "towntopia:toller/ground_note", "attenuation_distance": 32 } ] },
+  "toller_wave": { "subtitle": "subtitles.dynamicvillages.toller_wave", "sounds": [ { "name": "towntopia:toller/wave", "attenuation_distance": 32 } ] },
+  "toller_step": { "subtitle": "subtitles.dynamicvillages.toller_step", "sounds": [ "towntopia:toller/step1", "towntopia:toller/step2" ] },
+  "toller_staff": { "subtitle": "subtitles.dynamicvillages.toller_staff", "sounds": [ "towntopia:toller/staff1", "towntopia:toller/staff2" ] },
+  "toller_drag": { "sounds": [ "towntopia:toller/drag" ] },
+  "toller_earth": { "subtitle": "subtitles.dynamicvillages.toller_earth", "sounds": [ { "name": "minecraft:dig/gravel1", "pitch": 0.55 }, { "name": "minecraft:dig/gravel2", "pitch": 0.55 }, { "name": "minecraft:dig/gravel3", "pitch": 0.5 }, { "name": "minecraft:dig/gravel4", "pitch": 0.6 } ] },
+  "toller_rumble": { "sounds": [ { "name": "towntopia:toller/rumble", "attenuation_distance": 32 } ] },
+  "toller_calling": { "subtitle": "subtitles.dynamicvillages.toller_calling", "sounds": [ { "name": "towntopia:toller/calling", "attenuation_distance": 32 } ] },
+  "called_woken": { "subtitle": "subtitles.dynamicvillages.called_woken", "sounds": [ "towntopia:toller/gasp" ] },
+  "toller_march": { "sounds": [ { "name": "towntopia:toller/march_drum", "stream": true } ] }
 }

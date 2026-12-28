@@ -1,0 +1,205 @@
+package com.alex.test.client;
+
+import com.alex.test.DynamicVillages;
+import com.alex.test.ModSounds;
+import com.alex.test.village.raid.toller.Toller;
+import com.alex.test.village.raid.toller.TollerClip;
+import it.unimi.dsi.fastutil.floats.FloatConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
+import net.minecraft.client.resources.sounds.Sound;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.client.sounds.AudioStream;
+import net.minecraft.client.sounds.FloatSampleSource;
+import net.minecraft.client.sounds.SoundBufferLibrary;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+
+import javax.annotation.Nullable;
+import java.io.IOException;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * The music of the Toller's march. The server says when beat one was ({@link Toller#firstBeat}) and every step he takes is on a
+ * beat counted from it; the music is kept to the same count, so the drum is his footfall. Parts come and go with what he
+ * does. Under the slider for hostile creatures; one march at a time.
+ */
+@EventBusSubscriber(modid = DynamicVillages.MODID, value = Dist.CLIENT)
+public final class TollerMarch extends AbstractTickableSoundInstance {
+
+    /** In this order everywhere: the drum on the beat, the bowed strings, the wood between the beats, and what swells while he tolls. */
+    private static final String[] PARTS = {"march_drum", "march_strings", "march_wood", "march_dread"};
+    /** 32 beats of a second each. */
+    private static final int SAMPLES = 32 * TollerMarchStream.RATE;
+    /** Full loudness this near (blocks), nothing from there on. */
+    private static final double NEAR = 24, FAR = 96;
+    /** This far off his step (ticks) for so long: moved; not again for a while. */
+    private static final double OFF = 2.5;
+    private static final int OFF_FOR = 40, MOVE_GAP = 80;
+    /** No tick for so long (ms): the game stood still, start anew. */
+    private static final long STOOD = 500;
+    /** Not one tick for so long (ns) after it was asked for. */
+    private static final long NEVER_CAME = 2_000_000_000L;
+    private static final int HUSH = 14, BACK = 40, SEEN_AFTER = 40;
+
+    @Nullable private static TollerMarch playing;
+
+    private final Toller toller;
+    private final long firstBeat, askedAt;
+    private double ticksThen;
+    private long lastTick;
+    private boolean wasMute;
+    private int age, offFor, movedAt = -MOVE_GAP, hush = HUSH + BACK;
+    private double struckAt = Double.NaN;
+    @Nullable private volatile TollerMarchStream stream;
+    private volatile float[] gains = {1, 0, 0, 0};
+
+    private TollerMarch(Toller toller) {
+        super(ModSounds.TOLLER_MARCH.get(), SoundSource.HOSTILE, RandomSource.create());
+        this.toller = toller;
+        this.firstBeat = toller.firstBeat();
+        this.askedAt = System.nanoTime();
+        this.ticksThen = beat();
+        this.lastTick = askedAt;
+        this.relative = true;
+        this.attenuation = SoundInstance.Attenuation.NONE;
+        this.volume = 0;
+    }
+
+    /** Once a tick for every Toller in sight. */
+    static void tick(Toller toller) {
+        if (toller.firstBeat() == 0) return;
+        TollerMarch now = playing;
+        Minecraft mc = Minecraft.getInstance();
+        // Turned away at the door (no sound at all, or no room for one more): it never ticks, and would be waited for for good.
+        boolean never = now != null && now.age == 0 && System.nanoTime() - now.askedAt > NEVER_CAME;
+        if (now != null && !now.isStopped() && !never && (now.age < SEEN_AFTER || mc.getSoundManager().isActive(now))) return;
+        // A slider at zero: asked again only now and then.
+        if (now != null && toller.tickCount % SEEN_AFTER != 0 && !now.isStopped()) return;
+        if (now != null) now.stop();
+        playing = new TollerMarch(toller);
+        mc.getSoundManager().play(playing);
+    }
+
+    @SubscribeEvent
+    public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (playing != null) playing.stop();
+        playing = null;
+    }
+
+    /** Ticks since beat one, by this game's clock. */
+    private double beat() {
+        return toller.level().getGameTime() - firstBeat;
+    }
+
+    /** Where the music is at that moment. */
+    private double heard(long nanos) {
+        return ticksThen + (nanos - askedAt) / 5.0e7;
+    }
+
+    @Override
+    public void tick() {
+        long now = System.nanoTime();
+        boolean stood = (now - lastTick) / 1_000_000 > STOOD;
+        lastTick = now;
+        age++;
+        Minecraft mc = Minecraft.getInstance();
+        // Minecraft stops a sound whose slider goes to zero and does not take it up again: a new one, once the slider is up.
+        boolean mute = mc.options.getSoundSourceVolume(SoundSource.HOSTILE) <= 0, turnedUp = wasMute && !mute;
+        wasMute = mute;
+        if (stood || turnedUp || mc.player == null || mc.level != toller.level()) {
+            stop();
+            return;
+        }
+        boolean over = toller.isRemoved() || toller.firstBeat() != firstBeat;
+        if (over && volume <= 0.01F) {
+            stop();
+            return;
+        }
+        mix();
+        double share = Mth.clamp((FAR - mc.player.distanceTo(toller)) / (FAR - NEAR), 0, 1);
+        float wanted = over ? 0 : (float) (share * share) * hushed();
+        // Away at once when the bell is struck, back slowly.
+        volume = wanted < volume && !over ? Math.max(wanted, volume - 0.3F) : Mth.approach(volume, wanted, 0.04F);
+        if (volume > 0.2F && age % 60 == 1) mc.getMusicManager().stopPlaying();
+        keepStep(now);
+    }
+
+    private void mix() {
+        TollerClip clip = toller.show().clip();
+        float[] next = switch (clip) {
+            case WALK -> new float[] {1, 1, Mth.clamp(toller.paceShare(1), 0, 1) > 0.4F ? 1 : 0, 0};
+            case TOLL, WAVE -> new float[] {1, 0.35F, 0, 1};
+            case SINK, RISE -> new float[] {0.6F, 0, 0, 0.8F};
+            case CLANG, CLANG_PERFECT -> new float[] {0.7F, 0.2F, 0, 0};
+            default -> new float[] {0.9F, 0.8F, 0, 0};
+        };
+        gains = next;
+        TollerMarchStream mixed = stream;
+        if (mixed != null) mixed.setGains(next);
+    }
+
+    /** A CLANG strikes the music dumb for a moment. */
+    private float hushed() {
+        boolean struck = toller.show().clip().isStruck();
+        if (struck && toller.show().startedAt() != struckAt) {
+            struckAt = toller.show().startedAt();
+            hush = 0;
+        }
+        hush = Math.min(HUSH + BACK, hush + 1);
+        return hush <= HUSH ? 0.06F : 0.06F + 0.94F * (hush - HUSH) / BACK;
+    }
+
+    private void keepStep(long now) {
+        double off = beat() - heard(now);
+        offFor = Math.abs(off) > OFF ? offFor + 1 : 0;
+        TollerMarchStream mixed = stream;
+        if (mixed == null || offFor < OFF_FOR || age - movedAt < MOVE_GAP) return;
+        mixed.move(off);
+        ticksThen += off;
+        movedAt = age;
+        offFor = 0;
+    }
+
+    @Override
+    public boolean canStartSilent() {
+        return true;
+    }
+
+    @Override
+    public CompletableFuture<AudioStream> getStream(SoundBufferLibrary buffers, Sound sound, boolean looping) {
+        CompletableFuture<?>[] opening = new CompletableFuture<?>[PARTS.length];
+        short[][] parts = new short[PARTS.length][];
+        for (int i = 0; i < PARTS.length; i++) {
+            int part = i;
+            opening[i] = buffers.getStream(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, "sounds/toller/" + PARTS[i] + ".ogg"), false)
+                    .thenAccept(from -> parts[part] = readAll(from));
+        }
+        return CompletableFuture.allOf(opening).thenApply(done -> {
+            TollerMarchStream mixed = new TollerMarchStream(parts, gains, this::heard);
+            stream = mixed;
+            return mixed;
+        });
+    }
+
+    private static short[] readAll(AudioStream from) {
+        short[] all = new short[SAMPLES];
+        int[] count = {0};
+        FloatConsumer into = value -> {
+            if (count[0] < SAMPLES) all[count[0]++] = (short) (Mth.clamp(value, -1, 1) * 32767);
+        };
+        try (AudioStream open = from) {
+            FloatSampleSource source = (FloatSampleSource) open;
+            while (count[0] < SAMPLES && source.readChunk(into)) { }
+        } catch (IOException e) {
+            DynamicVillages.LOGGER.warn("Could not read the Toller's march: {}", e.toString());
+        }
+        return all;
+    }
+}

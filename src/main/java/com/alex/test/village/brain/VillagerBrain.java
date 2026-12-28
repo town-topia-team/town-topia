@@ -521,6 +521,7 @@ public final class VillagerBrain {
                 || forced instanceof ConverseActivity
                 || current instanceof FleeActivity
                 || current instanceof EatActivity
+                || called() != null
                 || (profession() == Profession.LUMBERJACK
                     && current instanceof WorkActivity work
                     && !work.isMovingPhase() && !model.isMoving());
@@ -547,6 +548,7 @@ public final class VillagerBrain {
                 && !(current instanceof GoHomeActivity)
                 && !(current instanceof FleeActivity)
                 && !(current instanceof EatActivity)
+                && !(current instanceof CalledActivity)
                 && !(current instanceof LibraryActivity);
     }
 
@@ -665,6 +667,12 @@ public final class VillagerBrain {
     /** No new evening conversation starts this close to the villager's leaving time. */
     private static final int EVENING_LAST_CONVERSATION_TICKS = 300;
 
+    /** The Toller's hold on this villager, or null ({@link CalledActivity}). */
+    @javax.annotation.Nullable
+    public CalledActivity called() {
+        return current instanceof CalledActivity called ? called : forced instanceof CalledActivity soon ? soon : null;
+    }
+
     /** Inject a conversation; takes effect on the next brain tick. */
     public void forceActivity(Activity activity) { forced = activity; }
 
@@ -687,6 +695,7 @@ public final class VillagerBrain {
                 || current instanceof EatActivity
                 || current instanceof FetchFromStorageActivity
                 || current instanceof FleeActivity
+                || called() != null
                 || (!guardWakingFromSleep && needs.hungerRules().isLow(needs))) {
             return false;
         }
@@ -977,7 +986,7 @@ public final class VillagerBrain {
             // A defender also when it has a mob to fight, is on alert, or the bell
             // has rung: the archer (never "combat ready") used to stroll sadly
             // towards an alarm and walk sadly away from a mob next to it.
-            boolean emergency = current instanceof FleeActivity || current instanceof ShelterActivity
+            boolean emergency = current instanceof FleeActivity || current instanceof ShelterActivity || current instanceof CalledActivity
                     || (isDefender() && (npc.isCombatReady()
                             || GuardAlertSystem.isOnAlert(npc)
                             || GuardAlertSystem.isVillageAlarmed(mgr, level)
@@ -1097,6 +1106,8 @@ public final class VillagerBrain {
                 return;
             }
 
+            // Called by the Toller: nothing else gets through to it.
+            if (forced != null && current instanceof CalledActivity called && !called.isOver()) forced = null;
             if (forced != null) {
                 if (current instanceof WorkActivity work
                         && !work.allowsRoutineInterruption()
@@ -1292,6 +1303,7 @@ public final class VillagerBrain {
     }
 
     private Activity checkOverrides(Activity.Context ctx) {
+        if (current instanceof CalledActivity) return null;
         NpcEntity npc = ctx.npc();
         // The field medic: a cleric with Healing in Fights on stays out while
         // guards fight or the bell has rung, instead of running indoors, so
@@ -3729,6 +3741,7 @@ public final class VillagerBrain {
             }
             return civilianBedtime(ctx) ? new GoHomeActivity(true) : null;
         }
+        if (CalledActivity.NAME.equals(name)) return CalledActivity.comingRound();
         if ("go_home".equals(name)) return new GoHomeActivity(false);
         if ("pre_task_hunger".equals(name)) {
             return new PreTaskHungerActivity(needs.hungerRules().sleepPreparationFloor());
@@ -4863,7 +4876,7 @@ public final class VillagerBrain {
     private boolean mayHoldForCare(NpcEntity npc) {
         if (current instanceof FleeActivity || current instanceof ShelterActivity
                 || current instanceof ConverseActivity || current instanceof EatActivity
-                || current instanceof GoHomeActivity) {
+                || current instanceof CalledActivity || current instanceof GoHomeActivity) {
             return false;
         }
         if (npc.isSleeping() || npc.isEating() || npc.isPreviewingAnimation()

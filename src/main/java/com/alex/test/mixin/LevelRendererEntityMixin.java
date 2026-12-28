@@ -1,6 +1,7 @@
 package com.alex.test.mixin;
 
 import com.alex.test.client.CrowdBatching;
+import com.alex.test.client.cinema.CameraShot;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -21,8 +22,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererEntityMixin {
 
-    @Inject(method = "renderEntity", at = @At("HEAD"), require = 0)
-    private void dv$entityStart(CallbackInfo ci) {
+    /** In a camera shot whoever stands before the one filmed is left out ({@link CameraShot#hides}). */
+    @Inject(method = "renderEntity", at = @At("HEAD"), cancellable = true, require = 0)
+    private void dv$entityStart(Entity entity, double camX, double camY, double camZ, float partialTick, PoseStack poseStack, MultiBufferSource source, CallbackInfo ci) {
+        if (CameraShot.hides(entity)) {
+            ci.cancel();
+            return;
+        }
         CrowdBatching.worldEntity(true);
     }
 

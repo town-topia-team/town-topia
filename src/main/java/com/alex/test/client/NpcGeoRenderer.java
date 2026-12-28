@@ -59,6 +59,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         this.renderLayers.addLayer(new BardFluteGeoLayer<>(this));
         this.renderLayers.addLayer(new BardGuitarGeoLayer<>(this));
         this.renderLayers.addLayer(new EnchanterEyesLayer<>(this));
+        this.renderLayers.addLayer(new CalledEyesLayer<>(this));
     }
 
     @Override
@@ -463,6 +464,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     }
 
     private boolean nameWanted(NpcEntity npc) {
+        if (CalledLook.showsName(npc)) return true;
         boolean status = VillagerLabels.statusShown();
         if (!npc.hasCustomName() && !(status && !npc.workStatus().isEmpty())) return false;
         if (isLookedAt(npc)) return true;
@@ -476,6 +478,7 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
     protected void renderNameTag(NpcEntity entity, Component displayName, PoseStack poseStack,
                                  MultiBufferSource bufferSource, int packedLight, float partialTick) {
         Component text = VillagerLabels.statusShown() ? VillagerLabels.withStatus(entity, displayName) : displayName;
+        if (CalledLook.showsName(entity)) text = CalledLook.name(text);
         super.renderNameTag(entity, text, poseStack, bufferSource, packedLight, partialTick);
     }
 

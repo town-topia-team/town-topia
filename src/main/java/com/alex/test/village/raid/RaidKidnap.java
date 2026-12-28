@@ -47,6 +47,7 @@ public final class RaidKidnap {
             if (npc == null || !npc.isAlive() || model.brain() == null) continue;
             Profession job = model.brain().profession();
             if (job == Profession.CHILD || job.isDefender() || model.brain().isTakingShelter()) continue;
+            if (model.brain().called() != null) continue;
             if (npc.isSleeping() || model.isBrainSuspended()) continue;
             double toSnatcher = npc.distanceToSqr(snatcher);
             if (toSnatcher > REACH_SQ || insideBuilding(village, npc)) continue;

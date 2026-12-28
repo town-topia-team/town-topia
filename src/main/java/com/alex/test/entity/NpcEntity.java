@@ -1368,6 +1368,9 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     /** He watches two others talk: his head is drawn turned to them ({@link #watchTalk}, client TalkGaze). */
     private static final EntityDataAccessor<Boolean> WATCHES_TALK =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BOOLEAN);
+    /** {@link #setCalled}. */
+    private static final EntityDataAccessor<Byte> CALLED_BY_TOLLER =
+            SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
     /** How it walks: a place in {@link com.alex.test.animation.WalkStyle}. Not saved. */
     private static final EntityDataAccessor<Byte> WALK_STYLE =
             SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
@@ -1888,6 +1891,21 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         watchesTalkUntil = 0;
         this.entityData.set(WATCHES_TALK, false);
     }
+
+    /** {@link #setCalled}: free; called by the Toller; called, and a player is shaking it awake. */
+    public static final byte NOT_CALLED = 0, CALLED = 1, CALLED_HELD = 2;
+
+    /** Server: the Toller has called it, which is seen in its eyes and over its head (client CalledLook). Not saved. */
+    public void setCalled(byte how) {
+        if (called() != how) this.entityData.set(CALLED_BY_TOLLER, how);
+    }
+
+    public byte called() {
+        return this.entityData.get(CALLED_BY_TOLLER);
+    }
+
+    /** Client: how green its eyes are while it is called (0 to 1), now and the tick before. */
+    public float calledEyes, calledEyesBefore;
 
     /** Client: he talks with somebody or watches a talk, so his head turns where he looks. */
     public boolean looksAtTalker() { return getAnimation().isTalk() || this.entityData.get(WATCHES_TALK); }
@@ -3559,6 +3577,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(WORK_STATUS, "");
         builder.define(TALK_STYLE, 0);
         builder.define(WATCHES_TALK, false);
+        builder.define(CALLED_BY_TOLLER, NOT_CALLED);
         builder.define(WALK_STYLE, (byte) 0);
     }
 
@@ -6022,6 +6041,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             seeLibraryMove();
             com.alex.test.client.LibrarySounds.tick(this);
             com.alex.test.client.TalkGaze.tick(this);
+            com.alex.test.client.CalledLook.tick(this);
             if (seenWorkSequence != workSequence()) {
                 sawWorkBegin = seenWorkSequence != Integer.MIN_VALUE;
                 seenWorkSequence = workSequence();
@@ -6416,6 +6436,12 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (!level().isClientSide) {
+            // Called by the Toller: the button held on it wakes it, and no screen opens.
+            if (player instanceof ServerPlayer waker && resolveVillageModel(waker.serverLevel()) instanceof VillagerModel mine
+                    && mine.brain().called() != null) {
+                mine.brain().called().heldBy(waker, hand);
+                return InteractionResult.SUCCESS;
+            }
             // A water bucket rinses a dirty villager instead of opening the menu;
             // with no dirt the click falls through to the menu as usual.
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;

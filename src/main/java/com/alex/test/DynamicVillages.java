@@ -156,6 +156,26 @@ public class DynamicVillages {
                             .clientTrackingRange(8)
                             .build("raiding_thief"));
 
+    /** The Toller (docs/features/raids/2026-12-27-toller-raid.plan.md). Tracked far: his toll is heard all over the village. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.Toller>> TOLLER =
+            ENTITY_TYPES.register("toller",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.toller.Toller>of(
+                                    com.alex.test.village.raid.toller.Toller::new, MobCategory.MISC)
+                            .sized(0.6F, 1.95F)
+                            .clientTrackingRange(10)
+                            .build("toller"));
+
+    /** The ring that flies from his bell. It flies by itself on both sides, so its place is never sent again. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.TollerBolt>> TOLLER_BOLT =
+            ENTITY_TYPES.register("toller_bolt",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.toller.TollerBolt>of(
+                                    com.alex.test.village.raid.toller.TollerBolt::new, MobCategory.MISC)
+                            .sized(0.4F, 0.4F)
+                            .clientTrackingRange(6)
+                            .updateInterval(Integer.MAX_VALUE)
+                            .noSummon()
+                            .build("toller_bolt"));
+
     /** A stand-in showing the Mini Merchant model; spawned by /villager preview minimerchant. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
             ENTITY_TYPES.register("mini_merchant_preview",
@@ -289,6 +309,7 @@ public class DynamicVillages {
         ModBlockEntities.register(modEventBus);
         ModItems.register(modEventBus);
         ModSounds.register(modEventBus);
+        com.alex.test.village.raid.toller.CalledClips.register();
         ModCreativeModeTabs.register(modEventBus);
 
         // Custom payload types, codecs and server-side handlers.

@@ -117,6 +117,22 @@ public final class ClientConfig {
                             "Only you see it.")
                     .define("showCraftingBubbles", true);
 
+    private static final ModConfigSpec.IntValue CAMERA_SHAKE =
+            BUILDER
+                    .comment(
+                            "How much your view shakes when the Toller rings his bell or the bell is struck, in percent.",
+                            "0 turns it off.",
+                            "Only you see it.")
+                    .defineInRange("cameraShake", 100, 0, 100);
+
+    private static final ModConfigSpec.BooleanValue CAMERA_SHOTS =
+            BUILDER
+                    .comment(
+                            "Show the Toller's arrival as a short film shot. Sneak skips it.",
+                            "Off: you see it with your own eyes.",
+                            "Only you see it.")
+                    .define("cameraShots", true);
+
     private static final ModConfigSpec.BooleanValue ENCHANTER_DARKNESS =
             BUILDER
                     .comment(
@@ -264,6 +280,16 @@ public final class ClientConfig {
         if (!SPEC.isLoaded() || SHOW_VILLAGE_BORDER.get() == show) return;
         SHOW_VILLAGE_BORDER.set(show);
         SHOW_VILLAGE_BORDER.save();
+    }
+
+    /** Whether this player wants short film shots, as at the Toller's arrival; on until the config has loaded. */
+    public static boolean cameraShots() {
+        return !SPEC.isLoaded() || CAMERA_SHOTS.get();
+    }
+
+    /** How much of the view shaking this player wants, 0 to 1. */
+    public static double cameraShake() {
+        return SPEC.isLoaded() ? CAMERA_SHAKE.get() / 100.0 : 1;
     }
 
     /** Whether this player sees what villagers are making above their stations; on until the config has loaded. */

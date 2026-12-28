@@ -73,6 +73,7 @@ public final class ModPayloads {
         registrar.playToClient(BandSongPayload.TYPE, BandSongPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BandSongSound.apply(payload)));
         HouseRoomPayloads.register(registrar);
+        TollerPayloads.register(registrar);
         MineRoomPayloads.register(registrar);
         DigSiteRoomPayloads.register(registrar);
         TavernRoomPayloads.register(registrar);

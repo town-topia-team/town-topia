@@ -1,0 +1,262 @@
+package com.alex.test.village.raid.toller;
+
+import com.alex.test.DynamicVillages;
+import com.alex.test.entity.NpcEntity;
+import com.alex.test.network.TollerPayloads;
+import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.raid.TollerRaid;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import javax.annotation.Nullable;
+import java.util.List;
+
+/**
+ * {@code /vtest toller ...} (he comes by these only so far):
+ * <ul>
+ * <li>{@code here}: he stands four blocks in front of you, facing you</li>
+ * <li>{@code toll}: one toll now; {@code tolls}: he goes on tolling, eight beats apart, until you say it again</li>
+ * <li>{@code delay <ms>}: feel a line that slow; {@code 0} ends it</li>
+ * <li>{@code score}: your last ten blows on the bell; {@code score clear} forgets them</li>
+ * <li>{@code walk}: he marches to the bell of the village you are in (or nearest to), eight beats of steps, four of tolling; again: he stops</li>
+ * <li>{@code arrive [short]}: he climbs out of the ground ahead of you, with his fog; short: from the hood on, no camera shot</li>
+ * <li>{@code raid [here]}: the whole of it: he rises outside the village (here: ahead of you) and marches on the bell; four CLANGs: he is beaten; half his way: he has won</li>
+ * <li>{@code wave}: the other toll now, the one that sends a ring over the ground</li>
+ * <li>{@code blow}: he hits back once now, as he does in a raid; you must be in survival</li>
+ * <li>{@code raid how}: how the raid stands</li>
+ * <li>{@code call [name]}: he calls somebody without a toll; with a name that one, however far off</li>
+ * <li>{@code gone}: takes every Toller near you away</li>
+ * </ul>
+ */
+public final class TollerCommands {
+
+    private static final double NEAR = 96;
+    private static final int VILLAGE_NEAR = 200;
+
+    private TollerCommands() {}
+
+    public static LiteralArgumentBuilder<CommandSourceStack> node() {
+        return Commands.literal("toller")
+                .then(Commands.literal("here").executes(TollerCommands::here))
+                .then(Commands.literal("toll").executes(ctx -> toll(ctx, TollerClip.TOLL)))
+                .then(Commands.literal("wave").executes(ctx -> toll(ctx, TollerClip.WAVE)))
+                .then(Commands.literal("blow").executes(TollerCommands::blow))
+                .then(Commands.literal("tolls").executes(TollerCommands::tolls))
+                .then(Commands.literal("walk").executes(TollerCommands::walk))
+                .then(Commands.literal("arrive").executes(ctx -> arrive(ctx, false)).then(Commands.literal("short").executes(ctx -> arrive(ctx, true))))
+                .then(Commands.literal("raid").executes(ctx -> raid(ctx, false)).then(Commands.literal("here").executes(ctx -> raid(ctx, true)))
+                        .then(Commands.literal("how").executes(TollerCommands::how)))
+                .then(Commands.literal("call").executes(ctx -> call(ctx, null))
+                        .then(Commands.argument("name", StringArgumentType.greedyString()).executes(ctx -> call(ctx, StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("gone").executes(TollerCommands::gone))
+                .then(Commands.literal("delay").then(Commands.argument("ms", IntegerArgumentType.integer(0, 1000))
+                        .executes(ctx -> delay(ctx, IntegerArgumentType.getInteger(ctx, "ms")))))
+                .then(Commands.literal("score").executes(TollerCommands::score)
+                        .then(Commands.literal("clear").executes(TollerCommands::clearScore)));
+    }
+
+    private static int here(CommandContext<CommandSourceStack> ctx) {
+        return stand(ctx) == null ? 0 : say(ctx, "The Toller stands before you. /vtest toller toll, or tolls to go on and on. Hit the bell while it hangs low.");
+    }
+
+    /** A new one, four blocks in front of the player and facing them; null (and said why) when he cannot stand there. */
+    @Nullable
+    private static Toller stand(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = player(ctx);
+        if (player == null) return null;
+        ServerLevel level = ctx.getSource().getLevel();
+        Toller toller = DynamicVillages.TOLLER.get().create(level);
+        if (toller == null) return null;
+        Vec3 ahead = Vec3.directionFromRotation(0, player.getYRot()).scale(4);
+        toller.moveTo(player.getX() + ahead.x, player.getY(), player.getZ() + ahead.z, player.getYRot() + 180, 0);
+        toller.setYHeadRot(toller.getYRot());
+        toller.setYBodyRot(toller.getYRot());
+        if (!level.noCollision(toller)) {
+            fail(ctx, "no room for him four blocks in front of you");
+            return null;
+        }
+        level.addFreshEntity(toller);
+        return toller;
+    }
+
+    /** A new one on the ground ahead of the player, as far off as there is room for him, facing them; null: nowhere. */
+    @Nullable
+    private static Toller ahead(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = player(ctx);
+        if (player == null) return null;
+        ServerLevel level = ctx.getSource().getLevel();
+        Toller toller = DynamicVillages.TOLLER.get().create(level);
+        if (toller == null) return null;
+        for (double far = 9; far >= 4; far--) {
+            Vec3 at = player.position().add(Vec3.directionFromRotation(0, player.getYRot()).scale(far));
+            for (int up : new int[] {0, 1, -1, 2, -2, 3, -3}) {
+                BlockPos feet = BlockPos.containing(at.x, player.getY() + up + 0.01, at.z);
+                if (!level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), net.minecraft.core.Direction.UP)) continue;
+                toller.moveTo(at.x, feet.getY(), at.z, player.getYRot() + 180, 0);
+                if (!level.noCollision(toller)) continue;
+                toller.setYHeadRot(toller.getYRot());
+                toller.setYBodyRot(toller.getYRot());
+                return toller;
+            }
+        }
+        fail(ctx, "no firm ground with room for him within 9 blocks ahead of you");
+        return null;
+    }
+
+    private static int arrive(CommandContext<CommandSourceStack> ctx, boolean quick) {
+        Toller toller = ahead(ctx);
+        if (toller == null) return 0;
+        toller.arrive(quick);
+        ctx.getSource().getLevel().addFreshEntity(toller);
+        return say(ctx, "He comes");
+    }
+
+    private static int raid(CommandContext<CommandSourceStack> ctx, boolean here) {
+        VillageManager village = village(ctx);
+        if (village == null) return 0;
+        ServerLevel level = ctx.getSource().getLevel();
+        if (here) {
+            Toller toller = ahead(ctx);
+            if (toller == null) return 0;
+            return TollerRaid.beginHere(level, village, toller) ? 1 : fail(ctx, "nothing in this village to walk to");
+        }
+        return TollerRaid.begin(level, village) != null ? 1 : fail(ctx, "no open ground outside with a way to this village's bell");
+    }
+
+    private static int how(CommandContext<CommandSourceStack> ctx) {
+        ServerLevel level = ctx.getSource().getLevel();
+        for (net.minecraft.world.entity.Entity one : level.getAllEntities()) {
+            if (one instanceof Toller toller && toller.raid() != null) return say(ctx, toller.raid().tell(level) + "; " + toller.cracks() + " cracks; " + toller.tellWay(level));
+        }
+        return fail(ctx, "no raid of his is on");
+    }
+
+    /** The village the player is in or nearest to; null (and said so) when there is none. */
+    @Nullable
+    private static VillageManager village(CommandContext<CommandSourceStack> ctx) {
+        ServerLevel level = ctx.getSource().getLevel();
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        VillageManagerRegistry villages = VillageManagerRegistry.get(level.getServer());
+        VillageManager village = villages.findVillageAt(level, at);
+        if (village == null) village = villages.findNearestVillage(level, at, VILLAGE_NEAR);
+        if (village == null) fail(ctx, "no village within " + VILLAGE_NEAR + " blocks");
+        return village;
+    }
+
+    private static int walk(CommandContext<CommandSourceStack> ctx) {
+        ServerLevel level = ctx.getSource().getLevel();
+        List<Toller> all = near(ctx);
+        if (!all.isEmpty() && all.get(0).isMarching()) {
+            String way = all.get(0).tellWay(level);
+            all.get(0).halt();
+            return say(ctx, "He stops (" + way + ")");
+        }
+        VillageManager village = village(ctx);
+        if (village == null) return 0;
+        Toller toller = all.isEmpty() ? stand(ctx) : all.get(0);
+        if (toller == null) return 0;
+        return toller.marchOn(level, village) ? say(ctx, "He marches: " + toller.tellWay(level)) : fail(ctx, "nothing in this village to walk to");
+    }
+
+    private static int toll(CommandContext<CommandSourceStack> ctx, TollerClip kind) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        return toller.toll(kind) ? say(ctx, kind == TollerClip.WAVE ? "He strikes the ground: jump the ring, or stop him" : "He raises the bell") : fail(ctx, "he is busy (" + toller.clip().id() + ")");
+    }
+
+    private static int blow(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        if (toller.clip() != TollerClip.IDLE) return fail(ctx, "he is busy (" + toller.clip().id() + ")");
+        return toller.beginBlow(ctx.getSource().getLevel()) ? say(ctx, "He hits back (" + toller.clip().id() + ")")
+                : fail(ctx, "nobody he can hit: a player in survival within 24 blocks whom he sees, and not on peaceful");
+    }
+
+    private static int tolls(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        toller.setGoesOn(!toller.goesOn());
+        if (toller.goesOn()) toller.toll();
+        return say(ctx, toller.goesOn() ? "He goes on tolling, a rest of 8 seconds between two" : "He tolls no more by himself");
+    }
+
+    private static int call(CommandContext<CommandSourceStack> ctx, @Nullable String name) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        List<NpcEntity> called = toller.callNow(ctx.getSource().getLevel(), name);
+        if (called.isEmpty()) return fail(ctx, name != null ? "nobody called " + name + " can come to him"
+                : "nobody he can call: someone is on the way already, or no grown villager within 30 blocks can walk to him");
+        return say(ctx, "He calls " + String.join(", ", called.stream().map(npc -> npc.getName().getString()).toList())
+                + ". Hold the use button on them for a second, or strike the bell");
+    }
+
+    private static int gone(CommandContext<CommandSourceStack> ctx) {
+        List<Toller> all = near(ctx);
+        all.forEach(Toller::discard);
+        return all.isEmpty() ? fail(ctx, "none near you") : say(ctx, all.size() + " gone");
+    }
+
+    private static int delay(CommandContext<CommandSourceStack> ctx, int ms) {
+        ServerPlayer player = player(ctx);
+        if (player == null) return 0;
+        PacketDistributor.sendToPlayer(player, new TollerPayloads.Slow(ms));
+        TollerDelays.forget(player.getUUID());
+        return say(ctx, ms == 0 ? "Your line is as it is" : "The bell fight now reaches you over a line " + ms
+                + " ms longer. Wait 5 seconds: he measures it anew" + (ms > TollClock.MOST_DELAY_MS ? " (only " + TollClock.MOST_DELAY_MS + " ms are allowed for)" : ""));
+    }
+
+    private static int score(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = player(ctx);
+        return player == null ? 0 : say(ctx, TollerScore.tell(player.getUUID()));
+    }
+
+    private static int clearScore(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = player(ctx);
+        if (player == null) return 0;
+        TollerScore.clear(player.getUUID());
+        return say(ctx, "Forgotten");
+    }
+
+    private static List<Toller> near(CommandContext<CommandSourceStack> ctx) {
+        Vec3 at = ctx.getSource().getPosition();
+        List<Toller> all = new java.util.ArrayList<>(ctx.getSource().getLevel().getEntitiesOfClass(Toller.class,
+                net.minecraft.world.phys.AABB.ofSize(at, 2 * NEAR, 2 * NEAR, 2 * NEAR)));
+        all.sort(java.util.Comparator.comparingDouble(toller -> toller.distanceToSqr(at)));
+        return all;
+    }
+
+    @Nullable
+    private static Toller nearest(CommandContext<CommandSourceStack> ctx) {
+        List<Toller> all = near(ctx);
+        if (all.isEmpty()) fail(ctx, "no Toller near you: /vtest toller here");
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    @Nullable
+    private static ServerPlayer player(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) fail(ctx, "needs a player to run it");
+        return player;
+    }
+
+    private static int say(CommandContext<CommandSourceStack> ctx, String text) {
+        ctx.getSource().sendSuccess(() -> Component.literal(text), false);
+        return 1;
+    }
+
+    private static int fail(CommandContext<CommandSourceStack> ctx, String text) {
+        ctx.getSource().sendFailure(Component.literal("toller: " + text));
+        return 0;
+    }
+}

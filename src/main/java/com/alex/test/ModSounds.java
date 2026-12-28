@@ -88,6 +88,35 @@ public final class ModSounds {
         return simple("raid_warlord_" + name);
     }
 
+    // The Toller. All made by tools/toller/TollerSounds.java from free recordings; where each comes from: tools/toller/SOUNDS.md.
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_TOLL = simple("toller_toll");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CREAK = simple("toller_creak");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_BREATH = simple("toller_breath");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CLANG = simple("toller_clang");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CLANG_PERFECT = simple("toller_clang_perfect");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_KNOCK = simple("toller_knock");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_SHOVE = simple("toller_shove");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_GROAN = simple("toller_groan");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_LAUGH = simple("toller_laugh");
+    /** He is about to hit: the staff drawn back, or the bell beginning to hum; then the tap, and the ring meeting somebody. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_WINDUP = simple("toller_windup");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HUM = simple("toller_hum");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_TAP = simple("toller_tap");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_RING_HIT = simple("toller_ring_hit");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_STEP = simple("toller_step");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_STAFF = simple("toller_staff");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_DRAG = simple("toller_drag");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_EARTH = simple("toller_earth");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_RUMBLE = simple("toller_rumble");
+    /** The Wave: the staff on the ground with its deep note, and the ground let loose. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_GROUND_NOTE = simple("toller_ground_note");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_WAVE = simple("toller_wave");
+    /** The thin note over a villager he calls, and the gasp of one that wakes. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CALLING = simple("toller_calling");
+    public static final DeferredHolder<SoundEvent, SoundEvent> CALLED_WOKEN = simple("called_woken");
+    /** The music of his march, four parts mixed by client/TollerMarch. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_MARCH = simple("toller_march");
+
     /** The Night Peddler's crow (12-21): Minecraft has no crow, so its two harshest parrot cries, slowed (sounds.json). */
     public static final DeferredHolder<SoundEvent, SoundEvent> PEDDLER_CROW = simple("peddler_crow");
 

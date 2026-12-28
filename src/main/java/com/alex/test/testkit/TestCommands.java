@@ -106,6 +106,7 @@ public final class TestCommands {
         }
         root.then(EnchanterTestCommands.node());
         root.then(LibraryTestCommands.node());
+        root.then(com.alex.test.village.raid.toller.TollerCommands.node());
 
         dispatcher.register(root
 

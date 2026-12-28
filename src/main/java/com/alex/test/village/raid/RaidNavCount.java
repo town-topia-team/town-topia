@@ -48,7 +48,9 @@ public final class RaidNavCount {
         /** Raider pathfinding round 5a: a short swim to a dry map tile (RaiderMapWalk, switch raidwater). */
         SWIM("swim ashore"),
         /** The Raiding Thief, on its way in, home or after a foe ({@link ThiefWalk}). */
-        THIEF("thief");
+        THIEF("thief"),
+        /** The Toller off the village map ({@link TollerWalk}). */
+        TOLLER("toller");
 
         final String label;
 
