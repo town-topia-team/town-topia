@@ -5,9 +5,6 @@ import com.alex.test.entity.NpcEntity;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.RandomSource;
 
-import java.util.Map;
-import java.util.WeakHashMap;
-
 /**
  * Client: the two puffs of smoke the cook's waits at the heat are about. Off the smoker's top as he starts to wave it
  * away (cook_smoke_wave): a lit smoker's own smoke rises behind its front and never comes near his face, so without
@@ -19,8 +16,8 @@ public final class CookSmoke {
     private static final int WAVE_FROM = -VillagerAnimationState.WORK_BLEND_TICKS, WAVE_TO = WAVE_FROM + 6;
     private static final int PEEK_FROM = 32, PEEK_TO = 36;   // he starts back at 1.70 s
 
-    /** Per cook at one of the two: the move's number and the tick it started on here. */
-    private static final Map<NpcEntity, int[]> STARTED = new WeakHashMap<>();
+    /** Per cook at one of the two, by the move's number. */
+    private static final MoveStart<NpcEntity> STARTED = new MoveStart<>();
 
     private CookSmoke() {}
 
@@ -29,13 +26,11 @@ public final class CookSmoke {
         VillagerAnimationState move = cook.getAnimation();
         boolean wave = move == VillagerAnimationState.COOK_SMOKE_WAVE;
         if (!wave && move != VillagerAnimationState.COOK_HEAT_PEEK) {
-            if (!STARTED.isEmpty()) STARTED.remove(cook);
+            STARTED.forget(cook);
             return;
         }
-        int[] start = STARTED.get(cook);
-        if (start == null || start[0] != cook.getWorkAnimationSequence())
-            STARTED.put(cook, start = new int[] {cook.getWorkAnimationSequence(), cook.tickCount});
-        double clip = (cook.tickCount - start[1]) * cook.workClipSpeed() - VillagerAnimationState.WORK_BLEND_TICKS;
+        int start = STARTED.of(cook, cook.getWorkAnimationSequence(), cook.tickCount);
+        double clip = (cook.tickCount - start) * cook.workClipSpeed() - VillagerAnimationState.WORK_BLEND_TICKS;
         // A preview goes round and round: a new puff each time.
         if (cook.isProfessionAnimationPreview() && clip > 0) clip %= VillagerAnimationState.COOK_HEAT_WAIT_TICKS;
         if (wave) {

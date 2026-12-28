@@ -1,0 +1,10 @@
+{
+  "planting_item": "minecraft:nether_wart",
+  "crop_block": "minecraft:nether_wart",
+  "maturity": { "type": "towntopia:age_property" },
+  "planting": {
+    "type": "towntopia:on_placed_soil",
+    "soil_blocks": ["minecraft:soul_sand"]
+  },
+  "harvest": { "type": "towntopia:break_and_replant" }
+}

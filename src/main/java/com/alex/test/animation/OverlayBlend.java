@@ -66,11 +66,23 @@ public final class OverlayBlend {
     }
 
     /**
+     * The overlay's clip ends here with no easing out, and the base never sits out for it: for a clip that ends on
+     * the picture the base shows anyway, let go while the base still moves (the yawn over the walk: eased out, the
+     * blend and the base's reload after it hold the legs still for most of a second while the body walks on).
+     * Called by the overlay controller's handler in place of {@link #handle} on a frame its clip is still wanted, so
+     * {@link #ownsBase} has said no this frame and says no from here on.
+     */
+    public PlayState drop() {
+        phase = Phase.NONE;
+        return PlayState.STOP;
+    }
+
+    /**
      * The overlay controller's handler.
      *
      * @param clip        the clip it wants now, or null when its animation is over
      * @param inTicks     its own blend in, unchanged
-     * @param canBlendOut false where easing out makes no sense (asleep in bed, in water)
+     * @param canBlendOut false where easing out makes no sense (asleep in bed)
      * @param base        the clip the pose underneath would show this frame
      */
     public <T extends software.bernie.geckolib.animatable.GeoAnimatable> PlayState handle(

@@ -10,7 +10,7 @@ import java.util.List;
  * settings package for the worked walkthrough this class follows.
  *
  * <p>Two tabs (10-08 rework): <b>Behaviour</b> is what the cleric does and
- * when (fights, the battle blessing, night shift, rounds, then the side jobs
+ * when (fights, the battle blessing, night shift, brewing, then the side jobs
  * under Additional Behaviour); <b>Patients</b> is who it heals and how hurt
  * they must be. Values are stored by id, so moving rows between tabs keeps
  * every saved setting.
@@ -37,13 +37,14 @@ public final class ClericSettingsSchema {
     public static final int START_A_LITTLE_HURT = 1;
     public static final int START_BADLY_HURT = 2;
     public static final int START_NEARLY_DEAD = 3;
+    public static final String RESCUE_FALLEN = "rescue_fallen";
     public static final String GUARDS_FIRST = "guards_first";
     public static final String HEAL_PLAYERS = "heal_players";
     public static final String HEAL_ANIMALS = "heal_animals";
     public static final String BRING_FOOD = "bring_food";
     public static final String CHEER_UP = "cheer_up";
     public static final String MORNING_PRAYER = "morning_prayer";
-    public static final String ROUNDS = "rounds";
+    public static final String BREWING = "brewing";
 
     public static final SettingsSchema SCHEMA = new SettingsSchema(
             Profession.CLERIC,
@@ -59,17 +60,21 @@ public final class ClericSettingsSchema {
                                     .describedAs("ON: stays out when the bell rings\nand heals guards from behind.\n"
                                             + "OFF: hides indoors and only heals\nwho it sees from the door."),
                             SettingsSchema.Row.behaviorToggle(
+                                    RESCUE_FALLEN, "Rescue the Fallen", true)
+                                    .describedAs("ON: the struck down lie hurt for 30\nseconds, and the cleric can save them\n"
+                                            + "once a day. Needs Healing in Fights.\nOFF: they die at once."),
+                            SettingsSchema.Row.behaviorToggle(
                                     BATTLE_BLESSING, "Battle Blessing", true)
-                                    .describedAs("ON: when the bell rings, blesses\nnearby guards so they take less\n"
-                                            + "harm and heal over time.\nOFF: no blessing."),
+                                    .describedAs("ON: when a big fight breaks out,\nblesses nearby guards so they take\n"
+                                            + "less harm and heal over time.\nOFF: no blessing."),
                             SettingsSchema.Row.behaviorToggle(
                                     NIGHT_SHIFT, "Night Shift", false)
                                     .describedAs("ON: works through the night with\nthe guards and sleeps by day.\n"
                                             + "OFF: works by day, and still gets\nup at night if someone needs it."),
                             SettingsSchema.Row.behaviorToggle(
-                                    ROUNDS, "Walking Rounds", true)
-                                    .describedAs("ON: walks between busy places\nwhen nobody needs it, ready to help.\n"
-                                            + "OFF: rests instead."),
+                                    BREWING, "Brewing", true)
+                                    .describedAs("ON: makes its own healing bottles\nand the potions you order.\n"
+                                            + "OFF: only bandages people once\nits bottles are used up."),
                             SettingsSchema.Row.header("Additional Behaviour"),
                             SettingsSchema.Row.behaviorToggle(
                                     BRING_FOOD, "Feeding the Hungry", true)
@@ -89,18 +94,18 @@ public final class ClericSettingsSchema {
                                     List.of("Any Scratch", "A Little Hurt", "Badly Hurt", "Nearly Dead"))
                                     .describedAs("When the cleric starts healing someone.\n"
                                             + "Any Scratch heals every little hit.\n"
-                                            + "Nearly Dead saves its magic for\nthose about to die."),
+                                            + "Nearly Dead saves its potions for\nthose about to die."),
                             SettingsSchema.Row.behaviorToggle(
                                     GUARDS_FIRST, "Healing Guards First", true)
                                     .describedAs("ON: hurt guards and archers are\nhealed before other villagers.\n"
                                             + "OFF: whoever is worst off first."),
                             SettingsSchema.Row.behaviorToggle(
-                                    HEAL_PLAYERS, "Healing Players", false)
+                                    HEAL_PLAYERS, "Healing Players", true)
                                     .describedAs("ON: also heals you and other\nplayers in the village.\n"
                                             + "OFF: heals villagers only."),
                             SettingsSchema.Row.behaviorToggle(
-                                    HEAL_ANIMALS, "Healing Pets and Golems", true)
-                                    .describedAs("ON: also heals tame animals\nand iron golems nearby.\n"
+                                    HEAL_ANIMALS, "Healing Pets", true)
+                                    .describedAs("ON: also heals tame animals\nin the village.\n"
                                             + "OFF: leaves them be.")))));
 
     private ClericSettingsSchema() {}

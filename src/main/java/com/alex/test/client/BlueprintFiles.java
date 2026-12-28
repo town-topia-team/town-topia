@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -37,6 +38,7 @@ public final class BlueprintFiles {
     private static final String[] EXTENSIONS = {".nbt", ".schem", ".schematic", ".litematic"};
     /** Folder levels searched under each root (the root's own files are level 1). */
     private static final int MAX_DEPTH = 3;
+    /** Listed at most, of the player's copies and of all other files each. */
     private static final int MAX_FILES = 500;
     /** Files read for their list line ("Kitchen · 9×7"); the rest show only their format. */
     private static final int MAX_SUMMARIES = 300;
@@ -182,6 +184,14 @@ public final class BlueprintFiles {
         summaries.put(entry.path(), summary);
     }
 
+    /** Goes on after {@link #close}: another screen lay over the desk for a while. The folders are looked through again. */
+    public void reopen() {
+        if (!closed) return;
+        closed = false;
+        scanAgain = false;
+        refresh();
+    }
+
     /** Stops reading; results still on their way are dropped. */
     public void close() {
         closed = true;
@@ -242,37 +252,44 @@ public final class BlueprintFiles {
 
     private static List<Root> roots(Path gameDir) {
         List<Root> roots = new ArrayList<>();
-        roots.add(new Root(gameDir.resolve("schematics"), "schematics"));
-        roots.add(new Root(gameDir.resolve("config").resolve("worldedit").resolve("schematics"), "WorldEdit"));
+        // The mod's own folder first: what was dropped onto the desk lists however full "schematics" is.
         Path ownFolder = gameDir.resolve(DynamicVillages.MODID).resolve("blueprints");
         roots.add(new Root(ownFolder, "TownTopia"));
         // Files saved before the TownTopia rename stay in <game>/dynamicvillages and still list.
         Path oldFolder = LegacyModId.oldGameFolder(gameDir).resolve("blueprints");
         if (!oldFolder.equals(ownFolder)) roots.add(new Root(oldFolder, "TownTopia (old folder)"));
+        roots.add(new Root(gameDir.resolve("schematics"), "schematics"));
+        roots.add(new Root(gameDir.resolve("config").resolve("worldedit").resolve("schematics"), "WorldEdit"));
         return roots;
     }
 
     private static List<Entry> scan(Path gameDir) {
-        List<Entry> found = new ArrayList<>();
         Path copied = copiedFolder(gameDir);
         Path oldCopied = LegacyModId.oldGameFolder(gameDir).resolve("blueprints").resolve("copied");
-        for (Root root : roots(gameDir)) scanRoot(found, root.path(), root.folder(), copied, oldCopied);
+        // Copies are counted by themselves: a folder full of downloads never pushes them off the list.
+        List<Entry> copies = new ArrayList<>(), others = new ArrayList<>();
+        scanFolder(copies, copied, MAX_DEPTH - 1, "Copied", Source.COPIED, path -> true);
+        if (!oldCopied.equals(copied)) scanFolder(copies, oldCopied, MAX_DEPTH - 1, "Copied", Source.COPIED, path -> true);
+        for (Root root : roots(gameDir)) {
+            scanFolder(others, root.path(), MAX_DEPTH, root.folder(), Source.FILES,
+                    path -> !path.startsWith(copied) && !path.startsWith(oldCopied));
+        }
+        List<Entry> found = new ArrayList<>(copies);
+        found.addAll(others);
         found.sort((a, b) -> a.name().compareToIgnoreCase(b.name()));
         return List.copyOf(found);
     }
 
-    private static void scanRoot(List<Entry> found, Path root, String folder, Path copied, Path oldCopied) {
-        if (!Files.isDirectory(root)) return;
-        try (Stream<Path> walk = Files.walk(root, MAX_DEPTH)) {
+    /** Adds this folder's building files to {@code found}, until that holds {@link #MAX_FILES}. */
+    private static void scanFolder(List<Entry> found, Path root, int depth, String folder, Source source,
+                                   Predicate<Path> wanted) {
+        if (found.size() >= MAX_FILES || !Files.isDirectory(root)) return;
+        try (Stream<Path> walk = Files.walk(root, depth)) {
             walk.filter(Files::isRegularFile)
                     .filter(BlueprintFiles::hasBlueprintExtension)
-                    .limit(MAX_FILES)
-                    .forEach(path -> {
-                        if (found.size() >= MAX_FILES) return;
-                        boolean isCopy = path.startsWith(copied) || path.startsWith(oldCopied);
-                        found.add(new Entry(path, baseName(path), isCopy ? "Copied" : folder, sizeOf(path),
-                                isCopy ? Source.COPIED : Source.FILES));
-                    });
+                    .filter(wanted)
+                    .limit(MAX_FILES - found.size())
+                    .forEach(path -> found.add(new Entry(path, baseName(path), folder, sizeOf(path), source)));
         } catch (IOException | UncheckedIOException | SecurityException e) {
             // A folder that can't be read is skipped; the others still list.
         }

@@ -223,7 +223,8 @@ public final class ArcherEvents {
     }
 
     private static boolean isVillageLoot(ItemStack stack) {
-        return stack.is(ItemTags.ARROWS) || stack.is(Items.STRING) || stack.is(Items.BONE);
+        // Spider eyes: the cleric brews potions of weakness from them.
+        return stack.is(ItemTags.ARROWS) || stack.is(Items.STRING) || stack.is(Items.BONE) || stack.is(Items.SPIDER_EYE);
     }
 
     /** The guard, captain or archer that killed {@code dead}, or null. */

@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -79,6 +80,12 @@ final class BuilderDeskThemesTab {
     @Nullable private Path summarisingKey;
 
     private int left, top, right, bottom;
+    /** The screen was closed, or another one lies over it; see {@link #reopen}. */
+    private boolean closed;
+    /** The server's answer (no room for a plan), in place of the building's name for a few seconds. */
+    @Nullable private String notice;
+    private boolean noticeOk;
+    private long noticeUntil;
 
     BuilderDeskThemesTab(BuilderDeskMenu menu, MapHandoff handoff) {
         this.menu = menu;
@@ -102,7 +109,26 @@ final class BuilderDeskThemesTab {
         tickSummaries();
     }
 
+    void notice(boolean ok, String message) {
+        notice = message;
+        noticeOk = ok;
+        noticeUntil = System.currentTimeMillis() + 6000;
+    }
+
+    /** The desk shows again after another screen lay over it: goes on where {@link #close} stopped. */
+    void reopen() {
+        if (!closed) return;
+        closed = false;
+        themes.reopen();
+        if (picked != null) {
+            preview.show(picked.preview());
+        } else if (selected != null) {
+            startReading(selected.entry());
+        }
+    }
+
     void close() {
+        closed = true;
         themes.close();
         if (loading != null) loading.cancel(false);
         if (summarising != null) summarising.cancel(false);
@@ -129,9 +155,13 @@ final class BuilderDeskThemesTab {
         if (selected != null && selected.entry().equals(building.entry())) return;
         selected = building;
         picked = null;
+        notice = null;
         preview.show(null);
+        startReading(building.entry());
+    }
+
+    private void startReading(BlueprintFiles.Entry entry) {
         if (loading != null) loading.cancel(false);
-        BlueprintFiles.Entry entry = building.entry();
         loading = CompletableFuture.supplyAsync(() -> read(entry), Util.backgroundExecutor());
     }
 
@@ -176,6 +206,15 @@ final class BuilderDeskThemesTab {
         return ready() && menu.snapshot().border() != null;
     }
 
+    /** Why the two buttons do nothing now, under their tooltips. */
+    private void whyNot(List<Component> out) {
+        if (!ready()) {
+            out.add(red("Pick a building first."));
+        } else {
+            out.addAll(BuilderDeskBuildTab.noMapTooltip(menu));
+        }
+    }
+
     private void showOnMap() {
         if (!canUseMap()) return;
         handoff.show(picked.entry(), picked.blueprint(), picked.materials(), picked.guess(), picked.preview());
@@ -184,8 +223,8 @@ final class BuilderDeskThemesTab {
     /** A Builder's plan with this building, like the Build tab's Preview in world; the server closes the desk. */
     private void previewInWorld() {
         if (!canUseMap()) return;
-        BuilderPlanClient.start(new BuilderPlanClient.Carried(menu.villagerId(), picked.entry(), picked.blueprint(),
-                picked.materials(), picked.guess(), picked.preview(), menu.snapshot().border(),
+        BuilderPlanClient.start(new BuilderPlanClient.Carried(menu.villagerId(), menu.villagerUuid(), picked.entry(),
+                picked.blueprint(), picked.materials(), picked.guess(), picked.preview(), menu.snapshot().border(),
                 menu.snapshot().buildings(), Rotation.NONE, Mirror.NONE, null));
         PacketDistributor.sendToServer(new BuilderPlanPayloads.TakePlan(menu.villagerId(), picked.blueprint().name(),
                 false));
@@ -388,6 +427,16 @@ final class BuilderDeskThemesTab {
                 StorageUi.trim(font, MAP_LABEL, buttonW - 6),
                 inside(mouseX, mouseY, mapX(), buttonY(), buttonW, BUTTON_H), usable);
         int textX = x + 8, textW = right - 8 - textX, y = detailsTop() + 6;
+        if (notice != null && System.currentTimeMillis() < noticeUntil) {
+            // Two lines have room; a longer one ends in "..." and is told whole on hovering it.
+            List<FormattedCharSequence> rows = font.split(Component.literal(notice), textW);
+            boolean cut = rows.size() > 2;
+            for (int i = 0; i < Math.min(2, rows.size()); i++) {
+                int end = graphics.drawString(font, rows.get(i), textX, y + i * 12, noticeOk ? ACCENT : DENIED, false);
+                if (cut && i == 1) graphics.drawString(font, "...", end, y + 12, noticeOk ? ACCENT : DENIED, false);
+            }
+            return;
+        }
         if (selected == null) {
             graphics.drawString(font, StorageUi.trim(font, "Pick a building in the middle list.", textW), textX, y,
                     MUTED, false);
@@ -411,6 +460,13 @@ final class BuilderDeskThemesTab {
     @Nullable
     List<Component> tooltip(int mouseX, int mouseY) {
         if (preview.overLayers(mouseX, mouseY)) return preview.layersTooltip();
+        if (notice != null && System.currentTimeMillis() < noticeUntil
+                && inside(mouseX, mouseY, viewLeft(), detailsTop(), right - viewLeft(), buttonY() - detailsTop())) {
+            List<Component> out = new ArrayList<>();
+            font.getSplitter().splitLines(notice, 200, net.minecraft.network.chat.Style.EMPTY)
+                    .forEach(line -> out.add(Component.literal(line.getString())));
+            return out;
+        }
         int width = packW() - 12;
         if (inside(mouseX, mouseY, left + 6, folderY(), width, BUTTON_H)) {
             return List.of(Component.literal(FOLDER_LABEL),
@@ -422,14 +478,14 @@ final class BuilderDeskThemesTab {
             List<Component> out = new ArrayList<>(List.of(Component.literal(MAP_LABEL),
                     gray("Opens the Build tab with this building"),
                     gray("on your village map, ready to place.")));
-            if (!canUseMap()) out.add(red(ready() ? "The village map isn't ready yet." : "Pick a building first."));
+            whyNot(out);
             return out;
         }
         if (inside(mouseX, mouseY, worldX(), buttonY(), buttonW(), BUTTON_H)) {
             List<Component> out = new ArrayList<>(List.of(Component.literal(WORLD_LABEL),
                     gray("Gives you a plan to hold in your hand."),
                     gray("Look at the ground to see the building there.")));
-            if (!canUseMap()) out.add(red(ready() ? "The village map isn't ready yet." : "Pick a building first."));
+            whyNot(out);
             return out;
         }
         BlueprintThemes.Theme theme = packAt(mouseX, mouseY);

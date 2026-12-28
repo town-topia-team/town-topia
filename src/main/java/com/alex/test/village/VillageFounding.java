@@ -84,9 +84,15 @@ public final class VillageFounding {
         // in its settlers and leaves its own gift, instead of the usual ones.
         if (VanillaVillageTakeover.begin(level, village, doorPos, interiorDirection)) return;
 
-        placeGiftChest(level, village, doorPos, interiorDirection, starterGoods(village));
+        List<ItemStack> gift = starterGoods(village);
+        // Every new village's own board, a Charter's town too. Not stamped: it is a block like any other.
+        gift.add(new ItemStack(ModItems.VILLAGE_BOARD.get()));
+        boolean chest = placeGiftChest(level, village, doorPos, interiorDirection, gift) != null;
+        if (chest) {
+            com.alex.test.village.letters.VillageBoards.markTaken(village);
+        }
 
-        TokenFeedback.announceFounded(level, doorPos);
+        TokenFeedback.announceFounded(level, doorPos, chest);
 
         village.nomads().scheduleFoundingNomads(level);
     }

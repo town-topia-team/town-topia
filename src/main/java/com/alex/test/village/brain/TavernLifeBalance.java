@@ -71,6 +71,8 @@ public final class TavernLifeBalance {
     public static final int LAUGH_SPREAD_ONE_IN = 3;
     /** A story's listeners: within this many blocks of the teller (about one table), laughing 1 time in this many, else a nod. */
     public static final double STORY_REACT_RADIUS = 2.5;
+    /** 12-26: how long eyes stay on whoever laughed, won or came in; and on one who tells a story, or whom it is told. */
+    public static final int REACT_LOOK_TICKS = 45, STORY_LOOK_TICKS = 80;
     public static final int STORY_LAUGH_ONE_IN = 2;
     /** The story clip's tick (blend included) when its listeners are cued: just before its end (80 + blend). */
     public static final int STORY_REACT_TICK = 64 + VillagerAnimationState.GESTURE_BLEND_TICKS;

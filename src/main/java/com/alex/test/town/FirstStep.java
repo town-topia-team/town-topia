@@ -19,6 +19,8 @@ import java.util.function.Predicate;
 public enum FirstStep {
     STORAGE(village -> has(village, StorageBuilding.class)),
     BEDS(FirstStep::everyoneHasABed),
+    BOARD(village -> village.getLevel() instanceof net.minecraft.server.level.ServerLevel level
+            && com.alex.test.village.letters.VillageBoards.any(village, level)),
     FARMER(village -> works(village, Profession.FARMER)),
     COOK(village -> works(village, Profession.COOK)),
     GUARD(village -> works(village, Profession.GUARD) || works(village, Profession.CAPTAIN)),
@@ -57,7 +59,7 @@ public enum FirstStep {
     }
 
     /** The steps that cannot be done here as things are set now: no raid comes with raids off or on Peaceful. */
-    static int offIn(VillageManager village) {
+    public static int offIn(VillageManager village) {
         boolean raids = com.alex.test.Config.raidsEnabled()
                 && village.rules().raidFrequency() != com.alex.test.village.raid.RaidFrequency.OFF
                 && (village.getLevel() == null

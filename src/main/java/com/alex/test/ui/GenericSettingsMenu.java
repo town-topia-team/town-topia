@@ -8,6 +8,7 @@ import com.alex.test.village.economy.MarketPrices;
 import com.alex.test.village.economy.MarketTuning;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.visitors.MerchantPricing;
+import com.alex.test.village.villagers.cook.KitchenMenu;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import com.alex.test.village.villagers.settings.SettingsSchema;
@@ -102,6 +103,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
     private final int villagers;
     private final MarketTuning tuning;
     private final TradesmanLedger.Snapshot ledger;
+    private final KitchenMenu kitchen;
 
     /** Server-side: opened directly against the live villager. */
     public GenericSettingsMenu(int id, Inventory inventory, NpcEntity villager) {
@@ -115,6 +117,8 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         this.villagers = sale.villagers();
         this.tuning = sale.tuning();
         this.ledger = ledgerFor(villager);
+        // Only the window shows it, and that reads it from the opening data.
+        this.kitchen = KitchenMenu.EMPTY;
     }
 
     /** Client-side: reconstructed from the opening buffer, no live entity available. */
@@ -129,6 +133,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         this.villagers = sale.villagers();
         this.tuning = sale.tuning();
         this.ledger = TradesmanLedger.Snapshot.read(buffer);
+        this.kitchen = KitchenMenu.read(buffer);
     }
 
     public static void writeOpeningData(RegistryFriendlyByteBuf buffer, NpcEntity villager) {
@@ -138,6 +143,7 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
         writeLines(buffer, buildLines(schema, ProfessionSettings.of(villager, schema)));
         writeSaleData(buffer, saleDataFor(villager));
         ledgerFor(villager).write(buffer);
+        KitchenMenu.of(villager).write(buffer);
     }
 
     private static TradesmanLedger.Snapshot ledgerFor(NpcEntity villager) {
@@ -392,6 +398,9 @@ public final class GenericSettingsMenu extends AbstractContainerMenu implements 
 
     /** The tradesman's sales as of opening the screen, newest first. */
     public TradesmanLedger.Snapshot ledger() { return ledger; }
+
+    /** What a cook's Menu tab shows, as of opening the screen; empty for every other job. */
+    public KitchenMenu kitchen() { return kitchen; }
 
     public void setSaleItemClient(ResourceLocation id, boolean allowed) {
         for (int i = 0; i < saleItems.size(); i++) {

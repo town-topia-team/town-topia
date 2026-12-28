@@ -135,6 +135,9 @@ final class VillageRegistryCodec {
             com.alex.test.village.building.MageTowerBuilding.SAVED_TYPE,
             com.alex.test.village.building.DigSiteBuilding.SAVED_TYPE,
             com.alex.test.village.building.MapRoomBuilding.SAVED_TYPE,
+            com.alex.test.village.building.InfirmaryBuilding.SAVED_TYPE,
+            com.alex.test.village.building.GolemWorkshopBuilding.SAVED_TYPE,
+            com.alex.test.village.building.GolemWorkshopBuilding.YARD_SAVED_TYPE,
             com.alex.test.village.building.ArcheryRangeBuilding.ROOM_SAVED_TYPE);
 
     private VillageRegistryCodec() {}

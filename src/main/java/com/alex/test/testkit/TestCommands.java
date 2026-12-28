@@ -104,9 +104,12 @@ public final class TestCommands {
         for (LiteralArgumentBuilder<CommandSourceStack> node : BuilderTestCommands.nodes()) {
             root.then(node);
         }
+        root.then(FarmHandCommands.node());
         root.then(EnchanterTestCommands.node());
         root.then(LibraryTestCommands.node());
         root.then(com.alex.test.village.raid.toller.TollerCommands.node());
+        root.then(GolemTestCommands.node());
+        root.then(GolemWorkshopScenario.node());
 
         dispatcher.register(root
 
@@ -776,8 +779,11 @@ public final class TestCommands {
         boolean linkBefore = travellerNpc.getVillageLink() != null;
         ServerPlayer recruiter = net.neoforged.neoforge.common.util.FakePlayerFactory
                 .get(level, TEST_RECRUITER);
-        recruiter.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
-                new net.minecraft.world.item.ItemStack(com.alex.test.ModItems.FARMER_TOKEN.get()));
+        // Stamped for this village, as the Mayor sells it: a nomad refuses any other.
+        net.minecraft.world.item.ItemStack token =
+                new net.minecraft.world.item.ItemStack(com.alex.test.ModItems.FARMER_TOKEN.get());
+        com.alex.test.village.tokens.VillageTokenBinding.bind(token, mgr);
+        recruiter.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, token);
         int membersBefore = mgr.getVillagers().size();
         traveller.interact(recruiter, net.minecraft.world.InteractionHand.MAIN_HAND);
         int tokenRemaining = recruiter.getMainHandItem().getCount();
@@ -1618,13 +1624,14 @@ public final class TestCommands {
             if (brain == null) continue;
             switch (stat) {
                 case "hunger" -> brain.needs().hunger = value;
-                case "wellbeing", "happiness", "motivation" -> brain.needs().wellbeing = value;
+                case "wellbeing", "happiness", "motivation" -> brain.needs().setWellbeing(value);
                 // Only ever up: a rancher's work level, 1 to 100.
                 case "rancher_level" -> brain.skills().setRancherLevelAtLeast(Math.max(1, (int) value));
                 // The same for a butcher (from 50 on the last stroke is the clean one).
                 case "butcher_level" -> brain.skills().setButcherLevelAtLeast(Math.max(1, (int) value));
+                case "sculptor_level" -> brain.skills().setSculptorLevelAtLeast(Math.max(1, (int) value));
                 default -> { return err(ctx, "unknown stat '" + stat
-                        + "' (hunger|happiness|rancher_level|butcher_level)"); }
+                        + "' (hunger|happiness|rancher_level|butcher_level|sculptor_level)"); }
             }
             brain.needs().clamp();
             applied++;

@@ -12,21 +12,32 @@ import com.alex.test.village.NavNode;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.WalkFeel;
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.ChestActivity;
 import com.alex.test.village.brain.DepositActivity;
+import com.alex.test.village.brain.DiaryWork;
 import com.alex.test.village.brain.FetchFromStorageActivity;
 import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.VillagerDiary;
+import com.alex.test.village.brain.WorkTrouble;
+import com.alex.test.village.building.Building;
+import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintMaterials;
 import com.alex.test.village.villagers.builder.copy.PlacedLand;
 import com.alex.test.village.villagers.builder.craft.MaterialPlanner;
+import com.alex.test.village.villagers.builder.project.BuildItems;
 import com.alex.test.village.villagers.builder.project.BuildOrders;
 import com.alex.test.village.villagers.builder.project.BuildProjects;
 import com.alex.test.village.villagers.builder.project.BuildSite;
+import com.alex.test.village.villagers.builder.project.BuildStatus;
 import com.alex.test.village.villagers.builder.project.FreeBuild;
 import com.alex.test.village.villagers.builder.project.GivenBlocks;
+import com.alex.test.village.villagers.builder.project.HeldUp;
 import com.alex.test.village.villagers.builder.project.ProjectBlueprints;
+import com.alex.test.village.villagers.builder.project.PutOff;
+import com.alex.test.village.villagers.builder.project.ShortWhy;
+import com.alex.test.village.villagers.builder.project.SiteTally;
 import com.alex.test.village.villagers.builder.settings.BuilderSettingsSchema;
 import com.alex.test.village.villagers.settings.ProfessionSettings;
 import net.minecraft.core.BlockPos;
@@ -36,9 +47,11 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -52,6 +65,7 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -90,7 +104,8 @@ final class BuildSiteWork {
     private static final int MOST_LOOKS = 48;
     /** Once the map's tiles have changed, a layer's stand spots ({@link StandSpots}) are used at most this old (5 s). */
     private static final int STAND_SPOTS_TICKS = 100;
-    private static final int SCAN_PER_TICK = 512;
+    /** Cells looked at in the world in a tick, and most gone past in one (nothing wanted there, or not a cell of this pass). */
+    private static final int SCAN_PER_TICK = 512, SKIP_PER_TICK = 32_768;
     /** How long placing or breaking one block takes (1 s; a setting until 10-25). */
     private static final int BLOCK_TICKS = 20;
     /**
@@ -108,6 +123,12 @@ final class BuildSiteWork {
     private static final int MAX_IDLE_PASSES = 3;
     /** Waiting for the other Builder's last cell of a layer: this long in place (10 s), then inspections. */
     private static final int STAND_BY_TICKS = 200;
+    /** Blocks he is out of are looked for again this often (10 s). */
+    private static final int SHORT_LOOK_TICKS = 200;
+    /** He builds at most this many layers over the lowest gap in the walls, so no roof hangs over a missing one. */
+    private static final int GAP_LAYERS = 3;
+    /** Most blocks named in an order's "Still missing" line. */
+    private static final int MOST_NAMED = 12;
 
     /** The two ends of an order's layer (10-25): the front works up from the cursor, the back down to meet it. */
     private enum End {
@@ -120,8 +141,8 @@ final class BuildSiteWork {
 
     private record Hold(UUID project, End end) {}
 
-    /** {@code cell}: the cell it has started on (its end's marker), or -1; the other end never takes it. */
-    private record Claim(UUID villager, long until, int cell) {}
+    /** {@code cell} of {@code phase}: the cell it has started on (its end's marker), or -1; the other end never takes it. */
+    private record Claim(UUID villager, long until, int cell, int phase) {}
 
     /** Which Builder works which end of which project; in memory only, so a restart frees them all. */
     private static final Map<Hold, Claim> CLAIMS = new HashMap<>();
@@ -133,6 +154,8 @@ final class BuildSiteWork {
     private End end = End.FRONT;
     /** The cell it has started on, or -1 (also in its {@link Claim}). */
     private int working = -1;
+    /** The marker and phase of that cell, kept until it is done with ({@link #sentElsewhere}); phase -1: none. */
+    private int begun, begunPhase = -1;
     /** Ticks it has stood by for the other Builder's last cell of the layer. */
     private int standingBy;
     /** Game time before which it stands still: the other Builder is making what it needs. */
@@ -141,10 +164,11 @@ final class BuildSiteWork {
     private static final Map<UUID, Item> MAKING = new HashMap<>();
     /** Looking again after this long (5 s) when the other Builder makes the same block. */
     private static final int PAUSE_TICKS = 100;
-    /** The other Builder stands in the cell: wait this long (3 s), once per cell, before putting it off. */
-    private static final int PARTNER_IN_CELL_TICKS = 60;
-    /** The cell it last waited at for the other Builder to step out of. */
-    @Nullable private BlockPos pausedFor;
+    /** Somebody stands in the cell: he waits this long (3 s) before he puts it off, and sends an animal away this often. */
+    private static final int BODY_TICKS = 60, NUDGE_TICKS = 20;
+    /** The cell he waits at for somebody to step out of, until when, and when he sends an animal away again. */
+    @Nullable private BlockPos bodyAt;
+    private long bodyUntil, nudgeAt;
 
     /** Where the other Builder on this order stands now, or null when alone or it is out of sight. */
     @Nullable
@@ -154,6 +178,12 @@ final class BuildSiteWork {
         return body == null ? null : body.blockPosition();
     }
     @Nullable private Activity sub;
+    /** The box of the order he last took on, one block wider: where a way out that fails is his own work's doing. */
+    @Nullable private BoundingBox site;
+    /** Chests written off were forgotten once since his last trip that went well. */
+    private boolean forgave;
+    /** Inspections in a row he could not walk to from his own site. */
+    private int failedWalks;
     @Nullable private Item fetching;
     /** What the {@link MakeBuildMaterialsActivity} running makes. */
     @Nullable private Item making;
@@ -170,7 +200,7 @@ final class BuildSiteWork {
     /** The last cell walked to; when it is still out of reach after the walk it is put off. */
     @Nullable private BlockPos arrivedFor;
     private int timer;
-    private int lastLayer = -1, lastSentProgress = -1;
+    private int lastLayer = -1;
     private String shownLabel = "";
     /** His body in the moves of tools/builder (WalkFeel.buildMoves). */
     private final BuilderPoses poses = new BuilderPoses();
@@ -218,6 +248,15 @@ final class BuildSiteWork {
         return false;
     }
 
+    /** An order he can't go on with is told on his own screen, also while he looks at houses meanwhile. True: there is one. */
+    static boolean tellWhy(Activity.Context ctx) {
+        if (!ProfessionSettings.of(ctx.npc(), BuilderSettingsSchema.SCHEMA).getBool(BuilderSettingsSchema.BUILD_ENABLED)) return false;
+        HeldUp held = HeldUp.of(ctx.level().getServer(), ctx.mgr().getVillageId(), ctx.level().dimension().location().toString());
+        if (held == null) return false;
+        WorkTrouble.note(ctx, held.reason(), "BUILDER " + held.order().name + ": " + held.order().status.text(), held.item());
+        return true;
+    }
+
     boolean moving() {
         return sub instanceof MoveActivity && !poses.isBusy();
     }
@@ -261,7 +300,7 @@ final class BuildSiteWork {
             arrivedFor = null;
             emptyHand(ctx);
             if (partnerFinished && DepositActivity.countDepositable(ctx) > 0) {
-                sub = new DepositActivity();
+                trip(ctx, new DepositActivity());
                 finishing = true;
                 label(ctx, "build_deposit");
                 return Result.WORKING;
@@ -273,13 +312,20 @@ final class BuildSiteWork {
         Blueprint blueprint = ProjectBlueprints.get(server, project.fileHash);
         if (blueprint == null) {
             if (ProjectBlueprints.failed(project.fileHash)) {
+                if (!ProjectBlueprints.gaveUp(project.fileHash)) {
+                    waitAll(ctx, project, now, BuildStatus.of(BuildStatus.Kind.UNREADABLE));
+                    return Result.NOTHING;
+                }
                 project.waitUntil = Long.MAX_VALUE;
-                status(ctx, project, "The blueprint file is missing. Cancel this order.");
+                status(ctx, project, BuildStatus.of(BuildStatus.Kind.NO_FILE));
                 release(ctx);
                 return Result.NOTHING;
             }
             return Result.WORKING;
         }
+        SiteTally tally = SiteTally.ready(server, project);
+        // The site is still being counted (a moment, after a restart or for a new order): nothing is changed before that.
+        if (tally == null) return Result.WORKING;
         if (pauseUntil > now) {
             poses.finish(ctx.npc(), false);
             return Result.WORKING;
@@ -288,7 +334,7 @@ final class BuildSiteWork {
             if (!ownMove) animate(ctx);
             else if (poses.holdWork(ctx.npc())) {
                 timer = BLOCK_TICKS + poses.extra() + 1;   // its clip had to start over
-                if (action == BuildSite.Need.CLEAR && target != null) {
+                if (action != BuildSite.Need.PLACE && target != null) {
                     if (poses.toolOut()) showThrown(ctx, target);
                     else {
                         Item tool = digTool(ctx.level().getBlockState(target));
@@ -296,10 +342,10 @@ final class BuildSiteWork {
                     }
                 }
             }
-            if (--timer == 0) act(ctx, project, blueprint, now);
+            if (--timer == 0) act(ctx, project, blueprint, tally);
             return Result.WORKING;
         }
-        return next(ctx, project, blueprint, now);
+        return next(ctx, project, blueprint, tally, now);
     }
 
     /**
@@ -326,6 +372,7 @@ final class BuildSiteWork {
         arrivedFor = null;
         noCloserFor = null;
         noNearerFor = null;
+        bodyAt = null;
         steppingCloser = false;
         cameTo = null;
         walkingTo = null;
@@ -334,19 +381,45 @@ final class BuildSiteWork {
         // The claim stays until it runs out, so this Builder carries on after the interrupt; its cell is free now.
         working(ctx, -1);
         MAKING.remove(ctx.npc().getUUID());
+        away(ctx);
+    }
+
+    /** Off to eat, to sleep, to anything else: his order does not go on saying "Building", unless the other Builder is at it. */
+    private void away(Activity.Context ctx) {
+        BuildProjects.Project project = projectId == null ? null : BuildProjects.get(ctx.level().getServer()).byId(projectId);
+        if (project == null || project.paused || !project.status.atWork()) return;
+        Claim other = partner(ctx, project, ctx.level().getGameTime());
+        if (other != null && other.cell() >= 0) return;
+        status(ctx, project, project.status.away());
     }
 
     // =========================================================================
     // Finding the next cell
     // =========================================================================
 
-    private Result next(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, long now) {
+    private Result next(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, SiteTally tally, long now) {
         ServerLevel level = ctx.level();
-        int cells = BuildSite.cells(blueprint);
-        for (int scanned = 0; scanned < SCAN_PER_TICK; scanned++) {
+        if (arrived(ctx, project, now)) standingBy = 0;
+        int cells = BuildSite.cells(blueprint), top = topLayer(ctx, project, tally);
+        if (project.wallsLeft && project.phase == BuildProjects.Project.REST) {
+            // The gap he had stopped over is closed: up with the walls again before he goes on with doors and glass.
+            int wall = tally.lowestGap(true, item -> !project.shortOf.containsKey(item));
+            if (wall >= 0 && wall <= top) goBack(project, BuildProjects.Project.SOLID, wall);
+        }
+        int partners = partnerCell(ctx, project, now);
+        if (project.leftovers && !tally.gathered()
+                && (project.phase != BuildProjects.Project.REST || project.cursor < cells)) {
+            // Restarted in the middle of a pass over the leftovers: to its end, where the site is looked over again.
+            project.phase = BuildProjects.Project.REST;
+            project.cursor = cells;
+            project.back = -1;
+            project.changedThisPass++;
+        }
+        for (int scanned = 0, passed = 0; scanned < SCAN_PER_TICK && passed < SKIP_PER_TICK; passed++) {
             if (project.cursor >= cells) {
-                Result ended = endPhase(ctx, project, blueprint, now);
+                Result ended = endPhase(ctx, project, blueprint, tally, now);
                 if (ended != null) return ended;
+                partners = partnerCell(ctx, project, now);
                 continue;
             }
             if (BuildSite.settleBack(blueprint, project)) {
@@ -360,51 +433,85 @@ final class BuildSiteWork {
                 if (lastLayer >= 0 && project.phase != BuildProjects.Project.CLEAR) ctx.mgr().updateMapNow();
                 lastLayer = layer;
             }
+            boolean tooHigh = layer > top && project.phase != BuildProjects.Project.CLEAR;
+            if (tooHigh && project.phase == BuildProjects.Project.SOLID) {
+                // No higher over the gap: what else goes in below comes first.
+                project.phase++;
+                project.cursor = 0;
+                project.back = -1;
+                project.wallsLeft = true;
+                BuildProjects.get(level.getServer()).touched();
+                partners = partnerCell(ctx, project, now);
+                continue;
+            }
             int index = mark(project);
-            if (index == partnerCell(ctx, project, now)) {
+            if (tooHigh && partners < 0) return outOfBlocks(ctx, project);
+            if (index == partners || tooHigh) {
                 // The one cell left between the two is the other Builder's: the layer is theirs to finish.
                 // It stands by a little (the next layer is usually a moment away), then goes inspecting.
                 working(ctx, -1);
-                progress(ctx, project, blueprint);
-                if (standingBy++ < STAND_BY_TICKS) {
-                    emptyHand(ctx);
-                    if (!poses.finish(ctx.npc(), false)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-                    return Result.WORKING;
-                }
+                if (standingBy++ < STAND_BY_TICKS) return stand(ctx);
                 standingBy = 0;
                 return Result.NOTHING;
             }
+            int cell = BuildSite.cell(blueprint, project.phase, index);
+            if (!tally.visits(cell)) {
+                advance(project);
+                working(ctx, -1);
+                continue;
+            }
+            scanned++;
             BlockPos local = BuildSite.local(blueprint, project.phase, index);
             BlockPos pos = project.origin.offset(local);
             if (!level.hasChunkAt(pos)) {
                 if (WalkFeel.buildUnloaded) {
                     // The far side of a big site can be unloaded while the player is away. Put off, three passes
                     // later the order would end with those blocks missing: this Builder waits and looks again.
-                    wait(ctx, project, now, "Part of the site is not loaded. It goes on when you come closer.");
+                    wait(ctx, project, now, BuildStatus.of(BuildStatus.Kind.FAR));
                     return Result.NOTHING;
                 }
-                defer(ctx, project);
+                defer(ctx, project, PutOff.NONE);
                 continue;
             }
             BlockState wanted = BuildSite.wanted(blueprint, local);
             BuildSite.Need need = BuildSite.need(level, pos, wanted, project.phase);
-            if (need == BuildSite.Need.NOTHING) {
+            if (need == BuildSite.Need.NOTHING || need == BuildSite.Need.CLEAR && tally.theirs(cell)) {
+                tally.passed(level, cell);
                 advance(project);
                 working(ctx, -1);
                 continue;
             }
-            progress(ctx, project, blueprint);
+            if (need != BuildSite.Need.TURN && project.phase != BuildProjects.Project.CLEAR && isShort(ctx, project, wanted)) {
+                // None of this block to be had: the gap stays open and he builds on.
+                advance(project);
+                working(ctx, -1);
+                continue;
+            }
+            begun = index;
+            begunPhase = project.phase;
             working(ctx, index);
             standingBy = 0;
             return begin(ctx, project, blueprint, pos, wanted, need, now);
         }
-        progress(ctx, project, blueprint);
         return Result.WORKING;
     }
 
-    /** End of a phase: the next phase, a new pass, a wait, or done. Null means keep scanning. */
+    /** On his feet with empty hands, for a moment with nothing to do on the site. */
+    private Result stand(Activity.Context ctx) {
+        emptyHand(ctx);
+        if (!poses.finish(ctx.npc(), false)) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        return Result.WORKING;
+    }
+
+    /**
+     * End of a phase: the next phase, or after the last one a look over the whole site. What is wrong then is all the
+     * next pass goes to (put off, or broken behind him); with nothing wrong the order is done. Passes that change
+     * nothing come 30 s apart, and the third one ends the order without those blocks. Blocks he is out of and spots a
+     * player has to free never end it: he waits for them. Null means keep scanning.
+     */
     @Nullable
-    private Result endPhase(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, long now) {
+    private Result endPhase(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, SiteTally tally,
+                            long now) {
         BuildProjects projects = BuildProjects.get(ctx.level().getServer());
         if (project.phase < BuildProjects.Project.REST) {
             project.phase++;
@@ -414,24 +521,168 @@ final class BuildSiteWork {
             projects.touched();
             return null;
         }
-        if (project.deferred == 0) return finish(ctx, project, blueprint, 0);
-        int skipped = project.deferred;
+        // Said before the look: from here on, what stands there and was not put off is somebody's own.
+        project.leftovers = true;
+        if (!tally.lookOver(ctx.level())) return stand(ctx);
+        int wrong = tally.gather(ctx.level());
+        if (wrong == 0) return finish(ctx, project, blueprint, tally);
+        tally.publish(ctx.level().getServer());
+        int held = tally.held(project.shortOf::containsKey);
         boolean idle = project.changedThisPass == 0;
         project.phase = BuildProjects.Project.CLEAR;
         project.cursor = 0;
         project.back = -1;
         project.changedThisPass = 0;
         project.deferred = 0;
+        project.wallsLeft = false;
         lastLayer = -1;
+        projects.touched();
+        if (held == wrong) {
+            project.idlePasses = 0;
+            return outOfBlocks(ctx, project);
+        }
         if (!idle) {
             project.idlePasses = 0;
-            projects.touched();
             return null;
         }
-        if (++project.idlePasses >= MAX_IDLE_PASSES) return finish(ctx, project, blueprint, skipped);
-        projects.touched();
-        waitAll(ctx, project, now, skipped + (skipped == 1 ? " block" : " blocks") + " can't go in yet. Trying again soon.");
+        if (++project.idlePasses >= MAX_IDLE_PASSES && held == 0) {
+            return finish(ctx, project, blueprint, tally);
+        }
+        int stuck = wrong - held;
+        boolean noWay = tally.unreached(project.shortOf::containsKey) * 2 > stuck;
+        waitAll(ctx, project, now, stillNeeded(ctx, project,
+                BuildStatus.of(noWay ? BuildStatus.Kind.NO_WAY : BuildStatus.Kind.LATER, stuck)));
         return Result.NOTHING;
+    }
+
+    // =========================================================================
+    // Blocks he is out of (round 4 of the 12-28 plan)
+    // =========================================================================
+
+    /** The highest layer he may work on now: no more than {@link #GAP_LAYERS} over the lowest gap in the walls. */
+    private static int topLayer(Activity.Context ctx, BuildProjects.Project project, SiteTally tally) {
+        if (project.shortOf.isEmpty() || free(ctx)) return Integer.MAX_VALUE;
+        int gap = tally.lowestGap(true, project.shortOf::containsKey);
+        return gap < 0 ? Integer.MAX_VALUE : gap + GAP_LAYERS;
+    }
+
+    /** None of this block is to be had, and he has too few on him for one. */
+    private static boolean isShort(Activity.Context ctx, BuildProjects.Project project, BlockState wanted) {
+        if (project.shortOf.isEmpty() || free(ctx)) return false;
+        Item item = BuildItems.of(wanted);
+        return project.shortOf.containsKey(item) && onHand(ctx, project, item) < BlueprintMaterials.itemsPerBlock(wanted);
+    }
+
+    /** Sends the order's markers back to this layer, unless they are not past it yet. */
+    private static void goBack(BuildProjects.Project project, int phase, int layer) {
+        int start = layer * project.sizeX * project.sizeZ;
+        if (phase > project.phase || phase == project.phase && start >= project.cursor) return;
+        project.phase = phase;
+        project.cursor = start;
+        project.back = -1;
+        if (phase == BuildProjects.Project.SOLID) project.wallsLeft = false;
+    }
+
+    /**
+     * None of {@code item} to be had now: he leaves its cells open, goes on, and looks for it again every ten seconds;
+     * {@code later}: a trip for it failed, so not before 30 seconds.
+     */
+    private Result ranOut(Activity.Context ctx, BuildProjects.Project project, Item item, ShortWhy why, boolean later) {
+        long now = ctx.level().getGameTime();
+        if (!WalkFeel.buildGaps) {
+            wait(ctx, project, now, BuildStatus.of(BuildStatus.Kind.NEEDS)
+                    .with(List.of(new BuildStatus.Missing(item, 1, why)), 0, null));
+            return Result.NOTHING;
+        }
+        project.shortOf.put(item, why);
+        if (later) project.shortUntil.put(item, now + WAIT_TICKS);
+        else project.shortUntil.remove(item);
+        project.shortLooks.put(ctx.npc().getUUID(), now + SHORT_LOOK_TICKS);
+        BuildProjects.get(ctx.level().getServer()).touched();
+        diary(ctx, "BUILDER " + project.name + ": out of " + name(item) + (why == ShortWhy.NONE ? "" : " (" + why + ")")
+                + ", goes on without");
+        emptyHand(ctx);
+        return Result.WORKING;
+    }
+
+    /**
+     * Nothing left to do without the blocks he is out of, or before a player has emptied a chest: he does other work
+     * until then ({@link #arrived}).
+     */
+    private Result outOfBlocks(Activity.Context ctx, BuildProjects.Project project) {
+        project.outOf = true;
+        status(ctx, project, stillNeeded(ctx, project, BuildStatus.of(BuildStatus.Kind.NEEDS)));
+        emptyHand(ctx);
+        target = null;
+        action = null;
+        release(ctx);
+        return Result.NOTHING;
+    }
+
+    /**
+     * Every ten seconds: did some of the blocks he is out of come (storage, the pack, given), can some be made now, or
+     * does nothing miss them any more? Then the markers go back to the lowest gap for them. While he waits also: is one
+     * of the spots free that needed a player? True when anything did.
+     */
+    private static boolean arrived(Activity.Context ctx, BuildProjects.Project project, long now) {
+        if (project.shortOf.isEmpty() && !project.outOf) return false;
+        MinecraftServer server = ctx.level().getServer();
+        SiteTally tally = SiteTally.ready(server, project);
+        UUID own = ctx.npc().getUUID();
+        if (tally == null) return false;
+        if (project.leftovers && !tally.gathered()) {
+            // Which gaps this pass has is not known yet (the site is being looked over): nothing is taken off the list.
+            boolean waited = project.outOf;
+            project.outOf = false;
+            return waited;
+        }
+        if (project.shortLooks.getOrDefault(own, 0L) > now) return false;
+        project.shortLooks.put(own, now + SHORT_LOOK_TICKS);
+        List<Item> came = new ArrayList<>(), toMake = new ArrayList<>();
+        for (Item item : project.shortOf.keySet()) {
+            int each = tally.fewest(item);
+            if (each == 0 || free(ctx)) came.add(item);
+            else if (project.shortUntil.getOrDefault(item, 0L) > now) continue;
+            else if (onHand(ctx, project, item) + BuildOrders.stored(ctx.mgr(), ctx.level(), item) >= each) came.add(item);
+            else toMake.add(item);
+        }
+        if (!toMake.isEmpty() && ProfessionSettings.of(ctx.npc(), BuilderSettingsSchema.SCHEMA).getBool(BuilderSettingsSchema.MAKE_MISSING)) {
+            came.addAll(MakeBuildMaterialsActivity.makeable(ctx, project.villageId, project.orderedBy, toMake));
+        }
+        boolean freed = project.outOf && (InTheWay.freed(ctx.mgr(), project, tally, ctx.level())
+                || project.shortOf.isEmpty() && project.askedCells().length == 0);
+        if (came.isEmpty() && !freed) return false;
+        for (Item item : came) {
+            project.shortOf.remove(item);
+            project.shortUntil.remove(item);
+            if (project.phase == BuildProjects.Project.CLEAR) continue;
+            int wall = tally.lowestGap(true, item::equals), other = tally.lowestGap(false, item::equals);
+            if (wall >= 0) goBack(project, BuildProjects.Project.SOLID, wall);
+            else if (other >= 0) goBack(project, BuildProjects.Project.REST, other);
+        }
+        if (came.isEmpty() && project.phase != BuildProjects.Project.CLEAR) {
+            // Freed while he stood under a missing wall, in the middle of a pass: to its end, where all that is left is
+            // gathered anew. Never back to clearing in a first pass: that would take what a player put there since.
+            project.phase = BuildProjects.Project.REST;
+            project.cursor = project.sizeX * project.sizeY * project.sizeZ;
+            project.back = -1;
+            project.changedThisPass++;
+        }
+        project.outOf = false;
+        BuildProjects.get(server).touched();
+        return true;
+    }
+
+    /** {@code status} with what he has none of, in the order he came to it, and what a player is to see to. */
+    private static BuildStatus stillNeeded(Activity.Context ctx, BuildProjects.Project project, BuildStatus status) {
+        SiteTally tally = SiteTally.known(project);
+        List<BuildStatus.Missing> missing = new ArrayList<>();
+        for (Map.Entry<Item, ShortWhy> each : project.shortOf.entrySet()) {
+            if (missing.size() == MOST_NAMED) break;
+            int count = tally == null ? 0 : tally.missing(each.getKey()) - onHand(ctx, project, each.getKey());
+            missing.add(new BuildStatus.Missing(each.getKey(), Math.max(1, count), each.getValue()));
+        }
+        return status.with(missing, project.shortOf.size() - missing.size(), InTheWay.asks(ctx.mgr(), project, ctx.level()));
     }
 
     private Result begin(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
@@ -441,23 +692,16 @@ final class BuildSiteWork {
         // Free Building: nothing dug up is kept and nothing is fetched.
         boolean free = free(ctx);
         if (need == BuildSite.Need.CLEAR) {
-            if (ctx.mgr().isProtectedRoomBlock(pos)) {
-                wait(ctx, project, now, "A building's room is in the way at " + pos.toShortString());
-                return Result.NOTHING;
-            }
-            if (BuildSite.holdsItems(level, pos)) {
-                wait(ctx, project, now, "A chest with items is in the way at " + pos.toShortString());
-                return Result.NOTHING;
-            }
-            if (level.getBlockState(pos).getDestroySpeed(level, pos) < 0) {
-                defer(ctx, project);
+            PutOff why = InTheWay.dig(ctx.mgr(), project, level, pos);
+            if (why != null) {
+                // Left for last; what a player has to see to is on the order's line, with an outline on the spot.
+                defer(ctx, project, why);
                 return Result.WORKING;
             }
             if (!free && !pack.hasEmptySlot()) return bank(ctx, null);
-        } else if (!free) {
-            Item item = wanted.getBlock().asItem();
+        } else if (need == BuildSite.Need.PLACE && !free) {
             int each = BlueprintMaterials.itemsPerBlock(wanted);
-            if (onHand(ctx, project, item) < each) return fetch(ctx, project, blueprint, item, each, now);
+            if (onHand(ctx, project, BuildItems.of(wanted)) < each) return fetch(ctx, project, blueprint, wanted, each, now);
         }
         boolean placing = need == BuildSite.Need.PLACE;
         if (cameTo != null) {
@@ -502,29 +746,35 @@ final class BuildSiteWork {
         }
         if (!inReach(ctx, pos)) {
             if (far || pos.equals(arrivedFor)) {
-                defer(ctx, project);
+                defer(ctx, project, PutOff.OUT_OF_REACH);
                 return Result.WORKING;
             }
             BlockPos spot = standSpot(ctx, project, blueprint, pos, avoid);
             // Nowhere else in reach: beside the other Builder is still better than putting the cell off.
             if (spot == null && avoid != null) spot = standSpot(ctx, project, blueprint, pos, null);
             if (spot == null) {
-                defer(ctx, project);
+                defer(ctx, project, PutOff.OUT_OF_REACH);
                 return Result.WORKING;
             }
             return walk(ctx, pos, spot, placing ? wanted : null);
         }
-        ownMove = false;
-        if (WalkFeel.buildMoves) {
-            if (placing && !holds(level, pos, wanted)) {
-                // It would not stay there: put off before he swings it in, not after.
-                defer(ctx, project);
+        if (placing) {
+            // All that could keep the block out he looks at before he swings it in, not after.
+            List<LivingEntity> bodies = InTheWay.bodies(level, pos, wanted, ctx.npc());
+            if (!bodies.isEmpty()) return waitFor(ctx, project, bodies, pos, wanted, now);
+            PutOff why = InTheWay.inItHimself(level, pos, wanted, ctx.npc()) ? PutOff.OUT_OF_REACH
+                    : keptOut(level, project, blueprint, pos, wanted);
+            if (why != null) {
+                defer(ctx, project, why);
                 return Result.WORKING;
             }
+        }
+        ownMove = false;
+        if (WalkFeel.buildMoves) {
             if (planUnread(ctx, project, now)) {
                 emptyHand(ctx);
                 poses.moment(ctx.npc(), VillagerAnimationState.BUILDER_PLAN, middle(project, blueprint));
-                doing(ctx, project, "Reading the plan");
+                doing(ctx, project, BuildStatus.of(BuildStatus.Kind.PLAN));
                 label(ctx, "build");
                 return Result.WORKING;
             }
@@ -541,11 +791,52 @@ final class BuildSiteWork {
             if (placing) show(ctx, wanted.getBlock().asItem(), timer + 5);
             else startDig(ctx, level.getBlockState(pos));
         }
-        doing(ctx, project, "Building");
+        doing(ctx, project, BuildStatus.of(BuildStatus.Kind.BUILDING));
         label(ctx, "build");
         if (ownMove) poses.holdWork(ctx.npc());
         else animate(ctx);
         return Result.WORKING;
+    }
+
+    /**
+     * Somebody stands where the block goes. He looks at them for three seconds, an animal he sends off meanwhile; if
+     * they are still there then, he goes on with another block and comes back to this one.
+     */
+    private Result waitFor(Activity.Context ctx, BuildProjects.Project project, List<LivingEntity> bodies, BlockPos pos,
+                           BlockState wanted, long now) {
+        ServerLevel level = ctx.level();
+        if (!pos.equals(bodyAt)) {
+            bodyAt = pos;
+            bodyUntil = now + BODY_TICKS;
+            nudgeAt = now;
+        }
+        boolean last = now >= bodyUntil;
+        if (WalkFeel.buildNudge && (last || now >= nudgeAt)) {
+            nudgeAt = now + NUDGE_TICKS;
+            SiteTally tally = SiteTally.known(project);
+            for (Animal animal : InTheWay.animals(bodies)) InTheWay.nudge(level, animal, pos, tally, last);
+        }
+        if (last) {
+            bodyAt = null;
+            // Off it now: the cell comes up again on the next tick.
+            if (!InTheWay.bodies(level, pos, wanted, ctx.npc()).isEmpty()) defer(ctx, project, PutOff.SOMEBODY);
+            return Result.WORKING;
+        }
+        ctx.npc().getLookControl().setLookAt(bodies.get(0), 30.0F, 30.0F);
+        ctx.npc().showLook();
+        return stand(ctx);
+    }
+
+    /** What would keep the block from going in or staying there, or null. */
+    @Nullable
+    private static PutOff keptOut(ServerLevel level, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
+                                  BlockState wanted) {
+        if (!holds(level, pos, wanted)) return PutOff.NO_HOLD;
+        BlockPos other = BuildSite.partner(wanted, pos);
+        BlockState otherWanted = other == null ? null : BuildSite.wanted(blueprint, other.subtract(project.origin));
+        if (otherWanted == null || !otherWanted.is(wanted.getBlock())) return null;
+        BlockState there = level.getBlockState(other);
+        return there.isAir() || there.canBeReplaced() || there.equals(otherWanted) ? null : PutOff.OTHER_HALF;
     }
 
     /** Walks to a spot to do {@code pos} from; a longer way with {@code load}, the block it needs, in his arms. */
@@ -620,7 +911,7 @@ final class BuildSiteWork {
     // Clearing and placing
     // =========================================================================
 
-    private void act(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, long now) {
+    private void act(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, SiteTally tally) {
         BlockPos pos = target;
         BuildSite.Need planned = action;
         target = null;
@@ -628,6 +919,7 @@ final class BuildSiteWork {
         arrivedFor = null;
         noCloserFor = null;
         noNearerFor = null;
+        bodyAt = null;
         working(ctx, -1);
         // One of his own moves holds its last frame until the next one follows on.
         if (ownMove && poses.toolOut()) poses.comeBack();
@@ -639,15 +931,16 @@ final class BuildSiteWork {
         BlockState wanted = BuildSite.wanted(blueprint, local);
         // The world may have changed while the Builder worked: look again.
         if (BuildSite.need(level, pos, wanted, project.phase) != planned) return;
-        if (planned == BuildSite.Need.CLEAR) {
-            clear(ctx, project, pos);
-            return;
-        }
-        place(ctx, project, blueprint, pos, local, wanted);
+        if (planned == BuildSite.Need.CLEAR) clear(ctx, project, tally, pos);
+        else if (planned == BuildSite.Need.TURN) turn(ctx, project, tally, pos, wanted);
+        else place(ctx, project, blueprint, tally, pos, local, wanted);
+        tally.publish(level.getServer());
     }
 
-    private void clear(Activity.Context ctx, BuildProjects.Project project, BlockPos pos) {
+    private void clear(Activity.Context ctx, BuildProjects.Project project, SiteTally tally, BlockPos pos) {
         ServerLevel level = ctx.level();
+        // Something was put into the chest while he swung: he looks at the cell again, and leaves it.
+        if (InTheWay.dig(ctx.mgr(), project, level, pos) != null) return;
         BlockState state = level.getBlockState(pos);
         List<ItemStack> drops = Block.getDrops(state, level, pos, level.getBlockEntity(pos), ctx.npc(), ItemStack.EMPTY);
         // A door's top or a bed's foot drops nothing: the item comes from the other half, which would
@@ -680,51 +973,43 @@ final class BuildSiteWork {
             PlacedLand.noteRemoved(level, pos);
             ctx.mgr().noteBlockChanged(pos);
         }
+        tally.changed(level, at);
+        tally.changed(level, pos);
         project.changedThisPass++;
         BuildProjects.get(level.getServer()).touched();
     }
 
-    private void place(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockPos pos,
+    /**
+     * The dirt that lies there becomes the path or farmland wanted, as with a player's shovel or hoe. Not a change of
+     * this pass: bare farmland without water dries out again, and an order with a block put off would never end.
+     */
+    private void turn(Activity.Context ctx, BuildProjects.Project project, SiteTally tally, BlockPos pos, BlockState wanted) {
+        ServerLevel level = ctx.level();
+        level.setBlock(pos, wanted, Block.UPDATE_ALL);
+        PlacedLand.notePlaced(level, pos, wanted);
+        level.playSound(null, pos, wanted.is(Blocks.FARMLAND) ? SoundEvents.HOE_TILL : SoundEvents.SHOVEL_FLATTEN,
+                SoundSource.BLOCKS, 1.0F, 1.0F);
+        ctx.mgr().noteBlockChanged(pos);
+        tally.changed(level, pos);
+        advance(project);
+        BuildProjects.get(level.getServer()).touched();
+    }
+
+    private void place(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, SiteTally tally, BlockPos pos,
                        BlockPos local, BlockState wanted) {
         ServerLevel level = ctx.level();
-        if (!wanted.getCollisionShape(level, pos).isEmpty()) {
-            List<LivingEntity> inside = level.getEntitiesOfClass(LivingEntity.class, new AABB(pos));
-            if (!inside.isEmpty()) {
-                // The other Builder stands there: it is usually gone in a moment, so wait 3 s once.
-                BlockPos other = WalkFeel.buildApart ? partnerPos(ctx, project, level.getGameTime()) : null;
-                if (other != null && !pos.equals(pausedFor)
-                        && inside.stream().anyMatch(e -> e.blockPosition().equals(other))) {
-                    pausedFor = pos;
-                    pauseUntil = level.getGameTime() + PARTNER_IN_CELL_TICKS;
-                    return;
-                }
-                defer(ctx, project);
-                return;
-            }
-        }
-        if (!holds(level, pos, wanted)) {
-            defer(ctx, project);
-            return;
-        }
+        // Somebody came into the cell, or its hold went, while he swung: the cell comes up again, and begin() sees to it.
+        if (!InTheWay.bodies(level, pos, wanted, ctx.npc()).isEmpty() || keptOut(level, project, blueprint, pos, wanted) != null) return;
         BlockPos partnerPos = BuildSite.partner(wanted, pos);
         BlockState partnerWanted = partnerPos == null ? null : BuildSite.wanted(blueprint, partnerPos.subtract(project.origin));
         if (partnerWanted != null && !partnerWanted.is(wanted.getBlock())) partnerWanted = null;
-        if (partnerWanted != null) {
-            BlockState there = level.getBlockState(partnerPos);
-            if (!there.isAir() && !there.canBeReplaced() && !there.equals(partnerWanted)) {
-                defer(ctx, project);
-                return;
-            }
-        }
         if (!free(ctx)) {
-            Item item = wanted.getBlock().asItem();
-            int each = BlueprintMaterials.itemsPerBlock(wanted);
-            int fromPack = Math.min(carried(ctx, item), each);
-            GivenBlocks given = GivenBlocks.get(level.getServer());
-            if (fromPack + given.count(project.villageId, item) < each) return; // fetched on the next look
-            take(ctx, item, fromPack);
+            int left = BlueprintMaterials.itemsPerBlock(wanted);
+            if (onHand(ctx, project, BuildItems.of(wanted)) < left) return; // fetched on the next look
+            for (Item kind : BuildItems.all(wanted)) left -= take(ctx, kind, left);
             // The rest from the blocks players gave, the orderer's first.
-            if (fromPack < each) given.take(project.villageId, project.orderedBy, item, each - fromPack);
+            GivenBlocks given = GivenBlocks.get(level.getServer());
+            for (Item kind : BuildItems.all(wanted)) left -= given.take(project.villageId, project.orderedBy, kind, left);
         }
         if (partnerWanted != null) {
             // The other half first, without shape updates, so the pair stands together.
@@ -742,7 +1027,8 @@ final class BuildSiteWork {
         level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1.0F) / 2.0F,
                 sound.getPitch() * 0.8F);
         ctx.mgr().noteBlockChanged(pos);
-        com.alex.test.village.brain.DiaryWork.count(ctx, "BUILT", 1);
+        DiaryWork.count(ctx, "BUILT", 1);
+        tally.placed(level, pos);
         advance(project);
         project.changedThisPass++;
         BuildProjects.get(level.getServer()).touched();
@@ -768,6 +1054,7 @@ final class BuildSiteWork {
         tag.putInt("x", pos.getX());
         tag.putInt("y", pos.getY());
         tag.putInt("z", pos.getZ());
+        boolean asNew;
         try {
             entity.loadWithComponents(tag, level.registryAccess());
             if (opOnly && entity instanceof SignBlockEntity sign) {
@@ -776,8 +1063,17 @@ final class BuildSiteWork {
                 sign.setText(withoutClicks(sign.getBackText()), false);
             }
             entity.setChanged();
+            // Another mod may keep contents in a way the reader does not know: a built block never holds anything.
+            asNew = WalkFeel.buildStripMore && BuildSite.holdsAnything(level, pos);
         } catch (RuntimeException e) {
             DynamicVillages.LOGGER.debug("[Builder] Block data at {} not applied: {}", pos.toShortString(), e.toString());
+            asNew = WalkFeel.buildStripMore;
+        }
+        if (asNew) {
+            // Off with it: the game makes a new, empty one when it is asked for, as for a block just put down.
+            level.removeBlockEntity(pos);
+            level.getBlockEntity(pos);
+            DynamicVillages.LOGGER.debug("[Builder] {} at {} built without its saved data", level.getBlockState(pos), pos.toShortString());
         }
     }
 
@@ -801,8 +1097,9 @@ final class BuildSiteWork {
     // Blocks from storage
     // =========================================================================
 
-    private Result fetch(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, Item item, int each,
-                         long now) {
+    private Result fetch(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, BlockState wanted,
+                         int each, long now) {
+        Item item = BuildItems.of(wanted);
         int want = Math.max(1, lookahead(ctx, project, blueprint, item, now));
         int have = onHand(ctx, project, item);
         int amount = Math.min(BATCH_ITEMS, Math.max(1, want - have));
@@ -811,14 +1108,23 @@ final class BuildSiteWork {
             // Checked before walking: half a double slab in hand and none in storage waits too.
             return make(ctx, project, item, each, amount, now);
         }
+        // Dirt or a Grass Block, say: the one this block uses up first, of what storage has.
+        Item kind = item;
+        for (Item one : BuildItems.all(wanted)) {
+            int there = BuildOrders.storedOf(ctx.mgr(), ctx.level(), one);
+            if (there <= 0) continue;
+            kind = one;
+            stored = there;
+            break;
+        }
         // Asked with a village-owned sample: the pack has no room at all for an unbound block.
-        ItemStack sample = new ItemStack(item);
+        ItemStack sample = new ItemStack(kind);
         VillageTokenBinding.bind(sample, ctx.mgr());
         if (ctx.npc().getInventory().capacityFor(sample) <= 0) return bank(ctx, item);
         fetching = item;
         fetchingEach = each;
-        sub = FetchFromStorageActivity.forItem(new ItemStack(item), Math.min(amount, stored), "fetch_build");
-        doing(ctx, project, "Fetching " + name(item));
+        trip(ctx, FetchFromStorageActivity.forItem(new ItemStack(kind), Math.min(amount, stored), "fetch_build"));
+        doing(ctx, project, BuildStatus.fetching(kind));
         label(ctx, "fetch_build");
         return Result.WORKING;
     }
@@ -826,14 +1132,12 @@ final class BuildSiteWork {
     /**
      * None on hand and none in storage: with "Make Missing Blocks" on, makes {@code amount} at a
      * storage room's stonecutter or table, from a player's given blocks first (the orderer's),
-     * then from the village's goods. Otherwise waits, saying why it can't (round 5).
+     * then from the village's goods. Otherwise he goes on without it, and the order says why it can't be made.
      */
     private Result make(Activity.Context ctx, BuildProjects.Project project, Item item, int each, int amount,
                         long now) {
-        String waiting = "Waiting for: " + amount + " " + name(item);
         if (!ProfessionSettings.of(ctx.npc(), BuilderSettingsSchema.SCHEMA).getBool(BuilderSettingsSchema.MAKE_MISSING)) {
-            wait(ctx, project, now, waiting);
-            return Result.NOTHING;
+            return ranOut(ctx, project, item, ShortWhy.NONE, false);
         }
         Claim other = partner(ctx, project, now);
         if (other != null && MAKING.get(other.villager()) == item) {
@@ -855,13 +1159,7 @@ final class BuildSiteWork {
             return bank(ctx, null);
         }
         madeRoom = false;
-        wait(ctx, project, now, waiting + switch (plan.why()) {
-            case NONE, NO_RECIPE -> "";
-            case NO_INPUTS -> " (nothing in storage to make it from)";
-            case PACK_FULL -> " (no room in the Builder's pack)";
-            default -> " (" + plan.why().words + ")";
-        });
-        return Result.NOTHING;
+        return ranOut(ctx, project, item, ShortWhy.of(plan.why()), false);
     }
 
     private Result startMaking(Activity.Context ctx, BuildProjects.Project project, MaterialPlanner.Plan plan,
@@ -872,8 +1170,8 @@ final class BuildSiteWork {
         fetchingEach = each;
         emptyHand(ctx);
         MakeBuildMaterialsActivity make = new MakeBuildMaterialsActivity(plan, giver);
-        sub = make;
-        doing(ctx, project, make.line());
+        trip(ctx, make);
+        doing(ctx, project, make.status());
         label(ctx, "build_make");
         return Result.WORKING;
     }
@@ -901,11 +1199,17 @@ final class BuildSiteWork {
     private static int needs(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, Item item,
                              int index) {
         if (BuildSite.doneFromBack(blueprint, project, index)) return 0;
+        SiteTally tally = SiteTally.known(project);
+        int cell = BuildSite.cell(blueprint, project.phase, index);
+        if (tally != null && !tally.visits(cell)) return 0;
         BlockPos local = BuildSite.local(blueprint, project.phase, index);
         BlockState wanted = BuildSite.wanted(blueprint, local);
-        if (wanted == null || wanted.getBlock().asItem() != item) return 0;
+        if (wanted == null || BuildItems.of(wanted) != item) return 0;
+        // Never asks the world for ground that is not loaded: that would load it on the spot.
+        if (!ctx.level().hasChunkAt(project.origin.offset(local))) return 0;
         BuildSite.Need need = BuildSite.need(ctx.level(), project.origin.offset(local), wanted, project.phase);
-        return need == BuildSite.Need.NOTHING ? 0 : BlueprintMaterials.itemsPerBlock(wanted);
+        if (need == BuildSite.Need.CLEAR && tally != null && tally.theirs(cell)) return 0;
+        return need == BuildSite.Need.NOTHING || need == BuildSite.Need.TURN ? 0 : BlueprintMaterials.itemsPerBlock(wanted);
     }
 
     private Result tickSub(Activity.Context ctx) {
@@ -916,7 +1220,7 @@ final class BuildSiteWork {
             if (sub instanceof MakeBuildMaterialsActivity make && projectId != null) {
                 // "Making 64 Oak Stairs: crafting" on the order while it works.
                 BuildProjects.Project project = BuildProjects.get(ctx.level().getServer()).byId(projectId);
-                if (project != null) doing(ctx, project, make.line());
+                if (project != null) doing(ctx, project, make.status());
             }
             return Result.WORKING;
         }
@@ -924,6 +1228,15 @@ final class BuildSiteWork {
         Activity done = sub;
         sub = null;
         MAKING.remove(ctx.npc().getUUID());
+        if (status == Activity.Status.FAILED && getsOut(ctx, done)) {
+            // The same cell comes up again, and with it the trip; only the last one, after the end, has no cell.
+            fetching = null;
+            making = null;
+            banking = false;
+            if (finishing) trip(ctx, new DepositActivity());
+            return Result.WORKING;
+        }
+        if (status != Activity.Status.FAILED && !(done instanceof MoveActivity)) forgave = false;
         if (finishing) {
             finishing = false;
             return Result.NOTHING;
@@ -934,10 +1247,7 @@ final class BuildSiteWork {
             making = null;
             // A part made is used; with too few for one block it waits, so a failing station is not tried every tick.
             if (project != null && onHand(ctx, project, item) < fetchingEach) {
-                String why = make.failed().isEmpty() ? "made too few" : make.failed();
-                wait(ctx, project, ctx.level().getGameTime(), "Waiting for: " + name(item) + " (couldn't make it: "
-                        + why + ")");
-                return Result.NOTHING;
+                return ranOut(ctx, project, item, make.failed() == ShortWhy.NONE ? ShortWhy.TOO_LITTLE : make.failed(), true);
             }
         }
         if (done instanceof MoveActivity) {
@@ -945,26 +1255,25 @@ final class BuildSiteWork {
                 arrivedFor = target;
                 cameTo = walkingTo;
             } else if (steppingCloser) noCloserFor = target;      // no way there: from here, or from further off
-            else if (project != null) defer(ctx, project);
+            else if (project != null) defer(ctx, project, PutOff.OUT_OF_REACH);
             steppingCloser = false;
             target = null;
             return Result.WORKING;
         }
-        if (done instanceof FetchFromStorageActivity && fetching != null) {
+        if (done instanceof FetchFromStorageActivity fetch && fetching != null) {
             Item item = fetching;
             fetching = null;
             int have = project == null ? 0 : onHand(ctx, project, item);
             if (have < fetchingEach && project != null) {
-                wait(ctx, project, ctx.level().getGameTime(), "Waiting for: " + name(item)
-                        + (have == 0 ? " (couldn't take any from storage)" : " (not enough in storage)"));
-                return Result.NOTHING;
+                return ranOut(ctx, project, item, fetch.failure() == ChestActivity.Failure.UNREACHABLE ? ShortWhy.FAR_STORAGE
+                        : ShortWhy.TOO_LITTLE, true);
             }
         }
         if (done instanceof DepositActivity && banking) {
             banking = false;
             // Nothing went in (no storage, or every chest full): trying again at once would loop.
             if (!ctx.npc().getInventory().hasEmptySlot() && project != null) {
-                wait(ctx, project, ctx.level().getGameTime(), "The pack is full and storage has no room");
+                wait(ctx, project, ctx.level().getGameTime(), BuildStatus.of(BuildStatus.Kind.FULL));
                 return Result.NOTHING;
             }
         }
@@ -974,12 +1283,85 @@ final class BuildSiteWork {
     /** A full pack goes to storage with the usual deposit. {@code fetchingFor} stays in the pack. */
     private Result bank(Activity.Context ctx, @Nullable Item fetchingFor) {
         diary(ctx, "BUILDER pack full: taking it to storage");
-        sub = fetchingFor == null ? new DepositActivity()
-                : DepositActivity.only(stack -> !stack.isEmpty() && !stack.is(fetchingFor)
-                        && !VillageItemOwnership.isVillagerFood(stack));
+        trip(ctx, fetchingFor == null ? new DepositActivity()
+                : DepositActivity.only(stack -> !stack.isEmpty() && !BuildItems.does(stack.getItem(), fetchingFor)
+                        && !VillageItemOwnership.isVillagerFood(stack)));
         banking = true;
         label(ctx, "build_deposit");
         return Result.WORKING;
+    }
+
+    // =========================================================================
+    // Never shut in by his own work (plan round 1a, 12-28)
+    // =========================================================================
+
+    private boolean onSite(BlockPos feet) {
+        return site != null && site.isInside(feet);
+    }
+
+    /**
+     * Off to storage or a station. The map hears of the blocks he has just put down only after ten quiet seconds, so
+     * it is told now (a small piece of map, nothing when no block changed): he walked into his own new wall, pushed
+     * at it for eight seconds and gave the chest up for three minutes.
+     */
+    private void trip(Activity.Context ctx, Activity trip) {
+        sub = trip;
+        if (!WalkFeel.buildFree) return;
+        ctx.mgr().updateMapNow();
+        if (trip instanceof ChestActivity chest) chest.blameSpot(this::onSite);
+        else if (trip instanceof MakeBuildMaterialsActivity make) make.blameSpot(this::onSite);
+    }
+
+    /** A trip that failed while he still stands on his site: true when the way is free now and it can be tried again. */
+    private boolean getsOut(Activity.Context ctx, Activity trip) {
+        if (!WalkFeel.buildFree || !onSite(NavGraph.feetCell(ctx.npc()))) return false;
+        ChestActivity.Failure why = trip instanceof ChestActivity chest ? chest.failure()
+                : trip instanceof MakeBuildMaterialsActivity make ? make.tripFailure() : ChestActivity.Failure.NONE;
+        if (why == ChestActivity.Failure.STUCK) return setDown(ctx);
+        if (why != ChestActivity.Failure.NO_STORAGE || forgave) return false;
+        // What he wants is there, but every chest with it is written off: by a hungry look for food while he was shut in,
+        // say. Once, until a trip goes well.
+        forgave = true;
+        return ctx.brain().forgetUnreachableChests();
+    }
+
+    /**
+     * An inspection he could not walk to. The second in a row from his own site: he is shut in there (an order that waits
+     * sends him on no trip that would find it out). True when he stands beside the site now.
+     */
+    boolean walkFailed(Activity.Context ctx) {
+        if (!WalkFeel.buildFree || !onSite(NavGraph.feetCell(ctx.npc()))) {
+            failedWalks = 0;
+            return false;
+        }
+        ctx.mgr().updateMapNow();
+        if (++failedWalks < 2) return false;
+        failedWalks = 0;
+        return setDown(ctx);
+    }
+
+    /** Stands him beside his site, where he can walk to storage; false when there is no such spot (he stays put). */
+    private boolean setDown(Activity.Context ctx) {
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null || site == null) return false;
+        List<BlockPos> doors = new ArrayList<>();
+        for (Building building : ctx.mgr().getBuildings()) {
+            if (building instanceof StorageBuilding storage && storage.isValid()) doors.add(storage.getDoorPos());
+        }
+        String from = ctx.npc().blockPosition().toShortString();
+        if (!ctx.model().setDownOutside(graph, site, doors)) {
+            diary(ctx, "BUILDER shut in on the site at " + from + ", with no free spot beside it");
+            return false;
+        }
+        ctx.brain().forgetUnreachableChests();
+        noCloserFor = null;
+        noNearerFor = null;
+        arrivedFor = null;
+        String to = ctx.npc().blockPosition().toShortString();
+        diary(ctx, "BUILDER shut in on the site at " + from + ": now beside it at " + to);
+        DynamicVillages.LOGGER.info("[Builder] {} was shut in on its site at {}; now beside it at {}",
+                ctx.npc().getName().getString(), from, to);
+        return true;
     }
 
     // =========================================================================
@@ -1240,7 +1622,8 @@ final class BuildSiteWork {
 
     /** Nobody works this order now (it waits), or this Builder waits on its own for it. */
     private static boolean waits(Activity.Context ctx, BuildProjects.Project project, long now) {
-        return project.waitUntil > now || project.builderWaits.getOrDefault(ctx.npc().getUUID(), 0L) > now;
+        return project.waitUntil > now || project.builderWaits.getOrDefault(ctx.npc().getUUID(), 0L) > now
+                || project.outOf && !project.paused && !arrived(ctx, project, now);
     }
 
     /** Nobody else holds this end: never held, run out, or this Builder's own. */
@@ -1265,11 +1648,11 @@ final class BuildSiteWork {
     /** The cell the other Builder has started on, or -1. */
     private int partnerCell(Activity.Context ctx, BuildProjects.Project project, long now) {
         Claim other = partner(ctx, project, now);
-        return other == null ? -1 : other.cell();
+        return other == null || other.phase() != project.phase ? -1 : other.cell();
     }
 
     private void hold(Activity.Context ctx, UUID project, long now) {
-        CLAIMS.put(new Hold(project, end), new Claim(ctx.npc().getUUID(), now + CLAIM_TICKS, working));
+        CLAIMS.put(new Hold(project, end), new Claim(ctx.npc().getUUID(), now + CLAIM_TICKS, working, begunPhase));
     }
 
     /** The cell it has started on (-1: none), kept in its hold at once, so the other end leaves it. */
@@ -1280,7 +1663,7 @@ final class BuildSiteWork {
         Hold hold = new Hold(projectId, end);
         Claim claim = CLAIMS.get(hold);
         if (claim != null && claim.villager().equals(ctx.npc().getUUID())) {
-            CLAIMS.put(hold, new Claim(claim.villager(), claim.until(), cell));
+            CLAIMS.put(hold, new Claim(claim.villager(), claim.until(), cell, begunPhase));
         }
     }
 
@@ -1289,9 +1672,18 @@ final class BuildSiteWork {
         return end == End.FRONT ? project.cursor : project.back;
     }
 
+    /** The markers were sent back to a gap by the other Builder while this one worked: its marker is not at its cell. */
+    private boolean sentElsewhere(BuildProjects.Project project) {
+        return begunPhase >= 0 && (begunPhase != project.phase || begun != mark(project));
+    }
+
+    /** Done with the marker's cell: on to the next one. */
     private void advance(BuildProjects.Project project) {
+        boolean elsewhere = sentElsewhere(project);
+        begunPhase = -1;
+        if (elsewhere) return;
         if (end == End.FRONT) project.cursor++;
-        else project.back--;
+        else BuildSite.doneAtBack(project);
     }
 
     @Nullable
@@ -1301,10 +1693,11 @@ final class BuildSiteWork {
             End free = freeEnd(ctx, project, dimension, now);
             if (free == null) continue;
             projectId = project.id;
+            site = BoundingBox.fromCorners(project.origin, project.max()).inflatedBy(1);
             end = free;
             working = -1;
+            begunPhase = -1;
             lastLayer = -1;
-            lastSentProgress = project.progress;
             arrivedFor = null;
             hold(ctx, project.id, now);
             diary(ctx, "BUILDER working on " + project.name + " at " + project.origin.toShortString()
@@ -1324,6 +1717,7 @@ final class BuildSiteWork {
         projectId = null;
         end = End.FRONT;
         working = -1;
+        begunPhase = -1;
         pauseUntil = 0;
         standSpots = null;
     }
@@ -1332,11 +1726,11 @@ final class BuildSiteWork {
      * This Builder waits 30 s for this order (short of blocks, a chest or room in its way); the other
      * Builder, if any, carries on, and the order shows the wait only when nobody else builds it.
      */
-    private void wait(Activity.Context ctx, BuildProjects.Project project, long now, String why) {
+    private void wait(Activity.Context ctx, BuildProjects.Project project, long now, BuildStatus why) {
         project.builderWaits.put(ctx.npc().getUUID(), now + WAIT_TICKS);
         // Asked before release, which forgets its end.
         if (partner(ctx, project, now) == null) status(ctx, project, why);
-        else diary(ctx, "BUILDER " + project.name + " (waits alone): " + why);
+        else diary(ctx, "BUILDER " + project.name + " (waits alone): " + why.text());
         emptyHand(ctx);
         target = null;
         action = null;
@@ -1344,7 +1738,7 @@ final class BuildSiteWork {
     }
 
     /** Nobody works this order for 30 s: a pass that changed nothing. */
-    private void waitAll(Activity.Context ctx, BuildProjects.Project project, long now, String why) {
+    private void waitAll(Activity.Context ctx, BuildProjects.Project project, long now, BuildStatus why) {
         project.waitUntil = now + WAIT_TICKS;
         status(ctx, project, why);
         emptyHand(ctx);
@@ -1353,14 +1747,21 @@ final class BuildSiteWork {
         release(ctx);
     }
 
-    /** What it is doing, on the order's line; with the other end held too, "Building (2 Builders)". */
-    private void doing(Activity.Context ctx, BuildProjects.Project project, String text) {
-        status(ctx, project, partner(ctx, project, ctx.level().getGameTime()) == null ? text : "Building (2 Builders)");
+    /** What it is doing, on the order's line; with the other end held too, "Building (2 Builders)". And what he goes on without. */
+    private void doing(Activity.Context ctx, BuildProjects.Project project, BuildStatus status) {
+        if (partner(ctx, project, ctx.level().getGameTime()) != null) status = BuildStatus.of(BuildStatus.Kind.PAIR);
+        boolean building = status.kind() == BuildStatus.Kind.BUILDING || status.kind() == BuildStatus.Kind.PAIR;
+        status(ctx, project, building ? stillNeeded(ctx, project, status) : status);
     }
 
     /** Puts this Builder's cell off to the next pass and moves its marker on. */
-    private void defer(Activity.Context ctx, BuildProjects.Project project) {
-        project.deferred++;
+    private void defer(Activity.Context ctx, BuildProjects.Project project, PutOff why) {
+        SiteTally tally = SiteTally.known(project);
+        if (tally != null && !sentElsewhere(project)) {
+            project.deferred++;
+            tally.putOff(ctx.level(), project.phase, mark(project), why);
+            tally.publish(ctx.level().getServer());
+        }
         advance(project);
         working(ctx, -1);
         // On the next pass he looks for a spot again: by then there may be a floor to stand on.
@@ -1369,54 +1770,47 @@ final class BuildSiteWork {
         BuildProjects.get(ctx.level().getServer()).touched();
     }
 
-    private void status(Activity.Context ctx, BuildProjects.Project project, String text) {
-        if (text.equals(project.status)) return;
-        project.status = text;
+    private void status(Activity.Context ctx, BuildProjects.Project project, BuildStatus status) {
+        if (status.equals(project.status)) return;
+        project.status = status;
         BuildProjects.get(ctx.level().getServer()).touched();
-        diary(ctx, "BUILDER " + project.name + ": " + text);
+        diary(ctx, "BUILDER " + project.name + ": " + status.text());
         BuildOrders.changed(ctx.level().getServer(), project.villageId);
-        lastSentProgress = project.progress;
+        SiteTally tally = SiteTally.known(project);
+        if (tally != null) tally.sentNow();
     }
 
-    private void progress(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint) {
-        int now = BuildSite.progress(blueprint, project.phase,
-                project.cursor + BuildSite.cellsDoneFromBack(blueprint, project));
-        if (now == project.progress) return;
-        project.progress = now;
-        BuildProjects.get(ctx.level().getServer()).touched();
-        if (Math.abs(now - lastSentProgress) >= 5) {
-            lastSentProgress = now;
-            BuildOrders.changed(ctx.level().getServer(), project.villageId);
-        }
-    }
-
-    private Result finish(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, int skipped) {
+    /** All of it stands, or all that he could do: the order goes to the desk's finished ones, with the cells he left out. */
+    private Result finish(Activity.Context ctx, BuildProjects.Project project, Blueprint blueprint, SiteTally tally) {
         MinecraftServer server = ctx.level().getServer();
         BuildProjects projects = BuildProjects.get(server);
         if (partner(ctx, project, ctx.level().getGameTime()) != null) FINISHED_WITH_PARTNER.add(project.id);
-        projects.remove(project.id);
+        ServerPlayer orderer = project.orderedBy == null ? null : server.getPlayerList().getPlayer(project.orderedBy);
+        projects.finish(project, tally.wrong(), project.orderedBy == null || orderer != null);
+        boolean whole = project.missed.length == 0;
         PLANS_READ.values().removeIf(read -> read.project().equals(project.id));
         if (!projects.fileUsed(project.fileHash)) ProjectBlueprints.forget(project.fileHash);
         release(ctx);
         emptyHand(ctx);
         ctx.mgr().updateMapNow();
-        String message = "The Builder finished " + project.name
-                + (skipped > 0 ? " (" + skipped + (skipped == 1 ? " block" : " blocks") + " could not go in)." : ".");
+        String message = BuildOrders.finishedMessage(project, false);
         diary(ctx, "BUILDER " + message);
         DynamicVillages.LOGGER.info("[Builder] {} at {}", message, project.origin.toShortString());
-        ServerPlayer orderer = project.orderedBy == null ? null : server.getPlayerList().getPlayer(project.orderedBy);
         if (orderer != null) orderer.displayClientMessage(Component.literal(message), false);
+        ctx.level().playSound(null, ctx.npc().getX(), ctx.npc().getY(), ctx.npc().getZ(),
+                whole ? SoundEvents.VILLAGER_CELEBRATE : SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 1.0F, 1.0F);
         BuildOrders.changed(server, project.villageId);
+        if (whole) DiaryWork.count(ctx, "RAISED", 1);
         // All of it stands: he takes a step back and looks at it, before anything else (poses go first in tick).
         Vec3 middle = middle(project, blueprint);
         double far = LOOK_BACK_BLOCKS + Math.max(blueprint.sizeX(), blueprint.sizeZ()) / 2.0;
-        if (WalkFeel.buildMoves && skipped == 0
+        if (WalkFeel.buildMoves && whole
                 && ctx.npc().position().multiply(1, 0, 1).distanceToSqr(middle.multiply(1, 0, 1)) < far * far) {
             poses.moment(ctx.npc(), VillagerAnimationState.BUILDER_PROUD, middle);
         }
         // Leftovers, dug-up blocks too, go to storage; with nothing to bank, no walk.
         if (DepositActivity.countDepositable(ctx) > 0) {
-            sub = new DepositActivity();
+            trip(ctx, new DepositActivity());
             finishing = true;
             label(ctx, "build_deposit");
             return Result.WORKING;
@@ -1431,7 +1825,7 @@ final class BuildSiteWork {
     private void animate(Activity.Context ctx) {
         BlockPos pos = target;
         if (pos == null) return;
-        VillagerAnimationState pose = action == BuildSite.Need.CLEAR ? VillagerAnimationState.MINE
+        VillagerAnimationState pose = action != BuildSite.Need.PLACE ? VillagerAnimationState.MINE
                 : pos.getY() < ctx.npc().getBlockY() ? VillagerAnimationState.PLANT : VillagerAnimationState.FORGE;
         ctx.npc().setAnimation(pose);
         if (WalkFeel.buildMoves) poses.face(ctx.npc(), pos);
@@ -1483,13 +1877,13 @@ final class BuildSiteWork {
         else ctx.npc().holdDisplayItem(new ItemStack(item), until);
     }
 
-    /** The village's blocks it carries, the ones it dug up included. */
+    /** The village's blocks it carries that do for {@code item}, the ones it dug up included. */
     private static int carried(Activity.Context ctx, Item item) {
         InventoryManager pack = ctx.npc().getInventory();
         int count = 0;
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack stack = pack.getSlot(i);
-            if (stack.is(item) && pack.mayUseAsMaterial(stack)) count += stack.getCount();
+            if (BuildItems.does(stack.getItem(), item) && pack.mayUseAsMaterial(stack)) count += stack.getCount();
         }
         return count;
     }
@@ -1499,7 +1893,8 @@ final class BuildSiteWork {
         return carried(ctx, item) + GivenBlocks.get(ctx.level().getServer()).count(project.villageId, item);
     }
 
-    private static void take(Activity.Context ctx, Item item, int amount) {
+    /** Uses up to {@code amount} of exactly this item from the pack. How many it was. */
+    private static int take(Activity.Context ctx, Item item, int amount) {
         InventoryManager pack = ctx.npc().getInventory();
         int left = amount;
         for (int i = 0; i < InventoryManager.SIZE && left > 0; i++) {
@@ -1509,6 +1904,7 @@ final class BuildSiteWork {
             pack.reduceSlot(i, used);
             left -= used;
         }
+        return amount - left;
     }
 
     private static String name(Item item) {

@@ -39,6 +39,7 @@ import static com.alex.test.ui.screen.StorageUi.inside;
 public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDeskMenu> {
     static final int PAD = 8, HEADER_H = 28;
     private static final int TAB_GAP = 8, TAB_W = 84, MIN_TAB_W = 64;
+    private static final String TITLE = "Builder's desk";
     /** Gap around the Build tab in its full window view. */
     private static final int FULL_MARGIN = 4;
 
@@ -70,12 +71,16 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         titleLabelY = -1000;
         inventoryLabelY = -1000;
         build = new BuilderDeskBuildTab(menu);
-        build.onOrdered(() -> {
-            build.releaseGpu();
-            tab = Tab.PROJECTS;
-        });
         settings = new BuilderDeskSettingsTab(menu);
         projects = new BuilderDeskProjectsTab(menu);
+        // The new order, picked, with what the server said about it.
+        build.onOrdered((order, message) -> {
+            build.setFullView(false);
+            build.releaseGpu();
+            tab = Tab.PROJECTS;
+            projects.select(order);
+            projects.notice(true, message);
+        });
         // Show on map: the Build tab takes the theme building, with the village map showing.
         themes = new BuilderDeskThemesTab(menu, (entry, blueprint, materials, guess, prepared) -> {
             build.showTheme(entry, blueprint, materials, guess, prepared);
@@ -87,6 +92,9 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         imageWidth = Math.min(600, width - 16);
         imageHeight = Math.min(350, height - 16);
         super.init();
+        // After another screen (a recipe viewer) lay over the desk: that closed it, see removed().
+        build.reopen();
+        themes.reopen();
         EditBox search = addRenderableWidget(new EditBox(font, 0, 0, BuilderDeskBuildTab.LIST_W - 12, 16,
                 Component.literal("Search blueprints")));
         search.setHint(Component.literal("Search..."));
@@ -121,16 +129,21 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         return leftPos + imageWidth - PAD;
     }
 
+    /** Closer together in a narrow window, so "Projects" still fits on its tab. */
+    private int tabGap() {
+        return imageWidth < 440 ? TAB_GAP / 2 : TAB_GAP;
+    }
+
     private int tabWidth() {
-        int room = tabsRight() - (leftPos + PAD + 20 + 80 + TAB_GAP);
+        int room = tabsRight() - (leftPos + PAD + 20 + font.width(TITLE) + tabGap());
         int count = Tab.values().length;
-        return Math.max(MIN_TAB_W, Math.min(TAB_W, (room - (count - 1) * TAB_GAP) / count));
+        return Math.max(MIN_TAB_W, Math.min(TAB_W, (room - (count - 1) * tabGap()) / count));
     }
 
     private int tabX(Tab target) {
         int count = Tab.values().length;
-        int start = tabsRight() - count * tabWidth() - (count - 1) * TAB_GAP;
-        return start + target.ordinal() * (tabWidth() + TAB_GAP);
+        int start = tabsRight() - count * tabWidth() - (count - 1) * tabGap();
+        return start + target.ordinal() * (tabWidth() + tabGap());
     }
 
     private int bodyLeft() { return leftPos + PAD; }
@@ -155,9 +168,9 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         graphics.fill(x - 2, y - 2, x + imageWidth + 2, y + imageHeight + 2, OUTER);
         graphics.fill(x, y, x + imageWidth, y + imageHeight, PANEL);
         graphics.renderFakeItem(new ItemStack(Items.BRICKS), x + PAD, y + 6);
-        int titleWidth = tabX(Tab.BUILD) - TAB_GAP - (x + PAD + 20);
+        int titleWidth = tabX(Tab.BUILD) - tabGap() - (x + PAD + 20);
         // Just "Builder's desk": the villager's name and level were clutter.
-        graphics.drawString(font, StorageUi.trim(font, "Builder's desk", titleWidth), x + PAD + 20, y + 10,
+        graphics.drawString(font, StorageUi.trim(font, TITLE, titleWidth), x + PAD + 20, y + 10,
                 TEXT, false);
         for (Tab target : Tab.values()) {
             int tx = tabX(target), width = tabWidth();
@@ -181,9 +194,14 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         projects.answer(reply);
     }
 
-    /** The server's answer to Give or a take back (see {@link BuildOrderClient#notice}). */
+    /** The server's answer to a button (see {@link BuildOrderClient#notice}), on the tab that is open. */
     void notice(boolean ok, String message) {
-        projects.notice(ok, message);
+        switch (tab) {
+            case PROJECTS -> projects.notice(ok, message);
+            case THEMES -> themes.notice(ok, message);
+            // The Settings tab has no line for it: it waits on the Build tab.
+            case BUILD, SETTINGS -> build.notice(ok, message);
+        }
     }
 
     /** Every header control looks the same: bordered, icon and label centred, green when selected. */
@@ -276,6 +294,7 @@ public final class BuilderDeskScreen extends AbstractContainerScreen<BuilderDesk
         if (tab == Tab.BUILD && build.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (tab == Tab.THEMES && themes.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         if (tab == Tab.PROJECTS && projects.mouseScrolled(mouseX, mouseY, scrollY)) return true;
+        if (tab == Tab.SETTINGS && settings.mouseScrolled(mouseX, mouseY, scrollY)) return true;
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 

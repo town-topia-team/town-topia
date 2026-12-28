@@ -18,7 +18,8 @@ class BlacksmithBalanceTest {
     }
 
     @Test
-    void aBusyDayIsSixIronTools() {
-        assertEquals(BlacksmithBalance.FULL_DAY_POINTS, 6 * BlacksmithBalance.craftPoints(2), 0.001);
+    void twoIronToolsOrOneDiamondToolIsAFullDay() {
+        assertEquals(BlacksmithBalance.FULL_DAY_POINTS, 2 * BlacksmithBalance.craftPoints(ForgeOrderBook.TIER_IRON), 0.001);
+        assertEquals(BlacksmithBalance.FULL_DAY_POINTS, BlacksmithBalance.craftPoints(ForgeOrderBook.TIER_DIAMOND), 0.001);
     }
 }

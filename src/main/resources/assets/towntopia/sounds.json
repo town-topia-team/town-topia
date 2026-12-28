@@ -286,5 +286,11 @@
   "toller_rumble": { "sounds": [ { "name": "towntopia:toller/rumble", "attenuation_distance": 32 } ] },
   "toller_calling": { "subtitle": "subtitles.dynamicvillages.toller_calling", "sounds": [ { "name": "towntopia:toller/calling", "attenuation_distance": 32 } ] },
   "called_woken": { "subtitle": "subtitles.dynamicvillages.called_woken", "sounds": [ "towntopia:toller/gasp" ] },
-  "toller_march": { "sounds": [ { "name": "towntopia:toller/march_drum", "stream": true } ] }
+  "toller_march": { "sounds": [ { "name": "towntopia:toller/march_drum", "stream": true } ] },
+  "villager_snore": {
+    "subtitle": "subtitles.dynamicvillages.villager_snore",
+    "sounds": [
+      { "name": "minecraft:entity.fox.sleep", "type": "event" }
+    ]
+  }
 }

@@ -378,7 +378,7 @@ public final class StorageRoomMenu extends AbstractContainerMenu implements NpcU
         if (!found && limit >= 0) rows.add(new StorageRoomPayloads.OverviewRow(item, 0, 0, limit));
         StorageRoomPayloads.OverviewStatus old = overview();
         overview = new StorageRoomPayloads.OverviewStatus(frameId, old.roomUsed(), old.roomSlots(), old.villageUsed(),
-                old.villageSlots(), old.rooms(), old.bins(), old.binItems(), rows);
+                old.villageSlots(), old.rooms(), old.bins(), old.binItems(), rows, old.main());
     }
 
     /** The client's copy after a row edit; the server's next status replaces it. */

@@ -15,7 +15,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -74,7 +78,7 @@ final class DigSiteRefill {
 
     /**
      * Grows one block back: the land's soil for its depth, or its stone deep down
-     * ({@link DigWorld#refillBlock}).
+     * ({@link DigWorld#refillBlock}). What stood there drops at the druid's feet.
      *
      * @return 1 when a ladder rung was grown over (the druid takes it back to
      *         storage, as mine torches), else 0
@@ -84,8 +88,17 @@ final class DigSiteRefill {
         BlockState grown = DigWorld.refillBlock(level, site, pos,
                 DigSites.stoneIsCut(ctx.mgr(), site, level.getGameTime()),
                 new DigWorld(level).open(pos.getX(), pos.getY() - 1, pos.getZ()));
-        int rung = level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.LadderBlock ? 1 : 0;
+        BlockState old = level.getBlockState(pos);
+        int rung = old.getBlock() instanceof net.minecraft.world.level.block.LadderBlock ? 1 : 0;
+        // A torch, sign or rail somebody left in there: laid at the druid's feet, still, as one that rolled back into
+        // the pit would be buried by the next block.
+        List<ItemStack> left = rung > 0 || old.isAir() || !level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)
+                ? List.of() : Block.getDrops(old, level, pos, level.getBlockEntity(pos));
         level.setBlock(pos, grown, 3);
+        for (ItemStack drop : left) {
+            if (drop.isEmpty()) continue;
+            level.addFreshEntity(new ItemEntity(level, ctx.npc().getX(), ctx.npc().getY(), ctx.npc().getZ(), drop, 0, 0, 0));
+        }
         ctx.mgr().noteBlockChanged(pos);
         DruidEffects.mineBlockGrown(level, pos, grown);
         return rung;

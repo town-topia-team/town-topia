@@ -61,6 +61,11 @@ final class PoseRate {
     static boolean replay(NpcEntity entity, GeoBone[] bones) {
         StandIn.Kept kept = KEPT.get(entity);
         if (kept == null || kept.bones != bones) return false;
+        // Lying a moment ago and standing now, or the other way round (out of bed, into bed): a pose made for the
+        // one is nonsense on the other, and it would show, turned a quarter over, until this villager's next turn.
+        if (kept.newerPosture != entity.getPose()) return false;
+        // Sitting down on a chair: drawn away from the seat by an amount that goes with this very moment's pose (ChairArrival).
+        if (entity.chairArrival().slides(entity.tickCount) || entity.chairRise().slides(entity.tickCount)) return false;
         int frame = VillagerFrameStats.frame();
         int since = frame - kept.newerFrame;
         // Drawn twice this frame (the shader shadow pass first): the same pose again.
@@ -84,8 +89,11 @@ final class PoseRate {
             kept = new StandIn.Kept(bones);
             KEPT.put(entity, kept);
         }
+        // Up from lying or down from standing since the last pose: nothing to blend from, as in replay.
+        net.minecraft.world.entity.Pose posture = entity.getPose();
         boolean fresh = kept.newerFrame == Integer.MIN_VALUE || frame - kept.newerFrame >= 2 * every
-                || frame <= kept.newerFrame || stuttered(kept);
+                || frame <= kept.newerFrame || stuttered(kept) || kept.newerPosture != posture;
+        kept.newerPosture = posture;
         if (!fresh) {
             float[] swap = kept.older;
             kept.older = kept.newer;

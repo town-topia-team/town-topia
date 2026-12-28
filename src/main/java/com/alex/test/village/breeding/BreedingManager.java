@@ -14,6 +14,7 @@ import com.alex.test.village.building.HouseBuilding;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.stats.FoodCatalog;
+import com.alex.test.village.stats.MealVariety;
 import com.alex.test.village.stats.VillagerStats;
 import com.alex.test.village.villagers.child.ChildAssignmentHandler;
 import com.alex.test.village.villagers.core.Profession;
@@ -121,7 +122,7 @@ public final class BreedingManager {
         List<VillagerModel> willing = findWillingParents(members);
         if (willing.size() < MIN_WILLING_PARENTS) return false;
         lastAttemptGameTime = now;
-        if (level.random.nextFloat() >= BIRTH_CHANCE) return false;
+        if (level.random.nextFloat() >= birthChance(willing)) return false;
 
         NpcEntity child = DynamicVillages.NPC.get().create(level);
         if (child == null) return false;
@@ -148,6 +149,7 @@ public final class BreedingManager {
             member.brain().remember(MemoryTopic.CELEBRATION, level);
         }
 
+        com.alex.test.village.brain.DiaryNews.born(level, child, List.of(willing.get(0).puppet(), willing.get(1).puppet()));
         VillageLog.record(village, level, VillageLog.Kind.BIRTH,
                 Tr.c("log.dynamicvillages.birth", "%s and %s had a baby",
                         parentName(willing.get(0)), parentName(willing.get(1))),
@@ -158,6 +160,14 @@ public final class BreedingManager {
                 shortId(),
                 before, before + 1, consumed.getCount());
         return true;
+    }
+
+    /** Better odds when both parents lived on different dishes lately (MealVariety). */
+    private float birthChance(List<VillagerModel> parents) {
+        for (VillagerModel parent : parents.subList(0, MIN_WILLING_PARENTS)) {
+            if (parent.brain().needs().diet.differentDishes() < MealVariety.WELL_FED) return BIRTH_CHANCE;
+        }
+        return MealVariety.BIRTH_CHANCE_WELL_FED;
     }
 
     private static Component parentName(VillagerModel parent) {

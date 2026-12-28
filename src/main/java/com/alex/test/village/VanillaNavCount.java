@@ -59,7 +59,9 @@ public final class VanillaNavCount {
         /** Kidnapped villager led to the raid camp (RaidManager). */
         CAPTIVE("captive"),
         /** Night Peddler walking to his dark spot or running off (NightPeddlerEntity, 12-19). */
-        PEDDLER("peddler");
+        PEDDLER("peddler"),
+        /** Iron golem keeping a villager company, bringing a flower or going to a door (village/golem). */
+        GOLEM("golem");
 
         final String label;
 

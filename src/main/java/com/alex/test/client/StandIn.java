@@ -51,6 +51,8 @@ final class StandIn {
         int olderFrame, newerFrame = Integer.MIN_VALUE;
         /** When the newer pose was made (System.nanoTime); only {@link PoseRate} uses it. */
         long newerNanos;
+        /** Whether the body lay (in a bed) or stood when the newer pose was made; only {@link PoseRate} uses it. */
+        net.minecraft.world.entity.Pose newerPosture;
 
         Kept(GeoBone[] bones) {
             this.bones = bones;

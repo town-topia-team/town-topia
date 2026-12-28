@@ -21,8 +21,8 @@ import java.util.List;
  *
  * <p>Only the main dish of each meal is remembered, the last
  * {@value #MEALS_REMEMBERED} of them. Something not among them is a treat
- * (+2); the same food over and over gets dull, down to -3. A favourite never
- * gets dull and adds +2; the disliked food costs 2.
+ * (+2); the same food over and over gets dull, down to -3. Eating the
+ * favourite never gets dull and adds +2; the disliked food costs 2.
  */
 public final class DietMemory {
 
@@ -53,9 +53,27 @@ public final class DietMemory {
     @Nullable public Item favourite() { return favourite; }
     @Nullable public Item disliked() { return disliked; }
 
+    /** Its favourite food, when none of the remembered meals was that: what it would love to have again. */
+    @Nullable
+    public Item missedFavourite() {
+        return favourite == null || recent.contains(favourite) ? null : favourite;
+    }
+
     /** Main dishes of the remembered meals, oldest first. */
     public List<Item> recent() {
         return List.copyOf(recent);
+    }
+
+    /** Main dishes remembered, at most {@link #MEALS_REMEMBERED}. */
+    public int mealsRemembered() {
+        return recent.size();
+    }
+
+    /** Different real dishes among them ({@link FoodCatalog#isRealMeal}): what {@link MealVariety} goes by. */
+    public int differentDishes() {
+        java.util.Set<Item> dishes = new java.util.HashSet<>();
+        for (Item item : recent) if (FoodCatalog.isRealMeal(item)) dishes.add(item);
+        return dishes.size();
     }
 
     public int timesEaten(Item item) {
@@ -64,7 +82,7 @@ public final class DietMemory {
         return count;
     }
 
-    /** Novelty or boredom for {@code item} as the next main dish. */
+    /** Novelty or boredom when {@code item} is eaten as the main dish; for choosing one, {@link #adjustment}. */
     public float varietyJoy(Item item) {
         if (item == favourite) return 0f;
         return noveltyJoy(item);
@@ -76,7 +94,8 @@ public final class DietMemory {
      */
     public float noveltyJoy(Item item) {
         return switch (timesEaten(item)) {
-            case 0 -> NEW_FOOD_JOY;
+            // A raw carrot is never a treat, or carrots would beat the bread every other day.
+            case 0 -> FoodCatalog.isUncooked(item) ? 0f : NEW_FOOD_JOY;
             case 1 -> 0f;
             case 2 -> -1f;
             case 3 -> -2f;
@@ -90,9 +109,13 @@ public final class DietMemory {
         return 0f;
     }
 
-    /** Everything this villager's history and tastes add to {@code item} as a main dish. */
+    /**
+     * How much it feels like having {@code item} next: what it packs, eats first and hopes the cook
+     * makes. Here a favourite gets dull too: else its owner had it at every meal, and too few
+     * different dishes for {@link MealVariety}. The meal itself keeps its full joy.
+     */
     public float adjustment(Item item) {
-        return varietyJoy(item) + likingJoy(item);
+        return noveltyJoy(item) + likingJoy(item);
     }
 
     public void record(Item item) {

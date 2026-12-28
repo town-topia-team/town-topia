@@ -1,6 +1,9 @@
 package com.alex.test.village.villagers.miner.behavior;
 
 import com.alex.test.village.VillagerModel;
+import com.alex.test.animation.BuilderMove;
+import com.alex.test.animation.FarmMove;
+import com.alex.test.animation.FarmShow;
 import com.alex.test.animation.MinerSwing;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -175,7 +178,13 @@ public final class MinerActivity extends WorkActivity {
     public static final int TORCH_LIGHT_LEVEL = 8;
 
     /** Ticks one plug takes: one swing with the cobblestone in hand, which is set as it comes down. */
-    public static final int PLUG_TICKS = 10;
+    public static final int PLUG_TICKS = 20;
+    /** The Builder's moves set the block down in that time when they play this much faster (BuilderPoses.FIRST_SPEED). */
+    private static final float PLUG_SPEED = 1.16f;
+    /** Work ticks until the bucket is full, and the whole scoop: dipped in low, held up to it high. By the clips (tools/farm). */
+    private static final int DIP_FULL_TICK = FarmShow.LEAD_IN + 10, DIP_TICKS = 24, BAIL_FULL_TICK = FarmShow.LEAD_IN + 4, BAIL_TICKS = 15;
+    /** The full bucket stays in his hand this long after. */
+    private static final int BUCKET_SHOWN_TICKS = 12;
 
     /** Degrees a tick he turns to the block he starts on: half round within the swing's blend in. */
     private static final float SQUARE_UP_TURN = 25f;
@@ -314,6 +323,9 @@ public final class MinerActivity extends WorkActivity {
     private float swingSpeed = 1f;
     /** The last hit is in and the block is out; what is left of {@link #workTimer} is him getting the pickaxe out. */
     private boolean followingThrough;
+    /** The plug in hand is a scoop with the bucket, full {@link #scoopedAt} ticks into it. */
+    private boolean scooping;
+    private int scoopedAt;
     /** A job ended this tick: the swing goes on into the next tick, which may start the next block. */
     private boolean jobJustEnded;
     /** The swing is still running from the block before, in time with the count here: a next one just carries on with it. */
@@ -429,6 +441,8 @@ public final class MinerActivity extends WorkActivity {
 
     /** Whether the current face is a block to set (or scoop out) rather than one to break. */
     private boolean facePlug;
+    /** A block to plug with is drawn in his hands ({@link #beginPlug}); and the next one from his other side. */
+    private boolean plugShown, plugOtherSide;
 
     /**
      * Ore holes dug below the corridor floor, filled back in once the vein
@@ -476,9 +490,10 @@ public final class MinerActivity extends WorkActivity {
     // =========================================================================
 
     /**
-     * One tick of the shift, and then the pose. MINE is let go one tick after a job ends, not on the tick:
-     * the next block is chosen on that next tick, and the swing goes on through it. The cracks go whenever
-     * the block they are on is not being hit.
+     * One tick of the shift, and then the pose. It is let go one tick after a job ends, not on the tick:
+     * the next block is chosen on that next tick, and the swing goes on through it. Setting a block and scooping
+     * count too: those poses hold the legs, and he would slide off to his next block in them. The cracks go
+     * whenever the block they are on is not being hit.
      */
     @Override
     protected Status doTick(Context ctx) {
@@ -487,9 +502,14 @@ public final class MinerActivity extends WorkActivity {
             jobJustEnded = false;
         } else if (workTimer <= 0) {
             swingRunning = false;
-            if (ctx.npc().getAnimation() == VillagerAnimationState.MINE) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            VillagerAnimationState pose = ctx.npc().getAnimation();
+            if (pose == VillagerAnimationState.MINE || pose == VillagerAnimationState.FARM_DIP
+                    || pose == VillagerAnimationState.FARM_BAIL || pose.isBuilderPlacing()) {
+                ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+            }
         }
         if (cracked != null && (workTimer <= 0 || !cracked.equals(face))) clearCracks(ctx);
+        if (workTimer <= 0 || !facePlug) dropPlugBlock(ctx);
         return status;
     }
 
@@ -633,6 +653,7 @@ public final class MinerActivity extends WorkActivity {
         backfillPits(ctx);
         releaseMine(ctx);
         clearCracks(ctx);
+        dropPlugBlock(ctx);
         endJob();
         jobJustEnded = false;
         swingRunning = false;
@@ -644,6 +665,12 @@ public final class MinerActivity extends WorkActivity {
     @Override
     public boolean isMovingPhase() {
         return move != null;
+    }
+
+    /** Not while it digs its own way out: a new session would start that from the beginning. */
+    @Override
+    public boolean canRunAnErrand(Context ctx) {
+        return trappedSince < 0 && allowsRoutineInterruption();
     }
 
     /** Partway through breaking (or plugging) a block: it finishes that, then it turns to the player. */
@@ -1227,7 +1254,7 @@ public final class MinerActivity extends WorkActivity {
     }
 
     /** How fast the server really runs, 1 = as it should: a busy one is slower than the screens, and the swing with it. */
-    private static float pace(Context ctx) {
+    public static float pace(Context ctx) {
         float tick = ctx.level().tickRateManager().millisecondsPerTick();
         return Math.clamp(tick / Math.max(tick, ctx.level().getServer().getAverageTickTimeNanos() / 1_000_000f), 0.3f, 1f);
     }
@@ -1261,13 +1288,45 @@ public final class MinerActivity extends WorkActivity {
         startJob(PLUG_TICKS);
         blockTicks = PLUG_TICKS;
         swingRunning = false;
-        // A prop, not a real block: plugs cost nothing. A real cobblestone in
-        // hand belongs to nobody, so the villager threw it on the ground as
-        // equipment it may not hold -- one dropped block for every plug.
-        ctx.npc().holdDisplayItem(new ItemStack(Items.COBBLESTONE),
-                ctx.level().getGameTime() + PLUG_TICKS + 5);
+        scooping = false;
+        pausedBefore = ctx.level().getGameTime() - ctx.clock();
         lookAt(ctx, face);
-        ctx.npc().startMinerSwing((VillagerAnimationState.WORK_BLEND_TICKS + MinerSwing.HIT_TICK) / (float) PLUG_TICKS);
+        NpcEntity npc = ctx.npc();
+        if (scoopRatherThanPlug(ctx, face, wayOut(ctx))) {
+            // The Farmer's bucket moves: dipped in at his feet, or held up to what stands higher; of that one only the
+            // scooping up, not the tipping out after. The clip draws the bucket; the full one in hand (a prop, as the
+            // block below) tells it water from lava, and he has it a moment longer.
+            scooping = true;
+            boolean high = face.getY() > NavGraph.feetCell(npc).getY();
+            boolean lava = ctx.level().getFluidState(face).is(FluidTags.LAVA);
+            scoopedAt = high ? BAIL_FULL_TICK : DIP_FULL_TICK;
+            workTimer = blockTicks = high ? BAIL_TICKS : DIP_TICKS;
+            npc.holdDisplayItem(new ItemStack(lava ? Items.LAVA_BUCKET : Items.WATER_BUCKET),
+                    ctx.level().getGameTime() + BUCKET_SHOWN_TICKS);
+            npc.startFarmShow(high ? VillagerAnimationState.FARM_BAIL : VillagerAnimationState.FARM_DIP,
+                    FarmShow.pack(ctx.level().getGameTime(), PLUG_TICKS, npc.nextFarmCount(),
+                            npc.isSad() ? FarmMove.Mood.SAD : FarmMove.Mood.PLAIN, false, false));
+            return;
+        }
+        // Set into the hole with both hands, or thrown when it is out of reach: the Builder's moves, which draw the block
+        // themselves. Drawn only, plugs cost nothing. (A real cobblestone in hand belongs to nobody, so he threw it on
+        // the ground as equipment he may not hold: one dropped block for every plug.)
+        npc.clearDisplayItem();
+        BlockPos feet = NavGraph.feetCell(npc);
+        int dx = face.getX() - feet.getX(), dy = face.getY() - feet.getY(), dz = face.getZ() - feet.getZ();
+        var pick = BuilderMove.pickStanding(dx, dy, dz, plugOtherSide, npc.getYRot());
+        plugOtherSide = !plugOtherSide;
+        plugShown = true;
+        if (pick.move().isThrow()) workTimer = blockTicks = PLUG_TICKS + BuilderMove.flightExtra(dx, dy, dz);
+        npc.setBuildLoad(Blocks.COBBLESTONE.defaultBlockState(), face);
+        npc.startWorkAnimation(pick.move().state, PLUG_SPEED);
+    }
+
+    /** The block of a plug is no longer in his hands: it is in, or he was called off. */
+    private void dropPlugBlock(Context ctx) {
+        if (!plugShown) return;
+        plugShown = false;
+        ctx.npc().setBuildLoad(null, null);
     }
 
     private static void lookAt(Context ctx, BlockPos pos) {
@@ -1316,7 +1375,8 @@ public final class MinerActivity extends WorkActivity {
 
     private void tickMining(Context ctx) {
         if (followingThrough) {
-            ctx.npc().setAnimation(VillagerAnimationState.MINE);
+            if (scooping) ctx.npc().extendDisplayItem(ctx.level().getGameTime() + BUCKET_SHOWN_TICKS);
+            else ctx.npc().setAnimation(VillagerAnimationState.MINE);
             if (--workTimer <= 0) {
                 endJob();
                 jobJustEnded = true;
@@ -1362,6 +1422,10 @@ public final class MinerActivity extends WorkActivity {
             face = null;
             return;
         }
+        if (facePlug && ctx.level().getGameTime() - ctx.clock() != pausedBefore) {
+            beginPlug(ctx);                                // paused halfway: his arms dropped, so he sets it from the start
+            return;
+        }
         if (!facePlug && (ctx.level().getGameTime() - ctx.clock() != pausedBefore
                 || ctx.npc().getAnimation() != VillagerAnimationState.MINE)) {
             // Paused mid-block (a cleric tending him, a song): his arms dropped and the hits on screen no
@@ -1373,17 +1437,21 @@ public final class MinerActivity extends WorkActivity {
         workedTicks++;
         // Held every tick, as the farmer does: MINE is a timed state and would
         // otherwise drop back to idle partway through a long block.
-        ctx.npc().setAnimation(VillagerAnimationState.MINE);
+        if (!facePlug) ctx.npc().setAnimation(VillagerAnimationState.MINE);
         lookAt(ctx, face);
         squareUp(ctx.npc(), face, !facePlug && workedTicks <= SQUARE_UP_TICKS && isStepable(ctx, NavGraph.feetCell(ctx.npc())));
 
         if (facePlug) {
-            if (workTimer > 0) return;
+            if (scooping) ctx.npc().extendDisplayItem(ctx.level().getGameTime() + BUCKET_SHOWN_TICKS);
+            if (workTimer > 0 && !(scooping && workedTicks >= scoopedAt)) return;
             plug(ctx, face);
             face = null;
             facePlug = false;
-            endJob();
-            jobJustEnded = true;
+            followingThrough = workTimer > 0;              // the full bucket still comes up
+            if (!followingThrough) {
+                endJob();
+                jobJustEnded = true;
+            }
             return;
         }
         // Out of time with the screens: started over as he lifts the pickaxe out, where the swing goes up anyway

@@ -2,6 +2,7 @@ package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
 import com.alex.test.network.MayorTradePayloads;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import com.alex.test.village.claims.ClaimLock;
 import com.alex.test.village.claims.ClaimRank;
 import com.alex.test.village.claims.ClaimRights;
@@ -58,27 +59,16 @@ final class LandTab extends MayorPart {
 
     enum Section { MAP, PEOPLE, RIGHTS, PROTECT }
 
-    /** The section buttons, where the Settings tab has its two. */
-    private static final int SECTION_Y = 61;
-    /** Where the map and the People list start, under the section buttons. */
-    private static final int CONTENT_Y = SECTION_Y + SUBNAV_H + 6;
-    /** One chunk on the map, in GUI pixels: as big as the body's height allows, within these. */
-    private static final int MAX_CELL = 8;
-    private static final int MIN_CELL = CartographerSwitch.ON ? 2 : 3;
     /** Space round the map and between the map and the column beside it. */
     private static final int GAP = 6;
     /** The column beside the map never gets narrower than this; the map shrinks first. */
     private static final int SIDE_MIN_W = 112;
-    private static final int RESAMPLE_TICKS = 40;
-    private static final int UNLOADED = 0xFF1C1C1C;
-    private static final int NEIGHBOUR_EDGE = 0xFFB8B8B8;
-    private static final int PAUSED_EDGE = 0xFF6E6E6E;
-    /** The edge of a village's whole border, where it reaches past the land its claim locks. */
-    private static final int WORKED_EDGE = 0xFF8A6D2C;
-    private static final int OWNER_CARD_H = 36;
+    /** A card beside the map: its lines this far apart, and the space round them. */
+    private static final int CARD_LINE = 11;
+    private static final int CARD_PAD = 7;
     private static final int MAP_BUTTON_H = 16;
     private static final int LINE_H = 11;
-    /** The People list's rows. */
+    /** A People row's face, name and buttons stand in this height, in the middle of the row. */
     private static final int ROW_H = 20;
     private static final int ROW_STEP = 22;
     private static final int RANK_BUTTON_W = 58;
@@ -100,15 +90,10 @@ final class LandTab extends MayorPart {
     private static final int GRID_LABEL_MIN = 96;
     private static final int GRID_COL_MAX = 48;
     private static final int GRID_CELL_W = 34;
-    /** A grid row: as tall as the body allows, within these. */
-    private static final int GRID_ROW_MAX = 20;
-    private static final int GRID_ROW_MIN = 10;
     /**
      * The Protection page: a Settings-style row per guard (icon, title, one line, On/Off at the right), as tall as the
-     * body allows within these, GAP apart. Icon and button sit the same 6 in from each side.
+     * page allows, GAP apart. Icon and button sit the same 6 in from each side.
      */
-    private static final int GUARD_CARD_MIN = 22;
-    private static final int GUARD_CARD_MAX = 40;
     private static final int GUARD_EDGE = 6;
     private static final int GUARD_TEXT_X = 28;
     private static final int GUARD_BUTTON_W = RULE_TOGGLE_W;
@@ -118,13 +103,9 @@ final class LandTab extends MayorPart {
             ClaimRank.VISITOR, ClaimRank.HOSTILE);
 
     private Section section = Section.MAP;
-    /** Where "Open the village map" was drawn last: {x, y, width, height}. */
-    private int[] mapButton = {0, 0, 0, 0};
-    /** The ground per chunk of the view, row by row, {@link #groundSub} x {@link #groundSub} colours each. */
-    @Nullable private int[] ground;
-    private int groundSub;
+    /** Where "Open the village map" was drawn last. */
+    private Box mapButton = new Box(0, 0, 0, 0);
     private int ticks;
-    private int peopleScroll;
     /** The listed player picked for Hand over; null for none. */
     @Nullable private UUID picked;
     /** Hand over / Give up was clicked once and waits for the second click until this tick (0 = not waiting). */
@@ -147,17 +128,12 @@ final class LandTab extends MayorPart {
 
     private record Row(Kind kind, @Nullable UUID id, String name, ClaimRank rank) {}
 
-    final ScrollList peopleList = new ScrollList() {
+    final CardList peopleList = new CardList(1, ROW_STEP) {
         @Override public boolean shown() { return screen.tab() == MayorStatsScreen.Tab.LAND && section == Section.PEOPLE; }
-        @Override public int x() { return left() + CONTENT_X + GAP; }
-        @Override public int y() { return top() + CONTENT_Y; }
-        @Override public int width() { return listW(true); }
-        @Override public int height() { return peopleListH(); }
-        @Override public boolean sideBar() { return true; }
-        @Override public int scroll() { return peopleScroll; }
-        @Override public void setScroll(int value) { peopleScroll = value; }
-        @Override public int maxScroll() { return Math.max(0, rows().size() - visibleRows()); }
-        @Override public int thumbHeight() { return peopleThumbH(rows().size()); }
+        @Override Box area() {
+            return new Box(innerX(), top() + pageY(), innerW(), Math.max(ROW_STEP + 2, listBottom() - pageY()));
+        }
+        @Override int size() { return rows().size(); }
     };
 
     LandTab(MayorStatsScreen screen) {
@@ -166,12 +142,13 @@ final class LandTab extends MayorPart {
 
     /** The tab was clicked open: read the ground again on the next frame. */
     void opened() {
-        ground = null;
+        screen.map().refresh();
     }
 
-    /** While the tab shows: chunks load and blocks change, so the ground is read again every 2 s. */
+    /** While the tab shows. */
     void tick() {
-        if (++ticks % RESAMPLE_TICKS == 0) ground = null;
+        ticks++;
+        screen.map().tick();
     }
 
     // ---------------------------------------------------------------------
@@ -197,7 +174,7 @@ final class LandTab extends MayorPart {
     }
 
     EditBox makeNameBox() {
-        EditBox box = new EditBox(font, left() + CONTENT_X + GAP, top() + CONTENT_Y, 100, CONTROL_H,
+        EditBox box = new EditBox(font, innerX(), top() + pageY(), 100, CONTROL_H,
                 Tr.c("screen.dynamicvillages.mayor.land.name_box", "Player name"));
         box.setHint(Tr.c("screen.dynamicvillages.mayor.land.name_hint", "Type a player's name..."));
         box.setMaxLength(16);
@@ -225,16 +202,14 @@ final class LandTab extends MayorPart {
             if (reply == VillageClaims.PeopleReply.HANDED_OVER) picked = null;
         }
         if (waiting && ticks - waitingSince > WAIT_TICKS) waiting = false;
-        int x = left() + CONTENT_X + GAP;
         if (land == null) {
-            drawEmpty(graphics, left() + CONTENT_X, top() + BODY_Y, contentW(), bodyH(),
+            Box body = layout().body().moved(left(), top());
+            drawEmpty(graphics, body.x(), body.y(), body.w(), body.h(),
                     Tr.s("screen.dynamicvillages.mayor.land.no_land", "This village has no land yet"));
             return;
         }
-        int y = top() + SECTION_Y;
         for (Section each : Section.values()) {
-            drawSegment(graphics, sectionX(x, each), y, sectionW(), section == each, sectionLabel(each, land),
-                    mouseX, mouseY);
+            drawBarButton(graphics, sectionButton(each), null, sectionLabel(each, land), section == each, mouseX, mouseY);
         }
         switch (section) {
             case MAP -> renderMapPage(graphics, land, mouseX, mouseY);
@@ -244,14 +219,8 @@ final class LandTab extends MayorPart {
         }
     }
 
-    /** The section buttons share the row, 8 apart. */
-    private int sectionW() {
-        int count = Section.values().length;
-        return (innerW() - 8 * (count - 1)) / count;
-    }
-
-    private int sectionX(int x, Section target) {
-        return x + target.ordinal() * (sectionW() + 8);
+    private Box sectionButton(Section target) {
+        return barButton(target.ordinal(), Section.values().length);
     }
 
     private static String sectionLabel(Section target, LandView land) {
@@ -264,133 +233,45 @@ final class LandTab extends MayorPart {
         };
     }
 
-    /** The dark body's height on this screen (the Land page keeps the window's height). */
-    private int bodyH() {
-        return screen.frameHeight() - CONTENT_X - BODY_Y;
+    /** Where each section's page starts under the buttons, from the window's top. */
+    private int pageY() {
+        return layout().below(layout().bar()).y();
     }
 
-    /** The bottom of what the tab may draw on, from the window's top, GAP above the body's edge. */
+    /** The bottom of what the tab may draw on, from the window's top. */
     private int innerBottom() {
-        return screen.frameHeight() - CONTENT_X - GAP;
+        return layout().content().bottom();
     }
 
     // ---------------------------------------------------------------------
     // Map page
     // ---------------------------------------------------------------------
 
+    /** The page: all the sections have, down to the bottom margin. */
+    private Box page() {
+        return belowBox(barBox());
+    }
+
+    /** As high as the page, in the land's own proportions; the column beside it keeps its least width. */
+    private Box mapBox(LandView land) {
+        Box page = page();
+        return VillageMap.fit(land, new Box(page.x(), page.y(), page.w() - SIDE_MIN_W - blockGap(), page.h()));
+    }
+
     private void renderMapPage(GuiGraphics graphics, LandView land, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + GAP;
-        int y = top() + CONTENT_Y;
-        LandView.Square view = land.view();
-        int cell = cell(view);
-        int mapW = view.widthChunks() * cell + 2;
-        int mapH = view.depthChunks() * cell + 2;
-        drawMap(graphics, land, view, cell, x, y, mapW, mapH, mouseX, mouseY);
-        int sideX = x + mapW + GAP;
-        drawSide(graphics, land, sideX, y, x + innerW() - sideX, mouseX, mouseY);
-    }
-
-    private int cell(LandView.Square view) {
-        int cells = Math.max(view.widthChunks(), view.depthChunks());
-        int room = Math.min(innerBottom() - CONTENT_Y, innerW() - SIDE_MIN_W - GAP) - 2;
-        return Math.max(MIN_CELL, Math.min(MAX_CELL, room / Math.max(1, cells)));
-    }
-
-    private void drawMap(GuiGraphics graphics, LandView land, LandView.Square view, int cell,
-                         int x, int y, int mapW, int mapH, int mouseX, int mouseY) {
-        drawListFrame(graphics, x, y, mapW, mapH);
-        int mx = x + 1;
-        int my = y + 1;
-        int width = view.widthChunks();
-        int depth = view.depthChunks();
-        if (ground == null || groundSub != subFor(cell) || ground.length != width * depth * groundSub * groundSub) {
-            readGround(view, subFor(cell));
+        Box page = page();
+        Box map = mapBox(land);
+        screen.map().draw(graphics, land, map, List.of());
+        int[] chunk = VillageMap.chunkAt(land, map, mouseX, mouseY);
+        if (chunk != null) {
+            LocalPlayer player = Minecraft.getInstance().player;
+            screen.setDeferredTooltip(tooltipLines(mapTip(land, chunk[0], chunk[1],
+                    VillageMap.on(land, map, land.townHall(), mouseX, mouseY),
+                    player != null && VillageMap.on(land, map, player.blockPosition(), mouseX, mouseY),
+                    !VillageMap.loaded(chunk[0], chunk[1]))));
         }
-        int sub = groundSub;
-        int subPx = cell / sub;
-        for (int cz = 0; cz < depth; cz++) {
-            for (int cx = 0; cx < width; cx++) {
-                boolean ours = land.square().contains(view.minX() + cx, view.minZ() + cz);
-                boolean worked = !ours && land.border().contains(view.minX() + cx, view.minZ() + cz);
-                for (int sz = 0; sz < sub; sz++) {
-                    for (int sx = 0; sx < sub; sx++) {
-                        int colour = ground[((cz * width + cx) * sub + sz) * sub + sx];
-                        // Land outside this village is drawn darker, so its square stands out; its worked ring
-                        // (a border bigger than its lock) a little less dark.
-                        if (worked) colour = shade(colour, 0.75f);
-                        else if (!ours) colour = shade(colour, 0.5f);
-                        int px = mx + cx * cell + sx * subPx;
-                        int py = my + cz * cell + sz * subPx;
-                        int w = sx == sub - 1 ? cell - sx * subPx : subPx;
-                        int h = sz == sub - 1 ? cell - sz * subPx : subPx;
-                        graphics.fill(px, py, px + w, py + h, colour);
-                    }
-                }
-            }
-        }
-        for (LandView.Neighbour neighbour : land.neighbours()) {
-            int edge = neighbour.paused() ? PAUSED_EDGE : NEIGHBOUR_EDGE;
-            if (!neighbour.border().equals(neighbour.square())) {
-                drawEdge(graphics, neighbour.border(), view, cell, mx, my, shade(edge, 0.6f));
-            }
-            drawEdge(graphics, neighbour.square(), view, cell, mx, my, edge);
-        }
-        if (land.hasWorkedRing()) drawEdge(graphics, land.border(), view, cell, mx, my, WORKED_EDGE);
-        drawEdge(graphics, land.square(), view, cell, mx, my, GOLD);
-
-        int hallX = mapX(land.townHall().getX(), view, cell, mx);
-        int hallY = mapY(land.townHall().getZ(), view, cell, my);
-        drawMarker(graphics, hallX, hallY, GOLD);
-        LocalPlayer player = Minecraft.getInstance().player;
-        int youX = Integer.MIN_VALUE;
-        int youY = Integer.MIN_VALUE;
-        if (player != null) {
-            youX = mapX(player.getBlockX(), view, cell, mx);
-            youY = mapY(player.getBlockZ(), view, cell, my);
-            if (inside(youX, youY, mx, my, mapW - 2, mapH - 2)) drawMarker(graphics, youX, youY, TEXT);
-        }
-
-        if (inside(mouseX, mouseY, mx, my, mapW - 2, mapH - 2)) {
-            int chunkX = view.minX() + (mouseX - mx) / cell;
-            int chunkZ = view.minZ() + (mouseY - my) / cell;
-            boolean onHall = Math.abs(mouseX - hallX) <= 3 && Math.abs(mouseY - hallY) <= 3;
-            boolean onYou = Math.abs(mouseX - youX) <= 3 && Math.abs(mouseY - youY) <= 3;
-            boolean unloaded = ground[(((mouseY - my) / cell * width + (mouseX - mx) / cell) * sub) * sub] == UNLOADED;
-            screen.setDeferredTooltip(tooltipLines(mapTip(land, chunkX, chunkZ, onHall, onYou, unloaded)));
-        }
-    }
-
-    /** The map's x for a block's x (its middle). */
-    private static int mapX(int blockX, LandView.Square view, int cell, int mx) {
-        return mx + Math.floorDiv((blockX - (view.minX() << 4)) * cell + cell / 2, 16);
-    }
-
-    private static int mapY(int blockZ, LandView.Square view, int cell, int my) {
-        return my + Math.floorDiv((blockZ - (view.minZ() << 4)) * cell + cell / 2, 16);
-    }
-
-    /** A 5 x 5 dot with a dark rim, centred on the spot, like a map marker. */
-    private static void drawMarker(GuiGraphics graphics, int x, int y, int colour) {
-        graphics.fill(x - 2, y - 2, x + 3, y + 3, OUTER);
-        graphics.fill(x - 1, y - 1, x + 2, y + 2, colour);
-    }
-
-    /** A square's edge, one pixel inside its outer chunks; a side cut off by the map's edge is left out. */
-    private static void drawEdge(GuiGraphics graphics, LandView.Square square, LandView.Square view, int cell,
-                                 int mx, int my, int colour) {
-        if (!square.overlaps(view)) return;
-        int minX = Math.max(square.minX(), view.minX());
-        int maxX = Math.min(square.maxX(), view.maxX());
-        int minZ = Math.max(square.minZ(), view.minZ());
-        int maxZ = Math.min(square.maxZ(), view.maxZ());
-        int x0 = mx + (minX - view.minX()) * cell;
-        int x1 = mx + (maxX - view.minX() + 1) * cell;
-        int y0 = my + (minZ - view.minZ()) * cell;
-        int y1 = my + (maxZ - view.minZ() + 1) * cell;
-        if (square.minX() >= view.minX()) graphics.fill(x0, y0, x0 + 1, y1, colour);
-        if (square.maxX() <= view.maxX()) graphics.fill(x1 - 1, y0, x1, y1, colour);
-        if (square.minZ() >= view.minZ()) graphics.fill(x0, y0, x1, y0 + 1, colour);
-        if (square.maxZ() <= view.maxZ()) graphics.fill(x0, y1 - 1, x1, y1, colour);
+        int sideX = map.right() + blockGap();
+        drawSide(graphics, land, new Box(sideX, page.y(), page.right() - sideX, page.h()), mouseX, mouseY);
     }
 
     private Component[] mapTip(LandView land, int chunkX, int chunkZ, boolean onHall, boolean onYou, boolean unloaded) {
@@ -446,98 +327,112 @@ final class LandTab extends MayorPart {
         return null;
     }
 
-    /** The column beside the map: owner, land, where you are, how many people, the key. */
-    private void drawSide(GuiGraphics graphics, LandView land, int x, int y, int w, int mouseX, int mouseY) {
+    /**
+     * The column beside the map, ending level with the page: the owner, the land, where you are, the Cartographer's
+     * map (when that job is in the game) and the key. The key and the button keep their height, the cards share the rest.
+     */
+    private void drawSide(GuiGraphics graphics, LandView land, Box side, int mouseX, int mouseY) {
         LocalPlayer player = Minecraft.getInstance().player;
         UUID me = me();
         boolean owned = land.ownerId() != null;
+        int gap = blockGap();
 
-        // Owner card.
-        graphics.fill(x, y, x + w, y + OWNER_CARD_H, PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + w - 1, y + OWNER_CARD_H - 1, ROW);
-        drawFace(graphics, land.ownerId(), x + 6, y + 10, 16);
-        int tx = x + 28;
-        int tw = w - 32;
-        graphics.drawString(font, trim(rankWord(ClaimRank.OWNER), tw), tx, y + 5, MUTED, false);
-        graphics.drawString(font, trim(owned ? land.ownerName()
-                : Tr.s("screen.dynamicvillages.mayor.land.nobody", "Nobody yet"), tw), tx, y + 15, owned ? TEXT : MUTED, false);
-        if (owned && me != null) {
-            ClaimRank mine = land.rankOf(me);
-            graphics.drawString(font, trim(youAre(mine), tw), tx, y + 25, rankColour(mine), false);
-            if (land.isVisitor(me) && inside(mouseX, mouseY, x, y, w, OWNER_CARD_H)) {
+        Box key = keyBox(land, side);
+        drawKey(graphics, key, land.hasWorkedRing());
+        Box cards = new Box(side.x(), side.y(), side.w(), key.y() - gap - side.y());
+        if (CartographerSwitch.ON) {
+            Box button = new Box(side.x(), key.y() - gap - MAP_BUTTON_H, side.w(), MAP_BUTTON_H);
+            drawMapButton(graphics, land, button, mouseX, mouseY);
+            cards = new Box(side.x(), side.y(), side.w(), button.y() - gap - side.y());
+        }
+
+        ClaimRank mine = me == null ? ClaimRank.VISITOR : land.rankOf(me);
+        Component third = !land.claimsOn()
+                ? Component.literal(Tr.s("screen.dynamicvillages.mayor.land.claims_off", "Claims are off")).withColor(DENIED)
+                : owned && me != null ? Component.literal(youAre(mine)).withColor(rankColour(mine)) : null;
+        Box card = MayorLayout.shareDown(cards, 0, 3, gap);
+        drawCard(graphics, card, 28, rankWord(ClaimRank.OWNER), owned ? land.ownerName()
+                : Tr.s("screen.dynamicvillages.mayor.land.nobody", "Nobody yet"), third, true);
+        drawFace(graphics, land.ownerId(), card.x() + 6, card.y() + (card.h() - 16) / 2, 16);
+        if (inside(mouseX, mouseY, card)) {
+            if (!land.claimsOn()) {
+                screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.claims_off_tip",
+                        "Claims are off in this world, so\nnobody's land is kept safe.\nAn operator can turn them on\nwith /villager claim on."))));
+            } else if (owned && me != null && land.isVisitor(me)) {
                 screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.visiting_tip",
                         "Only the owner can change this village.\nYou can look at Info, Land and Log."))));
             }
         }
 
-        // The land and where you are.
-        int ly = y + OWNER_CARD_H + 6;
-        String size = Tr.s("screen.dynamicvillages.mayor.land.size", "Land: %s x %s chunks",
-                land.border().widthChunks(), land.border().depthChunks());
-        graphics.drawString(font, trim(size, w), x, ly, TEXT, false);
-        if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
+        card = MayorLayout.shareDown(cards, 1, 3, gap);
+        drawCard(graphics, card, CARD_PAD, Tr.s("screen.dynamicvillages.mayor.land.card_land", "Land"),
+                Tr.s("screen.dynamicvillages.mayor.land.card_size", "%s x %s chunks",
+                        land.border().widthChunks(), land.border().depthChunks()),
+                land.hasWorkedRing() ? Component.literal(Tr.s("screen.dynamicvillages.mayor.land.protected",
+                        "Protected: %s x %s chunks", land.square().widthChunks(), land.square().depthChunks())).withColor(MUTED) : null,
+                false);
+        if (inside(mouseX, mouseY, card)) {
             screen.setDeferredTooltip(tooltipLines(linesOf(land.hasWorkedRing()
-                    ? Tr.s("screen.dynamicvillages.mayor.land.size_tip_worked",
-                            "Everything inside the outer edge,\nfrom the bottom of the world to the sky.\nVillages never overlap.")
+                    ? Tr.s("screen.dynamicvillages.mayor.land.protected_tip",
+                            "The claim locks the land inside the gold edge.\nPast it, up to the outer edge, the villagers work\nthe land, but only their own buildings are locked.")
                     : Tr.s("screen.dynamicvillages.mayor.land.size_tip",
                             "Everything inside the gold edge,\nfrom the bottom of the world to the sky.\nVillages never overlap."))));
         }
-        ly += LINE_H;
-        if (land.hasWorkedRing()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.protected", "Protected: %s x %s chunks",
-                    land.square().widthChunks(), land.square().depthChunks()), w), x, ly, MUTED, false);
-            if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
-                screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.protected_tip",
-                        "The claim locks the land inside the gold edge.\nPast it, up to the outer edge, the villagers work\nthe land, but only their own buildings are locked."))));
-            }
-            ly += LINE_H;
-        }
-        graphics.drawString(font, trim(whereYouAre(land, player), w), x, ly, MUTED, false);
-        ly += LINE_H;
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.people_count", "People listed: %s",
-                land.people().size()), w), x, ly, MUTED, false);
-        ly += LINE_H;
-        if (!land.claimsOn()) {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.claims_off", "Claims are off"), w),
-                    x, ly, DENIED, false);
-            if (inside(mouseX, mouseY, x, ly - 1, w, LINE_H)) {
-                screen.setDeferredTooltip(tooltipLines(linesOf(Tr.s("screen.dynamicvillages.mayor.land.claims_off_tip",
-                        "Claims are off in this world, so\nnobody's land is kept safe.\nAn operator can turn them on\nwith /villager claim on."))));
-            }
-            ly += LINE_H;
-        }
 
-        int keyY = top() + innerBottom() - (land.hasWorkedRing() ? 5 : 4) * LINE_H + 2;
-        if (!CartographerSwitch.ON) {
-            // The key under it all, when the column has room for it.
-            if (keyY >= ly + 4) drawKey(graphics, x, keyY, w, land.hasWorkedRing());
+        card = MayorLayout.shareDown(cards, 2, 3, gap);
+        drawCard(graphics, card, CARD_PAD, Tr.s("screen.dynamicvillages.mayor.land.card_you", "Where you are"),
+                whereYouAre(land, player), null, false);
+    }
+
+    /**
+     * A card with its lines in the middle: what it is, then the fact, then a third line where it is high enough. A
+     * card too low for two lines shows them in one. {@code lastFirst}: with room for two only, the third takes the label's place.
+     */
+    private void drawCard(GuiGraphics graphics, Box card, int inset, String label, String fact, @Nullable Component third,
+                          boolean lastFirst) {
+        graphics.fill(card.x(), card.y(), card.right(), card.bottom(), PANEL_BORDER);
+        graphics.fill(card.x() + 1, card.y() + 1, card.right() - 1, card.bottom() - 1, ROW);
+        int x = card.x() + inset;
+        int w = card.right() - CARD_PAD - x;
+        if (card.h() < 2 * CARD_LINE + 4) {
+            int y = card.y() + (card.h() - 8) / 2;
+            graphics.drawString(font, trim(label, w), x, y, MUTED, false);
+            int factX = x + font.width(label) + 6;
+            graphics.drawString(font, trim(fact, card.right() - CARD_PAD - factX), factX, y, TEXT, false);
             return;
         }
-        // The Cartographer's map, or how to get one.
-        // In a low window it makes itself small, so the key still fits under it.
-        boolean tight = keyY < ly + 3 + MAP_BUTTON_H + 4;
-        int buttonH = tight ? SMALL_BUTTON_H : MAP_BUTTON_H;
-        ly += tight ? 1 : 3;
-        mapButton = new int[] {x, ly, w, buttonH};
-        boolean overMap = inside(mouseX, mouseY, x, ly, w, buttonH);
+        boolean three = third != null && card.h() >= 3 * CARD_LINE + 5;
+        boolean noLabel = third != null && !three && lastFirst;
+        int lines = three ? 3 : 2;
+        int y = card.y() + (card.h() - lines * CARD_LINE + 3) / 2;
+        if (!noLabel) {
+            graphics.drawString(font, trim(label, w), x, y, MUTED, false);
+            y += CARD_LINE;
+        }
+        graphics.drawString(font, trim(fact, w), x, y, TEXT, false);
+        if (three || noLabel) {
+            int colour = third.getStyle().getColor() == null ? MUTED : 0xFF000000 | third.getStyle().getColor().getValue();
+            graphics.drawString(font, trim(third.getString(), w), x, y + CARD_LINE, colour, false);
+        }
+    }
+
+    /** "Open the village map", or how to get one. */
+    private void drawMapButton(GuiGraphics graphics, LandView land, Box button, int mouseX, int mouseY) {
+        mapButton = button;
+        boolean over = inside(mouseX, mouseY, button);
         // From afar, with the Mayor's Book, no other window opens.
         boolean opens = land.mapped() && !menu.byBook();
-        drawSmallButton(graphics, x, ly, w, buttonH,
-                Tr.s("screen.dynamicvillages.mayor.land.open_map", "Open the village map"), GOLD, opens, overMap && opens);
-        if (overMap) {
-            screen.setDeferredTooltip(tooltipLines(linesOf(land.mapped() && menu.byBook()
-                    ? Tr.s("screen.dynamicvillages.mayor.land.map_by_book",
-                            "Visit the Mayor to open the map,\nor right-click the token at the Map Room.")
-                    : land.mapped()
-                    ? Tr.s("screen.dynamicvillages.mayor.land.open_map_tip",
-                            "The map your Cartographer draws:\nfields, trees, buildings and where everyone is.")
-                    : Tr.s("screen.dynamicvillages.mayor.land.no_map_tip",
-                            "This village has no map yet.\nA Cartographer with a Map Room draws one.\nThe Mayor sells both tokens."))));
-        }
-        ly += buttonH;
-
-        // The key under it all, when the column has room for it.
-        if (keyY >= ly + (tight ? 1 : 4)) drawKey(graphics, x, keyY, w, land.hasWorkedRing());
+        drawSmallButton(graphics, button.x(), button.y(), button.w(), button.h(),
+                Tr.s("screen.dynamicvillages.mayor.land.open_map", "Open the village map"), GOLD, opens, over && opens);
+        if (!over) return;
+        screen.setDeferredTooltip(tooltipLines(linesOf(land.mapped() && menu.byBook()
+                ? Tr.s("screen.dynamicvillages.mayor.land.map_by_book",
+                        "Visit the Mayor to open the map,\nor right-click the token at the Map Room.")
+                : land.mapped()
+                ? Tr.s("screen.dynamicvillages.mayor.land.open_map_tip",
+                        "The map your Cartographer draws:\nfields, trees, buildings and where everyone is.")
+                : Tr.s("screen.dynamicvillages.mayor.land.no_map_tip",
+                        "This village has no map yet.\nA Cartographer with a Map Room draws one.\nThe Mayor sells both tokens."))));
     }
 
     private String whereYouAre(LandView land, @Nullable LocalPlayer player) {
@@ -545,35 +440,59 @@ final class LandTab extends MayorPart {
         int chunkX = player.getBlockX() >> 4;
         int chunkZ = player.getBlockZ() >> 4;
         if (land.square().contains(chunkX, chunkZ)) {
-            return Tr.s("screen.dynamicvillages.mayor.land.you_inside", "You: inside the land");
+            return Tr.s("screen.dynamicvillages.mayor.land.at_inside", "Inside the village's land");
         }
         if (land.border().contains(chunkX, chunkZ)) {
-            return Tr.s("screen.dynamicvillages.mayor.land.you_worked", "You: in the worked ring");
+            return Tr.s("screen.dynamicvillages.mayor.land.at_worked", "On worked land, not protected");
         }
         return land.view().contains(chunkX, chunkZ)
-                ? Tr.s("screen.dynamicvillages.mayor.land.you_outside", "You: outside the land")
-                : Tr.s("screen.dynamicvillages.mayor.land.you_far", "You: off the map");
+                ? Tr.s("screen.dynamicvillages.mayor.land.at_outside", "Outside the village's land")
+                : Tr.s("screen.dynamicvillages.mayor.land.at_far", "Off the map");
     }
 
-    private void drawKey(GuiGraphics graphics, int x, int y, int w, boolean worked) {
-        keySquare(graphics, x, y, GOLD);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_village", "This village"), w - 14),
-                x + 14, y, MUTED, false);
-        if (worked) {
-            y += LINE_H;
-            keySquare(graphics, x, y, WORKED_EDGE);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_worked", "Worked, not protected"),
-                    w - 14), x + 14, y, MUTED, false);
+    /** What a mark or an edge on the map means. */
+    private record KeyLine(int colour, boolean mark, String word) {}
+
+    private static List<KeyLine> keyLines(boolean worked) {
+        List<KeyLine> out = new ArrayList<>(List.of(
+                new KeyLine(VillageMap.HALL, true, Tr.s("screen.dynamicvillages.mayor.land.tip_town_hall", "Town Hall")),
+                new KeyLine(VillageMap.YOU, true, Tr.s("screen.dynamicvillages.mayor.land.key_you", "You")),
+                new KeyLine(GOLD, false, Tr.s("screen.dynamicvillages.mayor.land.key_village", "This village")),
+                new KeyLine(VillageMap.NEIGHBOUR_EDGE, false, Tr.s("screen.dynamicvillages.mayor.land.key_other", "Another village"))));
+        if (worked) out.add(new KeyLine(VillageMap.WORKED_EDGE, false,
+                Tr.s("screen.dynamicvillages.mayor.land.key_worked", "Worked, not protected")));
+        return out;
+    }
+
+    /** Two to a row where the words fit, at the column's bottom. */
+    private int keyColumns(Box side) {
+        int half = (side.w() - 2 * CARD_PAD) / 2;
+        for (KeyLine line : keyLines(false)) if (14 + font.width(line.word()) + 4 > half) return 1;
+        return 2;
+    }
+
+    private Box keyBox(LandView land, Box side) {
+        int count = keyLines(land.hasWorkedRing()).size();
+        int columns = keyColumns(side);
+        int h = (count + columns - 1) / columns * CARD_LINE + 2 * CARD_PAD - 3;
+        return new Box(side.x(), side.bottom() - h, side.w(), h);
+    }
+
+    private void drawKey(GuiGraphics graphics, Box box, boolean worked) {
+        graphics.fill(box.x(), box.y(), box.right(), box.bottom(), PANEL_BORDER);
+        graphics.fill(box.x() + 1, box.y() + 1, box.right() - 1, box.bottom() - 1, ROW);
+        int columns = keyColumns(box);
+        int columnW = (box.w() - 2 * CARD_PAD) / columns;
+        List<KeyLine> lines = keyLines(worked);
+        for (int i = 0; i < lines.size(); i++) {
+            KeyLine line = lines.get(i);
+            int x = box.x() + CARD_PAD + i % columns * columnW;
+            int y = box.y() + CARD_PAD + i / columns * CARD_LINE;
+            if (line.mark()) VillageMap.drawMarker(graphics, x + 4, y + 3, line.colour());
+            else keySquare(graphics, x, y, line.colour());
+            int room = i == lines.size() - 1 ? box.right() - CARD_PAD - x : columnW;
+            graphics.drawString(font, trim(line.word(), room - 14), x + 14, y, MUTED, false);
         }
-        keySquare(graphics, x, y + LINE_H, NEIGHBOUR_EDGE);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_other", "Another village"), w - 14),
-                x + 14, y + LINE_H, MUTED, false);
-        drawMarker(graphics, x + 4, y + 2 * LINE_H + 3, GOLD);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.tip_town_hall", "Town Hall"), w - 14),
-                x + 14, y + 2 * LINE_H, MUTED, false);
-        drawMarker(graphics, x + 4, y + 3 * LINE_H + 3, TEXT);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.land.key_you", "You"), w - 14),
-                x + 14, y + 3 * LINE_H, MUTED, false);
     }
 
     /** An empty square in the edge's colour, as the map draws a village's edge. */
@@ -599,25 +518,15 @@ final class LandTab extends MayorPart {
     // People page
     // ---------------------------------------------------------------------
 
-    /** The list's height: down to the owner's controls (and the line above them), or to the note line. */
-    private int peopleListH() {
+    /** The People list's bottom: over the owner's controls (and the line above them), or over the note line. */
+    private int listBottom() {
         LandView land = menu.land();
-        boolean controls = land != null && manages(land);
-        int bottom = controls ? controlsTop() - LINE_H - 3 : innerBottom() - LINE_H - 3;
-        return Math.max(ROW_STEP, bottom - CONTENT_Y);
+        return (land != null && manages(land) ? controlsTop() : innerBottom() + 2) - LINE_H - 3;
     }
 
     /** From the window's top: the typed-name row; Hand over and Give up sit under it. */
     private int controlsTop() {
-        return innerBottom() - CONTROL_H - 4 - CONTROL_H;
-    }
-
-    private int visibleRows() {
-        return Math.max(1, peopleListH() / ROW_STEP);
-    }
-
-    private int peopleThumbH(int count) {
-        return Math.max(18, peopleListH() * visibleRows() / Math.max(1, count));
+        return innerBottom() - CONTROL_H - GAP - CONTROL_H;
     }
 
     /** The list: the owner, the listed players by rank, then (for the owner) who else is online. */
@@ -656,39 +565,21 @@ final class LandTab extends MayorPart {
     }
 
     private void renderPeoplePage(GuiGraphics graphics, LandView land, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + GAP;
-        int listY = top() + CONTENT_Y;
-        int listW = listW(true);
-        int listH = peopleListH();
+        int x = innerX();
         boolean manages = manages(land);
         if (picked != null && land.rankOf(picked) == ClaimRank.VISITOR) picked = null;
         if (handOverUntil != 0 && ticks > handOverUntil) handOverUntil = 0;
         if (giveUpUntil != 0 && ticks > giveUpUntil) giveUpUntil = 0;
 
-        drawListFrame(graphics, x, listY, listW, listH);
+        peopleList.drawFrame(graphics);
         List<Row> rows = rows();
-        int maxScroll = Math.max(0, rows.size() - visibleRows());
-        peopleScroll = Math.min(peopleScroll, maxScroll);
-        int rowX = x + SHOP_CARD_INSET;
-        int rowW = listW - SHOP_CARD_INSET * 2;
-        graphics.enableScissor(x + 1, listY + 1, x + listW - 1, listY + listH - 1);
-        for (int i = 0; i < visibleRows(); i++) {
-            int index = peopleScroll + i;
-            if (index >= rows.size()) break;
-            drawRow(graphics, rows.get(index), rowX, listY + 1 + i * ROW_STEP, rowW, manages, mouseX, mouseY,
-                    inside(mouseX, mouseY, x, listY, listW, listH));
+        for (int i = peopleList.first(); i < peopleList.end(); i++) {
+            drawRow(graphics, rows.get(i), peopleList.card(i), manages, mouseX, mouseY);
         }
-        graphics.disableScissor();
-        if (maxScroll > 0) {
-            int barX = x + listW + SHOP_SCROLLBAR_GAP;
-            int thumbH = peopleThumbH(rows.size());
-            int thumbY = listY + (listH - thumbH) * peopleScroll / maxScroll;
-            graphics.fill(barX, listY, barX + SHOP_SCROLLBAR_W, listY + listH, 0xFF333333);
-            graphics.fill(barX, thumbY, barX + SHOP_SCROLLBAR_W, thumbY + thumbH, 0xFF888888);
-        }
+        peopleList.drawBar(graphics);
 
         // The line under the list: the last answer, else where the ranks' rights are set.
-        drawAnswerLine(graphics, x, listY + listH + 3,
+        drawAnswerLine(graphics, x, top() + listBottom() + 3,
                 Tr.s("screen.dynamicvillages.mayor.land.rights_hint", "What each rank may do is set on the Rights page."));
 
         if (manages) drawControls(graphics, land, x, mouseX, mouseY);
@@ -739,10 +630,12 @@ final class LandTab extends MayorPart {
         return innerW() - gridColW() * GRID_RANKS.size();
     }
 
-    /** Header, eight rows and the answer line fit above the body's bottom (rows shrink on a small window). */
-    private int gridRowStep() {
-        int room = innerBottom() - CONTENT_Y - GRID_HEADER_H - LINE_H - 2;
-        return Math.max(GRID_ROW_MIN, Math.min(GRID_ROW_MAX, room / ClaimRights.ROWS.size()));
+    /** One act's row: they share the page under the rank words, over the line at the bottom. */
+    private Box gridRow(int row) {
+        Box page = page();
+        int y = page.y() + GRID_HEADER_H;
+        return MayorLayout.shareDown(new Box(page.x(), y, page.w(), page.bottom() - LINE_H - GAP - y + 3),
+                row, ClaimRights.ROWS.size(), 2);
     }
 
     private int gridCellW() {
@@ -755,11 +648,10 @@ final class LandTab extends MayorPart {
     }
 
     private void renderRightsPage(GuiGraphics graphics, LandView land, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + GAP;
-        int y = top() + CONTENT_Y;
+        int x = innerX();
+        int y = top() + pageY();
         int colW = gridColW();
         int labelW = gridLabelW();
-        int step = gridRowStep();
         int cellW = gridCellW();
         boolean manages = manages(land);
         ClaimRights rights = land.rights();
@@ -770,13 +662,12 @@ final class LandTab extends MayorPart {
             graphics.drawString(font, word, cx + (colW - font.width(word)) / 2, y + 2, MUTED, false);
             if (inside(mouseX, mouseY, cx, y, colW, GRID_HEADER_H)) screen.setDeferredTooltip(tooltipLines(rankTip(rank)));
         }
-        int rowsY = y + GRID_HEADER_H;
-        int h = step - 2;
-        // The switches sit inside the row's frame like a Settings row's button; flush on a small window.
-        int inset = Math.max(0, Math.min(2, (h - 10) / 2));
         for (int row = 0; row < ClaimRights.ROWS.size(); row++) {
             ClaimLock.Act act = ClaimRights.ROWS.get(row);
-            int ry = rowsY + row * step;
+            int ry = gridRow(row).y();
+            int h = gridRow(row).h();
+            // The switches sit inside the row's frame like a Settings row's button; flush on a small window.
+            int inset = Math.max(0, Math.min(2, (h - 10) / 2));
             graphics.fill(x, ry, x + innerW(), ry + h, PANEL_BORDER);
             graphics.fill(x + 1, ry + 1, x + innerW() - 1, ry + h - 1, ROW);
             graphics.drawString(font, trim(actLabel(act), labelW - 10), x + 6, ry + (h - 8) / 2, TEXT, false);
@@ -796,7 +687,7 @@ final class LandTab extends MayorPart {
         }
         String hint = sharedHint(land, manages,
                 Tr.s("screen.dynamicvillages.mayor.land.rights_click", "Click Yes or No to change it. Owner and Hostile are fixed."));
-        drawAnswerLine(graphics, x, rowsY + ClaimRights.ROWS.size() * step + 2, hint);
+        drawAnswerLine(graphics, x, page().bottom() - 8, hint);
     }
 
     /** The Rights and Protection pages' line: nobody owns it, claims are off, the owner's own hint, or who may change it. */
@@ -824,15 +715,11 @@ final class LandTab extends MayorPart {
     // Protection page (round 10)
     // ---------------------------------------------------------------------
 
-    /** A guard's row: title and one line, centred top to bottom; shorter on a small window. */
-    private int guardCardH() {
-        int count = LandGuard.Kind.values().length;
-        int room = innerBottom() - CONTENT_Y - LINE_H - GAP - GAP * (count - 1);
-        return Math.max(GUARD_CARD_MIN, Math.min(GUARD_CARD_MAX, room / count));
-    }
-
-    private int guardCardY(LandGuard.Kind kind) {
-        return top() + CONTENT_Y + kind.ordinal() * (guardCardH() + GAP);
+    /** A guard's row: they share the page, over the line at the bottom. */
+    private Box guardCard(LandGuard.Kind kind) {
+        Box page = page();
+        return MayorLayout.shareDown(new Box(page.x(), page.y(), page.w(), page.h() - 8 - GAP),
+                kind.ordinal(), LandGuard.Kind.values().length, GAP);
     }
 
     private int guardButtonX(int x) {
@@ -840,19 +727,17 @@ final class LandTab extends MayorPart {
     }
 
     private int guardButtonY(LandGuard.Kind kind) {
-        return guardCardY(kind) + (guardCardH() - GUARD_BUTTON_H) / 2;
+        return guardCard(kind).y() + (guardCard(kind).h() - GUARD_BUTTON_H) / 2;
     }
 
     private void renderGuardsPage(GuiGraphics graphics, LandView land, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + GAP;
-        int cardH = guardCardH();
+        int x = innerX();
         boolean manages = manages(land);
         int bx = guardButtonX(x);
         int textW = bx - GUARD_EDGE - (x + GUARD_TEXT_X);
-        int bottom = top() + CONTENT_Y;
         for (LandGuard.Kind kind : LandGuard.Kind.values()) {
-            int cy = guardCardY(kind);
-            bottom = cy + cardH;
+            int cy = guardCard(kind).y();
+            int cardH = guardCard(kind).h();
             graphics.fill(x, cy, x + innerW(), cy + cardH, PANEL_BORDER);
             graphics.fill(x + 1, cy + 1, x + innerW() - 1, cy + cardH - 1, ROW);
             graphics.renderFakeItem(new ItemStack(guardIcon(kind)), x + GUARD_EDGE, cy + (cardH - 16) / 2);
@@ -878,14 +763,16 @@ final class LandTab extends MayorPart {
                         Component.literal(guardTitle(kind)).withStyle(ChatFormatting.WHITE)}, linesOf(guardText(kind)))));
             }
         }
-        drawAnswerLine(graphics, x, bottom + GAP, sharedHint(land, manages,
+        drawAnswerLine(graphics, x, page().bottom() - 8, sharedHint(land, manages,
                 Tr.s("screen.dynamicvillages.mayor.land.guard_hint", "Raids still do damage: ravagers break leaves and crops.")),
                 true);
     }
 
-    private void drawRow(GuiGraphics graphics, Row row, int x, int y, int w, boolean manages,
-                         int mouseX, int mouseY, boolean mouseInList) {
-        boolean over = mouseInList && inside(mouseX, mouseY, x, y, w, ROW_H);
+    private void drawRow(GuiGraphics graphics, Row row, Box card, boolean manages, int mouseX, int mouseY) {
+        int x = card.x();
+        int y = card.y() + (card.h() - ROW_H) / 2;
+        int w = card.w();
+        boolean over = inside(mouseX, mouseY, card);
         switch (row.kind()) {
             case HEADER -> {
                 graphics.drawString(font, trim(row.name(), w - 8), x + 4, y + 7, MUTED, false);
@@ -899,7 +786,7 @@ final class LandTab extends MayorPart {
             default -> { }
         }
         boolean isPicked = row.kind() == Kind.MEMBER && row.id() != null && row.id().equals(picked);
-        graphics.fill(x, y, x + w, y + ROW_H, isPicked ? ROW_SELECTED : over && manages && row.kind() == Kind.MEMBER
+        graphics.fill(x, card.y(), x + w, card.bottom(), isPicked ? ROW_SELECTED : over && manages && row.kind() == Kind.MEMBER
                 ? ROW_HOVER : ROW);
         drawFace(graphics, row.id(), x + 3, y + 2, 16);
         int right = x + w - 4;
@@ -974,7 +861,7 @@ final class LandTab extends MayorPart {
                     "Add the player named in the box as a Friend.\nThey do not need to be online."))));
         }
 
-        int by = y + CONTROL_H + 4;
+        int by = y + CONTROL_H + GAP;
         String pickedName = pickedName(land);
         boolean canHandOver = pickedName != null && land.rankOf(picked) != ClaimRank.HOSTILE && !waiting;
         String handLabel = handOverUntil != 0
@@ -1224,35 +1111,31 @@ final class LandTab extends MayorPart {
     boolean mouseClicked(double mouseX, double mouseY) {
         LandView land = menu.land();
         if (land == null) return false;
-        int x = left() + CONTENT_X + GAP;
-        int y = top() + SECTION_Y;
+        int x = innerX();
         for (Section each : Section.values()) {
-            if (!inside(mouseX, mouseY, sectionX(x, each), y, sectionW(), SUBNAV_H)) continue;
+            if (!inside(mouseX, mouseY, sectionButton(each))) continue;
             section = each;
-            if (each == Section.MAP) ground = null;
+            if (each == Section.MAP) screen.map().refresh();
             return true;
         }
         if (section == Section.RIGHTS) return clickRights(land, x, mouseX, mouseY);
         if (section == Section.PROTECT) return clickGuards(land, x, mouseX, mouseY);
         if (section == Section.MAP && land.mapped() && !menu.byBook()
-                && inside(mouseX, mouseY, mapButton[0], mapButton[1], mapButton[2], mapButton[3])) {
+                && inside(mouseX, mouseY, mapButton)) {
             net.neoforged.neoforge.network.PacketDistributor.sendToServer(
                     new com.alex.test.network.MayorBuildingPayloads.OpenMap(menu.mayorId(), java.util.Optional.empty()));
             return true;
         }
         if (section != Section.PEOPLE) return false;
         boolean manages = manages(land);
-        int listY = top() + CONTENT_Y;
-        int listW = listW(true);
-        if (inside(mouseX, mouseY, x, listY, listW, peopleListH())) {
+        if (inside(mouseX, mouseY, peopleList.frame())) {
             if (!manages || waiting) return true;
-            List<Row> rows = rows();
-            int index = peopleScroll + (int) ((mouseY - listY - 1) / ROW_STEP);
-            if (index < 0 || index >= rows.size()) return true;
-            Row row = rows.get(index);
-            int rowX = x + SHOP_CARD_INSET;
-            int rowY = listY + 1 + (index - peopleScroll) * ROW_STEP;
-            int right = rowX + listW - SHOP_CARD_INSET * 2 - 4;
+            int index = peopleList.at(mouseX, mouseY);
+            if (index < 0) return true;
+            Row row = rows().get(index);
+            Box card = peopleList.card(index);
+            int rowY = card.y() + (card.h() - ROW_H) / 2;
+            int right = card.right() - 4;
             int by = rowY + (ROW_H - SMALL_BUTTON_H) / 2;
             if (row.kind() == Kind.MEMBER) {
                 int removeX = right - REMOVE_BUTTON_W;
@@ -1279,7 +1162,7 @@ final class LandTab extends MayorPart {
             submitName();
             return true;
         }
-        int by = cy + CONTROL_H + 4;
+        int by = cy + CONTROL_H + GAP;
         if (inside(mouseX, mouseY, x, by, sectionButtonW(), CONTROL_H)) {
             if (waiting || pickedName(land) == null || land.rankOf(picked) == ClaimRank.HOSTILE) return true;
             if (handOverUntil != 0) {
@@ -1343,17 +1226,16 @@ final class LandTab extends MayorPart {
 
     /** A click on the Rights grid: the owner flips an Officer, Friend or Visitor cell. */
     private boolean clickRights(LandView land, int x, double mouseX, double mouseY) {
-        int rowsY = top() + CONTENT_Y + GRID_HEADER_H;
-        int step = gridRowStep();
-        if (!inside(mouseX, mouseY, x, rowsY, innerW(), step * ClaimRights.ROWS.size())) return false;
+        if (!inside(mouseX, mouseY, page())) return false;
         if (!manages(land) || waiting) return true;
-        int row = (int) ((mouseY - rowsY) / step);
-        if (row < 0 || row >= ClaimRights.ROWS.size()) return true;
+        int row = 0;
+        while (row < ClaimRights.ROWS.size() && !inside(mouseX, mouseY, gridRow(row))) row++;
+        if (row >= ClaimRights.ROWS.size()) return true;
         ClaimLock.Act act = ClaimRights.ROWS.get(row);
         for (int column = 0; column < GRID_RANKS.size(); column++) {
             ClaimRank rank = GRID_RANKS.get(column);
             if (!ClaimRights.switchable(rank, act)
-                    || !inside(mouseX, mouseY, gridCellX(x, column), rowsY + row * step, gridCellW(), step - 2)) continue;
+                    || !inside(mouseX, mouseY, gridCellX(x, column), gridRow(row).y(), gridCellW(), gridRow(row).h())) continue;
             waiting = true;
             waitingSince = ticks;
             replyPage = Section.RIGHTS;
@@ -1362,83 +1244,5 @@ final class LandTab extends MayorPart {
             return true;
         }
         return true;
-    }
-
-    // ---------------------------------------------------------------------
-    // The ground
-    // ---------------------------------------------------------------------
-
-    /** Colours per chunk side: 2 x 2 when a chunk is 6 pixels or more, else 1. */
-    private static int subFor(int cell) {
-        return cell >= 6 ? 2 : 1;
-    }
-
-    /**
-     * Reads the ground's colour as a vanilla map does: the top block's map colour, lighter where the ground rises
-     * from the spot north of it and darker where it falls. Chunks this game has not loaded stay dark.
-     */
-    private void readGround(LandView.Square view, int sub) {
-        ClientLevel level = Minecraft.getInstance().level;
-        int width = view.widthChunks();
-        int depth = view.depthChunks();
-        int rows = depth * sub;
-        int cols = width * sub;
-        int[] colours = new int[rows * cols];
-        int[] heights = new int[rows * cols];
-        int step = 16 / sub;
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int cz = 0; cz < depth; cz++) {
-            for (int cx = 0; cx < width; cx++) {
-                LevelChunk chunk = level == null ? null
-                        : level.getChunkSource().getChunk(view.minX() + cx, view.minZ() + cz, false);
-                for (int sz = 0; sz < sub; sz++) {
-                    for (int sx = 0; sx < sub; sx++) {
-                        int cellIndex = (cz * sub + sz) * cols + cx * sub + sx;
-                        if (chunk == null) {
-                            colours[cellIndex] = 0;
-                            heights[cellIndex] = Integer.MIN_VALUE;
-                            continue;
-                        }
-                        int lx = sx * step + step / 2;
-                        int lz = sz * step + step / 2;
-                        int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
-                        pos.set(chunk.getPos().getMinBlockX() + lx, top, chunk.getPos().getMinBlockZ() + lz);
-                        BlockState state = chunk.getBlockState(pos);
-                        MapColor mapColour = state.getMapColor(level, pos);
-                        colours[cellIndex] = mapColour == MapColor.NONE ? 0 : mapColour.col;
-                        heights[cellIndex] = top;
-                    }
-                }
-            }
-        }
-        int[] out = new int[width * depth * sub * sub];
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < cols; col++) {
-                int i = row * cols + col;
-                int colour;
-                if (heights[i] == Integer.MIN_VALUE || colours[i] == 0) {
-                    colour = heights[i] == Integer.MIN_VALUE ? UNLOADED : 0xFF2A2A2A;
-                } else {
-                    int north = row > 0 ? heights[i - cols] : Integer.MIN_VALUE;
-                    float light = north == Integer.MIN_VALUE || north == heights[i] ? 220f / 255f
-                            : heights[i] > north ? 1f : 180f / 255f;
-                    colour = shade(0xFF000000 | colours[i], light);
-                }
-                int cz = row / sub;
-                int sz = row % sub;
-                int cx = col / sub;
-                int sx = col % sub;
-                out[((cz * width + cx) * sub + sz) * sub + sx] = colour;
-            }
-        }
-        ground = out;
-        groundSub = sub;
-    }
-
-    private static int shade(int argb, float factor) {
-        int r = (int) (((argb >> 16) & 0xFF) * factor);
-        int g = (int) (((argb >> 8) & 0xFF) * factor);
-        int b = (int) ((argb & 0xFF) * factor);
-        return (argb & 0xFF000000) | r << 16 | g << 8 | b;
     }
 }

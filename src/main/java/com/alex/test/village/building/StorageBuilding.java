@@ -9,6 +9,7 @@ import com.mojang.logging.LogUtils;
 import com.alex.test.village.villagers.tools.ToolSelectionHelper;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.NavNode;
+import com.alex.test.village.golem.copper.errand.HaulRules;
 import com.alex.test.village.tokens.ItemFrameTokenRegistry;
 import com.alex.test.village.tokens.VillageTokenBinding;
 import com.alex.test.village.tokens.VillageItemOwnership;
@@ -246,6 +247,11 @@ public final class StorageBuilding extends Building {
         return VillageItemOwnership.mayUseAsMaterial(stack, owner(level));
     }
 
+    /** What the village's cook may cook with ({@code VillageItemOwnership.mayCook}). */
+    public boolean mayCook(ServerLevel level, ItemStack stack) {
+        return VillageItemOwnership.mayCook(stack, owner(level));
+    }
+
     // =========================================================================
     // Cached query/index
     // =========================================================================
@@ -439,6 +445,18 @@ public final class StorageBuilding extends Building {
             for (int i = 0; i < chest.size(); i++) {
                 ItemStack stack = chest.peek(i);
                 if (stack.getItem() == item && mayUse(level, stack)) total += stack.getCount();
+            }
+        }
+        return total;
+    }
+
+    /** As {@link #countItem}, only what may be made into something ({@link #mayUseAsMaterial}): not the food a player put here to be eaten. */
+    public int countMaterial(ServerLevel level, Item item) {
+        int total = 0;
+        for (StorageInventory chest : inventories(level)) {
+            for (int i = 0; i < chest.size(); i++) {
+                ItemStack stack = chest.peek(i);
+                if (stack.getItem() == item && mayUseAsMaterial(level, stack)) total += stack.getCount();
             }
         }
         return total;
@@ -688,6 +706,7 @@ public final class StorageBuilding extends Building {
         if (slot.isEmpty() || !accepts.test(slot.copyWithCount(1))) return ItemStack.EMPTY;
         ItemStack result = chest.take(best.slot(), 1);
         if (result.isEmpty()) return ItemStack.EMPTY;
+        com.alex.test.village.brain.PlayerGifts.took(level, best.chestPos(), result, forNpc);
         if (forNpc != null) releaseToolReservations(forNpc);
         invalidateContentIndex();
         markToolInventoryChanged();
@@ -726,6 +745,7 @@ public final class StorageBuilding extends Building {
         if (chest == null || best.slot() >= chest.size()) return ItemStack.EMPTY;
         ItemStack better = chest.take(best.slot(), 1);
         if (better.isEmpty()) return ItemStack.EMPTY;
+        com.alex.test.village.brain.PlayerGifts.took(level, best.chestPos(), better, forNpc);
         invalidateContentIndex();
         markToolInventoryChanged();
 
@@ -1038,6 +1058,7 @@ public final class StorageBuilding extends Building {
         StorageInventory chest = StorageContainers.inventory(level, pos);
         if (chest == null) return false;
         int stored = remaining.getCount() - chest.insert(remaining, false).getCount();
+        if (stored > 0) com.alex.test.village.brain.PlayerGifts.putIn(level, pos, remaining);
         remaining.shrink(stored);
         return stored > 0;
     }
@@ -1918,7 +1939,7 @@ public final class StorageBuilding extends Building {
         }
         // One claim holds a whole stack; the second is only for oversized modded stacks.
         for (int claims = 0; claims < 2 && !remaining.isEmpty(); claims++) {
-            BlockPos claimed = claimContainer(level, category, remaining);
+            BlockPos claimed = claimContainer(level, category, remaining, pos -> true);
             if (claimed == null) break;
             boolean filled = false;
             for (BlockPos half : halves(level, claimed)) filled |= fillContainer(level, half, remaining);
@@ -1946,9 +1967,11 @@ public final class StorageBuilding extends Building {
      * category's home, or as its spill when the category already has a (full) home.
      */
     @javax.annotation.Nullable
-    private BlockPos claimContainer(ServerLevel level, AutoCategory category, ItemStack stack) {
+    private BlockPos claimContainer(ServerLevel level, AutoCategory category, ItemStack stack, java.util.function.Predicate<BlockPos> reaches) {
         List<BlockPos> homes = learnedFor(level, autoHomes, category);
         List<BlockPos> empty = unclaimedEmptyContainers(level);
+        boolean spare = empty.size() > SPARE_EMPTY_CONTAINERS;
+        empty.removeIf(pos -> !reaches.test(pos));
         BlockPos pick = null;
         // A full home spills into an empty container right beside it.
         if (!homes.isEmpty()) {
@@ -1957,9 +1980,9 @@ public final class StorageBuilding extends Building {
             }
         }
         // Room to spare: the category gets a container to itself.
-        if (pick == null && empty.size() > SPARE_EMPTY_CONTAINERS) pick = empty.get(0);
+        if (pick == null && spare && !empty.isEmpty()) pick = empty.get(0);
         // Short on room: share a home with related categories.
-        if (pick == null) pick = sharedHome(level, category, stack);
+        if (pick == null) pick = sharedHome(level, category, stack, reaches);
         if (pick == null && !empty.isEmpty()) pick = empty.get(0);
         if (pick != null) learn(level, pick, category, !homes.isEmpty());
         return pick;
@@ -1996,11 +2019,11 @@ public final class StorageBuilding extends Building {
      * (Misc: the one with the most free slots), else the one with the fewest categories.
      */
     @javax.annotation.Nullable
-    private BlockPos sharedHome(ServerLevel level, AutoCategory category, ItemStack stack) {
+    private BlockPos sharedHome(ServerLevel level, AutoCategory category, ItemStack stack, java.util.function.Predicate<BlockPos> reaches) {
         List<BlockPos> candidates = new ArrayList<>();
         for (BlockPos pos : functionalBlocks) {
             if (autoHomes.containsKey(pos) && primaryContainerPos(level, pos).equals(pos)
-                    && autoEligible(level, pos) && hasRoomFor(level, pos, stack)) {
+                    && autoEligible(level, pos) && hasRoomFor(level, pos, stack) && reaches.test(pos)) {
                 candidates.add(pos);
             }
         }
@@ -2280,6 +2303,160 @@ public final class StorageBuilding extends Building {
             if (matchesWanted(level, slot, wanted)) return slot.copyWithCount(1);
         }
         return ItemStack.EMPTY;
+    }
+
+    // A copper golem's hands (village/golem/copper/errand): one chest, exactly this thing.
+
+    /** Up to {@code wanted}'s count of exactly this out of one chest; not what is promised to somebody other than {@code forNpc}. How many it was. */
+    public int takeExact(ServerLevel level, BlockPos pos, ItemStack wanted, @javax.annotation.Nullable UUID forNpc) {
+        int got = 0;
+        boolean tool = ToolSelectionHelper.isProfessionTool(wanted);
+        for (Held held : distinct(level, halves(level, pos))) {
+            StorageInventory chest = held.inventory();
+            for (int slot = 0; slot < chest.size() && got < wanted.getCount(); slot++) {
+                ItemStack there = chest.peek(slot);
+                if (!ItemStack.isSameItemSameComponents(there, wanted) || !mayUse(level, there)) continue;
+                if (tool && reservedForOther(level, new ToolSlot(held.pos(), slot), there, forNpc)) continue;
+                got += chest.take(slot, Math.min(wanted.getCount() - got, there.getCount())).getCount();
+            }
+        }
+        if (got > 0) {
+            invalidateContentIndex();
+            if (tool) markToolInventoryChanged();
+        }
+        return got;
+    }
+
+    /** As much of it into one chest as that takes and has room for; shrinks {@code stack} by that. */
+    public void putExact(ServerLevel level, BlockPos pos, ItemStack stack) {
+        boolean tool = ToolSelectionHelper.isProfessionTool(stack), changed = false;
+        for (BlockPos half : halves(level, pos)) {
+            if (stack.isEmpty()) break;
+            if (mayUse(level, stack) && depositable(level, half, stack)) changed |= fillContainer(level, half, stack);
+        }
+        if (changed) {
+            invalidateContentIndex();
+            if (tool) markToolInventoryChanged();
+        }
+    }
+
+    /** The chest {@link #depositItems} would fill first with it, of those {@code reaches} allows; null when none takes any. */
+    @javax.annotation.Nullable
+    public BlockPos bestChestFor(ServerLevel level, ItemStack stack, java.util.function.Predicate<BlockPos> reaches) {
+        List<BlockPos> order = new ArrayList<>();
+        for (BlockPos pos : functionalBlocks) if (isLabeled(level, pos) && containerAccepts(level, pos, stack)) order.add(pos);
+        AutoCategory category = categoryOf(stack);
+        order.addAll(learnedFor(level, autoHomes, category));
+        order.addAll(learnedFor(level, autoSpill, category));
+        BlockPos known = firstOf(level, order, stack, reaches);
+        if (known != null) return known;
+        // As in depositLearned: a chest of its own, so that ten loads do not end up in ten chests.
+        BlockPos claimed = mayUse(level, stack) ? claimContainer(level, category, stack, reaches) : null;
+        BlockPos in = claimed == null ? null : firstOf(level, halves(level, claimed), stack, pos -> true);
+        return in != null ? in : firstOf(level, overflowOrder(level, stack), stack, reaches);
+    }
+
+    @javax.annotation.Nullable
+    private BlockPos firstOf(ServerLevel level, List<BlockPos> order, ItemStack stack, java.util.function.Predicate<BlockPos> reaches) {
+        for (BlockPos pos : order) if (chestCanAccept(level, pos, stack) && reaches.test(pos)) return pos;
+        return null;
+    }
+
+    /**
+     * A chest the player set up for this thing, with space; one that names it before one of its category. Null when there is none.
+     *
+     * @param fullest a category's chest only up to this share of its slots
+     */
+    @javax.annotation.Nullable
+    public BlockPos chestMeantFor(ServerLevel level, ItemStack stack, double fullest, java.util.function.Predicate<BlockPos> reaches) {
+        BlockPos ofCategory = null;
+        for (BlockPos pos : functionalBlocks) {
+            HaulRules.Belongs belongs = belongs(level, pos, stack);
+            if (!belongs.isMeant() || belongs == HaulRules.Belongs.CATEGORY && ofCategory != null || !chestCanAccept(level, pos, stack) || !reaches.test(pos)) continue;
+            if (belongs == HaulRules.Belongs.NAMED) return pos;
+            if (fullness(level, pos) <= fullest) ofCategory = pos;
+        }
+        return ofCategory;
+    }
+
+    /** What the player's settings for this chest say about a thing in it. A half that was put beside it later has none of its own: the other's count. */
+    public HaulRules.Belongs belongs(ServerLevel level, BlockPos pos, ItemStack stack) {
+        return chestRules(level, pos).belongs(stack);
+    }
+
+    /** What {@link #belongs} goes by, read once, for a search that asks it about many things. Only for this moment: do not keep it. */
+    public ChestRules chestRules(ServerLevel level, BlockPos pos) {
+        List<HalfRules> rules = new ArrayList<>(2);
+        for (BlockPos half : halves(level, primaryContainerPos(level, pos))) rules.add(halfRules(level, half));
+        return new ChestRules(rules);
+    }
+
+    public record ChestRules(List<HalfRules> halves) {
+        /** Whether a half goes by categories: no named things, neither Anything nor Nothing. */
+        public boolean hasCategories() {
+            for (HalfRules half : halves) if (half.named.isEmpty() && !half.taken.contains(DepositFilter.NONE) && !DepositFilter.isAnything(half.taken)) return true;
+            return false;
+        }
+
+        public HaulRules.Belongs belongs(ItemStack stack) {
+            HaulRules.Belongs set = HaulRules.Belongs.FREE;
+            for (HalfRules half : halves) {
+                HaulRules.Belongs one = half.belongs(stack);
+                if (one == HaulRules.Belongs.OWN) return one;
+                if (set == HaulRules.Belongs.FREE) set = one;
+            }
+            return set;
+        }
+    }
+
+    /** One half's settings; {@code named}: its frame's things, else the picked ones. */
+    private record HalfRules(Set<Item> named, EnumSet<DepositFilter> taken, EnumSet<DepositFilter> keptOut, boolean changes) {
+        private HaulRules.Belongs belongs(ItemStack stack) {
+            boolean byName = named.contains(stack.getItem());
+            return HaulRules.belongs(!named.isEmpty(), byName, taken.contains(DepositFilter.NONE), DepositFilter.isAnything(taken),
+                    named.isEmpty() ? DepositFilter.accepts(taken, keptOut, stack) : byName, changes);
+        }
+    }
+
+    /** Locked, or put beside one that is. */
+    public boolean isEitherHalfLocked(ServerLevel level, BlockPos pos) {
+        for (BlockPos half : halves(level, pos)) if (isLocked(level, half)) return true;
+        return false;
+    }
+
+    /** How many of it are in this chest, both halves. */
+    public int countInChest(ServerLevel level, BlockPos pos, Item item) {
+        int count = 0;
+        for (Held held : distinct(level, halves(level, pos)))
+            for (int slot = 0; slot < held.inventory().size(); slot++) if (held.inventory().peek(slot).is(item)) count += held.inventory().peek(slot).getCount();
+        return count;
+    }
+
+    /** Whether an upgrade in it turns things into others or deletes them. */
+    public boolean changesThings(BlockPos pos) {
+        return transforming.contains(pos);
+    }
+
+    private HalfRules halfRules(ServerLevel level, BlockPos pos) {
+        Set<Item> framed = frameFilter(level, pos), named = framed.isEmpty() ? chosenFilters.getOrDefault(pos, Set.of()) : framed;
+        return new HalfRules(named, depositFilters(level, pos), depositKeptOut(level, pos), transforming.contains(pos));
+    }
+
+    /** Share of the slots with something in them, over both halves of a double chest. */
+    public double fullness(ServerLevel level, BlockPos pos) {
+        int slots = 0, empty = 0;
+        for (Held held : distinct(level, halves(level, pos))) {
+            slots += held.inventory().size();
+            empty += held.inventory().emptySlots();
+        }
+        return slots == 0 ? 0 : 1 - (double) empty / slots;
+    }
+
+    /** The chest with the tool promised to {@code npcId}, null when there is none. */
+    @javax.annotation.Nullable
+    public BlockPos chestPromised(UUID npcId) {
+        for (Map.Entry<ToolSlot, ToolReservation> one : toolReservations.entrySet()) if (one.getValue().npcId().equals(npcId)) return one.getKey().chestPos();
+        return null;
     }
 
     /** Withdraws an exact item stack from one known chest only. */

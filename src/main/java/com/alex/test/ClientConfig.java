@@ -109,6 +109,13 @@ public final class ClientConfig {
                             "Only you see it. Also set in the Mayor window: Settings > Performance > This computer.")
                     .define("showVillageBorder", true);
 
+    private static final ModConfigSpec.BooleanValue SHOW_BUILD_GHOSTS =
+            BUILDER
+                    .comment(
+                            "Show buildings ordered from a Builder see-through where they will stand, until they are built.",
+                            "Only you see it. Also set in the Builder's window, on the Projects tab.")
+                    .define("showBuildGhosts", true);
+
     private static final ModConfigSpec.BooleanValue SHOW_CRAFTING_BUBBLES =
             BUILDER
                     .comment(
@@ -133,6 +140,20 @@ public final class ClientConfig {
                             "Only you see it.")
                     .define("cameraShots", true);
 
+    private static final ModConfigSpec.BooleanValue SLEEP_SNORING =
+            BUILDER
+                    .comment(
+                            "Some villagers snore softly while they are asleep in bed.",
+                            "You hear it when you stand close to the bed. Only changes what you hear.")
+                    .define("sleepSnoring", true);
+
+    private static final ModConfigSpec.BooleanValue VILLAGERS_NOTICE =
+            BUILDER
+                    .comment(
+                            "Villagers look up, nod or wave when you come by.",
+                            "Off: they leave you alone. Everybody on a server chooses this for themselves.")
+                    .define("villagersNotice", true);
+
     private static final ModConfigSpec.BooleanValue ENCHANTER_DARKNESS =
             BUILDER
                     .comment(
@@ -140,6 +161,13 @@ public final class ClientConfig {
                             "Turned off, you still see its trance, without the Darkness.",
                             "The server can turn it off for everyone (enchanterDarkness in towntopia-common.toml).")
                     .define("darknessFromEnchanter", true);
+
+    private static final ModConfigSpec.BooleanValue NEW_GOLEM_LOOK =
+            BUILDER
+                    .comment(
+                            "Iron golems get TownTopia's moves. Off: they move as in Minecraft.",
+                            "Only you see it.")
+                    .define("newGolemLook", true);
 
     /**
      * Each line the look-at tooltips (Jade, WTHIT, The One Probe) can show for a villager, a nomad or a building token,
@@ -292,14 +320,41 @@ public final class ClientConfig {
         return SPEC.isLoaded() ? CAMERA_SHAKE.get() / 100.0 : 1;
     }
 
+    /** Whether ordered buildings are drawn see-through for this player; on until the config has loaded. */
+    public static boolean showBuildGhosts() {
+        return !SPEC.isLoaded() || SHOW_BUILD_GHOSTS.get();
+    }
+
+    /** Shows or hides ordered buildings in the world and writes it to the config file. */
+    public static void setShowBuildGhosts(boolean show) {
+        if (!SPEC.isLoaded() || SHOW_BUILD_GHOSTS.get() == show) return;
+        SHOW_BUILD_GHOSTS.set(show);
+        SHOW_BUILD_GHOSTS.save();
+    }
+
     /** Whether this player sees what villagers are making above their stations; on until the config has loaded. */
     public static boolean showCraftingBubbles() {
         return !SPEC.isLoaded() || SHOW_CRAFTING_BUBBLES.get();
     }
 
+    /** Whether this player hears villagers snore in bed (client.SleepSounds); on until the config has loaded. */
+    public static boolean sleepSnoring() {
+        return !SPEC.isLoaded() || SLEEP_SNORING.get();
+    }
+
+    /** Whether villagers look up, nod or wave as this player comes by (the server is told: client.PlayerGlance); on until the config has loaded. */
+    public static boolean villagersNotice() {
+        return !SPEC.isLoaded() || VILLAGERS_NOTICE.get();
+    }
+
     /** Whether this player takes the Enchanter's Darkness (the server is told: EnchanterDarknessSync); on until the config has loaded. */
     public static boolean enchanterDarkness() {
         return !SPEC.isLoaded() || ENCHANTER_DARKNESS.get();
+    }
+
+    /** Whether iron golems are drawn with TownTopia's body and moves; on until the config has loaded. */
+    public static boolean newGolemLook() {
+        return !SPEC.isLoaded() || NEW_GOLEM_LOOK.get();
     }
 
     private ClientConfig() {}

@@ -41,11 +41,35 @@ public final class VillageChairs {
 
     private record Claim(UUID owner, long refreshedAt) {}
 
+    /** Chairs somebody is still getting up from: until when, and who. Seen by {@link #isFreeFor}. */
+    private static final Map<ResourceKey<Level>, Map<BlockPos, Claim>> LEAVING = new HashMap<>();
+
+    /** Somebody gets up from this chair and is clear of it in so many ticks: nobody else sits down into them. */
+    public static void leaving(ServerLevel level, BlockPos chair, UUID who, int ticks) {
+        Map<BlockPos, Claim> there = LEAVING.computeIfAbsent(level.dimension(), k -> new HashMap<>());
+        long now = level.getGameTime();
+        there.values().removeIf(c -> c.refreshedAt() <= now || c.refreshedAt() > now + 200);
+        there.put(chair.immutable(), new Claim(who, now + ticks));
+    }
+
+    private static boolean isBeingLeft(ServerLevel level, BlockPos chair, UUID who) {
+        Map<BlockPos, Claim> there = LEAVING.get(level.dimension());
+        Claim leaver = there == null ? null : there.get(chair);
+        long now = level.getGameTime();
+        return leaver != null && !leaver.owner().equals(who) && leaver.refreshedAt() > now && leaver.refreshedAt() <= now + 200;
+    }
+
     private static final int CLAIM_TIMEOUT_TICKS = 40;
     /** How far above and below the search centre chairs are looked for. */
     private static final int SEARCH_DY = 3;
 
     private static final Map<ResourceKey<Level>, Map<BlockPos, Claim>> CLAIMS = new HashMap<>();
+
+    /** The world is closed: another one has its own chairs, at the same places maybe. */
+    public static void forgetAll() {
+        CLAIMS.clear();
+        LEAVING.clear();
+    }
 
     private VillageChairs() {}
 
@@ -154,7 +178,7 @@ public final class VillageChairs {
 
     /** Nobody is sitting here and nobody else is on the way. */
     public static boolean isFreeFor(ServerLevel level, BlockPos chair, UUID who) {
-        if (isOccupied(level, chair)) return false;
+        if (isOccupied(level, chair) || isBeingLeft(level, chair, who)) return false;
         Claim claim = claims(level).get(chair);
         return claim == null || claim.owner().equals(who)
                 || VillagerPause.stale(claim.owner(), claim.refreshedAt(), CLAIM_TIMEOUT_TICKS, level.getGameTime());

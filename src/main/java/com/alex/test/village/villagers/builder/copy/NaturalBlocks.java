@@ -20,8 +20,18 @@ import java.util.Set;
  * logs (a tree trunk, or a log wall?) and plain sandstone (desert rock under the sand,
  * or a wall?). {@link #kind} says which.
  */
-final class NaturalBlocks {
+public final class NaturalBlocks {
     private NaturalBlocks() {}
+
+    /** Digging this away is digging out ground (earth, rock, sand, ice), not clearing a block somebody put there or a tree. */
+    public static boolean isGround(BlockState state) {
+        return switch (kind(state)) {
+            case NATURAL -> land(state) != Land.NONE;
+            case SANDSTONE -> true;
+            case BUILT -> isWorldRockLookalike(state);
+            case LOG -> false;
+        };
+    }
 
     enum Kind { BUILT, NATURAL, LOG, SANDSTONE }
 

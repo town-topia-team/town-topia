@@ -2,12 +2,17 @@ package com.alex.test.village.visitors;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.animation.VillagerAnimationState;
+import com.alex.test.entity.merchant.MerchantAnimator;
+import com.alex.test.entity.merchant.MerchantClipLengths;
+import com.alex.test.entity.merchant.MerchantFigure;
 import com.alex.test.entity.visitor.AbstractTravelerEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VanillaNavCount;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.WalkFeel;
+import com.alex.test.village.brain.BedMoves;
+import com.alex.test.village.brain.EveningSchedule;
 import com.alex.test.village.building.TavernBuilding;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -40,7 +45,9 @@ import java.util.WeakHashMap;
 public final class TravelerNight {
     private enum Phase {
         WALKING, BY_THE_FIRE, STROLLING, BACKING_OFF, SEATED, STANDING_UP, SITTING_DOWN, ASLEEP,
-        TAVERN_WALK, TAVERN_STAND, BED_WALK, IN_BED
+        TAVERN_WALK, TAVERN_STAND, BED_WALK, IN_BED,
+        /** A nomad asleep at its camp tile when the morning came: it sleeps on until its turn, then gets up ({@link #getsUpAtDawn}). */
+        GETTING_UP
     }
 
     private static final class State {
@@ -71,6 +78,12 @@ public final class TravelerNight {
         @Nullable BlockPos bedSide;
         /** No map route to its guest bed tonight: it sleeps at camp instead. */
         boolean skipBed;
+        /** {@link Phase#SEATED} and the {@link Phase#STANDING_UP} after it: a nomad's own awake seat (the CAMP_ states). */
+        boolean campSeat;
+        /** Ticks since it began to sit down awake ({@link #campSeat}): the loop follows the sit-down. */
+        int seatedFor;
+        /** {@link Phase#GETTING_UP}: ticks it still sleeps on before it gets up; -1 once it is getting up. */
+        int dawnWait;
     }
 
     /** Walking into the tavern this long (1 min) without getting there gives up on it for tonight. */
@@ -95,8 +108,6 @@ public final class TravelerNight {
 
     private static final float WALK_SPEED = 0.45F;
     private static final float STROLL_SPEED = 0.3F;
-    private static final int SITDOWN_TICKS = 25;
-    private static final int SITUP_TICKS = 45;
     private static final int SLEEP_ANIM_REFRESH = 15;
     /** Walking this long without reaching the tile, the camper settles where it is. */
     private static final int MAX_WALK_TICKS = 2_400;
@@ -107,9 +118,14 @@ public final class TravelerNight {
     /** Pause between pastimes: 8 to 20 s. */
     private static final int PASTIME_PAUSE = 160;
     private static final int PASTIME_PAUSE_JITTER = 240;
-    /** Sitting by the fire, awake: 20 to 50 s. */
+    /** Sitting by the fire, awake: 20 to 50 s (a nomad's camp seat: the nearest whole rounds of its loop, 19 to 51 s). */
     private static final int SEATED_TICKS = 400;
     private static final int SEATED_JITTER = 600;
+    /**
+     * The morning's first 30 s: a nomad found asleep at its camp tile in them gets up the slow way
+     * ({@link #getsUpAtDawn}). Found asleep later in the day (the clock was set), it is up at once, as before.
+     */
+    private static final long DAWN_TICKS = 600L;
     private static final double AT_SLOT_SQ = 0.45 * 0.45;
     private static final VillagerAnimationState[] GESTURES = {
             VillagerAnimationState.THINK, VillagerAnimationState.ARM_ON_HIP, VillagerAnimationState.SHRUG};
@@ -118,6 +134,34 @@ public final class TravelerNight {
     private static final TravelerApproach ROUTES = new TravelerApproach("Camp");
 
     private TravelerNight() {}
+
+    /** A merchant's own sit-down and get-up clips (night_sit_down, night_get_up) when their length could not be read. */
+    private static final int MERCHANT_SIT_CLIP_TICKS = 30;
+
+    /**
+     * How long a camper is held while it sits down (bed plan round 11): the blend into the clip, then the clip, so
+     * the end of it is never cut. A nomad plays the villagers' floor moves and waits what a villager waits
+     * ({@link BedMoves#floorSitdownTicks}, 8 + 50, as GoHomeActivity does). A merchant has clips of his own for the
+     * same states (VisitorEntity.restClip, 30 ticks each after MerchantAnimator's 4 ticks of blend) and is held as
+     * long as those take: the villagers' longer wait would leave him standing stock-still for well over a second
+     * after he got up. Until 12-24 everybody waited 25 ticks to sit down and 45 to get up.
+     */
+    private static int sitDownTicks(AbstractTravelerEntity traveler) {
+        if (traveler instanceof MerchantFigure merchant) {
+            return MerchantAnimator.BLEND_TICKS
+                    + MerchantClipLengths.ticks(merchant.kind(), "night_sit_down", MERCHANT_SIT_CLIP_TICKS);
+        }
+        return BedMoves.floorSitdownTicks();
+    }
+
+    /** The same for getting up from its seat ({@link BedMoves#floorSitupTicks}, 8 + 60; a merchant's night_get_up). */
+    private static int sitUpTicks(AbstractTravelerEntity traveler) {
+        if (traveler instanceof MerchantFigure merchant) {
+            return MerchantAnimator.BLEND_TICKS
+                    + MerchantClipLengths.ticks(merchant.kind(), "night_get_up", MERCHANT_SIT_CLIP_TICKS);
+        }
+        return BedMoves.floorSitupTicks();
+    }
 
     /** Runs the camp evening and night for {@code traveler}; true when it took this tick. */
     /**
@@ -146,6 +190,8 @@ public final class TravelerNight {
         long clock = Math.floorMod(dayTime, TravelerLifecycleRules.DAY_TICKS);
         long departure = traveler.getDepartureAtGameTime();
         if (clock < TravelerCamp.CAMP_FROM_CLOCK || departure < 0L) {
+            // The ordinary morning, asleep at its camp tile: a nomad gets up first. Everything else: up at once.
+            if (departure >= 0L && getsUpAtDawn(traveler, level, clock)) return true;
             clear(traveler);
             return false;
         }
@@ -253,7 +299,9 @@ public final class TravelerNight {
             }
             case SEATED -> {
                 hold(traveler, state);
-                if (bedtime && state.atOwnSlot) {
+                if (state.campSeat) {
+                    tickCampSeat(traveler, state, bedtime);
+                } else if (bedtime && state.atOwnSlot) {
                     fallAsleep(traveler, state); // already sitting: nods off where it sits
                 } else if (bedtime || --state.timer <= 0) {
                     state.phase = Phase.STANDING_UP;
@@ -263,7 +311,8 @@ public final class TravelerNight {
             }
             case STANDING_UP -> {
                 hold(traveler, state);
-                if (++state.timer >= SITUP_TICKS) {
+                if (++state.timer >= (state.campSeat ? BedMoves.campSitupTicks() : sitUpTicks(traveler))) {
+                    state.campSeat = false;
                     traveler.setAnimation(VillagerAnimationState.IDLE);
                     state.phase = Phase.BY_THE_FIRE;
                     state.pastimeIn = pause(random);
@@ -271,7 +320,7 @@ public final class TravelerNight {
             }
             case SITTING_DOWN -> {
                 hold(traveler, state);
-                if (++state.timer >= SITDOWN_TICKS) fallAsleep(traveler, state);
+                if (++state.timer >= sitDownTicks(traveler)) fallAsleep(traveler, state);
             }
             case ASLEEP -> {
                 hold(traveler, state);
@@ -280,8 +329,76 @@ public final class TravelerNight {
                     traveler.setAnimation(VillagerAnimationState.SLEEP_SITTING_DOWN);
                 }
             }
+            // In the middle of its morning get-up with the clock back in the evening (the time was set): still
+            // sleeping on, it sleeps; getting up already, it finishes that and stands by the fire.
+            case GETTING_UP -> {
+                hold(traveler, state);
+                state.campSeat = false;
+                state.phase = state.dawnWait >= 0 ? Phase.ASLEEP : Phase.STANDING_UP;
+            }
         }
         return true;
+    }
+
+    /**
+     * The ordinary morning for a nomad asleep at its camp tile (12-24): it sleeps on for its turn (0 to 3 s by its
+     * id, {@link BedMoves#dawnWait}, so a camp does not rise in step), plays the get-up ({@link #sitUpTicks}, the
+     * blend and the clip, as a villager on a hall floor) and only then is stood up and handed back to its day. True
+     * while that takes the tick; false when there is nothing of it (left) to do, and the caller's {@link #clear}
+     * ends the night as it always did.
+     *
+     * <p>Only this one case. A merchant (his own rig, clips and morning routine), a guest in a bed, anybody found
+     * asleep later in the day, one going home, fleeing, given a new tile or left without its village: up at once.
+     */
+    private static boolean getsUpAtDawn(AbstractTravelerEntity traveler, ServerLevel level, long clock) {
+        State state = STATES.get(traveler);
+        if (state == null || traveler instanceof MerchantFigure) return false;
+        if (state.phase == Phase.ASLEEP) {
+            if (clock >= DAWN_TICKS || villageOf(traveler, level) == null) return false;
+            state.phase = Phase.GETTING_UP;
+            state.dawnWait = BedMoves.dawnWait(traveler.getUUID(), EveningSchedule.dayIndex(level.getDayTime()));
+        }
+        if (state.phase != Phase.GETTING_UP) return false;
+        hold(traveler, state);
+        if (state.dawnWait > 0) {
+            // Not its turn yet: asleep as it was.
+            state.dawnWait--;
+            if (++state.timer >= SLEEP_ANIM_REFRESH) {
+                state.timer = 0;
+                traveler.setAnimation(VillagerAnimationState.SLEEP_SITTING_DOWN);
+            }
+            return true;
+        }
+        if (state.dawnWait == 0) {
+            state.dawnWait = -1;
+            state.timer = 0;
+            traveler.setAnimation(VillagerAnimationState.SITUP);
+            return true;
+        }
+        return ++state.timer < sitUpTicks(traveler);
+    }
+
+    /**
+     * A nomad sitting awake by the fire (12-24; tools/bed/CONTRACT.md, 9.14), a seat of its own with open eyes: it
+     * sits down (CAMP_SITDOWN: the blend, then the clip, never cut short), sits there (CAMP_SIT, a loop) for the rest
+     * of its 19 to 51 s, which end with a round of the loop ({@link BedMoves#campSeatTicks}; bedtime cuts it anywhere),
+     * and gets up (CAMP_SITUP, waited out in {@link Phase#STANDING_UP}). It never nods off from
+     * this seat: at bedtime it gets up first, then sits down to sleep the sleepers' way, as one standing by the fire
+     * does. A merchant keeps the seat he had (the held SITDOWN state, his own clips).
+     */
+    private static void tickCampSeat(AbstractTravelerEntity traveler, State state, boolean bedtime) {
+        state.timer--;
+        if (state.seatedFor < BedMoves.campSitdownTicks()) {
+            if (++state.seatedFor >= BedMoves.campSitdownTicks()) {
+                traveler.setAnimation(VillagerAnimationState.CAMP_SIT);
+            }
+            return;
+        }
+        if (bedtime || state.timer <= 0) {
+            state.phase = Phase.STANDING_UP;
+            state.timer = 0;
+            traveler.setAnimation(VillagerAnimationState.CAMP_SITUP);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -347,6 +464,10 @@ public final class TravelerNight {
             state.tavernTile = tile;
             state.phase = Phase.TAVERN_WALK;
             state.timer = 0;
+            // Still sitting or asleep at its camp (a tavern just became usable, or the clock was set back): up first, or it
+            // would slide to the tavern in that pose. The seat's poses never end by themselves.
+            if (traveler.isSleeping()) traveler.stopSleeping();
+            standUpIfSeated(traveler);
         }
         BlockPos tile = state.tavernTile;
         if (state.phase == Phase.TAVERN_WALK) {
@@ -594,9 +715,14 @@ public final class TravelerNight {
     }
 
     private static void sitDown(AbstractTravelerEntity traveler, State state, Phase next, RandomSource random) {
-        traveler.setAnimation(VillagerAnimationState.SITDOWN);
+        // Awake by the fire a nomad has a seat of its own (tickCampSeat). To sleep, and for a merchant either way,
+        // the seat there always was: its sit-down shuts the eyes (a merchant plays his own clips).
+        state.campSeat = next == Phase.SEATED && !(traveler instanceof MerchantFigure);
+        state.seatedFor = 0;
+        traveler.setAnimation(state.campSeat ? VillagerAnimationState.CAMP_SITDOWN : VillagerAnimationState.SITDOWN);
         state.phase = next;
         state.timer = next == Phase.SEATED ? SEATED_TICKS + random.nextInt(SEATED_JITTER) : 0;
+        if (state.campSeat) state.timer = BedMoves.campSeatTicks(state.timer);
     }
 
     private static void stroll(AbstractTravelerEntity traveler, VillageManager village, State state, BlockPos fire,
@@ -746,11 +872,11 @@ public final class TravelerNight {
         return (float) Math.toDegrees(Math.atan2(-fx, fz));
     }
 
-    /** Sitting asleep by the fire: clicking it says so instead of opening anything. */
+    /** Sitting asleep by the fire (or just getting up from that in the morning): clicking it says so instead of opening anything. */
     public static boolean isAsleep(AbstractTravelerEntity traveler) {
         State state = STATES.get(traveler);
         return state != null && (state.phase == Phase.SITTING_DOWN || state.phase == Phase.ASLEEP
-                || state.phase == Phase.IN_BED);
+                || state.phase == Phase.IN_BED || state.phase == Phase.GETTING_UP);
     }
 
     // -------------------------------------------------------------------------
@@ -895,13 +1021,12 @@ public final class TravelerNight {
      * (the merchant's sit clip beats his walk). Cheap: called every daytime tick through {@link #tick}'s clear.
      */
     private static void standUpIfSeated(AbstractTravelerEntity traveler) {
-        switch (traveler.getAnimation()) {
-            case SITDOWN, SITUP, SLEEP_SITTING_DOWN, SLEEP_LYING_DOWN -> {
-                if (traveler.isSleeping()) return;          // really in a bed: the bed code gets him up
-                traveler.setPose(Pose.STANDING);
-                traveler.setAnimation(VillagerAnimationState.IDLE);
-            }
-            default -> { }
+        VillagerAnimationState pose = traveler.getAnimation();
+        if (pose == VillagerAnimationState.SITDOWN || pose == VillagerAnimationState.SITUP
+                || pose == VillagerAnimationState.SLEEP_SITTING_DOWN || pose.isInBed() || pose.isCampSeat()) {
+            if (traveler.isSleeping()) return;          // really in a bed: the bed code gets him up
+            traveler.setPose(Pose.STANDING);
+            traveler.setAnimation(VillagerAnimationState.IDLE);
         }
     }
 

@@ -83,11 +83,40 @@ public class PhaseKeepingController<T extends GeoAnimatable> extends FastControl
     public void process(GeoModel<T> model, AnimationState<T> state, Map<String, GeoBone> bones,
                         Map<String, BoneSnapshot> snapshots, double seekTime, boolean crashWhenCantFindBone) {
         endingTransition = animationState == State.TRANSITIONING && !shouldResetTick;
+        boolean drove = driving;
         driving = drive.frame(state.getPartialTick());
+        if (driving && !drove && drive.easingIn()) catchUp(bones, snapshots, seekTime);
         try {
             super.process(model, state, bones, snapshots, seekTime, crashWhenCantFindBone);
         } finally {
             endingTransition = false;
+        }
+    }
+
+    /**
+     * A bone only the last clip moved (the farmer's body height) is eased back to rest by GeckoLib in a few ticks, but its
+     * snapshot, which the next clip blends from, keeps the old place until that is over. A job begun within those ticks
+     * dropped a farmer who was getting up back onto his knee in one picture. So: the snapshot is put where the bone is by now.
+     */
+    private void catchUp(Map<String, GeoBone> bones, Map<String, BoneSnapshot> snapshots, double now) {
+        double reset = animatable.getBoneResetTime();
+        for (GeoBone bone : bones.values()) {
+            BoneSnapshot last = snapshots.get(bone.getName()), rest = bone.getInitialSnapshot();
+            if (last == null || rest == null) continue;
+            float gone = (float) ((now - last.getLastResetPositionTick()) / reset);
+            if (!last.isPosAnimInProgress() && gone > 0 && gone < 1) {
+                last.updateOffset(net.minecraft.util.Mth.lerp(gone, last.getOffsetX(), rest.getOffsetX()),
+                        net.minecraft.util.Mth.lerp(gone, last.getOffsetY(), rest.getOffsetY()),
+                        net.minecraft.util.Mth.lerp(gone, last.getOffsetZ(), rest.getOffsetZ()));
+                last.stopPosAnim(now);
+            }
+            gone = (float) ((now - last.getLastResetRotationTick()) / reset);
+            if (!last.isRotAnimInProgress() && gone > 0 && gone < 1) {
+                last.updateRotation(net.minecraft.util.Mth.lerp(gone, last.getRotX(), rest.getRotX()),
+                        net.minecraft.util.Mth.lerp(gone, last.getRotY(), rest.getRotY()),
+                        net.minecraft.util.Mth.lerp(gone, last.getRotZ(), rest.getRotZ()));
+                last.stopRotAnim(now);
+            }
         }
     }
 

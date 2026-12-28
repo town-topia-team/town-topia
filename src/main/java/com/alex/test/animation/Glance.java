@@ -9,6 +9,9 @@ public final class Glance {
     @Nullable public Entity at;
     public int until, next;
     public boolean started;
+    /** It looks up from a book ({@link #up}: how far up from level): the clip has the face down in it, and the eyes on the lines. */
+    public boolean overBook;
+    public float up;
     /** On its way: a place beside it that it looks at, until when, and when it looks round again (client/WalkLayer). */
     @Nullable public net.minecraft.world.phys.Vec3 point;
     public int pointUntil, nextOnWay;

@@ -56,13 +56,21 @@ final class MayorClaimPanel {
 
     private MayorClaimPanel() {}
 
+    private static List<FormattedCharSequence> noteLines(Font font, int width) {
+        return font.split(Component.literal(Tr.s("screen.dynamicvillages.claim.note",
+                "A village you found with your own Town Hall token is yours from the start.")), width - CONTENT_X * 2 - GAP * 2);
+    }
+
+    /** How high this page is; the screen puts it in the middle of where the whole window would be. */
+    static int height(Font font, int width) {
+        return NOTE_Y + noteLines(font, width).size() * LINE_H + NOTE_BOTTOM_GAP + CONTENT_X;
+    }
+
     static void render(GuiGraphics graphics, Font font, MayorStatsMenu menu,
                        int left, int top, int width, int mouseX, int mouseY) {
         int contentW = width - CONTENT_X * 2;
         int cardW = contentW - GAP * 2;
-        String note = Tr.s("screen.dynamicvillages.claim.note",
-                "A village you found with your own Town Hall token is yours from the start.");
-        List<FormattedCharSequence> noteLines = font.split(Component.literal(note), cardW);
+        List<FormattedCharSequence> noteLines = noteLines(font, width);
         int bodyBottom = NOTE_Y + noteLines.size() * LINE_H + NOTE_BOTTOM_GAP;
         int height = bodyBottom + CONTENT_X;
 

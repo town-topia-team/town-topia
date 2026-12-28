@@ -52,6 +52,13 @@ public record LandView(boolean claimsOn, @Nullable UUID ownerId, String ownerNam
             return other.maxX >= minX && other.minX <= maxX && other.maxZ >= minZ && other.minZ <= maxZ;
         }
 
+        /** Grown on its shorter sides until it is as deep as it is wide. */
+        public Square squared() {
+            int wide = Math.max(0, depthChunks() - widthChunks());
+            int deep = Math.max(0, widthChunks() - depthChunks());
+            return new Square(minX - wide / 2, minZ - deep / 2, maxX + wide - wide / 2, maxZ + deep - deep / 2);
+        }
+
         public Square grow(int chunks) {
             return new Square(minX - chunks, minZ - chunks, maxX + chunks, maxZ + chunks);
         }
@@ -104,9 +111,9 @@ public record LandView(boolean claimsOn, @Nullable UUID ownerId, String ownerNam
         return claimsOn && ownerId != null ? rankOf(playerId) : ClaimRank.OWNER;
     }
 
-    /** The square shown on the map: the village's whole border and {@link #VIEW_MARGIN} chunks round it. */
+    /** The land shown on the map, always square: the whole border and at least {@link #VIEW_MARGIN} chunks round it. */
     public Square view() {
-        return border.grow(VIEW_MARGIN);
+        return border.grow(VIEW_MARGIN).squared();
     }
 
     /** What a village locks, and its whole border; the same for one nobody owns (nothing is locked there). */
@@ -127,7 +134,7 @@ public record LandView(boolean claimsOn, @Nullable UUID ownerId, String ownerNam
         BlockPos townHall = village.getBellPos();
         if (own == null || townHall == null) return null;
         VillageManagerRegistry registry = VillageManagerRegistry.get(level.getServer());
-        Square view = own[1].grow(VIEW_MARGIN);
+        Square view = own[1].grow(VIEW_MARGIN).squared();
         List<Neighbour> neighbours = new ArrayList<>();
         for (VillageManager other : registry.all()) {
             if (other == village || other.getLevel() == null

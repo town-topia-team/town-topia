@@ -64,6 +64,11 @@ public final class MayorBookClient {
         return mark.step();
     }
 
+    /** Whether this Mayor has a gift the player has not collected: {@link GiftMarkRenderer} hangs a mark above it. */
+    public static boolean hasGift(net.minecraft.world.entity.Entity mayor) {
+        return mark.giver() == mayor.getId();
+    }
+
     /** One bead at a time: a problem comes before good news. */
     private static boolean drawOnIcon(GuiGraphics graphics, Font font, ItemStack stack, int x, int y) {
         if (!mark.problem() && !mark.step()) return false;

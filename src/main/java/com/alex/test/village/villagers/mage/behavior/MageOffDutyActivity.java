@@ -233,11 +233,23 @@ public final class MageOffDutyActivity extends Activity {
         return new MageOffDutyActivity(Kind.PRACTICE, best.stand(), best.target(), List.of(), List.of(), 1f);
     }
 
+    /** Where it studies; null while it practises. */
+    @Nullable
+    public BlockPos studyPlace() { return kind == Kind.STUDY ? stand : null; }
+
+    /** At its place, not on the way there. */
+    public boolean isThere() { return arrived; }
+
     private static void waitBeforeRetry(Activity.Context ctx) {
         long now = ctx.level().getGameTime();
         NOT_BEFORE.put(ctx.model().npcId, now + RETRY_TICKS);
         if (NOT_BEFORE.size() > 256) NOT_BEFORE.values().removeIf(until -> until < now);
         if (LAST.size() > 256) LAST.clear();
+    }
+
+    @Override
+    protected void waitsToBegin(Context ctx) {
+        if (kind == Kind.PRACTICE) ArcheryLanes.renew(ctx.level(), facing, stand, ctx.model().npcId);
     }
 
     @Override

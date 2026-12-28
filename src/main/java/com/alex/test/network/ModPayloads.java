@@ -64,7 +64,7 @@ public final class ModPayloads {
     private ModPayloads() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("2");
+        PayloadRegistrar registrar = event.registrar("3");
         com.alex.test.compat.maps.MapPayloads.register(event);
         registrar.playToClient(BardPianoPayload.TYPE, BardPianoPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BardPianoSound.apply(payload)));
@@ -72,16 +72,38 @@ public final class ModPayloads {
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BardTrackSound.apply(payload)));
         registrar.playToClient(BandSongPayload.TYPE, BandSongPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.BandSongSound.apply(payload)));
+        registrar.playToServer(NoticeSettingPayload.TYPE, NoticeSettingPayload.CODEC, (payload, ctx) -> ctx.enqueueWork(() ->
+                com.alex.test.village.brain.NoticePlayers.greets(ctx.player().getUUID(), payload.on())));
+        registrar.playToClient(GolemRulePayload.TYPE, GolemRulePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.ui.screen.GolemRuleScreen.show(payload)));
+        registrar.playToClient(GolemStatuePayload.TYPE, GolemStatuePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.GolemStatueLines.apply(payload)));
+        registrar.playToClient(GolemStatePayload.TYPE, GolemStatePayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.GolemStates.apply(payload)));
+        registrar.playToClient(SnowGolemPayload.TYPE, SnowGolemPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.SnowGolemStates.apply(payload)));
+        registrar.playToClient(FrozenPayload.TYPE, FrozenPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.FrozenView.apply(payload)));
+        registrar.playToClient(SnowTrailPayload.TYPE, SnowTrailPayload.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> com.alex.test.client.golem.SnowTrailView.apply(payload)));
+        GolemWorkshopPayloads.register(registrar);
         HouseRoomPayloads.register(registrar);
         TollerPayloads.register(registrar);
         MineRoomPayloads.register(registrar);
         DigSiteRoomPayloads.register(registrar);
         TavernRoomPayloads.register(registrar);
+        KitchenRoomPayloads.register(registrar);
+        ForgeRoomPayloads.register(registrar);
+        SchoolRoomPayloads.register(registrar);
+        LibraryRoomPayloads.register(registrar);
+        StallRoomPayloads.register(registrar);
+        InfirmaryRoomPayloads.register(registrar);
         VillageMapPayloads.register(registrar);
         ButcheryRoomPayloads.register(registrar);
         RanchRoomPayloads.register(registrar);
         MayorBuildingPayloads.register(registrar);
         MayorBookPayloads.register(registrar);
+        LettersPayloads.register(registrar);
         registrar.playToServer(EnchanterDarknessPayload.TYPE, EnchanterDarknessPayload.CODEC,
                 (payload, ctx) -> ctx.enqueueWork(() -> {
                     // The player's own choice, for their own screen: nothing to check against.
@@ -256,6 +278,24 @@ public final class ModPayloads {
                     }
                     // Every kept count of this village is dropped, so the change shows at once. The screen already
                     // shows the new limit itself; a burst of edits is counted again at most every few ticks.
+                    com.alex.test.village.building.StorageOverview.forget(village.getVillageId());
+                    if (OverviewAsks.ask(ctx.player().getUUID(), menu.containerId, level.getServer().getTickCount())
+                            != OverviewAsks.Answer.DROP) {
+                        sendOverview(ctx, menu, true);
+                    }
+                }));
+        // Golems release D: which room copper golems carry to.
+        registrar.playToServer(
+                StorageRoomPayloads.SetMainRoom.TYPE,
+                StorageRoomPayloads.SetMainRoom.CODEC,
+                (payload, ctx) -> ctx.enqueueWork(() -> {
+                    StorageRoomMenu menu = openStorageMenuToManage(ctx, payload.frameId());
+                    if (menu == null) return;
+                    net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) ctx.player().level();
+                    VillageManager village = StorageRoomAccess.villageOf(level, menu.serverStorage());
+                    if (village == null) return;
+                    com.alex.test.village.building.StorageLimits.get(level.getServer()).setMainRoom(village.getVillageId(),
+                            payload.chosen() ? menu.serverStorage().getItemFrameId() : null);
                     com.alex.test.village.building.StorageOverview.forget(village.getVillageId());
                     if (OverviewAsks.ask(ctx.player().getUUID(), menu.containerId, level.getServer().getTickCount())
                             != OverviewAsks.Answer.DROP) {
@@ -1341,7 +1381,8 @@ public final class ModPayloads {
         // Village claims round 7a: only people the owner trusts buy here.
         MayorShop.Purchase purchase = com.alex.test.village.claims.ClaimLock.mayIn(player, village,
                 com.alex.test.village.claims.ClaimLock.Act.SHOP)
-                ? MayorShop.buy(player, village, payload.itemId())
+                ? payload.open() ? MayorShop.openJob(player, village, payload.itemId())
+                        : MayorShop.buy(player, village, payload.itemId())
                 : new MayorShop.Purchase(false, com.alex.test.village.claims.ClaimLock.shopRefusal(village), 0, 0);
         if (purchase.success()) {
             // Sync the item and spent emeralds without closing the slotless Mayor menu.

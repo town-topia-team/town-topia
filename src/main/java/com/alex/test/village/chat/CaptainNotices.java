@@ -33,6 +33,13 @@ public final class CaptainNotices {
         TokenFeedback.announce(level, framePos, Component.literal(
                 "[Village] The Barracks is ready. It can be led by one Captain.")
                 .withStyle(ChatFormatting.GOLD));
+        if (!com.alex.test.village.letters.OpenJobs.isOpen(village, com.alex.test.village.villagers.core.Profession.CAPTAIN)
+                && !hasToken) {
+            TokenFeedback.announce(level, framePos, Tr.c("chat.dynamicvillages.captain.waits",
+                    "No Captain is known here yet. Invite one on the Village Board, or ask the Mayor.")
+                    .withStyle(ChatFormatting.GRAY));
+            return;
+        }
         TokenFeedback.announce(level, framePos, Component.literal(
                 "Give a Captain token to a guard to promote it (it keeps its guard level),"
                         + " or to a jobless villager.")

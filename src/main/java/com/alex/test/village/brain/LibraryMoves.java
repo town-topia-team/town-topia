@@ -1,8 +1,10 @@
 package com.alex.test.village.brain;
 
+import com.alex.test.animation.ChairWay;
 import com.alex.test.animation.VillagerAnimationState;
 
 import javax.annotation.Nullable;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -41,7 +43,8 @@ public final class LibraryMoves {
     }
 
     /** The moves that go with every book, all equally likely. */
-    public static final List<VillagerAnimationState> GENERAL = List.of(LIB_DEEP, LIB_EASY, LIB_THINK, LIB_LOST, LIB_STRETCH);
+    public static final List<VillagerAnimationState> GENERAL = List.of(LIB_DEEP, LIB_EASY, LIB_THINK, LIB_LOST, LIB_STRETCH,
+            LIB_LINE, LIB_SHIFT, LIB_ROUND);
     /** The ones for homework, school and prayer. */
     public static final List<VillagerAnimationState> QUIET = List.of(LIB_DEEP, LIB_THINK, LIB_LOST, LIB_STRETCH);
 
@@ -52,7 +55,8 @@ public final class LibraryMoves {
     private static final double SLACK = 3.5, NEAR = 10;
     private static final int CATCH_UP = 4;
 
-    /** The calm clip stands in the reading pose at its half too: a stretch of it is one or two of these, and the page turns in the second. */
+    /** The calm clip stands in the reading pose at its half too: a stretch of it is some of these. The page turns in the second half,
+     *  with which LIB_CALM_LATE begins (the same clip from there on). */
     public static final int PAGE = 160;
 
     private static final long SALT_KIND = 0x11B_B00CL;
@@ -71,11 +75,15 @@ public final class LibraryMoves {
         ticks(LIB_CARRY, 62, 0);
         ticks(LIB_SETTLE, 40, 84);
         ticks(LIB_CALM, 2 * PAGE, 2 * PAGE);
+        ticks(LIB_CALM_LATE, 2 * PAGE, 2 * PAGE);
         ticks(LIB_DEEP, 160, 160);
         ticks(LIB_EASY, 160, 160);
         ticks(LIB_THINK, 100, 100);
         ticks(LIB_LOST, 120, 120);
         ticks(LIB_STRETCH, 110, 110);
+        ticks(LIB_LINE, 120, 120);
+        ticks(LIB_SHIFT, 80, 80);
+        ticks(LIB_ROUND, 96, 96);
         ticks(LIB_FUNNY, 112, 112);
         ticks(LIB_SCARY, 132, 132);
         ticks(LIB_ADVENTURE, 132, 132);
@@ -100,6 +108,11 @@ public final class LibraryMoves {
     /** The move whose clip a state shows: READ (a book in the hand, nothing more is known) is calm reading. */
     public static VillagerAnimationState shown(VillagerAnimationState state) {
         return state == READ ? LIB_CALM : state;
+    }
+
+    /** Calm reading, from the start of its clip or from its half. */
+    public static boolean isCalm(@Nullable VillagerAnimationState state) {
+        return state == LIB_CALM || state == LIB_CALM_LATE || state == READ;
     }
 
     public static boolean hasStanding(VillagerAnimationState move) { return TICKS.get(shown(move))[0] > 0; }
@@ -134,7 +147,7 @@ public final class LibraryMoves {
     public static int blendInto(VillagerAnimationState next, @Nullable VillagerAnimationState last, boolean seated, int blend, double ticks) {
         if (last == null || timed(next) || !beginsReading(next) || !endsReading(last)) return BLEND;
         double in = ticks - blend, length = ticks(last, seated), off = Math.max(0, length - in);
-        if (shown(last) == LIB_CALM && in > 0) off = in % PAGE <= SLACK ? in % PAGE : PAGE - in % PAGE;
+        if (isCalm(last) && in > 0) off = in % PAGE <= SLACK ? in % PAGE : PAGE - in % PAGE;
         return off <= SLACK ? JOIN : off <= NEAR ? CATCH_UP : BLEND;
     }
 
@@ -182,9 +195,11 @@ public final class LibraryMoves {
     public static final int TURN = 12;
     /** Left over at the end, for a walk that takes longer than thought. */
     private static final int SPARE = 20;
+    /** Off a chair with the book under its arm, the slowest way. */
+    private static final int GET_UP = ChairWay.BLEND + Arrays.stream(ChairWay.values()).mapToInt(ChairWay::upTicks).max().orElse(0);
 
-    /** How long before the end of the visit it has to stop reading: shutting it, {@code walk} ticks back, putting it away. */
+    /** How long before the end of the visit it has to stop reading: shutting it, getting up, {@code walk} ticks back, putting it away. */
     public static int finishTicks(int walk, boolean seated, boolean high) {
-        return BLEND + ticks(LIB_DONE, seated) + walk + TURN + BLEND + ticks(high ? LIB_PUT_HIGH : LIB_PUT_LOW, false) + SPARE;
+        return BLEND + ticks(LIB_DONE, seated) + (seated ? GET_UP : 0) + walk + TURN + BLEND + ticks(high ? LIB_PUT_HIGH : LIB_PUT_LOW, false) + SPARE;
     }
 }

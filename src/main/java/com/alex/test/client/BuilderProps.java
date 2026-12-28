@@ -56,6 +56,11 @@ final class BuilderProps {
     /** The load in his arms (tools/builder, CarryDesign held and SIZE): its middle in px as he stands straight, its size. */
     private static final float CARRY_UP = 16.4f, CARRY_FORWARD = 8.6f, CARRY_SIZE = 10.5f / 16f;
 
+    /** The Sculptor's clips (tools/sculptor, SculptSet) are made for a block one tile ahead: its middle in px. */
+    private static float sculptorUp(VillagerAnimationState clip) {
+        return clip == VillagerAnimationState.SCULPT_SET_LOW ? 8f : clip == VillagerAnimationState.SCULPT_SET_MID ? 24f : 40f;
+    }
+
     private static final PoseStack CHAIN = new PoseStack();
     private static final Vector3f MIDDLE = new Vector3f(), CELL = new Vector3f(), ARMS = new Vector3f();
     private static final Quaternionf TURN = new Quaternionf(), SQUARE = new Quaternionf(), CHEST = new Quaternionf();
@@ -77,15 +82,18 @@ final class BuilderProps {
         VillagerAnimationState animation = builder.getAnimation();
         float grown = 1f, over = 0f;
         BuilderMove move = BuilderMove.of(animation);
+        boolean sculptor = animation.isSculptorSetting();
+        float madeRight = move == null ? 0f : move.right, madeUp = move == null ? sculptorUp(animation) : move.up,
+                madeForward = move == null ? 16f : move.forward;
         BlockState load = builder.getBuildLoad();
         BlockPos cell = null;
         BuilderThrow.Now thrown = null;
-        if (move != null) {
+        if (move != null || sculptor) {
             // Easing in, the bone still comes from the last block's cell or from its rest: nothing to show yet. Straight
             // from his arms it comes from there, so the block he carried goes along.
             float clip = builder.builderClipTicks(partialTick);
             if (clip < SHOWS_FROM && !builder.builderClipFromCarry()) return;
-            thrown = BuilderThrow.of(builder, partialTick);
+            thrown = sculptor ? null : BuilderThrow.of(builder, partialTick);
             if (thrown != null && thrown.tool()) {
                 tool(poseStack, builder, thing, thrown, buffers, partialTick, light, overlay);
                 return;
@@ -114,7 +122,7 @@ final class BuilderProps {
         at.getTranslation(MIDDLE);
         at.getNormalizedRotation(TURN);
         float wide = thing.getScaleX() * grown, high = thing.getScaleY() * grown, deep = thing.getScaleZ() * grown;
-        if (move == null && animation != VillagerAnimationState.BUILDER_PLAN) {
+        if (move == null && !sculptor && animation != VillagerAnimationState.BUILDER_PLAN) {
             float settled = builder.builderCarrySettled(partialTick);
             if (settled < 1f && inArms(thing)) {
                 MIDDLE.lerp(ARMS, 1f - settled);
@@ -161,15 +169,15 @@ final class BuilderProps {
             CELL.set((float) (cell.getX() + heart.x - his.x), (float) (cell.getY() + heart.y - his.y),
                     (float) (cell.getZ() + heart.z - his.z));
             worldToHim(yaw, SQUARE).transform(CELL);
-            float up = MIDDLE.y + (CELL.y - move.up / 16f) * over;
-            if (move.forward > 0 && Math.abs(CELL.x) < 0.5f && Math.abs(CELL.z) < 0.5f) {
+            float up = MIDDLE.y + (CELL.y - madeUp / 16f) * over;
+            if (madeForward > 0 && Math.abs(CELL.x) < 0.5f && Math.abs(CELL.z) < 0.5f) {
                 // Straight above him, from a clip made for a wall ahead: in line with the cell early, so it goes up
                 // through the gap in the ceiling, and never swings past it behind his head.
                 float in = Math.min(1f, over * 1.6f);
                 MIDDLE.set(Mth.lerp(in, MIDDLE.x, CELL.x), up, Mth.lerp(in, MIDDLE.z, CELL.z));
             } else {
-                MIDDLE.set(MIDDLE.x + (CELL.x - move.right / 16f) * over, up,
-                        MIDDLE.z + (CELL.z + move.forward / 16f) * over);
+                MIDDLE.set(MIDDLE.x + (CELL.x - madeRight / 16f) * over, up,
+                        MIDDLE.z + (CELL.z + madeForward / 16f) * over);
             }
             TURN.slerp(SQUARE, over);
         }

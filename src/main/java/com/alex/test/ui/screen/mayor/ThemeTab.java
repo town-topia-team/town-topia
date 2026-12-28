@@ -21,11 +21,6 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class ThemeTab extends MayorPart {
 
-    /** The cards' column, where the Performance tab's buttons start too. */
-    private static final int PAGE_X = CONTENT_X + 6;
-    /** Under the Settings tab's section buttons (Theme was a tab of its own before). */
-    private static final int CARDS_Y = SettingsTab.PAGE_Y;
-    private static final int CARD_GAP = 6;
     /**
      * The row under the icon and name: "Your look"'s tagline, or a set's credit (a set has no tagline since 10-23).
      * A card is too narrow to have it beside the icon.
@@ -56,14 +51,14 @@ final class ThemeTab extends MayorPart {
         preview.tick();
     }
 
-    /** The cards' bottom, for the screen's page scroll: as low as the body allows, so the tab never scrolls. */
+    /** The cards' bottom from the window's top, for the screen's page scroll: the bottom margin, so the tab never scrolls. */
     int pageBottom() {
-        return cardsBottom();
+        return row().bottom() - top();
     }
 
-    /** As low as the lists of the other tabs, moved up as much as a small screen shortens the window. */
-    private int cardsBottom() {
-        return INFO_BOTTOM - screen.need();
+    /** The cards, under the Settings buttons down to the bottom margin. */
+    private MayorLayout.Box row() {
+        return belowBox(barBox());
     }
 
     // ---------------------------------------------------------------------
@@ -81,23 +76,21 @@ final class ThemeTab extends MayorPart {
         return card == 0 ? null : VillagerTheme.values()[card - 1];
     }
 
-    /** "Your look" and three sets: about 93 wide each in the 420 Theme window, 77 in the narrowest (356). */
     private int cardW() {
-        int cards = cards();
-        return (innerW() - CARD_GAP * (cards - 1)) / cards;
+        // The last one is never the wider: with its width no card passes the page's right margin.
+        return layout().share(row(), cards() - 1, cards()).w();
     }
 
     private int cardX(int index) {
-        return left() + PAGE_X + index * (cardW() + CARD_GAP);
+        return layout().share(row(), index, cards()).x();
     }
 
     private int cardY() {
-        return top() + CARDS_Y;
+        return row().y();
     }
 
-    /** 209 on the full window, 125 on the shortest. */
     private int cardH() {
-        return cardsBottom() - CARDS_Y;
+        return row().h();
     }
 
     /** The Use row: a button across the card. */

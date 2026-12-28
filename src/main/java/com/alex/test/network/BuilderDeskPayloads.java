@@ -212,6 +212,29 @@ public final class BuilderDeskPayloads {
         @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
     }
 
+    /** The desk's opening data again, once the village has its map: it had none when the desk was opened. */
+    public record MapReady(int containerId, BuilderDeskMenu.Snapshot snapshot) implements CustomPacketPayload {
+        public static final Type<MapReady> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(
+                DynamicVillages.MODID, "builder_map_ready"));
+        public static final StreamCodec<FriendlyByteBuf, MapReady> CODEC = new StreamCodec<>() {
+            @Override public MapReady decode(FriendlyByteBuf buffer) {
+                return new MapReady(buffer.readVarInt(), BuilderDeskMenu.Snapshot.read(buffer));
+            }
+            @Override public void encode(FriendlyByteBuf buffer, MapReady payload) {
+                buffer.writeVarInt(payload.containerId());
+                payload.snapshot().write(buffer);
+            }
+        };
+        @Override public Type<? extends CustomPacketPayload> type() { return TYPE; }
+    }
+
+    /** Server: the village's map is ready while the desk is open (its menu has it already). */
+    public static void sendMap(ServerPlayer player, BuilderDeskMenu desk, NpcEntity villager) {
+        PacketDistributor.sendToPlayer(player, new MapReady(desk.containerId, desk.snapshot()));
+        PacketDistributor.sendToPlayer(player, coveredWalkHeights(desk.containerId, player, villager));
+        BuildOrders.sendProjects(player, desk);
+    }
+
     /** Server: counts the village's walk spots that have something above them, per feet height. */
     private static MapFloors coveredWalkHeights(int containerId, ServerPlayer player, NpcEntity villager) {
         VillageManager village = TradesmanSalePolicy.villageOf(villager);
@@ -288,10 +311,7 @@ public final class BuilderDeskPayloads {
             UUID villageId = desk.snapshot().villageId();
             if (payload.on() && villageId != null) {
                 // Orders waiting for blocks look again now, not after their 30 s wait.
-                for (BuildProjects.Project project : BuildProjects.get(player.server).forVillage(villageId)) {
-                    if (project.waitUntil != Long.MAX_VALUE) project.waitUntil = 0;
-                    project.builderWaits.clear();
-                }
+                for (BuildProjects.Project project : BuildProjects.get(player.server).forVillage(villageId)) project.lookAgain();
             }
             if (villageId != null) BuildOrders.changed(player.server, villageId);
             else BuildOrders.sendProjects(player, desk);
@@ -299,6 +319,11 @@ public final class BuilderDeskPayloads {
         registrar.playToClient(MapFloors.TYPE, MapFloors.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
             if (ctx.player().containerMenu instanceof BuilderDeskMenu desk && desk.containerId == payload.containerId()) {
                 desk.floors().set(payload);
+            }
+        }));
+        registrar.playToClient(MapReady.TYPE, MapReady.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
+            if (ctx.player().containerMenu instanceof BuilderDeskMenu desk && desk.containerId == payload.containerId()) {
+                desk.mapReady(payload.snapshot());
             }
         }));
         registrar.playToServer(CopyScan.TYPE, CopyScan.CODEC, (payload, ctx) -> ctx.enqueueWork(() -> {
@@ -377,7 +402,8 @@ public final class BuilderDeskPayloads {
         }
     }
 
-    private static void sendFailure(ServerPlayer player, int requestId, String error) {
+    /** Why there is no copy, as the answer to this request. */
+    static void sendFailure(ServerPlayer player, int requestId, String error) {
         PacketDistributor.sendToPlayer(player, new CopyResult(requestId, error, BlockPos.ZERO, 0, 0, 0, 0, "", false, "",
                 new int[BuildingCopier.SIDES], 0, 0));
     }

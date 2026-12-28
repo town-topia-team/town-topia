@@ -861,6 +861,7 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
                         }
                         if (wideSwings(animation.animation()) || this.searchClip != null && wideSwings(this.searchClip))
                             turnTheShortWay(from, boneAnimation);
+                        if (EverydayClips.sitsDown(animation.animation().name())) standsThereAlready(from, boneAnimation);
                         this.boneSnapshots.put(boneAnimation.boneName(), from);
 
                         break;
@@ -870,9 +871,10 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         }
     }
 
-    /** The guard's, the smith's, the readers' and the talk clips: their arms go right round over the shoulder. */
+    /** The guard's, the smith's, the readers', the talk clips and the everyday stands with a hand up: their arms go right round over the shoulder. */
     private static boolean wideSwings(Animation clip) {
-        return clip.name().startsWith(GuardClips.PREFIX) || clip.name().startsWith("smith_") || clip.name().startsWith("lib_") || TalkClips.isTalk(clip.name());
+        return clip.name().startsWith(GuardClips.PREFIX) || clip.name().startsWith("smith_") || clip.name().startsWith("lib_") || TalkClips.isTalk(clip.name())
+                || clip.name().equals("stand_neck") || clip.name().equals("stand_breath") || clip.name().equals("stand_bow_string");
     }
 
     /**
@@ -891,6 +893,36 @@ public class FastController<T extends GeoAnimatable> extends AnimationController
         double z = turn.zKeyframes().getFirst().startValue().get() + rest.getRotZ();
         double[] near = EulerForms.nearest(from.getRotX(), from.getRotY(), from.getRotZ(), x, y, z);
         from.updateRotation((float) near[0], (float) near[1], (float) near[2]);
+    }
+
+    /**
+     * Sitting down on a chair: he is on the seat from one frame to the next, and the clip's first picture carries the body
+     * back to where he stood. So the places of the bones are the clip's at once and only their turning is blended. A clip
+     * that begins beside the chair begins turned a quarter as well (the drawing turns the figure back by as much:
+     * ChairArrival.turn), so the bones that carry that quarter, the trunk and both legs, have it at once too.
+     */
+    private static void standsThereAlready(BoneSnapshot from, BoneAnimation to) {
+        facesThatWayAlready(from, to);
+        KeyframeStack<Keyframe<MathValue>> place = to.positionKeyFrames();
+        if (place.xKeyframes().isEmpty() || place.yKeyframes().isEmpty() || place.zKeyframes().isEmpty()) return;
+        from.updateOffset((float) place.xKeyframes().getFirst().startValue().get(), (float) place.yKeyframes().getFirst().startValue().get(),
+                (float) place.zKeyframes().getFirst().startValue().get());
+    }
+
+    private static void facesThatWayAlready(BoneSnapshot from, BoneAnimation to) {
+        boolean whole = to.boneName().equals("body");
+        if (!whole && !to.boneName().equals("hips") && !to.boneName().endsWith("_leg")) return;
+        KeyframeStack<Keyframe<MathValue>> turn = to.rotationKeyFrames();
+        if (turn.xKeyframes().isEmpty() || turn.yKeyframes().isEmpty() || turn.zKeyframes().isEmpty()) return;
+        double x = turn.xKeyframes().getFirst().startValue().get(), y = turn.yKeyframes().getFirst().startValue().get(),
+                z = turn.zKeyframes().getFirst().startValue().get();
+        // The clips from the side and from behind turn the figure as a whole: nothing to blend.
+        if (whole) {
+            from.updateRotation((float) x, (float) y, (float) z);
+            return;
+        }
+        double[] turned = EulerForms.quarterLike(from.getRotX(), from.getRotY(), from.getRotZ(), x, y, z);
+        if (turned != null) from.updateRotation((float) turned[0], (float) turned[1], (float) turned[2]);
     }
 
     /** What this track itself put on each bone the last time it was applied, nine numbers by the bone's number in {@link #shownRig}. */

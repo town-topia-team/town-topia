@@ -202,9 +202,12 @@ public final class VisitorEntity extends AbstractTravelerEntity implements Merch
     public String restClip() {
         if (isSleeping()) return "night_lie";
         return switch (getAnimation()) {
-            case SITDOWN -> "night_sit_down";
+            // His awake seat by the fire is the held SITDOWN state (night_sit_down, then the night_sit loop). The
+            // nomads' camp states (TravelerNight never gives him those) would show the same clips of his.
+            case SITDOWN, CAMP_SITDOWN -> "night_sit_down";
+            case CAMP_SIT -> "night_sit";
             case SLEEP_SITTING_DOWN -> "night_sleep_sit";
-            case SITUP -> "night_get_up";
+            case SITUP, CAMP_SITUP -> "night_get_up";
             case SLEEP_LYING_DOWN -> "night_lie";
             // the camp's gestures (TravelerNight.GESTURES and its cheer): warming his hands, in the evening only
             case THINK, ARM_ON_HIP, SHRUG, WAVE -> Math.floorMod(level().getDayTime(), 24_000L)

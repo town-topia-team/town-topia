@@ -15,10 +15,10 @@ package com.alex.test.village.villagers.blacksmith;
  *
  * <p>Experience: the smith's work earns forge points (an iron tool is 4),
  * paid in full for a day's first {@link #FULL_DAY_POINTS}, a fifth after
- * ({@code stats.DailyJobExperience}). Six iron tools' worth is a busy day, so a
- * smith kept that busy reaches level 100 in {@link #DAYS_TO_MAX} in-game days
- * learning at 1x. A village that needs less levels slower; BLACKSMITH_DAY in
- * the diary shows the real count.
+ * ({@code stats.DailyJobExperience}). Two iron tools are a full day. It was six, and
+ * no village of ordinary size ever needs that many: its smith took 92 days to
+ * his first diamond tool. With a full day every day he reaches level 100 in
+ * {@link #DAYS_TO_MAX} in-game days learning at 1x; BLACKSMITH_DAY in the diary shows the real count.
  *
  * <p>Pure numbers, no Minecraft types, so unit tests can load it.
  */
@@ -37,11 +37,11 @@ public final class BlacksmithBalance {
 
     /** In-game days to level 100 learning at 1x, with a busy day at the forge every day. */
     public static final int DAYS_TO_MAX = 80;
-    /** Forge points a day that pay in full: six iron tools' worth. */
-    public static final int FULL_DAY_POINTS = 24;
+    /** Forge points a day that pay in full: two iron tools, or one of diamond. */
+    public static final int FULL_DAY_POINTS = 8;
     /** What points past the day's full ones still pay: a fifth. */
     public static final float OVER_FULL_DAY_SHARE = 0.2f;
-    /** Raw experience per forge point at 1x: about 2.05 for 80 days at 24 a day. */
+    /** Raw experience per forge point at 1x: about 6.2 for 80 days at 8 a day. */
     public static final float EXPERIENCE_PER_POINT = experienceForLevel(MAX_LEVEL)
             / (DAYS_TO_MAX * (float) FULL_DAY_POINTS);
 

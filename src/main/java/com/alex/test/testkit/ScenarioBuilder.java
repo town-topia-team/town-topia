@@ -490,7 +490,7 @@ public final class ScenarioBuilder {
         level.addFreshEntity(stand);
     }
 
-    private static void placeDoor(ServerLevel level, BlockPos lowerPos, Direction facing) {
+    static void placeDoor(ServerLevel level, BlockPos lowerPos, Direction facing) {
         BlockState lower = Blocks.OAK_DOOR.defaultBlockState()
                 .setValue(BlockStateProperties.HORIZONTAL_FACING, facing)
                 .setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER)
@@ -503,8 +503,8 @@ public final class ScenarioBuilder {
     }
 
     /** Hangs an empty, indestructible item frame facing {@code facing}. */
-    private static ItemFrame placeEmptyFrame(ServerLevel level, BlockPos pos,
-                                             Direction facing) {
+    static ItemFrame placeEmptyFrame(ServerLevel level, BlockPos pos,
+                                     Direction facing) {
         ItemFrame frame = new ItemFrame(level, pos, facing);
         frame.setInvulnerable(true);
         level.addFreshEntity(frame);
@@ -734,6 +734,7 @@ public final class ScenarioBuilder {
             case MAGE -> com.alex.test.village.villagers.mage.MageAssignmentHandler.assignFirstTime(npc);
             case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterAssignmentHandler.assignFirstTime(npc);
             case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerAssignmentHandler.assignFirstTime(npc);
+            case SCULPTOR -> com.alex.test.village.villagers.sculptor.SculptorAssignmentHandler.assignFirstTime(npc);
             case NONE -> { }
         }
     }

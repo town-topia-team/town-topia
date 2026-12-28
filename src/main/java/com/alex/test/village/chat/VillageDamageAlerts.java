@@ -93,6 +93,10 @@ public final class VillageDamageAlerts {
         pruneAlerts(now);
         List<ServerPlayer> audience = playersInsideTown(manager, level);
         boolean playerHit = cause.attack() && cause.player() != null;
+        if (playerHit) {
+            manager.noticePlayers().hit(villager, cause.player(), level);
+            com.alex.test.village.brain.DiaryPlayer.hit(villager, cause.player(), level);
+        }
         boolean monsterHit = cause.attack() && !playerHit && byMonster;
         boolean fightStart = monsterHit && TownFightBar.noteAttack(manager, villager, anyoneHearsImportant(audience));
         if (audience.isEmpty()) return;
@@ -259,13 +263,12 @@ public final class VillageDamageAlerts {
 
     /**
      * A cleric has set off to heal a villager the town was just told about:
-     * "Ana is on the way to heal Bram". Only "All" hears it; the fight's
-     * closing line counts it for "Normal". The cleric gets the steady green
+     * "Ana is on the way to heal Bram". Only "All" hears it; "Normal"
+     * gets the count in the fight's closing line ({@link #noteHelped}). The cleric gets the steady green
      * outline, so players can see who is coming.
      */
     public static void announceHelpComing(VillageManager manager, ServerLevel level, NpcEntity cleric,
                                           NpcEntity patient) {
-        TownFightBar.noteHelp(manager, patient);
         long now = level.getGameTime();
         pruneAlerts(now);
         List<ServerPlayer> audience = playersInsideTown(manager, level);
@@ -279,6 +282,11 @@ public final class VillageDamageAlerts {
         outline(audience, cleric, Outline.GREEN);
     }
 
+    /** A cleric gave him health back or got him up, wherever from: counted in the fight's closing line. */
+    public static void noteHelped(VillageManager manager, NpcEntity patient) {
+        TownFightBar.noteHelp(manager, patient);
+    }
+
     /** A cleric's Guardian Angel kept a villager from dying: "Ana's prayer saved Bram". */
     public static void announceGuardianAngel(VillageManager manager, ServerLevel level, NpcEntity cleric,
                                              NpcEntity saved) {
@@ -288,6 +296,42 @@ public final class VillageDamageAlerts {
                 gray(Tr.c("chat.dynamicvillages.alert.guardian_angel", "%1$s's prayer saved %2$s from death",
                         who(cleric), who(saved))),
                 saved.blockPosition()));
+    }
+
+    /**
+     * Struck down, not dead yet: "Bram was struck down! A cleric can still save them".
+     * {@code onItsOwn}: the village's only cleric, whom nobody comes for.
+     */
+    public static void announceKnockedDown(VillageManager manager, ServerLevel level, NpcEntity fallen, boolean onItsOwn) {
+        List<ServerPlayer> audience = playersInsideTown(manager, level);
+        if (audience.isEmpty()) return;
+        send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
+                gray(onItsOwn ? Tr.c("chat.dynamicvillages.alert.knocked_down_cleric", "%1$s was struck down! They have a bottle left to get up with",
+                        who(fallen))
+                        : Tr.c("chat.dynamicvillages.alert.knocked_down", "%1$s was struck down! A cleric can still save them",
+                        who(fallen))),
+                fallen.blockPosition()));
+        outline(audience, fallen, Outline.GREEN);
+    }
+
+    /** A cleric got somebody up who was knocked down: "Ana saved Bram". */
+    public static void announceRescued(VillageManager manager, ServerLevel level, NpcEntity cleric, NpcEntity saved) {
+        noteHelped(manager, saved);
+        List<ServerPlayer> audience = playersInsideTown(manager, level);
+        if (audience.isEmpty()) return;
+        send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.GREEN,
+                gray(Tr.c("chat.dynamicvillages.alert.rescued", "%1$s got %2$s back on their feet",
+                        who(cleric), who(saved))),
+                saved.blockPosition()));
+    }
+
+    /** A cleric struck down that got up by itself. */
+    public static void announceGotUp(VillageManager manager, ServerLevel level, NpcEntity cleric) {
+        List<ServerPlayer> audience = playersInsideTown(manager, level);
+        if (audience.isEmpty()) return;
+        send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.GREEN,
+                gray(Tr.c("chat.dynamicvillages.alert.got_up", "%1$s drank a bottle and is back on their feet", who(cleric))),
+                cleric.blockPosition()));
     }
 
     /** Whether the line under {@code key} is due, and if so starts its wait again. */

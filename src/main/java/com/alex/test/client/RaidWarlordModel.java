@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.golem.Frost;
 import com.alex.test.village.raid.warlord.RaidWarlord;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -27,12 +28,18 @@ public final class RaidWarlordModel extends DefaultedEntityGeoModel<RaidWarlord>
     }
 
     @Override
+    public void handleAnimations(RaidWarlord animatable, long instanceId, AnimationState<RaidWarlord> state, float partialTick) {
+        // Frozen in ice: its time stands still within a tick too, or it would tremble.
+        super.handleAnimations(animatable, instanceId, state, Frost.isFrozen(animatable) ? 0 : partialTick);
+    }
+
+    @Override
     public void setCustomAnimations(RaidWarlord animatable, long instanceId, AnimationState<RaidWarlord> state) {
         GeoBone head = getAnimationProcessor().getBone("head");
         if (head == null) return;
         EntityModelData data = state.getData(DataTickets.ENTITY_MODEL_DATA);
-        // Pitch is positive looking down, as GeckoLib's own head turning applies it.
-        head.setRotX(Mth.clamp(data.headPitch(), 0.0F, MAX_PITCH_DOWN) * Mth.DEG_TO_RAD);
+        // GeckoLib hands the pitch over negated: below 0 is looking down.
+        head.setRotX(Mth.clamp(data.headPitch(), -MAX_PITCH_DOWN, 0.0F) * Mth.DEG_TO_RAD);
         head.setRotY(Mth.clamp(data.netHeadYaw(), -MAX_YAW, MAX_YAW) * Mth.DEG_TO_RAD);
     }
 }

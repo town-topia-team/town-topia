@@ -56,6 +56,20 @@ public final class SchoolBuilding extends Building {
         return List.copyOf(functionalBlocks);
     }
 
+    /** Bookshelves beside the floor, at foot and head height: they make reading hour better. Reads blocks. */
+    public int bookshelves(ServerLevel level) {
+        Set<BlockPos> shelves = new java.util.HashSet<>();
+        for (BlockPos tile : getNavMeshBlocks()) {
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos pos = tile.relative(d).above(dy);
+                    if (level.getBlockState(pos).is(Blocks.BOOKSHELF)) shelves.add(pos);
+                }
+            }
+        }
+        return shelves.size();
+    }
+
     /** Villagers inside can feel crowded; see {@link BuildingSpace}. */
     @Override
     public boolean countsCrowding() {

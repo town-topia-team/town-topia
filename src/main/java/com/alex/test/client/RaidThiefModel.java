@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.village.golem.Frost;
 import com.alex.test.village.raid.RaidThief;
 import com.alex.test.village.raid.ThiefClip;
 import net.minecraft.resources.ResourceLocation;
@@ -30,6 +31,12 @@ public final class RaidThiefModel extends GeoModel<RaidThief> {
     @Override public ResourceLocation getModelResource(RaidThief thief) { return GEO; }
     @Override public ResourceLocation getTextureResource(RaidThief thief) { return SKIN; }
     @Override public ResourceLocation getAnimationResource(RaidThief thief) { return CLIPS; }
+
+    @Override
+    public void handleAnimations(RaidThief thief, long instanceId, AnimationState<RaidThief> state, float partialTick) {
+        // Frozen in ice: its time stands still within a tick too, or it would tremble.
+        super.handleAnimations(thief, instanceId, state, Frost.isFrozen(thief) ? 0 : partialTick);
+    }
 
     @Override
     public void setCustomAnimations(RaidThief thief, long instanceId, AnimationState<RaidThief> state) {

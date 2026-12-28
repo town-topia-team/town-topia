@@ -83,6 +83,7 @@ public final class HomeworkActivity extends Activity {
             }
             arrived = true;
         }
+        if (ctx.npc().isSittingDown()) return Status.RUNNING;       // the book once it sits
         reading.tick(ctx.npc(), READ_TICKS - ticks);
         if (++ticks < READ_TICKS) return Status.RUNNING;
         CompoundTag data = ctx.npc().getBrainData();

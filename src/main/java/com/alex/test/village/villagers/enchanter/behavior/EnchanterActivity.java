@@ -1136,6 +1136,76 @@ public final class EnchanterActivity extends WorkActivity {
         return npc.getBrainData().getString(TAG_STATUS);
     }
 
+    // =========================================================================
+    // What the Library window asks (12-28). Looking changes nothing.
+    // =========================================================================
+
+    /** What it is at. ON_THE_WAY: every walk, and fetching and storing. */
+    public enum Now { READING, WRITING, PAPER, BINDING, FITTING, SELLING, ON_THE_WAY }
+
+    public Now now() {
+        if (finishTimer > 0) return Now.WRITING;
+        if (sub != null) {
+            return switch (sub.name()) {
+                case "fit_book" -> Now.FITTING;
+                case "sell_book" -> Now.SELLING;
+                default -> Now.ON_THE_WAY;
+            };
+        }
+        if (workTimer <= 0 || step == null) return Now.ON_THE_WAY;
+        return switch (step) {
+            case STUDY -> Now.READING;
+            case ENCHANT -> Now.WRITING;
+            case PAPER -> Now.PAPER;
+            case BIND -> Now.BINDING;
+        };
+    }
+
+    /** The book it is reading up for, fetching things for or writing; null between two books. */
+    @Nullable
+    public EnchantNeeds.Wish book() { return wish; }
+
+    /** How much of its book is written, 0 to 1. */
+    public double written() {
+        int all = writtenTicks + workTimer;
+        return step == Step.ENCHANT && workTimer > 0 && all > 0 ? writtenTicks / (double) all : 0;
+    }
+
+    /** The table it holds. */
+    @Nullable
+    public BlockPos table() { return table; }
+
+    /** The tile it stands on to read or write; null while it is anywhere else. */
+    @Nullable
+    public BlockPos place() {
+        return finishTimer > 0 || sub == null && workTimer > 0 ? tile : null;
+    }
+
+    /**
+     * What there is to write with. {@code stored}: lapis in the village's storage; {@code lapis}: what of it the
+     * enchanter may use, with what it carries; {@code reserve}: what its settings leave the player; {@code books}: blank
+     * ones, the same way; {@code binds}: it may and can make another.
+     */
+    public record Supplies(int stored, int lapis, int reserve, int books, boolean binds) {}
+
+    /** {@code library}: where it writes; {@code wishes}: what it would write, the next one first, its book of now included. */
+    public record Look(@Nullable LibraryBuilding library, List<EnchantNeeds.Wish> wishes, Supplies supplies) {}
+
+    /** The library it would write in now. */
+    @Nullable
+    public static LibraryBuilding libraryOf(Context ctx) { return findLibrary(ctx); }
+
+    /** Counts the storage, so only with it loaded, and not every tick. */
+    public static Look look(Context ctx) {
+        ProfessionSettings settings = settings(ctx);
+        int reserve = settings.getInt(EnchanterSettingsSchema.RESERVE_LAPIS);
+        return new Look(findLibrary(ctx), plan(ctx, false).wishes(), new Supplies(
+                storageAvailable(ctx, Items.LAPIS_LAZULI),
+                countItem(ctx, Items.LAPIS_LAZULI) + spareStoredLapis(ctx, reserve), reserve,
+                countItem(ctx, Items.BOOK) + storageFree(ctx, Items.BOOK),
+                settings.getBool(EnchanterSettingsSchema.MAKE_BOOKS) && canMakeBook(ctx)));
+    }
+
     private static void status(Context ctx, String text) {
         CompoundTag data = ctx.npc().getBrainData();
         if (text.equals(data.getString(TAG_STATUS))) return;

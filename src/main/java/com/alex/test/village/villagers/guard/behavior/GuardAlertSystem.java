@@ -661,7 +661,13 @@ public final class GuardAlertSystem {
 
     public static boolean hasEmergencyForGuard(Activity.Context ctx) {
         // The bell calls every defender out, on duty or not. Never held back by the answer below.
-        if (isVillageAlarmed(ctx.mgr(), ctx.level())) return true;
+        // One asleep in its bed sits bolt upright first (bed plan round 10: 16 ticks, GoHomeActivity
+        // .sitsUpBeforeAnswering); for those ticks the bell alone does not count, a mob that is its to fight still
+        // does, by the answer below.
+        if (isVillageAlarmed(ctx.mgr(), ctx.level())
+                && !(ctx.brain() != null
+                        && ctx.brain().currentActivity() instanceof com.alex.test.village.brain.GoHomeActivity home
+                        && home.sitsUpBeforeAnswering(ctx))) return true;
         // The brain asks this up to three times a tick for the same defender
         // (overrides, work check, UI yield). Once is enough: the answer
         // cannot change within a tick, and a new one comes next tick.
@@ -1020,7 +1026,7 @@ public final class GuardAlertSystem {
         int count = 0;
         for (VillagerModel model : manager.getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc != null && npc.isAlive() && npc.getProfession().isDefender()) count++;
+            if (npc != null && npc.isAlive() && npc.getProfession().isDefender() && npc.knockedDown() == null) count++;
         }
         return count;
     }
@@ -1078,6 +1084,8 @@ public final class GuardAlertSystem {
         if (monster instanceof Mob mob && mob.getTarget() != null) {
             LivingEntity target = mob.getTarget();
             if (target instanceof NpcEntity || target instanceof ServerPlayer) score += 45.0D;
+            // After their healer: he carries no weapon, and with him alive the others last longer.
+            if (target instanceof NpcEntity chased && chased.getProfession() == Profession.CLERIC) score += 60.0D;
         }
 
         if (threat.assignedGuardIds.isEmpty()) score += 25.0D;
@@ -1088,6 +1096,8 @@ public final class GuardAlertSystem {
         }
         // A kidnapper leading a villager away comes before everything else.
         if (com.alex.test.village.raid.RaidKidnap.isCaptor(monster)) score += 250.0D;
+        // Beside somebody who was knocked down: the cleric cannot get him up while it is there.
+        if (com.alex.test.village.villagers.cleric.behavior.KnockedDown.isNearFallen(monster)) score += 200.0D;
         return Math.max(1.0D, score);
     }
 
@@ -1193,7 +1203,11 @@ public final class GuardAlertSystem {
                 + archer.blockPosition().distSqr(threat.monsterPos)
                 - threat.threatScore * THREAT_TIE_BREAK_WEIGHT;
         Entity entity = ctx.level().getEntity(threat.monsterId);
-        if (entity instanceof net.minecraft.world.entity.monster.RangedAttackMob) score -= ARCHER_SHOOTER_BONUS;
+        if (entity instanceof net.minecraft.world.entity.monster.RangedAttackMob) {
+            score -= ARCHER_SHOOTER_BONUS;
+            // Shooting at somebody on the ground, or at those who help him: that one first.
+            if (com.alex.test.village.villagers.cleric.behavior.KnockedDown.isAimedThere((Mob) entity)) score -= ARCHER_SHOOTER_BONUS;
+        }
         if (entity instanceof net.minecraft.world.entity.FlyingMob
                 || entity instanceof net.minecraft.world.entity.monster.Phantom
                 || entity instanceof net.minecraft.world.entity.monster.Blaze) {
@@ -2016,6 +2030,7 @@ public final class GuardAlertSystem {
         }
         if (near >= PACK_OTHERS) size++;
         if (com.alex.test.village.raid.RaidKidnap.isCaptor(plan.monster)) size++;
+        if (com.alex.test.village.villagers.cleric.behavior.KnockedDown.isNearFallen(plan.monster)) size++;
         if (needsBackup(plan, now)) size++;
         size += teamRules(manager).teamSize().extra();
         return Math.max(1, size);
@@ -2044,7 +2059,8 @@ public final class GuardAlertSystem {
         List<Member> members = new ArrayList<>();
         for (VillagerModel model : manager.getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || !npc.isAlive() || npc.isRemoved() || !npc.getProfession().isDefender()) continue;
+            if (npc == null || !npc.isAlive() || npc.isRemoved() || !npc.getProfession().isDefender()
+                    || npc.knockedDown() != null) continue;
             com.alex.test.village.DefenderTeamRules.Answer answer = rules.role(npc.getProfession()).answer();
             Tier tier = answer == com.alex.test.village.DefenderTeamRules.Answer.EVERY_FIGHT
                     ? null : tierOf(npc.getNpcId(), now);

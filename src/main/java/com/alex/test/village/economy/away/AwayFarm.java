@@ -39,6 +39,7 @@ import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.PitcherCropBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.NetherWartBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.TorchflowerCropBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -110,6 +111,7 @@ public final class AwayFarm {
     private final List<Bush> bushes = new ArrayList<>();
     private final List<Pod> pods = new ArrayList<>();
     private final List<Glow> glows = new ArrayList<>();
+    private final List<Wart> wart = new ArrayList<>();
     private final List<AwayVillager> druids = new ArrayList<>();
     private int druidTurn;
     /** The run's Dig Sites, for the druids' refill (set after READ); null: none read. */
@@ -142,6 +144,7 @@ public final class AwayFarm {
 
     static AwayFarm read(ServerLevel level, VillageManager mgr, List<AwayVillager> villagers) {
         AwayFarm farm = new AwayFarm(level);
+        mgr.farmers().settleVisits(level, mgr);
         FarmerManager.AwayField field = mgr.farmers().awayField();
         for (BlockPos pos : field.tiles()) farm.readPlot(pos, field.crops());
         for (Plot plot : farm.plots) {
@@ -153,6 +156,7 @@ public final class AwayFarm {
         for (BlockPos pos : field.berries()) farm.readBush(pos);
         field.pods().forEach(farm::readPod);
         for (BlockPos pos : field.glowBerries()) farm.readGlow(pos);
+        for (BlockPos pos : field.wart()) farm.readWart(pos);
         for (AwayVillager villager : villagers) {
             if (villager.profession() == Profession.DRUID) farm.druids.add(villager);
             if (villager.profession() == Profession.FARMER) farm.readFarmer(villager);
@@ -349,6 +353,16 @@ public final class AwayFarm {
         glows.add(new Glow(pos, state));
     }
 
+    private void readWart(BlockPos pos) {
+        if (!level.isLoaded(pos)) return;
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof NetherWartBlock)
+                && !(state.isAir() && Blocks.NETHER_WART.defaultBlockState().canSurvive(level, pos))) return;
+        Wart plant = new Wart(pos, state);
+        plant.carry = FarmGrowth.startCarry(pos.asLong());
+        wart.add(plant);
+    }
+
     // =========================================================================
     // Growth
     // =========================================================================
@@ -371,6 +385,7 @@ public final class AwayFarm {
         for (Cane stack : cane) stack.grow(randomTicks);
         for (Bush bush : bushes) bush.grow(randomTicks);
         for (Pod pod : pods) pod.grow(randomTicks);
+        for (Wart plant : wart) plant.grow(randomTicks);
     }
 
     /**
@@ -447,9 +462,11 @@ public final class AwayFarm {
 
     public List<Glow> glows() { return glows; }
 
+    public List<Wart> wart() { return wart; }
+
     /** Nothing at all to work: no tile in a loaded chunk. */
     public boolean isEmpty() {
-        return plots.isEmpty() && cane.isEmpty() && bushes.isEmpty() && pods.isEmpty() && glows.isEmpty();
+        return plots.isEmpty() && cane.isEmpty() && bushes.isEmpty() && pods.isEmpty() && glows.isEmpty() && wart.isEmpty();
     }
 
     /**
@@ -494,8 +511,9 @@ public final class AwayFarm {
     // =========================================================================
 
     /** Puts every tile that changed on the world list, as "if still X, make Y". */
-    void writeTo(AwayWorld world) {
+    void writeTo(AwayWorld world, FarmerManager farmers) {
         for (Plot plot : plots) {
+            farmers.workedAway(plot.pos, plot.stood, plot.firstSown, plot.lastCut);
             List<Cell> cells = new ArrayList<>();
             cells.add(new Cell(plot.pos.below(), plot.readSoil, plot.soil));
             cells.add(new Cell(plot.pos, plot.readState, plot.state));
@@ -520,6 +538,7 @@ public final class AwayFarm {
         for (Bush bush : bushes) add(world, "berry bush", List.of(new Cell(bush.pos, bush.readState, bush.state)));
         for (Pod pod : pods) add(world, "cocoa pod", List.of(new Cell(pod.pos, pod.readState, pod.state)));
         for (Glow glow : glows) add(world, "glow berries", List.of(new Cell(glow.pos, glow.readState, glow.state)));
+        for (Wart plant : wart) add(world, "nether wart", List.of(new Cell(plant.pos, plant.readState, plant.state)));
         LOGGER.info("[AwayRun] farm: {} tile change(s) for the world list", written);
     }
 
@@ -593,6 +612,10 @@ public final class AwayFarm {
         private final BlockState readSoil;
         private BlockState state;
         private BlockState soil;
+        /** What stood here when the player left, the first crop sown since and the last one cut ripe since. */
+        @Nullable private final CropDefinition stood;
+        @Nullable private CropDefinition firstSown;
+        @Nullable private CropDefinition lastCut;
         double carry;
         double chance;
         boolean lit;
@@ -618,6 +641,7 @@ public final class AwayFarm {
             this.readSoil = soil;
             this.state = state;
             this.soil = soil;
+            this.stood = state.isAir() ? null : crop;
             this.carry = FarmGrowth.startCarry(pos.asLong());
         }
 
@@ -651,6 +675,7 @@ public final class AwayFarm {
 
         /** The crop is broken off; the soil stays. */
         public void harvest() {
+            lastCut = crop;
             state = Blocks.AIR.defaultBlockState();
             if (upper != null) upper = Blocks.AIR.defaultBlockState();
         }
@@ -672,6 +697,7 @@ public final class AwayFarm {
         public void plant(BlockState planted, CropDefinition definition) {
             state = planted;
             crop = definition;
+            if (firstSown == null) firstSown = definition;
             farm.planted(this);
         }
 
@@ -887,6 +913,39 @@ public final class AwayFarm {
         }
     }
 
+    /** Nether wart on its soul sand, or the bare tile of a patch. */
+    public static final class Wart {
+        public final BlockPos pos;
+        private final BlockState readState;
+        private BlockState state;
+        private double carry;
+
+        private Wart(BlockPos pos, BlockState state) {
+            this.pos = pos.immutable();
+            this.readState = state;
+            this.state = state;
+        }
+
+        public BlockState state() { return state; }
+
+        public boolean empty() { return !(state.getBlock() instanceof NetherWartBlock); }
+
+        public boolean ripe() { return !empty() && state.getValue(NetherWartBlock.AGE) >= NetherWartBlock.MAX_AGE; }
+
+        public void harvest() { state = Blocks.AIR.defaultBlockState(); }
+
+        public void plant() { state = Blocks.NETHER_WART.defaultBlockState(); }
+
+        private void grow(double randomTicks) {
+            if (empty()) return;
+            int age = state.getValue(NetherWartBlock.AGE);
+            if (age >= NetherWartBlock.MAX_AGE) return;
+            FarmGrowth.Step step = FarmGrowth.step(carry, randomTicks * FarmGrowth.WART_CHANCE, NetherWartBlock.MAX_AGE - age);
+            carry = step.carry();
+            if (step.stages() > 0) state = state.setValue(NetherWartBlock.AGE, age + step.stages());
+        }
+    }
+
     // =========================================================================
     // Helpers
     // =========================================================================
@@ -905,7 +964,7 @@ public final class AwayFarm {
 
     String describe() {
         return plots.size() + " crop tile(s), " + cane.size() + " cane, " + bushes.size() + " berry bush(es), "
-                + pods.size() + " cocoa spot(s), " + glows.size() + " glow berry vine(s)"
+                + pods.size() + " cocoa spot(s), " + glows.size() + " glow berry vine(s), " + wart.size() + " wart tile(s)"
                 + (notLoaded > 0 ? " (" + notLoaded + " tile(s) not loaded, left out)" : "")
                 + "; grew " + stagesGrown + " stage(s), " + fruitsGrown + " fruit(s), " + caneGrown()
                 + " cane block(s); druids " + druidSteps + " step(s)";

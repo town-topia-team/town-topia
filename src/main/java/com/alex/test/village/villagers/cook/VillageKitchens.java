@@ -40,6 +40,26 @@ public final class VillageKitchens implements KitchenStations {
         return kitchens.isEmpty() ? null : new VillageKitchens(List.copyOf(kitchens));
     }
 
+    /** Ticks a villager walks per block, and how much longer the way is than the straight line (measured, food plan 12-25). */
+    private static final double TICKS_A_BLOCK = 6.1 * 1.15;
+    /** Chests, doors and the last steps of one trip to storage. */
+    private static final double AT_THE_CHESTS = 120.0;
+    /** With no storage room standing: about 13 blocks away. */
+    private static final double USUAL_TRIP = 300.0;
+
+    /** About how long a cook is away from the stove for one trip to storage and back, in ticks. */
+    public double storageTrip(VillageManager mgr) {
+        double nearest = Double.MAX_VALUE;
+        for (Building building : mgr.getBuildings()) {
+            if (!(building instanceof com.alex.test.village.building.StorageBuilding storage) || !storage.isValid()) continue;
+            for (KitchenBuilding kitchen : kitchens) {
+                if (storage.getDoorPos() == null || kitchen.getDoorPos() == null) continue;
+                nearest = Math.min(nearest, Math.sqrt(storage.getDoorPos().distSqr(kitchen.getDoorPos())));
+            }
+        }
+        return nearest == Double.MAX_VALUE ? USUAL_TRIP : 2 * nearest * TICKS_A_BLOCK + AT_THE_CHESTS;
+    }
+
     /** The kitchen {@code station} stands in, to work it from; null when none lists it. */
     @Nullable
     public KitchenBuilding kitchenOf(BlockPos station) {

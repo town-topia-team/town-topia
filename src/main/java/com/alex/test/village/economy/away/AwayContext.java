@@ -133,8 +133,8 @@ public final class AwayContext {
 
     /**
      * {@link #takeFromStorage} for goods a villager turns into something
-     * ({@code mayUseAsMaterial}): only the village's own, never a player's food
-     * or gear. The cook's ingredients and fuel.
+     * ({@code mayCook}): the village's own, and of a player's things only fish, rabbits,
+     * mushrooms and kelp. The cook's ingredients and fuel, the Relic Hunter's sticks.
      */
     public List<ItemStack> takeMaterial(Item item, int amount, @Nullable Profession taker) {
         return take(item, amount, taker, true);
@@ -197,7 +197,7 @@ public final class AwayContext {
     }
 
     private static boolean may(ItemStack stack, VillageTokenBinding owner, boolean material) {
-        return material ? VillageItemOwnership.mayUseAsMaterial(stack, owner) : VillageItemOwnership.mayUse(stack, owner);
+        return material ? VillageItemOwnership.mayCook(stack, owner) : VillageItemOwnership.mayUse(stack, owner);
     }
 
     /** Puts {@code stack} in any storage room; what did not fit stays in it. How many went in. */
@@ -221,7 +221,7 @@ public final class AwayContext {
 
     /**
      * Everything in storage the village may turn into goods, by item, as the live
-     * cook counts its pantry ({@code CookActivity.storageCounts}: {@code mayUseAsMaterial},
+     * cook counts its pantry ({@code CookActivity.storageCounts}: {@code mayCook},
      * the Stock tab's holds not taken off).
      */
     public Map<Item, Integer> materialCounts() {
@@ -230,7 +230,7 @@ public final class AwayContext {
         for (AwayBook.BookChest chest : run.book().chests()) {
             for (int slot = 0; slot < chest.size(); slot++) {
                 ItemStack stack = chest.peek(slot);
-                if (!stack.isEmpty() && VillageItemOwnership.mayUseAsMaterial(stack, owner)) {
+                if (!stack.isEmpty() && VillageItemOwnership.mayCook(stack, owner)) {
                     counts.merge(stack.getItem(), stack.getCount(), Integer::sum);
                 }
             }

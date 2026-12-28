@@ -4,6 +4,9 @@ import net.minecraft.world.entity.Entity;
 import software.bernie.geckolib.animatable.GeoAnimatable;
 import software.bernie.geckolib.animation.Animation;
 import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.EasingType;
+
+import javax.annotation.Nullable;
 
 /**
  * An {@link AnimationController} whose first looped clip after the entity loads in
@@ -38,10 +41,14 @@ public class PhasedLoopController<T extends Entity & GeoAnimatable> extends Fast
     private boolean armed = true;
     /** The speed the clock was last read at; NaN until the first read. */
     private double lastSpeed = Double.NaN;
+    /** The pace of the blend set last (null: even); see {@link #blendIn(double, EasingType)}. */
+    @Nullable private EasingType blendEasing;
 
     public PhasedLoopController(T animatable, String name, int transitionTicks, AnimationStateHandler<T> handler) {
         super(animatable, name, 0, handler);
         this.normalTransition = transitionTicks;
+        // Only while a clip blends in: the clips' own keys are left alone.
+        this.overrideEasingTypeFunction = mob -> getAnimationState() == State.TRANSITIONING ? this.blendEasing : null;
         // Stable per villager and identical on every client watching it.
         this.phaseFraction = Math.floorMod(animatable.getUUID().hashCode(), 1000) / 1000d;
     }
@@ -106,6 +113,23 @@ public class PhasedLoopController<T extends Entity & GeoAnimatable> extends Fast
         Animation animation = this.currentAnimation.animation();
         if (!animation.name().equals(clip) || animation.length() <= 0) return Double.NaN;
         return animation.length();
+    }
+
+    /**
+     * The blend in for a clip set from now on, in ticks, where it is not always this track's usual one (a sleeper
+     * turning over in bed takes longer, one laid in its bed has none). GeckoLib reads the length on every frame of a
+     * blend, so call it when the clip changes and not again while that clip blends in. Does nothing while the first
+     * clip after loading in is still to come: that one starts without a blend, part-way through its loop.
+     */
+    public void blendIn(double ticks) {
+        blendIn(ticks, null);
+    }
+
+    /** As {@link #blendIn(double)}, at the pace of {@code easing} instead of an even one, until the next call. */
+    public void blendIn(double ticks, @Nullable EasingType easing) {
+        if (this.armed) return;
+        this.transitionLength = ticks;
+        this.blendEasing = easing;
     }
 
     private void disarm() {

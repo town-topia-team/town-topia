@@ -37,13 +37,16 @@ public final class VillageLog {
      * What an entry is about: its icon and its filter on the Village Log tab. Saved by name: never rename one.
      * BIRTH, GREW_UP, JOINED, TAKEN (carried off by kidnappers) and JOB (a job token) are villagers coming and going;
      * RAID (began), RAID_WON, RAID_LOST, RAID_LEFT (attacked, then left with no result); BUILDING (registered,
-     * works again), BUILDING_LOST (stopped working, unreachable, removed) and TOWN_HALL (founded, paused, back).
+     * works again), BUILDING_LOST (stopped working, unreachable, removed) and TOWN_HALL (founded, paused, back, a
+     * raid trophy taken down).
      */
     public enum Kind {
         DEATH, BIRTH, GREW_UP, JOINED, TAKEN, JOB,
         RAID, RAID_WON, RAID_LOST, RAID_LEFT, BUILDING, BUILDING_LOST, TOWN_HALL,
         /** The Cartographer: the first full map, a road, a bigger border, a trip. */
-        MAP
+        MAP,
+        /** The kitchen made a dish for the first time. */
+        DISH
     }
 
     /**

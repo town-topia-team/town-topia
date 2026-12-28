@@ -14,6 +14,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import net.minecraft.world.entity.player.Player;
@@ -407,7 +408,7 @@ final class ThiefGoal extends Goal {
     /** Somebody who would raise the alarm: a player (not in creative), a villager or guard, a villager of Minecraft's, a golem. */
     static boolean couldNotice(LivingEntity who) {
         return (who instanceof Player || who instanceof NpcEntity && !(who instanceof MayorEntity)
-                        || who instanceof AbstractVillager || who instanceof IronGolem)
+                        || who instanceof AbstractVillager || who instanceof IronGolem || who instanceof SnowGolem)
                 && who.isAlive() && !who.isSleeping() && !who.isInvisible() && who.canBeSeenAsEnemy()
                 && !RaidKidnap.isCaptive(who);
     }

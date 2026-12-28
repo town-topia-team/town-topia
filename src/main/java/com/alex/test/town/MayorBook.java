@@ -128,14 +128,14 @@ public final class MayorBook {
 
     /** What the window is told about this player and the book. */
     public static MayorBookInfo infoFor(Player player, @Nullable VillageManager village, boolean byBook) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return new MayorBookInfo(byBook, true, -1L, 0, 0, 0, false);
+        if (!(player instanceof ServerPlayer serverPlayer)) return new MayorBookInfo(byBook, true, -1L, 0, 0, 0, false, false);
         MayorBookData data = MayorBookData.get(serverPlayer.server);
         boolean steps = byBook && village != null;
         int done = steps ? data.tickSteps(village) : 0;
         return new MayorBookInfo(byBook, data.hasTaken(serverPlayer),
                 village == null ? -1L : data.lastLook(serverPlayer, village.getVillageId()),
                 done, steps ? data.newSteps(serverPlayer, village, done) : 0, steps ? FirstStep.offIn(village) : 0,
-                data.stepsHidden(serverPlayer));
+                data.stepsHidden(serverPlayer), village != null && !com.alex.test.village.letters.VillageBoards.taken(village));
     }
 
     /** Whether this player's window of that Mayor may stay open: at the Mayor, or by book inside its village. */
@@ -188,6 +188,19 @@ public final class MayorBook {
         }
     }
 
+    /** What this village's Mayor has for this player and they have not collected: their first book, the first board. */
+    record Gifts(boolean book, boolean board) {
+        boolean any() {
+            return book || board;
+        }
+    }
+    
+    /** A lost book can be asked for again, but only the first one is worth a mark and a word. */
+    static Gifts gifts(ServerPlayer player, VillageManager village) {
+        return new Gifts(!MayorBookData.get(player.server).hasTaken(player) && !carries(player),
+                !com.alex.test.village.letters.VillageBoards.taken(village));
+    }
+    
     /** "Take the Mayor's Book" on the Overview: free, one at a time, for people of the village. */
     public static void take(ServerPlayer player, int mayorId) {
         MayorEntity mayor = looking(mayorId, player);
@@ -202,5 +215,24 @@ public final class MayorBook {
         player.inventoryMenu.broadcastFullState();
         player.level().playSound(null, player.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4F, 1.0F);
         MayorBookData.get(player.server).markTaken(player);
+        MayorBookMarks.refresh(player);
+    }
+
+    /** "Take the Village Board" on the Overview: the village's first one is free, once. More are crafted. */
+    public static void takeBoard(ServerPlayer player, int mayorId) {
+        MayorEntity mayor = looking(mayorId, player);
+        VillageManager village = mayor == null ? null : mayor.resolveManager();
+        if (village == null || !belongs(player, village) || com.alex.test.village.letters.VillageBoards.taken(village)) return;
+        if (!player.getInventory().add(new ItemStack(ModItems.VILLAGE_BOARD.get()))) {
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.board.full",
+                    "Your inventory is full. Make room for the Village Board first."));
+            return;
+        }
+        com.alex.test.village.letters.VillageBoards.markTaken(village);
+        MayorBookMarks.refresh(player);
+        player.inventoryMenu.broadcastFullState();
+        player.level().playSound(null, player.blockPosition(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.4F, 1.0F);
+        player.sendSystemMessage(Tr.c("chat.dynamicvillages.board.taken",
+                "Put the Village Board up in your village and right click it."));
     }
 }

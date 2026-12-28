@@ -190,7 +190,7 @@ public final class RanchRoundUp {
             case OUTSIDE_BORDER -> Tr.c("screen.dynamicvillages.ranch.out.outside_border", "Outside the village border: villagers only walk inside it");
             case WALK_FAILED -> Tr.c("screen.dynamicvillages.ranch.out.walk_failed", "A walk there failed lately");
             case NO_PATH -> Tr.c("screen.dynamicvillages.ranch.out.no_path", "No path to it on the village map");
-            case NO_LEAD -> Tr.c("screen.dynamicvillages.ranch.out.no_lead", "No lead to lead it with: put one in a storage chest");
+            case NO_LEAD -> Tr.c("screen.dynamicvillages.ranch.out.no_lead", "No lead to lead it with: put its own one back in a storage chest");
             case LEADING -> Tr.c("screen.dynamicvillages.ranch.out.leading", "A villager is leading it on a lead now");
             case WILL_BRING_BACK -> Tr.c("screen.dynamicvillages.ranch.out.will_bring_back", "Will be brought back");
             case WILL_ROUND_UP -> Tr.c("screen.dynamicvillages.ranch.out.will_round_up", "Will be rounded up");

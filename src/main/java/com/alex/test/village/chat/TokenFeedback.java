@@ -185,20 +185,20 @@ public final class TokenFeedback {
                 .withStyle(ChatFormatting.RED));
     }
 
-    /** The founding messages are kept beside all other token-facing chat text. */
-    public static void announceFounded(ServerLevel level, BlockPos pos) {
-        announce(level, pos, Tr.c("chat.dynamicvillages.village.founded", "[Village] Your village has been founded!")
+    /**
+     * The founding messages are kept beside all other token-facing chat text. Two short lines, no more: the rest is in
+     * the Mayor's window.
+     *
+     * @param chest the gift chest with the Village Board found a place beside the Town Hall
+     */
+    public static void announceFounded(ServerLevel level, BlockPos pos, boolean chest) {
+        announce(level, pos, Tr.c("chat.dynamicvillages.village.founded",
+                "[Village] Your village has been founded! Settlers are on their way.")
                 .withStyle(ChatFormatting.GREEN));
-        announce(level, pos, Tr.c("chat.dynamicvillages.village.founded.mayor",
-                "Talk to the Mayor to buy building and job tokens for emeralds.")
-                .withStyle(ChatFormatting.GRAY));
-        announce(level, pos, Tr.c("chat.dynamicvillages.village.founded.name",
-                "The owner can name the village at the Mayor: Settings > Village rules > Name.")
-                .withStyle(ChatFormatting.GRAY));
-        for (Component message : BuildingRegistrationMessages.featureLines(TokenType.TOWN_HALL)) {
-            announce(level, pos, message);
-        }
-        announce(level, pos, Tr.c("chat.dynamicvillages.village.founded.settlers", "Settlers are on their way to the village.")
+        announce(level, pos, (chest
+                ? Tr.c("chat.dynamicvillages.village.founded.chest",
+                        "Open the gift chest by the Town Hall, then talk to the Mayor.")
+                : Tr.c("chat.dynamicvillages.village.founded.mayor", "Talk to the Mayor to get started."))
                 .withStyle(ChatFormatting.GRAY));
     }
 

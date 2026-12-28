@@ -32,6 +32,8 @@ public final class LinePursuit {
     public static final double END_RADIUS = 0.25;
     /** A later stretch is only taken as the villager's own within this of it. */
     private static final double JOIN_DISTANCE = 0.5;
+    /** The same on a way round somebody, as far as that goes beside the line. */
+    private static final double BESIDE_DISTANCE = 1.3;
     /** How many stretches ahead a villager can be found on, for a body pushed past a corner. */
     private static final int WINDOW = 2;
     /** Curving through a level corner (step 5) starts this far before it along the line... */
@@ -87,6 +89,17 @@ public final class LinePursuit {
         }
     }
 
+    /** On a way round somebody ({@link SideStep}): how far along the line its place may move beside it; 0 = on no way round. */
+    private double besideUntil;
+
+    /**
+     * The body goes beside the line for a while and comes back onto it at {@code arc}: until then its place on the line
+     * moves along beside it, or it is past several bends and still counted at the first (12-26: "off the line", stuck).
+     */
+    public void beside(double arc) {
+        besideUntil = arc;
+    }
+
     /** Moves the villager's place on the line to body position {@code x, z} and picks the aim. */
     public void update(double x, double z) {
         int last = line.points() - 1;
@@ -102,14 +115,14 @@ public final class LinePursuit {
         double bestDistance = Double.POSITIVE_INFINITY;
         double bestArc = progress;
         int bestSegment = segment;
-        for (int s = segment; s <= Math.min(segment + WINDOW, last - 1); s++) {
+        for (int s = segment; s <= last - 1 && (s <= segment + WINDOW || line.arc(s) < besideUntil); s++) {
             double ax = line.x(s), az = line.z(s);
             double dx = line.x(s + 1) - ax, dz = line.z(s + 1) - az;
             double lengthSq = dx * dx + dz * dz;
             double t = lengthSq < 1.0E-12 ? 0.0 : ((x - ax) * dx + (z - az) * dz) / lengthSq;
             t = Math.max(0.0, Math.min(1.0, t));
             double distance = Math.hypot(ax + dx * t - x, az + dz * t - z);
-            if (s > segment && distance > JOIN_DISTANCE) continue;
+            if (s > segment && distance > (line.arc(s) < besideUntil ? BESIDE_DISTANCE : JOIN_DISTANCE)) continue;
             if (distance < bestDistance) {
                 bestDistance = distance;
                 bestSegment = s;
@@ -152,7 +165,7 @@ public final class LinePursuit {
 
         List<RouteLine.StepMark> steps = line.steps();
         while (stepCursor < steps.size()
-                && steps.get(stepCursor).edgeArc() < progress - RouteLine.HALF_WIDTH) {
+                && steps.get(stepCursor).edgeArc() < progress - line.halfWidth()) {
             stepCursor++;
         }
     }

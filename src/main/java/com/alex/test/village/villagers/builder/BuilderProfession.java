@@ -1,6 +1,7 @@
 package com.alex.test.village.villagers.builder;
 
 import com.alex.test.village.brain.Activity;
+import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.villagers.builder.behavior.BuilderActivity;
@@ -20,7 +21,11 @@ public final class BuilderProfession {
     public static boolean hasImmediateWork(Activity.Context ctx) {
         WorkTrouble.startCheck();
         boolean work = BuilderActivity.hasWork(ctx);
-        WorkTrouble.say(ctx, work, WorkTrouble.takeCheck(), BuilderActivity.class, "BUILDER");
+        WorkReason why = WorkTrouble.takeCheck();
+        // There is nearly always a house to look at: an order that waits is told all the same.
+        if (why == WorkReason.WORK_SWITCHED_OFF || !BuilderActivity.tellWhy(ctx)) {
+            WorkTrouble.say(ctx, work, why, BuilderActivity.class, "BUILDER");
+        }
         return work;
     }
 }

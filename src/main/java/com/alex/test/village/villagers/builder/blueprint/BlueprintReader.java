@@ -1,10 +1,17 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
+import com.alex.test.village.WalkFeel;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -15,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Reads a schematic file into a {@link Blueprint}: vanilla structure files
@@ -34,6 +42,19 @@ public final class BlueprintReader {
     private static final String[] CONTENT_KEYS = {"Items", "LootTable", "LootTableSeed", "RecordItem", "Book", "item"};
     /** A beehive's bees and a furnace's stored experience: handed out again by every build (full review round 2). */
     private static final String[] MORE_CONTENT_KEYS = {"bees", "RecipesUsed"};
+    /**
+     * What ties a Sophisticated Storage block to the original (its contents' id, the storage it shares, its controller's
+     * place): with the same id a village takes the copy and the original for one chest.
+     */
+    private static final Set<String> LINK_KEYS = Set.of("uuid", "linkedStorageEndpoint", "controllerPos", "isLinkedToController");
+    /** Details that say something lies in the block, or somebody in the bed: the copy has neither. */
+    private static final List<BooleanProperty> USED = List.of(BlockStateProperties.OCCUPIED, BlockStateProperties.HAS_BOOK,
+            BlockStateProperties.HAS_RECORD,
+            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_0_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_1_OCCUPIED,
+            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_2_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_3_OCCUPIED,
+            BlockStateProperties.CHISELED_BOOKSHELF_SLOT_4_OCCUPIED, BlockStateProperties.CHISELED_BOOKSHELF_SLOT_5_OCCUPIED);
+    /** The same for what a block has filled up with: a composter's bone meal, a hive's honey. */
+    private static final List<IntegerProperty> FILLED = List.of(BlockStateProperties.LEVEL_COMPOSTER, BlockStateProperties.LEVEL_HONEY);
 
     private static final String DAMAGED = "This file is damaged, so it can't be read.";
     /** This mod's own tag in a copied building's file; other tools ignore it. */
@@ -102,11 +123,50 @@ public final class BlueprintReader {
         for (String key : CONTENT_KEYS) {
             blockEntity.remove(key);
         }
-        if (com.alex.test.village.WalkFeel.buildStripMore) {
+        if (WalkFeel.buildStripMore) {
             for (String key : MORE_CONTENT_KEYS) {
                 blockEntity.remove(key);
             }
+            stripStacks(blockEntity);
         }
+    }
+
+    /**
+     * Takes out every item and fluid, however deep and under whatever name another mod keeps them (a chest's contents,
+     * its upgrades), and {@link #LINK_KEYS}. The rest stays: wood, colours, name, settings.
+     */
+    private static void stripStacks(Tag tag) {
+        if (tag instanceof CompoundTag compound) {
+            for (String key : List.copyOf(compound.getAllKeys())) {
+                Tag inside = compound.get(key);
+                if (LINK_KEYS.contains(key) || isStack(inside)) compound.remove(key);
+                else stripStacks(inside);
+            }
+        } else if (tag instanceof ListTag list) {
+            list.removeIf(BlueprintReader::isStack);
+            list.forEach(BlueprintReader::stripStacks);
+        }
+    }
+
+    /** Saved like an item or a fluid: an id with a count, or the id of an item alone (some mods leave a count of 1 out). */
+    private static boolean isStack(Tag tag) {
+        if (!(tag instanceof CompoundTag stack) || !stack.contains("id", Tag.TAG_STRING)) return false;
+        if (stack.contains("count", Tag.TAG_ANY_NUMERIC) || stack.contains("Count", Tag.TAG_ANY_NUMERIC)
+                || stack.contains("amount", Tag.TAG_ANY_NUMERIC)) return true;
+        ResourceLocation id = ResourceLocation.tryParse(stack.getString("id"));
+        return id != null && BuiltInRegistries.ITEM.containsKey(id);
+    }
+
+    /** The block as it is when new: bed free, lectern, jukebox and carved shelf empty, composter and hive not filled. */
+    private static BlockState unused(BlockState state) {
+        if (!WalkFeel.buildStripMore) return state;
+        for (BooleanProperty used : USED) {
+            if (state.hasProperty(used)) state = state.setValue(used, false);
+        }
+        for (IntegerProperty filled : FILLED) {
+            if (state.hasProperty(filled)) state = state.setValue(filled, 0);
+        }
+        return state;
     }
 
     // =========================================================================
@@ -198,6 +258,7 @@ public final class BlueprintReader {
                 remap[i] = Blueprint.VOID;
                 continue;
             }
+            state = unused(state);
             Integer at = seen.get(state);
             if (at == null) {
                 at = palette.size();

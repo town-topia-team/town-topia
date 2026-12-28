@@ -39,6 +39,10 @@ public final class VillageItemTooltipEvents {
             addLines(event, Tr.s("tooltip.dynamicvillages.map_room",
                     "Build a room with a door.\nPut a cartography table inside, with\nfree floor beside it.\nHang this in a frame next to the door."));
         }
+        if (event.getItemStack().is(ModItems.INFIRMARY.get())) {
+            addLines(event, Tr.s("tooltip.dynamicvillages.infirmary",
+                    "Build a room with a door.\nPut in a brewing stand, beds for the\nhurt and a chest for potions.\nHang this in a frame next to the door."));
+        }
         if (event.getItemStack().is(ModItems.DIG_SITE.get())) {
             addLines(event, Tr.s("tooltip.dynamicvillages.dig_site",
                     "Fence or wall in a yard with a gate or door.\nDig a pit inside, %1$s or bigger and %2$s deep.\n"
@@ -46,6 +50,11 @@ public final class VillageItemTooltipEvents {
                     com.alex.test.village.chat.PlacementHelp.example(
                             com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_PIT_TILES),
                     com.alex.test.village.villagers.relichunter.RelicHunterBalance.MIN_DEPTH));
+        }
+        if (event.getItemStack().is(ModItems.GOLEM_WORKSHOP.get())) {
+            addLines(event, Tr.s("tooltip.dynamicvillages.golem_workshop",
+                    "Yard: hang this on a wall or post. The 7x7\nsquare in front of it is the workshop.\n"
+                            + "Hall: hang this beside the door of a tall room.\nPut a stonecutter in, keep a 3x3 floor free."));
         }
         if (event.getItemStack().is(ModItems.ARCHERY_RANGE.get())) {
             addLines(event, Tr.s("tooltip.dynamicvillages.archery_range",

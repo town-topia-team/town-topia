@@ -92,7 +92,7 @@ final class LibraryTestCommands {
             if (next.front() != chair.front() || !next.pos().equals(chair.pos().relative(chair.front().getClockWise()))) continue;
             if (!VillageChairs.isFreeFor(ctx.getSource().getLevel(), chair.pos(), first.puppet().getUUID())
                     || !VillageChairs.isFreeFor(ctx.getSource().getLevel(), next.pos(), second.puppet().getUUID())) continue;
-            // Two funny books: each has one scene of its own to bring, the others two, and those may leave no time for the shared page.
+            // Funny books: only those are shown to a neighbour.
             LibraryActivity one = LibraryActivity.staged(place.library(), LibraryPlan.Action.READ, LibraryMoves.Kind.FUNNY, PAIR_TICKS);
             LibraryActivity two = LibraryActivity.staged(place.library(), LibraryPlan.Action.READ, LibraryMoves.Kind.FUNNY, PAIR_TICKS);
             one.pairsUpOn(chair.pos());

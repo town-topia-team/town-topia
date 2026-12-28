@@ -13,10 +13,11 @@ import com.alex.test.village.economy.away.AwayRun;
 import com.alex.test.village.economy.away.AwayXp;
 import com.alex.test.village.tokens.VillageFood;
 import com.alex.test.village.villagers.cook.CookBalance;
-import com.alex.test.village.villagers.cook.CookDemand;
 import com.alex.test.village.villagers.cook.CookPlanner;
 import com.alex.test.village.villagers.cook.CookPlanner.Pantry;
 import com.alex.test.village.villagers.cook.CookPlanner.Plan;
+import com.alex.test.village.villagers.cook.KitchenBoard;
+import com.alex.test.village.villagers.cook.KitchenBrain;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.cook.behavior.CookActivity.Recipe;
 import com.alex.test.village.villagers.cook.settings.CookSettings;
@@ -48,32 +49,24 @@ import java.util.UUID;
  *
  * <p>Live rules it copies, and where they live:
  * <ul>
- *   <li>What to cook: {@code CookPlanner.choose} (the Stock tab's rows first, then dishes under their
- *       shelf target by the cook's mode; the most food per ingredient with under a day of cooked food),
- *       the shelf targets from what the village eats ({@code CookDemand}), charcoal only when no dish is
- *       wanted ({@code CookActivity.chooseNext}).</li>
- *   <li>First what a dish needs: bowls ({@code CookPlanner.bowls}: planks, mixed planks or a cut log) and
- *       sugar from the cane the enchanters can spare ({@code CookPlanner.sugar}), as {@code pursue}.</li>
- *   <li>Time: the day's work hours at {@code AwayClock.AWAY_PACE}; a batch {@code CookBalance.batchTicks}
- *       at the station's own speed ({@code CookPlanner.stationTicks}: table, smoker, furnace, campfire); a
- *       walk ({@link #WALK_TICKS}) per station visit and per deposit on the way. One cook at a time at the
- *       each crafting table, smoker, furnace and campfire ({@link AwayKitchen}).</li>
+ *   <li>What to cook: the same list for one trip as live ({@code CookPlanner.shoppingList}): the Stock
+ *       tab's rows first, then {@code KitchenBrain}'s pick, with the planks, bowls and sugar for them.</li>
+ *   <li>Time: the day's work hours at {@code AwayClock.AWAY_PACE}; a round {@code CookBalance.batchTicks}
+ *       at the station's own speed ({@code CookPlanner.stationTicks}: table, smoker, furnace, campfire),
+ *       with several dishes in one round ({@code CookPlanner.pots}); a trip to storage and back
+ *       ({@code VillageKitchens.storageTrip}) per list. One cook at a time at each crafting table,
+ *       smoker, furnace and campfire ({@link AwayKitchen}).</li>
  *   <li>Fuel: a piece only when the fire holds less than an item's heat ({@code ensureHeat}), the one
  *       {@code CookPlanner.bestFuel} picks; the heat left stays in the station ({@code keepWarmth}).</li>
- *   <li>Ingredients: the village's own only ({@code mayUseAsMaterial}), the pack first; gold above
+ *   <li>Ingredients: the village's own and a player's fish, rabbits and mushrooms ({@code mayCook}), the pack first; gold above
  *       "Gold to leave" except for the Stock tab's rows; what the Stock tab holds is left for its rows.</li>
  *   <li>Yield: the staple's extra dish ({@code extraStapleChance}) or Baker's Hands, as an average.</li>
- *   <li>Banking: dishes into the pack, to storage once {@code carryItems} are carried or the pack is full
- *       ({@code chooseNext}); the dishes it carried before the day first; all of them, and charcoal, at
- *       the end of the day.</li>
- *   <li>Keep going while the dish is still wanted ({@code canContinueRecipe}) and the visit's batches
- *       last ({@code batchesPerVisit}).</li>
+ *   <li>Banking: dishes into the pack, to storage with the next list or when the pack is full; the
+ *       dishes it carried before the day first; all of them, and charcoal, at the end of the day.</li>
  *   <li>XP: each batch as live ({@link AwayXp#cookBatch}).</li>
  * </ul>
- * A snag (no bowls, no sugar, no fuel, no room, the table or the heat taken) skips that
- * dish for the day; the cook goes on with the next. Not done away: the second
- * dish brought along to a station visit ({@code fetchCompanion}), the station's
- * flames and sounds.
+ * A snag (no fuel, no room, the table or the heat taken) skips that dish for the day; the cook
+ * goes on with the next. Not done away: the fetching itself, the station's flames and sounds.
  */
 public final class CookAway implements AwayJob {
 
@@ -81,12 +74,16 @@ public final class CookAway implements AwayJob {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    /** A walk to storage and on to the station (as the farmer's deposit trip). */
+    /** The walk to storage with a full pack, on top of the trip for the next list. */
     static final double WALK_TICKS = 200.0;
+    /** From one dish of the list to the next, at another station. */
+    private static final double NEXT_DISH_TICKS = KitchenBrain.NEXT_DISH_TICKS;
+    /** Pack slots left for its lunch and for what comes off the stove. */
+    private static final int SLOTS_KEPT = 3;
     /** Toward the next extra dish (a staple's extra, Baker's Hands), per dish id. */
     static final String TAG_EXTRA = "CookAwayExtraCarry";
-    /** Most visits a day: a guard, should a plan ever make nothing and miss the skip list. */
-    private static final int MAX_VISITS = 500;
+    /** Most lists a day: a guard, should one ever make nothing and miss the skip list. */
+    private static final int MAX_TRIPS = 200;
 
     private CookAway() {}
 
@@ -141,10 +138,10 @@ public final class CookAway implements AwayJob {
         }
 
         void run() {
-            // The dishes it carried from before go to storage first.
-            bank(false);
-            for (int guard = 0; guard < MAX_VISITS && !outOfTime; guard++) {
-                if (!visit()) break;
+            // The dishes it carried from before go to storage first, those of a player's order among them.
+            bankFromBefore();
+            for (int guard = 0; guard < MAX_TRIPS && !outOfTime; guard++) {
+                if (!trip()) break;
             }
             bank(false);
             finish();
@@ -154,46 +151,27 @@ public final class CookAway implements AwayJob {
         // Choosing
         // ---------------------------------------------------------------------
 
-        /** The next station visit; false when nothing is left to cook today. */
-        private boolean visit() {
-            // A full load goes to storage before the next dish, as chooseNext.
-            if (carriedDishes() >= CookBalance.carryItems(level()) || !hasFreeSlot()) bank(true);
+        /** One shopping list, fetched and cooked; false when nothing is left to cook today. */
+        private boolean trip() {
+            bank(false);
             Pantry pantry = pantry();
-            Plan plan = CookPlanner.choose(building, pantry, settings, level(), skip);
-            if (plan == null && !skip.contains(Items.CHARCOAL)) plan = CookPlanner.charcoal(building, pantry, settings);
-            if (plan == null) return false;
-            Plan step = prepare(pantry, plan);
-            if (step == null) {
-                skip.add(plan.recipe().result());
-                return true;
+            List<Plan> list = CookPlanner.shoppingList(building, pantry, settings, level(), skip, new CookPlanner.Bag(
+                    CookBalance.carryItems(level()), InventoryManager.SIZE - SLOTS_KEPT, ticksLeft));
+            if (list.isEmpty()) return false;
+            if (ticksLeft < pantry.trip()) {
+                outOfTime = true;
+                return false;
             }
-            if (cook(step, pantry) == 0 && !outOfTime) skip.add(step.recipe().result());
+            ticksLeft -= pantry.trip();
+            for (Plan plan : list) {
+                if (outOfTime) break;
+                // A side job that failed takes its dishes with it: they come up short themselves.
+                if (cook(plan, pantry) == 0 && !outOfTime) skip.addAll(KitchenBoard.dishesOf(list, plan));
+                // What the Stock tab held for the order is spent: the shelves have the rest again.
+                if (plan.order() != null) pantry = pantry();
+                ticksLeft = Math.max(0.0, ticksLeft - NEXT_DISH_TICKS);
+            }
             return true;
-        }
-
-        /** What {@code plan} needs made first (bowls, planks, sugar), the plan itself, or null on a snag. */
-        @Nullable
-        private Plan prepare(Pantry pantry, Plan plan) {
-            Recipe target = plan.recipe();
-            Integer bowlsPerBatch = target.inputsPerBatch().get(Items.BOWL);
-            if (bowlsPerBatch != null && pantry.count(Items.BOWL) < bowlsPerBatch) {
-                Plan bowls = CookPlanner.bowls(pantry, plan.batches());
-                if (bowls == null || skip.contains(bowls.recipe().result())) {
-                    snag("no bowls");
-                    return null;
-                }
-                return bowls;
-            }
-            Integer sugarPerBatch = target.inputsPerBatch().get(Items.SUGAR);
-            if (sugarPerBatch != null) {
-                Plan sugar = CookPlanner.sugar(pantry, plan);
-                if (sugar != null && !skip.contains(Items.SUGAR)) return sugar;
-                if (pantry.count(Items.SUGAR) < sugarPerBatch) {
-                    snag("no sugar");
-                    return null;
-                }
-            }
-            return plan;
         }
 
         // ---------------------------------------------------------------------
@@ -203,8 +181,8 @@ public final class CookAway implements AwayJob {
         /** One station visit of {@code plan}: the batches cooked. */
         private int cook(Plan plan, Pantry pantry) {
             Recipe recipe = plan.recipe();
-            HeatSource heat = plan.heat();
             boolean onTable = !recipe.needsFurnace();
+            HeatSource heat = onTable || plan.heat() == null ? plan.heat() : heatWithTime(recipe, plan.heat(), pantry);
             if (!onTable && heat == null) {
                 snag("no station");
                 return 0;
@@ -221,7 +199,8 @@ public final class CookAway implements AwayJob {
             UUID row = forOrder && order.once() ? order.row() : null;
             int orderLeft = row != null ? order.units() : 0;
             boolean forPlayer = row != null && forPlayer(row);
-            boolean walked = false;
+            int pots = CookPlanner.pots(heat, recipe);
+            int potsFree = 0;
             int done = 0;
             while (done < plan.batches()) {
                 String shortOf = shortOf(recipe, forOrder, pantry);
@@ -236,21 +215,23 @@ public final class CookAway implements AwayJob {
                     if (done == 0) snag("no room");
                     break;
                 }
-                double walk = walked ? 0.0 : WALK_TICKS;
-                if (ticksLeft < walk + batchTicks) {
+                // Several dishes cook at once: only the first of a round takes time.
+                double time = potsFree > 0 ? 0.0 : batchTicks;
+                if (ticksLeft < time) {
                     outOfTime = true;
                     break;
                 }
-                if (onTable && kitchen.tableTicksLeft() < batchTicks) {
+                if (onTable && kitchen.tableTicksLeft() < time) {
                     if (done == 0) snag("table busy");
                     break;
                 }
-                if (!onTable && kitchen.heatTicksLeft(heat) < batchTicks) {
+                if (!onTable && kitchen.heatTicksLeft(heat) < time) {
                     if (done == 0) snag(heat.name().toLowerCase(Locale.ROOT) + " busy");
                     break;
                 }
                 if (burns && credit < 1.0) {
-                    Item fuel = CookPlanner.bestFuel(pantry, settings, recipe, CookPlanner.coalScarce(pantry, settings));
+                    Pantry free = forOrder ? pantry : pantry.shelves();
+                    Item fuel = CookPlanner.bestFuel(free, settings, CookPlanner.coalScarce(pantry), free.kept());
                     if (fuel == null || !takeAll(Map.of(fuel, 1), pantry)) {
                         if (done == 0) snag("no fuel");
                         break;
@@ -261,10 +242,10 @@ public final class CookAway implements AwayJob {
                     if (done == 0) snag("ingredients held back");
                     break;
                 }
-                ticksLeft -= walk + batchTicks;
-                walked = true;
-                if (onTable) kitchen.useTable(batchTicks);
-                else kitchen.useHeat(heat, batchTicks);
+                ticksLeft -= time;
+                if (onTable) kitchen.useTable(time);
+                else kitchen.useHeat(heat, time);
+                potsFree = potsFree > 0 ? potsFree - 1 : pots - 1;
                 if (burns) credit -= 1.0;
                 useExtra(recipe, extraDish);
                 give(out, pantry);
@@ -279,18 +260,33 @@ public final class CookAway implements AwayJob {
                     kitchen.onOrderMade(row, recipe.result(), npc.getNpcId(), forRow);
                     if (forPlayer) ctx.holdForPlayer(recipe.result(), forRow);
                 }
-                if (!goOn(plan, pantry, orderLeft)) break;
-                if (carriedDishes() >= CookBalance.carryItems(level())) break;
+                if (!goOn(plan, orderLeft)) break;
             }
             if (burns) kitchen.keepWarmth(heat, credit);
             if (done > 0) visits++;
             return done;
         }
 
+        /** {@code planned}, or another kind that can cook it when the others used up that one's day. */
+        private HeatSource heatWithTime(Recipe recipe, HeatSource planned, Pantry pantry) {
+            for (HeatSource heat : CookPlanner.heatsInstead(building, recipe, planned)) {
+                double batch = CookBalance.batchTicks(level(), CookPlanner.stationTicks(heat));
+                if (kitchen.heatTicksLeft(heat) < batch) continue;
+                // Another kind only when a dish comes of it: time for one, and something to burn.
+                if (heat == planned || ticksLeft >= batch && wouldBurn(heat, pantry.shelves())) return heat;
+            }
+            return planned;
+        }
+
+        private boolean wouldBurn(HeatSource heat, Pantry shelves) {
+            return !CookPlanner.burnsFuel(heat) || kitchen.isWarm(heat)
+                    || CookPlanner.bestFuel(shelves, settings, false, shelves.kept()) != null;
+        }
+
         /** Why one more batch cannot start ("short of sugar"), or null. Gold above the reserve, cane above the enchanters' share. */
         @Nullable
         private String shortOf(Recipe recipe, boolean forOrder, Pantry pantry) {
-            Pantry free = forOrder ? pantry : pantry.withoutHeld();
+            Pantry free = forOrder ? pantry : pantry.shelves();
             for (Map.Entry<Item, Integer> input : recipe.inputsPerBatch().entrySet()) {
                 Item item = input.getKey();
                 int have = item == Items.SUGAR_CANE && recipe.result() == Items.SUGAR ? free.spareCane() : free.count(item);
@@ -300,20 +296,12 @@ public final class CookAway implements AwayJob {
             return null;
         }
 
-        /** Whether the visit goes on to another batch, as {@code canContinueRecipe}. */
-        private boolean goOn(Plan plan, Pantry pantry, int orderLeft) {
-            Recipe recipe = plan.recipe();
-            Item result = recipe.result();
-            if (plan.order() != null) {
-                if (plan.order().once()) return orderLeft > 0;
-                reserves.forgetCounts();
-                return reserves.shortfall(ctx.mgr, ctx.level, result) > 0;
-            }
-            if (result == Items.CHARCOAL) return CookPlanner.wantsCharcoal(pantry, settings);
-            if (CookPlanner.isSideJob(result)) return true;
-            Integer gold = recipe.inputsPerBatch().get(Items.GOLD_INGOT);
-            if (gold != null && pantry.count(Items.GOLD_INGOT) - gold < settings.goldReserve()) return false;
-            return settings.allowsRecipe(result) && CookPlanner.deficit(pantry.withoutHeld(), settings, recipe) > 0;
+        /** Whether the order still wants another batch; the village's own dishes were counted on the list. */
+        private boolean goOn(Plan plan, int orderLeft) {
+            if (plan.order() == null) return true;
+            if (plan.order().once()) return orderLeft > 0;
+            reserves.forgetCounts();
+            return reserves.shortfall(ctx.mgr, ctx.level, plan.recipe().result()) > 0;
         }
 
         private boolean forPlayer(UUID row) {
@@ -353,8 +341,8 @@ public final class CookAway implements AwayJob {
         // ---------------------------------------------------------------------
 
         /**
-         * Storage plus what the cook carries, as {@code CookActivity.pantry}: the village's
-         * appetite, the heat left in the stations, the Stock tab's rows (less what was cooked
+         * Storage plus what the cook carries, as {@code CookActivity.pantry}: the
+         * heat left in the stations, the Stock tab's rows (less what was cooked
          * for them while away) and what they hold back (the player's dishes too).
          */
         private Pantry pantry() {
@@ -379,12 +367,12 @@ public final class CookAway implements AwayJob {
                 if (locked > 0) held.merge(dish, locked, Integer::sum);
             }
             Pantry pantry = new Pantry(ctx.materialCounts()).forVillage(ctx.mgr)
-                    .withDemand(CookDemand.perDay(npc.getBrainData()))
                     .withWarmth(kitchen.warmth())
+                    .withTrip(kitchen.building() == null ? WALK_TICKS : kitchen.building().storageTrip(ctx.mgr))
                     .withOrders(wants, held);
             for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
                 ItemStack stack = pack.getSlot(slot);
-                if (!stack.isEmpty() && pack.mayUseAsMaterial(stack)) pantry.add(stack.getItem(), stack.getCount());
+                if (!stack.isEmpty() && pack.mayCook(stack)) pantry.add(stack.getItem(), stack.getCount());
             }
             return pantry;
         }
@@ -433,7 +421,7 @@ public final class CookAway implements AwayJob {
             int got = 0;
             for (int slot = 0; slot < InventoryManager.SIZE && got < amount; slot++) {
                 ItemStack stack = pack.getSlot(slot);
-                if (stack.isEmpty() || !stack.is(item) || !pack.mayUseAsMaterial(stack)) continue;
+                if (stack.isEmpty() || !stack.is(item) || !pack.mayCook(stack)) continue;
                 int take = Math.min(amount - got, stack.getCount());
                 taken.add(stack.copyWithCount(take));
                 pack.reduceSlot(slot, take);
@@ -456,6 +444,25 @@ public final class CookAway implements AwayJob {
             }
         }
 
+        /** {@link #bank} of what was in the pack before the day; dishes on their way to a player are held for them. */
+        private void bankFromBefore() {
+            Map<Item, Integer> before = new LinkedHashMap<>();
+            for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
+                ItemStack stack = pack.getSlot(slot);
+                if (CookActivity.isDish(stack)) before.merge(stack.getItem(), stack.getCount(), Integer::sum);
+            }
+            bank(false);
+            for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
+                ItemStack stack = pack.getSlot(slot);
+                if (CookActivity.isDish(stack)) before.merge(stack.getItem(), -stack.getCount(), Integer::sum);
+            }
+            before.forEach((dish, stored) -> {
+                if (stored <= 0) return;
+                ctx.holdForPlayer(dish, kitchen.carriedStored(dish, stored,
+                        reserves.onTheWayToPlayer(ctx.mgr.getVillageId(), dish)));
+            });
+        }
+
         /** Dishes and charcoal from the pack to storage; with {@code walk}, a deposit walk. How many went. */
         private int bank(boolean walk) {
             int moved = 0;
@@ -476,22 +483,6 @@ public final class CookAway implements AwayJob {
 
         private static boolean bankable(ItemStack stack) {
             return CookActivity.isDish(stack) || stack.is(Items.CHARCOAL);
-        }
-
-        private int carriedDishes() {
-            int total = 0;
-            for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
-                ItemStack stack = pack.getSlot(slot);
-                if (CookActivity.isDish(stack)) total += stack.getCount();
-            }
-            return total;
-        }
-
-        private boolean hasFreeSlot() {
-            for (int slot = 0; slot < InventoryManager.SIZE; slot++) {
-                if (pack.getSlot(slot).isEmpty()) return true;
-            }
-            return false;
         }
 
         // ---------------------------------------------------------------------

@@ -7,6 +7,7 @@ import com.alex.test.ui.NpcUiMenu;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.villagers.builder.copy.BuildingCopier;
 import com.alex.test.village.villagers.builder.plan.BuilderPlans;
+import com.alex.test.village.villagers.builder.project.BuildOrders;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.tradesman.settings.TradesmanSalePolicy;
 import net.minecraft.core.BlockPos;
@@ -121,7 +122,8 @@ public final class BuilderPlanPayloads {
             if (plan == null || !plan.copy) return;
             NpcEntity villager = builderOf(player, plan);
             if (villager == null) {
-                player.displayClientMessage(Component.literal("Go closer to the Builder to copy."), true);
+                // An answer to this very request: without one the plan would say "Updating..." for good.
+                BuilderDeskPayloads.sendFailure(player, payload.requestId(), "Go closer to the Builder to copy.");
                 return;
             }
             BuilderDeskPayloads.copyAndSend(player, villager, payload.requestId(), null, payload.pick(), payload.grow(),
@@ -135,14 +137,14 @@ public final class BuilderPlanPayloads {
     private static void take(ServerPlayer player, TakePlan payload) {
         if (!(player.containerMenu instanceof BuilderDeskMenu desk) || desk.villagerId() != payload.villagerId()) return;
         NpcEntity villager = desk.villager();
-        if (villager == null || !villager.isAlive() || villager.getProfession() != Profession.BUILDER
+        boolean mayNot = villager == null || !villager.isAlive() || villager.getProfession() != Profession.BUILDER
                 || !NpcUiMenu.villagerStillThere(player, villager) || !villager.canPlayerAccessSettings(player)
-                || desk.snapshot().border() == null) {
-            return;
-        }
-        String refused = BuilderPlans.give(player, villager, payload.blueprintName(), payload.copy());
+                || desk.snapshot().border() == null;
+        String refused = mayNot ? "The Builder can't give you a plan now. Open its desk again."
+                : BuilderPlans.give(player, villager, payload.blueprintName(), payload.copy());
         if (refused != null) {
-            player.displayClientMessage(Component.literal(refused), true);
+            // The desk is still open and hides what is said over the hotbar.
+            BuildOrders.notice(player, false, refused);
             PacketDistributor.sendToPlayer(player, new PlanEnded());
             return;
         }
@@ -176,7 +178,7 @@ public final class BuilderPlanPayloads {
     /** The plan's Builder when it is loaded, alive, still a Builder and the player may use it; else null. */
     @javax.annotation.Nullable
     static NpcEntity builderOf(ServerPlayer player, BuilderPlans.Plan plan) {
-        return player.serverLevel().getEntity(plan.villagerId) instanceof NpcEntity npc && npc.isAlive()
+        return player.serverLevel().getEntity(plan.villagerUuid) instanceof NpcEntity npc && npc.isAlive()
                 && npc.getProfession() == Profession.BUILDER && npc.canPlayerAccessSettings(player) ? npc : null;
     }
 

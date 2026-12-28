@@ -11,7 +11,7 @@ import java.util.TreeMap;
 
 /**
  * What a villager remembers of earlier days while it writes a page (diary characters round 7,
- * docs/features/village-life/2026-12-21-diary-characters.plan.md): its best haul so far, a week since the raid, the
+ * docs/features/village-life/2026-12-21-diary-characters.plan.md): somebody close it lost a week ago, its best haul so far, a week since the raid, the
  * first rain in a while, a friend it has not talked with for days, the same food day after day, a round number of
  * pages. Worked out from the villager's own book when a page is read, on the diary file thread; nothing is written.
  * At most one a page, and only when the book really says so. Plain Java, no Minecraft classes.
@@ -20,11 +20,11 @@ final class DiaryPast {
 
     /** A record needs a haul worth a line, and this many earlier days with the same thing to compare with. */
     private static final int BEST_COUNT = 32, BEST_EARLIER_DAYS = 5;
-    private static final int RAID_DAYS = 7, DRY_DAYS = 5;
+    private static final int RAID_DAYS = 7, GRIEF_DAYS = 7, DRY_DAYS = 5;
     /** Every so many pages the villager notices how full its book is. */
     private static final int ROUND_PAGES = 50;
     /** A book this big may have lost its oldest pages ({@code DiaryBook.trim}): no page count and no "best ever" then. */
-    private static final long WHOLE_BOOK = 780_000L;
+    static final long WHOLE_BOOK = 780_000L;
     /** Chats with a friend older than this no longer make it miss them. */
     private static final int FRIEND_MEMORY = 30;
 
@@ -54,13 +54,65 @@ final class DiaryPast {
         }
         List<String> today = pages.get(day);
         if (today == null) return null;
-        String said = raid(pages, day);
+        String said = grief(pages, day);
+        if (said == null) said = raid(pages, day);
         if (said == null && size < WHOLE_BOOK && pages.size() % ROUND_PAGES == 0) said = "PAGE\t" + pages.size();
         if (said == null) said = missed(pages, day);
         if (said == null) said = rain(pages, day);
         if (said == null && size < WHOLE_BOOK) said = best(pages, day);
         if (said == null) said = food(pages, day);
         return said == null ? null : "0\tPAST\t" + said;
+    }
+
+    /**
+     * Exactly a week since a friend, or somebody of its house or family, died ({@code GRIEF name}) or was carried off for good
+     * ({@code GONE name}); the name as component JSON, as the book has it (honest diary round 4).
+     */
+    @Nullable
+    private static String grief(TreeMap<Long, List<String>> pages, long day) {
+        List<String> then = pages.get(day - GRIEF_DAYS);
+        if (then == null || !livedThrough(pages, day - GRIEF_DAYS, day)) return null;
+        String friend = null;
+        for (String entry : then) {
+            String[] part = entry.split("\t");
+            if (part.length < 5 || !part[1].equals("EVENT") || !part[2].equals("DEATH") && !part[2].equals("TAKEN")) continue;
+            String kind = part[2].equals("DEATH") ? "GRIEF\t" : "GONE\t";
+            if (part[3].equals("CHILD") || part[3].equals("PARENT") || part[3].equals("HOUSEMATE")) return kind + part[4] + "\t" + GRIEF_DAYS;
+            if (friend != null || !part[3].equals("-")) continue;
+            for (String name : friendsBefore(pages, day - GRIEF_DAYS)) {
+                if (names(part[4], name)) friend = kind + '"' + name.replace("\\", "\\\\").replace("\"", "\\\"") + '"' + "\t" + GRIEF_DAYS;
+            }
+        }
+        return friend;
+    }
+
+    /** Whoever it called a friend in the weeks up to {@code day}. */
+    private static Set<String> friendsBefore(TreeMap<Long, List<String>> pages, long day) {
+        Set<String> friends = new HashSet<>();
+        for (List<String> page : pages.subMap(day - FRIEND_MEMORY, true, day, true).values()) {
+            for (String entry : page) {
+                String[] part = entry.split("\t");
+                if (part.length > 3 && part[1].equals("TALKED") && part[3].equals("FRIEND") && !part[2].isBlank()) friends.add(part[2]);
+            }
+        }
+        return friends;
+    }
+
+    /** Whether {@code text} ("Farmer Kel Ashford") is about {@code name}, and not about somebody whose name ends with it. */
+    static boolean isAbout(String text, @Nullable String name, List<String> everybody) {
+        if (name == null || name.isBlank() || !names(text, name)) return false;
+        for (String other : everybody) if (other.length() > name.length() && names(text, other)) return false;
+        return true;
+    }
+
+    /** Whether a name in {@code text} (plain, or as JSON) is {@code name} or ends with it ("Farmer Al"): "Al" is not in "Alder" or "Al Reed". */
+    static boolean names(String text, String name) {
+        for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+            int end = at + name.length();
+            if ((at == 0 || !Character.isLetterOrDigit(text.charAt(at - 1)))
+                    && (end == text.length() || text.charAt(end) == '"')) return true;
+        }
+        return false;
     }
 
     /** Exactly a week since the raiders came, and none since. How it ended may stand a page later: that is not a new raid. */

@@ -49,7 +49,6 @@ final class FollowRoute {
     /** Slices per step: the body's leading edge moves one block in sixteenths. */
     static final int SLICES = 16;
     static final double SLICE = 1.0 / SLICES;
-    private static final double HALF = RouteLine.HALF_WIDTH;
     private static final double EPS = 1.0E-4;
 
     /** Tile kinds: plain ground, or something the walker handles its own way. */
@@ -89,8 +88,8 @@ final class FollowRoute {
     private static final double JOIN_ABOVE = 1.5;
     /** Not on a route tile: the nearest tile middle within this, with a clear way to it. */
     private static final double JOIN_REACH = 1.2;
-    /** Half-size of the box slid from the body to that tile: the body and a little slack. */
-    private static final double JOIN_SWEEP = HALF + 0.05;
+    /** Half-size of the box slid from the body to that tile: half the body and this much slack. */
+    private static final double JOIN_SLACK = 0.05;
     /** Box lists are read for floor height -5 to +5 around a step: drops, jumps and head room. */
     private static final int COLUMN_SPAN = 5;
 
@@ -185,6 +184,7 @@ final class FollowRoute {
         }
 
         CollisionContext ctx = CollisionContext.of(npc);
+        double half = WalkBody.halfWidth(npc);
         double height = npc.getBbHeight();
         Map<Long, Column> columns = new HashMap<>();
         List<BlockPos> feet = new ArrayList<>(usable);
@@ -201,7 +201,7 @@ final class FollowRoute {
             } else if (isWater(node) || isWater(nodes.get(i + 1))) {
                 toNext = waterStep(node, nodes.get(i + 1));
             } else {
-                toNext = step(level, ctx, columns, node, nodes.get(i + 1), height);
+                toNext = step(level, ctx, columns, node, nodes.get(i + 1), half, height);
                 RoutePriceCheck.note(node, nodes.get(i + 1), toNext.kind(),
                         !(npc instanceof com.alex.test.entity.NpcEntity));
                 if (toNext.kind() == StepKind.NONE) {
@@ -333,7 +333,7 @@ final class FollowRoute {
             if (Math.abs(y - t.stand()) > JOIN_ABOVE) continue;
             final int upTo = Math.min(i + 1, tiles.size() - 1);
             final double stand = t.stand();
-            boolean clear = RouteLine.sweepClear(x, z, t.centreX(), t.centreZ(), JOIN_SWEEP, (cx, cz) -> {
+            boolean clear = RouteLine.sweepClear(x, z, t.centreX(), t.centreZ(), WalkBody.halfWidth(npc) + JOIN_SLACK, (cx, cz) -> {
                 if (cx == bx && cz == bz) return true;
                 for (int k = 0; k <= upTo; k++) {
                     RouteTile r = tiles.get(k);
@@ -356,7 +356,7 @@ final class FollowRoute {
      * hatches in the cells the body passes through; a shut one under both feet cells is the floor.
      */
     static Step step(ServerLevel level, CollisionContext ctx, Map<Long, Column> columns,
-                     NavNode from, NavNode to, double height) {
+                     NavNode from, NavNode to, double half, double height) {
         int dx = to.x - from.x, dz = to.z - from.z;
         double fromStand = from.standY;
         int base = Mth.floor(fromStand);
@@ -369,18 +369,18 @@ final class FollowRoute {
         double[] tops = new double[SLICES];
         double[] ceilings = new double[SLICES];
         for (int i = 0; i < SLICES; i++) {
-            double u0 = HALF + i * SLICE, u1 = u0 + SLICE;
+            double u0 = half + i * SLICE, u1 = u0 + SLICE;
             double minX, maxX, minZ, maxZ;
             if (dx != 0) {
                 minX = dx > 0 ? cx + u0 : cx - u1;
                 maxX = dx > 0 ? cx + u1 : cx - u0;
-                minZ = cz - HALF;
-                maxZ = cz + HALF;
+                minZ = cz - half;
+                maxZ = cz + half;
             } else {
                 minZ = dz > 0 ? cz + u0 : cz - u1;
                 maxZ = dz > 0 ? cz + u1 : cz - u0;
-                minX = cx - HALF;
-                maxX = cx + HALF;
+                minX = cx - half;
+                maxX = cx + half;
             }
             // Floor: the highest top the body could stand on here. Anything reaching higher is
             // a wall or a ceiling, and counts below as the room left above that floor.
@@ -395,7 +395,7 @@ final class FollowRoute {
             tops[i] = floor;
             ceilings[i] = ceiling;
         }
-        return StepRules.classify(fromStand, tops, ceilings, SLICE, 2.0 * HALF, height);
+        return StepRules.classify(fromStand, tops, ceilings, SLICE, 2.0 * half, height);
     }
 
     private static double highestFloor(List<AABB> boxes, double minX, double maxX, double minZ, double maxZ,

@@ -83,6 +83,24 @@ public record VillageTokenBinding(UUID townHallId, String dimension) {
         return data.contains(KEY) || data.contains(LEGACY_KEY);
     }
 
+    /**
+     * As {@code owner.equals(read(stack))}, without building anything: asked for every stack of every
+     * storage search. A malformed binding is nobody's.
+     */
+    static boolean isOwnedBy(ItemStack stack, VillageTokenBinding owner) {
+        CompoundTag data = view(stack);
+        Tag tag = data.get(KEY);
+        if (tag == null) tag = data.get(LEGACY_KEY);
+        if (!(tag instanceof CompoundTag binding)
+                || !(binding.get(TAG_ID) instanceof net.minecraft.nbt.IntArrayTag idTag)
+                || !(binding.get(TAG_DIMENSION) instanceof net.minecraft.nbt.StringTag dimension)) return false;
+        int[] id = idTag.getAsIntArray();
+        long most = owner.townHallId.getMostSignificantBits(), least = owner.townHallId.getLeastSignificantBits();
+        return id.length == 4 && id[0] == (int) (most >> 32) && id[1] == (int) most
+                && id[2] == (int) (least >> 32) && id[3] == (int) least
+                && dimension.getAsString().equals(owner.dimension);
+    }
+
     public static boolean matches(ItemStack stack, VillageManager village) {
         return village.getLevel() != null && ownerFor(stack, village).equals(read(stack));
     }

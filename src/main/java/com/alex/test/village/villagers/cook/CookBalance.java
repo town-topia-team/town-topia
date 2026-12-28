@@ -63,8 +63,11 @@ public final class CookBalance {
     public static final double MAX_EXTRA_STAPLE_CHANCE = 0.20;
     public static final int MIN_CARRY_ITEMS = 16;
     public static final int MAX_CARRY_ITEMS = 64;
-    public static final int MIN_BATCHES_PER_VISIT = 4;
-    public static final int MAX_BATCHES_PER_VISIT = 8;
+    public static final int MIN_BATCHES_PER_VISIT = 8;
+    public static final int MAX_BATCHES_PER_VISIT = 16;
+    /** Dishes a smoker or furnace, and a campfire, cook at the same time. */
+    public static final int OVEN_POTS = 2;
+    public static final int CAMPFIRE_POTS = 4;
     private static final int FINISH_TICKS = 2;
 
     private CookBalance() {}

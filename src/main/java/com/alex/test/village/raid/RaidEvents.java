@@ -297,6 +297,11 @@ public final class RaidEvents {
         PENDING_DISCARDS.clear();
         RaidStandoff.clearAll();
         RaidKidnap.clearCaptives();
+        com.alex.test.village.villagers.cleric.behavior.ClericCare.clearAll();
+        com.alex.test.village.villagers.cleric.behavior.KnockedDown.clearAll();
+        com.alex.test.village.villagers.cleric.behavior.SickBeds.clearAll();
+        com.alex.test.village.villagers.cleric.behavior.AidPosts.clearAll();
+        com.alex.test.village.villagers.cleric.behavior.Tending.clearAll();
         for (VillageManager village : VillageManagerRegistry.get(event.getServer()).all()) {
             village.raids().clearBar();
         }

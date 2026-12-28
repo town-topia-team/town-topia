@@ -280,6 +280,7 @@ public final class TavernMoments {
         String kind = match.standing() ? "standing" : match.forA() == VillagerAnimationState.TAVERN_CHEERS_ACROSS ? "across" : "side by side";
         for (VillagerModel m : List.of(a, b)) {
             VillagerModel other = m == a ? b : a;
+            if (m.puppet() != null) m.puppet().stopLooking();
             m.brain().diary().log(String.format("%s CHEERS with %s (%s)", VillagerDiary.ts(level), other.npcId.toString().substring(0, 8), kind));
         }
     }
@@ -302,8 +303,11 @@ public final class TavernMoments {
         if (p == null) {   // its part in the room's reaction is a few ticks off; a standing guest turns to a newcomer meanwhile
             Queued q = ROOM.get(npc.getUUID());
             if (q == null) return false;
-            if (q.face() != null && !npc.isChairSeated() && npc.level() instanceof ServerLevel sl && sl.getEntity(q.face()) instanceof LivingEntity f)
-                turnToward(npc, (float) Math.toDegrees(Math.atan2(f.getZ() - npc.getZ(), f.getX() - npc.getX())) - 90f, STAND_TURN_PER_TICK);
+            if (q.face() != null && npc.level() instanceof ServerLevel sl && sl.getEntity(q.face()) instanceof LivingEntity f) {
+                npc.looksTo(f, REACT_LOOK_TICKS);
+                if (!npc.isChairSeated())
+                    turnToward(npc, (float) Math.toDegrees(Math.atan2(f.getZ() - npc.getZ(), f.getX() - npc.getX())) - 90f, STAND_TURN_PER_TICK);
+            }
             return true;
         }
         if (p.decided && p.ok) return false;

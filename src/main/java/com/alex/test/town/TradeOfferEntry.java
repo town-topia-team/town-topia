@@ -25,14 +25,21 @@ public record TradeOfferEntry(
          * progress is the bug this shop exists to fix, so nothing here refuses
          * to sell.
          */
-        String hint
+        String hint,
+        /** The job waits to be opened (village/letters): what the Mayor asks for that, once. 0: the token is for sale. */
+        int opensFor
 ) {
+    public boolean waits() {
+        return opensFor > 0;
+    }
+
     public void write(RegistryFriendlyByteBuf buffer) {
         buffer.writeUtf(itemId);
         buffer.writeUtf(displayName);
         buffer.writeVarInt(price);
         buffer.writeBoolean(profession);
         buffer.writeUtf(hint);
+        buffer.writeVarInt(opensFor);
     }
 
     public static TradeOfferEntry read(RegistryFriendlyByteBuf buffer) {
@@ -41,6 +48,6 @@ public record TradeOfferEntry(
         int price = buffer.readVarInt();
         boolean profession = buffer.readBoolean();
         String hint = buffer.readUtf();
-        return new TradeOfferEntry(itemId, displayName, price, profession, hint);
+        return new TradeOfferEntry(itemId, displayName, price, profession, hint, buffer.readVarInt());
     }
 }

@@ -45,7 +45,10 @@ public enum Profession {
     RELIC_HUNTER("Delver"),
     // Surveys the village on foot and draws its map at a Map Room
     // (villagers/cartographer). Appended: synced by ordinal.
-    CARTOGRAPHER("Cartographer");
+    CARTOGRAPHER("Cartographer"),
+    // Carves iron golems at a Golem Workshop and mends them there
+    // (villagers/sculptor). Appended: synced by ordinal.
+    SCULPTOR("Golem Sculptor");
 
     private final String displayName;
 

@@ -41,6 +41,7 @@ public final class EatOnlyAway implements AwayJob {
             case TRADESMAN -> "tradesman (no merchant visits a sleeping village)";
             case BUILDER -> "builder (builds wait for you)";
             case CARTOGRAPHER -> "cartographer (the map waits for you)";
+            case SCULPTOR -> "golem sculptor (no golem is made or mended away)";
             case CHILD -> "child (its school days count when you are back)";
             case NONE -> "jobless";
             // Jobs with an away file of their own never get here.

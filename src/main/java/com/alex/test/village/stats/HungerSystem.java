@@ -112,7 +112,7 @@ public final class HungerSystem {
         return switch (profession) {
             case MINER -> 1.4f;
             case LUMBERJACK -> 1.3f;
-            case BUTCHER, BLACKSMITH -> 1.2f;
+            case BUTCHER, BLACKSMITH, SCULPTOR -> 1.2f;
             case GUARD, CAPTAIN, BUILDER -> 1.1f;
             // Walks the village most of the day, with sittings at the table.
             case FARMER, RANCHER, DRUID, CARTOGRAPHER -> 1.0f;

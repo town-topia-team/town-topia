@@ -186,7 +186,7 @@ public class ZalithPianoBlock extends HorizontalDirectionalBlock {
         return super.playerWillDestroy(level, pos, state, player);
     }
 
-    private static BlockPos mainPos(BlockPos pos, BlockState state) {
+    protected BlockPos mainPos(BlockPos pos, BlockState state) {
         BlockPos bottom = state.getValue(HALF) == DoubleBlockHalf.UPPER ? pos.below() : pos;
         return state.getValue(SIDE) == Side.LEFT
                 ? bottom.relative(state.getValue(FACING).getCounterClockWise())

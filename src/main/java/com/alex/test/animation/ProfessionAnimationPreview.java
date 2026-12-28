@@ -24,6 +24,8 @@ public final class ProfessionAnimationPreview {
             if (this == MINER_SWING) {
                 return Math.max(Math.round(MINER_HITS * MinerSwing.TICKS / speed), MinerSwing.hitTick(MINER_HITS, speed) + 1);
             }
+            // One tile or one melon.
+            if (clipName().startsWith(FarmMove.PREFIX)) return (int) Math.ceil((seconds * 20.0 + 6) / speed);
             if (blow() != null) return (int) Math.ceil((GuardSwing.CHAIN_BLEND + GuardSwing.CLIP_TICKS + 1) / speed);
             if (GUARD_SHOW.contains(this)) return (int) Math.ceil(seconds * 20.0);
             if (state == VillagerAnimationState.LUMBER_CHOP) return (int) Math.ceil(seconds * 20.0 / speed);
@@ -43,6 +45,12 @@ public final class ProfessionAnimationPreview {
             // The enchanter's moves hang together: each once (the loops twice), at once on to the next.
             if (state.isEnchanterWork()) return (int) Math.ceil((com.alex.test.village.villagers.enchanter.EnchanterMoves.leadIn(state)
                     + (state.isEnchanterLoop() ? 2 : 1) * VillagerAnimationState.cycleTicks(state)) / speed);
+            if (state.isClericWork() || state.isClericPatient()) return (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS
+                    + (state.isClericLoop() ? 2 : 1) * VillagerAnimationState.cycleTicks(state)) / speed);
+            // The Sculptor's once each, a loop twice.
+            if (state.isSculptMove()) return (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS
+                    + (state.isSculptorLoop() ? 2 : 1) * VillagerAnimationState.cycleTicks(state)) / speed);
+            if (state.isRelicBrush()) return (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS + BrushShow.TICKS) / speed);
             // One job, as the working smith does it.
             if (state.isSmithProps() && state != VillagerAnimationState.SMITH_TEND)
                 return (int) Math.ceil((VillagerAnimationState.WORK_BLEND_TICKS + seconds * 20.0) / speed);
@@ -84,18 +92,34 @@ public final class ProfessionAnimationPreview {
                 LumberPreviewTree.ticks(LumberPreviewTree.ending(index), 1f) / 20.0);
     }
 
-    private static final Clip HARVEST_YANK = new Clip(VillagerAnimationState.HARVEST, "farmer_harvest_yank", 2.15);
-    private static final Clip HARVEST_PLUCK = new Clip(VillagerAnimationState.HARVEST, "farmer_harvest_pluck", 2.15);
-    private static final Clip PLANT_SOW = new Clip(VillagerAnimationState.PLANT, "farmer_plant_sow", 2.15);
-    private static final Clip PLANT_PRESS = new Clip(VillagerAnimationState.PLANT, "farmer_plant_press", 2.15);
-    private static final Clip PICK_LOW = new Clip(VillagerAnimationState.PICK_LOW, "farmer_pick_low", 2.2);
-    private static final Clip PICK_THORN = new Clip(VillagerAnimationState.PICK_BUSH, "farmer_pick_low_thorn", 8.8);
-    private static final Clip PICK_LOOK = new Clip(VillagerAnimationState.PICK_LOW, "farmer_pick_low_look", 8.8);
-    private static final Clip PICK = new Clip(VillagerAnimationState.PICK, "farmer_pick_mid", 2.2);
-    private static final Clip PICK_HIGH = new Clip(VillagerAnimationState.PICK_HIGH, "farmer_pick_high", 2.2);
-    private static final Clip HARVEST_CHOP = new Clip(VillagerAnimationState.HARVEST_CHOP, "mixamo_attack_down", 2.2667);
-    private static final Clip TILL = new Clip(VillagerAnimationState.TILL, "farmer_till_beginner", 3.5);
-    private static final Clip TILL_SKILLED = new Clip(VillagerAnimationState.TILL_SKILLED, "farmer_till_skilled", 3.5);
+    /** The Relic Hunter at a dig: his brush at each height (another of its four ways each time round, as at work). */
+    private static final List<Clip> BRUSH_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.RELIC_BRUSH_LOW,
+                    VillagerAnimationState.RELIC_BRUSH_MID, VillagerAnimationState.RELIC_BRUSH_HIGH)
+            .map(s -> new Clip(s, BrushShow.clip(s, 0), BrushShow.TICKS / 20.0)).toList();
+
+    /** Every kind of job a farmer does, each put together anew as at work (FarmShow). */
+    private static final List<Clip> FARM_JOBS = java.util.stream.Stream.of(VillagerAnimationState.TILL, VillagerAnimationState.HARVEST_CHOP,
+            VillagerAnimationState.PLANT, VillagerAnimationState.FARM_MEAL, VillagerAnimationState.HARVEST, VillagerAnimationState.FARM_GATHER,
+            VillagerAnimationState.PICK_LOW, VillagerAnimationState.PICK_BUSH, VillagerAnimationState.PICK, VillagerAnimationState.PICK_HIGH,
+            VillagerAnimationState.FARM_POD_LOW, VillagerAnimationState.FARM_POD, VillagerAnimationState.FARM_POD_HIGH, VillagerAnimationState.FARM_CANE,
+            VillagerAnimationState.FARM_COMPOST, VillagerAnimationState.FARM_SCOOP, VillagerAnimationState.FARM_DIP, VillagerAnimationState.FARM_POUR,
+            VillagerAnimationState.FARM_BAIL).map(ProfessionAnimationPreview::farmJob).toList();
+
+    /** How long a farmer's job takes in his preview: a tile or a melon, a plant, a few things into the composter, one bucket. */
+    public static int farmTicks(VillagerAnimationState state) {
+        return switch (state) {
+            case TILL, HARVEST_CHOP -> 200;
+            case FARM_COMPOST -> 48;
+            case FARM_SCOOP -> 32;
+            case FARM_DIP, FARM_POUR, FARM_BAIL -> 26;
+            default -> 140;
+        };
+    }
+
+    private static Clip farmJob(VillagerAnimationState state) {
+        return new Clip(state, FarmMove.PREFIX + state.name().toLowerCase(java.util.Locale.ROOT), farmTicks(state) / 20.0);
+    }
+
     /** The miner's swing (tools/mine), and how many hits the stone in his preview takes: as many as with an iron pickaxe. */
     private static final Clip MINER_SWING = new Clip(VillagerAnimationState.MINE, MinerSwing.CLIP, MinerSwing.TICKS / 20.0);
     public static final int MINER_HITS = 10;
@@ -105,6 +129,11 @@ public final class ProfessionAnimationPreview {
     /** The smith's clips in id order (tools/smith), each named as its state in lower case. */
     private static final List<Clip> SMITH_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
             .filter(VillagerAnimationState::isSmithProps)
+            .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
+            .toList();
+    /** The Golem Sculptor's clips in id order (tools/sculptor), each named as its state in lower case. */
+    private static final List<Clip> SCULPTOR_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
+            .filter(s -> s.isSculptMove() && s.getId() < VillagerAnimationState.MAGE_WAKING.getId())
             .map(s -> new Clip(s, s.name().toLowerCase(java.util.Locale.ROOT), VillagerAnimationState.cycleTicks(s) / 20.0))
             .toList();
     private static final Clip WASH = new Clip(VillagerAnimationState.WASH, "farmer_wash", 11.2);
@@ -147,7 +176,6 @@ public final class ProfessionAnimationPreview {
     private static final Clip THINK = new Clip(VillagerAnimationState.THINK, "mixamo_think", 4.2333);
     private static final Clip READ = new Clip(VillagerAnimationState.READ, "lib_calm", 16.0);
     private static final Clip AIM = new Clip(VillagerAnimationState.AIM, "ki_bow_shot", 1.64);
-    private static final Clip CAST = new Clip(VillagerAnimationState.CAST, "mixamo_magic_cast", 2.3);
     private static final Clip MAGE_BOLT = new Clip(VillagerAnimationState.MAGE_BOLT, "mixamo_mage_bolt", 2.2);
     private static final Clip MAGE_NOVA = new Clip(VillagerAnimationState.MAGE_NOVA, "mixamo_mage_nova", 2.9667);
     private static final Clip MAGE_CHAIN = new Clip(VillagerAnimationState.MAGE_CHAIN, "mixamo_mage_chain", 2.7);
@@ -277,6 +305,15 @@ public final class ProfessionAnimationPreview {
      * The Teacher's moves (tools/teacher): a lesson with every job acted out and the field trip, one straight after the other as
      * in class; then his books, a child, the bell and recess.
      */
+    /** The cleric's moves in a fight and at somebody's side, then what the patients do (tools/cleric). */
+    private static final List<Clip> CLERIC_CLIPS = java.util.Arrays.stream(VillagerAnimationState.values())
+            .filter(s -> s.isClericWork() || s.isClericPatient())
+            .map(s -> {
+                String name = s.name().toLowerCase(java.util.Locale.ROOT);
+                return new Clip(s, s.isClericLoop() ? RawAnimation.begin().thenLoop(name) : RawAnimation.begin().thenPlayAndHold(name),
+                        VillagerAnimationState.cycleTicks(s) / 20.0);
+            })
+            .toList();
     private static final List<Clip> TEACHER_CLIPS = java.util.stream.Stream.of(VillagerAnimationState.TEACH_SHOW,
                     VillagerAnimationState.TEACH_EXPLAIN, VillagerAnimationState.TEACH_POINT, VillagerAnimationState.TEACH_ACT_SWING,
                     VillagerAnimationState.TEACH_TRIP, VillagerAnimationState.TEACH_ACT_SWORD, VillagerAnimationState.TEACH_ACT_BOW,
@@ -297,8 +334,7 @@ public final class ProfessionAnimationPreview {
     /** Core job animations; professions without a dedicated work pose show their existing idle pose. */
     public static List<Clip> clips(Profession profession) {
         return switch (profession) {
-            case FARMER -> List.of(HARVEST_YANK, HARVEST_PLUCK, PLANT_SOW, PLANT_PRESS, TILL, TILL_SKILLED,
-                    PICK_LOW, PICK_THORN, PICK_LOOK, PICK, PICK_HIGH, HARVEST_CHOP, WASH);
+            case FARMER -> java.util.stream.Stream.concat(FARM_JOBS.stream(), java.util.stream.Stream.of(WASH)).toList();
             case LUMBERJACK -> LUMBER_TREES;
             case RANCHER -> RANCH_CLIPS;
             case MINER -> List.of(MINER_SWING, CRAFT_TABLE);
@@ -308,9 +344,10 @@ public final class ProfessionAnimationPreview {
             case BUTCHER -> BUTCHER_CLIPS;
             case ARCHER -> List.of(AIM);
             case GUARD, CAPTAIN -> GUARD_SHOW;
-            case CLERIC -> List.of(CAST);
+            case CLERIC -> CLERIC_CLIPS;
             case MAGE -> List.of(MAGE_BOLT, MAGE_NOVA, MAGE_CHAIN, MAGE_WARD, MAGE_STARFALL);
-            case RELIC_HUNTER -> List.of(PLANT_PRESS, CRAFT_TABLE);
+            case RELIC_HUNTER -> List.of(BRUSH_CLIPS.get(0), BRUSH_CLIPS.get(1), BRUSH_CLIPS.get(2), MINER_SWING, CRAFT_TABLE);
+            case SCULPTOR -> SCULPTOR_CLIPS;
             case DRUID -> DRUID_SHOW;
             case BARD -> List.of(VIOLIN_PLAY, VIOLIN, VIOLIN_DANCE, FLUTE_PLAY, FLUTE, FLUTE_DANCE, BASS_PLAY, BASS_JAM,
                     GUITAR_PLAY, GUITAR, GUITAR_JAM, BONGOS_PLAY, BONGOS_JAM, DANCE);

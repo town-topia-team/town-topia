@@ -1,5 +1,6 @@
 package com.alex.test.village.visitors;
 
+import com.alex.test.ModItems;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.village.VillageManager;
@@ -57,7 +58,17 @@ public final class MerchantCatalog {
      * ever deals in them.
      */
     private static final Set<Item> NEVER_BOUGHT = Set.of(Items.COBBLESTONE, Items.COBBLED_DEEPSLATE,
-            Items.FLINT, Items.DIRT, Items.SAND, Items.GRAVEL, Items.CHARCOAL);
+            Items.FLINT, Items.DIRT, Items.SAND, Items.GRAVEL, Items.CHARCOAL,
+            // The cleric brews with it.
+            Items.NETHER_WART,
+            // Cooked for the village's table, some of it from fish and rabbits a player brought.
+            Items.COOKED_COD, Items.COOKED_SALMON, Items.COOKED_RABBIT);
+
+    /** The cook's own dishes stay on the village's table. Not in the set above: it may be read before our items exist. */
+    private static boolean isOurDish(Item item) {
+        return item == ModItems.CARROT_SOUP.get() || item == ModItems.PORK_STEW.get()
+                || item == ModItems.GLAZED_CARROTS.get();
+    }
 
     public static List<StorageInventory> containers(ServerLevel level, VillageManager village) {
         List<StorageInventory> result = new ArrayList<>();
@@ -234,7 +245,7 @@ public final class MerchantCatalog {
      */
     public static boolean sellable(Item item) {
         if (item == Items.AIR || item == Items.EMERALD || item == Items.STICK
-                || item instanceof ArmorItem || NEVER_BOUGHT.contains(item)) return false;
+                || item instanceof ArmorItem || NEVER_BOUGHT.contains(item) || isOurDish(item)) return false;
         ItemStack sample = new ItemStack(item);
         if (isUnprocessedOre(sample)) return false;
         int max = sample.getMaxStackSize();

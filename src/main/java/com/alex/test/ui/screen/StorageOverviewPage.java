@@ -328,6 +328,10 @@ final class StorageOverviewPage {
 
         int y = top + 6;
         graphics.drawString(font, Tr.s("screen.dynamicvillages.storage.overview.space", "Storage space"), x, y, TEXT, false);
+        if (hasMainButton()) {
+            String label = mainLabel();
+            button(graphics, font, mainX(), top + 3, mainWidth(), 13, label, mayChange && mainHit(mouseX, mouseY), mayChange);
+        }
         y += 13;
         y = fullness(graphics, x, y, width, Tr.s("screen.dynamicvillages.storage.overview.this_room", "This room"),
                 status.roomUsed(), status.roomSlots());
@@ -601,6 +605,7 @@ final class StorageOverviewPage {
 
     @Nullable
     List<Component> tooltip(int mouseX, int mouseY, boolean mayChange) {
+        if (mainHit(mouseX, mouseY)) return mainHelp(mayChange);
         if (keepHelpHit(mouseX, mouseY)) return keepHelp();
         for (RecipeSlot slot : recipeSlots) {
             if (inside(mouseX, mouseY, slot.x(), slot.y(), SLOT, SLOT)) return List.of(slot.item().getDescription());
@@ -669,8 +674,50 @@ final class StorageOverviewPage {
         return index < shown.size() ? shown.get(index) : null;
     }
 
+    // The room copper golems carry to: a small button beside "Storage space", only where there is a choice.
+    private boolean hasMainButton() { return menu.hasOverview() && menu.overview().rooms() > 1; }
+    private String mainLabel() {
+        return !menu.overview().isMain()
+                ? Tr.s("screen.dynamicvillages.storage.overview.main.make", "Make main")
+                : Tr.s("screen.dynamicvillages.storage.overview.main.is", "Main room");
+    }
+    private int mainWidth() { return font.width(mainLabel()) + 8; }
+    private int mainX() { return sideX() + sideWidth() - mainWidth(); }
+    private boolean mainHit(double mouseX, double mouseY) {
+        return hasMainButton() && inside(mouseX, mouseY, mainX(), top + 3, mainWidth(), 13);
+    }
+
+    private List<Component> mainHelp(boolean mayChange) {
+        int main = menu.overview().main();
+        List<Component> lines = new ArrayList<>();
+        boolean here = menu.overview().isMain();
+        lines.add(!here
+                ? Tr.c("screen.dynamicvillages.storage.overview.main.tip.not", "Not the main storage room")
+                : Tr.c("screen.dynamicvillages.storage.overview.main.tip.is", "The main storage room"));
+        lines.add((here ? Tr.c("screen.dynamicvillages.storage.overview.main.tip.what", "Copper golems carry goods here from storage rooms that are over half full.")
+                : Tr.c("screen.dynamicvillages.storage.overview.main.tip.what_not", "When this room is over half full, copper golems carry goods from here to the main room."))
+                .withStyle(ChatFormatting.GRAY));
+        lines.add((main == StorageRoomPayloads.OverviewStatus.CHOSEN
+                ? Tr.c("screen.dynamicvillages.storage.overview.main.tip.chosen", "You chose this room.")
+                : main == StorageRoomPayloads.OverviewStatus.OTHER_CHOSEN
+                ? Tr.c("screen.dynamicvillages.storage.overview.main.tip.other", "Another room was chosen.")
+                : Tr.c("screen.dynamicvillages.storage.overview.main.tip.biggest", "Until you choose one, it is the room with the most chest space."))
+                .withStyle(ChatFormatting.GRAY));
+        if (mayChange) lines.add((main == StorageRoomPayloads.OverviewStatus.CHOSEN
+                ? Tr.c("screen.dynamicvillages.storage.overview.main.tip.undo", "Click to let the village decide again")
+                : Tr.c("screen.dynamicvillages.storage.overview.main.tip.choose", "Click to choose this room"))
+                .withStyle(ChatFormatting.DARK_GRAY));
+        return lines;
+    }
+
     boolean mouseClicked(double mouseX, double mouseY, boolean mayChange) {
         int x = sideX(), width = sideWidth();
+        if (mayChange && mainHit(mouseX, mouseY)) {
+            PacketDistributor.sendToServer(new StorageRoomPayloads.SetMainRoom(menu.frameId(),
+                    menu.overview().main() != StorageRoomPayloads.OverviewStatus.CHOSEN));
+            refreshTimer = REFRESH_TICKS - 20;
+            return true;
+        }
         int segment = segmentAt(mouseX, mouseY);
         if (segment >= 0) {
             view = segment;

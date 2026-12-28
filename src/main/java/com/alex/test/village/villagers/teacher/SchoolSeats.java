@@ -79,6 +79,16 @@ public final class SchoolSeats {
         return layout;
     }
 
+    /**
+     * {@link #layout} as the room is now, for the School window: a chair just turned shows at once, not after the
+     * {@value #CACHE_TICKS} ticks a layout is kept for the class. Kept nowhere.
+     */
+    static Layout fresh(ServerLevel level, NavGraph graph, SchoolBuilding school, BlockPos lectern, Collection<BlockPos> lecterns) {
+        Set<BlockPos> all = new HashSet<>(lecterns);
+        all.add(lectern);
+        return compute(level, graph, school, lectern, all);
+    }
+
     /** Lecterns of {@code school} with a class open right now, apart from {@code lectern}. */
     public static List<BlockPos> otherLecternsInUse(ServerLevel level, SchoolBuilding school, BlockPos lectern) {
         List<BlockPos> out = new ArrayList<>();
@@ -204,7 +214,8 @@ public final class SchoolSeats {
         return best;
     }
 
-    private static List<VillageChairs.Chair> chairsIn(ServerLevel level, NavGraph graph, SchoolBuilding school) {
+    /** Every chair one can sit down on from the room's floor, a desk or not. */
+    static List<VillageChairs.Chair> chairsIn(ServerLevel level, NavGraph graph, SchoolBuilding school) {
         Set<BlockPos> tiles = school.getNavMeshBlocks();
         if (tiles.isEmpty() || graph == null) return List.of();
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;

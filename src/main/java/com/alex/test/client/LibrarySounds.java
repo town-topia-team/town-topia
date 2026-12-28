@@ -1,5 +1,6 @@
 package com.alex.test.client;
 
+import com.alex.test.ModSounds;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.brain.LibraryCues;
@@ -59,7 +60,7 @@ public final class LibrarySounds {
             case LAUGH, GIGGLE, AHA -> SoundEvents.VILLAGER_YES;
             case UGH -> SoundEvents.VILLAGER_NO;
             case GASP, YELP -> SoundEvents.VILLAGER_TRADE;
-            case SNORE -> SoundEvents.FOX_SLEEP;
+            case SNORE -> ModSounds.VILLAGER_SNORE.get();
             case SHH -> SoundEvents.FIRE_EXTINGUISH;
         };
     }

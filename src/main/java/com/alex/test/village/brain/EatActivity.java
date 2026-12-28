@@ -50,8 +50,8 @@ import java.util.Set;
  */
 public final class EatActivity extends Activity {
 
-    /** The eat clip lasts 7.05 seconds: one serving, from the pocket to the last bite. */
-    private static final int EAT_TICKS = 141;
+    /** One serving, from the pocket to the last bite: the clip's 7.05 seconds after its 6 ticks of blend in. */
+    private static final int EAT_TICKS = 6 + com.alex.test.animation.EatStyle.TICKS;
     /** How far a villager will walk to sit down for a meal. */
     private static final int CHAIR_RADIUS = 8;
     /** A walk to a chair taking longer than this gives up and eats standing. */
@@ -68,6 +68,10 @@ public final class EatActivity extends Activity {
     private VillageChairs.Chair chair;
     private int chairWalkTicks;
     private boolean eatingStarted;
+    /** Just sat down: ticks until it takes its food out. The clip of sitting down has the whole body that long. */
+    private boolean sittingDown;
+    /** Breakfast at home: ticks left of the sleepy moment before the first bite; -1: not begun. */
+    private int sleepyTicks = -1;
     /** Happiness this meal has paid out so far, held to {@link FoodCatalog}'s per-meal range. */
     private float mealJoy;
     private boolean seatedJoyGiven;
@@ -108,6 +112,36 @@ public final class EatActivity extends Activity {
         return new EatActivity(false, true);
     }
 
+    /** A meal for one lying in a sick bed, given by the cleric (BedCare): no chair and no clip of its own, one {@link #helping} a bite; {@link #stop} puts back what is left. */
+    public static EatActivity inBed() {
+        return new EatActivity(false, true);
+    }
+
+    /** The bell rings: with the food in its hands it finishes, on its way to a chair (outdoors, maybe) it does not. */
+    boolean finishesFirst() {
+        return eatingStarted || stayPut;
+    }
+
+    /** What it has taken out of its pack for this meal and not eaten: saved with it, or a closed world eats it. No cake: that is the table's. */
+    private java.util.List<ItemStack> reserved() {
+        java.util.List<ItemStack> all = new java.util.ArrayList<>();
+        if (!activeMeal.isEmpty() && !FeastTable.isSlice(activeMeal)) all.add(activeMeal);
+        for (ItemStack queued : queuedMeals) if (!FeastTable.isSlice(queued)) all.add(queued);
+        return all;
+    }
+
+    /** The next helping of a meal eaten in bed. False: he has had enough, or there is no more. */
+    public boolean helping(Context ctx) {
+        if (!eatingStarted) {
+            eatingStarted = true;
+            reserveMeals(ctx);
+        }
+        activeMeal = queuedMeals.isEmpty() ? ItemStack.EMPTY : queuedMeals.removeFirst();
+        if (activeMeal.isEmpty()) return false;
+        finishActiveMeal(ctx);
+        return true;
+    }
+
     @Override
     protected void start(Context ctx) {
         ctx.model().stopMoving();
@@ -141,8 +175,9 @@ public final class EatActivity extends Activity {
                 && ctx.npc().sitOnChair(chair.pos());
         VillageChairs.release(ctx.level(), chair.pos(), ctx.npc().getUUID());
         chair = null;
-        if (!seated) ctx.model().stopMoving();
-        beginEating(ctx);
+        ctx.model().stopMoving();
+        if (seated) sittingDown = true;
+        else beginEating(ctx);
     }
 
     /** The nearest free chair within {@link #CHAIR_RADIUS}, or null. */
@@ -152,13 +187,51 @@ public final class EatActivity extends Activity {
         if (graph == null || findFoodSlot(ctx) < 0) return null;
         VillageChairs.Chair best = null;
         double bestDist = Double.MAX_VALUE;
+        java.util.List<NpcEntity> housemates = housematesAtBreakfast(ctx);
         for (VillageChairs.Chair c : VillageChairs.findNear(
                 ctx.level(), graph, ctx.npc().blockPosition(), CHAIR_RADIUS)) {
             if (!VillageChairs.isFreeFor(ctx.level(), c.pos(), ctx.npc().getUUID())) continue;
-            double d = ctx.npc().distanceToSqr(c.approach().getBottomCenter());
+            boolean beside = false;
+            for (NpcEntity mate : housemates)
+                beside |= mate.getY() - c.pos().getY() < 1.5 && mate.getY() - c.pos().getY() > -1.5
+                        && c.pos().getBottomCenter().subtract(mate.position()).horizontalDistanceSqr() < Breakfast.TOGETHER_SQ;
+            double d = Breakfast.cost(Math.sqrt(ctx.npc().distanceToSqr(c.approach().getBottomCenter())), beside);
             if (d < bestDist) { bestDist = d; best = c; }
         }
         return best;
+    }
+
+    /** In its own house in the morning: who of the house sits on a chair already. Empty at any other meal. */
+    private static java.util.List<NpcEntity> housematesAtBreakfast(Context ctx) {
+        if (!atBreakfast(ctx)) return java.util.List.of();
+        com.alex.test.village.building.Building own = ctx.mgr().getAssignedBedBuilding(ctx.model().npcId);
+        java.util.List<NpcEntity> seated = new java.util.ArrayList<>();
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity mate = m.puppet();
+            if (mate == null || mate == ctx.npc() || !mate.isAlive() || !mate.isChairSeated()) continue;
+            com.alex.test.village.building.Building theirs = ctx.mgr().getAssignedBedBuilding(m.npcId);
+            if (theirs != null && theirs.getItemFrameId().equals(own.getItemFrameId())) seated.add(mate);
+        }
+        return seated;
+    }
+
+    private static boolean atBreakfast(Context ctx) {
+        if (ctx.mgr() == null || !Breakfast.isMorning(EveningSchedule.timeOfDay(ctx.level().getDayTime()))) return false;
+        com.alex.test.village.building.Building own = ctx.mgr().getAssignedBedBuilding(ctx.model().npcId);
+        return own != null && own.isInRoom(ctx.npc().blockPosition());
+    }
+
+    /** Just sat down to breakfast with somebody there to see it: slumps, rubs its eyes or yawns first, for two seconds. */
+    private boolean stillSleepy(Context ctx) {
+        if (sleepyTicks < 0) {
+            sleepyTicks = 0;
+            if (ctx.npc().canPlayShort() && ctx.level().getNearestPlayer(ctx.npc(), 32) != null && atBreakfast(ctx)) {
+                com.alex.test.animation.ShortMove move = Breakfast.sleepy(ctx.model().npcId, ctx.level().getDayTime() / EveningSchedule.DAY_TICKS);
+                ctx.npc().playShort(move);
+                sleepyTicks = move.ticks;
+            }
+        }
+        return sleepyTicks > 0 && --sleepyTicks > 0;
     }
 
     /** Stays seated for the whole meal, whether it sat down here or was already sitting. */
@@ -168,7 +241,8 @@ public final class EatActivity extends Activity {
     @Override
     protected Status tick(Context ctx) {
         if (!eatingStarted) {
-            tickWalkToChair(ctx);
+            if (!sittingDown) tickWalkToChair(ctx);
+            else if (!ctx.npc().isSittingDown() && !stillSleepy(ctx)) beginEating(ctx);
             return Status.RUNNING;
         }
         if (activeMeal.isEmpty()) return Status.FAILED;
@@ -178,7 +252,7 @@ public final class EatActivity extends Activity {
         if (!ctx.npc().isEating()) return Status.FAILED;
         ctx.npc().holdStillWhileEating();
         if (--eatingTicksRemaining > 0) {
-            if (NpcEntity.isEatBiteTick(EAT_TICKS - eatingTicksRemaining)) {
+            if (ctx.npc().isEatBiteTick(EAT_TICKS - eatingTicksRemaining, activeMeal)) {
                 ctx.npc().eatBite(activeMeal, 0.6f);
             }
             return Status.RUNNING;
@@ -202,6 +276,9 @@ public final class EatActivity extends Activity {
             chair = null;
         }
         if (!completed) refundReservedMeals(ctx);
+        // Called away on the way to the chair: dinner is still to come.
+        if (dinner && !eatingStarted) ctx.brain().dinnerNotEaten(ctx);
+        ctx.npc().setMealOut(null);
         ctx.npc().setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
         if (ctx.npc().isEating()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
     }
@@ -212,6 +289,10 @@ public final class EatActivity extends Activity {
     }
 
     public static int findFoodSlot(Context ctx) {
+        return findFoodSlot(ctx, stack -> true);
+    }
+
+    static int findFoodSlot(Context ctx, java.util.function.Predicate<ItemStack> wanted) {
         if (ctx.mgr() == null) return -1;
         // One binding for the whole scan; mayUse(stack, village) builds a new
         // one per call. The food test runs first so non-food slots skip it.
@@ -222,7 +303,7 @@ public final class EatActivity extends Activity {
             ItemStack stack = inv.getSlot(i);
             if (stack.getCount() > aside[i]
                     && VillageItemOwnership.villagerFood(stack, ctx.npc()) != null
-                    && VillageItemOwnership.mayUse(stack, owner)) return i;
+                    && VillageItemOwnership.mayUse(stack, owner) && wanted.test(stack)) return i;
         }
         return -1;
     }
@@ -232,11 +313,11 @@ public final class EatActivity extends Activity {
      * tradesman's sell box goods, which a player put out to be sold. Counted
      * slot by slot in pack order, the same way {@link DepositActivity} keeps
      * them back. A rancher's carrots for the pigs too, while it carries
-     * other food (RancherFeedReserve).
+     * other food, and a cook's ingredients (WorkFood).
      */
     private static int[] setAside(Context ctx) {
-        if (ctx.npc().getProfession() == Profession.RANCHER) {
-            return com.alex.test.village.villagers.rancher.RancherFeedReserve.heldBackAtMeals(ctx.npc());
+        if (ctx.npc().getProfession() == Profession.RANCHER || ctx.npc().getProfession() == Profession.COOK) {
+            return com.alex.test.village.villagers.supplies.WorkFood.heldBackAtMeals(ctx.npc());
         }
         InventoryManager inv = ctx.npc().getInventory();
         int[] aside = new int[inv.getSlots().length];
@@ -265,6 +346,7 @@ public final class EatActivity extends Activity {
      * comes last.
      */
     private void reserveMeals(Context ctx) {
+        ctx.npc().setMealOut(this::reserved);
         InventoryManager inv = ctx.npc().getInventory();
         VillagerStats needs = ctx.brain().needs();
         needs.diet.ensureRolled(ctx.npc().getRandom());
@@ -488,16 +570,16 @@ public final class EatActivity extends Activity {
 
         if (item == mainDish && !mainDishCounted) {
             mainDishCounted = true;
-            // Only breakfast, lunch and dinner go into the diet memory and
-            // earn variety or boredom; a snack between meals would otherwise
-            // make the same carried food dull within a couple of days.
+            // Only breakfast, lunch and dinner earn variety or boredom. A
+            // cooked dish between them (a guard's watch) goes into the diet
+            // memory too (MealVariety); a raw snack does not.
             // A player's food: boredom and dislike count, the new-dish and
             // favourite bonus do not (FoodCatalog.varietyJoy).
             float variety = properMeal ? FoodCatalog.varietyJoy(meal, diet) : 0f;
             float liking = FoodCatalog.likingJoy(meal, diet);
             joy += variety + liking;
             if (!spoiled) joy = Math.max(joy, FoodCatalog.TASTE_FLOOR);
-            if (properMeal) diet.record(item);
+            if (com.alex.test.village.stats.MealVariety.remembers(properMeal, FoodCatalog.isRealMeal(item))) diet.record(item);
             if (item == diet.favourite() && FoodCatalog.isHomeMade(meal)) {
                 ctx.brain().rememberAndShow(MemoryTopic.FAVOURITE_MEAL,
                         ThoughtIcon.EMOTE_LOVE, 50, ctx.level());

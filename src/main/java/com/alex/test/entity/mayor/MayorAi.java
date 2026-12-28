@@ -50,6 +50,13 @@ public final class MayorAi {
     private static final float SALUTE_CHANCE = 0.20F;
     private static final int SALUTE_COOLDOWN_MIN = 1200;
     private static final int SALUTE_COOLDOWN_EXTRA = 1200;
+    /**
+     * The longest its night may take to end once its morning has come: the rest of landing in its bed (60 ticks),
+     * waking up lying there (8 + 90 at most), the stretch beside it (50); on the hall floor the rest of sitting down
+     * (58) and the get-up (8 + 60). With room to spare, and only a guard: past it the night ends at once, as it
+     * always did.
+     */
+    private static final int MORNING_MAX_TICKS = 260;
 
     private final MayorEntity mayor;
     private final VillagerModel movement;
@@ -76,6 +83,8 @@ public final class MayorAi {
     private int lastWanderFloorY = Integer.MIN_VALUE;
     private int sameFloorStopsRemaining;
     private long sleepSkipWakeAtGameTime;
+    /** Ticks its night has gone on into its morning, getting up ({@link #MORNING_MAX_TICKS}); 0 by night and by day. */
+    private int morningTicks;
 
     public MayorAi(MayorEntity mayor) {
         this.mayor = mayor;
@@ -84,6 +93,8 @@ public final class MayorAi {
     }
 
     public void staggerWakeAfterPlayerSleep(ServerLevel level) {
+        // Waking up in its bed already (still lying there): it goes on getting up, it is not held asleep half way.
+        if (sleepActivity != null && sleepActivity.isGettingUp()) return;
         if (mayor.isSleeping() || sleepActivity != null && sleepActivity.isResting()) {
             sleepSkipWakeAtGameTime = level.getGameTime()
                     + VillagerBrain.playerSleepWakeDelay(movement.npcId);
@@ -142,11 +153,32 @@ public final class MayorAi {
         if (level.getGameTime() < sleepSkipWakeAtGameTime
                 && (mayor.isSleeping() || sleepActivity != null)) return;
         if (VillagerBrain.isNight(level, movement.npcId)) {
+            morningTicks = 0;
             tickSleep(level, townHall);
             return;
         }
 
-        // Only the daytime transition is allowed to wake a sleeping Mayor.
+        // Its morning (12-24). Asleep on the hall floor, lying in its bed, or in the middle of one of the moves around
+        // them: its night ends the way a villager's does. GoHomeActivity sees the same morning (the Mayor's clock and
+        // its brain's agree: no sleep-in, no hold of its own) and winds itself down: from the floor the get-up, from
+        // its bed waking up lying there and the stretch beside it. Everything below waits those ticks. Still walking
+        // to its bed or waiting in the hall there is nothing to wind down: stopped at once below, as before.
+        // (canTransferHome is the activity's own "not resting and in none of its moves".)
+        if (sleepActivity != null && !sleepActivity.canTransferHome() && morningTicks < MORNING_MAX_TICKS) {
+            morningTicks++;
+            Activity.Context context = context(level);
+            if (sleepActivity.tickOuter(context) == Activity.Status.RUNNING) return;
+            sleepActivity.stop(context);
+            sleepActivity = null;
+            decisionTimer = 20;
+            // Up and stretched: it walks off at once, as a villager does, and does not stand there until it thinks of something.
+            moveToRandomTownHallTile(townHall);
+            return;
+        }
+        morningTicks = 0;
+
+        // Only the daytime transition is allowed to wake a sleeping Mayor. Reached asleep only with no activity of
+        // its own (in its bed when the world loaded: no getting up for that one) or past the guard above.
         if (mayor.isSleeping()) {
             mayor.stopSleeping();
             mayor.setPose(Pose.STANDING);
@@ -239,7 +271,7 @@ public final class MayorAi {
             lookTicks = 0;
             conversationTarget = null;
             playersInside.clear();
-            if (mayor.getAnimation() != VillagerAnimationState.SLEEP_LYING_DOWN) {
+            if (!mayor.getAnimation().isBedSleep()) {
                 mayor.setAnimation(VillagerAnimationState.SLEEP_LYING_DOWN);
             }
             return;
@@ -311,26 +343,29 @@ public final class MayorAi {
         movement.stopMoving();
         lookTarget = player;
         lookTicks = 50;
-        faceEntity(player, true);
 
         long gameTime = ((ServerLevel) mayor.level()).getGameTime();
         boolean salute = !lastPlayerGreetingWasSalute
                 && gameTime >= nextSaluteAllowedGameTime
                 && mayor.getRandom().nextFloat() < SALUTE_CHANCE;
         if (salute) {
-            // Picked here rather than on the client so every player sees the same one.
-            mayor.setAnimation(mayor.getRandom().nextBoolean()
+            // Picked here rather than on the client so every player sees the same one. In the order everybody greets
+            // (Greeting): the eyes find the player, the body comes round, then the hand goes up.
+            mayor.greetAs(player, mayor.getRandom().nextBoolean()
                     ? VillagerAnimationState.SALUTE
                     : VillagerAnimationState.WAVE);
             lastPlayerGreetingWasSalute = true;
             nextSaluteAllowedGameTime = gameTime + SALUTE_COOLDOWN_MIN
                     + mayor.getRandom().nextInt(SALUTE_COOLDOWN_EXTRA + 1);
         } else {
+            faceEntity(player, true);
             lastPlayerGreetingWasSalute = false;
         }
     }
 
     private void tickLook() {
+        // Turning to the player or saluting: that has its own turning, and the look goes on after it.
+        if (mayor.isHeldByMove()) return;
         if (lookTarget == null || !lookTarget.isAlive()
                 || mayor.distanceToSqr(lookTarget) > LOOK_RANGE_SQ * 2.0) {
             lookTicks = 0;
@@ -526,9 +561,11 @@ public final class MayorAi {
     }
 
     private boolean isInRestPose() {
-        if (mayor.isSleeping()) return true;
+        if (mayor.isSleeping() || mayor.getAnimation().isInBed()) return true;
+        // Getting ready beside its bed, or the stretch after getting out of it: a move around its rest as well.
+        if (mayor.getAnimation().isBedReady() || mayor.getAnimation().isBedOn() || mayor.getAnimation().isBedUp()) return true;
         return switch (mayor.getAnimation()) {
-            case SITDOWN, SLEEP_SITTING_DOWN, SITUP, SLEEP_LYING_DOWN,
+            case SITDOWN, SLEEP_SITTING_DOWN, SITUP,
                  WALL_SITDOWN, WALL_SLEEP, WALL_SITUP -> true;
             default -> false;
         };

@@ -578,7 +578,7 @@ public final class BlackBox {
         if (f.has(WATER)) return true;
         if (f.follow) {
             return switch (f.fStep) {
-                case "ladder", "water", "door", "gate", "trapdoor" -> true;
+                case "ladder", "water", "door", "gate", "trapdoor", "wait" -> true;
                 default -> false;
             };
         }

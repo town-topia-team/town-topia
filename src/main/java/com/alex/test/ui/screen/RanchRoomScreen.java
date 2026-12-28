@@ -897,7 +897,7 @@ public final class RanchRoomScreen extends AbstractContainerScreen<RanchRoomMenu
         List<Component> leadTip = switch (keeper.lead()) {
             case CARRIED -> Tr.lines("screen.dynamicvillages.ranch.pack.lead", "Lead\nIt carries one to lead animals into the pen.");
             case IN_STORAGE -> Tr.lines("screen.dynamicvillages.ranch.pack.lead_storage", "No lead carried\nStorage has one: it fetches it when an animal needs leading.");
-            case NONE -> Tr.lines("screen.dynamicvillages.ranch.pack.no_lead", "No lead\nNone in storage either, so it cannot lead animals.\nPut a lead in a storage chest.");
+            case NONE -> Tr.lines("screen.dynamicvillages.ranch.pack.no_lead", "No lead\nIts own is gone, so it cannot lead animals.\nPut that one back in a storage chest.\nAnother lead of yours doesn't count.");
         };
         x = packItem(graphics, x, y, Items.LEAD, leadWord, leadColor, leadTip);
         packItem(graphics, x, y, Items.BUCKET, String.valueOf(keeper.buckets()),

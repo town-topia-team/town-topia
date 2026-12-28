@@ -145,6 +145,15 @@ public record SettingsSchema(Profession profession, String tagName, List<Section
                     stepInt, tierNames, allowListEntries, description, ticksAsSeconds, keepsOne, value);
         }
 
+        /**
+         * The value this row has for a saved {@code value}: a stepper stops at its ends, and a choice
+         * that was taken out of the mod since is the default one, not the one that is last now.
+         */
+        public int fit(int value) {
+            if (kind == RowKind.CHOICE && (value < minInt || value > maxInt)) return defaultInt;
+            return Math.max(minInt, Math.min(maxInt, value));
+        }
+
         /** Whether {@code value} is under this row's warning line ({@link #warnsBelow}). */
         public boolean warns(int value) {
             return warnBelow > 0 && value < warnBelow;

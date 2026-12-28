@@ -6,8 +6,10 @@ import com.alex.test.village.VillageChairs;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.villagers.bard.behavior.BardActivity;
+import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.sounds.SoundEvents;
@@ -22,6 +24,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -243,6 +246,8 @@ public final class EveningActivity extends Activity {
     protected Status tick(Context ctx) {
         if (!venue.isValid() || venue.getNavMeshBlocks().isEmpty()) return Status.FAILED;
         hostNpc = ctx.npc();
+        // Called away from a shared snack (seen out, a guest at the door, another place): nobody walks while it eats.
+        if (leaving || greetGuest != null || !arrived) breakOffSnack(ctx);
         if (leaving) return tickLeaving(ctx);
         if (ctx.brain().eveningVenueOver(ctx, mode, venue)) {
             // Some visits end with the host walking the guest to the door.
@@ -256,6 +261,8 @@ public final class EveningActivity extends Activity {
         if (full || target == null) return Status.FAILED;
         if (chair != null) VillageChairs.claim(ctx.level(), chair.pos(), ctx.npc().getUUID());
         if (standSpot != null) StandClaims.claim(ctx.level(), standSpot, ctx.npc().getUUID());
+        // A guest at the door comes first: a small thing it was doing at home ends here (bed plan round 8).
+        if (greetGuest != null && homeBusy()) endHome(ctx);
         if (greetGuest != null) return tickGreeting(ctx);
         if (entry != Entry.NONE && entry != Entry.INSIDE) {
             Status s = tickEntry(ctx);
@@ -309,7 +316,10 @@ public final class EveningActivity extends Activity {
         if (snackTimer > 0) tickSnack(ctx);
         if (waveTimer > 0) {
             // Watching a guest come in: the head follows it; the pose is left alone.
-            if (waveAt != null) ctx.npc().getLookControl().setLookAt(waveAt, 30f, 30f);
+            if (waveAt != null) {
+                ctx.npc().getLookControl().setLookAt(waveAt, 30f, 30f);
+                if (ctx.npc().headReaches(waveAt.getX(), waveAt.getZ())) ctx.npc().showLook();
+            }
             if (--waveTimer == 0) {
                 if (!watching) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
                 watching = false;
@@ -344,9 +354,16 @@ public final class EveningActivity extends Activity {
                     quiet ? 0.12f : 0.35f, 0.9f + ctx.npc().getRandom().nextFloat() * 0.2f);
         }
 
-        // A tavern guest mid-doing (a mood, a toast) finishes it before wandering to another spot.
+        // Bed plan rounds 8 and 9: in its own house it reads, warms its hands, looks out of the window, waves a
+        // housemate good night or tucks a child in. While one of those goes on, the rest of the evening waits.
+        if (mode == Mode.HOME && inOwnHouse(ctx)) {
+            Status home = tickHome(ctx);
+            if (home != null) return home;
+        }
+
+        // A tavern guest mid-doing (a mood, a toast), or somebody at a shared snack, finishes it before wandering to another spot.
         if (--driftIn <= 0) {
-            if (mode == Mode.TAVERN && tavernLife.busy(ctx.npc())) driftIn = 20;
+            if (snackTimer > 0 || mode == Mode.TAVERN && tavernLife.busy(ctx.npc())) driftIn = 20;
             else drift(ctx);
         }
         return Status.RUNNING;
@@ -487,8 +504,8 @@ public final class EveningActivity extends Activity {
                     face(npc, host);
                     if (!wavedIn && (facing(npc, host) && facing(host, npc) || ++faceWait > FACE_WAIT_TICKS)) {
                         wavedIn = true;
-                        npc.setAnimation(VillagerAnimationState.WAVE);
-                        entryTimer = Math.min(entryTimer, 30);
+                        npc.waveTo(false);
+                        entryTimer = WAVE_TICKS;
                     }
                 } else {
                     lookAt(ctx, doorBlock());
@@ -539,7 +556,7 @@ public final class EveningActivity extends Activity {
                     }
                 }
                 entry = Entry.WAVING;
-                entryTimer = 30;
+                entryTimer = WAVE_TICKS;
                 faceWait = 0;
                 return Status.RUNNING;
             }
@@ -548,7 +565,7 @@ public final class EveningActivity extends Activity {
                 if (!wavedIn) {
                     if (facing(npc, viewHost) || ++faceWait > FACE_WAIT_TICKS) {
                         wavedIn = true;
-                        npc.setAnimation(VillagerAnimationState.WAVE);
+                        npc.waveTo(false);
                     }
                     return Status.RUNNING;
                 }
@@ -609,7 +626,7 @@ public final class EveningActivity extends Activity {
     private static final float FACING_DEGREES = 30f;
 
     /** Yaw from {@code self} towards {@code target}, in Minecraft's convention. */
-    private static float yawTo(Entity self, Entity target) {
+    static float yawTo(Entity self, Entity target) {
         return (float) Math.toDegrees(Math.atan2(target.getZ() - self.getZ(), target.getX() - self.getX())) - 90f;
     }
 
@@ -709,7 +726,7 @@ public final class EveningActivity extends Activity {
                 // Give the host time to step in front of the door first.
                 if (host == null || facing(ctx.npc(), host) && facing(host, ctx.npc()) || ++faceWait > 3 * FACE_WAIT_TICKS) {
                     wavedOut = true;
-                    ctx.npc().setAnimation(VillagerAnimationState.WAVE);
+                    ctx.npc().waveTo(true);
                 }
                 return Status.RUNNING;
             }
@@ -723,7 +740,7 @@ public final class EveningActivity extends Activity {
         // Outside, or as near as it got: turn round for a wave goodbye.
         ctx.model().stopMoving();
         if (!settleOnto(ctx, target)) return Status.RUNNING;
-        leaveWave = 30;
+        leaveWave = WAVE_TICKS;
         faceWait = 0;
         return Status.RUNNING;
     }
@@ -767,7 +784,7 @@ public final class EveningActivity extends Activity {
     private static final int GREET_WALK = 0, GREET_WAIT = 1, GREET_OPEN = 2, GREET_ASIDE = 3,
             GREET_OUT_WAIT = 4, GREET_OUT_FRONT = 5;
     /** How long a wave lasts before the host steps aside. */
-    private static final int WAVE_TICKS = 30;
+    private static final int WAVE_TICKS = 62;
 
     /**
      * Answering the door. Letting a guest in: stand right in front of the
@@ -820,7 +837,7 @@ public final class EveningActivity extends Activity {
                 if (!hostWaved && (facing(ctx.npc(), guest) && facing(guest, ctx.npc())
                         || ++greetFaceWait > FACE_WAIT_TICKS)) {
                     hostWaved = true;
-                    ctx.npc().setAnimation(VillagerAnimationState.WAVE);
+                    ctx.npc().waveTo(false);
                 }
                 if (hostWaved && ++greetWaveTicks >= WAVE_TICKS) {
                     ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -859,7 +876,7 @@ public final class EveningActivity extends Activity {
                 if (!hostWaved && (facing(ctx.npc(), guest) && facing(guest, ctx.npc())
                         || ++greetFaceWait > FACE_WAIT_TICKS)) {
                     hostWaved = true;
-                    ctx.npc().setAnimation(VillagerAnimationState.WAVE);
+                    ctx.npc().waveTo(true);
                 }
                 // Done once the guest has waved and gone on.
                 if (hostWaved && ++greetWaveTicks >= WAVE_TICKS
@@ -975,10 +992,10 @@ public final class EveningActivity extends Activity {
                     || e.mode != Mode.HOME || e.venue != venue || !e.arrived) continue;
             if (host.distanceToSqr(ctx.npc()) > 16.0) continue;
             Context hostCtx = new Context(m.brain(), m, ctx.mgr(), ctx.level(), host);
-            int slot = EatActivity.findFoodSlot(hostCtx);
+            // Out of a bowl or a bottle there is nothing to share: it would be gone, and two would eat from one.
+            int slot = EatActivity.findFoodSlot(hostCtx, food -> MealLeftovers.containerOf(food).isEmpty());
             if (!VisitRules.snack(ctx.brain().visitSnackRoll(), slot >= 0)) return;
-            ItemStack food = host.getInventory().getSlot(slot).copyWithCount(1);
-            if (!host.getInventory().reduceSlot(slot, 1)) return;
+            SharedSnack food = new SharedSnack(host, host.getInventory().getSlot(slot).copyWithCount(1));
             ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " EVENING snack shared by the host");
             e.startSnack(host, food);
             startSnack(ctx.npc(), food);
@@ -988,14 +1005,43 @@ public final class EveningActivity extends Activity {
     }
 
     /** The shared snack is eaten with the whole eat clip, like a serving of a meal (EatActivity.EAT_TICKS). */
-    private static final int SNACK_TICKS = 141;
+    private static final int SNACK_TICKS = 6 + com.alex.test.animation.EatStyle.TICKS;
     private int snackTimer;
     /** What is being eaten, shown in the eating hand from the offhand as EatActivity does. */
     private ItemStack snack = ItemStack.EMPTY;
+    @Nullable
+    private SharedSnack shared;
+
+    /**
+     * One food for two. It stays in the host's pack until the first of them bites, so a snack broken off before that, or a
+     * world closed then, loses nothing.
+     */
+    private static final class SharedSnack {
+        private final NpcEntity host;
+        private final ItemStack food;
+        private boolean taken;
+
+        SharedSnack(NpcEntity host, ItemStack food) {
+            this.host = host;
+            this.food = food;
+        }
+
+        /** A bite of it: the first takes it out of the pack. False: it is not there any more, nor is anything to eat. */
+        boolean bite() {
+            if (taken) return true;
+            if (!host.isAlive()) return false;          // dead or unloaded: that pack is not his any more
+            var pack = host.getInventory();
+            for (int slot = 0; slot < pack.getSlots().length && !taken; slot++) {
+                taken = ItemStack.isSameItemSameComponents(pack.getSlot(slot), food) && pack.reduceSlot(slot, 1);
+            }
+            return taken;
+        }
+    }
 
     /** One serving of the shared food, seated where it is. */
-    void startSnack(NpcEntity self, ItemStack food) {
-        snack = food.copyWithCount(1);
+    void startSnack(NpcEntity self, SharedSnack food) {
+        shared = food;
+        snack = food.food.copy();
         self.setItemSlot(EquipmentSlot.OFFHAND, snack.copy());
         snackTimer = SNACK_TICKS;
         self.startEatAnimation();
@@ -1008,7 +1054,12 @@ public final class EveningActivity extends Activity {
             return;
         }
         ctx.npc().holdStillWhileEating();
-        if (NpcEntity.isEatBiteTick(SNACK_TICKS - --snackTimer)) {
+        if (ctx.npc().isEatBiteTick(SNACK_TICKS - --snackTimer, snack)) {
+            if (shared == null || !shared.bite()) {
+                ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+                endSnack(ctx);
+                return;
+            }
             boolean quiet = sleeperNear(ctx, ctx.npc().blockPosition(), SLEEPER_QUIET_RADIUS);
             ctx.npc().eatBite(snack, quiet ? 0.2f : 0.5f);
         }
@@ -1019,9 +1070,17 @@ public final class EveningActivity extends Activity {
         }
     }
 
+    /** Something calls it away from its snack: it puts the food down and is free to walk. Nothing while it has none. */
+    private void breakOffSnack(Context ctx) {
+        if (snackTimer <= 0) return;
+        if (ctx.npc().isEating()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
+        endSnack(ctx);
+    }
+
     private void endSnack(Context ctx) {
         snackTimer = 0;
         snack = ItemStack.EMPTY;
+        shared = null;
         ctx.npc().setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
     }
 
@@ -1170,11 +1229,10 @@ public final class EveningActivity extends Activity {
 
     @Override
     public void stop(Context ctx) {
+        // A chat, a meal, bedtime, a hit, an alarm: whatever small thing it was doing at home ends cleanly (bed plan round 8).
+        endHome(ctx);
         if (mode == Mode.TAVERN) tavernLife.stop(ctx.npc());
-        if (snackTimer > 0) {
-            if (ctx.npc().isEating()) ctx.npc().setAnimation(VillagerAnimationState.IDLE);
-            endSnack(ctx);
-        }
+        breakOffSnack(ctx);
         ctx.model().stopMoving();
         releaseChair(ctx);
         releaseStand(ctx);
@@ -1193,6 +1251,758 @@ public final class EveningActivity extends Activity {
             case TAVERN -> "evening_tavern";
             case VISIT  -> "evening_visit";
         };
+    }
+
+    // =========================================================================
+    // A home that is lived in, good night, a child tucked in (bed plan rounds 8 and 9, 12-24)
+    // HOME mode, and only in the villager's own house. The rules are HomeMoments, what a house has is HomeThings.
+    // =========================================================================
+
+    /** What a villager at home does besides sitting or standing about. */
+    private enum HomeDoing { NONE, READ, WARM, WINDOW, TUCK_IN, TABLE }
+    /** Walking to its tile, the last step onto it, the thing itself, walking back to where it sat or stood. */
+    private enum HomeStep { GO, SETTLE, HOLD, BACK }
+
+    /** Settled this long before any of it: nobody gets up the moment a chat or a meal is over. */
+    private static final int HOME_SETTLE_FIRST = 40;
+    /** How often an adult looks whether a child of the house has lain down. */
+    private static final int TUCK_IN_LOOK_TICKS = 40;
+    /** Of the free fires or windows, one of this many nearest is taken. */
+    private static final int HOME_NEAREST = 3;
+    /** After the last step it must be this near its tile's middle (flat, squared), or it did not get there. */
+    private static final double HOME_ON_TILE_SQ = 0.16;
+
+    /** 0 not asked yet, 1 this house is its own, 2 it is not (a villager without a bed spends the evening in the hall). */
+    private int       ownHouse;
+    private HomeDoing homeDoing = HomeDoing.NONE;
+    private HomeStep  homeStep = HomeStep.GO;
+    /** Ticks in the step it is in, and how long the thing itself lasts. */
+    private int       homeTicks, homeLength;
+    /** The tile it stands on for it (held like a standing spot) and the block it turns to. */
+    @Nullable private BlockPos homeTile, homeThing;
+    /** Tucking in: the child, its id, and whether the bend over the bed has begun (from then on the child is tucked in). */
+    @Nullable private NpcEntity homeChild;
+    @Nullable private UUID homeChildId;
+    private boolean   homeTucked;
+    private float     homeYaw;
+    /** {@link VillagerBrain#pausedTicks} when it began: more of them later means a screen was open or a cleric came. */
+    private long      homePauses;
+    /** The chair it got up from: still held, and sat on again afterwards. */
+    @Nullable private VillageChairs.Chair homeChairKept;
+    @Nullable private QuietReader homeReader;
+    /** At the table: what it does there, or null while it tells a story. */
+    @Nullable private com.alex.test.animation.SeatWork homeWork;
+    /** Told a story: how near the child must sit, and how often the teller makes another move. */
+    private static final double STORY_NEAR = 3.2;
+    private static final int STORY_BEAT = 66;
+    private static final com.alex.test.village.social.TalkMoves.Move[] STORY_MOVES = {
+            com.alex.test.village.social.TalkMoves.Move.TALK_CHAT_A, com.alex.test.village.social.TalkMoves.Move.TALK_GOSSIP,
+            com.alex.test.village.social.TalkMoves.Move.TALK_SCARED, com.alex.test.village.social.TalkMoves.Move.TALK_CHAT_B,
+            com.alex.test.village.social.TalkMoves.Move.TALK_SHOCK, com.alex.test.village.social.TalkMoves.Move.TALK_IDEA,
+            com.alex.test.village.social.TalkMoves.Move.TALK_LAUGH, com.alex.test.village.social.TalkMoves.Move.TALK_CHEER};
+    /** Tonight's choices, kept from one evening activity to the next. */
+    @Nullable private HomeMoments.Round homeRound;
+    /** A housemate off to bed it is waving good night now; and those it still means to, from when until when. */
+    @Nullable private NpcEntity nightWaveAt;
+    private final List<NightWave> nightWaves = new ArrayList<>(2);
+
+    private record NightWave(NpcEntity goer, HomeMoments.Farewell farewell, long from, long until) {}
+
+    private boolean inOwnHouse(Context ctx) {
+        if (ownHouse == 0) {
+            Building own = mode == Mode.HOME ? ctx.mgr().getAssignedBedBuilding(ctx.model().npcId) : null;
+            ownHouse = own != null && own.getItemFrameId().equals(venue.getItemFrameId()) ? 1 : 2;
+        }
+        return ownHouse == 1;
+    }
+
+    /** Doing one of the home's small things, or waving a housemate good night. */
+    private boolean homeBusy() {
+        return homeDoing != HomeDoing.NONE || nightWaveAt != null;
+    }
+
+    private static long today(Context ctx) {
+        return EveningSchedule.dayIndex(ctx.level().getDayTime());
+    }
+
+    /** Ticks until {@code npc} moves on from its evening spot (heads out, or goes to bed), never negative. */
+    private static int ticksLeft(VillagerBrain brain, NpcEntity npc, EveningActivity e) {
+        return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, brain.ticksUntilEveningMove(npc, e)));
+    }
+
+    private static void restPose(NpcEntity npc) {
+        npc.setAnimation(npc.isChairSeated() ? VillagerAnimationState.CHAIR_SIT : VillagerAnimationState.IDLE);
+    }
+
+    private static String shortId(UUID id) {
+        return id.toString().substring(0, 8);
+    }
+
+    private static void homeNote(Context ctx, String line) {
+        ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " EVENING home: " + line);
+    }
+
+    /**
+     * Settled in {@code home}, its own house, with nothing else on (no guest at the door, no snack, not watching a
+     * guest come in, no small thing under way, no cleric, no screen open): free to wave, to begin a small thing, or
+     * to go to a child's bed.
+     */
+    private boolean freeAtHome(ServerLevel level, Building home, VillagerBrain brain, NpcEntity self) {
+        if (mode != Mode.HOME || !begun || !arrived || ownHouse != 1) return false;
+        if (venue != home && !venue.getItemFrameId().equals(home.getItemFrameId())) return false;
+        if (greetGuest != null || snackTimer > 0 || waveTimer > 0 || homeBusy()) return false;
+        return !brain.careHoldActive() && !self.uiInteraction().isMenuOpen(self, level);
+    }
+
+    /**
+     * One tick of all this for a villager settled in its own house. Null while nothing of it is going on: the evening
+     * then goes on as it always did (the chair, the drift to another seat).
+     */
+    @Nullable
+    private Status tickHome(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        long now = ctx.level().getGameTime();
+        if (nightWaveAt != null) {
+            // Looks, turns, waves (NpcEntity.waveOff); a shared snack or anything else that takes the pose ends it.
+            if (npc.isHeldByMove() || npc.isWaving()) return Status.RUNNING;
+            nightWaveAt = null;
+        }
+        if (homeDoing == HomeDoing.NONE && !nightWaves.isEmpty() && startNightWave(ctx)) return Status.RUNNING;
+        if (homeRound == null) homeRound = HomeMoments.round(ctx.model().npcId, today(ctx));
+        if (homeDoing == HomeDoing.NONE) {
+            // Told a story (the teller keeps this up): it stays and listens.
+            if (npc.seatWork() == com.alex.test.animation.SeatWork.LISTEN) {
+                homeRound.rest(now);
+                return Status.RUNNING;
+            }
+            if (snackTimer > 0 || settledTicks < HOME_SETTLE_FIRST) return null;
+            boolean look = Math.floorMod(now + ctx.model().npcId.hashCode(), TUCK_IN_LOOK_TICKS) == 0;
+            boolean due = homeRound.due(now);
+            if (!look && !due || !freeAtHome(ctx.level(), venue, ctx.brain(), npc)) return null;
+            if (look && startTuckIn(ctx)) return Status.RUNNING;
+            // Children go to bed long before a grown-up's first pause is over: the evening's story does not wait for it.
+            if (look && !homeRound.toldStory() && startStory(ctx)) return Status.RUNNING;
+            if (!due) return null;
+            if (startHomeMoment(ctx)) return Status.RUNNING;
+            // Nothing the house allows right now (or no time left for it): asked again after the usual pause.
+            homeRound.rest(now);
+            return null;
+        }
+        if (snackTimer > 0) {
+            // A guest shares a snack: it is eaten where the villager is, and the small thing is over. Stopping a walk
+            // sets the plain pose, which the snack would take for "left uneaten": the eating goes on.
+            boolean eating = npc.isEating();
+            endHome(ctx);
+            if (eating && !npc.isEating()) npc.startEatAnimation();
+            return null;
+        }
+        boolean paused = ctx.brain().pausedTicks(now) != homePauses;
+        return homeDoing == HomeDoing.READ ? tickHomeRead(ctx, paused)
+                : homeDoing == HomeDoing.TABLE ? tickHomeTable(ctx, paused) : tickHomeWalked(ctx, paused);
+    }
+
+    /** Writing, carving, mending, telling a story or sitting alone, on the chair it sits on. */
+    private Status tickHomeTable(Context ctx, boolean paused) {
+        NpcEntity npc = ctx.npc();
+        boolean table = homeTicks % 20 != 0 || npc.tableInFront() == com.alex.test.animation.StandStyle.Table.HIGH;
+        boolean heard = homeWork != null || homeChild != null && hears(npc, homeChild);
+        if (paused || !table || !heard || !npc.isChairSeated() || homeTicks >= homeLength) {
+            // Cut short before its middle it was no story yet.
+            if (homeWork == null && homeChild != null && homeTicks * 2 >= homeLength) DiaryMoments.story(npc, homeChild);
+            endHome(ctx);
+            return Status.RUNNING;
+        }
+        if (homeWork != null) {
+            npc.setSeatWork(homeWork, 10);
+        } else {
+            homeChild.setSeatWork(com.alex.test.animation.SeatWork.LISTEN, 10);
+            npc.getLookControl().setLookAt(homeChild, 30f, 30f);
+            if (homeTicks % STORY_BEAT == 0) {
+                int first = Math.floorMod(npc.getUUID().hashCode() + (int) (homePauses + today(ctx)), STORY_MOVES.length);
+                npc.playTalk(STORY_MOVES[(first + homeTicks / STORY_BEAT) % STORY_MOVES.length], new com.alex.test.village.social.TalkManner(
+                        homeTicks / STORY_BEAT % 2 == 1, com.alex.test.village.social.TalkManner.Pace.NORMAL, true));
+            }
+        }
+        homeTicks++;
+        return Status.RUNNING;
+    }
+
+    /** Whether a child on a chair at the table can be told a story by {@code teller} (still). */
+    private static boolean hears(NpcEntity teller, NpcEntity child) {
+        double dx = child.getX() - teller.getX(), dz = child.getZ() - teller.getZ();
+        return child.isAlive() && child.isChairSeated() && !child.isSittingDown() && Math.abs(child.getY() - teller.getY()) < 1
+                && dx * dx + dz * dz < STORY_NEAR * STORY_NEAR && (child.seatWork() == com.alex.test.animation.SeatWork.LISTEN
+                || child.seatWork() == null && (child.getAnimation() == VillagerAnimationState.IDLE || child.getAnimation() == VillagerAnimationState.CHAIR_SIT))
+                && child.tableInFront() == com.alex.test.animation.StandStyle.Table.HIGH;
+    }
+
+    /** A child of the house at the table with nothing else on, to be told a story; or null. */
+    @Nullable
+    private NpcEntity listener(Context ctx) {
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity child = m.puppet();
+            if (child == null || child.getProfession() != Profession.CHILD || !hears(ctx.npc(), child) || child.seatWork() != null) continue;
+            Building theirs = ctx.mgr().getAssignedBedBuilding(m.npcId);
+            if (theirs == null || !theirs.getItemFrameId().equals(venue.getItemFrameId())) continue;
+            if (m.brain().currentActivity() instanceof EveningActivity evening
+                    && evening.freeAtHome(ctx.level(), venue, m.brain(), child)) return child;
+        }
+        return null;
+    }
+
+    /** How long a story to {@code child} lasts: neither of them has to go to bed in the middle of it. 0: no time for one. */
+    private int storyTicks(Context ctx, NpcEntity child) {
+        int left = ticksLeft(ctx.brain(), ctx.npc(), this);
+        VillagerModel theirs = ctx.mgr().getModel(child.getNpcId());
+        if (theirs == null || !(theirs.brain().currentActivity() instanceof EveningActivity evening)) return 0;
+        return HomeMoments.tableTicks(ctx.model().npcId, ctx.level().getGameTime(), Math.min(left, ticksLeft(theirs.brain(), child, evening)));
+    }
+
+    private boolean sitsAtTable(NpcEntity npc) {
+        return npc.isChairSeated() && chair != null && npc.getProfession() != Profession.CHILD
+                && npc.tableInFront() == com.alex.test.animation.StandStyle.Table.HIGH;
+    }
+
+    /** Tells a child of the house that sits at the table tonight's story, if one does and there is time for it. */
+    private boolean startStory(Context ctx) {
+        if (!sitsAtTable(ctx.npc())) return false;
+        long now = ctx.level().getGameTime();
+        if (ctx.mgr().afterEvents().mourns(venue.getItemFrameId(), now)) return false;
+        NpcEntity listener = listener(ctx);
+        int storyTicks = listener == null ? 0 : storyTicks(ctx, listener);
+        if (storyTicks == 0) return false;
+        homePauses = ctx.brain().pausedTicks(now);
+        homeTicks = 0;
+        homeTucked = false;
+        homeChildId = null;
+        homeRound.tellStory();
+        beginTable(ctx, HomeMoments.Kind.STORY, listener, storyTicks);
+        return true;
+    }
+
+    private void beginTable(Context ctx, HomeMoments.Kind kind, @Nullable NpcEntity listener, int tableTicks) {
+        homeDoing = HomeDoing.TABLE;
+        homeStep = HomeStep.HOLD;
+        homeLength = tableTicks;
+        homeChild = kind == HomeMoments.Kind.STORY ? listener : null;
+        homeWork = switch (kind) {
+            case WRITE -> com.alex.test.animation.SeatWork.WRITE;
+            case CARVE -> com.alex.test.animation.SeatWork.CARVE;
+            case MEND -> com.alex.test.animation.SeatWork.MEND;
+            case ALONE -> com.alex.test.animation.SeatWork.ALONE;
+            default -> null;
+        };
+        homeNote(ctx, "at the table: " + kind + " for " + tableTicks + " ticks");
+    }
+
+    /**
+     * Begins the next small thing the house allows right now, every kind as likely as the others
+     * ({@link HomeMoments.Round}); false when there is none, or no time for one before it leaves.
+     */
+    private boolean startHomeMoment(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        ServerLevel level = ctx.level();
+        UUID id = ctx.model().npcId;
+        long now = level.getGameTime();
+        int left = ticksLeft(ctx.brain(), npc, this);
+        HomeThings things = HomeThings.of(level, ctx.mgr().getGraph(), venue);
+
+        EnumSet<HomeMoments.Kind> allowed = EnumSet.noneOf(HomeMoments.Kind.class);
+        int readTicks = HomeMoments.readTicks(id, now);
+        VillageChairs.Chair readOn = null;
+        if (HomeMoments.fits(HomeMoments.Kind.READ, readTicks, left) && things.hasBooks(level)) {
+            // On the chair it sits on; one on its feet takes a free chair for it. With no chair there is no reading.
+            if (npc.isChairSeated()) {
+                if (chair != null) allowed.add(HomeMoments.Kind.READ);
+            } else if ((readOn = pickChair(ctx, chairs)) != null) {
+                allowed.add(HomeMoments.Kind.READ);
+            }
+        }
+        List<HomeThings.Spot> fires = HomeMoments.fits(HomeMoments.Kind.WARM, HomeMoments.WARM_TICKS, left)
+                ? freeSpots(ctx, things.fires(), true) : List.of();
+        List<HomeThings.Spot> windows = HomeMoments.fits(HomeMoments.Kind.WINDOW, HomeMoments.WINDOW_TICKS, left)
+                ? freeSpots(ctx, things.windows(), false) : List.of();
+        if (!fires.isEmpty()) allowed.add(HomeMoments.Kind.WARM);
+        if (!windows.isEmpty()) allowed.add(HomeMoments.Kind.WINDOW);
+
+        int tableTicks = HomeMoments.tableTicks(id, now, left);
+        NpcEntity listener = null;
+        if (tableTicks > 0 && sitsAtTable(npc)) {
+            allowed.add(HomeMoments.Kind.WRITE);
+            allowed.add(HomeMoments.Kind.CARVE);
+            allowed.add(HomeMoments.Kind.MEND);
+            if ((listener = listener(ctx)) != null && storyTicks(ctx, listener) > 0
+                    && !ctx.mgr().afterEvents().mourns(venue.getItemFrameId(), now)) allowed.add(HomeMoments.Kind.STORY);
+        }
+
+        // The evening after somebody of the house died: the first at the table sits there and looks at the empty place.
+        boolean alone = allowed.contains(HomeMoments.Kind.WRITE) && ctx.mgr().afterEvents().takeAlone(venue.getItemFrameId(), now);
+        HomeMoments.Kind kind = alone ? HomeMoments.Kind.ALONE : homeRound != null ? homeRound.next(allowed) : null;
+        if (kind == null) return false;
+        homePauses = ctx.brain().pausedTicks(now);
+        homeTicks = 0;
+        homeTucked = false;
+        homeChild = null;
+        homeChildId = null;
+        if (kind == HomeMoments.Kind.READ) {
+            homeDoing = HomeDoing.READ;
+            homeLength = readTicks;
+            if (npc.isChairSeated()) {
+                homeStep = HomeStep.HOLD;
+            } else {
+                // To a free chair by the usual walk; the reading begins once it sits.
+                homeStep = HomeStep.GO;
+                takeChair(ctx, readOn);
+                standing = false;
+                arrived = false;
+                resetMove();
+            }
+            homeNote(ctx, "reads on its chair for " + readTicks + " ticks");
+            return true;
+        }
+        if (kind.seated()) {
+            if (alone) DiaryMoments.did(npc, DiaryMoments.What.ALONE, ctx.mgr().afterEvents().missingAt(venue.getItemFrameId()));
+            beginTable(ctx, kind, listener, kind == HomeMoments.Kind.STORY ? storyTicks(ctx, listener) : tableTicks);
+            return true;
+        }
+        boolean warm = kind == HomeMoments.Kind.WARM;
+        List<HomeThings.Spot> from = warm ? fires : windows;
+        HomeThings.Spot spot = from.get(npc.getRandom().nextInt(Math.min(HOME_NEAREST, from.size())));
+        beginWalked(ctx, warm ? HomeDoing.WARM : HomeDoing.WINDOW, spot.tile(), spot.thing(),
+                warm ? HomeMoments.WARM_TICKS : HomeMoments.WINDOW_TICKS);
+        homeNote(ctx, (warm ? "warms its hands at the fire " : "looks out of the window ") + spot.thing().toShortString()
+                + " from " + spot.tile().toShortString());
+        return true;
+    }
+
+    /** The fires or windows of {@code spots} it could go to right now, nearest first. */
+    private List<HomeThings.Spot> freeSpots(Context ctx, List<HomeThings.Spot> spots, boolean fire) {
+        if (spots.isEmpty()) return List.of();
+        ServerLevel level = ctx.level();
+        List<HomeThings.Spot> free = new ArrayList<>();
+        for (HomeThings.Spot spot : spots) {
+            if (fire ? !HomeThings.burns(level, spot.thing()) : !HomeThings.isWindow(level, spot.thing())) continue;
+            if (taken(ctx, spot.tile()) || !HomeThings.standable(level, ctx.mgr().getGraph(), venue, spot.tile())) continue;
+            free.add(spot);
+        }
+        BlockPos here = ctx.npc().blockPosition();
+        free.sort(Comparator.comparingDouble(spot -> spot.tile().distSqr(here)));
+        return free;
+    }
+
+    /** Sets off for {@code tile}, to turn to {@code thing} there for {@code length} ticks. Its chair stays its own. */
+    private void beginWalked(Context ctx, HomeDoing doing, BlockPos tile, BlockPos thing, int length) {
+        NpcEntity npc = ctx.npc();
+        homeDoing = doing;
+        homeStep = HomeStep.GO;
+        homeTicks = 0;
+        homeLength = length;
+        homeTile = tile.immutable();
+        homeThing = thing.immutable();
+        StandClaims.claim(ctx.level(), homeTile, npc.getUUID());
+        if (chair != null) {
+            // Up from its chair, which it keeps: getting up lets go of the chair, so it is taken again at once.
+            homeChairKept = chair;
+            chair = null;
+            npc.standUpFromChair();
+            VillageChairs.claim(ctx.level(), homeChairKept.pos(), npc.getUUID());
+        }
+        settleTicks = 0;
+        resetMove();
+    }
+
+    /** Reading on its chair the way homework is read ({@link QuietReader}): settles with the book, reads, puts it away. */
+    private Status tickHomeRead(Context ctx, boolean paused) {
+        NpcEntity npc = ctx.npc();
+        if (homeStep != HomeStep.HOLD) {
+            // It went to a free chair for this by the usual walk; here it has arrived, on the chair or not.
+            if (!npc.isChairSeated()) {
+                endHome(ctx);
+                return Status.RUNNING;
+            }
+            homeStep = HomeStep.HOLD;
+            homeTicks = 0;
+            homePauses = ctx.brain().pausedTicks(ctx.level().getGameTime());
+            paused = false;
+        }
+        if (!paused && npc.isSittingDown()) return Status.RUNNING;      // the book once it sits
+        // Once a second: the last bookshelf of the house may have been taken away.
+        boolean noBooks = homeTicks % 20 == 19
+                && !HomeThings.of(ctx.level(), ctx.mgr().getGraph(), venue).hasBooks(ctx.level());
+        if (paused || noBooks || !npc.isChairSeated() || homeTicks >= homeLength) {
+            endHome(ctx);
+            return Status.RUNNING;
+        }
+        if (homeReader == null) homeReader = new QuietReader(true);
+        homeReader.tick(npc, homeLength - homeTicks);
+        homeTicks++;
+        return Status.RUNNING;
+    }
+
+    /** To the fire, the window or the child's bed, the thing itself, and back. */
+    private Status tickHomeWalked(Context ctx, boolean paused) {
+        NpcEntity npc = ctx.npc();
+        ServerLevel level = ctx.level();
+        if (homeChairKept != null) VillageChairs.claim(level, homeChairKept.pos(), npc.getUUID());
+        if (homeStep == HomeStep.BACK) return tickHomeBack(ctx);
+        String cut = homeTile == null ? "no tile" : paused ? "it was held up" : homeGone(ctx);
+        if (cut != null) {
+            turnBack(ctx, cut);
+            return Status.RUNNING;
+        }
+        StandClaims.claim(level, homeTile, npc.getUUID());
+        if (homeStep == HomeStep.GO) {
+            if (++homeTicks > HomeMoments.WALK_MAX) {
+                turnBack(ctx, "the way took too long");
+                return Status.RUNNING;
+            }
+            if (!moveTo(ctx, homeTile, speed)) return Status.RUNNING;
+            if (moveFailed(ctx, homeTile) || !lastStepSafe(ctx, homeTile)) {
+                turnBack(ctx, "no way onto its tile");
+                return Status.RUNNING;
+            }
+            if (ctx.model().isMoving()) ctx.model().stopMoving();
+            settleTicks = 0;
+            homeStep = HomeStep.SETTLE;
+        }
+        if (homeStep == HomeStep.SETTLE) {
+            // The walk may end a step short: onto the tile's middle, so it stands one block from the thing.
+            if (!settleOnto(ctx, homeTile)) return Status.RUNNING;
+            double dx = homeTile.getX() + 0.5 - npc.getX(), dz = homeTile.getZ() + 0.5 - npc.getZ();
+            if (dx * dx + dz * dz > HOME_ON_TILE_SQ) {
+                turnBack(ctx, "it could not step onto its tile");
+                return Status.RUNNING;
+            }
+            homeStep = HomeStep.HOLD;
+            homeTicks = 0;
+            // Square to the fire, the window or the bed: at a bed the thing is its pillow block, right beside the tile.
+            homeYaw = (float) Math.toDegrees(Math.atan2(homeThing.getZ() - homeTile.getZ(), homeThing.getX() - homeTile.getX())) - 90f;
+            beginHomeClip(ctx);
+        }
+        // The body is set outright every tick: the model draws no head turn, and a body left to turn by itself takes a second.
+        npc.setYRot(homeYaw);
+        npc.setYBodyRot(homeYaw);
+        npc.setYHeadRot(homeYaw);
+        npc.setXRot(0f);
+        if (++homeTicks >= homeLength) {
+            if (homeDoing == HomeDoing.TUCK_IN && homeTucked && homeChild != null) DiaryMoments.did(npc, DiaryMoments.What.TUCKED, homeChild.givenName());
+            turnBack(ctx, null);
+        }
+        return Status.RUNNING;
+    }
+
+    /** Why the thing it is on its way to, or at, can no longer be done; null while it can. */
+    @Nullable
+    private String homeGone(Context ctx) {
+        ServerLevel level = ctx.level();
+        if (homeDoing == HomeDoing.WARM && !HomeThings.burns(level, homeThing)) return "the fire is out";
+        if (homeDoing == HomeDoing.WINDOW && !HomeThings.isWindow(level, homeThing)) return "the window is gone";
+        if (homeDoing == HomeDoing.TUCK_IN) {
+            NpcEntity child = homeChild;
+            if (child == null || !child.isAlive() || !child.isSleeping() || !child.getAnimation().isInBed()) {
+                return "the child is up";
+            }
+        }
+        // On the way, four times a second: somebody else got onto its tile, or the tile is no place to stand any more.
+        if (homeStep != HomeStep.HOLD && level.getGameTime() % 5 == 0
+                && (occupied(ctx, homeTile) || !HomeThings.standable(level, ctx.mgr().getGraph(), venue, homeTile))) {
+            return "its place is taken";
+        }
+        return null;
+    }
+
+    /**
+     * Whether the last straight step from where it stands onto {@code tile} takes its body through nothing that hurts
+     * (a campfire at a corner, magma under a tile); blocks in a chunk that is not loaded count as no.
+     */
+    private static boolean lastStepSafe(Context ctx, BlockPos tile) {
+        NpcEntity npc = ctx.npc();
+        ServerLevel level = ctx.level();
+        if (Math.abs(npc.getY() - tile.getY()) > 1.0) return false;
+        int y = tile.getY();
+        return HomeMoments.stepIsSafe(npc.getX(), npc.getZ(), tile.getX(), tile.getZ(), npc.getBbWidth() / 2.0, (x, z) -> {
+            BlockPos at = new BlockPos(x, y, z);
+            return level.isLoaded(at)
+                    && !com.alex.test.village.NavGraph.isHazard(level.getBlockState(at))
+                    && !com.alex.test.village.NavGraph.isHazard(level.getBlockState(at.below()));
+        });
+    }
+
+    /** On its tile and turned to the thing: the hands go out to the fire, it looks out, it bends over the bed. */
+    private void beginHomeClip(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (homeDoing == HomeDoing.WARM) {
+            npc.setAnimation(VillagerAnimationState.HOME_WARM);
+        } else if (homeDoing == HomeDoing.WINDOW) {
+            npc.setAnimation(VillagerAnimationState.HOME_WINDOW);
+        } else if (homeDoing == HomeDoing.TUCK_IN) {
+            // Its own quiet move (bed_tuck_in, no book), a home moment as the two above; a game without the clip: it stands.
+            npc.setAnimation(VillagerAnimationState.HOME_TUCK_IN);
+            homeTucked = true;
+            if (homeChildId != null) HomeMoments.tuckedIn(homeChildId, ctx.model().npcId, today(ctx));
+        }
+    }
+
+    /** The pose of the thing ends (book away, hands down) and a bed it did not get to is left to somebody else. */
+    private void endHomeClip(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (homeReader != null) {
+            homeReader.putAway(npc);
+            homeReader = null;
+        }
+        VillagerAnimationState shown = npc.getAnimation();
+        if (homeStep == HomeStep.HOLD && shown.isHomeMoment()
+                && (homeDoing == HomeDoing.WARM || homeDoing == HomeDoing.WINDOW || homeDoing == HomeDoing.TUCK_IN)) {
+            npc.setAnimation(VillagerAnimationState.IDLE);
+        }
+        if (homeDoing == HomeDoing.TUCK_IN && !homeTucked && homeChildId != null) {
+            HomeMoments.gaveUpTuckIn(homeChildId, ctx.model().npcId, today(ctx), ctx.level().getGameTime());
+        }
+        homeChild = null;
+        homeChildId = null;
+    }
+
+    /** The thing is done, or cut short ({@code why}): pose back, its tile given up, and back to where it sat or stood. */
+    private void turnBack(Context ctx, @Nullable String why) {
+        NpcEntity npc = ctx.npc();
+        if (why != null) homeNote(ctx, "cut short (" + homeDoing + " " + homeStep + "): " + why);
+        endHomeClip(ctx);
+        if (homeTile != null) {
+            StandClaims.release(ctx.level(), homeTile, npc.getUUID());
+            homeTile = null;
+        }
+        if (ctx.model().isMoving()) ctx.model().stopMoving();
+        resetMove();
+        homeStep = HomeStep.BACK;
+        homeTicks = 0;
+    }
+
+    /** Back to its chair (and onto it) or to the tile it stood on; from there the evening goes on as before. */
+    private Status tickHomeBack(Context ctx) {
+        BlockPos to = homeChairKept != null ? homeChairKept.approach() : target;
+        boolean there = to == null || moveTo(ctx, to, speed);
+        if (!there && ++homeTicks <= HomeMoments.WALK_MAX) return Status.RUNNING;
+        boolean failed = !there || to != null && moveFailed(ctx, to);
+        if (!there && ctx.model().isMoving()) ctx.model().stopMoving();
+        VillageChairs.Chair kept = homeChairKept;
+        homeChairKept = null;
+        homeDoing = HomeDoing.NONE;
+        homeStep = HomeStep.GO;
+        homeThing = null;
+        resetMove();
+        if (homeRound != null) homeRound.rest(ctx.level().getGameTime());
+        if (kept != null) chair = kept;
+        if (failed || kept != null && !sitDown(ctx)) {
+            // Its chair was taken or cannot be reached: a place is chosen as on coming home.
+            releaseChair(ctx);
+            arrived = false;
+            pickTarget(ctx);
+        }
+        return Status.RUNNING;
+    }
+
+    /**
+     * Whatever of this is going on ends here and now, for a chat, a meal, a guest at the door, a shared snack, bedtime,
+     * a hit, an alarm or anything else that takes the villager away: pose back, book away, walk stopped, its tile and
+     * the chair it kept given up, a child it had not reached left to another adult.
+     */
+    private void endHome(Context ctx) {
+        nightWaves.clear();
+        if (!homeBusy()) return;
+        NpcEntity npc = ctx.npc();
+        if (nightWaveAt != null) {
+            nightWaveAt = null;
+            npc.leaveGreeting();
+            if (npc.isWaving()) restPose(npc);
+        }
+        if (homeDoing == HomeDoing.NONE) return;
+        endHomeClip(ctx);
+        if (homeTile != null) {
+            StandClaims.release(ctx.level(), homeTile, npc.getUUID());
+            homeTile = null;
+        }
+        if (homeChairKept != null) {
+            VillageChairs.release(ctx.level(), homeChairKept.pos(), npc.getUUID());
+            homeChairKept = null;
+        }
+        // Only a walk under way is stopped: stopping sets the plain pose, which would end a snack it is eating.
+        if (homeDoing != HomeDoing.READ && homeDoing != HomeDoing.TABLE && ctx.model().isMoving()) ctx.model().stopMoving();
+        if (homeDoing == HomeDoing.TABLE) {
+            npc.setSeatWork(null, 0);
+            if (homeChild != null && homeChild.seatWork() == com.alex.test.animation.SeatWork.LISTEN) homeChild.setSeatWork(null, 0);
+            if (homeWork == null && npc.getAnimation().isTalk() && npc.isChairSeated()) restPose(npc);
+            homeChild = null;
+            homeWork = null;
+        }
+        resetMove();
+        homeDoing = HomeDoing.NONE;
+        homeStep = HomeStep.GO;
+        homeThing = null;
+        if (homeRound != null) homeRound.rest(ctx.level().getGameTime());
+    }
+
+    // --- Good night ---------------------------------------------------------------
+
+    /**
+     * {@code ctx}'s villager goes to bed now (the brain has just decided it). If it is in its own house, every
+     * housemate still up there with nothing else on means to wave it good night, once a night for each pair: the nearest
+     * first, the others one after another, and each only while it sees it ({@link #startNightWave}).
+     */
+    static void goodNight(Context ctx) {
+        NpcEntity goer = ctx.npc();
+        if (goer == null) return;
+        UUID goerId = ctx.model().npcId;
+        Building home = ctx.mgr().getAssignedBedBuilding(goerId);
+        if (home == null || !home.isValid() || !isInHouse(ctx, home, goer)) return;
+        long day = today(ctx);
+        // Once a night: one that gets up again and goes back to bed is not waved to a second time.
+        if (!HomeMoments.firstGoodNight(goerId, goerId, day)) return;
+        List<VillagerModel> up = new ArrayList<>();
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity other = m.puppet();
+            if (other == null || other == goer || !other.isAlive() || other.isSleeping()) continue;
+            // One that waves somebody else good night just now does this one after it.
+            if (!(m.brain().currentActivity() instanceof EveningActivity e)
+                    || e.nightWaveAt == null && !e.freeAtHome(ctx.level(), home, m.brain(), other)
+                    || !home.getItemFrameId().equals(e.venue.getItemFrameId())) continue;
+            if (HomeMoments.firstGoodNight(m.npcId, goerId, day)) up.add(m);
+        }
+        up.sort(java.util.Comparator.comparingDouble(m -> m.puppet().distanceToSqr(goer)));
+        long now = ctx.level().getGameTime();
+        int[] at = HomeMoments.waveTimes(up.size(), goer.getRandom()::nextInt);
+        HomeMoments.Farewell farewell = new HomeMoments.Farewell();
+        for (int i = 0; i < at.length; i++)
+            ((EveningActivity) up.get(i).brain().currentActivity()).nightWaves.add(
+                    new NightWave(goer, farewell, now + at[i], now + at[i] + HomeMoments.WAVE_PATIENCE));
+    }
+
+    /** Its good night to a housemate that goes to bed, once its turn has come, it is free and has it in sight; dropped when that takes too long. */
+    private boolean startNightWave(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        long now = ctx.level().getGameTime();
+        nightWaves.removeIf(w -> now > w.until || !w.goer.isAlive() || w.goer.isSleeping());
+        for (NightWave w : nightWaves) {
+            if (now < w.from || !npc.canPlayShort() || !freeAtHome(ctx.level(), venue, ctx.brain(), npc)
+                    || !seesGoer(npc, w.goer) || !w.farewell.begin(now, npc.getRandom()::nextInt)) continue;
+            nightWaves.remove(w);
+            nightWaveAt = w.goer;
+            npc.waveOff(w.goer);
+            ctx.brain().diary().log(VillagerDiary.ts(ctx.level()) + " EVENING home: waves good night to "
+                    + shortId(w.goer.getNpcId()));
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean seesGoer(NpcEntity npc, NpcEntity goer) {
+        return Math.abs(goer.getY() - npc.getY()) <= HomeMoments.WAVE_HEIGHT
+                && goer.distanceToSqr(npc) <= HomeMoments.WAVE_RANGE * HomeMoments.WAVE_RANGE
+                && npc.headReaches(goer.getX(), goer.getZ()) && npc.hasLineOfSight(goer);
+    }
+
+    /** Spending its evening in {@code home}, or standing or sitting in it. */
+    private static boolean isInHouse(Context ctx, Building home, NpcEntity npc) {
+        if (ctx.brain().currentActivity() instanceof EveningActivity e && e.mode == Mode.HOME && e.arrived
+                && e.venue.getItemFrameId().equals(home.getItemFrameId())) return true;
+        java.util.Set<BlockPos> floor = home.getNavMeshBlocks();
+        return floor.contains(com.alex.test.village.NavGraph.feetCell(npc)) || floor.contains(npc.blockPosition())
+                || npc.isChairSeated() && home.isInRoom(npc.blockPosition());
+    }
+
+    // --- A child is tucked in -------------------------------------------------------
+
+    /**
+     * A child of this house has lain down in its bed and nobody has been to it tonight: this villager, an adult,
+     * sets off for a free tile beside the bed's pillow if it is the free adult of the house nearest to it. False when
+     * there is no such child, no free tile beside its pillow (the move is made for those two tiles only: that look
+     * uses up one of the night's tries), no time, or another adult is nearer.
+     */
+    private boolean startTuckIn(Context ctx) {
+        NpcEntity npc = ctx.npc();
+        if (npc.getProfession() == Profession.CHILD) return false;
+        ServerLevel level = ctx.level();
+        // As long for everybody: like the fire and the window, it is not slowed for a sad villager.
+        int length = HomeMoments.TUCK_IN_TICKS;
+        if (!HomeMoments.tuckInFits(length, ticksLeft(ctx.brain(), npc, this))) return false;
+        long now = level.getGameTime(), day = today(ctx);
+        UUID me = ctx.model().npcId;
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity child = m.puppet();
+            if (child == null || child == npc || !child.isAlive() || child.getProfession() != Profession.CHILD) continue;
+            // Lying still, not on its way into the bed or bouncing on it: the next look finds it.
+            if (!child.isSleeping() || !child.getAnimation().isBedSleep()) continue;
+            Building theirs = ctx.mgr().getAssignedBedBuilding(m.npcId);
+            if (theirs == null || !theirs.getItemFrameId().equals(venue.getItemFrameId())) continue;
+            if (!HomeMoments.tuckInOpen(m.npcId, day, now)) continue;
+            BlockPos bed = child.getSleepingPos().orElse(null);
+            if (bed == null || !nearestForTuckIn(ctx, bed)) continue;
+            BlockPos pillow = pillowBlock(level, bed);
+            BlockPos tile = pillow == null ? null : pillowTile(ctx, pillow);
+            if (tile == null) {
+                // Nowhere to stand beside its pillow. A bed that can never be reached is not looked at all evening:
+                // this look was one of tonight's two tries, and the next comes 200 ticks later at the soonest.
+                HomeMoments.noPlaceForTuckIn(m.npcId, day, now);
+                homeNote(ctx, "no free tile beside the pillow of " + shortId(m.npcId) + ": not tucked in for now");
+                continue;
+            }
+            if (!HomeMoments.takeTuckIn(m.npcId, me, day, now)) continue;
+            homePauses = ctx.brain().pausedTicks(now);
+            homeTucked = false;
+            homeChild = child;
+            homeChildId = m.npcId;
+            // The thing it turns to is the pillow block: from a tile beside it that is square to the bed.
+            beginWalked(ctx, HomeDoing.TUCK_IN, tile, pillow, length);
+            homeNote(ctx, "goes to tuck in " + shortId(m.npcId) + " from " + tile.toShortString());
+            return true;
+        }
+        return false;
+    }
+
+    /** Whether no other free adult of the house, with time for it, is nearer to {@code bed} than this villager. */
+    private boolean nearestForTuckIn(Context ctx, BlockPos bed) {
+        UUID me = ctx.model().npcId;
+        double mine = ctx.npc().blockPosition().distSqr(bed);
+        for (VillagerModel m : ctx.mgr().getVillagers()) {
+            NpcEntity other = m.puppet();
+            if (other == null || other == ctx.npc() || !other.isAlive() || other.isSleeping()
+                    || other.getProfession() == Profession.CHILD) continue;
+            if (!(m.brain().currentActivity() instanceof EveningActivity e)
+                    || !e.freeAtHome(ctx.level(), venue, m.brain(), other)) continue;
+            if (!HomeMoments.tuckInFits(HomeMoments.TUCK_IN_TICKS, ticksLeft(m.brain(), other, e))) continue;
+            double theirs = other.blockPosition().distSqr(bed);
+            if (theirs < mine || theirs == mine && m.npcId.compareTo(me) < 0) return false;
+        }
+        return true;
+    }
+
+    /** The head block (where the pillow is) of the bed that has a block at {@code bed}; null when no bed is there. */
+    @Nullable
+    private static BlockPos pillowBlock(ServerLevel level, BlockPos bed) {
+        if (!level.isLoaded(bed)) return null;
+        BlockState state = level.getBlockState(bed);
+        if (!(state.getBlock() instanceof net.minecraft.world.level.block.BedBlock)) return null;
+        return state.getValue(net.minecraft.world.level.block.BedBlock.PART)
+                == net.minecraft.world.level.block.state.properties.BedPart.FOOT
+                ? bed.relative(state.getValue(net.minecraft.world.level.block.BedBlock.FACING)) : bed;
+    }
+
+    /**
+     * A free floor tile of the house on either side of the pillow block {@code pillow}
+     * ({@link HomeMoments#bedsideTiles}: those two and no others, the tuck-in is made for them). Null when neither
+     * is free and a place to stand.
+     */
+    @Nullable
+    private BlockPos pillowTile(Context ctx, BlockPos pillow) {
+        ServerLevel level = ctx.level();
+        if (!level.isLoaded(pillow)) return null;
+        BlockState state = level.getBlockState(pillow);
+        if (!(state.getBlock() instanceof net.minecraft.world.level.block.BedBlock)) return null;
+        Direction toHead = state.getValue(net.minecraft.world.level.block.BedBlock.FACING);
+        for (int[] step : HomeMoments.bedsideTiles(toHead.getStepX(), toHead.getStepZ())) {
+            BlockPos tile = pillow.offset(step[0], 0, step[1]);
+            if (!taken(ctx, tile) && HomeThings.standable(level, ctx.mgr().getGraph(), venue, tile)) return tile;
+        }
+        return null;
     }
 
     // =========================================================================
@@ -1472,9 +2282,10 @@ public final class EveningActivity extends Activity {
     /** Turns, a little each tick, to the middle of the standers round it. Not mid-doing, mid-pair or at the bar. */
     private void faceGroup(Context ctx) {
         NpcEntity npc = ctx.npc();
-        if (npc.isChairSeated() || tavernLife.busy(npc) || TavernMoments.inPair(npc)) return;
+        // Greeting somebody: it is turned to them.
+        if (npc.isChairSeated() || npc.isHeldByMove() || tavernLife.busy(npc) || TavernMoments.inPair(npc)) return;
         // Watching a guest come in or an arm wrestle close by: those turn the head each tick, and turning here too would jitter.
-        if (waveTimer > 0 || TavernMoments.boutNear(npc, ctx.level().getGameTime(), TavernLifeBalance.WATCH_RADIUS) != null) return;
+        if (waveTimer > 0 || npc.looksElsewhere() || TavernMoments.boutNear(npc, ctx.level().getGameTime(), TavernLifeBalance.WATCH_RADIUS) != null) return;
         if (--faceIn <= 0) {
             faceIn = TavernLifeBalance.GROUP_FACE_REFRESH_TICKS;
             faceYaw = Float.NaN;
@@ -1494,7 +2305,10 @@ public final class EveningActivity extends Activity {
             if ((x - npc.getX()) * (x - npc.getX()) + (z - npc.getZ()) * (z - npc.getZ()) < 0.01) return;
             faceYaw = (float) Math.toDegrees(Math.atan2(z - npc.getZ(), x - npc.getX())) - 90f;
         }
-        if (Float.isNaN(faceYaw) || Math.abs(Mth.wrapDegrees(faceYaw - npc.getYRot())) < 2f) return;
+        if (Float.isNaN(faceYaw)) return;
+        // After a look at something the body has gone where the head was, and only its facing says it still stands to the group.
+        if (Math.abs(Mth.wrapDegrees(npc.yBodyRot - npc.getYRot())) > 2f) npc.setYRot(npc.yBodyRot);
+        if (Math.abs(Mth.wrapDegrees(faceYaw - npc.getYRot())) < 2f) return;
         TavernMoments.turnToward(npc, faceYaw, TavernLifeBalance.STAND_TURN_PER_TICK);
     }
 

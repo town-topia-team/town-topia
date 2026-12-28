@@ -31,6 +31,9 @@ public class NpcClientEvents {
         event.registerEntityRenderer(DynamicVillages.LARGE_MERCHANT_PREVIEW.get(), MiniMerchantRenderer::new);
         event.registerEntityRenderer(DynamicVillages.STALL_DISPLAY.get(), StallDisplayRenderer::new);
         event.registerEntityRenderer(DynamicVillages.STALL_SIGN.get(), StallSignRenderer::new);
+        event.registerEntityRenderer(net.minecraft.world.entity.EntityType.IRON_GOLEM, com.alex.test.client.golem.VillageGolemRenderer::new);
+        event.registerEntityRenderer(net.minecraft.world.entity.EntityType.SNOW_GOLEM, com.alex.test.client.golem.VillageSnowGolemRenderer::new);
+        event.registerEntityRenderer(DynamicVillages.COPPER_GOLEM.get(), com.alex.test.client.golem.CopperGolemRenderer::new);
     }
 
     @SubscribeEvent
@@ -40,9 +43,11 @@ public class NpcClientEvents {
         event.registerReloadListener(new FarmerDirtTextures());
         for (String job : CookProps.JOBS) event.registerReloadListener(new CookPropTracks(job));
         event.registerReloadListener(new CartographerPropTracks());
+        event.registerReloadListener(new EatenFood());
         // Packs may add or drop guard looks for other armour: each item looks for its textures again.
         event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener)
                 resources -> GuardArmorGeoLayer.clearCaches());
+        event.registerReloadListener(new com.alex.test.client.golem.GolemClips());
     }
 
     /** The things villagers work with in their new clips (cook, smith, Cartographer): models of their own, never items. */
@@ -62,6 +67,7 @@ public class NpcClientEvents {
     @SubscribeEvent
     public static void configChanged(ModConfigEvent.Reloading event) {
         VillagerTheme.refresh();
+        net.minecraft.client.Minecraft.getInstance().execute(PlayerGlance::tellServer);
     }
 
     /** Muddy wash water in cauldrons farmers have washed in; replaces vanilla's water-cauldron colour. */

@@ -97,6 +97,12 @@ public final class BlueprintThemes {
         return themes;
     }
 
+    /** Goes on after {@link #close}: another screen lay over the desk for a while. */
+    public void reopen() {
+        closed = false;
+        if (!loaded) refresh();
+    }
+
     public void close() {
         closed = true;
         if (loading != null) loading.cancel(false);

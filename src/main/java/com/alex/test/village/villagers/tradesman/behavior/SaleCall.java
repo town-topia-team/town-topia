@@ -11,7 +11,7 @@ import java.util.Set;
 final class SaleCall {
 
     /** What he does for himself, by {@code Activity.name()}. */
-    private static final Set<String> FOR_HIMSELF = Set.of("flee", "shelter", "eat", "pre_task_hunger", "sleep", "go_home");
+    private static final Set<String> FOR_HIMSELF = Set.of("flee", "shelter", "eat", "pre_task_hunger", "sleep", "go_home", "sick_bed");
 
     private SaleCall() {}
 

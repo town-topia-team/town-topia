@@ -106,11 +106,15 @@ public final class LeisureActivity extends Activity {
                 && ctx.npc().getRandom().nextInt(100) < WAITING_ENCHANTER_READS) {
             return EnchanterActivity.whileWaiting();
         }
+        // Rain where it is: no fire, no looking at buildings and no strolling. It goes and sits with the others under a roof,
+        // where the village has a tavern or a town hall and it may still have a chat today.
+        boolean rain = ctx.level().isRainingAt(net.minecraft.core.BlockPos.containing(ctx.npc().getX(), ctx.npc().getBoundingBox().maxY, ctx.npc().getZ()));
+        if (rain && ctx.brain().canStartSocialAction() && SocializeActivity.pickVenue(ctx) != null) return new SocializeActivity();
         // A lit campfire in the village draws people in: one free moment in three by day,
         // two in three from late afternoon on, when the day's work is winding down.
         long timeOfDay = ctx.level().getDayTime() % 24_000L;
         int campfireOdds = timeOfDay >= CAMPFIRE_EVENING_FROM ? 66 : 33;
-        if (CampfireActivity.worthIt(ctx) && ctx.npc().getRandom().nextInt(100) < campfireOdds) {
+        if (!rain && CampfireActivity.worthIt(ctx) && ctx.npc().getRandom().nextInt(100) < campfireOdds) {
             return new CampfireActivity();
         }
         VillagerStats n = ctx.brain().needs();
@@ -120,8 +124,11 @@ public final class LeisureActivity extends Activity {
         float social = n.wellbeingRules().socialScore(
                 n, p, ctx.brain().canStartSocialAction());
 
-        // Admire: prefer when already happy (excess contentment → curiosity)
-        float admire = n.wellbeingRules().admireScore(n);
+        // Admire: prefer when already happy (excess contentment → curiosity). Not in the rain, nor out of a dry room into it.
+        net.minecraft.core.BlockPos here = ctx.npc().blockPosition();
+        boolean wet = rain || ctx.level().isRaining() && ctx.level().getBiome(here).value().getPrecipitationAt(here)
+                == net.minecraft.world.level.biome.Biome.Precipitation.RAIN;
+        float admire = wet ? 0f : n.wellbeingRules().admireScore(n);
 
         // Wander: always available as the baseline
         float wander = 5f;
@@ -130,6 +137,6 @@ public final class LeisureActivity extends Activity {
 
         if (best == social && social > 0) return new SocializeActivity();
         if (best == admire && admire > 0) return new AdmireTownActivity();
-        return new WanderActivity();
+        return wet ? WanderActivity.outOfTheRain() : new WanderActivity();
     }
 }

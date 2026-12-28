@@ -102,16 +102,16 @@ public class DynamicVillages {
                             .noSummon()
                             .build("chair_seat"));
 
-    /** The cleric's thrown healing orb; tracked every tick so its curve looks smooth. */
-    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.HealingOrbEntity>> HEALING_ORB =
-            ENTITY_TYPES.register("healing_orb",
-                    () -> EntityType.Builder.<com.alex.test.entity.HealingOrbEntity>of(
-                                    com.alex.test.entity.HealingOrbEntity::new, MobCategory.MISC)
-                            .sized(0.3F, 0.3F)
+    /** The cleric's thrown healing bottle; tracked every tick so its curve looks smooth. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.HealingBottleEntity>> HEALING_BOTTLE =
+            ENTITY_TYPES.register("healing_bottle",
+                    () -> EntityType.Builder.<com.alex.test.entity.HealingBottleEntity>of(
+                                    com.alex.test.entity.HealingBottleEntity::new, MobCategory.MISC)
+                            .sized(0.25F, 0.25F)
                             .clientTrackingRange(6)
                             .updateInterval(1)
                             .noSummon()
-                            .build("healing_orb"));
+                            .build("healing_bottle"));
 
     /** The mage's Arcane Bolt; tracked every tick so its curve looks smooth. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.ArcaneBoltEntity>> ARCANE_BOLT =
@@ -146,6 +146,16 @@ public class DynamicVillages {
                             .sized(1.4F, 3.0F)
                             .clientTrackingRange(4)
                             .build("raid_warlord"));
+
+    /** The copper golem of a village (docs/features/golems/2026-12-27-golems-release-d.plan.md). */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.golem.copper.CopperGolemEntity>> COPPER_GOLEM =
+            ENTITY_TYPES.register("copper_golem",
+                    () -> EntityType.Builder.<com.alex.test.village.golem.copper.CopperGolemEntity>of(
+                                    com.alex.test.village.golem.copper.CopperGolemEntity::new, MobCategory.MISC)
+                            .sized(0.5F, 1.0F)
+                            .eyeHeight(0.8F)
+                            .clientTrackingRange(10)
+                            .build("copper_golem"));
 
     /** The Raiding Thief (docs/features/raids/2026-12-22-raiding-thief.plan.md). */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.RaidThief>> RAIDING_THIEF =
@@ -277,6 +287,32 @@ public class DynamicVillages {
             MENU_TYPES.register("tavern_room_menu",
                     () -> IMenuTypeExtension.create(com.alex.test.ui.TavernRoomMenu::new));
 
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.KitchenRoomMenu>> KITCHEN_ROOM_MENU =
+            MENU_TYPES.register("kitchen_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.KitchenRoomMenu::new));
+
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.ForgeRoomMenu>> FORGE_ROOM_MENU =
+            MENU_TYPES.register("forge_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.ForgeRoomMenu::new));
+
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.SchoolRoomMenu>> SCHOOL_ROOM_MENU =
+            MENU_TYPES.register("school_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.SchoolRoomMenu::new));
+
+    /** One Library, opened from its token or from the Mayor (12-28). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.LibraryRoomMenu>> LIBRARY_ROOM_MENU =
+            MENU_TYPES.register("library_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.LibraryRoomMenu::new));
+
+    /** One Merchant Stall, opened from its token or from the Mayor (12-28). */
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.StallRoomMenu>> STALL_ROOM_MENU =
+            MENU_TYPES.register("stall_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.StallRoomMenu::new));
+
+    public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.InfirmaryRoomMenu>> INFIRMARY_ROOM_MENU =
+            MENU_TYPES.register("infirmary_room_menu",
+                    () -> IMenuTypeExtension.create(com.alex.test.ui.InfirmaryRoomMenu::new));
+
     /** Not registered, and never opened, while the Cartographer is switched off. */
     public static final DeferredHolder<MenuType<?>, MenuType<com.alex.test.ui.VillageMapMenu>> VILLAGE_MAP_MENU =
             com.alex.test.village.villagers.cartographer.CartographerSwitch.ON
@@ -304,6 +340,9 @@ public class DynamicVillages {
         LegacyModId.register(modEventBus);
 
         ENTITY_TYPES.register(modEventBus);
+        com.alex.test.village.golem.VillageGolem.ATTACHMENTS.register(modEventBus);
+        com.alex.test.village.golem.VillageSnowGolem.ATTACHMENTS.register(modEventBus);
+        com.alex.test.village.golem.Frost.ATTACHMENTS.register(modEventBus);
         MENU_TYPES.register(modEventBus);
         ModBlocks.register(modEventBus);
         ModBlockEntities.register(modEventBus);
@@ -328,6 +367,8 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStarted);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.economy.OrderPickup.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.brain.PlayerGifts.class);
         NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStopping);
         NeoForge.EVENT_BUS.addListener(DynamicVillages::onServerStopped);
         NeoForge.EVENT_BUS.register(ItemFrameTokenCleanupEvents.class);
@@ -345,14 +386,23 @@ public class DynamicVillages {
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.BuildOrders.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.FreeBuild.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.ProjectBlueprints.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.BlueprintDownloads.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.project.SiteTally.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.builder.copy.PlacedLand.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.miner.PlacedOre.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.raid.RaidEvents.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.raid.OmenRights.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.golem.GolemEvents.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.GolemShieldGoal.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.GolemRuleEvents.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.SnowGolemEvents.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.SnowThrows.class);
+        NeoForge.EVENT_BUS.register(com.alex.test.village.golem.Frost.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.delete.VillageDelete.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.delete.DeletedVillages.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.GuardianAngel.class);
+        // After it: a master cleric's save comes first.
+        NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.KnockedDown.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.cleric.behavior.ClericCastDemo.class);
         NeoForge.EVENT_BUS.register(com.alex.test.village.villagers.butcher.behavior.ButcherSharpenDemo.class);
         NeoForge.EVENT_BUS.register(com.alex.test.animation.FlyguysDemo.class);
@@ -443,8 +493,26 @@ public class DynamicVillages {
     private static void onServerStopped(ServerStoppedEvent event) {
         serverStopping = true;
         com.alex.test.village.brain.VillagerPause.clear();
+        com.alex.test.village.WalkBody.forgetWalkers();
+        com.alex.test.village.golem.walk.FieldMap.forgetAll();
+        com.alex.test.village.VillageChairs.forgetAll();
         com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity.clearTestWriting();
         com.alex.test.village.brain.LibraryActivity.forgetVisits();
+        // Who had its evening moment or its fright tonight: another world has other nights.
+        com.alex.test.village.brain.HomeMoments.forgetAll();
+        com.alex.test.village.brain.HomeThings.forgetAll();
+        com.alex.test.village.brain.NightScare.forgetAll();
+        com.alex.test.village.brain.NightOutings.forgetAll();
+        com.alex.test.village.brain.NoticePlayers.forgetAll();
+        com.alex.test.village.brain.PlayerGifts.forgetAll();
+        com.alex.test.village.brain.DiaryNews.forgetAll();
+        com.alex.test.village.letters.LettersClock.forgetAll();
+        // What the cooks were making.
+        com.alex.test.village.villagers.cook.KitchenBoard.clear();
+        com.alex.test.village.villagers.cook.KitchenQueue.clear();
+        // Who was on the way to the smith.
+        com.alex.test.village.villagers.enchanter.BookFitting.clear();
+        com.alex.test.village.villagers.blacksmith.GearMending.clear();
         // Let go of every diary file, so the world can be deleted or moved while the game runs.
         com.alex.test.village.brain.VillagerDiary.closeAll();
     }
@@ -456,6 +524,7 @@ public class DynamicVillages {
         com.alex.test.command.VillageNameCommands.register(event.getDispatcher());
         com.alex.test.command.VillageSizeCommands.register(event.getDispatcher());
         com.alex.test.village.delete.VillageDelete.register(event.getDispatcher());
+        com.alex.test.village.letters.LettersCommands.register(event.getDispatcher());
         com.alex.test.compat.waystones.WaystonesCompat.registerCommands(event.getDispatcher());
     }
 }

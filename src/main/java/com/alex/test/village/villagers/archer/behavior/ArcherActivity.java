@@ -14,6 +14,7 @@ import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
+import com.alex.test.village.golem.GolemSeat;
 import com.alex.test.village.villagers.archer.ArcherBalance;
 import com.alex.test.village.villagers.archer.ArcherBowUtils;
 import com.alex.test.village.villagers.archer.ArcherEvents;
@@ -47,6 +48,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 
@@ -355,8 +357,12 @@ public final class ArcherActivity extends WorkActivity {
             lookout.tickBell(ctx, isValidTarget(ctx, target));
         }
 
+        // In an alarm a golem with a seat on its shoulder takes it up: from there it only turns and shoots.
+        if (tickSeat(ctx, armed)) return Status.RUNNING;
+
         // Hurt: run for the closest building and wait there (shared with guards).
-        if (retreat.isActive() || (isValidTarget(ctx, target) && isLowOnHealth(ctx))) {
+        // With a cleric's aid post open near by it goes there, and long before.
+        if (retreat.isActive() || (isValidTarget(ctx, target) && (isLowOnHealth(ctx) || retreat.postCalls(ctx)))) {
             cancelAcquire(ctx);
             cancelPatrol(ctx);
             cancelLookout(ctx);
@@ -533,6 +539,10 @@ public final class ArcherActivity extends WorkActivity {
         if (phase == DefenderRetreat.Phase.RUNNING) return Status.RUNNING;
         if (phase == DefenderRetreat.Phase.HOLDING) {
             npc.getNavigation().stop();
+            if (com.alex.test.village.villagers.cleric.behavior.Tending.isPatient(npc)) {
+                letDown(ctx, "being bandaged");
+                return Status.RUNNING;
+            }
             LivingEntity foe = target;
             if (!isValidTarget(ctx, foe)) {
                 letDown(ctx, "the mob is dead or gone (sheltering)");
@@ -1510,7 +1520,125 @@ public final class ArcherActivity extends WorkActivity {
     public boolean allowsRoutineInterruption() {
         // A held target locks out the brain's food overrides; a starving archer
         // with food and no mob close may still stop to eat (it used to starve).
-        return !retreat.isRunning() && (target == null || mealBreak);
+        return !retreat.isRunning() && !retreat.isAtPost() && (target == null || mealBreak);
+    }
+
+    // =========================================================================
+    // On a golem's shoulder
+    // =========================================================================
+
+    private static final double SEAT_FAR = 28, SEAT_FAR_IN_A_FIGHT = 12, SEAT_DANGER = 5;
+    private static final int SEAT_LOOKS_EVERY = 20, SEAT_RETRY_TICKS = 300, SEAT_WAY_TICKS = 240, SEAT_CALM_TICKS = 100;
+    private long nextSeatLookAt;
+    @Nullable private IronGolem seatGolem;
+    @Nullable private MoveActivity seatMove;
+    private BlockPos seatMoveTo = BlockPos.ZERO;
+    private int seatTicks, seatCalm;
+
+    /** On its way to the golem, or up on it: true, and nothing else is done this tick. */
+    private boolean tickSeat(Context ctx, boolean armed) {
+        NpcEntity npc = ctx.npc();
+        IronGolem under = GolemSeat.under(npc);
+        boolean fit = armed && !retreat.isActive() && !isLowOnHealth(ctx) && !mealBreak;
+        if (under != null) return tickOnGolem(ctx, under, fit);
+        long now = ctx.level().getGameTime();
+        boolean fighting = isValidTarget(ctx, target);
+        if (seatGolem == null) {
+            if (now < nextSeatLookAt && now + SEAT_RETRY_TICKS >= nextSeatLookAt) return false;
+            nextSeatLookAt = now + SEAT_LOOKS_EVERY;
+            if (!fit || lookout != null || npc.isPassenger() || drawTicks > 0 || !GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level())) return false;
+            seatGolem = GolemSeat.free(ctx.level(), ctx.mgr(), npc, fighting ? SEAT_FAR_IN_A_FIGHT : SEAT_FAR);
+            if (seatGolem == null) return false;
+            seatTicks = 0;
+            cancelAcquire(ctx);
+            cancelPatrol(ctx);
+            cancelFlee(ctx);
+            cancelReposition(ctx);
+            cancelFarApproach(ctx);
+            cancelRunToGuard(ctx);
+            npc.setActivityLabel("climb golem");
+        }
+        boolean danger = fighting && npc.distanceToSqr(target) < SEAT_DANGER * SEAT_DANGER;
+        if (!fit || danger || ++seatTicks > SEAT_WAY_TICKS || !GolemSeat.come(seatGolem, npc)) {
+            cancelSeat(ctx);
+            nextSeatLookAt = now + SEAT_RETRY_TICKS;
+            return false;
+        }
+        if (npc.distanceToSqr(seatGolem) < GolemSeat.CLIMBS_FROM * GolemSeat.CLIMBS_FROM) {
+            stopSeatMove(ctx);
+            npc.holdStillForAnimation();
+            GuardCombatRules.face(npc, seatGolem.getEyePosition());
+            if (GolemSeat.climb(seatGolem, npc)) {
+                seatGolem = null;
+                seatCalm = 0;
+                npc.setActivityLabel("ride golem");
+            }
+            return true;
+        }
+        BlockPos to = seatGolem.blockPosition();
+        if (seatMove == null || to.distSqr(seatMoveTo) > 4) {
+            stopSeatMove(ctx);
+            seatMoveTo = to;
+            seatMove = new MoveActivity(to, runSpeed(ctx), true);
+        }
+        if (seatMove.tickOuter(ctx) != Status.RUNNING) stopSeatMove(ctx);
+        return true;
+    }
+
+    private boolean tickOnGolem(Context ctx, IronGolem golem, boolean fit) {
+        NpcEntity npc = ctx.npc();
+        boolean calm = !isValidTarget(ctx, target) && !GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level());
+        seatCalm = calm ? seatCalm + 1 : 0;
+        if (!GolemSeat.hold(golem, npc) || !fit || seatCalm > SEAT_CALM_TICKS) {
+            letDown(ctx, "gets off the golem");
+            GolemSeat.down(npc);
+            nextSeatLookAt = ctx.level().getGameTime() + SEAT_RETRY_TICKS;
+            return false;
+        }
+        LivingEntity foe = target;
+        if (!canShootFromGolem(ctx, golem, foe)) {
+            if (isValidTarget(ctx, foe) && drawTicks > 0 && GolemSeat.isInHisArc(golem, foe) && rideOutHiccup(npc, foe)) return true;
+            foe = nearestFromGolem(ctx, golem);
+            if (foe != null) acceptTarget(ctx, foe);
+        }
+        if (foe == null) {
+            letDown(ctx, "no shot from the golem");
+            npc.setYRot(golem.yBodyRot);
+            npc.setYBodyRot(golem.yBodyRot);
+            return true;
+        }
+        blockedDrawTicks = 0;
+        npc.setTarget(foe);
+        tickShot(ctx, npc, foe);
+        npc.setYBodyRot(npc.getYRot());
+        return true;
+    }
+
+    private static boolean canShootFromGolem(Context ctx, IronGolem golem, @Nullable LivingEntity foe) {
+        return isValidTarget(ctx, foe) && GolemSeat.isInHisArc(golem, foe)
+                && ArcherCombatRules.shotBlocker(ctx.npc(), foe, 0.0D, maxShootSq(ctx), ArcherCombatRules.MAX_SHOT_DROP) == null;
+    }
+
+    @Nullable
+    private static LivingEntity nearestFromGolem(Context ctx, IronGolem golem) {
+        LivingEntity best = null;
+        double range = maxShoot(ctx);
+        for (LivingEntity one : ctx.level().getEntitiesOfClass(LivingEntity.class, ctx.npc().getBoundingBox().inflate(range), LivingEntity::isAlive)) {
+            if (best != null && ctx.npc().distanceToSqr(one) >= ctx.npc().distanceToSqr(best) || !canShootFromGolem(ctx, golem, one)) continue;
+            best = one;
+        }
+        return best;
+    }
+
+    private void stopSeatMove(Context ctx) {
+        if (seatMove != null) seatMove.stop(ctx);
+        seatMove = null;
+    }
+
+    private void cancelSeat(Context ctx) {
+        stopSeatMove(ctx);
+        seatGolem = null;
+        GolemSeat.down(ctx.npc());
     }
 
     // =========================================================================
@@ -1745,6 +1873,7 @@ public final class ArcherActivity extends WorkActivity {
     @Override
     protected void doStop(Context ctx) {
         retreat.cancel(ctx);
+        cancelSeat(ctx);
         cancelAcquire(ctx);
         cancelPatrol(ctx);
         cancelLookout(ctx);

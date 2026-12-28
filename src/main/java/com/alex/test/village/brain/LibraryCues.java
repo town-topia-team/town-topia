@@ -66,6 +66,7 @@ public final class LibraryCues {
         seated(LIB_SETTLE, new Cue(1.96, Noise.PAT, .2, .7), new Cue(2.10, Noise.SIGH, .16, .85), new Cue(2.46, Noise.PAT, .12, 1.1), new Cue(2.70, Noise.PAT, .12, 1.2),
                 new Cue(3.00, Noise.PAGE, .22, .9));
         both(LIB_CALM, new Cue(11.70, Noise.PAGE, .22, 1));
+        both(LIB_CALM_LATE, new Cue(3.70, Noise.PAGE, .22, 1));
         both(LIB_DEEP, new Cue(4.95, Noise.GASP, .15, 1.15), new Cue(5.75, Noise.SIGH, .14, .9), new Cue(6.35, Noise.PAGE, .25, 1.1));
         standing(LIB_EASY, new Cue(1.75, Noise.PAT, .06, 1.2), new Cue(2.05, Noise.PAT, .06, 1.2), new Cue(2.37, Noise.PAT, .06, 1.2), new Cue(3.30, Noise.PAT, .06, 1.2),
                 new Cue(3.55, Noise.PAT, .06, 1.2), new Cue(4.75, Noise.PAGE, .22, .95), new Cue(4.90, Noise.PAT, .12, .8));
@@ -74,6 +75,10 @@ public final class LibraryCues {
         both(LIB_LOST, new Cue(.30, Noise.HMM, .2, 1.2), new Cue(1.55, Noise.PAGE, .2, 1.1), new Cue(1.95, Noise.PAGE, .2, 1.15), new Cue(2.25, Noise.PAGE, .2, 1.2),
                 new Cue(2.75, Noise.PAGE, .2, 1.1), new Cue(3.60, Noise.PAT, .1, 1.3), new Cue(3.75, Noise.AHA, .2, 1.1), new Cue(4.70, Noise.PAGE, .2, 1),
                 new Cue(5.00, Noise.PAGE, .2, 1.05));
+        both(LIB_LINE, new Cue(3.75, Noise.PAT, .06, 1.5), new Cue(4.10, Noise.PAT, .06, 1.5));
+        standing(LIB_SHIFT, new Cue(1.15, Noise.PAT, .06, .9), new Cue(2.20, Noise.PAT, .06, 1));
+        seated(LIB_SHIFT, new Cue(1.05, Noise.BRUSH, .08, .8), new Cue(1.65, Noise.BRUSH, .08, .9), new Cue(2.30, Noise.PAT, .1, .7));
+        both(LIB_ROUND, new Cue(3.10, Noise.SIGH, .08, 1.1));
         both(LIB_STRETCH, new Cue(2.10, Noise.YAWN, .22, .75), new Cue(3.05, Noise.SIGH, .16, .85), new Cue(4.35, Noise.PAGE, .15, 1));
 
         // ---- what is in the book

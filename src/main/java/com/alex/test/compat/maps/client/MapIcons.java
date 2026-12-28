@@ -19,8 +19,8 @@ final class MapIcons {
             Map.entry("KitchenBuilding", "cake"), Map.entry("StorageBuilding", "chest_minecart"), Map.entry("ForgeBuilding", "lava_bucket"),
             Map.entry("ButcheryBuilding", "beef"), Map.entry("RanchBuilding", "saddle"), Map.entry("EnclosureBuilding", "lead"),
             Map.entry("MineBuilding", "minecart"), Map.entry("DigSiteBuilding", "brush"), Map.entry("BarracksBuilding", "iron_chestplate"), Map.entry("WatchtowerBuilding", "spyglass"),
-            Map.entry("ArcheryRangeBuilding", "arrow"), Map.entry("LibraryBuilding", "knowledge_book"), Map.entry("MapRoomBuilding", "filled_map"), Map.entry("SchoolBuilding", "writable_book"),
-            Map.entry("MageTowerBuilding", "amethyst_shard"), Map.entry("MerchantStallBuilding", "bundle"), Map.entry("GuardPostBuilding", "goat_horn"));
+            Map.entry("ArcheryRangeBuilding", "arrow"), Map.entry("LibraryBuilding", "knowledge_book"), Map.entry("MapRoomBuilding", "filled_map"), Map.entry("GolemWorkshopBuilding", "iron_ingot"), Map.entry("SchoolBuilding", "writable_book"),
+            Map.entry("MageTowerBuilding", "amethyst_shard"), Map.entry("InfirmaryBuilding", "brewing_stand"), Map.entry("MerchantStallBuilding", "bundle"), Map.entry("GuardPostBuilding", "goat_horn"));
 
     /**
      * job (Profession name) -> item. Diorama and Xaero's take the same items from the icon files in
@@ -33,7 +33,7 @@ final class MapIcons {
             Map.entry("BARD", "music_disc_cat"), Map.entry("CLERIC", "golden_apple"), Map.entry("DRUID", "oak_sapling"),
             Map.entry("ENCHANTER", "enchanted_book"), Map.entry("TEACHER", "book"), Map.entry("TRADESMAN", "emerald"),
             Map.entry("ARCHER", "bow"), Map.entry("CAPTAIN", "golden_sword"), Map.entry("MAGE", "blaze_rod"),
-            Map.entry("CHILD", "apple"), Map.entry("RELIC_HUNTER", "brush"), Map.entry("CARTOGRAPHER", "compass"), Map.entry("NONE", "barrier"),
+            Map.entry("CHILD", "apple"), Map.entry("RELIC_HUNTER", "brush"), Map.entry("CARTOGRAPHER", "compass"), Map.entry("SCULPTOR", "iron_nugget"), Map.entry("NONE", "barrier"),
             // jobs add-ons bring (TownTopia Professions Expanded)
             Map.entry("QUARRYMAN", "flint"), Map.entry("COURIER", "bundle"));
 

@@ -1,6 +1,7 @@
 package com.alex.test.village.villagers.builder.blueprint;
 
 import com.alex.test.block.ZalithPianoBlock;
+import com.alex.test.village.villagers.builder.project.BuildItems;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
@@ -23,7 +24,8 @@ import java.util.Map;
  * exceptions a player would expect. The top half of a door or tall flower, the
  * head of a bed and fluids cost nothing (they come with the other half, or not at
  * all); a double slab costs two slabs, a cluster of candles or sea pickles one per
- * piece. Air cells are clearing work, not material.
+ * piece. Air cells are clearing work, not material. Ground (grass, a path, farmland) costs Dirt:
+ * which item a block costs is asked of {@link BuildItems}.
  *
  * <p>Common code: the server counts the same way when it checks the storage room.
  */
@@ -57,7 +59,7 @@ public final class BlueprintMaterials {
             BlockState state = blueprint.palette().get(p);
             int each = itemsPerBlock(state);
             if (each == 0) continue;
-            Item item = state.getBlock().asItem();
+            Item item = BuildItems.of(state);
             if (item == Items.AIR) {
                 noItem += perState[p];
                 continue;

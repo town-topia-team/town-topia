@@ -112,6 +112,17 @@ public final class EnchanterBalance {
         return 1;
     }
 
+    /** The enchanter level that first writes {@code bookLevel} books. */
+    public static int levelFor(int bookLevel) {
+        return switch (bookLevel) {
+            case 2 -> SCHOLAR_LEVEL;
+            case 3 -> ADEPT_LEVEL;
+            case 4 -> ARCANIST_LEVEL;
+            case 5 -> MASTER_LEVEL;
+            default -> 1;
+        };
+    }
+
     /** The strongest book a library with {@code shelves} bookshelves allows: I with 3, up to V with 15. */
     public static int shelfCap(int shelves) {
         int cap = 0;

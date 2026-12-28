@@ -62,6 +62,7 @@ public final class CropDefinitionParser {
             case "near_water" -> new CropPlantingStrategy.NearWater(blockList(object, "soil_blocks"));
             case "on_log" -> new CropPlantingStrategy.OnLog(blockList(object, "log_blocks"));
             case "on_soil" -> new CropPlantingStrategy.OnSoil(blockList(object, "soil_blocks"));
+            case "on_placed_soil" -> new CropPlantingStrategy.OnPlacedSoil(blockList(object, "soil_blocks"));
             case "hanging" -> new CropPlantingStrategy.Hanging();
             default -> throw new JsonParseException("Unknown planting type: " + type);
         };

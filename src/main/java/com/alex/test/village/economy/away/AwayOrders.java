@@ -1,7 +1,10 @@
 package com.alex.test.village.economy.away;
 
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.brain.Activity;
 import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.villagers.blacksmith.ForgeSavings;
+import com.alex.test.village.villagers.blacksmith.IronWatch;
 import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
 import com.alex.test.village.villagers.enchanter.BookOrders;
 import com.alex.test.village.villagers.enchanter.behavior.EnchanterActivity;
@@ -11,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import org.slf4j.Logger;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +49,30 @@ public final class AwayOrders implements BlacksmithActivity.AwayOrderBook, Encha
     private final Map<UUID, Made> rows = new LinkedHashMap<>();
     /** Book order id -> books written and marked for it. */
     private final Map<UUID, Integer> books = new LinkedHashMap<>();
+    /** Whether the village's iron still grows, as of the smiths' last away day; null before the first. */
+    @Nullable private IronWatch iron;
+    private long day;
+
+    /** The smiths' next away day: its village day number. */
+    public void startDay(long calendarDay) {
+        day = calendarDay;
+    }
+
+    @Override
+    public long day() {
+        return day;
+    }
+
+    @Override
+    @Nullable
+    public IronWatch iron(Activity.Context ctx) {
+        return iron != null ? iron : ForgeSavings.get(ctx.level().getServer()).watch(ctx.mgr().getVillageId());
+    }
+
+    @Override
+    public void iron(IronWatch watch) {
+        iron = watch;
+    }
 
     @Override
     public int madeAway(UUID row) {
@@ -72,6 +100,7 @@ public final class AwayOrders implements BlacksmithActivity.AwayOrderBook, Encha
 
     /** WRITE, after the villagers (the pack's orders are in the real smith's pack now) and the chests. */
     void writeTo(ServerLevel level, VillageManager mgr) {
+        if (iron != null) ForgeSavings.get(level.getServer()).watch(mgr.getVillageId(), iron);
         if (!rows.isEmpty()) {
             StockReserves reserves = StockReserves.get(level.getServer());
             for (Map.Entry<UUID, Made> entry : rows.entrySet()) {

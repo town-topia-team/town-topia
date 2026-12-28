@@ -41,7 +41,8 @@ import static com.alex.test.animation.VillagerAnimationState.*;
  *   <li>Every tick with the book open pays intelligence ({@link VillagerBrain#onLibraryReadingTick}). It stops early enough
  *       to put the book back within its stay; anything urgent ends the visit at once, and the book is gone with it (it is
  *       only drawn, never an item).</li>
- *   <li>Two on neighbouring chairs now and then look into one book, and who laughs out loud may get a "shh".</li>
+ *   <li>Two on neighbouring chairs now and then look into one book, if it is a funny one, and who laughs out loud may get a "shh".</li>
+ *   <li>When a reader does something else than read, and when its book gets to it, the room decides ({@link LibraryRoom}).</li>
  * </ul>
  *
  * <p>Chairs use the shared {@link VillageChairs} claims; standing spots have claims of their own here, so two villagers
@@ -57,7 +58,7 @@ public final class LibraryActivity extends Activity {
     private static final double SIT_REACH_SQ = 4.0;
     private static final int    MAX_WALK_FAILURES = 2;
     private static final int    SPOT_CLAIM_TIMEOUT_TICKS = 40;
-    /** Reading ticks for 0.5 intelligence: extras at the shelf only when these, and the book's own moves, still fit. */
+    /** Reading ticks for 0.5 intelligence: extras at the shelf only when these still fit. */
     private static final int    ENOUGH_READING = 25 * ReadingLedger.TICKS_PER_AWARD;
     /** Whoever has no book any more leaves this long before its time, and nobody comes back for so little ({@link VillagerBrain}). */
     static final int GOING_SOON = 200;
@@ -72,8 +73,7 @@ public final class LibraryActivity extends Activity {
     private static final double CENTRE_SPEED = 0.06, CENTRE_RANGE = 1.0;
     /** Somebody this near is disturbed by a laugh or a bang. */
     private static final double SHH_RANGE_SQ = 36.0;
-    /** One laughs at a time within 8 blocks, and the same villager not again for two minutes. */
-    private static final double LAUGH_ALONE_SQ = 64.0;
+    /** The same villager does not burst out laughing again for two minutes, in a visit begun anew neither. */
     private static final int    LAUGH_AGAIN = 2_400;
 
     private enum Step {
@@ -141,6 +141,8 @@ public final class LibraryActivity extends Activity {
     /** A test visit counts its own laughs; a real one keeps them with the villager ({@link VillagerBrain#nextLaughAt}). */
     private long nextLaughAt;
     private boolean bookNoted;
+    /** Its book has got to it tonight; a real visit keeps that with the villager too ({@link VillagerBrain#libraryMomentDay}). */
+    private boolean hadItsMoment;
 
     public LibraryActivity(LibraryBuilding library, LibraryPlan.Action action, LibraryMoves.Kind kind) {
         this.library = library;
@@ -160,6 +162,8 @@ public final class LibraryActivity extends Activity {
     public LibraryMoves.Kind kind()    { return kind; }
     public boolean isStaged()          { return stagedTicks > 0; }
     public boolean isSettled()         { return arrived && step != Step.TO_SHELF && step != Step.TO_CHAIR; }
+    /** The chair it has, or the tile it stands on; also while it is on the way there. */
+    @Nullable public BlockPos place()  { return chair != null ? chair.pos() : spot; }
     /** Ticks spent settled in the library by this activity instance. */
     public int settledTicks()          { return settledTicks; }
     /** Whether the book is open right now. */
@@ -253,7 +257,10 @@ public final class LibraryActivity extends Activity {
         partner = null;
         releaseAll(ctx);
         List<LibraryActivity> here = VISITS.get(library.getItemFrameId());
-        if (here != null && here.remove(this) && here.isEmpty()) VISITS.remove(library.getItemFrameId());
+        if (here != null && here.remove(this) && here.isEmpty()) {
+            VISITS.remove(library.getItemFrameId());
+            ROOMS.remove(library.getItemFrameId());
+        }
         ctx.model().stopMoving();
     }
 
@@ -372,11 +379,11 @@ public final class LibraryActivity extends Activity {
         return Status.RUNNING;
     }
 
-    /** How the book comes out. Every second one at its feet sticks, and it falls over backwards with it: only where there is room and time. */
+    /** How the book comes out. Every fourth one at its feet sticks, and it falls over backwards with it: only where there is room and time. */
     private VillagerAnimationState pull(Context ctx) {
         if (high) return LIB_PULL_HIGH;
         int longer = LibraryMoves.ticks(LIB_PULL_STUCK, false) - LibraryMoves.ticks(LIB_PULL_LOW, false);
-        return me.getRandom().nextBoolean() && spare(ctx) >= longer && isFreeBehind(ctx) ? LIB_PULL_STUCK : LIB_PULL_LOW;
+        return me.getRandom().nextInt(4) == 0 && spare(ctx) >= longer && isFreeBehind(ctx) ? LIB_PULL_STUCK : LIB_PULL_LOW;
     }
 
     /** Floor and air right behind it, and nobody there or on the way there. Asked once, when it takes a book. */
@@ -390,13 +397,13 @@ public final class LibraryActivity extends Activity {
     /** A long way there and back, so long that it would read too little: it reads on its feet. */
     private boolean isTooFar(Context ctx, VillageChairs.Chair to) {
         int walk = walkTo(to);
-        return walk > FAR_WALK && !to.pos().equals(wanted) && !BookReader.hasTimeFor(left(ctx), walk, kind, high);
+        return walk > FAR_WALK && !to.pos().equals(wanted) && !BookReader.hasTimeFor(left(ctx), walk, high);
     }
 
-    /** Ticks there are for more looking about at the shelves, 0.5 intelligence, the book's own moves and the way back already taken off. */
+    /** Ticks there are for more looking about at the shelves, 0.5 intelligence and the way back already taken off. */
     private int spare(Context ctx) {
         return left(ctx) - LibraryMoves.BLEND - LibraryMoves.ticks(high ? LIB_PULL_HIGH : LIB_PULL_LOW, false)
-                - USUAL_WALK - LibraryMoves.finishTicks(USUAL_WALK, true, high) - Math.max(ENOUGH_READING, BookReader.enough(kind, true));
+                - USUAL_WALK - LibraryMoves.finishTicks(USUAL_WALK, true, high) - ENOUGH_READING;
     }
 
     private Status turnToTheRoom(Context ctx) {
@@ -455,12 +462,18 @@ public final class LibraryActivity extends Activity {
     }
 
     private Status tickToChair(Context ctx) {
-        if (!moveTo(ctx, chair.approach(), VillagerModel.WALK_SPEED)) {
+        // Sitting down, its book under the arm; it opens it once it sits.
+        boolean sat = chair.pos().equals(ctx.npc().seatedChairPos());
+        if (sat && ctx.npc().isSittingDown()) {
+            keepCarrying();
+            return Status.RUNNING;
+        }
+        if (!sat && !moveTo(ctx, chair.approach(), VillagerModel.WALK_SPEED)) {
             keepCarrying();
             walked++;
             return Status.RUNNING;
         }
-        if (moveFailed(ctx, chair.approach()) || !sitDown(ctx)) {
+        if (!sat && (moveFailed(ctx, chair.approach()) || !sitDown(ctx))) {
             BlockPos not = chair.pos();
             releaseAll(ctx);
             VillageChairs.Chair other = ++walkFailures <= MAX_WALK_FAILURES ? freeChair(ctx) : null;
@@ -474,6 +487,10 @@ public final class LibraryActivity extends Activity {
             return Status.FAILED;
         }
         ctx.model().stopMoving();
+        if (!sat && ctx.npc().isSittingDown()) {
+            keepCarrying();     // in this very tick: stopping cleared the pose, and the book was gone for half a second
+            return Status.RUNNING;
+        }
         if (arrived) walkTicks = Mth.clamp(walked + 10, 20, 400);
         arrive(ctx);
         beginReading(ctx, true);
@@ -486,7 +503,13 @@ public final class LibraryActivity extends Activity {
         if (seated) yaw = chair.front().toYRot();
         reader = new BookReader(me.getRandom().nextLong(), kind, seated);
         VillagerBrain brain = ctx.brain();
-        if (kind == LibraryMoves.Kind.FUNNY) reader.asks(() -> mayLaugh(brain));
+        if (!isStaged() && brain.libraryMomentDay == EveningSchedule.dayIndex(ctx.level().getDayTime())) hadItsMoment = true;
+        reader.paces(new BookReader.Pace() {
+            @Override public boolean mayReact() { return LibraryActivity.this.mayReact(brain); }
+            @Override public boolean mayBegin(VillagerAnimationState next, int pages) {
+                return room().mayBegin(next, pages, lastTick, me.getRandom().nextDouble());
+            }
+        });
         if (action == LibraryPlan.Action.SIT_OBSERVE) reader.beginsAtEase();
         reader.begin(true);
         move = null;
@@ -521,17 +544,26 @@ public final class LibraryActivity extends Activity {
         }
         VillagerAnimationState now = reader.tick(Math.max(0, left));
         if (now != null) play(now, 0);
+        if (now != null && now != LIB_SETTLE && !LibraryMoves.isCalm(now)) {
+            room().begins(now, reader.left(), lastTick, me.getRandom().nextDouble());
+            if (now == kind.act()) {
+                room().reacted(isLoud(now), lastTick);
+                hadItsMoment = true;
+            }
+        }
         if (now == LIB_FUNNY) {
             if (isStaged()) nextLaughAt = lastTick + LAUGH_AGAIN;
             else ctx.brain().nextLaughAt = lastTick + LAUGH_AGAIN;
         }
-        if (move == LIB_CALM) lookTogether(ctx, left);
+        if (LibraryMoves.isCalm(move)) lookTogether(ctx);
         else if (move != null && reader.inClip() == LibraryCues.loudAt(move, chair != null)) somebodySaysShh(ctx);
         if (!me.getAnimation().isReadingPose()) return Status.RUNNING;
         paidTicks++;
         if (!isStaged()) {
             ctx.brain().onLibraryReadingTick(ctx);
-            if (!bookNoted && reader.acts() > 0) {
+            if (hadItsMoment) ctx.brain().libraryMomentDay = EveningSchedule.dayIndex(ctx.level().getDayTime());
+            // Also a book that had no moment of its own, once it has read for a while; but not of a laugh nobody heard.
+            if (!bookNoted && (hadItsMoment || kind != LibraryMoves.Kind.FUNNY && paidTicks >= ENOUGH_READING / 2)) {
                 bookNoted = true;
                 ctx.brain().onLibraryBook(ctx, kind);
             }
@@ -541,7 +573,7 @@ public final class LibraryActivity extends Activity {
 
     /** In a move that is soon over: it is not cut short for the way back (which has a little time to spare). */
     private boolean midMove() {
-        return move != null && move != LIB_CALM && me.getAnimation() == move && reader.left() <= LibraryMoves.BLEND;
+        return move != null && !LibraryMoves.isCalm(move) && me.getAnimation() == move && reader.left() <= LibraryMoves.BLEND;
     }
 
     private Status tickShutting(Context ctx) {
@@ -622,6 +654,8 @@ public final class LibraryActivity extends Activity {
 
     /** The visits going on, by library; each looks after its own place in it. */
     private static final Map<UUID, List<LibraryActivity>> VISITS = new HashMap<>();
+    /** ... and what goes on in it, as long as anybody is there. */
+    private static final Map<UUID, LibraryRoom> ROOMS = new HashMap<>();
     private static final int LOOK_EVERY = 20, LOOK_CHANCE = 4, SHARE_AGAIN = 1_200;
     /** Percent: how often it takes a chair beside somebody who reads, and one of an empty couple of chairs, instead of just a near one. */
     private static final int BESIDE_READER = 75, EMPTY_COUPLE = 50;
@@ -636,7 +670,12 @@ public final class LibraryActivity extends Activity {
     @Nullable private LibraryActivity partner;
 
     /** The server has stopped: the visits know their villagers, and those their world. */
-    public static void forgetVisits() { VISITS.clear(); }
+    public static void forgetVisits() {
+        VISITS.clear();
+        ROOMS.clear();
+    }
+
+    private LibraryRoom room() { return ROOMS.computeIfAbsent(library.getItemFrameId(), id -> new LibraryRoom()); }
 
     private void arrive(Context ctx) {
         if (arrived) return;
@@ -665,15 +704,16 @@ public final class LibraryActivity extends Activity {
 
     /** Reading calmly this moment, with time for {@code ticks} of something else. */
     private boolean canSpare(Context ctx, VillagerAnimationState other) {
-        return step == Step.READING && reader != null && move == LIB_CALM && me.getAnimation() == LIB_CALM
+        return step == Step.READING && reader != null && LibraryMoves.isCalm(move) && me.getAnimation() == move
                 && ctx.level().getGameTime() - lastTick <= 1
                 && reader.canSpare(LibraryMoves.BLEND + LibraryMoves.ticks(other, chair != null), readingLeft);
     }
 
-    /** Now and then it shows its page to the one on the next chair, who leans over. Both begin on the same tick. */
-    private void lookTogether(Context ctx, int left) {
+    /** Now and then it shows a funny page to the one on the next chair, who leans over. Both begin on the same tick, in a room that is quiet. */
+    private void lookTogether(Context ctx) {
         if (chair == null || showsLeft <= 0 || lastTick < nextShareAt || Math.floorMod(ctx.level().getGameTime() + me.getId(), LOOK_EVERY) != 0
-                || wanted == null && me.getRandom().nextInt(LOOK_CHANCE) != 0 || !canSpare(ctx, LIB_SHOW_L)) return;
+                || wanted == null && me.getRandom().nextInt(LOOK_CHANCE) != 0 || !canSpare(ctx, LIB_SHOW_L)
+                || reader.pagesRead() == 0 || !room().isQuiet(lastTick) || wanted == null && !room().mayReact(true, lastTick)) return;
         boolean leftFirst = me.getRandom().nextBoolean();
         if (!showTo(ctx, leftFirst)) showTo(ctx, !leftFirst);
     }
@@ -689,8 +729,8 @@ public final class LibraryActivity extends Activity {
     }
 
     /**
-     * {@code left}: with the one on the chair on its own left. The one that shows has nobody on its other side; where only the
-     * neighbour has that, the neighbour shows. False when nobody there can look now, or neither has the room.
+     * {@code left}: with the one on the chair on its own left. The one that shows has a funny book it has not laughed over yet, and
+     * nobody on its other side: this one, or else the neighbour. False when nobody there can look now, or neither has both.
      */
     private boolean showTo(Context ctx, boolean left) {
         BlockPos next = beside(left);
@@ -698,9 +738,9 @@ public final class LibraryActivity extends Activity {
         for (LibraryActivity other : VISITS.getOrDefault(library.getItemFrameId(), List.of())) {
             if (other == this || other.chair == null || !other.chair.pos().equals(next) || other.chair.front() != chair.front()) continue;
             if (other.me.level() != me.level()) continue;
-            if (other.showsLeft <= 0 || lastTick < other.nextShareAt || !other.canSpare(ctx, show)) return false;
-            boolean shows = isFreeBeside(ctx, !left);
-            if (!shows && !other.isFreeBeside(ctx, left)) return false;
+            if (other.showsLeft <= 0 || lastTick < other.nextShareAt || !other.canSpare(ctx, show) || other.reader.pagesRead() == 0) return false;
+            boolean shows = hasAJoke() && isFreeBeside(ctx, !left);
+            if (!shows && !(other.hasAJoke() && other.isFreeBeside(ctx, left))) return false;
             showsLeft--;
             other.showsLeft--;
             nextShareAt = other.nextShareAt = lastTick + SHARE_AGAIN;
@@ -714,6 +754,10 @@ public final class LibraryActivity extends Activity {
             }
             partner = other;
             other.partner = this;
+            (shows ? this : other).reader.reacted();
+            (shows ? this : other).hadItsMoment = true;
+            room().begins(show, reader.left(), lastTick, me.getRandom().nextDouble());
+            room().reacted(true, lastTick);
             return true;
         }
         return false;
@@ -721,25 +765,29 @@ public final class LibraryActivity extends Activity {
 
     /** It laughed out loud, yelped or banged its book ({@link LibraryCues#loudAt}): one of the others may shush it. */
     private void somebodySaysShh(Context ctx) {
-        if (me.getRandom().nextInt(3) == 0) return;
+        if (me.getRandom().nextBoolean() || !room().mayAnswer(lastTick)) return;
         for (LibraryActivity other : VISITS.getOrDefault(library.getItemFrameId(), List.of())) {
             if (other == this || other.shhLeft <= 0 || other.me == null || other.me.level() != me.level()
                     || other.me.distanceToSqr(me) > SHH_RANGE_SQ || !other.canSpare(ctx, LIB_SHH_L) || !other.me.hasLineOfSight(me)) continue;
             other.shhLeft--;
             other.answer(LibraryMoves.isOnTheLeft(other.yaw, me.getX() - other.me.getX(), me.getZ() - other.me.getZ()) ? LIB_SHH_L : LIB_SHH_R);
+            room().begins(other.move, other.reader.left(), lastTick, me.getRandom().nextDouble());
             return;
         }
     }
 
-    /** Not twice in a short time, and not while somebody near is at it: a library where all roar together is no library. */
-    private boolean mayLaugh(VillagerBrain brain) {
-        if (lastTick < (isStaged() ? nextLaughAt : brain.nextLaughAt)) return false;
-        for (LibraryActivity other : VISITS.getOrDefault(library.getItemFrameId(), List.of())) {
-            if (other != this && other.move == LIB_FUNNY && other.me.getAnimation() == LIB_FUNNY && lastTick - other.lastTick <= 1
-                    && other.me.level() == me.level() && other.me.distanceToSqr(me) <= LAUGH_ALONE_SQ) return false;
-        }
-        return true;
+    /** Whether its book may get to it now: not where another one's just did, and hardly ever out loud. */
+    private boolean mayReact(VillagerBrain brain) {
+        if (wanted != null || hadItsMoment) return false;       // a test of the shared page: the joke is kept for that
+        if (kind == LibraryMoves.Kind.FUNNY && lastTick < (isStaged() ? nextLaughAt : brain.nextLaughAt)) return false;
+        return room().mayReact(isLoud(kind.act()), lastTick);
     }
+
+    /** Heard all over the room. */
+    private boolean isLoud(VillagerAnimationState now) { return LibraryCues.loudAt(now, chair != null) > 0; }
+
+    /** Something to show: a funny book that it has not laughed over yet. */
+    private boolean hasAJoke() { return kind == LibraryMoves.Kind.FUNNY && reader.acts() == 0 && !hadItsMoment; }
 
     /** Leaves its page for a move between two readers. */
     private void answer(VillagerAnimationState other) {
@@ -849,7 +897,7 @@ public final class LibraryActivity extends Activity {
 
     /** It can get there, and reads long enough all the same. */
     private boolean isWorthTheWalk(Context ctx, VillageChairs.Chair c) {
-        return BookReader.hasTimeFor(left(ctx), walkTo(c), kind, high) && ctx.model().canReach(ctx.mgr().getGraph(), c.approach());
+        return BookReader.hasTimeFor(left(ctx), walkTo(c), high) && ctx.model().canReach(ctx.mgr().getGraph(), c.approach());
     }
 
     /** Ticks to that chair, rather too many than too few. A way between two floors is much longer than it looks. */
@@ -950,12 +998,17 @@ public final class LibraryActivity extends Activity {
      * wall, with a bookshelf within reach of the seated head's turn.
      */
     static List<VillageChairs.Chair> suitableChairs(Context ctx, LibraryBuilding library) {
+        return suitableChairs(ctx.level(), ctx.mgr().getGraph(), library);
+    }
+
+    /** The same, for the Library window too. */
+    public static List<VillageChairs.Chair> suitableChairs(ServerLevel level, NavGraph graph, LibraryBuilding library) {
         List<VillageChairs.Chair> out = new ArrayList<>();
-        for (VillageChairs.Chair c : VillageChairs.onFloor(ctx.level(), ctx.mgr().getGraph(), library.getNavMeshBlocks())) {
+        for (VillageChairs.Chair c : VillageChairs.onFloor(level, graph, library.getNavMeshBlocks())) {
             BlockPos facing = c.pos().relative(c.front());
-            BlockState ahead = ctx.level().getBlockState(facing);
-            boolean wall = !ahead.is(Blocks.BOOKSHELF) && ahead.isSolidRender(ctx.level(), facing)
-                    && ctx.level().getBlockState(facing.above()).isSolidRender(ctx.level(), facing.above());
+            BlockState ahead = level.getBlockState(facing);
+            boolean wall = !ahead.is(Blocks.BOOKSHELF) && ahead.isSolidRender(level, facing)
+                    && level.getBlockState(facing.above()).isSolidRender(level, facing.above());
             if (wall) continue;
             boolean shelf = false;
             for (BlockPos s : library.getFunctionalBlocks()) {
@@ -978,7 +1031,11 @@ public final class LibraryActivity extends Activity {
 
     /** Library floor tiles with a bookshelf right beside them, at foot or head height. */
     static List<BlockPos> standingSpots(Context ctx, LibraryBuilding library) {
-        NavGraph graph = ctx.mgr().getGraph();
+        return standingSpots(ctx.mgr().getGraph(), library);
+    }
+
+    /** The same, for the Library window too. */
+    public static List<BlockPos> standingSpots(@Nullable NavGraph graph, LibraryBuilding library) {
         List<BlockPos> out = new ArrayList<>();
         for (BlockPos tile : library.getNavMeshBlocks()) {
             NavNode node = graph != null ? graph.nodeAt(tile.getX(), tile.getY(), tile.getZ()) : null;

@@ -99,7 +99,7 @@ public final class AimWalkLegs {
     public static void apply(NpcEntity npc, Function<String, GeoBone> bones, float partialTick) {
         if (!enabled || npc.getAnimation() != VillagerAnimationState.AIM
                 || npc.isProfessionAnimationPreview() || npc.getMocapClip() > 0
-                || npc.isInWaterOrBubble() || npc.isPassenger()) {
+                || npc.isPassenger()) {
             STATES.remove(npc);
             return;
         }
@@ -154,6 +154,33 @@ public final class AimWalkLegs {
             // The setters mark the bone "animated this frame", and only GeckoLib's posing clears
             // that. Left on, the next villager posed on these shared bones whose clips leave its
             // legs alone would skip easing them back and wear this archer's walking legs.
+            bone.resetStateChanges();
+        }
+    }
+
+    /**
+     * Those bones of a clip as they are at {@code tick}, laid over the pose the villager has, {@code weight} of it; the thighs
+     * turned by {@code round} radians as well. For the ones who sit on a golem (GolemRider).
+     */
+    public static void pose(ResourceLocation file, String clip, double tick, String[] names, float round, float weight, Function<String, GeoBone> bones) {
+        Map<ResourceLocation, BakedAnimations> all = GeckoLibCache.getBakedAnimations();
+        BakedAnimations anims = all == null ? null : all.get(file);
+        Animation from = anims == null ? null : anims.getAnimation(clip);
+        if (from == null) return;
+        Quaternionf had = new Quaternionf(), want = new Quaternionf();
+        Vector3f euler = new Vector3f();
+        float[] sample = new float[6];
+        for (String name : names) {
+            GeoBone bone = bones.apply(name);
+            BoneAnimation track = boneTrack(from, name);
+            if (bone == null || track == null) continue;
+            sampleWalk(track, bone, tick, sample);
+            want.rotationZYX(sample[2], sample[1], sample[0]);
+            if (!name.endsWith("shin")) want.premul(new Quaternionf().rotationY(round));
+            had.rotationZYX(bone.getRotZ(), bone.getRotY(), bone.getRotX());
+            had.slerp(want, weight).getEulerAnglesZYX(euler);
+            bone.updateRotation(euler.x, euler.y, euler.z);
+            bone.updatePosition(Mth.lerp(weight, bone.getPosX(), sample[3]), Mth.lerp(weight, bone.getPosY(), sample[4]), Mth.lerp(weight, bone.getPosZ(), sample[5]));
             bone.resetStateChanges();
         }
     }

@@ -46,11 +46,11 @@ public final class GivenBlocks extends SavedData {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, DATA_NAME);
     }
 
-    /** Everyone's given {@code item} for this village. */
+    /** Everyone's given {@code item} for this village, whatever does for it too ({@link BuildItems#does}). */
     public int count(UUID village, Item item) {
         int total = 0;
         for (Pile pile : piles) {
-            if (pile.village.equals(village) && pile.item == item) total += pile.count;
+            if (pile.village.equals(village) && BuildItems.does(pile.item, item)) total += pile.count;
         }
         return total;
     }

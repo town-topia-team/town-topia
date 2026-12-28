@@ -1,5 +1,7 @@
 package com.alex.test.ui.screen;
 
+import com.alex.test.client.ConstructionSiteOutline;
+import com.alex.test.network.BuildOrderPayloads;
 import com.alex.test.ui.BuilderDeskMenu;
 import com.alex.test.village.villagers.builder.blueprint.Blueprint;
 import com.alex.test.village.villagers.builder.blueprint.BlueprintPlacement;
@@ -42,8 +44,9 @@ import java.util.List;
  * draws with the camera as the model-view matrix. Every buffer is freed in
  * {@link #close}, which the desk calls when the tab changes or the screen closes.
  *
- * <p>The placement check (border, building shells, paths) runs when the ghost moves,
- * never per frame, and leaves an immutable {@link BlueprintPlacement} for ordering.
+ * <p>The placement check (border, building shells, ordered builds, paths) runs when the ghost
+ * moves or an order comes or goes, never per frame, and leaves an immutable {@link BlueprintPlacement}
+ * for ordering. What the Builder has to clear away there is counted a slice per tick ({@link GroundScan}).
  *
  * <p>Copying a building uses the same view without a ghost: in pick mode a click only
  * records the column ({@link #takePick}), and {@link #setCopyBox} outlines what the copy
@@ -64,13 +67,16 @@ final class VillageModelView {
     private static final int VIEW = 0xFF111111;
     private static final int PANEL_BORDER = 0xFF454545;
     private static final int SHELL_FILL = 0x30E6D49A, SHELL_LINE = 0xC0E6D49A;
+    /** Builds already ordered: amber, as their names in the world. */
+    private static final int ORDER_FILL = 0x40F0A020, ORDER_LINE = 0xFFF0A020, ORDER_NAME = 0xFFF0B848;
     private static final int CLASH_FILL = 0x80E07A6E;
     private static final int GHOST_LINE = 0xFF6BAF72, BAD_LINE = 0xFFE07A6E;
     private static final int LABEL_BACK = 0xA0000000;
     private static final int COPY_LINE = 0xFF6BAF72, COPY_SIDE = 0x606BAF72;
 
-    /** What the last placement check found. */
-    record Check(boolean insideBorder, @Nullable String clashName, boolean coversPath) {}
+    /** What the last placement check found; {@code orderName}: a build already ordered there. */
+    record Check(boolean insideBorder, @Nullable String clashName, @Nullable String orderName, boolean insideWorld,
+                 boolean coversPath) {}
 
     private final int[] border;
     private final List<BuilderDeskMenu.BuildingRow> buildings;
@@ -97,6 +103,10 @@ final class VillageModelView {
     // Static GPU buffers: building shells once, the placement's red boxes when it moves.
     private boolean shellsBuilt;
     @Nullable private VertexBuffer shellFaces, shellLines, placeFaces, placeLines;
+    /** The ordered builds as last drawn, those on this land, and their boxes. */
+    @Nullable private List<BuildOrderPayloads.SiteRow> sites;
+    private List<BuildOrderPayloads.SiteRow> shownSites = List.of();
+    @Nullable private VertexBuffer orderFaces, orderLines;
 
     // Placement: the column the footprint is centred on, and the height of its lowest layer.
     @Nullable private Blueprint source;
@@ -110,6 +120,10 @@ final class VillageModelView {
     private boolean placementDirty;
     @Nullable private Check check;
     @Nullable private BlueprintPlacement placement;
+    private final GroundScan ground = new GroundScan(0);
+    /** The turned blueprint and spot {@link #ground} was last counted for. */
+    @Nullable private BlueprintGhost.Shape groundShape;
+    @Nullable private BlockPos groundAt;
 
     // Copying: clicks pick a column instead of placing; the copy's box and its tinted side.
     private boolean pickMode;
@@ -162,6 +176,8 @@ final class VillageModelView {
 
     /** Picks up a finished Turn or Mirror and puts the first ghost down once the land is read. */
     void tick() {
+        ClientLevel world = Minecraft.getInstance().level;
+        if (world != null) ground.step(world);
         boolean changed = ghost.poll();
         if (wantColumn != null) {
             if (ghost.shape() == null || ghost.busy() || !terrain.ready()) return;
@@ -339,6 +355,11 @@ final class VillageModelView {
         return check;
     }
 
+    /** What the Builder has to clear away where the ghost stands. */
+    GroundScan ground() {
+        return ground;
+    }
+
     /** Where the ghost is now, for the details strip and (round 4) the Build button. */
     @Nullable BlueprintPlacement placement() {
         return placement;
@@ -366,6 +387,25 @@ final class VillageModelView {
         ghost.setTransform(rotation, mirror);
         wantOrigin = origin;
         wantColumn = null;
+    }
+
+    /**
+     * The spot for a later {@link #setPlacement}, with the turn and flip the ghost has now: its lowest corner, or
+     * where that is to go once the land is read. Null while it stands nowhere.
+     */
+    @Nullable
+    BlockPos spot() {
+        if (wantOrigin != null) return wantOrigin;
+        BlueprintGhost.Shape shape = ghost.shape();
+        if (!placed || shape == null || freshSource || wantColumn != null) return null;
+        // A turn still being worked out keeps the centre; its sides are the old shape's, swapped.
+        boolean swapped = sideways(shape.rotation()) != sideways(ghost.rotation());
+        int sizeX = swapped ? shape.sizeZ() : shape.sizeX(), sizeZ = swapped ? shape.sizeX() : shape.sizeZ();
+        return new BlockPos(ghostX - sizeX / 2, baseY, ghostZ - sizeZ / 2);
+    }
+
+    private static boolean sideways(Rotation rotation) {
+        return rotation == Rotation.CLOCKWISE_90 || rotation == Rotation.COUNTERCLOCKWISE_90;
     }
 
     /** The land column (x, z) under a point of the screen, or null (off the view, the sky, land not read yet). */
@@ -526,10 +566,21 @@ final class VillageModelView {
         if (!placed || shape == null || blueprintName == null) {
             check = null;
             placement = null;
+            groundShape = null;
+            ground.start(null, BlockPos.ZERO);
             closePlacementBuffers();
             return;
         }
         BlockPos origin = origin(shape);
+        if (shape != groundShape || !origin.equals(groundAt)) {
+            groundShape = shape;
+            groundAt = origin;
+            ground.start(shape.blueprint(), origin);
+        }
+        BuildOrderPayloads.SiteRow order = ConstructionSiteOutline.overlapping(origin, shape.sizeX(), shape.sizeY(), shape.sizeZ());
+        ClientLevel world = Minecraft.getInstance().level;
+        boolean inWorld = world == null || origin.getY() >= world.getMinBuildHeight()
+                && origin.getY() + shape.sizeY() <= world.getMaxBuildHeight();
         int ox = origin.getX(), oy = origin.getY(), oz = origin.getZ();
         int sx = shape.sizeX(), sz = shape.sizeZ();
         // Only shells whose ground plan meets the footprint can clash.
@@ -580,9 +631,12 @@ final class VillageModelView {
                     }
                 }
             }
+            for (BuildOrderPayloads.SiteRow site : shownSites) {
+                overlapBox(faces, origin, sx, shape.sizeY(), sz, site, cx, cy, cz, CLASH_FILL);
+            }
             placeFaces = upload(placeFaces, faces, VertexBuffer.Usage.DYNAMIC);
         }
-        boolean valid = inside && clash == null;
+        boolean valid = inside && clash == null && order == null && inWorld;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
             BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
                     DefaultVertexFormat.POSITION_COLOR);
@@ -591,9 +645,11 @@ final class VillageModelView {
             outline(lines, x0, y0, z0, x0 + sx, y0 + shape.sizeY(), z0 + sz, valid ? GHOST_LINE : BAD_LINE);
             placeLines = upload(placeLines, lines, VertexBuffer.Usage.DYNAMIC);
         }
-        check = new Check(inside, clash, path);
+        check = new Check(inside, clash, order == null ? null : order.name(), inWorld, path);
         String reason = !inside ? "Part of it is outside the village border"
-                : clash != null ? "It clashes with " + clash : null;
+                : clash != null ? "It clashes with " + clash
+                : order != null ? "It overlaps an order: " + order.name()
+                : inWorld ? null : "It sticks out of the world: too high or too low";
         placement = new BlueprintPlacement(blueprintName, origin, shape.rotation(), shape.mirror(), valid, reason);
     }
 
@@ -601,6 +657,48 @@ final class VillageModelView {
         if (placeFaces != null) placeFaces.close();
         if (placeLines != null) placeLines.close();
         placeFaces = placeLines = null;
+    }
+
+    /** The boxes of the builds ordered on this land. Again whenever an order came or went; render thread. */
+    private void buildOrders() {
+        sites = ConstructionSiteOutline.sites();
+        shownSites = sites.stream().filter(site -> site.origin().getX() <= border[2]
+                && site.origin().getX() + site.sizeX() > border[0] && site.origin().getZ() <= border[3]
+                && site.origin().getZ() + site.sizeZ() > border[1]).toList();
+        placementDirty = true;
+        double cx = terrain.centerX(), cy = terrain.centerY(), cz = terrain.centerZ();
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
+            BufferBuilder faces = new BufferBuilder(bytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (BuildOrderPayloads.SiteRow site : shownSites) {
+                float x = (float) (site.origin().getX() - cx), y = (float) (site.origin().getY() - cy),
+                        z = (float) (site.origin().getZ() - cz);
+                box(faces, x, y, z, x + site.sizeX(), y + site.sizeY(), z + site.sizeZ(), ORDER_FILL);
+            }
+            orderFaces = upload(orderFaces, faces, VertexBuffer.Usage.DYNAMIC);
+        }
+        try (ByteBufferBuilder bytes = new ByteBufferBuilder(1024)) {
+            BufferBuilder lines = new BufferBuilder(bytes, VertexFormat.Mode.DEBUG_LINES,
+                    DefaultVertexFormat.POSITION_COLOR);
+            for (BuildOrderPayloads.SiteRow site : shownSites) {
+                float x = (float) (site.origin().getX() - cx), y = (float) (site.origin().getY() - cy),
+                        z = (float) (site.origin().getZ() - cz);
+                outline(lines, x, y, z, x + site.sizeX(), y + site.sizeY(), z + site.sizeZ(), ORDER_LINE);
+            }
+            orderLines = upload(orderLines, lines, VertexBuffer.Usage.DYNAMIC);
+        }
+    }
+
+    /** Where a building of this size at {@code min} meets an ordered one, as one box around the given middle. */
+    static void overlapBox(VertexConsumer out, BlockPos min, int sizeX, int sizeY, int sizeZ, BuildOrderPayloads.SiteRow site,
+                           double midX, double midY, double midZ, int color) {
+        BlockPos at = site.origin();
+        int x0 = Math.max(min.getX(), at.getX()), x1 = Math.min(min.getX() + sizeX, at.getX() + site.sizeX());
+        int y0 = Math.max(min.getY(), at.getY()), y1 = Math.min(min.getY() + sizeY, at.getY() + site.sizeY());
+        int z0 = Math.max(min.getZ(), at.getZ()), z1 = Math.min(min.getZ() + sizeZ, at.getZ() + site.sizeZ());
+        if (x0 >= x1 || y0 >= y1 || z0 >= z1) return;
+        // A little bigger, so it never shares a face with either box.
+        box(out, (float) (x0 - midX) - 0.02F, (float) (y0 - midY) - 0.02F, (float) (z0 - midZ) - 0.02F,
+                (float) (x1 - midX) + 0.02F, (float) (y1 - midY) + 0.02F, (float) (z1 - midZ) + 0.02F, color);
     }
 
     private void buildShells() {
@@ -898,6 +996,7 @@ final class VillageModelView {
             return;
         }
         if (!shellsBuilt) buildShells();
+        if (sites != ConstructionSiteOutline.sites()) buildOrders();
         if (!blocksChecked) {
             blocksChecked = true;
             surfaceTop = terrain.maxHeight() + 1;
@@ -973,7 +1072,10 @@ final class VillageModelView {
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(false);
         // Under a cut the shells would float over the opened rooms; their names stay.
-        if (appliedCut == NO_CUT) drawBuffer(shellFaces, modelView, projection);
+        if (appliedCut == NO_CUT) {
+            drawBuffer(shellFaces, modelView, projection);
+            drawBuffer(orderFaces, modelView, projection);
+        }
         if (origin != null) {
             ghostModelView.set(modelView).translate((float) (origin.getX() - terrain.centerX()),
                     (float) (origin.getY() - terrain.centerY()), (float) (origin.getZ() - terrain.centerZ()));
@@ -982,6 +1084,7 @@ final class VillageModelView {
             drawBuffer(placeLines, modelView, projection);
         }
         if (appliedCut == NO_CUT) drawBuffer(shellLines, modelView, projection);
+        drawBuffer(orderLines, modelView, projection);
         drawBuffer(copyFaces, modelView, projection);
         drawBuffer(copyLines, modelView, projection);
         RenderSystem.depthMask(true);
@@ -991,26 +1094,32 @@ final class VillageModelView {
         graphics.disableScissor();
     }
 
-    /** Building names over their shells, when they are big enough on screen to read. Overlay pass. */
+    /** Names over the buildings' shells and the ordered builds, when they are big enough on screen to read. Overlay pass. */
     void renderLabels(GuiGraphics graphics, Font font) {
         if (!terrain.ready()) return;
         updateView();
         for (BuilderDeskMenu.BuildingRow row : buildings) {
-            int wide = Math.max(row.shellMax().getX() - row.shellMin().getX(), row.shellMax().getZ() - row.shellMin().getZ()) + 1;
-            if (wide * viewScale < 28) continue;
-            double x = (row.shellMin().getX() + row.shellMax().getX() + 1) / 2.0 - terrain.centerX();
-            double y = row.shellMax().getY() + 1 - terrain.centerY();
-            double z = (row.shellMin().getZ() + row.shellMax().getZ() + 1) / 2.0 - terrain.centerZ();
-            int sx = (int) Math.round(originX + (x * cosYaw + z * sinYaw) * viewScale);
-            int sy = (int) Math.round(originY + (-x * sinYaw * sinPitch - y * cosPitch + z * cosYaw * sinPitch)
-                    * viewScale);
-            String name = StorageUi.trim(font, row.name(), 100);
-            int w = font.width(name);
-            int lx = sx - w / 2, ly = sy - 12;
-            if (lx < viewLeft + 2 || lx + w > viewRight - 2 || ly < viewTop + 2 || ly + 9 > viewBottom - 2) continue;
-            graphics.fill(lx - 2, ly - 1, lx + w + 2, ly + 9, LABEL_BACK);
-            graphics.drawString(font, name, lx, ly, StorageUi.TEXT, false);
+            BlockPos min = row.shellMin(), max = row.shellMax();
+            label(graphics, font, row.name(), min, max.getX() - min.getX() + 1, max.getY() - min.getY() + 1,
+                    max.getZ() - min.getZ() + 1, StorageUi.TEXT);
         }
+        for (BuildOrderPayloads.SiteRow site : shownSites) {
+            label(graphics, font, site.name(), site.origin(), site.sizeX(), site.sizeY(), site.sizeZ(), ORDER_NAME);
+        }
+    }
+
+    private void label(GuiGraphics graphics, Font font, String text, BlockPos min, int sizeX, int sizeY, int sizeZ, int color) {
+        if (Math.max(sizeX, sizeZ) * viewScale < 28) return;
+        double x = min.getX() + sizeX / 2.0 - terrain.centerX(), y = min.getY() + sizeY - terrain.centerY(),
+                z = min.getZ() + sizeZ / 2.0 - terrain.centerZ();
+        int sx = (int) Math.round(originX + (x * cosYaw + z * sinYaw) * viewScale);
+        int sy = (int) Math.round(originY + (-x * sinYaw * sinPitch - y * cosPitch + z * cosYaw * sinPitch) * viewScale);
+        String name = StorageUi.trim(font, text, 100);
+        int w = font.width(name);
+        int lx = sx - w / 2, ly = sy - 12;
+        if (lx < viewLeft + 2 || lx + w > viewRight - 2 || ly < viewTop + 2 || ly + 9 > viewBottom - 2) return;
+        graphics.fill(lx - 2, ly - 1, lx + w + 2, ly + 9, LABEL_BACK);
+        graphics.drawString(font, name, lx, ly, color, false);
     }
 
     /** Frees every GPU buffer and stops any Turn in progress. Safe to call twice. */
@@ -1023,6 +1132,10 @@ final class VillageModelView {
         if (shellFaces != null) shellFaces.close();
         if (shellLines != null) shellLines.close();
         shellFaces = shellLines = null;
+        if (orderFaces != null) orderFaces.close();
+        if (orderLines != null) orderLines.close();
+        orderFaces = orderLines = null;
+        sites = null;
         closePlacementBuffers();
         closeCopyBuffers();
         // A later render (the view shown again) uploads the copy box anew.

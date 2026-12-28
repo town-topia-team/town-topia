@@ -228,6 +228,9 @@ public final class GuardActivity extends WorkActivity {
     private final DefenderRetreat retreat = new DefenderRetreat();
     /** Running to ring the village bell for a Bad Omen raid nobody has warned of. */
     private final RaidBellRunner bellRunner = new RaidBellRunner();
+    /** Its place over somebody who was knocked down, while it is the one to stand there. */
+    private final StandOver standOver = new StandOver();
+    private final com.alex.test.village.villagers.cleric.behavior.StrengthDrink strength = new com.alex.test.village.villagers.cleric.behavior.StrengthDrink();
     /** The last odds count ({@link #isOutnumbered}) and when it was made. */
     private boolean outnumbered;
     private long oddsCheckedAt = Long.MIN_VALUE / 2;
@@ -402,12 +405,15 @@ public final class GuardActivity extends WorkActivity {
         // A guard already falling back keeps falling back: re-deciding every
         // tick while a pillager chases it would just walk it in circles.
         if (retreat.isActive()) {
+            strength.stop(ctx);
             NpcEntity self = ctx.npc();
             boolean fit = self.getHealth() >= self.getMaxHealth() * REGROUP_HEALTH_FRACTION
                     && !shouldRetreat(ctx);
             DefenderRetreat.Phase phase = retreat.tick(ctx, fit);
             if (phase == DefenderRetreat.Phase.RUNNING) return Status.RUNNING;
             if (phase == DefenderRetreat.Phase.HOLDING) {
+                // A cleric is bandaging it: it kneels, and nothing else.
+                if (com.alex.test.village.villagers.cleric.behavior.Tending.isPatient(self)) return Status.RUNNING;
                 // Inside and still hurt: stay put, but strike whatever comes within reach.
                 if (isValidTarget(ctx, target)) return tickCombat(ctx, settings, allowedSwords, true);
                 return Status.RUNNING;
@@ -415,7 +421,8 @@ public final class GuardActivity extends WorkActivity {
             endRetreat(ctx);
         }
 
-        if (isValidTarget(ctx, target) && shouldRetreat(ctx)) {
+        // Hurt with a cleric's aid post open near by, it goes there long before it would run for a house.
+        if (isValidTarget(ctx, target) && (shouldRetreat(ctx) || calledToPost(ctx))) {
             if (isLowOnHealth(ctx)
                     && GuardSkillEffects.trySecondWind(ctx.level(), ctx.npc(), rank, skill)) {
                 diary(ctx, String.format("GUARD second wind (health=%.1f/%.1f)",
@@ -425,6 +432,16 @@ public final class GuardActivity extends WorkActivity {
                 return Status.RUNNING;
             }
         }
+
+        var fallen = com.alex.test.village.villagers.cleric.behavior.KnockedDown.guardedBy(ctx.npc());
+        if (fallen != null) {
+            strength.stop(ctx);
+            return tickStandOver(ctx, fallen, settings, allowedSwords);
+        }
+        standOver.stop(ctx);
+
+        // Raiders in sight and a bottle of strength from the cleric on his belt: that first.
+        if (attackLockTicks == 0 && strength.tick(ctx)) return Status.RUNNING;
 
         if (isValidTarget(ctx, target)) {
             cancelSwordAcquire(ctx);
@@ -1024,6 +1041,48 @@ public final class GuardActivity extends WorkActivity {
         claimedSwordUpgradeStorage = null;
     }
 
+    /**
+     * Over somebody who was knocked down ({@link StandOver}): it goes to its place, strikes at whatever comes
+     * within reach there or on the way, and runs after nothing.
+     */
+    private Status tickStandOver(Context ctx, com.alex.test.village.villagers.cleric.behavior.KnockedDown over,
+                                 GuardSettings settings, Set<Item> allowedSwords) {
+        cancelSwordAcquire(ctx);
+        cancelArmorAcquire(ctx);
+        cancelShieldAcquire(ctx);
+        cancelPatrol(ctx);
+        cancelGuardPostPatrol(ctx);
+        cancelProtect(ctx);
+        cancelInvestigation(ctx);
+        cancelCombatMove(ctx);
+        NpcEntity npc = ctx.npc();
+        LivingEntity near = over.nearestMonster(ctx.level(), ctx.mgr(),
+                com.alex.test.village.villagers.cleric.rescue.RescueRules.NEAR);
+        if (near != null && near != target && !(isValidTarget(ctx, target) && canStrike(npc, target)) && isValidTarget(ctx, near)) {
+            acceptAlertTarget(ctx, new GuardAlertSystem.GuardTarget(near, near.blockPosition(), npc.blockPosition(), true));
+        }
+        boolean foe = isValidTarget(ctx, target);
+        if (attackLockTicks == 0 && standOver.leadAway(ctx, over, near)) return Status.RUNNING;
+        if (foe && canStrike(npc, target)) return tickCombat(ctx, settings, allowedSwords, true);
+        if (standOver.walk(ctx, over, near)) return Status.RUNNING;
+        npc.holdStillForAnimation();
+        if (foe) {
+            tickCombat(ctx, settings, allowedSwords, true);
+        } else {
+            GuardCombatRules.face(npc, npc.getEyePosition().add(npc.position().subtract(over.position())));
+        }
+        // Renewed all the time, as DrillActivity does with the ready stance: it never runs out while it stands there.
+        if (attackLockTicks == 0) npc.setAnimation(VillagerAnimationState.GUARD_STAND_OVER);
+        return Status.RUNNING;
+    }
+
+    /** Hurt and on its way out of the fight, or resting there. */
+    public boolean isFallingBack() { return retreat.isActive(); }
+
+    /** The monster it is after, or null. */
+    @Nullable
+    public LivingEntity foe() { return target; }
+
     private Status tickCombat(Context ctx, GuardSettings settings, Set<Item> allowedSwords) {
         return tickCombat(ctx, settings, allowedSwords, false);
     }
@@ -1359,7 +1418,9 @@ public final class GuardActivity extends WorkActivity {
         ItemStack sword = swordSlot >= 0 ? npc.getInventory().getSlot(swordSlot) : ItemStack.EMPTY;
         // The sword's own damage at every level; only a captain's rallying cry adds to it.
         float damage = (float) (GuardSwordUtils.attackDamage(sword)
-                * GuardSkillEffects.rallyDamageMultiplier(npc, ctx.level().getGameTime()));
+                * GuardSkillEffects.rallyDamageMultiplier(npc, ctx.level().getGameTime()))
+                // Strength: from the cleric before a raid, or from a player's bottle.
+                + com.alex.test.village.villagers.cleric.behavior.FightPotions.strengthBonus(npc);
         // Vanilla knockback on the target, as from a player's unsprinted hit.
         // A player's sword: Looting on the kill at its share (PlayerGear).
         boolean landed = com.alex.test.village.tokens.PlayerGear.withWorkingMainHand(npc,
@@ -1462,7 +1523,7 @@ public final class GuardActivity extends WorkActivity {
             if (entity == npc) continue;
             if (GuardThreatRules.isHostileMonsterForGuard(npc, entity)) {
                 hostiles++;
-            } else if (entity instanceof NpcEntity other && other.isAlive()
+            } else if (entity instanceof NpcEntity other && other.isAlive() && other.knockedDown() == null
                     && isDefender(other)) {
                 defenders++;
             }
@@ -1492,6 +1553,11 @@ public final class GuardActivity extends WorkActivity {
             heaviestBlow = GuardCombatRules.heaviestBlowAgainst(ctx.level(), npc);
         }
         return heaviestBlow > 0f && npc.getHealth() <= heaviestBlow;
+    }
+
+    /** Hurt enough for the aid post of a cleric near by; not while a captain's rallying cry keeps it going. */
+    private boolean calledToPost(Context ctx) {
+        return !GuardSkillEffects.isRallied(ctx.npc(), ctx.level().getGameTime()) && retreat.postCalls(ctx);
     }
 
     private static boolean isDefender(NpcEntity npc) {
@@ -1636,7 +1702,7 @@ public final class GuardActivity extends WorkActivity {
     }
 
     @Nullable
-    private ServerPlayer nearestPlayer(Context ctx) {
+    private static ServerPlayer nearestPlayer(Context ctx) {
         ServerPlayer best = null;
         double bestDist = Double.MAX_VALUE;
         for (ServerPlayer player : ctx.level().players()) {
@@ -1705,7 +1771,12 @@ public final class GuardActivity extends WorkActivity {
         return Math.floorMod(slot - current, COMBAT_INITIAL_REPATH_SPREAD_TICKS);
     }
 
-    private boolean shouldFollowPlayer(Context ctx, GuardSettings settings) {
+    /** Whether this guard belongs at a player's side now ("Follow players" on, on its shift, a player in the village). */
+    public static boolean isWithAPlayer(Context ctx) {
+        return shouldFollowPlayer(ctx, GuardSettings.of(ctx.npc())) && nearestPlayer(ctx) != null;
+    }
+
+    private static boolean shouldFollowPlayer(Context ctx, GuardSettings settings) {
         if (!settings.followPlayer()) return false;
         return com.alex.test.village.villagers.guard.GuardShift.scheduled(ctx, settings);
     }
@@ -1738,13 +1809,23 @@ public final class GuardActivity extends WorkActivity {
 
     @Override
     public boolean allowsRoutineInterruption() {
-        return target == null && !retreat.isRunning() && !bellRunner.isRunning();
+        return target == null && !retreat.isRunning() && !retreat.isAtPost() && !bellRunner.isRunning();
+    }
+
+    /** Not while it walks with a player, or stands over somebody knocked down. */
+    @Override
+    public boolean canRunAnErrand(Context ctx) {
+        return allowsRoutineInterruption()
+                && com.alex.test.village.villagers.cleric.behavior.KnockedDown.guardedBy(ctx.npc()) == null
+                && !isWithAPlayer(ctx);
     }
 
     @Override
     protected void doStop(Context ctx) {
         retreat.cancel(ctx);
         bellRunner.stop(ctx);
+        standOver.stop(ctx);
+        strength.stop(ctx);
         lowerShield(ctx);
         ctx.npc().setCombatReady(false);
         chaseRunning = false;

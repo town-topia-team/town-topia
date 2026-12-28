@@ -1,6 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.Tr;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -15,6 +16,7 @@ import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.Nullable;
 
 /**
  * The Mayor window's shared sizes, colours and drawing pieces, used by every tab. Sizes are GUI pixels
@@ -32,39 +34,18 @@ final class MayorLook {
      * The window is never narrower than this. Its width on a screen is {@code MayorPart.windowW()}; every width
      * inside comes from that, asked each time ({@code contentW()}, {@code innerW()}, {@code listW()}), never kept here.
      */
-    static final int MIN_WIDTH = 356;
-    /** The window's width on every tab, when the screen has room. */
-    static final int NORMAL_WIDTH = 380;
-    /** Wider on the Theme tab and a set's page (its villagers need the room). */
-    static final int THEME_WIDTH = 420;
-    static final int HEIGHT = 284;
-    static final int CONTENT_X = 8;
+    static final int MIN_WIDTH = MayorLayout.MIN_WIDTH;
+    /** The window on every tab, when the screen has room. */
+    static final int NORMAL_WIDTH = 480;
+    static final int HEIGHT = 314;
+    static final int CONTENT_X = MayorLayout.EDGE;
     /** Top of the dark body under the tabs. */
-    static final int BODY_Y = 53;
+    static final int BODY_Y = MayorLayout.BODY_Y;
 
-    /** The Buildings / Villagers cards (and the Shop's section buttons) under the tabs. */
-    static final int INFO_SELECTOR_Y = 59;
-    static final int INFO_SELECTOR_H = 24;
-    /** Under those cards: the search boxes, and the Back / Locate row of a building's or villager's page. */
-    static final int INFO_LIST_Y = 88;
-    /** Back, Locate and the segment buttons (Village rules | Professions). */
+    /** A row of controls under the buttons: search boxes, type buttons, Back and Locate. */
     static final int SUBNAV_H = 18;
-    /** Bottom edge of the Info lists and detail cards. */
-    static final int INFO_BOTTOM = 268;
-    /** Top of a building's or villager's card, under its Back and Locate buttons. */
-    static final int DETAIL_Y = INFO_LIST_Y + 24;
-    static final int FULL_DETAIL_H = INFO_BOTTOM - DETAIL_Y;
-
-    // Every two-column list (shop, buildings, villagers) is laid out like the shop's: two cards and a
-    // 4-wide scrollbar beside them, across the body less 6 a side. The names say SHOP for that reason.
-    static final int SHOP_COLUMNS = 2;
-    static final int SHOP_CARD_GAP = 2;
-    static final int SHOP_CARD_INSET = 1;
-    static final int SHOP_SCROLLBAR_W = 4;
-    static final int SHOP_SCROLLBAR_GAP = 2;
-    /** The buildings and villagers lists: two cards a row. */
-    static final int VILLAGER_COLUMNS = 2;
-    static final int VILLAGER_CARD_GAP = 2;
+    /** Two-column lists. */
+    static final int COLUMNS = 2;
 
     /** A Settings row (icon, title, one line, button on the right) and its button. */
     static final int RULE_ROW_H = 28;
@@ -100,6 +81,10 @@ final class MayorLook {
     // ---------------------------------------------------------------------
     // Small helpers
     // ---------------------------------------------------------------------
+
+    static boolean inside(double mouseX, double mouseY, Box box) {
+        return inside(mouseX, mouseY, box.x(), box.y(), box.w(), box.h());
+    }
 
     static boolean inside(double mouseX, double mouseY,
                           int x, int y, int width, int height) {
@@ -177,24 +162,6 @@ final class MayorLook {
     }
 
     // ---------------------------------------------------------------------
-    // Two-column lists (buildings, villagers)
-    // ---------------------------------------------------------------------
-
-    /** Rows a two-column list of {@code count} cards needs. */
-    static int gridRows(int count) {
-        return (count + VILLAGER_COLUMNS - 1) / VILLAGER_COLUMNS;
-    }
-
-    /** Width of one of the two cards in a row of a list {@code listW} wide. */
-    static int cardWidth(int listW) {
-        return (listW - SHOP_CARD_INSET * 2 - VILLAGER_CARD_GAP) / VILLAGER_COLUMNS;
-    }
-
-    static int cardX(int listX, int column, int cardW) {
-        return listX + SHOP_CARD_INSET + column * (cardW + VILLAGER_CARD_GAP);
-    }
-
-    // ---------------------------------------------------------------------
     // Drawing pieces
     // ---------------------------------------------------------------------
 
@@ -209,23 +176,60 @@ final class MayorLook {
                 MUTED, false);
     }
 
-    /** An Info tab Buildings / Villagers card: icon, label, and a value on the right. (The Shop draws its own, narrower.) */
-    static void drawSummaryCard(GuiGraphics graphics, int x, int y, int width,
-                                Item icon, String label, String value,
-                                boolean selected, int mouseX, int mouseY) {
+    /** The bar beside a list: a track and the part of the list that shows. */
+    static void drawScrollbar(GuiGraphics graphics, Box track, int thumbH, int scroll, int maxScroll) {
+        int thumbY = track.y() + (track.h() - thumbH) * scroll / Math.max(1, maxScroll);
+        graphics.fill(track.x(), track.y(), track.right(), track.bottom(), 0xFF333333);
+        graphics.fill(track.x(), thumbY, track.right(), thumbY + thumbH, 0xFF888888);
+    }
+
+    /**
+     * A button in a row that picks a page or a filter: its icon (null: none) and name centred, underlined while
+     * chosen. A name too long is cut.
+     */
+    static void drawBarButton(GuiGraphics graphics, Box box, @Nullable Item icon, String label,
+                              boolean selected, int mouseX, int mouseY) {
+        drawBarButton(graphics, box, icon, label, selected, true, mouseX, mouseY);
+    }
+
+    /** {@code enabled} false: greyed, there is nothing behind it. */
+    static void drawBarButton(GuiGraphics graphics, Box box, @Nullable Item icon, String label,
+                              boolean selected, boolean enabled, int mouseX, int mouseY) {
         Font font = font();
-        boolean hovered = inside(mouseX, mouseY, x, y, width, INFO_SELECTOR_H);
-        graphics.fill(x, y, x + width, y + INFO_SELECTOR_H, PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + width - 1, y + INFO_SELECTOR_H - 1,
+        boolean hovered = enabled && inside(mouseX, mouseY, box);
+        graphics.fill(box.x(), box.y(), box.right(), box.bottom(), PANEL_BORDER);
+        graphics.fill(box.x() + 1, box.y() + 1, box.right() - 1, box.bottom() - 1,
                 selected ? ROW_SELECTED : hovered ? ROW_HOVER : ROW);
-        if (selected) {
-            graphics.fill(x + 1, y + INFO_SELECTOR_H - 2,
-                    x + width - 1, y + INFO_SELECTOR_H, ACCENT);
-        }
-        graphics.renderFakeItem(new ItemStack(icon), x + 6, y + 4);
-        graphics.drawString(font, label, x + 28, y + 8, selected ? TEXT : MUTED, false);
-        graphics.drawString(font, value, x + width - 8 - font.width(value),
-                y + 8, TEXT, false);
+        if (selected) graphics.fill(box.x() + 1, box.bottom() - 2, box.right() - 1, box.bottom(), ACCENT);
+        int iconW = icon == null ? 0 : 16 + 4;
+        String shown = trim(label, box.w() - 6 - iconW);
+        int x = box.x() + (box.w() - iconW - font.width(shown)) / 2;
+        if (icon != null) graphics.renderFakeItem(new ItemStack(icon), x, box.y() + (box.h() - 16) / 2);
+        graphics.drawString(font, shown, x + iconW, box.y() + (box.h() - 8) / 2,
+                selected ? TEXT : enabled ? MUTED : 0xFF5A5A5A, false);
+    }
+
+    /** Whether every name of a row fits beside its icon; if not, the row shows names only. */
+    static boolean iconsFit(int buttonW, String... labels) {
+        for (String label : labels) if (16 + 4 + font().width(label) + 6 > buttonW) return false;
+        return true;
+    }
+
+    /** A plain button with its text centred: Back, Locate, Manage. {@code green}: the one that does something. */
+    static void drawTextButton(GuiGraphics graphics, Box box, String label, boolean green, boolean enabled,
+                               int mouseX, int mouseY) {
+        Font font = font();
+        boolean hovered = enabled && inside(mouseX, mouseY, box);
+        graphics.fill(box.x(), box.y(), box.right(), box.bottom(), PANEL_BORDER);
+        graphics.fill(box.x() + 1, box.y() + 1, box.right() - 1, box.bottom() - 1,
+                hovered ? ROW_HOVER : green && enabled ? ROW_SELECTED : ROW);
+        graphics.drawString(font, label, box.x() + (box.w() - font.width(label)) / 2, box.y() + (box.h() - 8) / 2,
+                enabled ? TEXT : MUTED, false);
+    }
+
+    /** The first of two lines of text in the middle of a card this high; the second is {@code step} lower. */
+    static int twoLinesY(Box card, int step) {
+        return card.y() + (card.h() - step - 8 + 1) / 2;
     }
 
     /** A segment button (Village rules | Professions), or a small - / + button. */

@@ -42,7 +42,7 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
- * Cocoa pods, sweet berry bushes and glow berry vines: crops that need
+ * Cocoa pods, sweet berry bushes, glow berry vines and nether wart: crops that need
  * neither farmland nor water, so the water-anchored field survey
  * ({@link FarmSiteSurvey}) never sees them. Owned by {@link FarmerManager},
  * which still hands out the jobs, reservations and supply trips; this class
@@ -66,11 +66,17 @@ import java.util.function.Predicate;
  * <p><b>Glow berries.</b> Only picked, never planted: where vines hang is the
  * player's choice. The chunk scan reads 12 blocks down from the surface, so
  * vines deep in caves are never found; that is accepted.
+ *
+ * <p><b>Nether wart.</b> The first wart a player plants makes the soul sand it stands on a patch: every joined tile of it at
+ * that height, up to {@link #WART_REGION_CAP}. Ripe wart is pulled and one put back in the same move, so a tended patch
+ * never runs empty and nothing has to be remembered; soul sand without any wart (a path) is left alone.
  */
 public final class FarmerPerennials {
 
     /** The flood that finds a berry patch's ground stops here, for the server's sake. */
     static final int BERRY_REGION_CAP = 4096;
+    /** A wart patch is no bigger than this (a village in a soul sand valley). */
+    static final int WART_REGION_CAP = 256;
     /** No patch is grown past this many bushes. */
     static final int MAX_BUSHES = 512;
     /** New bushes keep this many tiles away from paths and doors. */
@@ -92,8 +98,9 @@ public final class FarmerPerennials {
     private static final long COCOA_SALT = 0x636F636F61L;
     private static final long BERRY_SALT = 0x6265727279L;
     private static final long GLOW_SALT = 0x676C6F77L;
+    private static final long WART_SALT = 0x77617274L;
 
-    enum Kind { COCOA, BERRY, GLOW_BERRY }
+    enum Kind { COCOA, BERRY, GLOW_BERRY, WART }
 
     static final class Patch {
         final UUID id;
@@ -101,15 +108,17 @@ public final class FarmerPerennials {
         final CropDefinition definition;
         /** Cocoa: remembered pod cells. Berries: bushes last seen. Glow berries: vine segments. */
         final Set<BlockPos> plants = new LinkedHashSet<>();
-        /** Berries: the open ground of the patch, nearest the first bush first. */
+        /** Berries and wart: the open ground of the patch, nearest the first plant first. */
         final Set<BlockPos> region = new LinkedHashSet<>();
         /** Ready to pick: berry bushes from the stage they show fruit, everything else fully grown. */
         final Set<BlockPos> mature = new LinkedHashSet<>();
         /** Berries: the ready bushes at their last stage, which give one berry more. */
         final Set<BlockPos> full = new LinkedHashSet<>();
         final Set<BlockPos> growing = new LinkedHashSet<>();
-        /** Empty cells to plant: a harvested pod spot, or a free tile in a berry row. */
+        /** Empty cells to plant: a harvested pod spot, a free tile in a berry row, or bare soul sand. */
         final Set<BlockPos> plantable = new LinkedHashSet<>();
+        /** Wart nobody can stand beside, behind a wall say. */
+        final Set<BlockPos> outOfReach = new LinkedHashSet<>();
         int minX, minY, minZ, maxX, maxY, maxZ;
         long lastSurvey = Long.MIN_VALUE;
 
@@ -176,7 +185,7 @@ public final class FarmerPerennials {
      * is flooded later through the survey queue, one patch at a time.
      */
     void rebuild(ServerLevel level, VillageManager village, List<BlockPos> podsSeen,
-                 List<BlockPos> bushesSeen, List<BlockPos> vinesSeen,
+                 List<BlockPos> bushesSeen, List<BlockPos> vinesSeen, List<BlockPos> wartSeen,
                  Predicate<BlockPos> inBounds, long now) {
         this.inBounds = inBounds;
         podSpots.keySet().removeIf(pos -> !inBounds.test(pos));
@@ -217,6 +226,21 @@ public final class FarmerPerennials {
                 patch.plants.addAll(vines);
                 patches.put(patch.id, patch);
                 survey(level, village, patch, now);
+            }
+        }
+
+        CropDefinition wart = definitionFor(Kind.WART);
+        if (wart != null) {
+            Set<BlockPos> covered = new HashSet<>();
+            List<BlockPos> seen = new ArrayList<>(wartSeen);
+            seen.sort(FarmSiteSurvey.POSITION_ORDER);
+            for (BlockPos plant : seen) {
+                if (covered.contains(plant) || !level.hasChunkAt(plant)) continue;
+                Patch patch = new Patch(patchId(village, plant, WART_SALT), Kind.WART, wart);
+                patch.plants.add(plant.immutable());
+                patches.put(patch.id, patch);
+                survey(level, village, patch, now);
+                covered.addAll(patch.region);
             }
         }
 
@@ -268,6 +292,7 @@ public final class FarmerPerennials {
             if (kind == Kind.COCOA && planting instanceof CropPlantingStrategy.OnLog) return definition;
             if (kind == Kind.BERRY && planting instanceof CropPlantingStrategy.OnSoil) return definition;
             if (kind == Kind.GLOW_BERRY && planting instanceof CropPlantingStrategy.Hanging) return definition;
+            if (kind == Kind.WART && planting instanceof CropPlantingStrategy.OnPlacedSoil) return definition;
         }
         return null;
     }
@@ -311,10 +336,12 @@ public final class FarmerPerennials {
         patch.full.clear();
         patch.growing.clear();
         patch.plantable.clear();
+        patch.outOfReach.clear();
         switch (patch.kind) {
             case COCOA -> surveyCocoa(level, village, patch);
             case BERRY -> surveyBerries(level, village, patch);
             case GLOW_BERRY -> surveyGlowBerries(level, village, patch);
+            case WART -> surveyWart(level, village, patch);
         }
         patch.recomputeBounds();
         patch.lastSurvey = now;
@@ -375,6 +402,44 @@ public final class FarmerPerennials {
         }
     }
 
+    /** Only tiles a farmer can stand beside count; the rest of the soul sand stays as it is. */
+    private void surveyWart(ServerLevel level, VillageManager village, Patch patch) {
+        BlockPos start = null;
+        for (BlockPos plant : patch.plants) {
+            if (level.hasChunkAt(plant) && patch.definition.matchesCropBlock(level.getBlockState(plant).getBlock())) {
+                start = plant;
+                break;
+            }
+        }
+        patch.region.clear();
+        if (start == null) {
+            // All of it gone (a player took it): bare soul sand is nobody's field.
+            patch.plants.removeIf(level::hasChunkAt);
+            if (patch.plants.isEmpty()) patches.remove(patch.id);
+            return;
+        }
+        patch.region.addAll(floodGround(level, start, patch.definition, inBounds, WART_REGION_CAP).cells());
+        patch.plants.clear();
+        absorbOverlappingPatches(patch);
+        NavGraph graph = village.getGraph();
+        for (BlockPos cell : patch.region) {
+            BlockState state = level.getBlockState(cell);
+            boolean planted = patch.definition.matchesCropBlock(state.getBlock());
+            if (planted) patch.plants.add(cell);
+            if (standFor(level, graph, Kind.WART, cell, cell) == null) {
+                if (planted) patch.outOfReach.add(cell);
+                continue;
+            }
+            if (!planted) {
+                if (state.isAir() && patch.plantable.size() < MAX_PLANTABLE && !village.keepsClear(cell)) patch.plantable.add(cell);
+            } else if (pickable(Kind.WART, state, patch.definition)) {
+                patch.mature.add(cell);
+            } else {
+                patch.growing.add(cell);
+            }
+        }
+    }
+
     private void surveyBerries(ServerLevel level, VillageManager village, Patch patch) {
         BlockPos start = null;
         for (BlockPos bush : patch.plants) {
@@ -390,7 +455,7 @@ public final class FarmerPerennials {
             if (patch.plants.isEmpty()) patches.remove(patch.id);
             return;
         }
-        BerryGround ground = floodGround(level, start, patch.definition, inBounds);
+        BerryGround ground = floodGround(level, start, patch.definition, inBounds, BERRY_REGION_CAP);
         patch.region.addAll(ground.cells());
         patch.plants.clear();
         for (BlockPos cell : patch.region) {
@@ -445,12 +510,12 @@ public final class FarmerPerennials {
         }
     }
 
-    /** Another berry patch whose bushes turned out to share this ground merges in. */
+    /** Another patch of its kind whose plants turned out to share this ground merges in. */
     private void absorbOverlappingPatches(Patch patch) {
         Iterator<Patch> others = patches.values().iterator();
         while (others.hasNext()) {
             Patch other = others.next();
-            if (other == patch || other.kind != Kind.BERRY) continue;
+            if (other == patch || other.kind != patch.kind) continue;
             for (BlockPos bush : other.plants) {
                 if (patch.region.contains(bush)) {
                     others.remove();
@@ -471,18 +536,18 @@ public final class FarmerPerennials {
      * The ground at {@code start}'s height that bushes could stand on,
      * flood-filled through open soil only, nearest first. Any other block
      * ends it, slabs and trapdoors included. Stops at the village border, at
-     * unloaded chunks and at {@link #BERRY_REGION_CAP} tiles; past those the
+     * unloaded chunks and at {@code cap} tiles; past those the
      * edge simply counts as the patch's edge.
      */
     private static BerryGround floodGround(ServerLevel level, BlockPos start, CropDefinition definition,
-                                           Predicate<BlockPos> inBounds) {
+                                           Predicate<BlockPos> inBounds, int cap) {
         Set<BlockPos> region = new LinkedHashSet<>();
         Set<BlockPos> edge = new HashSet<>();
         List<BlockPos> routes = new ArrayList<>();
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         region.add(start.immutable());
         queue.add(start.immutable());
-        while (!queue.isEmpty() && region.size() < BERRY_REGION_CAP) {
+        while (!queue.isEmpty() && region.size() < cap) {
             BlockPos current = queue.removeFirst();
             for (Direction direction : Direction.Plane.HORIZONTAL) {
                 BlockPos next = current.relative(direction);
@@ -495,19 +560,20 @@ public final class FarmerPerennials {
                 }
                 region.add(next);
                 queue.addLast(next);
-                if (region.size() >= BERRY_REGION_CAP) break;
+                if (region.size() >= cap) break;
             }
         }
         return new BerryGround(region, edge, routes);
     }
 
-    /** A bush, or open air (or grass to replace) over berry soil. */
+    /** The plant itself, or open air (or grass to replace) over its soil. */
     private static boolean isRegionCell(ServerLevel level, BlockPos feet, CropDefinition definition) {
         BlockState state = level.getBlockState(feet);
         if (definition.matchesCropBlock(state.getBlock())) return true;
         if (!state.getFluidState().isEmpty() || !(state.isAir() || state.canBeReplaced())) return false;
-        return definition.planting() instanceof CropPlantingStrategy.OnSoil onSoil
-                && onSoil.matchesSoil(level.getBlockState(feet.below()).getBlock());
+        Block soil = level.getBlockState(feet.below()).getBlock();
+        return definition.planting() instanceof CropPlantingStrategy.OnSoil onSoil && onSoil.matchesSoil(soil)
+                || definition.planting() instanceof CropPlantingStrategy.OnPlacedSoil placed && placed.matchesSoil(soil);
     }
 
     /** A cell beside the patch that people walk through: a dirt path (a step up or down too), a door or a gate. */
@@ -618,6 +684,15 @@ public final class FarmerPerennials {
             case COCOA -> FarmerManager.JobType.HARVEST_POD;
             case BERRY -> FarmerManager.JobType.PICK_BERRIES;
             case GLOW_BERRY -> FarmerManager.JobType.PICK_GLOW_BERRIES;
+            case WART -> FarmerManager.JobType.HARVEST_WART;
+        };
+    }
+
+    private static FarmerManager.JobType plantJob(Kind kind) {
+        return switch (kind) {
+            case COCOA -> FarmerManager.JobType.PLANT_POD;
+            case WART -> FarmerManager.JobType.PLANT_WART;
+            default -> FarmerManager.JobType.PLANT_BUSH;
         };
     }
 
@@ -652,10 +727,9 @@ public final class FarmerPerennials {
                 }
             }
             if (mayPlant(patch, item, settings, inventory, mayPlantBerries)) {
-                FarmerManager.JobType plant = patch.kind == Kind.COCOA
-                        ? FarmerManager.JobType.PLANT_POD : FarmerManager.JobType.PLANT_BUSH;
-                // Replanting a picked pod restores the farm; a new berry bush grows it.
-                int priority = patch.kind == Kind.COCOA ? 400 : 300;
+                FarmerManager.JobType plant = plantJob(patch.kind);
+                // Replanting a picked pod restores the farm, and bare soul sand was laid for wart; a new berry bush grows it.
+                int priority = patch.kind == Kind.BERRY ? 300 : 400;
                 for (BlockPos pos : patch.plantable) {
                     if (!available.test(pos)) continue;
                     double score = priority - crowd - Math.sqrt(pos.distSqr(from));
@@ -731,6 +805,27 @@ public final class FarmerPerennials {
         return count;
     }
 
+    /** Bare tiles in the soul sand patches: the wart for them is kept back from the cleric. */
+    int wartSpotsOpen() {
+        int count = 0;
+        for (Patch patch : patches.values()) if (patch.kind == Kind.WART) count += patch.plantable.size();
+        return count;
+    }
+
+    /** Wart no farmer can get at: left alone while the player is away, too. */
+    Set<BlockPos> wartOutOfReach() {
+        Set<BlockPos> spots = new LinkedHashSet<>();
+        for (Patch patch : patches.values()) if (patch.kind == Kind.WART) spots.addAll(patch.outOfReach);
+        return spots;
+    }
+
+    /** Bare tiles of the soul sand patches, for the new away calculator. A copy. */
+    Set<BlockPos> awayWartSpots() {
+        Set<BlockPos> spots = new LinkedHashSet<>();
+        for (Patch patch : patches.values()) if (patch.kind == Kind.WART) spots.addAll(patch.plantable);
+        return spots;
+    }
+
     /** Whether some berry patch has a free spot for a new bush. */
     boolean berrySpotsOpen() {
         for (Patch patch : patches.values()) {
@@ -746,7 +841,8 @@ public final class FarmerPerennials {
      */
     boolean grows(CropDefinition definition) {
         for (Patch patch : patches.values()) {
-            if (patch.definition == definition && (!patch.mature.isEmpty() || !patch.growing.isEmpty()
+            // By id: after /reload the crops are new objects, and a known patch still holds the old one.
+            if (patch.definition.id().equals(definition.id()) && (!patch.mature.isEmpty() || !patch.growing.isEmpty()
                     || !patch.plantable.isEmpty())) return true;
         }
         return false;
@@ -763,13 +859,13 @@ public final class FarmerPerennials {
 
     /**
      * Empty spots per planting item, for the farmer's seed fetching; at most
-     * a stack each. Pod spots only: berries are food, so a farmer plants only
+     * a stack each. Pod spots and soul sand only: berries are food, so a farmer plants only
      * berries it picked itself and never fetches them from storage.
      */
     Map<Item, Integer> plantingNeed(FarmerSettings settings) {
         Map<Item, Integer> need = new LinkedHashMap<>();
         for (Patch patch : patches.values()) {
-            if (patch.kind != Kind.COCOA) continue;
+            if (patch.kind != Kind.COCOA && patch.kind != Kind.WART) continue;
             Item item = patch.definition.representativePlantingItem().orElse(null);
             if (item == null || !settings.shouldPlant(item) || patch.plantable.isEmpty()) continue;
             need.merge(item, patch.plantable.size(), (a, b) -> Math.min(64, a + b));
@@ -781,6 +877,7 @@ public final class FarmerPerennials {
     Map<BlockPos, Kind> growing(FarmerSettings settings) {
         Map<BlockPos, Kind> result = new LinkedHashMap<>();
         for (Patch patch : patches.values()) {
+            if (patch.kind == Kind.WART) continue;   // bone meal does nothing to it
             Item item = patch.definition.representativePlantingItem().orElse(null);
             if (item == null || !settings.isPlantEnabled(item)) continue;
             for (BlockPos pos : patch.growing) result.put(pos, patch.kind);
@@ -791,7 +888,8 @@ public final class FarmerPerennials {
     /**
      * Where to stand to work {@code target}. A pod or a vine is reached from
      * its own column or the cells around it, feet level with it or up to two
-     * blocks lower; a bush only from beside it, never from inside it.
+     * blocks lower; a bush only from beside it, never from inside it, and so
+     * wart, best from a tile where none grows.
      */
     @Nullable
     static BlockPos standFor(ServerLevel level, @Nullable NavGraph graph, Kind kind,
@@ -806,11 +904,12 @@ public final class FarmerPerennials {
         if (graph == null) return null;
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
-        if (kind == Kind.BERRY) {
+        if (kind == Kind.BERRY || kind == Kind.WART) {
             for (Direction direction : Direction.Plane.HORIZONTAL) {
                 BlockPos candidate = target.relative(direction);
                 if (!isStand(graph, candidate) || !standFree.test(candidate)) continue;
-                double score = candidate.distSqr(from);
+                double score = candidate.distSqr(from)
+                        + (kind == Kind.WART && level.hasChunkAt(candidate) && !level.getBlockState(candidate).isAir() ? 4.0 : 0.0);
                 if (score < bestScore) {
                     best = candidate;
                     bestScore = score;
@@ -858,6 +957,11 @@ public final class FarmerPerennials {
                         && isPodLog(level, target.relative(facing), cocoa);
             }
             case PLANT_BUSH -> canPlantBushNow(level, target);
+            case HARVEST_WART -> ripe(Kind.WART, state);
+            case PLANT_WART -> {
+                CropDefinition wart = definitionFor(Kind.WART);
+                yield wart != null && state.isAir() && isRegionCell(level, target, wart);
+            }
             default -> false;
         };
     }
@@ -971,8 +1075,8 @@ public final class FarmerPerennials {
                 dirty.add(patch.id);
                 return true;
             }
-            // Glow berry segments and cocoa pods out of reach stay untracked.
-            if ((patch.kind == Kind.GLOW_BERRY || patch.kind == Kind.COCOA)
+            // Glow berry segments, cocoa pods and wart out of reach stay untracked.
+            if (patch.kind != Kind.BERRY
                     && !patch.mature.contains(pos) && !patch.growing.contains(pos)) {
                 return true;
             }
@@ -1031,6 +1135,14 @@ public final class FarmerPerennials {
         return true;
     }
 
+    /** Whether {@code pos} is a plant or a free spot of a known patch. */
+    boolean covers(BlockPos pos) {
+        for (Patch patch : patches.values()) {
+            if (patch.near(pos, 0) && (patch.plants.contains(pos) || patch.plantable.contains(pos))) return true;
+        }
+        return false;
+    }
+
     private void refreshCell(ServerLevel level, Patch patch, BlockPos cell) {
         BlockState state = level.getBlockState(cell);
         boolean tracked = patch.mature.remove(cell) | patch.growing.remove(cell);
@@ -1043,6 +1155,7 @@ public final class FarmerPerennials {
                 case BERRY -> true;
                 case COCOA -> !unreachablePods.contains(cell);
                 case GLOW_BERRY -> tracked;
+                case WART -> tracked || planted;
             };
             if (workable) {
                 if (pickable(patch.kind, state, patch.definition)) {
@@ -1093,7 +1206,8 @@ public final class FarmerPerennials {
     }
 
     String describe() {
-        int pods = 0, podsRipe = 0, bushes = 0, bushesRipe = 0, berrySpots = 0, full = 0, vines = 0, vinesRipe = 0;
+        int pods = 0, podsRipe = 0, bushes = 0, bushesRipe = 0, berrySpots = 0, full = 0, vines = 0, vinesRipe = 0,
+                wart = 0, wartRipe = 0, wartSpots = 0;
         for (Patch patch : patches.values()) {
             switch (patch.kind) {
                 case COCOA -> {
@@ -1110,11 +1224,16 @@ public final class FarmerPerennials {
                     vines += patch.mature.size() + patch.growing.size();
                     vinesRipe += patch.mature.size();
                 }
+                case WART -> {
+                    wart += patch.plants.size();
+                    wartRipe += patch.mature.size();
+                    wartSpots += patch.plantable.size();
+                }
             }
         }
         return "pods=" + pods + " (ripe=" + podsRipe + ") bushes=" + bushes + " (ripe=" + bushesRipe
                 + " newSpots=" + berrySpots + " fullPatches=" + full + ") glowVines=" + vines
-                + " (ripe=" + vinesRipe + ")";
+                + " (ripe=" + vinesRipe + ") wart=" + wart + " (ripe=" + wartRipe + " bareSoulSand=" + wartSpots + ")";
     }
 
     // =========================================================================

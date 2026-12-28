@@ -1,6 +1,7 @@
 package com.alex.test.village.villagers.settings;
 
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.villagers.cook.settings.KitchenRules;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 
@@ -19,14 +20,22 @@ public final class ProfessionSettings {
 
     private final NpcEntity villager;
     private final SettingsSchema schema;
+    /** The values themselves, when they are not one villager's; else null. */
+    @javax.annotation.Nullable private final CompoundTag values;
 
-    private ProfessionSettings(NpcEntity villager, SettingsSchema schema) {
+    private ProfessionSettings(NpcEntity villager, SettingsSchema schema, @javax.annotation.Nullable CompoundTag values) {
         this.villager = villager;
         this.schema = schema;
+        this.values = values;
     }
 
     public static ProfessionSettings of(NpcEntity villager, SettingsSchema schema) {
-        return new ProfessionSettings(villager, schema);
+        return new ProfessionSettings(villager, schema, null);
+    }
+
+    /** Settings kept somewhere else than on a villager: {@code values} is read and written directly. */
+    public static ProfessionSettings of(CompoundTag values, SettingsSchema schema) {
+        return new ProfessionSettings(null, schema, values);
     }
 
     public SettingsSchema schema() {
@@ -38,13 +47,13 @@ public final class ProfessionSettings {
     // =========================================================================
 
     public boolean getBool(String settingId) {
-        CompoundTag tag = readTag();
+        CompoundTag tag = readTag(settingId);
         if (tag.contains(settingId)) return tag.getBoolean(settingId);
         return schema.findRow(settingId).map(SettingsSchema.Row::defaultBool).orElse(false);
     }
 
     public void setBool(String settingId, boolean value) {
-        writeTag().putBoolean(settingId, value);
+        writeTag(settingId).putBoolean(settingId, value);
     }
 
     // =========================================================================
@@ -52,7 +61,7 @@ public final class ProfessionSettings {
     // =========================================================================
 
     public int getInt(String settingId) {
-        CompoundTag tag = readTag();
+        CompoundTag tag = readTag(settingId);
         int value = tag.contains(settingId)
                 ? tag.getInt(settingId)
                 : schema.findRow(settingId).map(SettingsSchema.Row::defaultInt).orElse(0);
@@ -60,14 +69,14 @@ public final class ProfessionSettings {
     }
 
     public void setInt(String settingId, int value) {
-        writeTag().putInt(settingId, clamp(settingId, value));
+        writeTag(settingId).putInt(settingId, clamp(settingId, value));
     }
 
     private int clamp(String settingId, int value) {
         Optional<SettingsSchema.Row> row = schema.findRow(settingId);
         if (row.isEmpty() || (row.get().kind() != SettingsSchema.RowKind.NUMERIC_STEPPER
                 && row.get().kind() != SettingsSchema.RowKind.CHOICE)) return value;
-        return Math.max(row.get().minInt(), Math.min(row.get().maxInt(), value));
+        return row.get().fit(value);
     }
 
     // =========================================================================
@@ -75,7 +84,7 @@ public final class ProfessionSettings {
     // =========================================================================
 
     public boolean isAllowed(String settingId, String entryId) {
-        CompoundTag tag = readTag();
+        CompoundTag tag = readTag(settingId);
         if (tag.contains(settingId, Tag.TAG_COMPOUND)) {
             CompoundTag entries = tag.getCompound(settingId);
             if (entries.contains(entryId)) return entries.getBoolean(entryId);
@@ -86,7 +95,7 @@ public final class ProfessionSettings {
     /** Switching off the last entry still on in a {@code keepingOne} row is refused (nothing changes). */
     public void setAllowed(String settingId, String entryId, boolean allowed) {
         if (!allowed && isLastOneOn(settingId, entryId)) return;
-        CompoundTag tag = writeTag();
+        CompoundTag tag = writeTag(settingId);
         CompoundTag entries = tag.contains(settingId, Tag.TAG_COMPOUND)
                 ? tag.getCompound(settingId)
                 : new CompoundTag();
@@ -122,11 +131,22 @@ public final class ProfessionSettings {
     // Storage
     // =========================================================================
 
-    private CompoundTag readTag() {
+    /** The cooks of a village share most of their settings: those are kept with the village (KitchenRules). */
+    private CompoundTag readTag(String settingId) {
+        if (values != null) return values;
+        if (KitchenRules.shares(schema, settingId)) {
+            CompoundTag shared = KitchenRules.read(villager);
+            if (shared != null) return shared;
+        }
         return villager.getBrainData().getCompound(schema.tagName());
     }
 
-    private CompoundTag writeTag() {
+    private CompoundTag writeTag(String settingId) {
+        if (values != null) return values;
+        if (KitchenRules.shares(schema, settingId)) {
+            CompoundTag shared = KitchenRules.write(villager);
+            if (shared != null) return shared;
+        }
         CompoundTag brainData = villager.getBrainData();
         if (!brainData.contains(schema.tagName(), Tag.TAG_COMPOUND)) {
             brainData.put(schema.tagName(), new CompoundTag());

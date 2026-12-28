@@ -125,8 +125,37 @@ public abstract class ChestActivity extends Activity {
     private int walkElapsed;
     private int walkDeadline;
 
+    /**
+     * Where a walk that fails is the fault of the villager's own spot, never of the chest (12-28): the
+     * Builder on his site, behind a wall he has just put up. Null: a failed walk counts against the chest.
+     */
+    private java.util.function.Predicate<BlockPos> ownSpot;
+    /** The one more try a trip gets from {@link #ownSpot} has been used. */
+    private boolean triedAgain;
+
     /** Why this trip failed; {@link Failure#NONE} while running or after success. */
     public Failure failure() { return failure; }
+
+    /**
+     * For a trip that sets out where the villager may have shut himself in. A walk that fails while he
+     * still stands on such a spot is tried once more with the map brought up to date; then the trip ends
+     * as {@link Failure#STUCK} and no chest is written off.
+     */
+    public final void blameSpot(java.util.function.Predicate<BlockPos> spot) { ownSpot = spot; }
+
+    private boolean onOwnSpot(Context ctx) {
+        return ownSpot != null && ownSpot.test(NavGraph.feetCell(ctx.npc()));
+    }
+
+    /** The map has a tile where the villager stands (or half a step above or below it). */
+    private static boolean onMap(Context ctx) {
+        NavGraph graph = ctx.mgr().getGraph();
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
+        for (int dy = -1; graph != null && dy <= 1; dy++) {
+            if (graph.nodeAt(feet.getX(), feet.getY() + dy, feet.getZ()) != null) return true;
+        }
+        return false;
+    }
 
     // -------------------------------------------------------------------------
     // Subclass contract
@@ -193,8 +222,9 @@ public abstract class ChestActivity extends Activity {
             LOGGER.debug("[{}] {} gave up after {} ticks and {} chest change(s).",
                     name(), shortId(ctx), elapsed, retries);
             closeChest(ctx.level());
-            if (phase == Phase.WALK) ctx.brain().markChestUnreachable(chestPos, ctx.level().getGameTime());
-            failure = Failure.UNREACHABLE;
+            boolean ownFault = phase == Phase.WALK && onOwnSpot(ctx);
+            if (phase == Phase.WALK && !ownFault) ctx.brain().markChestUnreachable(chestPos, ctx.level().getGameTime());
+            failure = ownFault ? Failure.STUCK : Failure.UNREACHABLE;
             return Status.FAILED;
         }
 
@@ -308,6 +338,25 @@ public abstract class ChestActivity extends Activity {
      * empty larder, and the brain must be told which of the two happened.
      */
     private Status giveUpOnChest(Context ctx, String why) {
+        if (onOwnSpot(ctx)) {
+            LOGGER.debug("[{}] {} got nowhere towards chest {} for {} from its own site ({}); {}.",
+                    name(), shortId(ctx), chestPos, targetDebugName(ctx), why,
+                    triedAgain ? "it is shut in there" : "once more with the map brought up to date");
+            ctx.model().stopMoving();
+            resetMove();
+            if (!triedAgain) {
+                triedAgain = true;
+                ctx.mgr().updateMapNow();
+                // With no tile of the map under him a route starts at the nearest one, often behind the
+                // wall he pushes at: a second try would only push at it again.
+                if (onMap(ctx)) {
+                    if (chooseChest(ctx, true)) return Status.RUNNING;
+                    if (failure == Failure.NO_CHEST) return Status.FAILED; // Emptied meanwhile.
+                }
+            }
+            failure = Failure.STUCK;
+            return Status.FAILED;
+        }
         if (villagerIsStuck(ctx)) {
             // Nothing wrong with this chest: no route leaves the villager's
             // tile. Writing it off would only blame the chests one by one --
@@ -395,7 +444,7 @@ public abstract class ChestActivity extends Activity {
                         name(), shortId(ctx), pos, targetDebugName(ctx));
                 // Remembered like a failed walk, so the brain does not keep
                 // sending this villager back for a chest it can never stand at.
-                ctx.brain().markChestUnreachable(pos, now);
+                if (!onOwnSpot(ctx)) ctx.brain().markChestUnreachable(pos, now);
                 continue;
             }
 
@@ -413,7 +462,7 @@ public abstract class ChestActivity extends Activity {
             chestPos = null;
             walkTarget = null;
             // Chests hold the goods; none of them can be walked to.
-            failure = Failure.UNREACHABLE;
+            failure = onOwnSpot(ctx) ? Failure.STUCK : Failure.UNREACHABLE;
             return false;
         }
 

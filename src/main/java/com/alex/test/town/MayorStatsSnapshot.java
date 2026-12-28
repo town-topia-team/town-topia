@@ -1,6 +1,8 @@
 package com.alex.test.town;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import com.alex.test.village.villagers.miner.settings.MinerSettingsSchema;
 
 import java.util.List;
@@ -33,18 +35,28 @@ public record MayorStatsSnapshot(
      * The Overview tab's numbers: villagers with no bed, villagers hungry enough to lose wellbeing
      * ({@code HungerSystem.LOW_HUNGER_WELLBEING_THRESHOLD}), and raids won and lost over the village's life.
      */
-    public record OverviewFacts(int homeless, int hungry, int raidsWon, int raidsLost) {
-        public static final OverviewFacts NONE = new OverviewFacts(0, 0, 0, 0);
+    public record OverviewFacts(int homeless, int hungry, int raidsWon, int raidsLost,
+                                /** Days the food in the storages lasts; -1 when nobody lives here. */
+                                int foodDays,
+                                /** A raid now or on its way, in a few words, and the whole sentence; empty while quiet. */
+                                Component raid, Component raidMore) {
+        public static final OverviewFacts NONE =
+                new OverviewFacts(0, 0, 0, 0, -1, Component.empty(), Component.empty());
 
         void write(RegistryFriendlyByteBuf buffer) {
             buffer.writeVarInt(homeless);
             buffer.writeVarInt(hungry);
             buffer.writeVarInt(raidsWon);
             buffer.writeVarInt(raidsLost);
+            buffer.writeVarInt(foodDays);
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buffer, raid);
+            ComponentSerialization.TRUSTED_STREAM_CODEC.encode(buffer, raidMore);
         }
 
         static OverviewFacts read(RegistryFriendlyByteBuf buffer) {
-            return new OverviewFacts(buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
+            return new OverviewFacts(buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt(),
+                    buffer.readVarInt(), ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buffer),
+                    ComponentSerialization.TRUSTED_STREAM_CODEC.decode(buffer));
         }
     }
 

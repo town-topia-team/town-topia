@@ -10,6 +10,9 @@ import com.alex.test.village.brain.VillagerPause;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.economy.StockOrderStatus;
+import com.alex.test.village.economy.StockReserves;
+import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.farmer.crops.CropDefinition;
 import com.alex.test.village.villagers.farmer.crops.CropDefinitionRegistry;
@@ -24,6 +27,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +39,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComposterBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -115,22 +121,26 @@ public final class FarmerManager {
         PICK_BERRIES,
         PLANT_BUSH,
         /** Pick a glow berry vine segment; vines are never planted. */
-        PICK_GLOW_BERRIES;
+        PICK_GLOW_BERRIES,
+        /** Pull a ripe nether wart and put one back at once. */
+        HARVEST_WART,
+        /** Nether wart onto bare soul sand of a patch. */
+        PLANT_WART;
 
         public boolean isFetch() {
             return this == FETCH_SUPPLIES || this == FETCH_BONE_MEAL || this == FETCH_COMPOST;
         }
 
-        /** Work on cocoa or berries, planned by {@link FarmerPerennials}. */
+        /** Work on cocoa, berries or nether wart, planned by {@link FarmerPerennials}. */
         public boolean isPerennial() {
             return this == HARVEST_POD || this == PLANT_POD || this == PICK_BERRIES || this == PLANT_BUSH
-                    || this == PICK_GLOW_BERRIES;
+                    || this == PICK_GLOW_BERRIES || this == HARVEST_WART || this == PLANT_WART;
         }
 
         /** Jobs that take a crop: everything the Harvesting switch turns off. */
         public boolean isHarvest() {
             return this == HARVEST || this == HARVEST_FRUIT || this == HARVEST_CANE
-                    || this == HARVEST_POD || this == PICK_BERRIES || this == PICK_GLOW_BERRIES;
+                    || this == HARVEST_POD || this == PICK_BERRIES || this == PICK_GLOW_BERRIES || this == HARVEST_WART;
         }
 
         /** Jobs a farmer with no field work (Planting, Harvesting and Tilling all off) still does. */
@@ -152,7 +162,7 @@ public final class FarmerManager {
 
     /** Saved by ordinal: add new types at the end. */
     private enum ObservationType {
-        FARMLAND, CROP, STEM, FRUIT, CANE, WATER, PLAUSIBLE_SOIL, OPEN_WATER, COCOA, BERRY, GLOW_BERRY
+        FARMLAND, CROP, STEM, FRUIT, CANE, WATER, PLAUSIBLE_SOIL, OPEN_WATER, COCOA, BERRY, GLOW_BERRY, WART
     }
 
     private record Observation(BlockPos pos, ObservationType type, long seenAt) implements FarmNotesByChunk.Note {
@@ -196,6 +206,10 @@ public final class FarmerManager {
             long lastValidation,
             long lastActivity) {}
 
+    /** What belongs on each plot, and why. Saved; everything else about a field is read from the world. */
+    private final CropNotes cropNotes = new CropNotes();
+    /** What players are doing in the fields right now. */
+    private final PlayerVisits playerVisits = new PlayerVisits(cropNotes);
     /** What the chunk scans saw. */
     private final Map<Long, Observation> observations = new LinkedHashMap<>();
     /**
@@ -205,6 +219,11 @@ public final class FarmerManager {
     private final FarmNotesByChunk<Observation> notesByChunk = new FarmNotesByChunk<>();
     private final Map<UUID, FarmSite> farms = new LinkedHashMap<>();
     private final Set<UUID> dirtySites = new LinkedHashSet<>();
+    /**
+     * Fields the last redraw found unchanged. It used to read every one of them again in the same tick; now they are
+     * read again one a tick right after it, so what nobody reports (a decayed leaf) is still seen just as soon.
+     */
+    private final Set<UUID> readAgain = new LinkedHashSet<>();
     private final Map<Long, Reservation> reservations = new HashMap<>();
     private final Map<UUID, Job> assignments = new HashMap<>();
     private final Map<UUID, UUID> preferredFarm = new HashMap<>();
@@ -261,7 +280,7 @@ public final class FarmerManager {
      * a block change is reported within the 9x9 footprint, when the buildings
      * change (those a building can affect), and all at once every
      * {@link #MEMO_FULL_RESET_TICKS} as a safety net for changes nobody
-     * reports (leaf decay, endermen, pistons).
+     * reports (none since {@link FarmGroundWatch}, unless its hook misses).
      */
     private final FarmSoilMemory<BlockPos> soilMemory = new FarmSoilMemory<>();
     /** {@link #buildingsSignature} at the last rebuild; a different one drops the answers buildings can change. */
@@ -278,6 +297,17 @@ public final class FarmerManager {
     private final Map<UUID, Long> nextSeedCraft = new HashMap<>();
     /** Chunks where crops grew outside every known farm; scanned before the round-robin. */
     private final Set<ChunkKey> priorityChunks = new LinkedHashSet<>();
+    /** Chunks where a player just hoed or planted ground no field has yet: looked at after a second of quiet, five at most. */
+    private final QuietWait<ChunkKey> newGround = new QuietWait<>(20, 100);
+    /** Every place the game changed since the last tick, whoever did it ({@link FarmGroundWatch}). */
+    private final ChangedGround changedGround = new ChangedGround(2048);
+    /** How many of them are looked at in one tick; a blast or a bucket brings a hundred. */
+    private static final int CHANGES_PER_TICK = 256;
+    /**
+     * Chunks to look at because of such a change. Some never come to rest (ice beside a field, a machine that pours and
+     * scoops), and a look that finds something draws every field again: once in ten seconds for the same chunk.
+     */
+    private final QuietWait<ChunkKey> changedChunks = new QuietWait<>(20, 100, 200);
     /** Cocoa and sweet berry patches, which need no water and live outside the field sites. */
     private final FarmerPerennials perennials = new FarmerPerennials();
 
@@ -350,15 +380,24 @@ public final class FarmerManager {
         long mark = System.nanoTime();
         stats.expireNanos = mark - startedAt;
 
-        boolean keepClearMoved = keepClearChanged;
-        keepClearChanged = false;
-        if (rebuildChunkListIfNeeded(village) || keepClearMoved) {
+        boolean drawAgain = fieldsChanged;
+        fieldsChanged = false;
+        if (rebuildChunkListIfNeeded(village) || drawAgain) {
             // A smaller border cut through a field: its sites are drawn again from the tiles still inside, so the
             // row just outside is no longer handed out as work.
             rebuildFarmSites(level, village, now);
         }
         for (BlockPos changed : depthMemory.tick(level, village)) {
             discoverAt(changed);
+        }
+        if (!changedGround.isEmpty()) lookAtChangedGround(level, now);
+        judgeVisits(level, village, now, false);
+        endWaits(level, village, now);
+        for (ChunkKey chunk : newGround.due(now)) {
+            if (scanChunks.contains(chunk)) priorityChunks.add(chunk); // else it lies outside this village's border
+        }
+        for (ChunkKey chunk : changedChunks.due(now)) {
+            if (scanChunks.contains(chunk)) priorityChunks.add(chunk);
         }
 
         surveyRestoredSites(level, village, now);
@@ -369,14 +408,15 @@ public final class FarmerManager {
 
         if (nextScanAt == Long.MIN_VALUE) nextScanAt = now + SCAN_INTERVAL_TICKS;
         if (chunkScan == null && (now >= nextScanAt || !priorityChunks.isEmpty())) {
-            nextScanAt = now + SCAN_INTERVAL_TICKS;
+            // A look out of turn leaves the slow round its own: where something never comes to rest it would not get on.
+            if (priorityChunks.isEmpty()) nextScanAt = now + SCAN_INTERVAL_TICKS;
             beginChunkScan(level, now);
             if (chunkScan != null) advanceChunkScan(level, village);
         }
         stats.scanNanos = System.nanoTime() - mark;
         mark = System.nanoTime();
 
-        validateDirtyFarm(level, village, now);
+        if (!validateDirtyFarm(level, village, now) && stats.rebuildNanos == 0L) readOneAgain(level, village, now);
         if (perennialRebuildPending) {
             perennialRebuildPending = false;
             // The first tick after a load is heavy enough: don't sort the notes in it.
@@ -434,6 +474,10 @@ public final class FarmerManager {
     /** {@link FarmSiteSurvey#refreshSite}, timed for the slow-tick report. */
     private void surveySite(ServerLevel level, VillageManager village, FarmSite site, long now) {
         long began = System.nanoTime();
+        if (readAgain.remove(site.id)) {
+            site.fruits.clear();
+            site.fruits.addAll(site.fruitsSeen);
+        }
         FarmSiteSurvey.refreshSite(level, village, site, now);
         long took = System.nanoTime() - began;
         stats.surveyNanos += took;
@@ -646,6 +690,7 @@ public final class FarmerManager {
             if (definition.planting() instanceof CropPlantingStrategy.OnLog) return ObservationType.COCOA;
             if (definition.planting() instanceof CropPlantingStrategy.OnSoil) return ObservationType.BERRY;
             if (definition.planting() instanceof CropPlantingStrategy.Hanging) return ObservationType.GLOW_BERRY;
+            if (definition.planting() instanceof CropPlantingStrategy.OnPlacedSoil) return ObservationType.WART;
             if (definition.maturity() instanceof CropMaturity.AttachedFruit) return ObservationType.STEM;
             if (definition.planting() instanceof CropPlantingStrategy.NearWater) return ObservationType.CANE;
             return ObservationType.CROP;
@@ -679,16 +724,15 @@ public final class FarmerManager {
         List<BlockPos> fruits = new ArrayList<>();
         for (Observation observation : notes.land()) {
             if (observation.type() == ObservationType.FRUIT) fruits.add(observation.pos());
-            // Cocoa and berries need no water: they never anchor a field.
+            // Cocoa, berries and wart need no water: they never anchor a field.
             else if (observation.type() == ObservationType.COCOA
                     || observation.type() == ObservationType.BERRY
-                    || observation.type() == ObservationType.GLOW_BERRY) continue;
+                    || observation.type() == ObservationType.GLOW_BERRY
+                    || observation.type() == ObservationType.WART) continue;
             else agricultural.put(observation.pos().asLong(), observation);
         }
         rebuildPerennials(level, village, now, notes.land());
-        List<BlockPos> water = new ArrayList<>();
         notes.forEachWaterChunk((chunk, sources) -> {
-            for (Observation source : sources) water.add(source.pos());
             int asked = soilMemory.collect(chunk, sources,
                     source -> FarmSoilMemory.key(source.pos().getX(), source.pos().getY(), source.pos().getZ()),
                     source -> plausibleFarmSoil(level, village, source.pos()),
@@ -703,6 +747,22 @@ public final class FarmerManager {
 
         List<BlockPos> agriculturalPositions = new ArrayList<>(agricultural.size());
         for (Observation observation : agricultural.values()) agriculturalPositions.add(observation.pos());
+        // Of a lake with 20,000 blocks only the chunks a field reaches into matter.
+        Set<Long> chunksInReach = new HashSet<>();
+        for (BlockPos pos : agriculturalPositions) {
+            for (int dx = -4; dx <= 4; dx += 8) {
+                for (int dz = -4; dz <= 4; dz += 8) {
+                    chunksInReach.add(FarmNotesByChunk.chunkKey(pos.getX() + dx, pos.getZ() + dz));
+                }
+            }
+        }
+        List<BlockPos> water = new ArrayList<>();
+        int[] waterNoted = {0};
+        notes.forEachWaterChunk((chunk, sources) -> {
+            waterNoted[0] += sources.size();
+            if (!chunksInReach.contains(chunk)) return;
+            for (Observation source : sources) water.add(source.pos());
+        });
         AgriculturalComponents agriculturalComponents = connectedAgriculturalComponents(agriculturalPositions);
         List<Set<BlockPos>> components = agriculturalComponents.blocks();
         
@@ -722,16 +782,14 @@ public final class FarmerManager {
                 agriculturalComponents.points(), fruitPoints);
 
         Map<UUID, FarmSite> rebuilt = new LinkedHashMap<>();
-        Set<UUID> reusedIds = new HashSet<>();
+        boolean newField = false;
         for (int componentIndex = 0; componentIndex < components.size(); componentIndex++) {
             Set<BlockPos> component = components.get(componentIndex);
             if (component.isEmpty()) continue;
             FarmSite prior = bestOverlappingSite(component);
             BlockPos anchor = component.stream().min(FarmSiteSurvey.POSITION_ORDER).orElseThrow();
-            UUID id = prior != null && reusedIds.add(prior.id)
-                    ? prior.id : stableFarmId(village.getVillageId(), anchor);
-            FarmSite site = new FarmSite(id);
-            site.anchors.addAll(component);
+            UUID id = FarmerPlanning.chooseFarmId(prior == null ? null : prior.id,
+                    village.getVillageId(), anchor.asLong(), rebuilt.keySet(), farms.keySet());
             int farmlandAnchors = 0;
             boolean plantedCropAnchor = false;
             for (BlockPos pos : component) {
@@ -743,8 +801,27 @@ public final class FarmerManager {
                     plantedCropAnchor = true;
                 }
             }
-            site.cropField = FarmerPlanning.isRecognizableCropField(
+            boolean cropField = FarmerPlanning.isRecognizableCropField(
                     plantedCropAnchor, farmlandAnchors);
+            newField |= prior == null || cropField && !prior.cropField;
+            Set<BlockPos> itsWater = new LinkedHashSet<>();
+            for (int waterIndex : waterByComponent.get(componentIndex)) itsWater.add(water.get(waterIndex));
+            List<BlockPos> itsFruits = new ArrayList<>();
+            for (int fruitIndex : fruitsByComponent.get(componentIndex)) itsFruits.add(fruits.get(fruitIndex));
+            // The change was elsewhere: this field stays as it is. One from the save that was not read whole yet is not.
+            if (prior != null && prior.id.equals(id) && prior.cropField == cropField && !restoredSites.containsKey(id)
+                    && prior.anchors.equals(component) && prior.water.equals(itsWater)
+                    && prior.fruitsSeen.size() == itsFruits.size() && new HashSet<>(prior.fruitsSeen).containsAll(itsFruits)) {
+                prior.seenAgain(component, itsWater, now);
+                prior.fruitsSeen.clear();
+                prior.fruitsSeen.addAll(itsFruits);
+                readAgain.add(id);
+                rebuilt.put(id, prior);
+                continue;
+            }
+            FarmSite site = new FarmSite(id, cropNotes);
+            site.anchors.addAll(component);
+            site.cropField = cropField;
             if (prior != null) {
                 site.everFarmland.addAll(prior.everFarmland);
                 // Carry the plot plan across rediscovery. Without it every
@@ -755,8 +832,9 @@ public final class FarmerManager {
                 site.lastGrown.putAll(prior.lastGrown);
                 site.lastActivity = prior.lastActivity;
             }
-            for (int waterIndex : waterByComponent.get(componentIndex)) site.water.add(water.get(waterIndex));
-            for (int fruitIndex : fruitsByComponent.get(componentIndex)) site.fruits.add(fruits.get(fruitIndex));
+            site.water.addAll(itsWater);
+            site.fruits.addAll(itsFruits);
+            site.fruitsSeen.addAll(itsFruits);
             site.lastScan = now;
             surveySite(level, village, site, now);
             rebuilt.put(id, site);
@@ -769,7 +847,7 @@ public final class FarmerManager {
             if (!farms.containsKey(entry.getValue().farmId())
                     && !rebuilt.containsKey(entry.getValue().farmId())) continue;
             FarmSite site = rebuilt.get(entry.getValue().farmId());
-            if (site == null || !site.allWorkPositions().contains(entry.getValue().target())) {
+            if (site == null || !site.covers(entry.getValue().target())) {
                 release(entry.getKey());
             } else {
                 site.activeJobs.put(entry.getKey(), entry.getValue());
@@ -778,8 +856,12 @@ public final class FarmerManager {
         farms.clear();
         farms.putAll(rebuilt);
         dirtySites.retainAll(rebuilt.keySet());
+        readAgain.retainAll(rebuilt.keySet()); // those still waiting from the last redraw keep their place in front
+        // Farmers who found nothing to do a moment ago look again. Only for a new field: ripe crops in a sealed one
+        // would start them, find no place to stand and send them off again, over and over.
+        if (newField) noJobWaits.clear();
         stats.rebuildObservations = observations.size();
-        stats.rebuildWater = water.size();
+        stats.rebuildWater = waterNoted[0];
         stats.rebuildSites = rebuilt.size();
         debug("farm discovery now tracks {} site(s) from {} observations", farms.size(), observations.size());
     }
@@ -795,13 +877,15 @@ public final class FarmerManager {
         List<BlockPos> pods = new ArrayList<>();
         List<BlockPos> bushes = new ArrayList<>();
         List<BlockPos> vines = new ArrayList<>();
+        List<BlockPos> wart = new ArrayList<>();
         for (Observation observation : notes) {
             if (observation.type() == ObservationType.COCOA) pods.add(observation.pos());
             else if (observation.type() == ObservationType.BERRY) bushes.add(observation.pos());
             else if (observation.type() == ObservationType.GLOW_BERRY) vines.add(observation.pos());
+            else if (observation.type() == ObservationType.WART) wart.add(observation.pos());
         }
         AABB bounds = village.borderBounds();
-        perennials.rebuild(level, village, pods, bushes, vines,
+        perennials.rebuild(level, village, pods, bushes, vines, wart,
                 pos -> bounds == null || inside(bounds, pos), now);
     }
 
@@ -825,7 +909,9 @@ public final class FarmerManager {
     private FarmSite bestOverlappingSite(Set<BlockPos> component) {
         FarmSite best = null;
         int bestOverlap = 0;
+        FarmSite.Box box = FarmSite.Box.around(component);
         for (FarmSite existing : farms.values()) {
+            if (!existing.box().meets(box)) continue;
             int overlap = 0;
             for (BlockPos pos : component) if (existing.anchors.contains(pos)) overlap++;
             if (overlap > bestOverlap) {
@@ -873,8 +959,17 @@ public final class FarmerManager {
             ServerLevel level, VillageManager village, BlockPos water) {
         if (!level.hasChunkAt(water)) return null;
         if (!level.getFluidState(water).isSource()) return soilMemory.noLoneSource();
+        BlockPos.MutableBlockPos beside = new BlockPos.MutableBlockPos();
         for (Direction direction : Direction.Plane.HORIZONTAL) {
-            if (level.getFluidState(water.relative(direction)).isSource()) return soilMemory.noLoneSource();
+            if (level.getFluidState(beside.setWithOffset(water, direction)).isSource()) return soilMemory.noLoneSource();
+        }
+        // Of a hundred buildings none or one stands this near; the rest need not be asked for each of the 80 spots.
+        List<Building> buildingsNear = new ArrayList<>();
+        for (Building building : village.getBuildings()) {
+            BlockPos low = building.shellMin(), high = building.shellMax();
+            if (low.getX() <= water.getX() + 4 && high.getX() >= water.getX() - 4
+                    && low.getZ() <= water.getZ() + 4 && high.getZ() >= water.getZ() - 4
+                    && low.getY() <= water.getY() + 1 && high.getY() >= water.getY() + 1) buildingsNear.add(building);
         }
         List<BlockPos> soil = new ArrayList<>();
         int farmlandAnchors = 0;
@@ -893,10 +988,12 @@ public final class FarmerManager {
                         || CropDefinitionRegistry.byCropBlock(above.getBlock()) != null
                         || FarmSiteSurvey.isClearableCover(above);
                 // "Keep clear" on the village map: farmland already there counts, ground that could become it does not.
-                if (!state.is(Blocks.FARMLAND) && village.keepsClear(candidate)) continue;
+                // The same for ground a player took out of a field.
+                if (!state.is(Blocks.FARMLAND)
+                        && (village.keepsClear(candidate) || cropNotes.leftAlone(candidate.above().asLong()))) continue;
                 if (clear && (state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)
                         || state.is(Blocks.FARMLAND))) {
-                    boolean protectedPosition = village.getBuildings().stream()
+                    boolean protectedPosition = buildingsNear.stream()
                             .anyMatch(building -> building.isNearRoom(candidate.above())
                                     && !building.getFunctionalBlocks().contains(candidate.above()));
                     if (!protectedPosition) {
@@ -951,6 +1048,7 @@ public final class FarmerManager {
             release(farmer.getNpcId());
         }
 
+        chooseForBlankFields(level, village, now);
         InventoryManager inventory = farmer.getInventory();
         if (settings.boneMealOnly()) {
             Job job = boneMealJob(level, village, farmer, settings, now, true);
@@ -963,14 +1061,15 @@ public final class FarmerManager {
         boolean mayTill = tillsNow(level, village, farmer, settings, now);
         noteTillerHandOff(level, village, farmer, settings, now);
         Map<CropDefinition, Boolean> plantableCrops = new HashMap<>();
+        // Only says that ground nothing speaks for may be hoed; what is sown there is chosen for the whole field.
         CropDefinition blankCrop = null;
-        CropDefinition defaultCrop = CropDefinitionRegistry.defaultFarmlandCrop();
         for (CropDefinition definition : CropDefinitionRegistry.all()) {
             boolean canPlant = plantable(definition, settings, inventory);
             plantableCrops.put(definition, canPlant);
-            if (canPlant && definition.planting() instanceof CropPlantingStrategy.Farmland
-                    && (blankCrop == null || definition == defaultCrop)) blankCrop = definition;
+            if (canPlant && blankCrop == null && CropDefinitionRegistry.spreads(definition)) blankCrop = definition;
         }
+        SowableCrops<CropDefinition> sowable = new SowableCrops<>(farmlandCrops(),
+                crop -> plantAllowed(settings, crop) && hasPlantingSupply(level, village, farmer, crop, now));
         Restoration restoration = recentHarvests.get(farmer.getNpcId());
         if (restoration != null && !restorationNeeded(level, settings, restoration, mayTill)) {
             recentHarvests.remove(farmer.getNpcId());
@@ -1011,7 +1110,7 @@ public final class FarmerManager {
             } else {
                 for (FarmSite site : farms.values()) {
                     if (FarmerWorkPolicy.outOfStandTries(blockedStands.getOrDefault(site.id, 0))) continue;
-                    waitingPlots += waitingPlots(level, village.getGraph(), site, settings, now);
+                    waitingPlots += waitingPlots(level, village.getGraph(), site, settings, sowable, now);
                 }
             }
             boolean plantAvailable = false;
@@ -1019,8 +1118,7 @@ public final class FarmerManager {
             for (FarmSite site : farms.values()) {
                 if (FarmerWorkPolicy.outOfStandTries(blockedStands.getOrDefault(site.id, 0))) continue;
                 Candidate harvest = harvestCandidate(level, village.getGraph(), farmer, settings, site, now);
-                Candidate plant = plantCandidate(level, village.getGraph(), farmer, site, now,
-                        plantableCrops, blankCrop);
+                Candidate plant = plantCandidate(level, village.getGraph(), farmer, site, now, plantableCrops);
                 TillCandidates soil = tillCandidates(farmer, settings, mayTill, site, now,
                         tillCrops, tillBlank);
                 plantAvailable |= plant != null;
@@ -1049,6 +1147,9 @@ public final class FarmerManager {
             if (best == null && perennial == null) {
                 Job supplies = triedGeneralSupplies ? null
                         : supplyJob(level, village, farmer, settings, now, null, supplyRoom);
+                if (supplies == null && waitingPlots == 0 && mayTill && forVillage == null) {
+                    supplies = newGroundSupplyJob(level, village, farmer, settings, now, supplyRoom);
+                }
                 return supplies != null ? supplies
                         : compostJob(level, village, farmer, settings, now, false);
             }
@@ -1240,10 +1341,9 @@ public final class FarmerManager {
             }
         }
         CropDefinition blankCrop = null;
-        CropDefinition defaultCrop = CropDefinitionRegistry.defaultFarmlandCrop();
         for (CropDefinition definition : CropDefinitionRegistry.all()) {
-            if (crops.getOrDefault(definition, false)
-                    && (blankCrop == null || definition == defaultCrop)) blankCrop = definition;
+            if (blankCrop == null && crops.getOrDefault(definition, false)
+                    && CropDefinitionRegistry.spreads(definition)) blankCrop = definition;
         }
         villagePlanting = new VillagePlanting(crops, blankCrop, planters);
         villagePlantingAt = now;
@@ -1259,7 +1359,7 @@ public final class FarmerManager {
         int count = 0;
         for (FarmSite site : farms.values()) {
             for (BlockPos tile : site.tilled) {
-                if (site.hydration.contains(tile) && !isFruitSlot(site, tile)
+                if (site.canBeSown(tile) && !site.staysEmpty(tile)
                         && desiredCrop(site, tile, planting.crops(), planting.blankCrop()) != null) count++;
                 if (count >= 2) return count;
             }
@@ -1341,8 +1441,8 @@ public final class FarmerManager {
         int count = 0;
         for (FarmSite site : farms.values()) {
             for (BlockPos tile : site.tillable) {
-                if (site.everFarmland.contains(tile) && !isFruitSlot(site, tile) && available(tile, now)
-                        && !site.isKeptForFruit(tile) && desiredCrop(site, tile, planting.crops(), planting.blankCrop()) != null) count++;
+                if (site.everFarmland.contains(tile) && !site.staysEmpty(tile) && available(tile, now)
+                        && desiredCrop(site, tile, planting.crops(), planting.blankCrop()) != null) count++;
                 if (count >= limit) return count;
             }
         }
@@ -1428,6 +1528,11 @@ public final class FarmerManager {
     /** Whether some berry patch has a free spot for a new bush: berries are kept as seeds only then. */
     public boolean berrySpotsOpen() {
         return perennials.berrySpotsOpen();
+    }
+
+    /** Bare tiles in the village's soul sand patches: farmers keep wart back for these, and so does the cleric. */
+    public int wartSpotsOpen() {
+        return perennials.wartSpotsOpen();
     }
 
     /**
@@ -1860,11 +1965,11 @@ public final class FarmerManager {
             case COMPOST, FETCH_COMPOST -> {
                 return settings.compost();
             }
-            case HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES, HARVEST_FRUIT -> {
+            case HARVEST_POD, PICK_BERRIES, PICK_GLOW_BERRIES, HARVEST_FRUIT, HARVEST_WART -> {
                 return job.plantingItem() != null && settings.isPlantEnabled(job.plantingItem())
                         && hasHarvestTool(inventory, settings, harvestToolFor(job.plantingItem()));
             }
-            case PLANT_POD, PLANT_BUSH -> {
+            case PLANT_POD, PLANT_BUSH, PLANT_WART -> {
                 return job.plantingItem() != null && settings.shouldPlant(job.plantingItem());
             }
             default -> {
@@ -1961,7 +2066,7 @@ public final class FarmerManager {
         FarmSite site = farms.get(restoration.farmId());
         BlockPos tile = restoration.target();
         return site != null && level.hasChunkAt(tile) && settings.shouldPlant(restoration.seed())
-                && site.hydration.contains(tile) && !isFruitSlot(site, tile)
+                && site.canBeSown(tile) && !site.staysEmpty(tile)
                 && (site.inferredCrop.get(tile) == null
                     || site.inferredCrop.get(tile).representativePlantingItem()
                             .filter(restoration.seed()::equals).isPresent())
@@ -1989,33 +2094,35 @@ public final class FarmerManager {
      * Empty plots of this site waiting to be planted, counting up to 2. A cane
      * spot no farmer can work is left out (step 1's check): two such spots
      * anywhere in the village kept the count at 2 for good, so no field was
-     * ever extended and planting always went ahead of harvesting.
+     * ever extended and planting always went ahead of harvesting. The same for
+     * a plot whose seed cannot be had ({@link SowableCrops}).
      */
     private int waitingPlots(ServerLevel level, @Nullable NavGraph graph, FarmSite site,
-                             FarmerSettings settings, long now) {
+                             FarmerSettings settings, SowableCrops<CropDefinition> sowable, long now) {
         if (settings.turnOffPlanting()) return 0;
         int count = 0;
         for (Map.Entry<BlockPos, CropDefinition> entry : site.stackPlantable.entrySet()) {
-            if (plantAllowed(settings, entry.getValue())
+            if (sowable.plotWaits(entry.getValue())
                     && caneSpotWorkable(level, graph, entry.getKey(), now)) count++;
             if (count >= 2) return count;
         }
         for (BlockPos tile : site.tilled) {
-            if (site.hydration.contains(tile) && !isFruitSlot(site, tile)
-                    && cropMayBePlanted(site, settings, tile)) count++;
+            if (site.canBeSown(tile) && !site.staysEmpty(tile)
+                    && sowable.plotWaits(site.inferredCrop.get(tile))) count++;
             if (count >= 2) return count;
         }
         for (BlockPos tile : site.tillable) {
-            if (site.everFarmland.contains(tile) && !isFruitSlot(site, tile)
-                    && cropMayBePlanted(site, settings, tile)) count++;
+            if (site.everFarmland.contains(tile) && !site.staysEmpty(tile)
+                    && sowable.plotWaits(site.inferredCrop.get(tile))) count++;
             if (count >= 2) return count;
         }
         return count;
     }
 
-    private static boolean cropMayBePlanted(FarmSite site, FarmerSettings settings, BlockPos tile) {
-        CropDefinition crop = site.inferredCrop.get(tile);
-        return crop == null || plantAllowed(settings, crop);
+    /** Every crop that grows on farmland: what may go on a plot without a crop of its own. */
+    private static List<CropDefinition> farmlandCrops() {
+        return CropDefinitionRegistry.all().stream()
+                .filter(crop -> crop.planting() instanceof CropPlantingStrategy.Farmland).toList();
     }
 
     private record Candidate(FarmSite site, JobType type, BlockPos target,
@@ -2076,10 +2183,11 @@ public final class FarmerManager {
     @Nullable
     private Candidate plantCandidate(ServerLevel level, @Nullable NavGraph graph, NpcEntity farmer,
                                      FarmSite site, long now,
-                                     Map<CropDefinition, Boolean> plantableCrops,
-                                     @Nullable CropDefinition blankCrop) {
+                                     Map<CropDefinition, Boolean> plantableCrops) {
         Candidate best = null;
         Set<BlockPos> protectedFruit = new HashSet<>(site.fruitSpaces.values());
+        protectedFruit.addAll(site.heldSoil);
+        protectedFruit.addAll(site.waiting);
         for (Map.Entry<BlockPos, CropDefinition> entry : site.stackPlantable.entrySet()) {
             BlockPos tile = entry.getKey();
             CropDefinition definition = entry.getValue();
@@ -2089,19 +2197,27 @@ public final class FarmerManager {
             best = nearer(best, new Candidate(site, JobType.PLANT_CANE, tile,
                     null, representative, 400, 0), farmer.blockPosition());
         }
+        Candidate beside = null;
         for (BlockPos tile : site.tilled) {
-            if (!site.hydration.contains(tile) || protectedFruit.contains(tile)
+            if (!site.canBeSown(tile) || protectedFruit.contains(tile) || cropNotes.staysEmpty(tile.asLong())
                     || !available(tile, now)) continue;
-            CropDefinition definition = desiredCrop(site, tile, plantableCrops, blankCrop);
+            CropDefinition definition = desiredCrop(site, tile, plantableCrops, null);
             if (definition == null) continue;
             Item seed = definition.representativePlantingItem().orElse(null);
             if (seed == null) continue;
             BlockPos fruitSpace = fruitSpaceForCrop(level, site, tile, definition);
             if (definition.maturity() instanceof CropMaturity.AttachedFruit && fruitSpace == null) continue;
-            best = nearer(best, new Candidate(site, JobType.PLANT, tile,
-                    fruitSpace, seed, 400, 0), farmer.blockPosition());
+            Candidate plant = new Candidate(site, JobType.PLANT, tile, fruitSpace, seed, 400, 0);
+            best = nearer(best, plant, farmer.blockPosition());
+            // A field fills from what stands in it outward, so the player sees at once what he makes of it.
+            if (nearer(beside, plant, farmer.blockPosition()) == plant && besidePlant(site, tile)) beside = plant;
         }
-        return best;
+        return beside != null ? beside : best;
+    }
+
+    private static boolean besidePlant(FarmSite site, BlockPos tile) {
+        for (Direction side : Direction.Plane.HORIZONTAL) if (site.planted.contains(tile.relative(side))) return true;
+        return false;
     }
 
     private record TillCandidates(@Nullable Candidate retill, @Nullable Candidate expand) {}
@@ -2117,8 +2233,9 @@ public final class FarmerManager {
         Candidate expand = null;
         Set<BlockPos> protectedFruit = new HashSet<>(site.fruitSpaces.values());
         protectedFruit.addAll(site.heldSoil);
+        protectedFruit.addAll(site.waiting);
         for (BlockPos tile : site.tillable) {
-            if (protectedFruit.contains(tile) || !available(tile, now)) continue;
+            if (protectedFruit.contains(tile) || cropNotes.staysEmpty(tile.asLong()) || !available(tile, now)) continue;
             // Never make more bare farmland than can be planted (by this worker,
             // or by the village's planters for a tiller), and none for a crop
             // this farmer is set to leave alone.
@@ -2127,8 +2244,11 @@ public final class FarmerManager {
             JobType type = site.everFarmland.contains(tile) ? JobType.RETILL : JobType.TILL;
             int priority = type == JobType.RETILL ? 350 : 300;
             Candidate candidate = new Candidate(site, type, tile, null, null, priority, 0);
-            if (type == JobType.RETILL) retill = nearer(retill, candidate, farmer.blockPosition());
-            else expand = nearer(expand, candidate, farmer.blockPosition());
+            BlockPos from = farmer.blockPosition();
+            if (type == JobType.RETILL) retill = nearer(retill, candidate, from);
+            else if (expand == null || NewGround.startsBefore(
+                    site.inferredCrop.containsKey(tile), reach(tile, from),
+                    site.inferredCrop.containsKey(expand.target), reach(expand.target, from))) expand = candidate;
         }
         return new TillCandidates(retill, expand);
     }
@@ -2144,8 +2264,7 @@ public final class FarmerManager {
         if (definition == null || !plantAllowed(settings, definition)) return 0;
         SeedNeed need = seedNeed(level, village.getGraph(), settings, true, level.getGameTime());
         int count = need.established().getOrDefault(seed, 0);
-        if (definition.planting() instanceof CropPlantingStrategy.Farmland)
-            count += blankNeed(level, need.blankTiles(), definition);
+        if (CropDefinitionRegistry.spreads(definition)) count += blankNeed(level, need.blankTiles(), definition);
         return count;
     }
 
@@ -2156,7 +2275,7 @@ public final class FarmerManager {
         Map<BlockPos, FarmSite> blankTiles = new LinkedHashMap<>();
         for (FarmSite site : farms.values()) {
             for (BlockPos tile : site.tilled) {
-                if (!site.hydration.contains(tile) || isFruitSlot(site, tile)) continue;
+                if (!site.canBeSown(tile) || site.staysEmpty(tile)) continue;
                 CropDefinition desired = site.inferredCrop.get(tile);
                 if (desired == null) {
                     blankTiles.put(tile, site);
@@ -2178,7 +2297,7 @@ public final class FarmerManager {
                         .ifPresent(item -> establishedNeed.merge(item, 1, Integer::sum));
             }
             for (BlockPos tile : canTill ? site.tillable : Set.<BlockPos>of()) {
-                if (!site.everFarmland.contains(tile) || isFruitSlot(site, tile)) continue;
+                if (!site.everFarmland.contains(tile) || site.staysEmpty(tile)) continue;
                 CropDefinition desired = site.inferredCrop.get(tile);
                 if (desired == null) {
                     blankTiles.put(tile, site);
@@ -2260,7 +2379,7 @@ public final class FarmerManager {
         // available.
         if (preferredItem == null && selected == null && !blankTiles.isEmpty()) {
             for (CropDefinition definition : CropDefinitionRegistry.all()) {
-                if (!(definition.planting() instanceof CropPlantingStrategy.Farmland)) continue;
+                if (!CropDefinitionRegistry.spreads(definition)) continue;
                 Item candidate = definition.representativePlantingItem().orElse(null);
                 if (candidate == null || !plantAllowed(settings, definition)
                         || refetchBlocked(farmer.getNpcId(), candidate, now)) continue;
@@ -2279,6 +2398,41 @@ public final class FarmerManager {
             }
         }
         if (selected == null || selectedSource == null) return null;
+        return fetchJob(village, farmer, selected, selectedNeed, selectedSource, supplyRoom, now);
+    }
+
+    /**
+     * Seed for ground nobody hoed yet, once nothing else is left to do. He hoes such ground only for a seed in his
+     * pack, and {@link #seedNeed} asks for old plots only: a farmer whose pack ran out stopped for good beside a full
+     * storage. Never more than the reserve he keeps when he empties his pack, so no seed goes back and forth.
+     */
+    @Nullable
+    private Job newGroundSupplyJob(ServerLevel level, VillageManager village, NpcEntity farmer,
+                                   FarmerSettings settings, long now, int supplyRoom) {
+        Map<Item, Integer> spots = new LinkedHashMap<>();
+        for (FarmSite site : farms.values()) {
+            for (BlockPos tile : site.tillable) {
+                CropDefinition crop = site.isNewGround(tile) ? site.cropFor(tile) : null;
+                if (crop == null || !plantAllowed(settings, crop) || site.staysEmpty(tile) || !available(tile, now)
+                        || !fruitSpaceAvailable(level, site, tile, crop)) continue;
+                crop.representativePlantingItem().ifPresent(seed -> spots.merge(seed, 1, Integer::sum));
+            }
+        }
+        Item seed = NewGround.seedToFetch(spots, item -> countItem(farmer.getInventory(), item),
+                item -> !refetchBlocked(farmer.getNpcId(), item, now)
+                        && supplySource(level, village, farmer, item, now) != null).orElse(null);
+        if (seed == null) return null;
+        SupplySource stored = supplySource(level, village, farmer, seed, now);
+        int mayTake = NewGround.mayTake(stored.available(), com.alex.test.village.tokens.VillageItemOwnership
+                .isVillagerFood(new net.minecraft.world.item.ItemStack(seed)));
+        return fetchJob(village, farmer, seed, Math.min(spots.get(seed), FarmerInventory.PLANTING_RESERVE_PER_CROP),
+                new SupplySource(stored.storage(), mayTake), supplyRoom, now);
+    }
+
+    /** The walk to the storage for {@code selectedNeed} more of a planting item, with the pack's reserve filled up. */
+    @Nullable
+    private Job fetchJob(VillageManager village, NpcEntity farmer, Item selected, int selectedNeed,
+                         SupplySource selectedSource, int supplyRoom, long now) {
         int carried = countItem(farmer.getInventory(), selected);
         int stackLimit = new net.minecraft.world.item.ItemStack(selected).getMaxStackSize();
         // Sugar cane keeps no reserve: only the spots waiting for it are fetched.
@@ -2340,7 +2494,13 @@ public final class FarmerManager {
     @Nullable
     private static Candidate nearer(@Nullable Candidate current, Candidate candidate, BlockPos from) {
         if (current == null) return candidate;
-        return candidate.target.distSqr(from) < current.target.distSqr(from) ? candidate : current;
+        return reach(candidate.target, from) < reach(current.target, from) ? candidate : current;
+    }
+
+    /** How far off a tile is (squared); the one he stands on comes after those beside it, since he works from beside a tile. */
+    private static double reach(BlockPos target, BlockPos from) {
+        double off = target.distSqr(from);
+        return target.getX() == from.getX() && target.getZ() == from.getZ() ? off + 1.5 : off;
     }
 
     private static boolean cropAllowed(FarmerSettings settings, CropDefinition definition) {
@@ -2364,7 +2524,7 @@ public final class FarmerManager {
     private static CropDefinition desiredCrop(FarmSite site, BlockPos tile,
                                               Map<CropDefinition, Boolean> plantableCrops,
                                               @Nullable CropDefinition blankCrop) {
-        CropDefinition established = site.inferredCrop.get(tile);
+        CropDefinition established = site.cropFor(tile);
         return established != null
                 ? (plantableCrops.getOrDefault(established, false) ? established : null)
                 : blankCrop;
@@ -2390,7 +2550,7 @@ public final class FarmerManager {
         // fruit on untilled soil and never claims another pair's stem tile.
         Set<BlockPos> otherStems = new HashSet<>(site.fruitSpaces.keySet());
         otherStems.remove(stem);
-        return FarmSiteSurvey.chooseFruitSpace(level, site, stem, null, claimed, otherStems, Map.of());
+        return FarmSiteSurvey.chooseFruitSpace(level, site, stem, null, claimed, otherStems, FieldNumbers.NONE);
     }
 
     /** Non-fruit crops always pass; a stem needs somewhere for its fruit to grow. */
@@ -2412,10 +2572,6 @@ public final class FarmerManager {
         return count;
     }
 
-    /** Tiles held empty for pumpkin/melon fruit; never tilled or planted over. */
-    private static boolean isFruitSlot(FarmSite site, BlockPos tile) {
-        return site.isKeptForFruit(tile);
-    }
 
     private static boolean canGrowFruitAt(ServerLevel level, BlockPos stem,
                                           @Nullable BlockPos candidate) {
@@ -2435,7 +2591,7 @@ public final class FarmerManager {
             }
             case HARVEST_FRUIT, HARVEST_CANE, PLANT_CANE, FETCH_SUPPLIES,
                  BONEMEAL, COMPOST, FETCH_BONE_MEAL, FETCH_COMPOST,
-                 HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES -> false;
+                 HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES, HARVEST_WART, PLANT_WART -> false;
         };
     }
 
@@ -2457,21 +2613,13 @@ public final class FarmerManager {
                                                 boolean ordinaryFieldJob, Predicate<BlockPos> standFree) {
         if (graph == null) return null;
         boolean targetIsTilled = level.getBlockState(target.below()).is(Blocks.FARMLAND);
-        // Tilling is done from the tile beside the target (the clip drags the blade from the far
-        // end of the next block back to the farmer's feet), on tilled land when there is some;
-        // the target itself is only the last resort, when no tile beside it can be stood on.
+        // Field work is done from the tile beside the target: tilling on tilled land when there is some, planting,
+        // harvesting and bone meal on one knee, best where nothing grows; the target itself is only the last
+        // resort, when no tile beside it can be stood on.
         boolean tilling = type == JobType.TILL || type == JobType.RETILL;
-        boolean preferTarget = tilling ? false : ordinaryFieldJob
-                ? targetIsTilled && (type == JobType.PLANT || type == JobType.HARVEST
-                    || type == JobType.BONEMEAL)
-                : type == JobType.PLANT || type == JobType.PLANT_CANE;
+        boolean kneeling = type == JobType.PLANT || type == JobType.PLANT_CANE
+                || ordinaryFieldJob && targetIsTilled && (type == JobType.HARVEST || type == JobType.BONEMEAL);
         boolean fieldScoring = ordinaryFieldJob || tilling;
-        if (preferTarget) {
-            NavNode targetNode = graph.nodeAt(target.getX(), target.getY(), target.getZ());
-            if (targetNode != null && targetNode.isRoutable() && targetNode.degree() > 0) {
-                return target.immutable();
-            }
-        }
         BlockPos best = null;
         double bestScore = Double.MAX_VALUE;
         for (Direction direction : Direction.Plane.HORIZONTAL) {
@@ -2487,7 +2635,11 @@ public final class FarmerManager {
             // an empty farmland tile over a planted one, then a nearby path if
             // no farmland node is reachable. Fruit and cane keep their safer
             // path-first positioning.
-            double score = candidate.distSqr(from)
+            boolean here = candidate.getX() == from.getX() && candidate.getZ() == from.getZ();
+            double score = kneeling
+                    // Never round the block to its other side when he is beside it already (planting what he just harvested).
+                    ? here ? -1.0 : candidate.distSqr(from) + (crossesCrops ? 2.0 : 0.0) + (ground.is(Blocks.FARMLAND) ? 0.0 : 4.0)
+                    : candidate.distSqr(from)
                     + (fieldScoring
                         ? (ground.is(Blocks.FARMLAND) ? 0.0 : 100_000.0)
                             + (crossesCrops ? 1_000.0 : 0.0)
@@ -2498,7 +2650,7 @@ public final class FarmerManager {
                 bestScore = score;
             }
         }
-        if (best == null && tilling) {
+        if (best == null && (tilling || kneeling)) {
             NavNode targetNode = graph.nodeAt(target.getX(), target.getY(), target.getZ());
             if (targetNode != null && targetNode.isRoutable() && targetNode.degree() > 0) return target.immutable();
         }
@@ -2518,7 +2670,7 @@ public final class FarmerManager {
             case FETCH_BONE_MEAL, FETCH_COMPOST -> {
                 return job.plantingItem() != null;
             }
-            case HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES -> {
+            case HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES, HARVEST_WART, PLANT_WART -> {
                 return perennials.validate(level, job);
             }
             default -> {
@@ -2539,18 +2691,18 @@ public final class FarmerManager {
             // A tile can become a fruit slot after its job was handed out
             // (the plan is refreshed while the farmer walks over), so both
             // soil jobs re-check the reservation right before acting.
-            case PLANT -> site.hydration.contains(job.target()) && !isFruitSlot(site, job.target())
+            case PLANT -> site.canBeSown(job.target()) && !site.staysEmpty(job.target())
                     && level.getBlockState(job.target().below()).is(Blocks.FARMLAND) && state.isAir()
                     && validFruitSpaceForPlant(level, site, job);
             case PLANT_CANE -> FarmSiteSurvey.matchingStackDefinition(level, job.target()) != null;
-            case TILL, RETILL -> site.tillable.contains(job.target()) && !isFruitSlot(site, job.target())
+            case TILL, RETILL -> site.tillable.contains(job.target()) && !site.staysEmpty(job.target())
                     && (level.getBlockState(job.target().below()).is(Blocks.DIRT)
                     || level.getBlockState(job.target().below()).is(Blocks.GRASS_BLOCK))
                     && (state.isAir() || FarmSiteSurvey.isClearableCover(state));
             case FETCH_SUPPLIES -> job.plantingItem() != null;
             // Answered above.
             case BONEMEAL, COMPOST, FETCH_BONE_MEAL, FETCH_COMPOST,
-                 HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES -> false;
+                 HARVEST_POD, PLANT_POD, PICK_BERRIES, PLANT_BUSH, PICK_GLOW_BERRIES, HARVEST_WART, PLANT_WART -> false;
         };
     }
 
@@ -2577,19 +2729,38 @@ public final class FarmerManager {
             if (job.type() == JobType.HARVEST && job.plantingItem() != null) {
                 CropDefinition harvested = CropDefinitionRegistry.byPlantingItem(job.plantingItem());
                 if (harvested != null) {
-                    site.inferredCrop.put(job.target().immutable(), harvested);
-                    if (harvested.planting() instanceof CropPlantingStrategy.Farmland
-                            && !(harvested.maturity() instanceof CropMaturity.AttachedFruit)) {
-                        site.lastGrown.put(job.target().immutable(), harvested);
+                    CropDefinition next = harvested;
+                    if (harvested.planting() instanceof CropPlantingStrategy.Farmland) {
+                        cropNotes.harvested(job.target().asLong(), harvested.id().toString(),
+                                site.plan == null ? null : site.plan.at(job.target().asLong()));
+                        CropNotes.Note note = cropNotes.get(job.target().asLong());
+                        CropDefinition noted = note.leavesEmpty() ? null : cropById(note.crop());
+                        if (noted != null) next = noted;
+                    }
+                    site.inferredCrop.put(job.target().immutable(), next);
+                    if (next.planting() instanceof CropPlantingStrategy.Farmland
+                            && !(next.maturity() instanceof CropMaturity.AttachedFruit)) {
+                        site.lastGrown.put(job.target().immutable(), next);
                     }
                 }
+            }
+            // Before the tile is read again, or it would look like a plant nobody knows the reason of.
+            if (job.type() == JobType.PLANT && job.plantingItem() != null) {
+                CropDefinition sown = CropDefinitionRegistry.byPlantingItem(job.plantingItem());
+                if (sown != null) cropNotes.sown(job.target().asLong(), sown.id().toString());
+            }
+            // Hoed for this crop: until the next look at the field nothing else says so.
+            if (job.type() == JobType.TILL) {
+                CropDefinition meant = site.cropFor(job.target());
+                if (meant != null) site.inferredCrop.putIfAbsent(job.target().immutable(), meant);
+                cropNotes.farmerHoed(job.target().asLong());
             }
             FarmSiteSurvey.refreshTile(level, village, site, job.target());
             // A harvest can turn farmland back to dirt. The single-tile refresh
             // removes it from planted but waits for the next survey to discover
             // tillable soil, so expose this known former plot immediately.
             if (job.type() == JobType.HARVEST && site.everFarmland.contains(job.target())
-                    && site.hydration.contains(job.target())
+                    && site.canBeSown(job.target())
                     && level.getBlockState(job.target()).isAir()
                     && (level.getBlockState(job.target().below()).is(Blocks.DIRT)
                         || level.getBlockState(job.target().below()).is(Blocks.GRASS_BLOCK))) {
@@ -2633,7 +2804,7 @@ public final class FarmerManager {
 
     private static boolean isPlanting(JobType type) {
         return type == JobType.PLANT || type == JobType.PLANT_CANE
-                || type == JobType.PLANT_POD || type == JobType.PLANT_BUSH;
+                || type == JobType.PLANT_POD || type == JobType.PLANT_BUSH || type == JobType.PLANT_WART;
     }
 
     /**
@@ -2659,6 +2830,26 @@ public final class FarmerManager {
         blocked.remove(item);
         if (blocked.isEmpty()) refetchBlockedUntil.remove(farmerId);
         return false;
+    }
+
+    /** The same job from another side of its block than { tried}, or null when no other can be stood on. */
+    @Nullable
+    public Job fromAnotherSide(ServerLevel level, VillageManager village, NpcEntity farmer, Job job, Set<BlockPos> tried) {
+        long now = level.getGameTime();
+        Predicate<BlockPos> free = standFreeFor(farmer.getNpcId(), now);
+        BlockPos stand = interactionPosition(level, village.getGraph(), job.type(), job.target(), farmer.blockPosition(),
+                job.ordinaryFieldJob(), pos -> !tried.contains(pos) && free.test(pos));
+        if (stand == null) return null;
+        Job other = new Job(job.farmId(), job.type(), job.target(), stand, job.fruitSpace(), job.plantingItem(),
+                job.supplyAmount(), job.ordinaryFieldJob(), now + RESERVATION_TICKS);
+        return renewClaim(farmer.getNpcId(), other, now) ? other : null;
+    }
+
+    /** No side of it could be worked from: it waits a minute, as when no spot is found at all. */
+    public void noSideToWorkFrom(UUID farmerId, Job job, long now) {
+        recordFailure(job.target(), now);
+        retryAfter.put(job.target().asLong(), now + UNREACHABLE_RETRY_TICKS);
+        release(farmerId);
     }
 
     public void reportFailure(UUID farmerId, Job job, long now) {
@@ -2762,20 +2953,278 @@ public final class FarmerManager {
 
     /** Work that puts something where nothing grew before. */
     public static boolean breaksNewGround(JobType type) {
-        return type == JobType.TILL || type == JobType.PLANT_CANE || type == JobType.PLANT_BUSH;
+        return type == JobType.TILL || type == JobType.PLANT_CANE || type == JobType.PLANT_BUSH || type == JobType.PLANT_WART;
     }
 
-    /** A "Keep clear" area was drawn or rubbed out: the fields are drawn again on the next tick. */
-    private boolean keepClearChanged;
+    /** A "Keep clear" area was drawn or rubbed out, or a field taken away: the fields are drawn again on the next tick. */
+    private boolean fieldsChanged;
 
     /** The map's areas changed: new ground now marked "Keep clear" is let go at once, and every field is looked at again. */
     public void onKeepClearChanged(VillageManager village) {
-        keepClearChanged = true;
+        fieldsChanged = true;
         perennialRebuildPending = true;
         for (Map.Entry<UUID, Job> entry : new ArrayList<>(assignments.entrySet())) {
             Job job = entry.getValue();
             if (breaksNewGround(job.type()) && village.keepsClear(job.target())) release(entry.getKey());
         }
+    }
+
+    /** The world as {@link PlayerVisits} sees it. */
+    private static PlayerVisits.Ground ground(ServerLevel level) {
+        return new PlayerVisits.Ground() {
+            @Override
+            public PlayerVisits.Lies lies(long spot) {
+                return FarmSiteSurvey.lies(level, BlockPos.of(spot));
+            }
+
+            @Override
+            @Nullable
+            public String stands(long spot) {
+                CropDefinition crop = FarmSiteSurvey.fieldCrop(level.getBlockState(BlockPos.of(spot)).getBlock());
+                return crop == null ? null : crop.id().toString();
+            }
+        };
+    }
+
+    /**
+     * A player's own hand is breaking this block, which still stands. Only ever for a real player: blasts, mobs, trampling,
+     * machines and villagers change what stands on a plot, never what belongs there.
+     */
+    public void onPlayerBroke(ServerLevel level, BlockPos pos, BlockState state) {
+        long now = level.getGameTime();
+        BlockPos above = pos.above();
+        CropDefinition crop = FarmSiteSurvey.fieldCrop(state.getBlock());
+        if (crop != null) {
+            boolean upperHalf = state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                    && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER;
+            // A stem gives its fruit beside it: cutting the stem itself is never a harvest.
+            boolean ripe = !(crop.maturity() instanceof CropMaturity.AttachedFruit) && CropDefinitionRegistry.isMature(state, crop);
+            cropNotes.atWork.touched(pos.asLong(), now);
+            playerVisits.cut((upperHalf ? pos.below() : pos).asLong(), crop.id().toString(), ripe, ground(level), now);
+        } else if (state.is(Blocks.FARMLAND)
+                || (state.is(Blocks.DIRT) || state.is(Blocks.GRASS_BLOCK)) && cropNotes.get(above.asLong()) != null) {
+            cropNotes.atWork.touched(pos.asLong(), now);
+            playerVisits.tookGround(above.asLong(), ground(level), now);
+        } else {
+            playerVisits.touched(pos.asLong(), now);
+            playerVisits.touched(above.asLong(), now);
+        }
+    }
+
+    /**
+     * A player's own hand put this block here, hoed it or changed it with something else in the hand; the new block is
+     * already in the world. Bone meal comes past here too, so a crop only counts as planted where another block was.
+     */
+    public void onPlayerPlaced(ServerLevel level, BlockPos pos, BlockState previous) {
+        long now = level.getGameTime();
+        BlockPos above = pos.above();
+        BlockState placed = level.getBlockState(pos);
+        // A tall plant's note is that of its lower half.
+        if (placed.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && placed.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) return;
+        CropDefinition crop = FarmSiteSurvey.fieldCrop(placed.getBlock()), before = FarmSiteSurvey.fieldCrop(previous.getBlock());
+        if (crop == null && before != null) {
+            // Nothing can be built where a crop stands: bone meal has made it something else (a torchflower's flower).
+            playerVisits.touched(pos.asLong(), now);
+        } else if (crop != null && before != crop) {
+            cropNotes.atWork.touched(pos.asLong(), now);
+            cropNotes.planted(pos.asLong(), crop.id().toString());
+            playerVisits.planted(pos.asLong(), crop.id().toString(), now);
+        } else if (placed.is(Blocks.FARMLAND)) {
+            cropNotes.playerHoed(above.asLong(), cropNotes.atWork.touched(pos.asLong(), now));
+            playerVisits.touched(above.asLong(), now);
+        } else if (crop == null && !FarmSiteSurvey.isAnyFruitBlock(placed.getBlock())
+                && (level.getBlockState(pos.below()).is(Blocks.FARMLAND) || cropNotes.get(pos.asLong()) != null)) {
+            playerVisits.tookGround(pos.asLong(), ground(level), now);
+        } else if (cropNotes.get(above.asLong()) != null && !placed.is(Blocks.DIRT) && !placed.is(Blocks.GRASS_BLOCK)) {
+            playerVisits.tookGround(above.asLong(), ground(level), now);
+        } else {
+            playerVisits.touched(pos.asLong(), now);
+            playerVisits.touched(above.asLong(), now);
+        }
+    }
+
+    /** What the player did in a field counts once they have left it alone for a while ({@link PlayerVisits}). */
+    private void judgeVisits(ServerLevel level, @Nullable VillageManager village, long now, boolean atOnce) {
+        if (playerVisits.isEmpty()) return;
+        int underWay = playerVisits.size();
+        notesChanged(level, village, now, playerVisits.judge(ground(level), now, atOnce));
+        if (playerVisits.size() == underWay) return;
+        // Perhaps a field was taken away for the new bed a player made before.
+        notesChanged(level, village, now, MovedFields.lay(cropNotes, ground(level), now));
+        // What waited for the player to finish is work again.
+        noJobWaits.clear();
+        if (village != null) village.markPersistentDataDirty();
+    }
+
+    /** The day it was when last looked, to see a new one begin; -1 before the first look. */
+    private long today = -1;
+
+    /** What was left alone for a player's sake is work again once the player has gone, or the wait is over. */
+    private void endWaits(ServerLevel level, VillageManager village, long now) {
+        long day = level.getDayTime() / 24_000L;
+        boolean morning = today >= 0 && day != today;
+        today = day;
+        if (morning) cropNotes.morning = now;
+        boolean free = cropNotes.atWork.letGo(now);
+        if (free) {
+            Set<Long> laid = MovedFields.lay(cropNotes, ground(level), now);
+            notesChanged(level, village, now, laid);
+            if (!laid.isEmpty()) village.markPersistentDataDirty();
+        }
+        for (FarmSite site : List.copyOf(farms.values())) {
+            if (now < site.lookAgainAt && !(morning && !site.waiting.isEmpty())) continue;
+            site.lookAgainAt = Long.MAX_VALUE;
+            // Before a farmer asks: one who still finds nothing does not ask again for a minute.
+            readNow(level, village, site, now);
+            free = true;
+        }
+        if (free) noJobWaits.clear();
+    }
+
+    private void readNow(ServerLevel level, VillageManager village, FarmSite site, long now) {
+        if (site.anchors.stream().noneMatch(level::hasChunkAt)) return;
+        dirtySites.remove(site.id);
+        surveySite(level, village, site, now);
+    }
+
+    /** What belongs on these spots is something else now: the fields around them are read again. */
+    private void notesChanged(ServerLevel level, @Nullable VillageManager village, long now, Set<Long> changed) {
+        Set<FarmSite> touched = new LinkedHashSet<>();
+        for (long spot : changed) {
+            BlockPos feet = BlockPos.of(spot);
+            for (FarmSite site : farms.values()) {
+                if (!site.box().reaches(feet, 2, 2)) continue;
+                site.forget(feet);
+                touched.add(site);
+            }
+            if (!cropNotes.leftAlone(spot)) continue;
+            soilMemory.forgetAround(feet.getX(), feet.getY(), feet.getZ());
+            fieldsChanged = true;
+        }
+        // Read at once, not in a second: until then nobody knows what goes there, and a quick farmer sows the wrong seed.
+        // Not when the game closes ({@code village} null): every field is read after the next start anyway.
+        if (village != null) for (FarmSite site : touched) {
+            dirtySites.remove(site.id);
+            // Even when it was read in this very tick: that was with the old notes.
+            if (site.anchors.stream().anyMatch(level::hasChunkAt)) surveySite(level, village, site, now);
+            refreshAndValidate(level, village, site, now);
+        }
+    }
+
+    /** Before the time the village slept is worked out: the player who left has long finished. */
+    public void settleVisits(ServerLevel level, VillageManager village) {
+        long now = level.getGameTime();
+        judgeVisits(level, village, now, false);
+        endWaits(level, village, now);
+        for (FarmSite site : farms.values()) if (site.blank) site.waiting.clear();
+        chooseForBlankFields(level, village, now);
+    }
+
+    /**
+     * A hoed field in which nobody planted anything gets one crop: one that is waited for on the Stock tab, else the
+     * food the village has least of, with seed enough ({@link BlankField}). A plant of the player's own ends that.
+     */
+    private void chooseForBlankFields(ServerLevel level, VillageManager village, long now) {
+        List<BlankField.Crop> crops = null;
+        for (FarmSite site : List.copyOf(farms.values())) {
+            if (plotsWithoutCrop(site) == 0) continue;
+            // Hoed a moment ago: only a look at the whole field can say what goes there.
+            if (dirtySites.contains(site.id)) readNow(level, village, site, now);
+            int plots = site.blank && site.plan != null ? plotsWithoutCrop(site) : 0;
+            if (plots == 0) continue;
+            if (crops == null) crops = cropsForBlankField(level, village, now);
+            String crop = BlankField.choose(crops, plots);
+            if (crop == null) return; // no seed that may be sown
+            cropNotes.choose(site.plan.blank(), crop);
+            // The soil around it and the places for its fruit go by that crop too.
+            readNow(level, village, site, now);
+        }
+    }
+
+    /** Plots, hoed or gone back to dirt, that could be sown if only somebody knew with what. */
+    private static int plotsWithoutCrop(FarmSite site) {
+        int count = 0;
+        for (Set<BlockPos> ground : List.of(site.tilled, site.tillable)) for (BlockPos plot : ground) {
+            if (!site.inferredCrop.containsKey(plot) && site.everFarmland.contains(plot) && site.canBeSown(plot)
+                    && !site.staysEmpty(plot)) count++;
+        }
+        return count;
+    }
+
+    private List<BlankField.Crop> cropsForBlankField(ServerLevel level, VillageManager village, long now) {
+        Map<CropDefinition, Boolean> plantable = villagePlanting(level, village, now).crops();
+        if (!plantable.containsValue(true)) return List.of();
+        List<StorageBuilding> storages = new ArrayList<>();
+        for (Building building : village.getBuildings()) {
+            if (building instanceof StorageBuilding storage && storage.isValid()) storages.add(storage);
+        }
+        Map<Item, Integer> ordered = new HashMap<>();
+        StockReserves reserves = StockReserves.get(level.getServer());
+        for (StockReserves.Row row : reserves.rows(village.getVillageId())) {
+            int units = row.once() ? row.toMake() : reserves.shortfall(village, level, row.item);
+            if (units <= 0) continue;
+            ordered.merge(row.item, units, Integer::sum);
+            StockOrderStatus.unitCost(row.item).forEach((item, count) -> ordered.merge(item, units * count, Integer::sum));
+        }
+        Set<Item> cooked = new HashSet<>();
+        CookActivity.recipes().forEach(recipe -> cooked.addAll(recipe.inputsPerBatch().keySet()));
+        List<BlankField.Crop> crops = new ArrayList<>();
+        for (Map.Entry<CropDefinition, Boolean> may : plantable.entrySet()) {
+            CropDefinition crop = may.getKey();
+            Item seed = crop.representativePlantingItem().orElse(null);
+            if (!may.getValue() || seed == null || !CropDefinitionRegistry.spreads(crop)) continue;
+            Item product = productOf(level, crop, seed);
+            int seeds = 0, has = 0;
+            for (StorageBuilding storage : storages) {
+                seeds += storage.countItem(level, seed);
+                has += storage.countItem(level, product);
+            }
+            for (var model : village.getVillagers()) {
+                NpcEntity npc = model.puppet();
+                if (npc != null && npc.isAlive() && npc.getProfession() == Profession.FARMER) seeds += countItem(npc.getInventory(), seed);
+            }
+            // Melon and pumpkin seeds can be made of the fruit.
+            if (FarmerSeedCrafting.fruitFor(seed) != null) seeds += FarmerSeedCrafting.seedsFrom(seed, has);
+            for (FarmSite site : farms.values()) for (CropDefinition grown : site.lastGrown.values()) if (grown == crop) has++;
+            // Melons and pumpkins take twice the ground and an empty plot beside every stem: only when somebody waits for them.
+            boolean food = !(crop.maturity() instanceof CropMaturity.AttachedFruit) && (cooked.contains(product)
+                    || com.alex.test.village.tokens.VillageItemOwnership.isVillagerFood(new net.minecraft.world.item.ItemStack(product)));
+            crops.add(new BlankField.Crop(crop.id().toString(), ordered.getOrDefault(product, 0), food, has, seeds));
+        }
+        return crops;
+    }
+
+    /** What is harvested besides the seed; the seed itself for a carrot or potato. */
+    private static Item productOf(ServerLevel level, CropDefinition crop, Item seed) {
+        Item fruit = FarmerSeedCrafting.fruitFor(seed);
+        if (fruit != null) return fruit;
+        // Before the drops are asked: now and then a potato plant gives a poisonous one too.
+        if (com.alex.test.village.tokens.VillageItemOwnership.isVillagerFood(new net.minecraft.world.item.ItemStack(seed))) return seed;
+        if (!(seed instanceof net.minecraft.world.item.BlockItem planted)
+                || !(planted.getBlock() instanceof net.minecraft.world.level.block.CropBlock block)) return seed;
+        for (net.minecraft.world.item.ItemStack drop : net.minecraft.world.level.block.Block.getDrops(
+                block.getStateForAge(block.getMaxAge()), level, BlockPos.ZERO, null)) if (!drop.is(seed)) return drop.getItem();
+        return seed;
+    }
+
+    /**
+     * What was done on this plot while nobody was near, for its note.
+     *
+     * @param stood what stood there when the player left
+     * @param sown  the first crop sown there since
+     * @param cut   the last crop cut ripe there since
+     */
+    public void workedAway(BlockPos plot, @Nullable CropDefinition stood, @Nullable CropDefinition sown,
+                           @Nullable CropDefinition cut) {
+        if (stood != null) cropNotes.found(plot.asLong(), stood.id().toString());
+        if (sown != null) cropNotes.sown(plot.asLong(), sown.id().toString());
+        if (cut != null) cropNotes.harvested(plot.asLong(), cut.id().toString());
+    }
+
+    /** How many plots there are of each kind of note, for the test kit. */
+    public Map<String, Integer> noteCounts() {
+        return cropNotes.count();
     }
 
     /** Immediately invalidates ownership touched by a live block-change event. */
@@ -2792,6 +3241,132 @@ public final class FarmerManager {
      */
     public void onBlockPlaced(@Nullable ServerLevel level, BlockPos pos) {
         onBlockChanged(level, pos);
+        if (level != null) noteNewGround(level, pos);
+    }
+
+    /**
+     * Farmland or a crop where no field has any yet: the chunk is looked at soon, instead of when the sweep comes by
+     * (a lap takes minutes). The place event covers a player's hoe as well as seeds; it also fires for a farmer's own
+     * planting, without a player, so his ground must count as known. A farm too deep for the scan is
+     * {@link FarmDepthMemory}'s.
+     */
+    private void noteNewGround(ServerLevel level, BlockPos pos) {
+        noteNewGround(level, pos, newGround);
+    }
+
+    private void noteNewGround(ServerLevel level, BlockPos pos, QuietWait<ChunkKey> looks) {
+        ObservationType type = observationType(level, pos);
+        if (type == null || type == ObservationType.WATER || type == ObservationType.FRUIT) return;
+        boolean needsWater = type == ObservationType.FARMLAND || type == ObservationType.CROP
+                || type == ObservationType.STEM || type == ObservationType.CANE;
+        if (needsWater ? inKnownField(type, pos) : perennials.covers(pos)) return;
+        if (!inScanDepth(level, pos)) return;
+        long now = level.getGameTime();
+        looks.note(new ChunkKey(pos.getX() >> 4, pos.getZ() >> 4), now);
+        if (!needsWater) return;
+        // Its water may lie across a chunk border, and may have been there unseen.
+        for (int dx = -4; dx <= 4; dx += 8) {
+            for (int dz = -4; dz <= 4; dz += 8) {
+                looks.note(new ChunkKey(pos.getX() + dx >> 4, pos.getZ() + dz >> 4), now);
+            }
+        }
+    }
+
+    /** Whether a look at the chunk would see this block at all. */
+    private static boolean inScanDepth(ServerLevel level, BlockPos pos) {
+        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ()) + 1;
+        return pos.getY() <= top && pos.getY() >= top - SURFACE_SCAN_DEPTH;
+    }
+
+    /**
+     * The game changed this block; who did it is not known. It may come in the middle of a farmer's own work or of any
+     * loop here, so it is only written down. What it means is asked on the next tick ({@link #lookAtChangedGround}).
+     */
+    public void noteChangedGround(BlockPos pos, GroundChange change) {
+        changedGround.note(pos.getX(), pos.getY(), pos.getZ(), change);
+    }
+
+    /**
+     * Marks what lies round the changed places to be looked at again, sooner than the slow round would. Only that: no
+     * job is taken from a farmer (his own hoeing and cutting comes past here too, a tick after {@link #reportSuccess}
+     * booked it), and what the look finds is decided as ever.
+     */
+    private void lookAtChangedGround(ServerLevel level, long now) {
+        for (long key : changedGround.takeChunks()) {
+            ChunkKey chunk = new ChunkKey((int) (key >> 32), (int) key);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    soilMemory.forgetChunk(FarmNotesByChunk.chunkKey(chunk.x() + dx << 4, chunk.z() + dz << 4));
+                }
+            }
+            for (FarmSite site : farms.values()) {
+                FarmSite.Box box = site.box();
+                if (box.minX() - 6 >> 4 <= chunk.x() && box.maxX() + 6 >> 4 >= chunk.x()
+                        && box.minZ() - 6 >> 4 <= chunk.z() && box.maxZ() + 6 >> 4 >= chunk.z()) dirtySites.add(site.id);
+            }
+            changedChunks.note(chunk, now);
+        }
+        for (ChangedGround.Place place : changedGround.take(CHANGES_PER_TICK)) {
+            BlockPos pos = BlockPos.of(place.pos());
+            if (!level.hasChunkAt(pos)) continue; // the slow round comes by once it is loaded
+            boolean water = place.change() == GroundChange.WATER;
+            boolean nearField = false;
+            for (FarmSite site : farms.values()) {
+                // A field reads two blocks past its plants, and those are wet up to four from their water.
+                if (!mayAffectSite(pos, site, water ? 6 : 2, 2)) continue;
+                dirtySites.add(site.id);
+                nearField = true;
+            }
+            if (perennials.covers(pos) || perennials.isTendedLog(pos)) perennials.onBlockPlaced(level, pos);
+            // A crop that is gone leaves the soil's answer standing, or a tiny field would be let go between the
+            // harvest and the next seed.
+            if (water || nearField && place.change() == GroundChange.BUILT) {
+                soilMemory.forgetAround(pos.getX(), pos.getY(), pos.getZ());
+            }
+            ChunkKey chunk = new ChunkKey(pos.getX() >> 4, pos.getZ() >> 4);
+            if (newGround.holds(chunk)) continue; // a player's own hand, told by its event as well
+            if (!water) {
+                if (!growsOn(level, pos)) noteNewGround(level, pos, changedChunks);
+            } else if ((nearField || hoedNear(level, pos)) && inScanDepth(level, pos)) {
+                changedChunks.note(chunk, now);
+            }
+        }
+    }
+
+    /** The next piece of a cane or a vine: growth has its own event, and unlooked-after cane grows all the time. */
+    private static boolean growsOn(ServerLevel level, BlockPos pos) {
+        CropDefinition plant = CropDefinitionRegistry.byCropBlock(level.getBlockState(pos).getBlock());
+        if (plant == null) return false;
+        BlockPos from = plant.planting() instanceof CropPlantingStrategy.NearWater ? pos.below()
+                : plant.planting() instanceof CropPlantingStrategy.Hanging ? pos.above() : null;
+        return from != null && plant.matchesCropBlock(level.getBlockState(from).getBlock());
+    }
+
+    /** Hoed soil that water here would wet, in a field or not. */
+    private static boolean hoedNear(ServerLevel level, BlockPos water) {
+        BlockPos.MutableBlockPos soil = new BlockPos.MutableBlockPos();
+        for (int dx = -FarmSoilMemory.REACH; dx <= FarmSoilMemory.REACH; dx++) {
+            for (int dz = -FarmSoilMemory.REACH; dz <= FarmSoilMemory.REACH; dz++) {
+                for (int dy = -1; dy <= 0; dy++) {
+                    soil.setWithOffset(water, dx, dy, dz);
+                    if (level.hasChunkAt(soil) && level.getBlockState(soil).is(Blocks.FARMLAND)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Exactly this tile, not "near a field": a new bed is often laid out beside an old one. */
+    private boolean inKnownField(ObservationType type, BlockPos pos) {
+        // Farmland is noted by its own block, everything else by the block that stands on it.
+        BlockPos feet = type == ObservationType.FARMLAND ? pos.above() : pos;
+        for (FarmSite site : farms.values()) {
+            if (site.stackPlantable.containsKey(feet)) return true;
+            if (!site.cropField && type != ObservationType.CANE) continue; // a lone hoed block is no field yet
+            if (site.anchors.contains(feet) || site.anchors.contains(feet.below())
+                    || site.everFarmland.contains(feet)) return true;
+        }
+        return false;
     }
 
     private void onBlockChanged(@Nullable ServerLevel placedIn, BlockPos pos) {
@@ -2921,10 +3496,17 @@ public final class FarmerManager {
 
     /** Includes the hydration footprint and divider columns around a site's water. */
     private static boolean mayAffectSite(BlockPos pos, FarmSite site) {
+        return mayAffectSite(pos, site, 8, 3);
+    }
+
+    /** @param side how far from a plant or plot still counts, up to 8 */
+    private static boolean mayAffectSite(BlockPos pos, FarmSite site, int side, int height) {
+        // Asked for every changed block of the village. A field's water lies within 4 of an anchor, so it is inside too.
+        if (!site.box().reaches(pos, 8, 3)) return false;
         for (BlockPos anchor : site.anchors) {
-            if (Math.abs(pos.getX() - anchor.getX()) <= 8
-                    && Math.abs(pos.getZ() - anchor.getZ()) <= 8
-                    && Math.abs(pos.getY() - anchor.getY()) <= 3) return true;
+            if (Math.abs(pos.getX() - anchor.getX()) <= side
+                    && Math.abs(pos.getZ() - anchor.getZ()) <= side
+                    && Math.abs(pos.getY() - anchor.getY()) <= height) return true;
         }
         for (BlockPos water : site.water) {
             if (Math.abs(pos.getX() - water.getX()) <= 4
@@ -2947,11 +3529,25 @@ public final class FarmerManager {
     }
 
     public void clear() {
+        startOver();
+        cropNotes.clear();
+    }
+
+    /**
+     * Forgets all that is read from the world, for a village whose map is drawn anew (its Town Hall's sign was moved).
+     * What belongs on the plots cannot be read again and stays.
+     */
+    public void startOver() {
         clearAssignments();
+        playerVisits.clear();
+        newGround.clear();
+        changedGround.clear();
+        changedChunks.clear();
         observations.clear();
         notesByChunk.sortAgain(List.of());
         farms.clear();
         dirtySites.clear();
+        readAgain.clear();
         scanChunks.clear();
         chunkScan = null;
         soilMemory.forgetAll();
@@ -2990,11 +3586,16 @@ public final class FarmerManager {
      * Server shutdown clears runtime state before the world is saved. Keep
      * what {@link #saveState} would have written, including jobs that farmer
      * entities release while unloading, so the save still carries it.
+     *
+     * @return whether a player was still busy in a field, so the notes have changed
      */
-    public void clearForShutdown() {
+    public boolean clearForShutdown(@Nullable ServerLevel level) {
+        boolean judged = level != null && !playerVisits.isEmpty();
+        if (judged) judgeVisits(level, null, level.getGameTime(), true);
         CompoundTag snapshot = saveState();
         clear();
         shutdownSnapshot = snapshot;
+        return judged;
     }
 
     private void expireAssignments(VillageManager village, long now) {
@@ -3036,8 +3637,8 @@ public final class FarmerManager {
      * it expires, so a busy field costs one survey a second rather than one a
      * tick. Jobs re-check the live block before acting, so the short lag is safe.
      */
-    private void validateDirtyFarm(ServerLevel level, VillageManager village, long now) {
-        if (dirtySites.isEmpty()) return;
+    private boolean validateDirtyFarm(ServerLevel level, VillageManager village, long now) {
+        if (dirtySites.isEmpty()) return false;
         Iterator<UUID> iterator = dirtySites.iterator();
         while (iterator.hasNext()) {
             FarmSite site = farms.get(iterator.next());
@@ -3048,6 +3649,24 @@ public final class FarmerManager {
             if (now - site.lastValidation < DIRTY_REVALIDATION_COOLDOWN_TICKS) continue;
             iterator.remove();
             refreshAndValidate(level, village, site, now);
+            return true;
+        }
+        return false;
+    }
+
+    /** Reads one field the last redraw kept as it was ({@link #readAgain}), and drops jobs that are no longer in it. */
+    private void readOneAgain(ServerLevel level, VillageManager village, long now) {
+        while (!readAgain.isEmpty()) {
+            UUID id = readAgain.iterator().next();
+            FarmSite site = farms.get(id);
+            if (site == null) {
+                readAgain.remove(id);
+                continue;
+            }
+            surveySite(level, village, site, now); // takes it off the list
+            for (Map.Entry<UUID, Job> entry : new ArrayList<>(site.activeJobs.entrySet())) {
+                if (!site.covers(entry.getValue().target())) release(entry.getKey());
+            }
             return;
         }
     }
@@ -3143,11 +3762,11 @@ public final class FarmerManager {
                 ripe[why]++;
             }
             for (BlockPos tile : site.tilled) {
-                if (isFruitSlot(site, tile)) continue;
+                if (site.staysEmpty(tile)) continue;
                 empty[!level.hasChunkAt(tile) ? 5 : skipKind(tile, farmer, now, holders)]++;
             }
             for (BlockPos tile : site.tillable) {
-                if (isFruitSlot(site, tile)) continue;
+                if (site.staysEmpty(tile)) continue;
                 bare[!level.hasChunkAt(tile) ? 5 : skipKind(tile, farmer, now, holders)]++;
             }
         }
@@ -3218,13 +3837,13 @@ public final class FarmerManager {
                 for (BlockPos tile : plots) {
                     // Only plots the job picker would hand out: not another farmer's, not in a wait
                     // after failed walks (docs/features/farmer/2026-12-04-farmer-empty-work-sessions.plan.md).
-                    if (isFruitSlot(site, tile) || !available(tile, now)) continue;
-                    CropDefinition crop = site.inferredCrop.get(tile);
+                    if (!site.canBeSown(tile) || site.staysEmpty(tile) || !available(tile, now)) continue;
+                    CropDefinition crop = site.cropFor(tile);
                     if (crop == null) {
                         if (blankChecked) continue;
                         blankChecked = true;
                         for (CropDefinition blank : CropDefinitionRegistry.all()) {
-                            if (blank.planting() instanceof CropPlantingStrategy.Farmland
+                            if (CropDefinitionRegistry.spreads(blank)
                                     && plantAllowed(settings, blank)
                                     && hasPlantingSupply(level, village, farmer, blank, now)) return true;
                         }
@@ -3286,13 +3905,13 @@ public final class FarmerManager {
             if (!planting) continue;
             for (BlockPos tile : site.tilled) {
                 if (emptyNoSeed) break;
-                if (isFruitSlot(site, tile)) continue;
+                if (!site.canBeSown(tile) || site.staysEmpty(tile)) continue;
                 if (Boolean.FALSE.equals(seedFor(level, village, farmer, settings, site, tile, seeds))) emptyNoSeed = true;
             }
             if (!settings.tilling()) continue;
             for (BlockPos tile : site.tillable) {
                 if (bareWithSeed && bareNoSeed) break;
-                if (isFruitSlot(site, tile)) continue;
+                if (site.staysEmpty(tile)) continue;
                 Boolean seed = seedFor(level, village, farmer, settings, site, tile, seeds);
                 if (Boolean.TRUE.equals(seed)) bareWithSeed = true;
                 else if (seed != null) bareNoSeed = true;
@@ -3368,14 +3987,14 @@ public final class FarmerManager {
     @Nullable
     private Boolean seedFor(ServerLevel level, VillageManager village, NpcEntity farmer, FarmerSettings settings,
                             FarmSite site, BlockPos tile, Map<CropDefinition, Boolean> seeds) {
-        CropDefinition crop = site.inferredCrop.get(tile);
+        CropDefinition crop = site.cropFor(tile);
         if (crop != null) {
             if (!plantAllowed(settings, crop)) return null;
             return seeds.computeIfAbsent(crop, c -> hasSeedOrFruit(level, village, farmer, c));
         }
         Boolean any = null;
         for (CropDefinition blank : CropDefinitionRegistry.all()) {
-            if (!(blank.planting() instanceof CropPlantingStrategy.Farmland) || !plantAllowed(settings, blank)) continue;
+            if (!CropDefinitionRegistry.spreads(blank) || !plantAllowed(settings, blank)) continue;
             if (seeds.computeIfAbsent(blank, c -> hasSeedOrFruit(level, village, farmer, c))) return true;
             any = false;
         }
@@ -3535,18 +4154,20 @@ public final class FarmerManager {
      * @param cane        every sugar cane block the scans saw (bases have no cane below)
      * @param berries     sweet berry bushes the scans saw
      * @param glowBerries glow berry vines the scans saw
+     * @param wart        nether wart the scans saw, and bare soul sand of its patches
      * @param pods        cocoa spots a farmer can reach, with the face of the log each hangs from
      */
     public record AwayField(Set<BlockPos> tiles, Map<BlockPos, CropDefinition> crops,
                             Map<BlockPos, BlockPos> fruitSpaces, Set<BlockPos> cane, Set<BlockPos> berries,
-                            Set<BlockPos> glowBerries, Map<BlockPos, Direction> pods) {}
+                            Set<BlockPos> glowBerries, Set<BlockPos> wart, Map<BlockPos, Direction> pods) {}
 
     public AwayField awayField() {
         Set<BlockPos> tiles = new LinkedHashSet<>();
         Map<BlockPos, CropDefinition> crops = new HashMap<>();
         Map<BlockPos, BlockPos> fruitSpaces = new LinkedHashMap<>();
-        Set<BlockPos> keptForFruit = new HashSet<>();
+        Set<BlockPos> keptForFruit = new HashSet<>(), waiting = new HashSet<>();
         for (FarmSite site : farms.values()) {
+            waiting.addAll(site.waiting);
             tiles.addAll(site.everFarmland);
             tiles.addAll(site.tilled);
             tiles.addAll(site.planted);
@@ -3559,23 +4180,29 @@ public final class FarmerManager {
             keptForFruit.addAll(site.fruitSpaces.values());
         }
         tiles.removeAll(keptForFruit);
+        // Plots a player wants empty; what stands on one all the same is cut like any other.
+        tiles.removeIf(tile -> (waiting.contains(tile) || cropNotes.staysEmpty(tile.asLong()))
+                && farms.values().stream().noneMatch(site -> site.planted.contains(tile)));
         Set<BlockPos> cane = new LinkedHashSet<>();
         Set<BlockPos> berries = new LinkedHashSet<>();
         Set<BlockPos> glowBerries = new LinkedHashSet<>();
+        Set<BlockPos> wart = perennials.awayWartSpots();
         for (Observation observation : observations.values()) {
             switch (observation.type()) {
                 case CANE -> cane.add(observation.pos());
                 case BERRY -> berries.add(observation.pos());
                 case GLOW_BERRY -> glowBerries.add(observation.pos());
+                case WART -> wart.add(observation.pos());
                 default -> { }
             }
         }
-        return new AwayField(tiles, crops, fruitSpaces, cane, berries, glowBerries, perennials.awayPods());
+        wart.removeAll(perennials.wartOutOfReach());
+        return new AwayField(tiles, crops, fruitSpaces, cane, berries, glowBerries, wart, perennials.awayPods());
     }
 
     /**
-     * One field or patch as the village map reads it. These are the live sets, not copies: read them at once and
-     * keep none of them. {@code stacks} are the lowest blocks of stacked crops (sugar cane).
+     * One field or patch as the village map and the druids read it. These are the live sets, not copies: read them at
+     * once and keep none of them. {@code stacks} are the lowest blocks of stacked crops (sugar cane).
      */
     public record FieldLook(UUID id, Set<BlockPos> tilled, Set<BlockPos> planted, Set<BlockPos> mature,
                             Set<BlockPos> watered, Set<BlockPos> stacks,
@@ -3613,13 +4240,24 @@ public final class FarmerManager {
         return best;
     }
 
+    public boolean hasFields() {
+        return !farms.isEmpty();
+    }
+
     /** Shows every field and patch to {@code reader},
  without copying anything ({@link #snapshots} copies it all). */
     public void lookAtFields(java.util.function.Consumer<FieldLook> reader) {
+        fieldLooks().forEach(reader);
+    }
+
+    /** {@link #lookAtFields} as a list, for a loop that ends early. */
+    public List<FieldLook> fieldLooks() {
+        List<FieldLook> looks = new ArrayList<>(farms.size());
         for (FarmSite site : farms.values()) {
-            reader.accept(new FieldLook(site.id, site.tilled, site.planted, site.mature, site.hydration,
+            looks.add(new FieldLook(site.id, site.tilled, site.planted, site.mature, site.hydration,
                     site.stackBases.keySet(), site.lastGrown, site.inferredCrop, site.activeJobs.keySet()));
         }
+        return looks;
     }
 
     public Collection<FarmSnapshot> snapshots() {
@@ -3678,12 +4316,24 @@ public final class FarmerManager {
     private static final String TAG_SCAN_CURSOR = "scanCursor";
     private static final String TAG_VALIDATION_CURSOR = "validationCursor";
     private static final String TAG_PERENNIALS = "perennials";
+    private static final String TAG_NOTES = "cropNotes";
+    private static final String TAG_CROPS = "crops";
+    private static final String TAG_SPOTS = "spots";
+    private static final String TAG_SAYS = "says";
+    private static final String TAG_LEFT_ALONE = "leftAlone";
+    /** Plots a player hoed in the last three days, and the first tick of the visit each belongs to. */
+    private static final String TAG_HOED = "hoed", TAG_HOED_AT = "hoedAt", TAG_FARMERS_OWN = "farmersOwn";
+    /** The new bed that got the crops of a field taken away. */
+    private static final String TAG_LAID_ON = "laidOn";
+    private static final String TAG_TAKEN_AWAY = "takenAway";
+    private static final String TAG_AT = "at";
 
     /**
      * Everything needed to continue after a reload exactly where the farms
      * left off: discovered tiles, each farm's memory (reverted farmland,
-     * intended crops, what last grew on each tile, fruit slots) and each
-     * farmer's in-progress job.
+     * intended crops, what last grew on each tile, fruit slots), what belongs
+     * on each plot, and each farmer's in-progress job. The farms' own memory
+     * is still written whole beside the notes, for the version before them.
      */
     public CompoundTag saveState() {
         if (shutdownSnapshot != null) return shutdownSnapshot.copy();
@@ -3705,6 +4355,7 @@ public final class FarmerManager {
         ListTag farmsTag = new ListTag();
         for (FarmSite site : farms.values()) farmsTag.add(writeSite(site));
         tag.put(TAG_FARMS, farmsTag);
+        tag.put(TAG_NOTES, writeNotes(cropNotes.save()));
 
         ListTag jobsTag = new ListTag();
         for (Map.Entry<UUID, Job> entry : assignments.entrySet()) {
@@ -3863,6 +4514,8 @@ public final class FarmerManager {
             farms.put(site.id, site);
             restoredSites.put(site.id, false);
         }
+        if (tag.contains(TAG_NOTES)) cropNotes.load(readNotes(tag.getCompound(TAG_NOTES)));
+        else for (FarmSite site : farms.values()) firstNotes(site);
 
         ListTag jobsTag = tag.getList(TAG_ASSIGNMENTS, Tag.TAG_COMPOUND);
         for (int i = 0; i < jobsTag.size(); i++) {
@@ -3922,7 +4575,7 @@ public final class FarmerManager {
         // Patches are rebuilt from the pod memory and the saved observations
         // once the first chunk scan reports a change; ask for one now.
         if (observations.values().stream().anyMatch(o -> o.type() == ObservationType.COCOA
-                || o.type() == ObservationType.BERRY || o.type() == ObservationType.GLOW_BERRY) || !tag.getCompound(TAG_PERENNIALS).isEmpty()) {
+                || o.type() == ObservationType.BERRY || o.type() == ObservationType.GLOW_BERRY || o.type() == ObservationType.WART) || !tag.getCompound(TAG_PERENNIALS).isEmpty()) {
             perennialRebuildPending = true;
         }
     }
@@ -3986,10 +4639,84 @@ public final class FarmerManager {
         return tag;
     }
 
+    private static CompoundTag writeNotes(CropNotes.Saved notes) {
+        CompoundTag tag = writeCropSpots(notes.crops(), notes.spots(), notes.says());
+        tag.putLongArray(TAG_LEFT_ALONE, notes.leftAlone());
+        tag.putLongArray(TAG_HOED, notes.hoed());
+        tag.putLongArray(TAG_HOED_AT, notes.hoedAt());
+        tag.putLongArray(TAG_FARMERS_OWN, notes.farmersOwn());
+        ListTag takenAway = new ListTag();
+        for (CropNotes.TakenAway field : notes.takenAway()) {
+            List<String> crops = new ArrayList<>(new LinkedHashSet<>(field.crops().values()));
+            long[] spots = new long[field.crops().size()];
+            int[] says = new int[spots.length];
+            int next = 0;
+            for (Map.Entry<Long, String> plot : field.crops().entrySet()) {
+                spots[next] = plot.getKey();
+                says[next++] = crops.indexOf(plot.getValue());
+            }
+            CompoundTag fieldTag = writeCropSpots(crops, spots, says);
+            fieldTag.putLong(TAG_AT, field.at());
+            fieldTag.putLongArray(TAG_LAID_ON, field.laidOn().stream().mapToLong(Long::longValue).toArray());
+            takenAway.add(fieldTag);
+        }
+        tag.put(TAG_TAKEN_AWAY, takenAway);
+        return tag;
+    }
+
+    private static CompoundTag writeCropSpots(List<String> crops, long[] spots, int[] says) {
+        CompoundTag tag = new CompoundTag();
+        ListTag names = new ListTag();
+        for (String crop : crops) names.add(StringTag.valueOf(crop));
+        tag.put(TAG_CROPS, names);
+        tag.putLongArray(TAG_SPOTS, spots);
+        tag.putIntArray(TAG_SAYS, says);
+        return tag;
+    }
+
+    private static CropNotes.Saved readNotes(CompoundTag tag) {
+        List<CropNotes.TakenAway> takenAway = new ArrayList<>();
+        ListTag fields = tag.getList(TAG_TAKEN_AWAY, Tag.TAG_COMPOUND);
+        for (int i = 0; i < fields.size(); i++) {
+            CompoundTag field = fields.getCompound(i);
+            List<String> crops = readCropNames(field);
+            long[] spots = field.getLongArray(TAG_SPOTS);
+            int[] says = field.getIntArray(TAG_SAYS);
+            Map<Long, String> plots = new HashMap<>();
+            for (int plot = 0; plot < Math.min(spots.length, says.length); plot++) {
+                if (says[plot] >= 0 && says[plot] < crops.size()) plots.put(spots[plot], crops.get(says[plot]));
+            }
+            Set<Long> laidOn = new HashSet<>();
+            for (long spot : field.getLongArray(TAG_LAID_ON)) laidOn.add(spot);
+            takenAway.add(new CropNotes.TakenAway(field.getLong(TAG_AT), plots, laidOn));
+        }
+        return new CropNotes.Saved(readCropNames(tag), tag.getLongArray(TAG_SPOTS), tag.getIntArray(TAG_SAYS),
+                tag.getLongArray(TAG_LEFT_ALONE), takenAway, tag.getLongArray(TAG_HOED), tag.getLongArray(TAG_HOED_AT),
+                tag.getLongArray(TAG_FARMERS_OWN));
+    }
+
+    private static List<String> readCropNames(CompoundTag tag) {
+        List<String> crops = new ArrayList<>();
+        ListTag names = tag.getList(TAG_CROPS, Tag.TAG_STRING);
+        for (int i = 0; i < names.size(); i++) crops.add(names.getString(i));
+        return crops;
+    }
+
+    /**
+     * A world from before the notes: what is known to have grown on a plot belongs there. What stands there now is
+     * noted when it is read. Spots kept free for a melon or pumpkin stay free, whatever grew there once.
+     */
+    private void firstNotes(FarmSite site) {
+        Set<BlockPos> keptForFruit = new HashSet<>(site.fruitSpaces.values());
+        site.lastGrown.forEach((tile, crop) -> {
+            if (!keptForFruit.contains(tile)) cropNotes.found(tile.asLong(), crop.id().toString());
+        });
+    }
+
     @Nullable
-    private static FarmSite readSite(CompoundTag tag) {
+    private FarmSite readSite(CompoundTag tag) {
         if (!tag.hasUUID(TAG_ID)) return null;
-        FarmSite site = new FarmSite(tag.getUUID(TAG_ID));
+        FarmSite site = new FarmSite(tag.getUUID(TAG_ID), cropNotes);
         site.cropField = tag.getBoolean(TAG_CROP_FIELD);
         for (long pos : tag.getLongArray(TAG_ANCHORS)) site.anchors.add(BlockPos.of(pos));
         for (long pos : tag.getLongArray(TAG_WATER)) site.water.add(BlockPos.of(pos));
@@ -4085,10 +4812,6 @@ public final class FarmerManager {
         int index = 0;
         for (BlockPos pos : positions) result[index++] = pos.asLong();
         return result;
-    }
-
-    static UUID stableFarmId(UUID villageId, BlockPos anchor) {
-        return FarmerPlanning.stableFarmId(villageId, anchor.asLong());
     }
 
     private static boolean inside(AABB bounds, BlockPos pos) {

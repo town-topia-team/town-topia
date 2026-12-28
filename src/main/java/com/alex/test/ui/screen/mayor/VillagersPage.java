@@ -3,8 +3,12 @@ package com.alex.test.ui.screen.mayor;
 import com.alex.test.Tr;
 import com.alex.test.network.LocateVillagerPayload;
 import com.alex.test.town.VillagerStatsEntry;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
+import com.alex.test.village.stats.WellbeingSystem;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
@@ -20,31 +24,27 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
  */
 final class VillagersPage extends MayorPart {
 
-    private static final int VILLAGER_ROW_H = 26;
-    private static final int FULL_VILLAGER_ROWS = 6;
-    private static final int VILLAGER_LIST_Y = 110;
-    private static final int WELLBEING_BADGE_W = 116;
-    /** A villager's card at full size, under its Back and Locate buttons. */
-    private static final int FULL_VILLAGER_CARD_H = 180 - 24;
+    /** A villager's card in the list and the gap under it, at the least. */
+    private static final int ROW_STEP = 26;
+    /** One villager's card: its lines start here, then its bars; as far apart as the card has room for, within these. */
+    private static final int LINES_Y = 39;
+    private static final int TEXT_LINES = 5;
+    private static final int LINE_MIN = 12;
+    private static final int LINE_MAX = 16;
+    private static final int CARD_BOTTOM = 5;
+    /** Narrower than this, what a villager is doing is left off its card in the list. */
+    private static final int ACTIVITY_MIN_W = 40;
 
     private final InfoTab infoTab;
     /** What is typed in the search box; it matches professions. */
     private String searchText = "";
-    private int listScroll;
     private int selected = -1;
 
     /** The list of cards. */
-    final ScrollList list = new ScrollList() {
+    final CardList list = new CardList(COLUMNS, ROW_STEP) {
         @Override public boolean shown() { return screen.tab() == MayorStatsScreen.Tab.INFO && infoTab.villagerListShown(); }
-        @Override public int x() { return left() + CONTENT_X + 6; }
-        @Override public int y() { return top() + VILLAGER_LIST_Y; }
-        @Override public int width() { return listW(true); }
-        @Override public int height() { return listH(); }
-        @Override public boolean sideBar() { return true; }
-        @Override public int scroll() { return listScroll; }
-        @Override public void setScroll(int value) { listScroll = value; }
-        @Override public int maxScroll() { return listMaxScroll(); }
-        @Override public int thumbHeight() { return thumbHeightFor(gridRows(menu.snapshot().villagers().size())); }
+        @Override Box area() { return belowBox(searchRow()); }
+        @Override int size() { return menu.snapshot().villagers().size(); }
     };
 
     VillagersPage(MayorStatsScreen screen, InfoTab infoTab) {
@@ -54,22 +54,29 @@ final class VillagersPage extends MayorPart {
 
     /** The search box over the list; the screen adds it as a widget (it calls this from its init). */
     EditBox makeSearch() {
-        EditBox search = new EditBox(font, left() + CONTENT_X + 6,
-                top() + INFO_LIST_Y, searchW(), 18,
+        EditBox search = new EditBox(font, searchBox().x(), searchBox().y(), searchBox().w(), searchBox().h(),
                 Tr.c("screen.dynamicvillages.mayor.search_professions", "Search professions"));
         search.setHint(Tr.c("screen.dynamicvillages.mayor.search_professions_224", "Search professions..."));
         search.setMaxLength(128);
         search.setValue(searchText);
         search.setResponder(value -> {
             searchText = value;
-            listScroll = 0;
+            list.toTop();
         });
         return search;
     }
 
-    /** The search box, then the happiness badge at the right end of the row. */
-    private int searchW() {
-        return innerW() - WELLBEING_BADGE_W - 4;
+    /** Under the two buttons: the search box and the happiness badge, side by side. */
+    private Box searchRow() {
+        return underBox(barBox(), SUBNAV_H);
+    }
+
+    private Box searchBox() {
+        return layout().share(searchRow(), 0, 2);
+    }
+
+    private Box badge() {
+        return layout().share(searchRow(), 1, 2);
     }
 
     /** The villager whose card is open, or -1 for the list. */
@@ -79,34 +86,6 @@ final class VillagersPage extends MayorPart {
 
     void select(int index) {
         selected = index;
-    }
-
-    // ---------------------------------------------------------------------
-    // Fitting small screens
-    // ---------------------------------------------------------------------
-
-    private int visibleRows() {
-        return FULL_VILLAGER_ROWS - screen.rowsLost(VILLAGER_ROW_H, FULL_VILLAGER_ROWS, 2);
-    }
-
-    private int listH() {
-        return VILLAGER_ROW_H * visibleRows() + 2;
-    }
-
-    /** How much shorter the window is drawn on the list page. */
-    int listCut() {
-        return (FULL_VILLAGER_ROWS - visibleRows()) * VILLAGER_ROW_H;
-    }
-
-    /** On a small screen the villager's four bars sit two by two, 24 px shorter. */
-    private boolean compactCard() {
-        return screen.need() > 0;
-    }
-
-    /** The villager card: full height, or when compact as tall as fits but never cut short. */
-    int cardH() {
-        if (!compactCard()) return FULL_VILLAGER_CARD_H;
-        return Math.max(FULL_VILLAGER_CARD_H - 24, FULL_VILLAGER_CARD_H - screen.need());
     }
 
     // ---------------------------------------------------------------------
@@ -141,10 +120,6 @@ final class VillagersPage extends MayorPart {
         return ordered;
     }
 
-    private int listMaxScroll() {
-        return Math.max(0, gridRows(menu.snapshot().villagers().size()) - visibleRows());
-    }
-
     /** The list, or the open villager's card. */
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
         if (selected >= menu.snapshot().villagers().size()) selected = -1;
@@ -153,86 +128,136 @@ final class VillagersPage extends MayorPart {
     }
 
     private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
-        int x = left() + CONTENT_X + 6;
-        int y = top() + VILLAGER_LIST_Y;
         List<VillagerStatsEntry> entries = menu.snapshot().villagers();
         List<Integer> ordered = orderedIndexes();
 
-        int badgeX = x + searchW() + 4;
-        int badgeY = top() + INFO_LIST_Y;
-        graphics.fill(badgeX, badgeY, badgeX + WELLBEING_BADGE_W,
-                badgeY + 18, PANEL_BORDER);
-        graphics.fill(badgeX + 1, badgeY + 1, badgeX + WELLBEING_BADGE_W - 1,
-                badgeY + 17, ROW_SELECTED);
-        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.mayor.happiness_badge", "Happiness %s", averageWellbeingValue()),
-                badgeX + WELLBEING_BADGE_W / 2, badgeY + 5, ACCENT);
+        Box badge = badge();
+        graphics.fill(badge.x(), badge.y(), badge.right(), badge.bottom(), PANEL_BORDER);
+        graphics.fill(badge.x() + 1, badge.y() + 1, badge.right() - 1, badge.bottom() - 1, ROW_SELECTED);
+        graphics.drawCenteredString(font, Tr.s("screen.dynamicvillages.mayor.average_happiness_badge", "Average happiness %s", averageWellbeingValue()),
+                badge.x() + badge.w() / 2, badge.y() + 5, ACCENT);
 
-        int maxScroll = Math.max(0, gridRows(ordered.size()) - visibleRows());
-        int listW = listW(maxScroll > 0);
-        int cardW = cardWidth(listW);
-        drawListFrame(graphics, x, y, listW, listH());
-        listScroll = Math.min(listScroll, maxScroll);
-
-        graphics.enableScissor(x + 1, y + 1, x + listW - 1, y + listH() - 1);
-        for (int row = 0; row < visibleRows(); row++) {
-            for (int column = 0; column < VILLAGER_COLUMNS; column++) {
-                int position = (listScroll + row) * VILLAGER_COLUMNS + column;
-                if (position >= ordered.size()) break;
-                VillagerStatsEntry entry = entries.get(ordered.get(position));
-                int cardX = cardX(x, column, cardW);
-                int cardY = y + 1 + row * VILLAGER_ROW_H;
-                int cardH = cardHeight(row);
-                boolean hovered = inside(mouseX, mouseY, cardX, cardY,
-                        cardW, cardH);
-                graphics.fill(cardX, cardY, cardX + cardW,
-                        cardY + cardH, hovered ? ROW_HOVER : ROW);
-                graphics.renderFakeItem(icon(entry.iconItemId()), cardX + 4, cardY + 4);
-                graphics.drawString(font, trim(entry.name(), cardW - 28),
-                        cardX + 24, cardY + 3, TEXT, false);
-                boolean matchesSearch = !searchText.isBlank()
-                        && entry.profession().toLowerCase(Locale.ROOT).contains(
-                        searchText.trim().toLowerCase(Locale.ROOT));
-                graphics.drawString(font, trim(entry.profession(), cardW - 28),
-                        cardX + 24, cardY + 14, matchesSearch ? ACCENT : MUTED, false);
+        list.drawFrame(graphics);
+        String query = searchText.trim().toLowerCase(Locale.ROOT);
+        for (int i = list.first(); i < list.end(); i++) {
+            VillagerStatsEntry entry = entries.get(ordered.get(i));
+            Box card = list.card(i);
+            boolean hovered = inside(mouseX, mouseY, card);
+            graphics.fill(card.x(), card.y(), card.right(), card.bottom(), hovered ? ROW_HOVER : ROW);
+            graphics.renderFakeItem(icon(entry.iconItemId()), card.x() + 4, card.y() + (card.h() - 16) / 2);
+            int textY = twoLinesY(card, 11);
+            int textX = card.x() + 24;
+            String happiness = happinessText(entry);
+            int happinessX = card.right() - 5 - font.width(happiness);
+            graphics.drawString(font, happiness, happinessX, textY, happinessColour(entry.wellbeing()), false);
+            graphics.drawString(font, trim(entry.name(), happinessX - 5 - textX), textX, textY, TEXT, false);
+            boolean matchesSearch = !query.isEmpty() && entry.profession().toLowerCase(Locale.ROOT).contains(query);
+            // The job whole, then what they are doing in the room left at the right.
+            String job = trim(entry.profession(), card.right() - 5 - textX);
+            graphics.drawString(font, job, textX, textY + 11, matchesSearch ? ACCENT : MUTED, false);
+            int room = card.right() - 5 - (textX + font.width(job) + 8);
+            if (room >= Math.min(ACTIVITY_MIN_W, font.width(doing(entry)))) {
+                String doing = trim(doing(entry), room);
+                graphics.drawString(font, doing, card.right() - 5 - font.width(doing), textY + 11, DIM, false);
             }
         }
-        graphics.disableScissor();
         if (entries.isEmpty()) {
-            drawEmpty(graphics, x, y, listW, listH(), Tr.s("screen.dynamicvillages.mayor.no_villagers_registered", "No villagers registered"));
+            Box frame = list.frame();
+            drawEmpty(graphics, frame.x(), frame.y(), frame.w(), frame.h(),
+                    Tr.s("screen.dynamicvillages.mayor.no_villagers_registered", "No villagers registered"));
         }
-        if (maxScroll > 0) {
-            int barX = x + listW + SHOP_SCROLLBAR_GAP;
-            int thumbH = thumbHeightFor(gridRows(entries.size()));
-            int thumbY = y + (listH() - thumbH) * listScroll / maxScroll;
-            graphics.fill(barX, y, barX + SHOP_SCROLLBAR_W,
-                    y + listH(), 0xFF333333);
-            graphics.fill(barX, thumbY, barX + SHOP_SCROLLBAR_W,
-                    thumbY + thumbH, 0xFF888888);
-        }
-
+        list.drawBar(graphics);
     }
 
-    private int cardHeight(int row) {
-        return VILLAGER_ROW_H - (row == visibleRows() - 1 ? 0 : 2);
+    /** What they are doing in everyday words; the server sends the name the code has for it ("Leisure:admire"). */
+    private static String doing(VillagerStatsEntry entry) {
+        String name = entry.activity();
+        String known = name.substring(name.indexOf(':') + 1).toLowerCase(Locale.ROOT);
+        return switch (known) {
+            case "sleep" -> Tr.s("screen.dynamicvillages.mayor.doing.sleep", "Sleeping");
+            case "eat", "pre task hunger" -> Tr.s("screen.dynamicvillages.mayor.doing.eat", "Eating");
+            case "work" -> Tr.s("screen.dynamicvillages.mayor.doing.work", "Working");
+            case "archer", "guard", "mage" -> Tr.s("screen.dynamicvillages.mayor.doing.duty", "On duty");
+            case "go home" -> Tr.s("screen.dynamicvillages.mayor.doing.go_home", "Going home");
+            case "leisure", "wander" -> Tr.s("screen.dynamicvillages.mayor.doing.stroll", "Strolling");
+            case "admire" -> Tr.s("screen.dynamicvillages.mayor.doing.admire", "Looking around");
+            case "socialize", "converse" -> Tr.s("screen.dynamicvillages.mayor.doing.chat", "Chatting");
+            case "flee" -> Tr.s("screen.dynamicvillages.mayor.doing.flee", "Fleeing");
+            case "play" -> Tr.s("screen.dynamicvillages.mayor.doing.play", "Playing");
+            default -> known.isEmpty() ? name : Character.toUpperCase(known.charAt(0)) + known.substring(1);
+        };
     }
 
-    private int thumbHeightFor(int rowCount) {
-        return Math.max(18, listH() * visibleRows() / rowCount);
+    private static String happinessText(VillagerStatsEntry entry) {
+        return entry.wellbeing() < 0 ? "?" : entry.wellbeing() + "%";
     }
 
-    /** Hover on the happiness badge: what the number is. */
+    /** Red while sad, as the villager's own rules see it; gold in between. */
+    private static int happinessColour(int happiness) {
+        return happiness < 0 ? MUTED : WellbeingSystem.isSad(happiness) ? DENIED : happiness < 50 ? GOLD : ACCENT;
+    }
+
+    /** Hover on the average, or on a card's percentage: what the number is. */
     void renderBadgeTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (inside(mouseX, mouseY,
-                left() + CONTENT_X + 6 + searchW() + 4,
-                top() + INFO_LIST_Y, WELLBEING_BADGE_W, 18)) {
-            graphics.renderTooltip(font, Tr.c("screen.dynamicvillages.mayor.average_happiness", "Average happiness of this village: %s", averageWellbeingValue()),
-                    mouseX, mouseY);
+        if (inside(mouseX, mouseY, badge())) {
+            graphics.renderTooltip(font, tooltipLines(join(new Component[] {
+                    Tr.c("screen.dynamicvillages.mayor.average_happiness", "Average happiness of this village: %s", averageWellbeingValue())},
+                    happinessTip())), mouseX, mouseY);
+            return;
         }
+        int hit = list.at(mouseX, mouseY);
+        if (hit < 0) return;
+        VillagerStatsEntry entry = menu.snapshot().villagers().get(orderedIndexes().get(hit));
+        Box card = list.card(hit);
+        int w = font.width(happinessText(entry)) + 10;
+        if (!inside(mouseX, mouseY, card.right() - w, card.y(), w, card.h() / 2)) return;
+        graphics.renderTooltip(font, tooltipLines(join(new Component[] {
+                Tr.c("screen.dynamicvillages.mayor.happiness_of", "Happiness: %s", happinessText(entry))},
+                happinessTip())), mouseX, mouseY);
+    }
+
+    static Component[] happinessTip() {
+        return linesOf(Tr.s("screen.dynamicvillages.mayor.happiness_tip",
+                "0 is miserable, 100 is as happy as can be.\nSleep, good food and company raise it.\nWork, hunger and crowded homes lower it."),
+                ChatFormatting.GRAY);
     }
 
     // ---------------------------------------------------------------------
     // One villager's card
     // ---------------------------------------------------------------------
+
+    private Box card() {
+        Box room = belowBox(infoTab.navRow());
+        return new Box(room.x(), room.y(), room.w(), Math.max(room.h(), cardNeeds(twoByTwo())));
+    }
+
+    /** On a small screen the villager's four bars sit two by two, two rows shorter. */
+    private boolean twoByTwo() {
+        return belowBox(infoTab.navRow()).h() < cardNeeds(false);
+    }
+
+    private static int cardNeeds(boolean twoByTwo) {
+        return LINES_Y + cardLines(twoByTwo) * LINE_MIN + CARD_BOTTOM;
+    }
+
+    private static int cardLines(boolean twoByTwo) {
+        return TEXT_LINES + (twoByTwo ? 2 : 4);
+    }
+
+    /** From one line of the card to the next. */
+    private int lineStep() {
+        return Math.max(LINE_MIN, Math.min(LINE_MAX, (card().h() - LINES_Y - CARD_BOTTOM) / cardLines(twoByTwo())));
+    }
+
+    /** Line {@code index} of the open villager's card. */
+    private int lineY(int index) {
+        return card().y() + LINES_Y + index * lineStep();
+    }
+
+    /** The card's bottom from the window's top; past the page's margin the screen scrolls it. */
+    int cardBottom() {
+        return card().bottom() - top();
+    }
 
     private void renderDetails(GuiGraphics graphics, int mouseX, int mouseY) {
         List<VillagerStatsEntry> entries = menu.snapshot().villagers();
@@ -241,27 +266,14 @@ final class VillagersPage extends MayorPart {
             return;
         }
 
-        int x = left() + CONTENT_X + 6;
-        int y = top() + INFO_LIST_Y;
-        int width = innerW();
         VillagerStatsEntry entry = entries.get(selected);
+        infoTab.drawNav(graphics, null, false, mouseX, mouseY);
 
-        boolean backHovered = inside(mouseX, mouseY, x, y, 66, SUBNAV_H);
-        graphics.fill(x, y, x + 66, y + SUBNAV_H, PANEL_BORDER);
-        graphics.fill(x + 1, y + 1, x + 65, y + SUBNAV_H - 1,
-                backHovered ? ROW_HOVER : ROW);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.back", "< Back"), x + 10, y + 5, TEXT, false);
-
-        int locateX = x + width - 72;
-        boolean locateHovered = inside(mouseX, mouseY, locateX, y, 72, SUBNAV_H);
-        graphics.fill(locateX, y, locateX + 72, y + SUBNAV_H, PANEL_BORDER);
-        graphics.fill(locateX + 1, y + 1, locateX + 71, y + SUBNAV_H - 1,
-                locateHovered ? ROW_HOVER : ROW_SELECTED);
-        graphics.drawString(font, Tr.s("screen.dynamicvillages.mayor.locate", "Locate"), locateX + (72 - font.width(Tr.s("screen.dynamicvillages.mayor.locate", "Locate"))) / 2,
-                y + 5, TEXT, false);
-
-        int cardY = y + 24;
-        drawListFrame(graphics, x, cardY, width, cardH());
+        Box card = card();
+        int x = card.x();
+        int cardY = card.y();
+        int width = card.w();
+        drawListFrame(graphics, x, cardY, width, card.h());
         int textX = x + 9;
         int textW = width - 18;
         graphics.renderFakeItem(icon(entry.iconItemId()), textX, cardY + 7);
@@ -269,32 +281,32 @@ final class VillagersPage extends MayorPart {
         String role = entry.profession() + " - " + entry.status();
         graphics.drawString(font, trim(role, textW - 24), textX + 24, cardY + 19,
                 "Active".equals(entry.status()) ? ACCENT : MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.task", "Task: %s", entry.activity()), textW), textX, cardY + 39, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.work", "Work: %s", entry.workplace()), textW), textX, cardY + 51, MUTED, false);
+        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.task", "Task: %s", doing(entry)), textW), textX, lineY(0), MUTED, false);
+        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.work", "Work: %s", entry.workplace()), textW), textX, lineY(1), MUTED, false);
         if (infoTab.buildings().homeOf(entry.id()) >= 0) {
             // Links to the house's own card in the Buildings list.
-            boolean homeHovered = inside(mouseX, mouseY, textX - 2, cardY + 61, textW + 2, 11);
-            if (homeHovered) graphics.fill(textX - 2, cardY + 61, textX + textW, cardY + 72, ROW_HOVER);
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()) + " >", textW), textX, cardY + 63,
+            boolean homeHovered = inside(mouseX, mouseY, textX - 2, lineY(2) - 2, textW + 2, 11);
+            if (homeHovered) graphics.fill(textX - 2, lineY(2) - 2, textX + textW, lineY(2) + 9, ROW_HOVER);
+            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()) + " >", textW), textX, lineY(2),
                     homeHovered ? TEXT : ACCENT, false);
         } else {
-            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()), textW), textX, cardY + 63, MUTED, false);
+            graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.home", "Home: %s", entry.home()), textW), textX, lineY(2), MUTED, false);
         }
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.bed", "Claimed bed: %s", entry.bed()), textW), textX, cardY + 75, MUTED, false);
-        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.diet", "Diet: %s", entry.diet()), textW), textX, cardY + 87, MUTED, false);
-        if (compactCard()) {
+        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.bed", "Claimed bed: %s", entry.bed()), textW), textX, lineY(3), MUTED, false);
+        graphics.drawString(font, trim(Tr.s("screen.dynamicvillages.mayor.card.diet", "Diet: %s", entry.diet()), textW), textX, lineY(4), MUTED, false);
+        if (twoByTwo()) {
             // Small screen: the four bars two by two, two rows shorter.
             int columnW = (textW - 10) / 2;
             int rightX = textX + columnW + 10;
-            drawMiniStat(graphics, textX, cardY + 99, columnW, Tr.s("screen.dynamicvillages.mayor.stat.health", "Health"), entry.health(), 0xFFE64B45);
-            drawMiniStat(graphics, rightX, cardY + 99, columnW, Tr.s("screen.dynamicvillages.mayor.stat.food", "Food"), entry.hunger(), 0xFFE58A32);
-            drawMiniStat(graphics, textX, cardY + 111, columnW, Tr.s("screen.dynamicvillages.mayor.stat.happiness", "Happiness"), entry.wellbeing(), 0xFF4CCB68);
-            drawMiniStat(graphics, rightX, cardY + 111, columnW, Tr.s("screen.dynamicvillages.mayor.stat.intellect", "Intellect"), entry.intelligence(), 0xFF4B85DE);
+            drawMiniStat(graphics, textX, lineY(5), columnW, Tr.s("screen.dynamicvillages.mayor.stat.health", "Health"), entry.health(), 0xFFE64B45);
+            drawMiniStat(graphics, rightX, lineY(5), columnW, Tr.s("screen.dynamicvillages.mayor.stat.food", "Food"), entry.hunger(), 0xFFE58A32);
+            drawMiniStat(graphics, textX, lineY(6), columnW, Tr.s("screen.dynamicvillages.mayor.stat.happiness", "Happiness"), entry.wellbeing(), 0xFF4CCB68);
+            drawMiniStat(graphics, rightX, lineY(6), columnW, Tr.s("screen.dynamicvillages.mayor.stat.intellect", "Intellect"), entry.intelligence(), 0xFF4B85DE);
         } else {
-            drawMiniStat(graphics, textX, cardY + 99, textW, Tr.s("screen.dynamicvillages.mayor.stat.health", "Health"), entry.health(), 0xFFE64B45);
-            drawMiniStat(graphics, textX, cardY + 111, textW, Tr.s("screen.dynamicvillages.mayor.stat.food", "Food"), entry.hunger(), 0xFFE58A32);
-            drawMiniStat(graphics, textX, cardY + 123, textW, Tr.s("screen.dynamicvillages.mayor.stat.happiness", "Happiness"), entry.wellbeing(), 0xFF4CCB68);
-            drawMiniStat(graphics, textX, cardY + 135, textW, Tr.s("screen.dynamicvillages.mayor.stat.intellect", "Intellect"), entry.intelligence(), 0xFF4B85DE);
+            drawMiniStat(graphics, textX, lineY(5), textW, Tr.s("screen.dynamicvillages.mayor.stat.health", "Health"), entry.health(), 0xFFE64B45);
+            drawMiniStat(graphics, textX, lineY(6), textW, Tr.s("screen.dynamicvillages.mayor.stat.food", "Food"), entry.hunger(), 0xFFE58A32);
+            drawMiniStat(graphics, textX, lineY(7), textW, Tr.s("screen.dynamicvillages.mayor.stat.happiness", "Happiness"), entry.wellbeing(), 0xFF4CCB68);
+            drawMiniStat(graphics, textX, lineY(8), textW, Tr.s("screen.dynamicvillages.mayor.stat.intellect", "Intellect"), entry.intelligence(), 0xFF4B85DE);
         }
     }
 
@@ -317,14 +329,11 @@ final class VillagersPage extends MayorPart {
     // ---------------------------------------------------------------------
 
     boolean mouseClicked(double mouseX, double mouseY, int button) {
-        int contentX = left() + CONTENT_X + 6;
-        int y = top();
-        if (selected >= 0 && inside(mouseX, mouseY, contentX, y + INFO_LIST_Y, 66, SUBNAV_H)) {
+        if (selected >= 0 && inside(mouseX, mouseY, infoTab.backButton())) {
             selected = -1;
             return true;
         }
-        if (selected >= 0 && inside(mouseX, mouseY, contentX + innerW() - 72,
-                y + INFO_LIST_Y, 72, SUBNAV_H)) {
+        if (selected >= 0 && inside(mouseX, mouseY, infoTab.locateButton())) {
             List<VillagerStatsEntry> villagers = menu.snapshot().villagers();
             if (selected < villagers.size()) {
                 PacketDistributor.sendToServer(new LocateVillagerPayload(
@@ -335,23 +344,9 @@ final class VillagersPage extends MayorPart {
         if (selected >= 0 && button == 0 && clickHome(mouseX, mouseY)) {
             return true;
         }
-        if (selected < 0 && inside(mouseX, mouseY, contentX, y + VILLAGER_LIST_Y,
-                innerW(), listH())) {
-            List<Integer> ordered = orderedIndexes();
-            int cardW = cardWidth(listW(listMaxScroll() > 0));
-            for (int row = 0; row < visibleRows(); row++) {
-                for (int column = 0; column < VILLAGER_COLUMNS; column++) {
-                    int position = (listScroll + row) * VILLAGER_COLUMNS + column;
-                    if (position >= ordered.size()) break;
-                    int cardX = cardX(contentX, column, cardW);
-                    int cardY = y + VILLAGER_LIST_Y + 1 + row * VILLAGER_ROW_H;
-                    if (inside(mouseX, mouseY, cardX, cardY,
-                            cardW, cardHeight(row))) {
-                        selected = ordered.get(position);
-                        return true;
-                    }
-                }
-            }
+        if (selected < 0 && inside(mouseX, mouseY, list.frame())) {
+            int hit = list.at(mouseX, mouseY);
+            if (hit >= 0) selected = orderedIndexes().get(hit);
             return true;
         }
         return false;
@@ -361,10 +356,10 @@ final class VillagersPage extends MayorPart {
     private boolean clickHome(double mouseX, double mouseY) {
         List<VillagerStatsEntry> villagers = menu.snapshot().villagers();
         if (selected < 0 || selected >= villagers.size()) return false;
-        int textX = left() + CONTENT_X + 6 + 9;
-        int textW = innerW() - 18;
-        int cardY = top() + DETAIL_Y;
-        if (!inside(mouseX, mouseY, textX - 2, cardY + 61, textW + 2, 11)) return false;
+        Box card = card();
+        int textX = card.x() + 9;
+        int textW = card.w() - 18;
+        if (!inside(mouseX, mouseY, textX - 2, lineY(2) - 2, textW + 2, 11)) return false;
         int home = infoTab.buildings().homeOf(villagers.get(selected).id());
         if (home < 0) return false;
         infoTab.showBuilding(home);

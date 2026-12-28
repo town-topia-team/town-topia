@@ -3,6 +3,7 @@ package com.alex.test.village.villagers.blacksmith.behavior;
 import com.alex.test.village.brain.WorkTrouble;
 import com.alex.test.village.brain.WorkReason;
 import com.alex.test.village.NavGraph;
+import com.alex.test.village.VillageDays;
 import com.alex.test.village.VillagerModel;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
@@ -12,6 +13,7 @@ import com.alex.test.village.brain.CraftingBubble;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.brain.DepositActivity;
 import com.alex.test.village.brain.FetchFromStorageActivity;
+import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.brain.WorkActivity;
@@ -21,9 +23,17 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.economy.StockReserves;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.blacksmith.BlacksmithBalance;
+import com.alex.test.village.villagers.blacksmith.ForgeBill;
+import com.alex.test.village.villagers.blacksmith.ForgeFuel;
+import com.alex.test.village.villagers.blacksmith.ForgeOrder;
 import com.alex.test.village.villagers.blacksmith.ForgeOrderBook;
 import com.alex.test.village.villagers.blacksmith.ForgeOrderBook.ToolKind;
 import com.alex.test.village.villagers.blacksmith.ForgeRecycling;
+import com.alex.test.village.villagers.blacksmith.ForgeSavings;
+import com.alex.test.village.villagers.blacksmith.ForgeTips;
+import com.alex.test.village.villagers.blacksmith.GearMending;
+import com.alex.test.village.villagers.blacksmith.MendingRules;
+import com.alex.test.village.villagers.blacksmith.IronWatch;
 import com.alex.test.village.villagers.blacksmith.SmithClips;
 import com.alex.test.village.villagers.blacksmith.SmithPlace;
 import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSchema;
@@ -68,12 +78,11 @@ import java.util.UUID;
  * <ol>
  *   <li>someone's tool is missing or down to its last quarter -- the
  *       replacement goes to storage before the old one breaks;</li>
- *   <li>old tools that waited a day unclaimed are melted down
- *       ({@link ForgeRecycling});</li>
- *   <li>shears, a bucket for the wash cauldrons, shields and a first set of
- *       armour;</li>
- *   <li>upgrades, the miner's pickaxe first because it brings back the
- *       materials for everything else;</li>
+ *   <li>old things that waited a day unclaimed are melted down ({@link ForgeRecycling}):
+ *       metal, gems and leather here, wood and stone after everything else;</li>
+ *   <li>shears, brushes and a bucket for the wash cauldrons;</li>
+ *   <li>shields, armour and better tools, in one fixed order for each
+ *       material; the next piece waits for its material ({@link ForgeOrder});</li>
  *   <li>buckets for the rancher's milk while the cook wants a cake;</li>
  *   <li>one spare of each tool for the whole village.</li>
  * </ol>
@@ -84,9 +93,7 @@ import java.util.UUID;
  * which the forge can still use (not copper) and the tradesman can sell (raw
  * ore never sells). While nobody is near ({@link #workOffline}) both are done once
  * nothing is left to forge; old tools are never melted down there.
- * Every job is made at the best material the settings, the smith's skill and
- * the storage room allow, so a broken iron axe is never answered with a stone
- * one while there is iron. Materials for the whole queue are fetched together,
+ * Materials for the whole queue are fetched together,
  * raw iron is smelted in batches against a fuel credit, and finished work is
  * banked together. The smith never hands anything to anyone directly; the
  * workers' own upgrade logic finds new tools in storage.
@@ -110,9 +117,13 @@ public final class BlacksmithActivity extends WorkActivity {
      * start again. Kept across work sessions, not saved.
      */
     private static final Map<java.util.UUID, Long> SPARE_PAUSED_UNTIL = new java.util.HashMap<>();
+    private static final String FETCH_OLD_TOOL = "fetch_old_tool";
+    /** The same for an old tool to melt down that he could not get, or that another smith took first. */
+    private static final Map<java.util.UUID, Long> OLD_PAUSED_UNTIL = new java.util.HashMap<>();
+    /** When a smith last went to put ingots for mending into storage ({@link #readyForMending}). */
+    private static final Map<java.util.UUID, Long> BANKED_FOR_MENDING = new java.util.HashMap<>();
 
-    /** Fuel worth of one log or plank, as a share of a coal: 1.5 smelts of 8. */
-    private static final float WOOD_FUEL_SHARE = 1.5f / 8f;
+    private static final String FETCH_FUEL = "fetch_fuel";
 
     /** Ticks of station work that earn one minute's experience. */
     private static final int WORK_XP_TICKS = 1200;
@@ -175,12 +186,13 @@ public final class BlacksmithActivity extends WorkActivity {
 
     /**
      * A queued job: make a recipe, or melt down one old tool. {@code order} is the Stock
-     * tab row it is made for, or null for the village's own needs.
+     * tab row it is made for, or null for the village's own needs. {@code canWait}: nobody lacks
+     * it, it is only better than what they have, or a spare.
      */
     record Job(@Nullable Recipe recipe, @Nullable ForgeOrderBook.Recyclable recycle, String reason,
-               @Nullable StockReserves.Want order) {
+               @Nullable StockReserves.Want order, boolean canWait) {
         Job(@Nullable Recipe recipe, @Nullable ForgeOrderBook.Recyclable recycle, String reason) {
-            this(recipe, recycle, reason, null);
+            this(recipe, recycle, reason, null, false);
         }
 
         String label() {
@@ -356,6 +368,8 @@ public final class BlacksmithActivity extends WorkActivity {
     private enum Phase { SMELT, CRAFT, RECYCLE }
 
     @Nullable private Job job;
+    /** The jobs still to be made as he last planned them, the one he is on included; only looked at ({@link #making}). */
+    private List<Job> planned = List.of();
     @Nullable private Phase phase;
     @Nullable private MoveActivity move;
     @Nullable private Activity sub;
@@ -376,6 +390,11 @@ public final class BlacksmithActivity extends WorkActivity {
     private int smeltCount;
     /** Smelts the fuel already burned still pays for; goes cold when the session ends. */
     private float smeltCredit;
+    /** Trips made for this load's fuel. */
+    private int fuelTrips;
+
+    /** Handles his planned jobs still need: that wood never goes into the furnace. */
+    private int handlesPlanned;
     /** Raw gold in this furnace load, smelted after the iron. */
     private int goldThisLoad;
     /** Raw copper in this furnace load (spare ore visits only), smelted last. */
@@ -447,6 +466,18 @@ public final class BlacksmithActivity extends WorkActivity {
                 diary(ctx, "SMITH could not fetch spare ore; leaving it for now");
                 return Status.RUNNING;
             }
+            // Old tools come before new pieces: one he cannot get at must not keep him from making them.
+            if (FETCH_OLD_TOOL.equals(subName) && status == Status.FAILED) {
+                OLD_PAUSED_UNTIL.put(ctx.npc().getNpcId(), ctx.level().getGameTime() + GOLD_PAUSE_TICKS);
+                diary(ctx, "SMITH could not fetch the old tool; leaving old tools for now");
+                job = null;
+                return Status.RUNNING;
+            }
+            // Fuel he could not get: he goes with what he has, or tries the other kind (fetchFuel counts the trips).
+            if (FETCH_FUEL.equals(subName) && status == Status.FAILED) {
+                diary(ctx, "SMITH could not fetch fuel; going with what is in hand");
+                return Status.RUNNING;
+            }
             if (status == Status.FAILED) {
                 // The planner only knows storage holds the input, not that this
                 // smith can reach it. Planning again straight away asked for the
@@ -466,9 +497,14 @@ public final class BlacksmithActivity extends WorkActivity {
             move = null;
             if (status == Status.FAILED) {
                 diary(ctx, "SMITH could not reach station " + station);
+                SmithPlace.Use use = phase == Phase.SMELT ? SmithPlace.Use.FURNACE
+                        : phase == Phase.CRAFT && job != null && job.recipe() != null
+                                && job.recipe().station() == Station.SMITHING ? SmithPlace.Use.SMITHING : SmithPlace.Use.ANVIL;
                 job = null;
                 phase = null;
-                return depositOrFinish(ctx);
+                // Another one just as good: on with what he carries, not back to storage with all of it.
+                ForgeBuilding forge = place.forge(ctx);
+                return forge != null && place.look(ctx, forge, use) == SmithPlace.Access.MINE ? chooseNext(ctx) : depositOrFinish(ctx);
             }
             settling = new CraftingStation(station);
             return Status.RUNNING;
@@ -498,6 +534,7 @@ public final class BlacksmithActivity extends WorkActivity {
         if (move != null) { move.stop(ctx); move = null; }
         settling = null;
         waitingFor = null;
+        fuelTrips = 0;
         extinguishFurnace(ctx);
         place.release(ctx);
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
@@ -536,7 +573,16 @@ public final class BlacksmithActivity extends WorkActivity {
             return goTo(ctx, forge, SmithPlace.Use.ANVIL);
         }
 
+        // What he made next would have nowhere to go.
+        if (isStuffed(ctx)) {
+            job = null;
+            diary(ctx, "SMITH pack and storage are full; stopping");
+            return workedThisSession ? Status.DONE : Status.FAILED;
+        }
+
         List<Job> queue = plan(ctx, smeltCredit, forge);
+        planned = queue;
+        handlesPlanned = queueCost(queue, Mat.WOOD);
         if (queue.isEmpty()) {
             job = null;
             // Nothing to forge: smelt the raw gold the kitchen wants.
@@ -546,6 +592,11 @@ public final class BlacksmithActivity extends WorkActivity {
             Status spare = smeltSpare(ctx, forge);
             if (spare != null) return spare;
             return depositOrFinish(ctx);
+        }
+        if (queue.get(0).canWait()) {
+            job = null;
+            Status ahead = readyForMending(ctx, forge);
+            if (ahead != null) return ahead;
         }
         job = queue.get(0);
         // An order being made by this smith is not planned again by another.
@@ -566,7 +617,7 @@ public final class BlacksmithActivity extends WorkActivity {
         if (job.recycle() != null) {
             diary(ctx, "SMITH fetching " + job.label() + " (" + job.reason() + ")");
             sub = FetchFromStorageActivity.forItemAtStorage(
-                    job.recycle().stack(), 1, "fetch_old_tool", job.recycle().storageDoor());
+                    job.recycle().stack(), 1, FETCH_OLD_TOOL, job.recycle().storageDoor());
             finishAfterSub = false;
             return Status.RUNNING;
         }
@@ -629,17 +680,12 @@ public final class BlacksmithActivity extends WorkActivity {
             int ironLoad = Math.min(raw, MAX_SMELT_BATCH);
             Status gold = fetchRawGold(ctx, MAX_SMELT_BATCH - ironLoad);
             if (gold != null) return gold;
-            if (smeltCredit < 1f && fuelCarried(ctx) == null) {
-                if (storageWith(ctx, StorageBuilding.ResourceType.FUEL) == null) {
-                    job = null;
-                    return depositOrFinish(ctx);
-                }
-                int perCoal = Math.max(1, (int) BlacksmithBalance.smeltsPerCoal(level(ctx)));
-                int load = ironLoad + goldForLoad(ctx, MAX_SMELT_BATCH - ironLoad);
-                sub = FetchFromStorageActivity.forResource(StorageBuilding.ResourceType.FUEL,
-                        Math.max(1, (load + perCoal - 1) / perCoal), "fetch_fuel");
-                finishAfterSub = false;
-                return Status.RUNNING;
+            if (fetchFuel(ctx, ironLoad + goldForLoad(ctx, MAX_SMELT_BATCH - ironLoad))) return Status.RUNNING;
+            handlesPlanned = ForgeFuel.handlesKept(carriedWood(ctx, ItemTags.LOGS), carriedWood(ctx, ItemTags.PLANKS),
+                    handlesPlanned, recipe.cost(Mat.WOOD));
+            if (!canSmelt(ctx, handlesPlanned)) {
+                job = null;
+                return depositOrFinish(ctx);
             }
             phase = Phase.SMELT;
             return goTo(ctx, forge, SmithPlace.Use.FURNACE);
@@ -661,6 +707,63 @@ public final class BlacksmithActivity extends WorkActivity {
         }
         job = null;
         return depositOrFinish(ctx);
+    }
+
+    /**
+     * Sets off for the fuel a furnace load still lacks ({@link ForgeFuel#fetch}): enough for all of it, coal
+     * before wood. False when he goes with what he has: enough, nothing more to get, or trips enough
+     * ({@link ForgeFuel#mayFetch}).
+     */
+    private boolean fetchFuel(Context ctx, int load) {
+        return fetchFuel(ctx, load, false);
+    }
+
+    /** As above; {@code toSell}: for ore that is only sold, which never burns the village's last coal and wood. */
+    private boolean fetchFuel(Context ctx, int load, boolean toSell) {
+        int handle = job != null && job.recipe() != null ? job.recipe().cost(Mat.WOOD) : 0;
+        if (!ForgeFuel.mayFetch(fuelTrips, canSmelt(ctx, handle))) return false;
+        int coal = storedFree(ctx, Items.COAL);
+        int charcoal = storedFree(ctx, Items.CHARCOAL);
+        float perCoal = BlacksmithBalance.smeltsPerCoal(level(ctx));
+        int wood = ForgeFuel.burnable(carriedWood(ctx, ItemTags.LOGS), carriedWood(ctx, ItemTags.PLANKS), handlesPlanned);
+        int woodStored = storedWoodCounts(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.PLANKS);
+        ForgeFuel.Fetch fetch = toSell
+                ? ForgeFuel.fetchToSpare(load, smeltCredit, perCoal, carriedCoal(ctx), wood, coal + charcoal, woodStored)
+                : ForgeFuel.fetch(load, smeltCredit, perCoal, carriedCoal(ctx), wood, coal + charcoal, woodStored);
+        if (fetch.none()) return false;
+        fuelTrips++;
+        if (fetch.coal() > 0) {
+            boolean charred = charcoal > coal;
+            sub = FetchFromStorageActivity.forItem(new ItemStack(charred ? Items.CHARCOAL : Items.COAL),
+                    Math.min(fetch.coal(), charred ? charcoal : coal), FETCH_FUEL);
+        } else {
+            // Handles he has no wood for yet come along, or this trip's logs would be kept for them.
+            sub = FetchFromStorageActivity.forResource(StorageBuilding.ResourceType.WOOD,
+                    fetch.wood() + Math.max(0, handlesPlanned - woodUnits(ctx)), FETCH_FUEL);
+        }
+        finishAfterSub = false;
+        return true;
+    }
+
+    /** Whether the fire and the fuel in his pack smelt at least one ingot, the wood for {@code handles} kept. */
+    private boolean canSmelt(Context ctx, int handles) {
+        return ForgeFuel.pays(1, smeltCredit, BlacksmithBalance.smeltsPerCoal(level(ctx)), carriedCoal(ctx),
+                carriedWood(ctx, ItemTags.LOGS), carriedWood(ctx, ItemTags.PLANKS), handles);
+    }
+
+    /** Whether the village has fuel for a load with nothing to forge: the pack, and the storage he can reach. */
+    private static boolean villageCanSmelt(Context ctx) {
+        return carriedCoal(ctx) > 0 || carriedWood(ctx, ItemTags.LOGS) > 0 || carriedWood(ctx, ItemTags.PLANKS) > 0
+                || storedFree(ctx, Items.COAL) > 0 || storedFree(ctx, Items.CHARCOAL) > 0
+                || storedWoodCounts(ctx, ItemTags.LOGS) > 0 || storedWoodCounts(ctx, ItemTags.PLANKS) > 0;
+    }
+
+    /** Whether there is fuel for a load of ore that is only sold: carried, or above the village's last coal and wood. */
+    private static boolean hasFuelToSpare(Context ctx, float smeltCredit) {
+        return ForgeFuel.toSpare(smeltCredit, BlacksmithBalance.smeltsPerCoal(level(ctx)), carriedCoal(ctx),
+                carriedWood(ctx, ItemTags.LOGS) + carriedWood(ctx, ItemTags.PLANKS),
+                storedFree(ctx, Items.COAL) + storedFree(ctx, Items.CHARCOAL),
+                storedWoodCounts(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.PLANKS)) >= SPARE_MIN_LOAD;
     }
 
     private static int queueCost(List<Job> queue, Mat mat) {
@@ -710,14 +813,9 @@ public final class BlacksmithActivity extends WorkActivity {
         if (fetch != null) return fetch;
         int load = goldForLoad(ctx, MAX_SMELT_BATCH);
         if (load <= 0) return null;
-        if (smeltCredit < 1f && fuelCarried(ctx) == null) {
-            if (storageWith(ctx, StorageBuilding.ResourceType.FUEL) == null) return null;
-            int perCoal = Math.max(1, (int) BlacksmithBalance.smeltsPerCoal(level(ctx)));
-            sub = FetchFromStorageActivity.forResource(StorageBuilding.ResourceType.FUEL,
-                    Math.max(1, (load + perCoal - 1) / perCoal), "fetch_fuel");
-            finishAfterSub = false;
-            return Status.RUNNING;
-        }
+        if (fetchFuel(ctx, load)) return Status.RUNNING;
+        // The furnace leaves the wood for the planned handles alone, so it does not count here either.
+        if (!canSmelt(ctx, handlesPlanned)) return null;
         job = new Job(SMELT_GOLD, null, "gold for the kitchen");
         phase = Phase.SMELT;
         diary(ctx, "SMITH next: smelting " + load + " raw gold for the kitchen");
@@ -739,8 +837,11 @@ public final class BlacksmithActivity extends WorkActivity {
      */
     @Nullable
     private Status smeltSpare(Context ctx, ForgeBuilding forge) {
-        if (!settings(ctx).getBool(BlacksmithSettingsSchema.SMELT_SPARE_ORE)) return null;
+        boolean spare = settings(ctx).getBool(BlacksmithSettingsSchema.SMELT_SPARE_ORE);
+        int mending = ingotsForMending(ctx);
+        if (!spare && mending <= 0) return null;
         if (forge.getBestFurnacePos() == null) return null;
+        if (mending <= 0 && !hasFuelToSpare(ctx, smeltCredit)) return null;
         // Bank finished ingots first rather than stuffing the pack.
         if (freeSlots(ctx) < FREE_SLOTS_BEFORE_NEXT_JOB && DepositActivity.countDepositable(ctx) > 0) {
             sub = new DepositActivity();
@@ -748,15 +849,16 @@ public final class BlacksmithActivity extends WorkActivity {
             return Status.RUNNING;
         }
         int carried = carriedSpareOre(ctx);
-        if (carried < MAX_SMELT_BATCH && !sparePaused(ctx)) {
+        if (carried < MAX_SMELT_BATCH && !sparePaused(ctx) && (spare || countItem(ctx, Items.RAW_IRON) < mending)) {
             int storedIron = storedRaw(ctx, Items.RAW_IRON);
-            int storedGold = storedRaw(ctx, Items.RAW_GOLD);
-            int storedCopper = storedRaw(ctx, Items.RAW_COPPER);
+            int storedGold = spare ? storedRaw(ctx, Items.RAW_GOLD) : 0;
+            int storedCopper = spare ? storedRaw(ctx, Items.RAW_COPPER) : 0;
             int stored = storedIron + storedGold + storedCopper;
-            if (carried + stored >= SPARE_MIN_LOAD && stored > 0) {
+            if (stored > 0 && (mending > 0 || carried + stored >= SPARE_MIN_LOAD)) {
                 Item fetch = storedIron > 0 ? Items.RAW_IRON : storedGold > 0 ? Items.RAW_GOLD : Items.RAW_COPPER;
                 int amount = Math.min(MAX_SMELT_BATCH - carried, fetch == Items.RAW_IRON ? storedIron
                         : fetch == Items.RAW_GOLD ? storedGold : storedCopper);
+                if (!spare) amount = Math.min(amount, mending - countItem(ctx, Items.RAW_IRON));
                 sub = FetchFromStorageActivity.forItem(new ItemStack(fetch), amount, FETCH_SPARE_ORE);
                 finishAfterSub = false;
                 return Status.RUNNING;
@@ -764,27 +866,68 @@ public final class BlacksmithActivity extends WorkActivity {
         }
         int load = Math.min(MAX_SMELT_BATCH, carried);
         if (load <= 0) return null;
-        if (smeltCredit < 1f && fuelCarried(ctx) == null) {
-            if (storageWith(ctx, StorageBuilding.ResourceType.FUEL) == null) return null;
-            int perCoal = Math.max(1, (int) BlacksmithBalance.smeltsPerCoal(level(ctx)));
-            sub = FetchFromStorageActivity.forResource(StorageBuilding.ResourceType.FUEL,
-                    Math.max(1, (load + perCoal - 1) / perCoal), "fetch_fuel");
-            finishAfterSub = false;
-            return Status.RUNNING;
-        }
+        if (fetchFuel(ctx, load, mending <= 0)) return Status.RUNNING;
+        if (!canSmelt(ctx, handlesPlanned)) return null;
         job = new Job(SMELT_SPARE, null, "spare ore to sell");
         phase = Phase.SMELT;
         diary(ctx, "SMITH next: smelting " + load + " spare raw ore into ingots to sell");
         return goTo(ctx, forge, SmithPlace.Use.FURNACE);
     }
 
+    /**
+     * Before he makes something that is only better than before: the ingots somebody comes for with a worn tool, which
+     * may break meanwhile. The ore goes in with a whole furnace load, so it costs him hardly a trip. Null when they
+     * lie in storage, or there is nothing he can do about it now.
+     */
+    @Nullable
+    private Status readyForMending(Context ctx, ForgeBuilding forge) {
+        int wanted = GearMending.kept(ctx.mgr(), ctx.level()).getOrDefault(Items.IRON_INGOT, 0);
+        if (wanted == 0) return null;
+        return switch (MendingRules.ready(wanted, storedRaw(ctx, Items.IRON_INGOT), countItem(ctx, Items.IRON_INGOT),
+                ingotsForMending(ctx))) {
+            case YES -> null;
+            case SMELT -> villageCanSmelt(ctx) && place.look(ctx, forge, SmithPlace.Use.FURNACE) == SmithPlace.Access.MINE
+                    ? smeltSpare(ctx, forge) : null;
+            case BANK -> {
+                long now = ctx.level().getGameTime();
+                // Once a minute, and not with the storage full: he would do nothing else.
+                Long last = BANKED_FOR_MENDING.get(ctx.npc().getNpcId());
+                if (last != null && now < last + 1200 && now >= last
+                        || !DepositActivity.canDeposit(ctx, Items.IRON_INGOT)) yield null;
+                BANKED_FOR_MENDING.put(ctx.npc().getNpcId(), now);
+                sub = new DepositActivity();
+                finishAfterSub = false;
+                yield Status.RUNNING;
+            }
+        };
+    }
+
     private static boolean sparePaused(Context ctx) {
-        Long until = SPARE_PAUSED_UNTIL.get(ctx.npc().getNpcId());
+        return paused(ctx, SPARE_PAUSED_UNTIL);
+    }
+
+    private static boolean paused(Context ctx, Map<java.util.UUID, Long> pauses) {
+        Long until = pauses.get(ctx.npc().getNpcId());
         if (until == null) return false;
         long now = ctx.level().getGameTime();
         if (now < until && until - now <= GOLD_PAUSE_TICKS) return true;
-        SPARE_PAUSED_UNTIL.remove(ctx.npc().getNpcId());
+        pauses.remove(ctx.npc().getNpcId());
         return false;
+    }
+
+    /**
+     * Ingots somebody comes for to have a tool mended ({@link GearMending}) that are not in storage yet, as far as
+     * there is raw iron for them that he does not leave the player. Smelted even one by one, and with "Smelt spare
+     * ore" off.
+     */
+    private static int ingotsForMending(Context ctx) {
+        int wanted = GearMending.kept(ctx.mgr(), ctx.level()).getOrDefault(Items.IRON_INGOT, 0);
+        if (wanted == 0) return 0;
+        int ingots = storedRaw(ctx, Items.IRON_INGOT);
+        int raw = storedRaw(ctx, Items.RAW_IRON);
+        int reserve = BlacksmithSettingsSchema.ironReserve(settings(ctx).getInt(BlacksmithSettingsSchema.SAVE_MATERIALS));
+        int lacking = wanted - ingots - countItem(ctx, Items.IRON_INGOT);
+        return Math.max(0, Math.min(lacking, countItem(ctx, Items.RAW_IRON) + Math.min(raw, ingots + raw - reserve)));
     }
 
     /** Raw iron, gold and copper in the smith's pack: what a spare ore visit smelts. */
@@ -805,22 +948,18 @@ public final class BlacksmithActivity extends WorkActivity {
 
     /** Whether there is spare ore to smelt and fuel for it: work for a smith with nothing to forge. */
     private static boolean hasSpareToSmelt(Context ctx, ForgeBuilding forge) {
-        if (forge.getBestFurnacePos() == null
-                || !settings(ctx).getBool(BlacksmithSettingsSchema.SMELT_SPARE_ORE)) return false;
+        if (forge.getBestFurnacePos() == null) return false;
+        if (ingotsForMending(ctx) > 0 && (!sparePaused(ctx) || countItem(ctx, Items.RAW_IRON) > 0)) return villageCanSmelt(ctx);
+        if (!settings(ctx).getBool(BlacksmithSettingsSchema.SMELT_SPARE_ORE)) return false;
         int carried = carriedSpareOre(ctx);
         if (carried <= 0 && (sparePaused(ctx) || storedRaw(ctx, Items.RAW_IRON) + storedRaw(ctx, Items.RAW_GOLD)
                 + storedRaw(ctx, Items.RAW_COPPER) < SPARE_MIN_LOAD)) return false;
-        return fuelCarried(ctx) != null || storageWith(ctx, StorageBuilding.ResourceType.FUEL) != null;
+        return hasFuelToSpare(ctx, 0f);
     }
 
     /** Whether this smith's last raw gold fetch failed within the last {@link #GOLD_PAUSE_TICKS}. */
     private static boolean goldPaused(Context ctx) {
-        Long until = GOLD_PAUSED_UNTIL.get(ctx.npc().getNpcId());
-        if (until == null) return false;
-        long now = ctx.level().getGameTime();
-        if (now < until && until - now <= GOLD_PAUSE_TICKS) return true;
-        GOLD_PAUSED_UNTIL.remove(ctx.npc().getNpcId());
-        return false;
+        return paused(ctx, GOLD_PAUSED_UNTIL);
     }
 
     /** Raw gold in the village's storage. */
@@ -839,7 +978,76 @@ public final class BlacksmithActivity extends WorkActivity {
         if (forge.getBestFurnacePos() == null) return false;
         if (GoldNeeds.ingotsWanted(ctx.mgr(), ctx.level()) <= 0) return false;
         if (countItem(ctx, Items.RAW_GOLD) <= 0 && (goldPaused(ctx) || storedRawGold(ctx) <= 0)) return false;
-        return fuelCarried(ctx) != null || storageWith(ctx, StorageBuilding.ResourceType.FUEL) != null;
+        return villageCanSmelt(ctx);
+    }
+
+    // =========================================================================
+    // Looked at from the forge's window
+    // =========================================================================
+
+    /** One thing on his list; {@code ordered}: for the player's Stock tab, {@code melting}: an old tool to melt down. */
+    public record Making(Item item, int count, boolean ordered, boolean melting) {
+        private static Making of(Job job) {
+            return job.recipe() == null ? new Making(job.recycle().stack().getItem(), 1, false, true)
+                    : new Making(job.recipe().result(), job.recipe().count(), job.order() != null, false);
+        }
+    }
+
+    /**
+     * What a smith would do next with the village as it is.
+     *
+     * @param next   what he makes, the first one first
+     * @param saving the iron piece he keeps iron for, or null
+     * @param iron   iron he has for it, of the {@code needed}
+     * @param tips   what would have him make more, the first thing to do first
+     * @param makes  whether he may and can make an item at all
+     */
+    public record Look(List<Making> next, @Nullable Item saving, int iron, int needed, List<ForgeTips.Tip> tips,
+                       java.util.function.Predicate<Item> makes) {}
+
+    /** What he is on, first, and what he has set out to make after it. */
+    public List<Making> making() {
+        List<Making> out = new java.util.ArrayList<>();
+        if (job != null) out.add(Making.of(job));
+        for (Job later : planned) if (later != job) out.add(Making.of(later));
+        return out;
+    }
+
+    /** At the anvil, the smithing table or the furnace right now. */
+    public boolean isAtStation() {
+        return workTimer > 0;
+    }
+
+    /** At the furnace, or on his way there. */
+    public boolean isSmelting() {
+        return phase == Phase.SMELT;
+    }
+
+    /**
+     * Plans for this smith without doing or noting anything; null while there is no forge to work in. Counts the
+     * storage, so only while that is loaded.
+     */
+    @Nullable
+    public static Look look(Context ctx, int smiths) {
+        ForgeBuilding forge = SmithPlace.forgeOf(ctx.mgr(), ctx.model().npcId);
+        if (forge == null) return null;
+        Planner planner = new Planner(ctx, 0f, forge, true, null);
+        planner.looking = true;
+        List<ForgeOrder.Piece> now = new Planner(planner, null).everyPiece();
+        Map<ForgeTips.Kind, Integer> gains = new EnumMap<>(ForgeTips.Kind.class);
+        for (ForgeTips.Kind kind : ForgeTips.Kind.values()) {
+            if (planner.couldChange(kind)) gains.put(kind, ForgeTips.gain(now, new Planner(planner, kind).everyPiece()));
+        }
+        BlockPos furnace = forge.getBestFurnacePos();
+        boolean blastFurnace = furnace == null || forge.isBlastFurnace(furnace);
+        List<Making> next = planner.run().stream().map(Making::of).toList();
+        Recipe saving = planner.saving == null ? null : recipe(planner.saving);
+        return new Look(next, saving == null ? null : saving.result(),
+                saving == null ? 0 : Math.max(0, planner.budget[Mat.IRON.ordinal()]), saving == null ? 0 : saving.cost(Mat.IRON),
+                ForgeTips.pick(now.size(), gains, blastFurnace, smiths), item -> {
+                    Recipe recipe = recipeFor(item);
+                    return recipe != null && recipe.tier() <= planner.maxTier && planner.switchedOn(recipe);
+                });
     }
 
     // =========================================================================
@@ -865,17 +1073,33 @@ public final class BlacksmithActivity extends WorkActivity {
      * <p>Every job it queues is charged against a budget of what storage and the
      * smith's pack hold (minus what "Save materials for me" keeps back), and
      * counted as already made, so the queue never asks for the same axe twice
-     * or for materials that are not there. A job that cannot be afforded at the
-     * best material is tried one material lower; a job that cannot be afforded
-     * at all is skipped, never half-fetched.
+     * or for materials that are not there. What comes first is {@link ForgeOrder}'s:
+     * the next iron piece waits for its iron ({@link #saving}) instead of a smaller
+     * one being made. A job that cannot be afforded is never half-fetched.
      */
-    private static final class Planner {
+    private static final class Planner implements ForgeOrder.Village {
         private final Context ctx;
         private final ForgeOrderBook.Stock stock;
         private final int[] budget = new int[MATS.length];
         private final int maxTier;
+        /** "Best material" alone, whatever he has learned, and whether there is no smithing table for netherite. */
+        private final int cap;
+        private final boolean noTable;
         private final int level;
-        private final int focus;
+        private final boolean workersFirst;
+        /** The village day, for {@link IronWatch}. */
+        private final long day;
+        /** The iron piece the next iron is kept for, or null; known after {@link #run}. */
+        @Nullable private ForgeOrder.Piece saving;
+        /** The first thing the village lacks and he cannot pay, and what for: coal when only the fire is short. */
+        @Nullable private Recipe wanting;
+        @Nullable private Item lacking;
+        /** An order or a stock of the player's he cannot make now; the Stock tab says why. */
+        private boolean orderWaits;
+        /** Off once only extras are left: a spare he cannot pay is nothing the village lacks. */
+        private boolean noting = true;
+        /** From here on what is planned is an improvement or a spare ({@link Job#canWait}). */
+        private boolean canWait;
         private final boolean recycle;
         private final ProfessionSettings settings;
         private final List<Job> jobs = new ArrayList<>();
@@ -896,9 +1120,27 @@ public final class BlacksmithActivity extends WorkActivity {
         private final int[] orderBudget = new int[MATS.length];
         // Highest tier the smith can make at all; rows ignore "Best material".
         private final int orderTier;
+        // The fire: raw iron is only planned with what the coal and the wood besides the handles smelt.
+        private final float smeltCredit;
+        private int coal;
+        private int logs;
+        private int planks;
+        /** All the village's iron, as {@link #ironTotal} counts it, before anything is planned. */
+        private int villageIron;
+        /** Ingots he may use without smelting: for the village's needs, and for the Stock tab rows. */
+        private int ingots;
+        private int orderIngots;
+        private int ironPlanned;
+        private int woodPlanned;
+        /** Ingots left in storage for tools to be mended ({@link GearMending}). */
+        private int ironForMending;
 
         /** Once orders already forged away, told to the Stock tab only at the away WRITE; null live. */
         @Nullable private final AwayOrderBook awayOrders;
+        /** Planning for the forge's window: nothing is noted down for the village. */
+        private boolean looking;
+        /** As if every product were switched on. */
+        private final boolean anyProduct;
 
         /**
          * @param meltDown   whether old tools may be queued for melting down: false away, where
@@ -912,9 +1154,11 @@ public final class BlacksmithActivity extends WorkActivity {
             ProfessionSettings settings = settings(ctx);
             this.settings = settings;
             this.level = level(ctx);
-            this.focus = settings.getInt(BlacksmithSettingsSchema.FOCUS);
+            this.workersFirst = settings.getInt(BlacksmithSettingsSchema.FOCUS) == BlacksmithSettingsSchema.FOCUS_WORKERS;
+            this.day = awayOrders != null ? awayOrders.day() : VillageDays.dayIndex(ctx.level().getDayTime());
             this.recycle = meltDown && settings.getBool(BlacksmithSettingsSchema.RECYCLE);
-            int cap = switch (settings.getInt(BlacksmithSettingsSchema.BEST_MATERIAL)) {
+            this.anyProduct = false;
+            this.cap = switch (settings.getInt(BlacksmithSettingsSchema.BEST_MATERIAL)) {
                 case BlacksmithSettingsSchema.MATERIAL_STONE -> ForgeOrderBook.TIER_STONE;
                 case BlacksmithSettingsSchema.MATERIAL_IRON -> ForgeOrderBook.TIER_IRON;
                 case BlacksmithSettingsSchema.MATERIAL_DIAMOND -> ForgeOrderBook.TIER_DIAMOND;
@@ -922,7 +1166,7 @@ public final class BlacksmithActivity extends WorkActivity {
             };
             int tier = Math.min(cap, BlacksmithBalance.maxTier(level));
             // Netherite needs somewhere to do the upgrade.
-            boolean noTable = SmithPlace.tableForge(ctx.mgr(), forge) == null;
+            this.noTable = SmithPlace.tableForge(ctx.mgr(), forge) == null;
             if (tier == ForgeOrderBook.TIER_NETHERITE && noTable) {
                 tier = ForgeOrderBook.TIER_DIAMOND;
             }
@@ -932,13 +1176,90 @@ public final class BlacksmithActivity extends WorkActivity {
                 skillTier = ForgeOrderBook.TIER_DIAMOND;
             }
             this.orderTier = skillTier;
-            this.stock = ForgeOrderBook.stock(ctx);
+            this.stock = ForgeOrderBook.stock(ctx, awayOrders == null);
             this.farmBucketsShort = BucketNeeds.farmBucketsToMake(ctx.mgr(), ctx.level());
             this.milkBucketsShort = BucketNeeds.milkBucketsToMake(ctx.mgr(), ctx.level());
-            fillBudget(settings.getInt(BlacksmithSettingsSchema.SAVE_MATERIALS), smeltCredit);
+            this.smeltCredit = smeltCredit;
+            fillBudget(settings.getInt(BlacksmithSettingsSchema.SAVE_MATERIALS));
         }
 
-        private void fillBudget(int save, float smeltCredit) {
+        /**
+         * {@code now}, before it has planned anything, with one thing changed (null: nothing): what
+         * {@link ForgeTips} asks. Only for {@link #everyPiece}, never to work from.
+         */
+        private Planner(Planner now, @Nullable ForgeTips.Kind changed) {
+            ctx = now.ctx;
+            awayOrders = null;
+            looking = true;
+            settings = now.settings;
+            level = now.level;
+            workersFirst = now.workersFirst;
+            day = now.day;
+            recycle = false;
+            cap = now.cap;
+            noTable = now.noTable;
+            orderTier = now.orderTier;
+            maxTier = changed == ForgeTips.Kind.MATERIAL ? now.orderTier
+                    : changed == ForgeTips.Kind.TABLE ? Math.min(cap, BlacksmithBalance.maxTier(level)) : now.maxTier;
+            anyProduct = changed == ForgeTips.Kind.PRODUCTS;
+            stock = now.stock;
+            farmBucketsShort = now.farmBucketsShort;
+            milkBucketsShort = now.milkBucketsShort;
+            smeltCredit = now.smeltCredit;
+            System.arraycopy(now.budget, 0, budget, 0, MATS.length);
+            System.arraycopy(now.orderBudget, 0, orderBudget, 0, MATS.length);
+            logs = now.logs;
+            planks = now.planks;
+            villageIron = now.villageIron;
+            orderIngots = now.orderIngots;
+            ingots = changed == ForgeTips.Kind.RESERVE ? now.orderIngots : now.ingots;
+            coal = now.coal + (changed == ForgeTips.Kind.FUEL ? PLENTY : 0);
+            if (changed == ForgeTips.Kind.RESERVE) System.arraycopy(orderBudget, 0, budget, 0, MATS.length);
+            Mat plenty = changed == null ? null : switch (changed) {
+                case WOOD -> Mat.WOOD;
+                case STONE -> Mat.COBBLE;
+                case IRON -> Mat.IRON;
+                case LEATHER -> Mat.LEATHER;
+                case DIAMONDS -> Mat.DIAMOND;
+                default -> null;
+            };
+            if (plenty != null) {
+                budget[plenty.ordinal()] += PLENTY;
+                orderBudget[plenty.ordinal()] += PLENTY;
+            }
+            if (plenty == Mat.IRON) {
+                ingots += PLENTY;
+                orderIngots += PLENTY;
+            }
+        }
+
+        /** More than {@link ForgeTips#MOST_PIECES} pieces can cost. */
+        private static final int PLENTY = 10_000;
+
+        /** Whether trying a change is worth the counting. */
+        private boolean couldChange(ForgeTips.Kind kind) {
+            return switch (kind) {
+                case WOOD, STONE, FUEL, IRON, LEATHER, DIAMONDS -> true;
+                case TABLE -> noTable && Math.min(cap, BlacksmithBalance.maxTier(level)) >= ForgeOrderBook.TIER_NETHERITE;
+                case RESERVE -> settings.getInt(BlacksmithSettingsSchema.SAVE_MATERIALS) != BlacksmithSettingsSchema.SAVE_NONE;
+                case MATERIAL -> maxTier < orderTier;
+                case PRODUCTS -> BlacksmithSettingsSchema.PRODUCT_IDS.stream()
+                        .anyMatch(id -> !settings.isAllowed(BlacksmithSettingsSchema.PRODUCTS, id));
+                case BLAST_FURNACE, SMITH -> false;
+            };
+        }
+
+        /** Every tool and piece of armour the materials pay for, after the player's own orders. */
+        private List<ForgeOrder.Piece> everyPiece() {
+            countOtherSmiths();
+            playerRows();
+            return ForgeTips.pieces(this, workersFirst, piece -> {
+                charge(recipe(piece));
+                countAsMade(recipe(piece));
+            });
+        }
+
+        private void fillBudget(int save) {
             Map<Item, Integer> stored = storedTotals(ctx);
             for (Mat mat : MATS) {
                 if (mat.item == null || mat == Mat.IRON) continue;
@@ -947,17 +1268,34 @@ public final class BlacksmithActivity extends WorkActivity {
             budget[Mat.DIAMOND.ordinal()] = countItem(ctx, Items.DIAMOND) + Math.max(0,
                     stored.getOrDefault(Items.DIAMOND, 0)
                             - BlacksmithSettingsSchema.diamondReserve(save));
-            // Raw iron only counts when something can smelt it.
-            boolean fuel = smeltCredit >= 1f || fuelCarried(ctx) != null
-                    || storageWith(ctx, StorageBuilding.ResourceType.FUEL) != null;
-            int storedIron = stored.getOrDefault(Items.IRON_INGOT, 0)
-                    + (fuel ? stored.getOrDefault(Items.RAW_IRON, 0) : 0);
-            budget[Mat.IRON.ordinal()] = countItem(ctx, Items.IRON_INGOT)
-                    + (fuel ? countItem(ctx, Items.RAW_IRON) : 0)
-                    + Math.max(0, storedIron - BlacksmithSettingsSchema.ironReserve(save));
+            int storedIngots = stored.getOrDefault(Items.IRON_INGOT, 0);
+            int storedIron = storedIngots + stored.getOrDefault(Items.RAW_IRON, 0);
+            // What somebody comes for to have a tool mended is not his; away nobody comes.
+            Map<Item, Integer> mending = awayOrders != null ? Map.of() : GearMending.kept(ctx.mgr(), ctx.level());
+            for (Mat mat : new Mat[]{Mat.DIAMOND, Mat.NETHERITE}) {
+                budget[mat.ordinal()] = Math.max(0, budget[mat.ordinal()] - mending.getOrDefault(mat.item, 0));
+            }
+            ironForMending = mending.getOrDefault(Items.IRON_INGOT, 0);
+            int reserve = BlacksmithSettingsSchema.ironReserve(save);
+            int free = Math.max(0, storedIron - reserve - ironForMending);
+            int carriedIngots = countItem(ctx, Items.IRON_INGOT);
+            // The ingots he has just smelted for it, or out of the player's share, are not his until they lie in storage.
+            int notHis = MendingRules.fromHisPack(ironForMending, storedIron, reserve);
+            budget[Mat.IRON.ordinal()] = Math.max(0, carriedIngots + countItem(ctx, Items.RAW_IRON) - notHis) + free;
+            // Ingots first, as he takes them (storedIron); the rest is raw and needs the fire (smeltable).
+            ingots = Math.max(0, carriedIngots - notHis) + Math.min(Math.max(0, storedIngots - ironForMending), free);
+            orderIngots = carriedIngots + storedIngots;
             // Handles, as payment counts them: a log is one, two planks are one (a stored plank
             // counted as a whole handle planned twice the tools the wood pays for, live and away).
-            budget[Mat.WOOD.ordinal()] = woodUnits(ctx) + storedWoodUnits(ctx);
+            int storedLogs = storedWoodCounts(ctx, ItemTags.LOGS);
+            int storedPlanks = storedWoodCounts(ctx, ItemTags.PLANKS);
+            budget[Mat.WOOD.ordinal()] = woodUnits(ctx) + storedLogs + storedPlanks / 2;
+            logs = carriedWood(ctx, ItemTags.LOGS) + storedLogs;
+            planks = carriedWood(ctx, ItemTags.PLANKS) + storedPlanks;
+            coal = carriedCoal(ctx) + storedFree(ctx, Items.COAL) + storedFree(ctx, Items.CHARCOAL);
+            // Feathers held for the player's arrows are not in storage for him either.
+            budget[Mat.FEATHER.ordinal()] = countItem(ctx, Items.FEATHER)
+                    + Math.min(stored.getOrDefault(Items.FEATHER, 0), stockFree(ctx, Items.FEATHER));
             // Feathers the archers keep for arrows are theirs, not the brushes'.
             budget[Mat.FEATHER.ordinal()] = Math.max(0, budget[Mat.FEATHER.ordinal()]
                     - com.alex.test.village.villagers.archer.ArcherSupplies.keptForArchers(ctx.mgr(), Items.FEATHER));
@@ -969,8 +1307,26 @@ public final class BlacksmithActivity extends WorkActivity {
             System.arraycopy(budget, 0, orderBudget, 0, MATS.length);
             orderBudget[Mat.DIAMOND.ordinal()] = countItem(ctx, Items.DIAMOND)
                     + stored.getOrDefault(Items.DIAMOND, 0);
-            orderBudget[Mat.IRON.ordinal()] = countItem(ctx, Items.IRON_INGOT)
-                    + (fuel ? countItem(ctx, Items.RAW_IRON) : 0) + storedIron;
+            orderBudget[Mat.NETHERITE.ordinal()] = countItem(ctx, Items.NETHERITE_INGOT)
+                    + stored.getOrDefault(Items.NETHERITE_INGOT, 0);
+            villageIron = carriedIngots + countItem(ctx, Items.RAW_IRON) + storedIron;
+            orderBudget[Mat.IRON.ordinal()] = villageIron;
+        }
+
+        /** Whether the fire pays for the raw iron of everything planned and this one, the handles' wood kept. */
+        private boolean smeltable(Recipe recipe, int freeIngots) {
+            return ForgeFuel.pays(ironPlanned + recipe.cost(Mat.IRON) - freeIngots, smeltCredit,
+                    BlacksmithBalance.smeltsPerCoal(level), coal, logs, planks, woodPlanned + recipe.cost(Mat.WOOD));
+        }
+
+        /** Charges a planned job's materials. */
+        private void charge(Recipe recipe) {
+            for (Mat mat : MATS) {
+                budget[mat.ordinal()] -= recipe.cost(mat);
+                orderBudget[mat.ordinal()] -= recipe.cost(mat);
+            }
+            ironPlanned += recipe.cost(Mat.IRON);
+            woodPlanned += recipe.cost(Mat.WOOD);
         }
 
         List<Job> run() {
@@ -978,74 +1334,192 @@ public final class BlacksmithActivity extends WorkActivity {
             if (awayOrders == null) countOtherSmiths();
             // The player's Stock tab rows come before anything the village needs.
             playerRows();
-            switch (focus) {
-                case BlacksmithSettingsSchema.FOCUS_WORKERS -> {
-                    urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE, ToolKind.SWORD);
-                    recycling();
-                    shears();
-                    brushes();
-                    farmBuckets();
-                    templateCopy();
-                    upgrades(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
-                    defenderBasics();
-                    upgrades(ToolKind.SWORD);
-                    armorUpgrades();
-                }
-                case BlacksmithSettingsSchema.FOCUS_GUARDS -> {
-                    urgentTools(ToolKind.SWORD);
-                    defenderBasics();
-                    templateCopy();
-                    upgrades(ToolKind.SWORD);
-                    armorUpgrades();
-                    urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
-                    recycling();
-                    shears();
-                    brushes();
-                    farmBuckets();
-                    upgrades(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE);
-                }
-                default -> {
-                    urgentTools(ToolKind.PICKAXE, ToolKind.AXE, ToolKind.HOE, ToolKind.SWORD);
-                    recycling();
-                    shears();
-                    brushes();
-                    farmBuckets();
-                    defenderBasics();
-                    templateCopy();
-                    upgrades(ToolKind.PICKAXE, ToolKind.SWORD);
-                    armorUpgrades();
-                    upgrades(ToolKind.AXE, ToolKind.HOE);
-                }
+            while (!full()) {
+                ForgeOrder.Piece piece = ForgeOrder.atOnce(this, workersFirst);
+                if (piece == null) break;
+                take(recipe(piece), "a " + name(piece.thing()) + " is missing or wearing out");
             }
-            // Milk is for cake, a treat: only once the village's own gear is seen to.
-            milkBuckets();
+            recycling(false);
+            shears();
+            brushes();
+            farmBuckets();
+            templateCopy();
+            canWait = true;
+            IronWatch watch = watchIron();
+            boolean givenUp = watch.givenUp(day);
+            ForgeOrder.Choice choice = ForgeOrder.next(this, workersFirst, givenUp);
+            while (!full() && choice.piece() != null) {
+                take(recipe(choice.piece()), choice.gaveUp() ? "no more iron came, the best it pays for"
+                        : choice.piece().tier() <= ForgeOrderBook.TIER_WOOD ? "leather until there is iron" : "next in line");
+                // One piece, then the days without iron count anew (ironSpent, once it is made).
+                givenUp &= !choice.gaveUp();
+                choice = ForgeOrder.next(this, workersFirst, givenUp);
+            }
+            saving = choice.saving();
+            holdIron();
+            if (choice.piece() == null && saving == null) nothingToSaveFor();
+            noting = false;
+            // Milk is for cake, a treat: only once no iron is saved for the village's own gear.
+            if (saving == null) milkBuckets();
             spares();
+            recycling(true);
             return jobs;
+        }
+
+        /** Whether the village's iron still grows, looked at on every planning. */
+        private IronWatch watchIron() {
+            IronWatch last = watch(ctx, awayOrders);
+            IronWatch now = last == null ? IronWatch.start(villageIron, day) : last.see(villageIron, day);
+            if (!looking) keepWatch(ctx, awayOrders, now);
+            return now;
+        }
+
+        /**
+         * Days with nothing to save for are no days without iron: a guard who joins later gets the whole two days.
+         * Not while another smith, set otherwise, still saves: his days go on.
+         */
+        private void nothingToSaveFor() {
+            if (looking || awayOrders != null) return;
+            if (ForgeSavings.get(ctx.level().getServer()).held(ctx.mgr().getVillageId(), ctx.level().getGameTime()) == 0) {
+                keepWatch(ctx, null, IronWatch.start(villageIron, day));
+            }
+        }
+
+        /**
+         * What he saves for stays in storage: the Sculptor, the Builder and the tradesman leave that much
+         * ({@code StockReserves}), on top of what he leaves the player and besides what he carries. Not away: none
+         * of them works then, and a preview changes nothing.
+         */
+        private void holdIron() {
+            if (awayOrders != null || looking) return;
+            int needed = (saving == null ? 0 : recipe(saving).cost(Mat.IRON)) + ironForMending;
+            int amount = needed == 0 ? 0 : needed
+                    + BlacksmithSettingsSchema.ironReserve(settings.getInt(BlacksmithSettingsSchema.SAVE_MATERIALS))
+                    - countItem(ctx, Items.IRON_INGOT) - countItem(ctx, Items.RAW_IRON);
+            ForgeSavings.get(ctx.level().getServer()).hold(ctx.mgr().getVillageId(), ctx.npc().getNpcId(), amount,
+                    ctx.level().getGameTime());
+        }
+
+        // ForgeOrder.Village: what the village has, planned jobs included.
+
+        @Override
+        public int users(ForgeOrder.Thing thing, int tier) {
+            ToolKind kind = kindOf(thing);
+            if (kind != null) return tier > ForgeOrderBook.TIER_IRON ? stock.fineUsers(kind) : stock.users(kind);
+            return thing == ForgeOrder.Thing.SHIELD ? stock.shieldUsers() : stock.defenders();
+        }
+
+        @Override
+        public int fresh(ForgeOrder.Thing thing, int tier) {
+            ToolKind kind = kindOf(thing);
+            if (kind == null) return atLeast(thing, tier);
+            if (tier <= ForgeOrderBook.TIER_IRON) return freshTools(kind);
+            int planned = 0;
+            for (int t = ForgeOrderBook.TIER_DIAMOND; t <= ForgeOrderBook.TIER_NETHERITE; t++) {
+                planned += plannedTools[kind.ordinal()][t];
+            }
+            return stock.freshFine(kind) + planned;
+        }
+
+        @Override
+        public int atLeast(ForgeOrder.Thing thing, int tier) {
+            ToolKind kind = kindOf(thing);
+            if (kind != null) return toolsAtLeast(kind, tier);
+            return thing == ForgeOrder.Thing.SHIELD ? stock.freshShields() + plannedShields : armorAtLeast(slotOf(thing), tier);
+        }
+
+        @Override
+        public int wouldTake(ForgeOrder.Thing thing, int tier) {
+            ToolKind kind = kindOf(thing);
+            return kind == null ? 0 : stock.wouldTake(kind, TOOL_ITEMS.get(kind)[tier]);
+        }
+
+        @Override
+        public int lying(ForgeOrder.Thing thing, int tier) {
+            ToolKind kind = kindOf(thing);
+            if (kind == null) return 0;
+            int planned = 0;
+            for (int t = tier; t <= ForgeOrderBook.TIER_NETHERITE; t++) planned += plannedTools[kind.ordinal()][t];
+            return stock.lying(kind, tier) + planned;
+        }
+
+        @Override
+        public int axesWaited() {
+            return stock.axesWaited();
+        }
+
+        @Override
+        public boolean mayMake(ForgeOrder.Piece piece) {
+            Recipe recipe = recipe(piece);
+            return recipe != null && recipe.tier() <= maxTier && switchedOn(recipe);
+        }
+
+        @Override
+        public boolean canPay(ForgeOrder.Piece piece) {
+            return affordable(recipe(piece));
+        }
+
+        @Override
+        public boolean lacksMaterial(ForgeOrder.Piece piece) {
+            Recipe recipe = recipe(piece);
+            for (Mat mat : MATS) {
+                if (mat != Mat.WOOD && budget[mat.ordinal()] < recipe.cost(mat)) return true;
+            }
+            return false;
         }
 
         private boolean full() {
             return jobs.size() >= QUEUE_SIZE;
         }
 
+        /** The Products tab: an item switched off is never made. */
+        private boolean switchedOn(Recipe recipe) {
+            return anyProduct || settings.isAllowed(BlacksmithSettingsSchema.PRODUCTS,
+                    BuiltInRegistries.ITEM.getKey(recipe.result()).getPath());
+        }
+
         private boolean affordable(@Nullable Recipe recipe) {
-            if (recipe == null) return false;
-            // The Products tab: an item switched off is never made.
-            if (!settings.isAllowed(BlacksmithSettingsSchema.PRODUCTS,
-                    BuiltInRegistries.ITEM.getKey(recipe.result()).getPath())) return false;
-            for (Mat mat : MATS) {
-                if (budget[mat.ordinal()] < recipe.cost(mat)) return false;
+            if (recipe == null || !switchedOn(recipe)) return false;
+            Item lacks = lacks(recipe, budget, ingots);
+            // Not what is nice to have: leather, diamonds, feathers for a brush.
+            if (lacks == Items.IRON_INGOT || lacks == Items.COBBLESTONE || lacks == Items.OAK_LOG || lacks == Items.COAL) {
+                noteLacking(recipe, lacks);
             }
-            return true;
+            return lacks == null;
+        }
+
+        /** What he is short of for {@code recipe}, iron first; coal when only the fire is short, null when he can pay it. */
+        @Nullable
+        private Item lacks(Recipe recipe, int[] budget, int freeIngots) {
+            if (budget[Mat.IRON.ordinal()] < recipe.cost(Mat.IRON)) return Items.IRON_INGOT;
+            for (Mat mat : MATS) {
+                if (budget[mat.ordinal()] < recipe.cost(mat)) return mat.item != null ? mat.item : Items.OAK_LOG;
+            }
+            return smeltable(recipe, freeIngots) ? null : Items.COAL;
+        }
+
+        /** Keeps the first one, but a plain stone tool somebody has to work without comes before any iron. */
+        private void noteLacking(Recipe recipe, Item lacks) {
+            if (!noting || wanting != null
+                    && (recipe.tier() != ForgeOrderBook.TIER_STONE || wanting.tier() == ForgeOrderBook.TIER_STONE)) return;
+            wanting = recipe;
+            lacking = lacks;
+        }
+
+        /** After {@link #run} found nothing to make: why, for the villager's screen. */
+        private boolean becauseNothingToMake() {
+            // The player asked for that one, and it comes before all the rest.
+            if (orderWaits) return WorkTrouble.because(WorkReason.ORDER_WAITS);
+            if (lacking == Items.IRON_INGOT && saving != null) return WorkTrouble.because(WorkReason.NEEDS_IRON, lacking);
+            if (lacking != null) return WorkTrouble.because(WorkReason.NEEDS_MATERIALS, lacking);
+            return WorkTrouble.because(WorkReason.ALL_WELL);
         }
 
         /** Queues a job and charges its materials; it counts towards what the workers still need. */
         private void take(Recipe recipe, String reason) {
-            for (Mat mat : MATS) {
-                budget[mat.ordinal()] -= recipe.cost(mat);
-                orderBudget[mat.ordinal()] -= recipe.cost(mat);
-            }
+            charge(recipe);
             countAsMade(recipe);
-            jobs.add(new Job(recipe, null, reason));
+            jobs.add(new Job(recipe, null, reason, null, canWait));
         }
 
         private void countAsMade(Recipe recipe) {
@@ -1100,59 +1574,14 @@ public final class BlacksmithActivity extends WorkActivity {
             return stock.armorAtLeast(slot, tier) + planned;
         }
 
-        /**
-         * The best tier worth making for whoever lacks a tool of this kind: iron once every villager
-         * a better one is made for has it (only a Relic Hunter is still short), else the best there is.
-         */
-        private int topFor(ToolKind kind) {
-            int planned = 0;
-            for (int t = ForgeOrderBook.TIER_DIAMOND; t <= ForgeOrderBook.TIER_NETHERITE; t++) {
-                planned += plannedTools[kind.ordinal()][t];
-            }
-            int fine = stock.fineUsers(kind);
-            return fine < stock.users(kind) && stock.freshFine(kind) + planned >= fine
-                    ? Math.min(maxTier, ForgeOrderBook.TIER_IRON) : maxTier;
-        }
-
-        /** The best tool of this kind from {@code top} down to {@code bottom} that the budget covers. */
-        private boolean bestTool(ToolKind kind, int top, int bottom, String reason) {
-            for (int tier = top; tier >= bottom; tier--) {
-                Recipe recipe = toolRecipe(kind, tier);
-                if (affordable(recipe)) {
-                    take(recipe, reason);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private boolean bestArmor(int slot, int top, String reason) {
-            for (int tier = top; tier >= ForgeOrderBook.TIER_WOOD; tier--) {
-                Recipe recipe = armorRecipe(slot, tier);
-                if (affordable(recipe)) {
-                    take(recipe, reason);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        /** Someone has no tool of this kind, or theirs is in its last quarter. */
-        private void urgentTools(ToolKind... kinds) {
-            for (ToolKind kind : kinds) {
-                int users = stock.users(kind);
-                while (!full() && users > 0 && freshTools(kind) < users) {
-                    if (!bestTool(kind, topFor(kind), ForgeOrderBook.TIER_STONE,
-                            "a " + name(kind) + " is missing or wearing out")) break;
-                }
-            }
-        }
-
-        private void recycling() {
-            if (!recycle) return;
+        /** {@code cheap}: the wood and stone ones; a guard waited with a bare chest while he broke up wooden hoes. */
+        private void recycling(boolean cheap) {
+            if (!recycle || awayOrders == null && paused(ctx, OLD_PAUSED_UNTIL)) return;
             for (ForgeOrderBook.Recyclable old : stock.recyclables()) {
                 if (full()) return;
-                jobs.add(new Job(null, old, "unclaimed for a day"));
+                ForgeRecycling.Salvage salvage = ForgeRecycling.salvageOf(old.stack().getItem());
+                if (salvage == null || salvage.cheap() != cheap) continue;
+                jobs.add(new Job(null, old, "unclaimed for a day", null, canWait));
             }
         }
 
@@ -1199,69 +1628,6 @@ public final class BlacksmithActivity extends WorkActivity {
             }
         }
 
-        /** A shield per guard and captain, and any armour at all in every defender's slots. */
-        private void defenderBasics() {
-            while (!full() && stock.freshShields() + plannedShields < stock.shieldUsers()
-                    && maxTier >= ForgeOrderBook.TIER_IRON && affordable(SHIELD)) {
-                take(SHIELD, "a shield for the watch");
-            }
-            int defenders = stock.defenders();
-            for (int slot = 0; slot < ForgeOrderBook.ARMOR_SLOTS.length; slot++) {
-                while (!full() && defenders > 0 && armorAtLeast(slot, ForgeOrderBook.TIER_WOOD) < defenders) {
-                    if (!bestArmor(slot, maxTier, "armour for the watch")) break;
-                }
-            }
-        }
-
-        /**
-         * Brings every user of a kind up to the best tier. The highest unmet
-         * tier the budget covers is made; if the top one is too dear, the next
-         * one down still moves somebody up. Above iron only as many as
-         * {@link ForgeOrderBook.Stock#fineUsers} (no diamonds for a Relic Hunter's pickaxe).
-         */
-        private void upgrades(ToolKind... kinds) {
-            for (ToolKind kind : kinds) {
-                int users = stock.users(kind);
-                if (users == 0) continue;
-                tiers:
-                while (!full()) {
-                    // Down to stone, so wooden tools a worker made itself get replaced too.
-                    for (int tier = maxTier; tier >= ForgeOrderBook.TIER_STONE; tier--) {
-                        int wanted = tier > ForgeOrderBook.TIER_IRON ? stock.fineUsers(kind) : users;
-                        if (toolsAtLeast(kind, tier) >= wanted) {
-                            if (wanted == users) break tiers;
-                            continue;
-                        }
-                        Recipe recipe = toolRecipe(kind, tier);
-                        if (affordable(recipe)) {
-                            take(recipe, "upgrading a " + name(kind));
-                            continue tiers;
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-
-        private void armorUpgrades() {
-            int defenders = stock.defenders();
-            if (defenders == 0) return;
-            for (int slot = 0; slot < ForgeOrderBook.ARMOR_SLOTS.length; slot++) {
-                slots:
-                while (!full()) {
-                    for (int tier = maxTier; tier >= ForgeOrderBook.TIER_IRON; tier--) {
-                        if (armorAtLeast(slot, tier) >= defenders) break slots;
-                        Recipe recipe = armorRecipe(slot, tier);
-                        if (affordable(recipe)) {
-                            take(recipe, "better armour for the watch");
-                            continue slots;
-                        }
-                    }
-                    break;
-                }
-            }
-        }
-
         /**
          * Level 100: keep a second netherite template, so the last one is never
          * spent on an upgrade with no way to get another.
@@ -1274,11 +1640,6 @@ public final class BlacksmithActivity extends WorkActivity {
             }
         }
 
-        /**
-         * One spare per kind for the whole village, at iron at most -- diamonds
-         * go into hands, not onto shelves. With nobody using a kind yet, one
-         * cheap stone tool so the next hire is not empty-handed.
-         */
         private StockReserves reserves() {
             return StockReserves.get(ctx.level().getServer());
         }
@@ -1306,6 +1667,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     units -= recipe.count();
                 }
                 if (units <= 0) continue;
+                orderWaits |= !full();
                 int batches = (units + recipe.count() - 1) / recipe.count();
                 for (Mat mat : MATS) holdBack[mat.ordinal()] += recipe.cost(mat) * batches;
             }
@@ -1315,54 +1677,124 @@ public final class BlacksmithActivity extends WorkActivity {
         }
 
         private boolean orderAffordable(Recipe recipe) {
-            for (Mat mat : MATS) {
-                if (orderBudget[mat.ordinal()] < recipe.cost(mat)) return false;
-            }
-            return true;
+            return lacks(recipe, orderBudget, orderIngots) == null;
         }
 
         /** Queues a job for a row. It is the player's work, not the workers', so no worker need counts it. */
         private void takeOrder(Recipe recipe, StockReserves.Want want) {
-            for (Mat mat : MATS) {
-                budget[mat.ordinal()] -= recipe.cost(mat);
-                orderBudget[mat.ordinal()] -= recipe.cost(mat);
-            }
-            jobs.add(new Job(recipe, null, want.once() ? "ordered in the storage room" : "kept in stock", want));
+            charge(recipe);
+            jobs.add(new Job(recipe, null, want.once() ? "ordered in the storage room" : "kept in stock", want, false));
         }
 
+        /**
+         * One spare per kind for the whole village, of stone until the iron has nothing better to do.
+         * With nobody using a kind yet, one cheap stone tool so the next hire is not empty-handed.
+         */
         private void spares() {
-            for (ToolKind kind : ToolKind.values()) {
+            for (ForgeOrder.Thing thing : ForgeOrder.Thing.values()) {
+                if (!thing.isTool()) continue;
                 if (full()) return;
-                int users = stock.users(kind);
-                if (users > 0) {
-                    if (freshTools(kind) < users + 1) {
-                        bestTool(kind, Math.min(maxTier, ForgeOrderBook.TIER_IRON),
-                                ForgeOrderBook.TIER_STONE, "a spare " + name(kind));
-                    }
+                ToolKind kind = kindOf(thing);
+                if (stock.users(kind) > 0) {
+                    ForgeOrder.Piece spare = ForgeOrder.spare(this, thing, workersFirst);
+                    if (spare != null) take(recipe(spare), "a spare " + name(thing));
                 } else if (toolsAtLeast(kind, ForgeOrderBook.TIER_STONE) == 0) {
-                    bestTool(kind, ForgeOrderBook.TIER_STONE, ForgeOrderBook.TIER_STONE,
-                            "a " + name(kind) + " for the next hire");
+                    Recipe stone = toolRecipe(kind, ForgeOrderBook.TIER_STONE);
+                    if (affordable(stone)) take(stone, "a " + name(thing) + " for the next hire");
                 }
             }
         }
     }
 
-    private static String name(ToolKind kind) {
-        return kind.name().toLowerCase(java.util.Locale.ROOT);
+    private static String name(ForgeOrder.Thing thing) {
+        return thing.name().toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Usable totals of every plan material across valid storage rooms, in one pass per item. */
+    /** The tool kind of a {@link ForgeOrder.Thing}, or null for shields and armour. */
+    @Nullable
+    private static ToolKind kindOf(ForgeOrder.Thing thing) {
+        return switch (thing) {
+            case PICKAXE -> ToolKind.PICKAXE;
+            case AXE -> ToolKind.AXE;
+            case HOE -> ToolKind.HOE;
+            case SWORD -> ToolKind.SWORD;
+            default -> null;
+        };
+    }
+
+    /** The {@link ForgeOrderBook#ARMOR_SLOTS} index of a piece of armour. */
+    private static int slotOf(ForgeOrder.Thing thing) {
+        return switch (thing) {
+            case CHESTPLATE -> 0;
+            case HELMET -> 1;
+            case LEGGINGS -> 2;
+            case BOOTS -> 3;
+            default -> throw new IllegalArgumentException(thing.name());
+        };
+    }
+
+    /** What makes a piece, or null when there is no such thing (stone armour). */
+    @Nullable
+    private static Recipe recipe(ForgeOrder.Piece piece) {
+        ToolKind kind = kindOf(piece.thing());
+        if (kind != null) return toolRecipe(kind, piece.tier());
+        return piece.thing() == ForgeOrder.Thing.SHIELD ? SHIELD : armorRecipe(slotOf(piece.thing()), piece.tier());
+    }
+
+    /** Iron, ingots and raw, in the village's storage and the smith's pack. */
+    private static int ironTotal(Context ctx) {
+        Map<Item, Integer> stored = storedTotals(ctx);
+        return countItem(ctx, Items.IRON_INGOT) + countItem(ctx, Items.RAW_IRON)
+                + stored.getOrDefault(Items.IRON_INGOT, 0) + stored.getOrDefault(Items.RAW_IRON, 0);
+    }
+
+    @Nullable
+    private static IronWatch watch(Context ctx, @Nullable AwayOrderBook away) {
+        return away != null ? away.iron(ctx) : ForgeSavings.get(ctx.level().getServer()).watch(ctx.mgr().getVillageId());
+    }
+
+    private static void keepWatch(Context ctx, @Nullable AwayOrderBook away, IronWatch watch) {
+        if (away != null) away.iron(watch);
+        else ForgeSavings.get(ctx.level().getServer()).watch(ctx.mgr().getVillageId(), watch);
+    }
+
+    /** After he used iron: a piece of his own iron list starts the village's days anew ({@link IronWatch}). */
+    private static void ironSpent(Context ctx, Job made, @Nullable AwayOrderBook away) {
+        Recipe recipe = made.recipe();
+        if (recipe == null || recipe.cost(Mat.IRON) <= 0) return;
+        int iron = ironTotal(ctx);
+        IronWatch last = watch(ctx, away);
+        boolean hisList = made.order() == null && recipe.tier() == ForgeOrderBook.TIER_IRON
+                && (recipe.kind() != null || recipe.armorSlot() >= 0);
+        long day = away != null ? away.day() : VillageDays.dayIndex(ctx.level().getDayTime());
+        keepWatch(ctx, away, hisList || last == null ? IronWatch.start(iron, day) : last.spent(iron));
+    }
+
+    /** Iron went into somebody's worn tool ({@link GearMending}): what comes after it counts as new iron. */
+    public static void ironMended(Context smith) {
+        IronWatch last = watch(smith, null);
+        if (last != null) keepWatch(smith, null, last.spent(ironTotal(smith)));
+    }
+
+    private static final java.util.Set<Item> PLAN_ITEMS = java.util.Set.of(Items.COBBLESTONE, Items.COBBLED_DEEPSLATE,
+            Items.BLACKSTONE, Items.IRON_INGOT, Items.RAW_IRON, Items.LEATHER, Items.DIAMOND, Items.NETHERITE_INGOT,
+            Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE, Items.NETHERRACK, Items.COPPER_INGOT, Items.FEATHER);
+
+    /**
+     * Usable totals of every plan material across valid storage rooms, in one pass. Not what lies in a chest he could
+     * not get to a moment ago: he would set off for it again and again, and make nothing else.
+     */
     private static Map<Item, Integer> storedTotals(Context ctx) {
         Map<Item, Integer> totals = new java.util.HashMap<>();
-        Item[] items = {Items.COBBLESTONE, Items.COBBLED_DEEPSLATE, Items.BLACKSTONE,
-                Items.IRON_INGOT, Items.RAW_IRON, Items.LEATHER,
-                Items.DIAMOND, Items.NETHERITE_INGOT, Items.NETHERITE_UPGRADE_SMITHING_TEMPLATE,
-                Items.NETHERRACK, Items.COPPER_INGOT, Items.FEATHER};
         for (Building building : ctx.mgr().getBuildings()) {
             if (!(building instanceof StorageBuilding storage) || !storage.isValid()) continue;
-            for (Item item : items) {
-                int n = storage.countItem(ctx.level(), item);
-                if (n > 0) totals.merge(item, n, Integer::sum);
+            for (var chest : StorageBuilding.inventories(ctx.level(), reachable(ctx, storage.getFunctionalBlocks()))) {
+                for (int i = 0; i < chest.size(); i++) {
+                    ItemStack stack = chest.peek(i);
+                    if (PLAN_ITEMS.contains(stack.getItem()) && storage.mayUse(ctx.level(), stack)) {
+                        totals.merge(stack.getItem(), stack.getCount(), Integer::sum);
+                    }
+                }
             }
         }
         return totals;
@@ -1378,6 +1810,9 @@ public final class BlacksmithActivity extends WorkActivity {
             stored -= BlacksmithSettingsSchema.diamondReserve(
                     settings(ctx).getInt(BlacksmithSettingsSchema.SAVE_MATERIALS));
         }
+        if ((mat == Mat.DIAMOND || mat == Mat.NETHERITE) && !forOrder) {
+            stored -= GearMending.kept(ctx.mgr(), ctx.level()).getOrDefault(mat.item, 0);
+        }
         return Math.max(0, stored);
     }
 
@@ -1386,9 +1821,10 @@ public final class BlacksmithActivity extends WorkActivity {
         Map<Item, Integer> stored = storedTotals(ctx);
         int ingots = stored.getOrDefault(Items.IRON_INGOT, 0);
         int raw = stored.getOrDefault(Items.RAW_IRON, 0);
-        int free = forOrder ? ingots + raw : Math.max(0, ingots + raw - BlacksmithSettingsSchema.ironReserve(
+        int mending = forOrder ? 0 : GearMending.kept(ctx.mgr(), ctx.level()).getOrDefault(Items.IRON_INGOT, 0);
+        int free = forOrder ? ingots + raw : Math.max(0, ingots + raw - mending - BlacksmithSettingsSchema.ironReserve(
                 settings(ctx).getInt(BlacksmithSettingsSchema.SAVE_MATERIALS)));
-        int takeIngots = Math.min(ingots, free);
+        int takeIngots = Math.min(Math.max(0, ingots - mending), free);
         int takeRaw = Math.min(raw, free - takeIngots);
         return new int[]{takeIngots, takeRaw};
     }
@@ -1440,7 +1876,7 @@ public final class BlacksmithActivity extends WorkActivity {
             if (other == null) other = smeltSpare(ctx, forge);
             if (other != null) return other;
         }
-        diary(ctx, "SMITH another smith has the " + use + "; waiting");
+        diary(ctx, "SMITH the " + use + " is taken or was out of reach a moment ago; waiting");
         waitingFor = use;
         return Status.RUNNING;
     }
@@ -1479,10 +1915,10 @@ public final class BlacksmithActivity extends WorkActivity {
                 int load = raw + goldThisLoad + copperThisLoad;
                 float perCoal = BlacksmithBalance.smeltsPerCoal(level);
                 while (smeltCredit < load) {
-                    Item fuel = fuelCarried(ctx);
+                    Item fuel = nextFuel(ctx);
                     if (fuel == null || !consumeItems(ctx, fuel, 1)) break;
                     smeltCredit += fuel == Items.COAL || fuel == Items.CHARCOAL
-                            ? perCoal : perCoal * WOOD_FUEL_SHARE;
+                            ? perCoal : perCoal * ForgeFuel.WOOD_SHARE;
                 }
                 smeltCount = Math.min(load, (int) smeltCredit);
                 if (smeltCount <= 0) {
@@ -1490,6 +1926,7 @@ public final class BlacksmithActivity extends WorkActivity {
                     job = null;
                     return;
                 }
+                fuelTrips = 0;
                 smeltCredit -= smeltCount;
                 boolean blast = ctx.level().getBlockState(station).getBlock() instanceof BlastFurnaceBlock;
                 smeltTicksPerItem = Math.max(1, BlacksmithBalance.smeltTicksPerItem(level) / (blast ? 2 : 1));
@@ -1572,8 +2009,7 @@ public final class BlacksmithActivity extends WorkActivity {
                 ingot = Items.COPPER_INGOT;
             }
             if (ingot != null) {
-                ctx.npc().getInventory().addItem(VillageItemOwnership.produce(
-                        new ItemStack(ingot), ctx.mgr()));
+                pocket(ctx, VillageItemOwnership.produce(new ItemStack(ingot), ctx.mgr()));
                 ctx.level().playSound(null, station, SoundEvents.FURNACE_FIRE_CRACKLE,
                         SoundSource.BLOCKS, 0.5f, 1.0f);
                 ctx.brain().onBlacksmithExperience(ctx, BlacksmithBalance.SMELT_POINTS_PER_INGOT);
@@ -1592,6 +2028,7 @@ public final class BlacksmithActivity extends WorkActivity {
         ctx.npc().setAnimation(VillagerAnimationState.IDLE);
         ctx.npc().setCookProp(ItemStack.EMPTY);
         if (phase == Phase.SMELT) workedThisSession = true;
+        else if (job != null) planned = planned.stream().filter(later -> later != job).toList();
         phase = null;
         job = null;
     }
@@ -1615,13 +2052,10 @@ public final class BlacksmithActivity extends WorkActivity {
     }
 
     private void finishCraft(Context ctx, Recipe recipe) {
-        boolean paid = true;
-        for (Mat mat : MATS) {
-            int n = recipe.cost(mat);
-            if (n == 0) continue;
-            paid &= mat == Mat.WOOD ? consumeWood(ctx) : consumeMat(ctx, mat, n);
+        if (!pay(ctx, recipe)) {
+            diary(ctx, "SMITH could not pay for " + job.label() + "; nothing used");
+            return;
         }
-        if (!paid) return;
         int level = level(ctx);
         ItemStack made = VillageItemOwnership.produce(new ItemStack(recipe.result(), recipe.count()), ctx.mgr());
         boolean tempered = made.isDamageableItem()
@@ -1631,11 +2065,12 @@ public final class BlacksmithActivity extends WorkActivity {
                     .registryOrThrow(Registries.ENCHANTMENT).getHolderOrThrow(Enchantments.UNBREAKING);
             made.enchant(unbreaking, 1);
         }
-        ctx.npc().getInventory().addItem(made);
+        pocket(ctx, made);
         CraftingBubble.made(ctx.level(), station, made, HEAD_TOP);
         if (recipe == BUCKET) BucketNeeds.forget(ctx.mgr());
         // No sound here: each player's own game plays the last blow as it lands (SmithBlows).
         diary(ctx, "SMITH crafted " + job.label() + (tempered ? " (tempered)" : ""));
+        ironSpent(ctx, job, null);
         if (job.order() != null && job.order().once()) {
             StockReserves.get(ctx.level().getServer()).onMade(ctx.mgr().getVillageId(), job.order().row(),
                     ctx.npc().getNpcId(), recipe.result(), recipe.count());
@@ -1683,10 +2118,14 @@ public final class BlacksmithActivity extends WorkActivity {
         scrap.putFloat(key, Math.max(0f, total - whole));
         data.put(TAG_SCRAP, scrap);
         if (whole > 0) {
-            ItemStack out = VillageItemOwnership.produce(new ItemStack(material, whole), ctx.mgr());
-            ctx.npc().getInventory().addItem(out);
+            pocket(ctx, VillageItemOwnership.produce(new ItemStack(material, whole), ctx.mgr()));
         }
         return whole;
+    }
+
+    /** Into his pack, or at his feet when that is full: never gone. */
+    private static void pocket(Context ctx, ItemStack made) {
+        if (!ctx.npc().getInventory().addItem(made)) ItemLossLog.drop(ctx, made.copy(), "no room in the smith's pack");
     }
 
     /** Slot of a carried tool that is stamped and due for melting down, or -1. */
@@ -1697,6 +2136,12 @@ public final class BlacksmithActivity extends WorkActivity {
             if (inv.mayUseAsMaterial(inv.getSlot(i)) && ForgeRecycling.isRecyclable(inv.getSlot(i), now)) return i;
         }
         return -1;
+    }
+
+    /** Whether his pack is full of things for storage, and no storage room he can get to takes any of them. */
+    private static boolean isStuffed(Context ctx) {
+        return freeSlots(ctx) == 0 && DepositActivity.countPotentiallyDepositable(ctx) > 0
+                && DepositActivity.countDepositable(ctx) == 0;
     }
 
     /** Empty inventory slots the villager still has. */
@@ -1764,39 +2209,67 @@ public final class BlacksmithActivity extends WorkActivity {
         return logs + planks / 2;
     }
 
-    /** One log or two planks pays the stick cost of any recipe. */
-    private static boolean consumeWood(Context ctx) {
+    /** Takes all {@code recipe} costs out of the pack, or nothing when any of it is short. */
+    private static boolean pay(Context ctx, Recipe recipe) {
         InventoryManager inv = ctx.npc().getInventory();
-        for (int i = 0; i < InventoryManager.SIZE; i++) {
-            ItemStack stack = inv.getSlot(i);
-            if (inv.mayUseAsMaterial(stack) && stack.is(ItemTags.LOGS)) {
-                return inv.reduceSlot(i, 1);
-            }
+        int[] counts = new int[InventoryManager.SIZE];
+        for (int i = 0; i < counts.length; i++) {
+            if (inv.mayUseAsMaterial(inv.getSlot(i))) counts[i] = inv.getSlot(i).getCount();
         }
-        for (int i = 0; i < InventoryManager.SIZE; i++) {
-            ItemStack stack = inv.getSlot(i);
-            if (inv.mayUseAsMaterial(stack) && stack.is(ItemTags.PLANKS)) {
-                return inv.reduceSlot(i, Math.min(2, stack.getCount()));
+        ForgeBill bill = new ForgeBill(counts);
+        for (Mat mat : MATS) {
+            int left = recipe.cost(mat);
+            if (left == 0) continue;
+            if (mat == Mat.WOOD) {
+                if (!bill.handles(i -> inv.getSlot(i).is(ItemTags.LOGS), i -> inv.getSlot(i).is(ItemTags.PLANKS), left)) return false;
+                continue;
             }
+            for (Item item : mat.items) {
+                int n = Math.min(left, countItem(ctx, item));
+                if (n > 0 && bill.take(i -> inv.getSlot(i).getItem() == item, n)) left -= n;
+            }
+            if (left > 0) return false;
         }
-        return false;
+        int[] taken = bill.taken();
+        for (int i = 0; i < taken.length; i++) {
+            if (taken[i] > 0) inv.reduceSlot(i, taken[i]);
+        }
+        return true;
     }
 
+    /** What goes into the furnace next: coal, then the wood no planned handle needs; null when that is all. */
     @Nullable
-    private static Item fuelCarried(Context ctx) {
+    private Item nextFuel(Context ctx) {
+        if (countItem(ctx, Items.COAL) > 0) return Items.COAL;
+        if (countItem(ctx, Items.CHARCOAL) > 0) return Items.CHARCOAL;
+        net.minecraft.tags.TagKey<Item> kind = switch (ForgeFuel.nextWood(carriedWood(ctx, ItemTags.LOGS),
+                carriedWood(ctx, ItemTags.PLANKS), handlesPlanned)) {
+            case PLANK -> ItemTags.PLANKS;
+            case LOG -> ItemTags.LOGS;
+            case NONE -> null;
+        };
+        if (kind == null) return null;
         InventoryManager inv = ctx.npc().getInventory();
         for (int i = 0; i < InventoryManager.SIZE; i++) {
             ItemStack stack = inv.getSlot(i);
-            if (!inv.mayUseAsMaterial(stack)) continue;
-            // Must match StorageBuilding's FUEL resource type exactly: fetch_fuel
-            // can hand back a log or plank, and a narrower check here would never
-            // recognize it as fuel, sending the smith right back for another one.
-            if (stack.is(Items.COAL) || stack.is(Items.CHARCOAL)
-                    || stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS)) {
-                return stack.getItem();
-            }
+            if (inv.mayUseAsMaterial(stack) && stack.is(kind)) return stack.getItem();
         }
         return null;
+    }
+
+    private static int carriedCoal(Context ctx) {
+        return countItem(ctx, Items.COAL) + countItem(ctx, Items.CHARCOAL);
+    }
+
+    /** Logs or planks ({@code kind}) in the pack, any wood. */
+    private static int carriedWood(Context ctx, net.minecraft.tags.TagKey<Item> kind) {
+        InventoryManager inv = ctx.npc().getInventory();
+        int total = 0;
+        for (int i = 0; i < InventoryManager.SIZE; i++) {
+            ItemStack stack = inv.getSlot(i);
+            if (inv.mayUseAsMaterial(stack) && stack.is(kind)) total += stack.getCount();
+        }
+        return total;
     }
 
     /** What the pack holds of everything that pays for {@code mat}. */
@@ -1822,15 +2295,6 @@ public final class BlacksmithActivity extends WorkActivity {
         return best;
     }
 
-    /** Uses {@code amount} of {@code mat} from the pack, {@link Mat#item} first. */
-    private static boolean consumeMat(Context ctx, Mat mat, int amount) {
-        int remaining = amount;
-        for (Item item : mat.items) {
-            int take = Math.min(remaining, countItem(ctx, item));
-            if (take > 0 && consumeItems(ctx, item, take)) remaining -= take;
-        }
-        return remaining == 0;
-    }
 
     private static boolean consumeItems(Context ctx, Item item, int amount) {
         InventoryManager inv = ctx.npc().getInventory();
@@ -1878,10 +2342,11 @@ public final class BlacksmithActivity extends WorkActivity {
         if (!settings(ctx).getBool(BlacksmithSettingsSchema.WORK_ENABLED)) return WorkTrouble.because(WorkReason.WORK_SWITCHED_OFF);
         ForgeBuilding forge = SmithPlace.forgeOf(ctx.mgr(), ctx.model().npcId);
         if (forge == null) return WorkTrouble.because(WorkReason.NO_WORKPLACE);
-        // Nothing the village lacks that it can make from what is there (round 10: a "needs materials"
-        // would need the planner to report what it skipped; still open).
-        return carriedRecyclableSlot(ctx) >= 0 || !plan(ctx, 0f, forge).isEmpty()
-                || hasGoldToSmelt(ctx, forge) || hasSpareToSmelt(ctx, forge) || WorkTrouble.because(WorkReason.ALL_WELL);
+        if (carriedRecyclableSlot(ctx) >= 0) return true;
+        if (isStuffed(ctx)) return WorkTrouble.because(WorkReason.STORAGE_FULL);
+        Planner planner = new Planner(ctx, 0f, forge, true, null);
+        return !planner.run().isEmpty() || hasGoldToSmelt(ctx, forge) || hasSpareToSmelt(ctx, forge)
+                || planner.becauseNothingToMake();
     }
 
 
@@ -1923,6 +2388,15 @@ public final class BlacksmithActivity extends WorkActivity {
 
         /** {@code count} of {@code item} made for {@code row}; {@code stored}: put in storage, else kept in the pack. */
         void made(UUID row, Item item, UUID maker, int count, boolean stored);
+
+        /** The village day being worked. */
+        long day();
+
+        /** Whether the village's iron still grows, as of the run so far ({@link ForgeSavings} before its first day). */
+        @Nullable
+        IronWatch iron(Context ctx);
+
+        void iron(IronWatch watch);
     }
 
     /**
@@ -2067,6 +2541,7 @@ public final class BlacksmithActivity extends WorkActivity {
                         recipe.count(), !kept);
             }
             StockReserves.get(ctx.level().getServer()).forgetCounts();
+            ironSpent(ctx, job, hooks.orders());
 
             float craft = BlacksmithBalance.craftPoints(Math.max(0, recipe.tier()));
             if (recipe.armorSlot() >= 0) craft *= ARMOR_COST[recipe.armorSlot()] / 4f;
@@ -2101,6 +2576,11 @@ public final class BlacksmithActivity extends WorkActivity {
                 int stored = 0;
                 for (Item[] ore : SPARE_ORE) stored += storedFree(ctx, ore[0]);
                 if (carried <= 0 && stored < SPARE_MIN_LOAD) return;
+                // As live: what is only sold never burns the village's last coal and wood.
+                if (ForgeFuel.toSpare(fuelCredit, BlacksmithBalance.smeltsPerCoal(level(ctx)), 0, 0,
+                        have(Items.COAL) + have(Items.CHARCOAL), carriedWood(ctx, ItemTags.LOGS) + carriedWood(ctx, ItemTags.PLANKS)
+                                + storedWoodCounts(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.PLANKS))
+                        < Math.min(MAX_SMELT_BATCH, carried + stored)) return;
                 int[] wants = new int[SPARE_ORE.length];
                 int room = MAX_SMELT_BATCH;
                 for (int i = 0; i < SPARE_ORE.length; i++) {
@@ -2198,14 +2678,12 @@ public final class BlacksmithActivity extends WorkActivity {
              */
             int forRecipe(Recipe recipe, int raw, int level) {
                 if (raw > 0 && forge.getBestFurnacePos() == null) return -1;
-                int woodNeed = recipe.cost(Mat.WOOD);
-                if (raw > 0) {
-                    float perCoal = BlacksmithBalance.smeltsPerCoal(level);
-                    float smelts = fuelCredit + (have(Items.COAL) + have(Items.CHARCOAL)) * perCoal;
-                    // Wood for the fire counts a whole handle's worth each: never short at the furnace.
-                    if (smelts < raw) woodNeed += (int) Math.ceil((raw - smelts) / (perCoal * WOOD_FUEL_SHARE));
-                }
-                if (woodNeed > 0 && woodUnits(ctx) + storedWoodUnits(ctx) < woodNeed) return -1;
+                int logs = carriedWood(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.LOGS);
+                int planks = carriedWood(ctx, ItemTags.PLANKS) + storedWoodCounts(ctx, ItemTags.PLANKS);
+                if (logs + planks / 2 < recipe.cost(Mat.WOOD)) return -1;
+                // As the planner counts it: handles from logs, the planks into the fire.
+                if (!ForgeFuel.pays(raw, fuelCredit, BlacksmithBalance.smeltsPerCoal(level),
+                        have(Items.COAL) + have(Items.CHARCOAL), logs, planks, recipe.cost(Mat.WOOD))) return -1;
                 for (Mat mat : MATS) {
                     int n = recipe.cost(mat);
                     if (n == 0 || mat == Mat.WOOD) continue;
@@ -2236,19 +2714,29 @@ public final class BlacksmithActivity extends WorkActivity {
             }
 
             /**
-             * Fuel for {@code smelts} ingots: the part-used load first, then coal, charcoal,
-             * planks, logs (planks first: they pay half a handle). Wood burns as live (S2).
+             * Fuel for {@code smelts} ingots: the part-used load first, then coal and charcoal down to
+             * the last few, planks, logs (planks first: they pay half a handle), then the last coal.
+             * Wood burns as live (S2).
              */
             boolean burn(int smelts, int level) {
                 float perCoal = BlacksmithBalance.smeltsPerCoal(level);
                 fuelCredit -= smelts;
+                if (fuelCredit >= 0f) return true;
+                int coal = have(Items.COAL) + have(Items.CHARCOAL);
+                int wood = carriedWood(ctx, ItemTags.LOGS) + carriedWood(ctx, ItemTags.PLANKS)
+                        + storedWoodCounts(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.PLANKS);
                 while (fuelCredit < 0f) {
-                    if (take(Items.COAL, 1) == 1 || take(Items.CHARCOAL, 1) == 1) {
+                    if (ForgeFuel.burnsCoal(coal, wood)) {
+                        if (take(Items.COAL, 1) != 1 && take(Items.CHARCOAL, 1) != 1) return false;
+                        coal--;
                         fuelCredit += perCoal;
-                    } else if (takeWood(ItemTags.PLANKS, 1) == 1 || takeWood(ItemTags.LOGS, 1) == 1) {
-                        fuelCredit += perCoal * WOOD_FUEL_SHARE;
-                    } else {
+                    } else if (wood <= 0) {
                         return false;
+                    } else if (takeWood(ItemTags.PLANKS, 1) == 1 || takeWood(ItemTags.LOGS, 1) == 1) {
+                        wood--;
+                        fuelCredit += perCoal * ForgeFuel.WOOD_SHARE;
+                    } else {
+                        wood = 0;
                     }
                 }
                 return true;
@@ -2271,19 +2759,9 @@ public final class BlacksmithActivity extends WorkActivity {
                 return amount - left;
             }
 
-            /** One handle: a log, else two planks; the pack first, as {@link #consumeWood}, then storage. */
+            /** One handle: a log, else two planks, which are worth more in the fire ({@link ForgeFuel#burnable}). */
             boolean woodUnit() {
-                InventoryManager inv = ctx.npc().getInventory();
-                for (int i = 0; i < InventoryManager.SIZE; i++) {
-                    ItemStack stack = inv.getSlot(i);
-                    if (inv.mayUseAsMaterial(stack) && stack.is(ItemTags.LOGS)) {
-                        taken.add(stack.copyWithCount(1));
-                        return inv.reduceSlot(i, 1);
-                    }
-                }
-                if (packPlanks() >= 2) return takeWood(ItemTags.PLANKS, 2) == 2;
-                if (storedWood(ItemTags.PLANKS) >= 2) return takeWood(ItemTags.PLANKS, 2) == 2;
-                return takeWood(ItemTags.LOGS, 1) == 1;
+                return takeWood(ItemTags.LOGS, 1) == 1 || takeWood(ItemTags.PLANKS, 2) == 2;
             }
 
             /** Up to {@code amount} logs or planks, any wood, the pack first. How many came. */
@@ -2302,19 +2780,6 @@ public final class BlacksmithActivity extends WorkActivity {
                 return amount - left;
             }
 
-            private int packPlanks() {
-                InventoryManager inv = ctx.npc().getInventory();
-                int planks = 0;
-                for (int i = 0; i < InventoryManager.SIZE; i++) {
-                    ItemStack stack = inv.getSlot(i);
-                    if (inv.mayUseAsMaterial(stack) && stack.is(ItemTags.PLANKS)) planks += stack.getCount();
-                }
-                return planks;
-            }
-
-            private int storedWood(net.minecraft.tags.TagKey<Item> kind) {
-                return storedWoodCounts(ctx, kind);
-            }
 
             /** Puts everything taken back: the pack first, then storage; the part-used fuel as it was. */
             void refund() {
@@ -2355,7 +2820,7 @@ public final class BlacksmithActivity extends WorkActivity {
     }
 
     /** Chests the smith wrote off as out of reach for now, as the enchanter's {@code storageAvailable} (S4). */
-    private static List<BlockPos> reachable(Context ctx, List<BlockPos> chests) {
+    private static List<BlockPos> reachable(Context ctx, java.util.Collection<BlockPos> chests) {
         long now = ctx.level().getGameTime();
         List<BlockPos> result = new ArrayList<>();
         for (BlockPos pos : chests) {
@@ -2435,10 +2900,6 @@ public final class BlacksmithActivity extends WorkActivity {
         return total;
     }
 
-    /** Handles storage's wood pays for, as the pack's: one per log, one per two planks. */
-    private static int storedWoodUnits(Context ctx) {
-        return storedWoodCounts(ctx, ItemTags.LOGS) + storedWoodCounts(ctx, ItemTags.PLANKS) / 2;
-    }
 
     /** Takes up to {@code amount} logs or planks ({@code kind}), any wood, from the reachable chests. */
     private static int takeStoredWood(Context ctx, net.minecraft.tags.TagKey<Item> kind, int amount,

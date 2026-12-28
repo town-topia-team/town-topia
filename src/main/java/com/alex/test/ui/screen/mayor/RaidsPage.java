@@ -15,9 +15,6 @@ import static com.alex.test.ui.screen.mayor.MayorLook.*;
 /** Settings > Village rules > Raids: how things stand, fame, and the last raids. */
 final class RaidsPage extends MayorPart {
 
-    /** The page's top, its "< Village rules" link. */
-    private static final int PAGE_Y = 88;
-
     private final SettingsTab settings;
 
     RaidsPage(MayorStatsScreen screen, SettingsTab settings) {
@@ -40,8 +37,8 @@ final class RaidsPage extends MayorPart {
     /** Lays the page out from its top, drawing it when {@code graphics} is given; returns its last line's bottom. */
     private int walk(@Nullable GuiGraphics graphics) {
         boolean draw = graphics != null;
-        int x = left() + CONTENT_X + 6;
-        int y = top() + PAGE_Y;
+        int x = innerX();
+        int y = settings.pageBox().y();
         int width = innerW();
         int mayor = menu.mayorId();
         if (draw) {
@@ -105,7 +102,7 @@ final class RaidsPage extends MayorPart {
 
     /** Only the "< Village rules" link does anything; the rest of the page swallows nothing. */
     boolean mouseClicked(double mouseX, double mouseY) {
-        if (inside(mouseX, mouseY, left() + CONTENT_X + 6, top() + PAGE_Y, 90, 12)) {
+        if (inside(mouseX, mouseY, innerX(), settings.pageBox().y(), 90, 12)) {
             settings.closeRaids();
             return true;
         }

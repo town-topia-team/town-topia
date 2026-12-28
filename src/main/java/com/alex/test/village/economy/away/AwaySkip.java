@@ -6,9 +6,10 @@ import com.alex.test.village.VillagerModel;
 import com.alex.test.village.brain.EveningSchedule;
 import com.alex.test.village.economy.CatchUp;
 import com.alex.test.village.economy.MarketMemory;
+import com.alex.test.village.villagers.blacksmith.ForgeSavings;
 import com.alex.test.village.villagers.child.ChildProfession;
-import com.alex.test.village.villagers.cook.CookDemand;
-import com.alex.test.village.villagers.core.Profession;
+
+
 import com.alex.test.village.villagers.rancher.behavior.RancherActivity;
 import com.alex.test.village.visitors.MerchantPricing;
 import net.minecraft.server.level.ServerLevel;
@@ -28,7 +29,8 @@ public final class AwaySkip {
     /**
      * Children do not age or miss school in the uncounted days, the cook's
      * appetite does not fade over them, market prices do not recover through
-     * them, and pen babies owe the Good Breeder nothing for them. Raids skip
+     * them, the smith does not give up saving iron over them, and pen babies
+     * owe the Good Breeder nothing for them. Raids skip
      * the whole time away, counted days too: none comes closer while nobody is
      * there. Once per catch-up ({@link CatchUp#claimUncountedSkip}):
      * at WRITE, or when a catch-up failed ({@code VillageDormancy}). Members with
@@ -45,6 +47,8 @@ public final class AwaySkip {
         if (uncounted <= 0L) return;
         long days = Math.round(uncounted / (double) EveningSchedule.DAY_TICKS);
         MarketMemory.get(level.getServer()).skipUncountedDays(mgr.getVillageId(), days, MerchantPricing.today(level));
+        // The smith does not give up saving iron over days no miner dug.
+        ForgeSavings.get(level.getServer()).skipDays(mgr.getVillageId(), days, MerchantPricing.today(level));
         for (UUID villagerId : mgr.getVillagerIds()) {
             NpcEntity npc = livePuppet(mgr.getModel(villagerId));
             if (npc == null) {
@@ -56,14 +60,10 @@ public final class AwaySkip {
         }
     }
 
-    /** One villager's part of {@link #skipUncounted}: a child's age and school days, a cook's appetite days. */
+    /** One villager's part of {@link #skipUncounted}: a child's age and school days. */
     public static void skipUncountedAway(NpcEntity npc, long ticks) {
         if (ticks <= 0L) return;
         ChildProfession.skipUncountedAway(npc, ticks);
-        if (npc.getProfession() == Profession.COOK) {
-            CookDemand.skipUncountedDays(npc.getBrainData(), Math.round(ticks / (double) EveningSchedule.DAY_TICKS),
-                    EveningSchedule.dayIndex(npc.level().getDayTime()));
-        }
     }
 
     @Nullable

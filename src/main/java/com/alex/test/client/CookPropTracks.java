@@ -42,6 +42,9 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
     /** The library's, whose moves have a second clip on a chair ({@link LibraryMoves#clip}): standing, and on a chair. */
     private static final Clip[][] LIBRARY = new Clip[2][VillagerAnimationState.values().length];
 
+    /** The farmer's, by the name of the clip: his jobs are many loose pieces, not one clip a state ({@link com.alex.test.animation.FarmShow}). */
+    private static final Map<String, Clip> FARMER = new java.util.HashMap<>();
+
     private final String job;
 
     /**
@@ -122,6 +125,23 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
         return LIBRARY[seated ? 1 : 0][LibraryMoves.shown(state).ordinal()];
     }
 
+    /** What a farmer has in hand besides his tool in that piece, or null. */
+    @Nullable
+    static Clip farmer(String clip) {
+        return FARMER.get(clip);
+    }
+
+    private void applyFarmer(Map<ResourceLocation, JsonElement> files) {
+        FARMER.clear();
+        files.forEach((name, file) -> {
+            try {
+                FARMER.put(name.getPath(), clip(GsonHelper.convertToJsonObject(file, name.getPath()), 0));
+            } catch (RuntimeException e) {
+                LOGGER.warn("Props {}_props/{}.json: {}. That clip is drawn without its props.", job, name.getPath(), e.getMessage());
+            }
+        });
+    }
+
     private void applyLibrary(Map<ResourceLocation, JsonElement> files) {
         if (files.isEmpty()) LOGGER.warn("No library_props: readers are drawn without their book.");
         for (VillagerAnimationState state : VillagerAnimationState.values()) for (int seated = 0; seated < 2; seated++) {
@@ -132,7 +152,7 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
             JsonElement file = files.get(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
             try {
                 if (file == null) throw new IllegalArgumentException("no readable file");
-                LIBRARY[seated][state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state);
+                LIBRARY[seated][state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state.getId());
             } catch (RuntimeException e) {
                 LOGGER.warn("Props {}_props/{}.json: {}. That clip is drawn without its props.", job, name, e.getMessage());
             }
@@ -141,6 +161,10 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
 
     @Override
     protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
+        if (job.equals("farmer")) {
+            applyFarmer(files);
+            return;
+        }
         if (job.equals("library")) {
             applyLibrary(files);
             return;
@@ -152,16 +176,16 @@ final class CookPropTracks extends SimpleJsonResourceReloadListener {
             JsonElement file = files.get(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name));
             try {
                 if (file == null) throw new IllegalArgumentException("no readable file");
-                CLIPS[state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state);
+                CLIPS[state.ordinal()] = clip(GsonHelper.convertToJsonObject(file, name), state.getId());
             } catch (RuntimeException e) {
                 LOGGER.warn("Props {}_props/{}.json: {}. That clip is drawn without its props.", job, name, e.getMessage());
             }
         }
     }
 
-    private Clip clip(JsonObject json, VillagerAnimationState state) {
+    private Clip clip(JsonObject json, int state) {
         int id = GsonHelper.getAsInt(json, "id");
-        if (id != state.getId()) throw new IllegalArgumentException("id " + id + ", but the clip's state is " + state.getId());
+        if (id != state) throw new IllegalArgumentException("id " + id + ", but the clip's state is " + state);
         float fps = GsonHelper.getAsFloat(json, "fps");
         int count = Math.round(GsonHelper.getAsFloat(json, "length") * fps) + 1;
         if (count < 1) throw new IllegalArgumentException("no length");

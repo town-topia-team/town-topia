@@ -39,8 +39,9 @@ public final class CampfireActivity extends Activity {
 
     /** Whether there is a fire for this villager to go to right now. */
     static boolean worthIt(Context ctx) {
-        return ctx.mgr().getGraph() != null
-                && VillageCampfires.nearest(ctx.mgr(), ctx.level(), ctx.npc().blockPosition(), REACH) != null;
+        if (ctx.mgr().getGraph() == null) return false;
+        BlockPos near = VillageCampfires.nearest(ctx.mgr(), ctx.level(), ctx.npc().blockPosition(), REACH);
+        return near != null && !ctx.level().isRainingAt(near.above());
     }
 
     @Override
@@ -54,7 +55,7 @@ public final class CampfireActivity extends Activity {
         if (fire == null || spot == null) return Status.FAILED;
         if (++ticks > TIMEOUT_TICKS) return Status.DONE;
         // Rained out, burnt down, or put out by a player: nothing to stand round.
-        if (!VillageCampfires.isLit(ctx.level(), fire)) return Status.DONE;
+        if (!VillageCampfires.isLit(ctx.level(), fire) || ctx.level().isRainingAt(fire.above())) return Status.DONE;
 
         if (!arrived) {
             if (!moveTo(ctx, spot, VillagerModel.WALK_SPEED)) return Status.RUNNING;

@@ -6,6 +6,7 @@ import com.alex.test.village.visitors.NomadRecruitment;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.villagers.core.Profession;
+import com.alex.test.village.letters.Newcomer;
 import com.alex.test.village.stats.HungerSystem;
 import com.alex.test.village.stats.VillagerStats;
 import com.alex.test.village.stats.WellbeingSystem;
@@ -29,8 +30,74 @@ public final class NomadEntity extends AbstractTravelerEntity {
     private static final String TAG_VILLAGE = "NomadVillage";
     private static final String LEGACY_TAG_SPAWN_ORIGIN = "NomadSpawnOrigin";
     @Nullable private UUID villageId;
+    /** The job of the newcomer this is (village/letters), by ordinal; -1 for an ordinary nomad. */
+    private static final net.minecraft.network.syncher.EntityDataAccessor<Integer> NEWCOMER =
+            net.minecraft.network.syncher.SynchedEntityData.defineId(NomadEntity.class,
+                    net.minecraft.network.syncher.EntityDataSerializers.INT);
+    private static final String TAG_NEWCOMER = "Newcomer";
+    private static final String TAG_NEWCOMER_VISIT = "NewcomerVisit";
+    /** Server: how far a newcomer's visit is; null for an ordinary nomad. */
+    @Nullable private com.alex.test.village.letters.NewcomerVisit visit;
+    private final com.alex.test.village.letters.BoardSigning signing = new com.alex.test.village.letters.BoardSigning(this);
 
     public NomadEntity(EntityType<? extends PathfinderMob> type, Level level) { super(type, level); }
+
+    @Override
+    protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(NEWCOMER, -1);
+    }
+
+    /** Who this is when it is somebody who wrote a letter, else null: an ordinary nomad. */
+    @Nullable
+    public Newcomer newcomer() {
+        int id = entityData.get(NEWCOMER);
+        return id >= 0 && id < Newcomer.values().length ? Newcomer.values()[id] : null;
+    }
+
+    /** Before it is added to the world: it is this person from the first moment anybody sees it. */
+    public void becomeNewcomer(Newcomer who) {
+        entityData.set(NEWCOMER, who.ordinal());
+        if (visit == null) visit = new com.alex.test.village.letters.NewcomerVisit(this);
+    }
+
+    /** The first arrival: their name, and what they can do (their own job for sure, no better than any nomad's). */
+    public void arriveAs(Newcomer who) {
+        becomeNewcomer(who);
+        setCustomName(Component.literal(who.fullName()));
+        Profession job = com.alex.test.village.letters.OpenJobs.job(who);
+        ensureProfessionSkillsInitialized();
+        restoreProfessionSkills(com.alex.test.village.villagers.core.ProfessionSkills.appendAssignedProfession(
+                getProfessionSkills(), job, java.util.concurrent.ThreadLocalRandom.current()));
+        if (who == Newcomer.CLERIC) setHealth(getMaxHealth() * 0.4F);
+    }
+
+    @Nullable public com.alex.test.village.letters.NewcomerVisit visit() { return visit; }
+
+    /** A newcomer waits as long as it takes and leaves by game time alone, days later. */
+    @Override protected boolean leavesByTheClock() { return visit == null; }
+
+    @Override
+    protected void onSetOff(ServerLevel level) {
+        super.onSetOff(level);
+        if (visit != null) visit.setsOff(level);
+    }
+
+    /**
+     * On the player's side a newcomer looks and moves like their job (skin, hat, clips). On the server a nomad has none:
+     * nothing there may take a visitor for a worker.
+     */
+    @Override
+    public Profession getProfession() {
+        Newcomer who = level().isClientSide ? newcomer() : null;
+        return who != null ? com.alex.test.village.letters.OpenJobs.job(who) : super.getProfession();
+    }
+
+    @Override
+    public void die(net.minecraft.world.damagesource.DamageSource source) {
+        if (visit != null && level() instanceof ServerLevel server) visit.died(server);
+        super.die(source);
+    }
 
     @Nullable public UUID getVillageId() { return villageId; }
     public void setVillageId(@Nullable UUID villageId) { this.villageId = villageId; }
@@ -38,7 +105,9 @@ public final class NomadEntity extends AbstractTravelerEntity {
     @Override
     protected void tickTraveler(ServerLevel level) {
         ensurePublicStats();
+        if (visit != null && visit.tick(level)) return;
         if (com.alex.test.village.visitors.TravelerNight.tick(this, level)) return;
+        if (signing.tick(level)) return;
         NomadLogic.tick(this, level);
     }
 
@@ -69,6 +138,7 @@ public final class NomadEntity extends AbstractTravelerEntity {
         if (villageId == null || level.getServer() == null) return;
         VillageManager manager = VillageManagerRegistry.get(level.getServer()).get(villageId);
         if (manager != null) manager.nomads().finishNomad(getUUID(), level.getGameTime(), reason);
+        if (visit != null) visit.ended(level);
     }
 
     @Override protected String lifecycleName() { return "Nomad"; }
@@ -125,6 +195,9 @@ public final class NomadEntity extends AbstractTravelerEntity {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         if (villageId != null) tag.putUUID(TAG_VILLAGE, villageId);
+        Newcomer who = newcomer();
+        if (who != null) tag.putString(TAG_NEWCOMER, who.name());
+        if (visit != null) tag.put(TAG_NEWCOMER_VISIT, visit.save());
     }
 
     @Override
@@ -136,6 +209,11 @@ public final class NomadEntity extends AbstractTravelerEntity {
         setVillageLink(null);
         setProfession(Profession.NONE);
         villageId = tag.hasUUID(TAG_VILLAGE) ? tag.getUUID(TAG_VILLAGE) : null;
+        Newcomer who = Newcomer.forJob(tag.getString(TAG_NEWCOMER));
+        if (who != null) {
+            becomeNewcomer(who);
+            visit.load(tag.getCompound(TAG_NEWCOMER_VISIT));
+        }
         if (tag.contains(LEGACY_TAG_SPAWN_ORIGIN) && level() instanceof ServerLevel serverLevel) {
             setSpawnOrigin(serverLevel,
                     net.minecraft.core.BlockPos.of(tag.getLong(LEGACY_TAG_SPAWN_ORIGIN)));

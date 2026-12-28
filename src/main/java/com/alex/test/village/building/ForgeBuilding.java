@@ -101,6 +101,17 @@ public final class ForgeBuilding extends Building {
         return List.copyOf(all);
     }
 
+    /** Whether the furnace there smelts twice as fast. */
+    public boolean isBlastFurnace(BlockPos furnace) {
+        return blastFurnaces.contains(furnace);
+    }
+
+    /** Whether a smith works at such a block. */
+    public static boolean isStation(BlockState state) {
+        return state.getBlock() instanceof AnvilBlock || state.getBlock() instanceof AbstractFurnaceBlock
+                || state.getBlock() instanceof SmithingTableBlock;
+    }
+
     /** Every smithing table, {@link #getSmithingTablePos} first. */
     public List<BlockPos> getSmithingTables() {
         return List.copyOf(smithingTables);

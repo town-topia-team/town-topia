@@ -1,6 +1,7 @@
 package com.alex.test.ui.screen.mayor;
 
 import com.alex.test.ui.MayorStatsMenu;
+import com.alex.test.ui.screen.mayor.MayorLayout.Box;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 
@@ -36,28 +37,62 @@ abstract class MayorPart {
         return screen.windowW();
     }
 
-    /** The dark body under the tabs. */
-    int contentW() {
-        return screen.contentW();
+    // ---------------------------------------------------------------------
+    // Where things go: ask these for drawing and for clicking (all places on the screen)
+    // ---------------------------------------------------------------------
+
+    /** The even sums of the window as it is now; its places count from the window's corner. */
+    MayorLayout layout() {
+        return screen.layout();
     }
 
-    /** Inside the body, 6 from each side: lists with their scrollbar, detail cards, Settings rows. */
+    /** All a page may fill, as far from the dark body's edge on every side. */
+    Box contentBox() {
+        return layout().content().moved(left(), top());
+    }
+
+    /** The row of buttons right under the tabs, at the same height on every tab. */
+    Box barBox() {
+        return layout().bar().moved(left(), top());
+    }
+
+    /** Button {@code index} of {@code count} in that row. */
+    Box barButton(int index, int count) {
+        return layout().share(barBox(), index, count);
+    }
+
+    /** All that is left under {@code above}, down to the bottom margin. */
+    Box belowBox(Box above) {
+        return layout().below(above.moved(-left(), -top())).moved(left(), top());
+    }
+
+    /** The next block of height {@code h} under {@code above}. */
+    Box underBox(Box above, int h) {
+        return layout().under(above.moved(-left(), -top()), h).moved(left(), top());
+    }
+
+    /** The left edge of what a page draws. */
+    int innerX() {
+        return left() + layout().content().x();
+    }
+
+    /** How wide a page draws. */
     int innerW() {
-        return screen.innerW();
+        return layout().content().w();
     }
 
-    /** A two-column list: beside its scrollbar, or also over the scrollbar's place when it has none. */
-    int listW(boolean scrolls) {
-        return screen.listW(scrolls);
-    }
-
-    /** The two section buttons side by side under the tabs (Settings, Performance): each this wide, 8 apart. */
+    /** Two buttons side by side across the page: each this wide, one gap apart. */
     int sectionButtonW() {
-        return (innerW() - 8) / 2;
+        return (innerW() - blockGap()) / 2;
     }
 
-    /** The second section button's left edge, from the first one's. */
+    /** The second one's left edge, from the first one's. */
     int secondSectionX(int x) {
-        return x + sectionButtonW() + 8;
+        return x + sectionButtonW() + blockGap();
+    }
+
+    /** The space between two blocks. */
+    int blockGap() {
+        return layout().gap();
     }
 }

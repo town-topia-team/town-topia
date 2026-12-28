@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "facing=north,half=lower,side=left": {"model": "towntopia:block/village_board_lower_left"},
+    "facing=north,half=lower,side=right": {"model": "towntopia:block/village_board_lower_right"},
+    "facing=north,half=upper,roof=false,side=left": {"model": "towntopia:block/village_board_upper_left"},
+    "facing=north,half=upper,roof=false,side=right": {"model": "towntopia:block/village_board_upper_right"},
+    "facing=north,half=upper,roof=true,side=left": {"model": "towntopia:block/village_board_roof_left"},
+    "facing=north,half=upper,roof=true,side=right": {"model": "towntopia:block/village_board_roof_right"},
+    "facing=east,half=lower,side=left": {"model": "towntopia:block/village_board_lower_left", "y": 90},
+    "facing=east,half=lower,side=right": {"model": "towntopia:block/village_board_lower_right", "y": 90},
+    "facing=east,half=upper,roof=false,side=left": {"model": "towntopia:block/village_board_upper_left", "y": 90},
+    "facing=east,half=upper,roof=false,side=right": {"model": "towntopia:block/village_board_upper_right", "y": 90},
+    "facing=east,half=upper,roof=true,side=left": {"model": "towntopia:block/village_board_roof_left", "y": 90},
+    "facing=east,half=upper,roof=true,side=right": {"model": "towntopia:block/village_board_roof_right", "y": 90},
+    "facing=south,half=lower,side=left": {"model": "towntopia:block/village_board_lower_left", "y": 180},
+    "facing=south,half=lower,side=right": {"model": "towntopia:block/village_board_lower_right", "y": 180},
+    "facing=south,half=upper,roof=false,side=left": {"model": "towntopia:block/village_board_upper_left", "y": 180},
+    "facing=south,half=upper,roof=false,side=right": {"model": "towntopia:block/village_board_upper_right", "y": 180},
+    "facing=south,half=upper,roof=true,side=left": {"model": "towntopia:block/village_board_roof_left", "y": 180},
+    "facing=south,half=upper,roof=true,side=right": {"model": "towntopia:block/village_board_roof_right", "y": 180},
+    "facing=west,half=lower,side=left": {"model": "towntopia:block/village_board_lower_left", "y": 270},
+    "facing=west,half=lower,side=right": {"model": "towntopia:block/village_board_lower_right", "y": 270},
+    "facing=west,half=upper,roof=false,side=left": {"model": "towntopia:block/village_board_upper_left", "y": 270},
+    "facing=west,half=upper,roof=false,side=right": {"model": "towntopia:block/village_board_upper_right", "y": 270},
+    "facing=west,half=upper,roof=true,side=left": {"model": "towntopia:block/village_board_roof_left", "y": 270},
+    "facing=west,half=upper,roof=true,side=right": {"model": "towntopia:block/village_board_roof_right", "y": 270}
+  }
+}

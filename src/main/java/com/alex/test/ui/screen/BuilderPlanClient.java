@@ -29,6 +29,7 @@ import org.lwjgl.glfw.GLFW;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * The Builder's plan on the client: what the desk handed over, the ghost in the world
@@ -47,16 +48,17 @@ public final class BuilderPlanClient {
 
     /**
      * What the desk hands over: the picked file read in full, the village's border and
-     * buildings for the checks, and the ghost's turn and (if it was placed) spot.
+     * buildings for the checks, and the ghost's turn and (if it was placed) spot. {@code villagerId}
+     * is the Builder's number when the plan was handed out, {@code villagerUuid} the id he keeps.
      */
-    record Carried(int villagerId, BlueprintFiles.Entry entry, Blueprint blueprint,
+    record Carried(int villagerId, UUID villagerUuid, BlueprintFiles.Entry entry, Blueprint blueprint,
                    @Nullable BlueprintMaterials.Result materials, @Nullable TokenType guess,
                    @Nullable BlueprintPreviewView.Prepared prepared, int[] border,
                    List<BuilderDeskMenu.BuildingRow> buildings, Rotation rotation, Mirror mirror,
                    @Nullable BlockPos origin) {
 
         Carried at(@Nullable BlockPos spot, Rotation newRotation, Mirror newMirror) {
-            return new Carried(villagerId, entry, blueprint, materials, guess, prepared, border, buildings,
+            return new Carried(villagerId, villagerUuid, entry, blueprint, materials, guess, prepared, border, buildings,
                     newRotation, newMirror, spot);
         }
     }
@@ -79,8 +81,9 @@ public final class BuilderPlanClient {
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT, CATEGORY);
     static final KeyMapping RIGHT_KEY = new KeyMapping("key.dynamicvillages.plan_right", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT, CATEGORY);
-    static final KeyMapping LAYERS = new KeyMapping("key.dynamicvillages.plan_layers", KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_L, CATEGORY);
+    /** Not L: that opens Minecraft's Advancements first. A new name (12-28), since saved options keep the old name's letter. */
+    static final KeyMapping LAYERS = new KeyMapping("key.dynamicvillages.plan_one_layer", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY);
     static final KeyMapping BIGGER = new KeyMapping("key.dynamicvillages.plan_bigger", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, CATEGORY);
     static final KeyMapping SMALLER = new KeyMapping("key.dynamicvillages.plan_smaller", KeyConflictContext.IN_GAME,
@@ -95,7 +98,7 @@ public final class BuilderPlanClient {
     @Nullable private static PlanCopyTool copyTool;
     private static final BuilderDeskMenu.CopyInbox COPY_INBOX = new BuilderDeskMenu.CopyInbox();
     /** A copy saved with a plan, for the desk that opens next. */
-    private record CopiedBack(int villagerId, java.nio.file.Path path) {}
+    private record CopiedBack(UUID villagerUuid, java.nio.file.Path path) {}
     @Nullable private static CopiedBack copied;
     /** The panel shows every control and what the colours mean. */
     private static boolean helpOpen;
@@ -129,10 +132,10 @@ public final class BuilderPlanClient {
     }
 
     /** From the desk's copy list, right before it asks for the item: a plan for copying. */
-    static void startCopy(int villagerId) {
+    static void startCopy(UUID villagerUuid) {
         clearGhost();
         active = null;
-        copyTool = new PlanCopyTool(villagerId);
+        copyTool = new PlanCopyTool(villagerUuid);
     }
 
     /** Where copies made outside the desk arrive (the desk has its own). */
@@ -142,7 +145,7 @@ public final class BuilderPlanClient {
 
     /** The copy was saved: the plan goes, and the desk opens on the Copied tab with it picked. */
     static void finishCopy(java.nio.file.Path path) {
-        if (copyTool != null) copied = new CopiedBack(copyTool.villagerId, path);
+        if (copyTool != null) copied = new CopiedBack(copyTool.villagerUuid, path);
         String file = path.getFileName().toString();
         Minecraft.getInstance().gui.setOverlayMessage(Component.literal("Saved as " + file + " in Copied")
                 .withStyle(ChatFormatting.GREEN), false);
@@ -151,9 +154,9 @@ public final class BuilderPlanClient {
 
     /** For a desk that just opened: a copy a plan saved, once. */
     @Nullable
-    static java.nio.file.Path takeCopied(int villagerId) {
+    static java.nio.file.Path takeCopied(UUID villagerUuid) {
         CopiedBack back = copied;
-        if (back == null || back.villagerId() != villagerId) return null;
+        if (back == null || !back.villagerUuid().equals(villagerUuid)) return null;
         copied = null;
         return back.path();
     }
@@ -167,9 +170,9 @@ public final class BuilderPlanClient {
 
     /** For a desk that just opened: the blueprint and spot a plan came back with, once. */
     @Nullable
-    static Carried takeHandoff(int villagerId) {
+    static Carried takeHandoff(UUID villagerUuid) {
         Carried back = handoff;
-        if (back == null || back.villagerId() != villagerId) return null;
+        if (back == null || !back.villagerUuid().equals(villagerUuid)) return null;
         handoff = null;
         return back;
     }
@@ -224,9 +227,8 @@ public final class BuilderPlanClient {
         BlockPos origin = shown.origin();
         if (!shown.valid() || shown.shape() == null || origin == null) return;
         BuildOrderClient.order(carried.villagerId(), carried.blueprint(), origin, shown.rotation(), shown.mirror(), give,
-                (ok, message) -> {
-                    Minecraft.getInstance().gui.setOverlayMessage(Component.literal(message)
-                            .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+                (ok, message, ordered) -> {
+                    BuildOrderClient.overHotbar(ok, message);
                     if (!ok) flash(message);
                 });
     }
@@ -238,6 +240,19 @@ public final class BuilderPlanClient {
     @Nullable
     static PlanWorldGhost ghost() {
         return ghost;
+    }
+
+    /** The plan in hand is held over this site: its own ghost shows there, and one building at a time is enough. */
+    static boolean covers(com.alex.test.network.BuildOrderPayloads.SiteRow site) {
+        PlanWorldGhost shown = ghost;
+        if (shown == null || !holding(Minecraft.getInstance())) return false;
+        BlockPos from = shown.origin();
+        BlueprintGhost.Shape shape = shown.shape();
+        if (from == null || shape == null) return false;
+        BlockPos to = site.origin();
+        return from.getX() < to.getX() + site.sizeX() && from.getX() + shape.blueprint().sizeX() > to.getX()
+                && from.getY() < to.getY() + site.sizeY() && from.getY() + shape.blueprint().sizeY() > to.getY()
+                && from.getZ() < to.getZ() + site.sizeZ() && from.getZ() + shape.blueprint().sizeZ() > to.getZ();
     }
 
     private static void clearGhost() {
@@ -448,11 +463,12 @@ public final class BuilderPlanClient {
         out.note("Faces " + shown.facing().getName() + (shown.mirror() != Mirror.NONE ? ", flipped." : "."));
         out.note("Green: it fits. Red: it can't go there.");
         out.note("Red boxes: blocks the Builder has to clear.");
+        out.note("Amber boxes: buildings already ordered.");
         out.note("Doors, chests and villagers close by still work.");
         return out;
     }
 
-    /** One line: what is wrong, or that it fits (and how many blocks are in the way). */
+    /** One line: what is wrong, or that it fits (and what the Builder has to clear away). */
     private static Component statusLine(PlanWorldGhost shown) {
         String flashed = flashed();
         if (flashed != null) return Component.literal(flashed).withStyle(ChatFormatting.RED);
@@ -463,9 +479,11 @@ public final class BuilderPlanClient {
             return Component.literal(reason == null ? "Can't go here" : reason).withStyle(ChatFormatting.RED);
         }
         Component line = Component.literal("Fits here").withStyle(ChatFormatting.GREEN);
-        int blocked = shown.inTheWay();
-        if (blocked > 0) {
-            line = line.copy().append(Component.literal(" · " + blocked + " in the way").withStyle(ChatFormatting.GOLD));
+        GroundScan ground = shown.ground();
+        if (!ground.busy() && ground.any()) {
+            String clears = ground.line();
+            line = line.copy().append(Component.literal(" · " + Character.toLowerCase(clears.charAt(0)) + clears.substring(1))
+                    .withStyle(ChatFormatting.GOLD));
         }
         return line;
     }

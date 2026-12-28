@@ -1,7 +1,9 @@
 package com.alex.test.village.villagers.farmer;
 
+import com.alex.test.village.villagers.farmer.FarmerWorkPolicy.Choice;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,5 +34,46 @@ class FarmerWorkPolicyTest {
         assertFalse(FarmerWorkPolicy.outOfStandTries(0));
         assertFalse(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES - 1));
         assertTrue(FarmerWorkPolicy.outOfStandTries(FarmerWorkPolicy.STAND_TRIES));
+    }
+
+    /** The plot just harvested goes first, whatever else waits. */
+    @Test
+    void theHarvestedPlotIsPlantedAgainBeforeAnythingElse() {
+        for (int waiting = 0; waiting <= 2; waiting++) {
+            assertEquals(Choice.RESTORE, FarmerWorkPolicy.choose(true, true, true, true, true, waiting));
+        }
+    }
+
+    @Test
+    void harvestComesBeforePlantingUntilTwoPlotsWait() {
+        assertEquals(Choice.HARVEST, FarmerWorkPolicy.choose(false, true, true, true, true, 0));
+        assertEquals(Choice.HARVEST, FarmerWorkPolicy.choose(false, true, true, true, true, 1));
+        assertEquals(Choice.PLANT, FarmerWorkPolicy.choose(false, true, true, true, true, 2));
+        assertEquals(Choice.RETILL, FarmerWorkPolicy.choose(false, true, false, true, true, 2));
+    }
+
+    /** Plots that wait but cannot be planted or tilled now never keep a ripe crop standing. */
+    @Test
+    void harvestGoesOnWhenTheWaitingPlotsCannotBeWorked() {
+        assertEquals(Choice.HARVEST, FarmerWorkPolicy.choose(false, true, false, false, true, 5));
+    }
+
+    /**
+     * New ground only when no plot waits. So a plot that can never be planted must not be counted as
+     * waiting: one is enough to stop every field in the village from growing.
+     */
+    @Test
+    void newGroundOnlyWhenNoPlotWaits() {
+        assertEquals(Choice.EXPAND, FarmerWorkPolicy.choose(false, false, false, false, true, 0));
+        assertEquals(Choice.NONE, FarmerWorkPolicy.choose(false, false, false, false, true, 1));
+        assertEquals(Choice.NONE, FarmerWorkPolicy.choose(false, false, false, false, false, 0));
+    }
+
+    /** Its own field on the village map wins over any other, even with helpers in it already. */
+    @Test
+    void theMainFieldOutweighsEveryOtherField() {
+        double own = FarmerWorkPolicy.fieldScore(300, 200, false, 3, false, false) + FarmerWorkPolicy.MAIN_FIELD_BONUS;
+        double other = FarmerWorkPolicy.fieldScore(600, 0, true, 0, true, false);
+        assertTrue(own > other);
     }
 }

@@ -15,6 +15,7 @@ import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.TownHallBuilding;
 import com.alex.test.village.chat.VillageDamageAlerts;
 import com.alex.test.village.log.VillageLog;
+import com.alex.test.village.tokens.VillageTokenBinding;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.registry.VillagerJobManager;
 import net.minecraft.core.BlockPos;
@@ -23,6 +24,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -43,29 +45,52 @@ public final class NomadRecruitment {
                     "This nomad is not inside an active village."));
             return InteractionResult.SUCCESS;
         }
+        ItemStack token = player.getItemInHand(hand);
+        Component refusal = hire(nomad, player, village, level, profession, token);
+        if (refusal != null) player.sendSystemMessage(refusal);
+        return InteractionResult.SUCCESS;
+    }
+
+    /**
+     * Hires a nomad with {@code token} and uses it up; or why not, and then nothing changed. Used by hand and from the
+     * Village Board (village/letters).
+     */
+    @Nullable
+    public static Component hire(NomadEntity nomad, Player player, VillageManager village, ServerLevel level,
+                                 Profession profession, ItemStack token) {
+        // The same rules as giving a villager a job: a trusted player, this village's own token, a place to work.
+        Component hireRefusal = VillagerJobManager.trustOrTokenRefusal(village, player, token);
+        if (hireRefusal == null && !VillageTokenBinding.matches(token, village)) {
+            hireRefusal = Tr.c("chat.dynamicvillages.nomad.unstamped_token",
+                    "This token belongs to no village. Buy one from this village's Mayor.");
+        }
+        if (hireRefusal == null) hireRefusal = VillagerJobManager.workplaceRefusal(village, profession, null);
+        if (hireRefusal != null) return hireRefusal;
+        com.alex.test.village.letters.Newcomer newcomer = nomad.newcomer();
+        if (newcomer != null && com.alex.test.village.letters.OpenJobs.job(newcomer) != profession) {
+            return Tr.c("chat.dynamicvillages.letters.only_job", "%s came here to do one job only: %s.",
+                    newcomer.fullName(), com.alex.test.village.letters.OpenJobs.jobName(newcomer));
+        }
         if (village.nomads().isOffended(nomad.getUUID())) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.offended",
-                    "This nomad is upset with the village and won't join."));
-            return InteractionResult.SUCCESS;
+            return Tr.c("chat.dynamicvillages.nomad.offended",
+                    "This nomad is upset with the village and won't join.");
         }
         Component refusal = admissionFailure(village, level);
-        if (refusal != null) {
-            player.sendSystemMessage(refusal);
-            return InteractionResult.SUCCESS;
-        }
+        if (refusal != null) return refusal;
 
         NpcEntity recruited = convert(nomad, level, village, profession);
         if (recruited == null) {
-            player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.failed",
-                    "Recruitment failed; the nomad and profession token were preserved."));
-            return InteractionResult.SUCCESS;
+            return Tr.c("chat.dynamicvillages.nomad.failed",
+                    "Recruitment failed; the nomad and profession token were preserved.");
         }
-        player.getItemInHand(hand).shrink(1);
+        token.shrink(1);
+        com.alex.test.village.letters.OpenJobs.tokenUsed(village, profession);
         VillagerJobManager.requestImmediateWorkStart(recruited);
-        player.sendSystemMessage(Tr.c("chat.dynamicvillages.nomad.joined",
-                "The nomad joined the village as its new %s.",
-                Component.translatableWithFallback(profession.translationKey(), profession.displayName())));
-        return InteractionResult.SUCCESS;
+        Component job = Component.translatableWithFallback(profession.translationKey(), profession.displayName());
+        player.sendSystemMessage(newcomer != null
+                ? Tr.c("chat.dynamicvillages.letters.joined", "%s joined the village as its new %s.", newcomer.fullName(), job)
+                : Tr.c("chat.dynamicvillages.nomad.joined", "The nomad joined the village as its new %s.", job));
+        return null;
     }
 
     /** Converts only after admission was checked; removes the nomad last. */

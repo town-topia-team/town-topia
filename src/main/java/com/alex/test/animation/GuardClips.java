@@ -22,6 +22,7 @@ public final class GuardClips {
     public static final String PREFIX = "guard_";
 
     public static final RawAnimation READY = RawAnimation.begin().thenLoop("guard_ready");
+    public static final RawAnimation STAND_OVER = RawAnimation.begin().thenLoop("guard_stand_over");
     public static final RawAnimation RUN = RawAnimation.begin().thenLoop("guard_run_sword");
     public static final RawAnimation LOOK = once("guard_look");
     public static final RawAnimation SALUTE = once("guard_salute");

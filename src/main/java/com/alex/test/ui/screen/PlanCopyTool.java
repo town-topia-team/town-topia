@@ -28,6 +28,7 @@ import org.joml.Matrix4f;
 import javax.annotation.Nullable;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -42,7 +43,8 @@ final class PlanCopyTool {
     private static final int LINE = 0xFF7FE08A, SIDE = 0x506BAF72;
     private static final String[] SIDE_NAMES = {"west", "east", "bottom", "top", "north", "south"};
 
-    final int villagerId;
+    /** The Builder it is for, by the id he keeps when he is loaded again. */
+    final UUID villagerUuid;
     @Nullable private BlockPos pick;
     /** Box copy: the second corner of the copy sent (null for a building copy). */
     @Nullable private BlockPos boxEnd;
@@ -66,8 +68,8 @@ final class PlanCopyTool {
     private boolean frameDirty;
     private int frameSide = -2;
 
-    PlanCopyTool(int villagerId) {
-        this.villagerId = villagerId;
+    PlanCopyTool(UUID villagerUuid) {
+        this.villagerUuid = villagerUuid;
     }
 
     @Nullable byte[] bytes() {
@@ -317,7 +319,7 @@ final class PlanCopyTool {
         BlueprintGhost.Shape shape = ghost.shape();
         if (shape != null && !boxesBuilt) {
             boxesBuilt = true;
-            boxes = BlueprintGhost.buildBoxes(shape);
+            boxes = BlueprintGhost.buildBoxes(shape, BlueprintGhost.BOX_COLOR, 0);
         }
         if (frameDirty || frameSide != lookSide) buildFrame(shown);
         Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewMatrix()).translate(

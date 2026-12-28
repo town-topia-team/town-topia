@@ -1,6 +1,7 @@
 package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
+import com.alex.test.ModItems;
 import com.alex.test.animation.VillagerAnimationState;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.merchant.DealHand;
@@ -8,6 +9,7 @@ import com.alex.test.entity.merchant.MerchantTalk;
 import com.alex.test.village.villagers.blacksmith.ForgeRecycling;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -25,6 +27,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
@@ -56,10 +59,11 @@ import java.util.List;
 final class CookProps {
 
     /** The jobs with props, as {@link VillagerAnimationState#propJob} names them. */
-    static final List<String> JOBS = List.of("cook", "smith", "enchanter", "rancher", "butcher", "trade", "teacher", "library");
+    static final List<String> JOBS = List.of("cook", "smith", "enchanter", "rancher", "butcher", "trade", "teacher", "library", "farmer", "cleric", "sculptor");
 
     /** Every prop model ({@code models/<job>_prop/<name>.json}); a new one goes here. */
     private static final List<String> MODELS = List.of(
+            "sculptor_prop/hammer", "sculptor_prop/chisel", "sculptor_prop/plate", "sculptor_prop/ingot", "sculptor_prop/board",
             // the cook's are all Minecraft's own (user, 12-22): each file only names an item or block model as its parent
             "cook_prop/sword", "cook_prop/shovel", "cook_prop/stick", "cook_prop/carrot", "cook_prop/beetroot", "cook_prop/mushroom",
             "cook_prop/cane", "cook_prop/bowl", "cook_prop/pot", "cook_prop/stew", "cook_prop/board", "cook_prop/plate",
@@ -85,7 +89,17 @@ final class CookProps {
             "trade_prop/pouch", "trade_prop/pencil", "trade_prop/book_shut", "trade_prop/book_open",
             "teacher_prop/pointer", "teacher_prop/book_l", "teacher_prop/book_r", "teacher_prop/page", "teacher_prop/bell",
             "teacher_prop/clapper", "teacher_prop/quill", "teacher_prop/bow_pull_0", "teacher_prop/bow_pull_1", "teacher_prop/bow_pull_2",
-            "library_prop/book_spine", "library_prop/book_l", "library_prop/book_r", "library_prop/page");
+            "library_prop/book_spine", "library_prop/book_l", "library_prop/book_r", "library_prop/page",
+            // the farmer's: Minecraft's own too; seeds, crops and fruit are the prop "item"
+            "farmer_prop/cobblestone", "farmer_prop/pink_terracotta", "farmer_prop/shears", "farmer_prop/bucket",
+            "farmer_prop/water_bucket", "farmer_prop/lava_bucket", "farmer_prop/bone_meal",
+            // the cleric's: Minecraft's own as well, the bandage is white wool pressed flat, the book the enchanter's
+            "cleric_prop/wool", "cleric_prop/splash_potion", "cleric_prop/potion", "cleric_prop/totem",
+            "cleric_prop/book_spine", "cleric_prop/book_l", "cleric_prop/book_r", "cleric_prop/nether_wart");
+
+    private static final int SCULPTOR_HAMMER = MODELS.indexOf("sculptor_prop/hammer");
+    /** The farmer's clips fill the bucket with water; a miner scoops lava with them too. */
+    private static final int WATER_BUCKET = MODELS.indexOf("farmer_prop/water_bucket"), LAVA_BUCKET = MODELS.indexOf("farmer_prop/lava_bucket");
 
     /** Not a model: the prop {@code item} is the real thing being worked on ({@link NpcEntity#getCookProp}). */
     private static final int ITEM = MODELS.size();
@@ -119,7 +133,8 @@ final class CookProps {
 
     /** The food's main colour and its light one (tint 0 and 1), by dish; the rabbit stew's for anything else. */
     private static final int[] BEETROOT_SOUP = {0xFF9E2B3C, 0xFFD8707A}, MUSHROOM_STEW = {0xFF8A6246, 0xFFD9BE9C},
-            RABBIT_STEW = {0xFFD9822B, 0xFFF2B565}, CAKE_BATTER = {0xFFEBCF8E, 0xFFF9EBC0};
+            RABBIT_STEW = {0xFFD9822B, 0xFFF2B565}, CAKE_BATTER = {0xFFEBCF8E, 0xFFF9EBC0},
+            CARROT_SOUP = {0xFFD9731A, 0xFFFFC25C}, PORK_STEW = {0xFF7D4A1E, 0xFFDDA47A};
 
     /**
      * The butcher's meat and its fat, or a chicken's flesh and its skin (tint 0 and 1), by what the animal dropped; Fire Aspect
@@ -131,6 +146,15 @@ final class CookProps {
 
     /** The enchanting table's own letters are white pictures: this makes them the violet of an enchantment (tint 0), on white pages too. */
     private static final int[] LETTERS = {0xFFB48CF0};
+
+    /** What is in the cleric's bottles (tint 0): the red of Minecraft's potion of healing. */
+    private static final int[] HEALING = {0xFFF82423};
+
+    /** The potion it is, when it says so (a brew somebody ordered), else healing. */
+    private static int[] bottleColours(ItemStack shown) {
+        PotionContents potion = shown.is(Items.POTION) ? shown.get(DataComponents.POTION_CONTENTS) : null;
+        return potion == null ? HEALING : new int[]{0xFF000000 | potion.getColor()};
+    }
 
     /** The middle of a fist: on the arm's axis, this far up from the fingertips (px). The clips are solved with it. */
     private static final float FIST_UP = 2f;
@@ -164,9 +188,25 @@ final class CookProps {
 
     private CookProps() {}
 
-    /** A clip whose props are drawn here, and whose fists hold nothing else. */
+    /** A clip whose props are drawn here. */
     static boolean handles(VillagerAnimationState state) {
         return state.propJob() != null;
+    }
+
+    /** The same, and its fists hold nothing else. Not somebody the cleric bandages: a guard kneels down with his sword. One it gives a bottle to needs that hand. */
+    static boolean fillsFists(VillagerAnimationState state) {
+        return handles(state) && (!state.isClericPatient() || state == VillagerAnimationState.PATIENT_TAKE || state == VillagerAnimationState.PATIENT_GULP);
+    }
+
+    /**
+     * The Golem Sculptor has his hammer in his fist, so it is not on his belt. It leaves the belt as it grows in the fist, not
+     * at the start of the move, or for a moment he had none.
+     */
+    static boolean hammerInFist(NpcEntity sculptor) {
+        VillagerAnimationState state = sculptor.getAnimation();
+        if (!state.isSculptorProps() || state == VillagerAnimationState.SCULPT_MEND_INGOT) return false;     // that one is done with an ingot only
+        if (sculptor.isWorkMovePosed() && sculptor.smithClipTicks(0f) >= VillagerAnimationState.WORK_BLEND_TICKS) return true;
+        return sculptor.propEase instanceof PropEase ease && ease.shows(SCULPTOR_HAMMER, sculptor.tickCount + 1f);
     }
 
     static void registerModels(ModelEvent.RegisterAdditional event) {
@@ -196,8 +236,10 @@ final class CookProps {
                        @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
         boolean teacher = worker.getAnimation().isTeacherWork();
         boolean library = "library".equals(worker.getAnimation().propJob());
+        boolean sculptor = worker.getAnimation().isSculptorProps();
+        turnBookWith(worker, leftArm, partialTick);
         // a new move, but the bones still show the one before
-        if (teacher && !worker.isTeacherMovePosed() || library && !worker.isLibraryMovePosed()) {
+        if (teacher && !worker.isTeacherMovePosed() || library && !worker.isLibraryMovePosed() || sculptor && !worker.isWorkMovePosed()) {
             renderOver(poseStack, worker, clock, partialTick, true, rightArm, leftArm, buffers, light, overlay);
             return;
         }
@@ -221,6 +263,13 @@ final class CookProps {
             if (into < blend || oldPose || Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) frame = 0f;
             ease = PropEase.of(worker);
             ease.running(worker.libraryMoveNumber(), clip.props(), frame, ItemStack.EMPTY, into, blend, worker.tickCount + partialTick, true);
+        } else if (sculptor) {
+            // Hammer and chisel pass on from move to move in his fists: at the next move's first picture at once, they jerked while the arms eased over.
+            float into = worker.smithClipTicks(partialTick), blend = VillagerAnimationState.WORK_BLEND_TICKS;
+            boolean oldPose = into < blend + 4f && clock.getPosX() * 20f > into - blend + 3f;
+            if (into < blend || oldPose || Math.abs(clock.getPosZ() - mark) > CLOCK_SLACK) frame = 0f;
+            ease = PropEase.of(worker).working();
+            ease.running(worker.workSequence(), clip.props(), frame, worker.getCookProp(), into, blend, worker.tickCount + partialTick, false);
         } else if (state.isSmithProps()) {
             // Two pieces in a row are one clip twice, so this goes by ticks as well. Each of his clips ends with nothing in hand.
             float into = worker.smithClipTicks(partialTick), blend = VillagerAnimationState.WORK_BLEND_TICKS;
@@ -246,7 +295,7 @@ final class CookProps {
         int[] food = library || worker.getAnimation().isRanchWork() ? WHITE
                 : worker.getAnimation().isSmithProps() ? HOT_METAL
                 : worker.getAnimation().isButcherProps() ? meatColours(item)
-                : enchanter ? LETTERS : foodColours(item);
+                : enchanter ? LETTERS : state.isClericWork() || state.isClericPatient() || state.isPatientInBed() ? bottleColours(item) : foodColours(item);
         boolean cooking = worker.getAnimation().isCookProps(), rawLimbs = worker.hasRawLimbs();
         poseStack.pushPose();
         toRoot(poseStack, clock);
@@ -280,6 +329,24 @@ final class CookProps {
             worker.leadDrawnAt(FIST.x, FIST.y, FIST.z, left, partialTick());
         }
         draw(poseStack, props, item, food, cooking, worker, buffers, light, overlay);
+        poseStack.popPose();
+    }
+
+    /**
+     * What a farmer has in hand in the piece he is at now, but for the hoe or axe. {@code item}: the seed, crop or fruit it is about.
+     * His clock is the show's ({@link com.alex.test.animation.FarmShowPlayer}), not the bone's.
+     */
+    static void renderFarmer(PoseStack poseStack, NpcEntity farmer, GeoBone clock, ItemStack item, @Nullable GeoBone rightArm,
+                             @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
+        com.alex.test.animation.FarmMove move = farmer.farmShow().move();
+        CookPropTracks.Clip clip = move == null ? null : CookPropTracks.farmer(move.clip());
+        float grown = farmer.farmShow().easedIn();
+        if (clip == null || grown <= 0f) return;
+        readNewModels();
+        poseStack.pushPose();
+        toRoot(poseStack, clock);
+        place(clip.props(), farmer.farmShow().seconds() * clip.fps(), grown, 1f, leftArm, rightArm, farmer.hasRawLimbs(), null, null, null);
+        draw(poseStack, clip.props(), item, WHITE, false, farmer, buffers, light, overlay);
         poseStack.popPose();
     }
 
@@ -355,10 +422,12 @@ final class CookProps {
     static void renderOver(PoseStack poseStack, NpcEntity worker, GeoBone clock, float partialTick, boolean waiting, @Nullable GeoBone rightArm,
                            @Nullable GeoBone leftArm, MultiBufferSource buffers, int light, int overlay) {
         if (!(worker.propEase instanceof PropEase ease)) return;
+        turnBookWith(worker, leftArm, partialTick);
         CookPropTracks.Prop[] props = ease.over();
-        float size = ease.overSize(worker.tickCount + partialTick);
+        float now = worker.tickCount + partialTick;
         // Still in his hands a moment ago: full size until the next move is on. Things from before a walk stay gone.
-        if (waiting && size > 0f) size = 1f;
+        float size = !waiting ? ease.overSize(now) : ease.holds(now) ? 1f : 0f;
+        if (!waiting) ease.letGo();
         if (size <= 0f || props.length == 0) return;
         readNewModels();
         float[] left = new float[props.length];
@@ -405,7 +474,8 @@ final class CookProps {
             POSE.set(root).translate(at.position).rotate(at.turn).scale(at.size * wide.x, at.size * wide.y, at.size * wide.z)
                     .translate(-0.5f, -0.5f, -0.5f);
             NORMALS.set(rootNormals).rotate(at.turn).scale(1f / wide.x, 1f / wide.y, 1f / wide.z);
-            shape(prop).write(out, cooking && prop.model() != STEW ? WHITE : food, prop.glow(), prop.glow() ? LightTexture.FULL_BRIGHT : light, overlay);
+            Shape shape = prop.model() == WATER_BUCKET && item.is(Items.LAVA_BUCKET) ? shape(LAVA_BUCKET) : shape(prop);
+            shape.write(out, cooking && prop.model() != STEW ? WHITE : food, prop.glow(), prop.glow() ? LightTexture.FULL_BRIGHT : light, overlay);
         }
         // Items last: Minecraft's own drawing asks for buffers of its own.
         for (int i = 0; i < props.length; i++) {
@@ -533,6 +603,26 @@ final class CookProps {
                 worker.level(), worker.getId());
     }
 
+    /** Whether the book drawn now turns with its reader's body, and that turn. */
+    private static boolean bookTurns;
+    private static final Quaternionf BOOK_TURN = new Quaternionf(), TURN = new Quaternionf();
+    private static final BookHold TURNED = new BookHold();
+
+    /**
+     * Onto and off a chair from the side, the clip turns the whole body a quarter round, and lib_carry knows only of the arm: the
+     * book kept pointing the old way and swung round in one picture where the clip ended. Called for every villager drawn.
+     */
+    private static void turnBookWith(NpcEntity worker, @Nullable GeoBone arm, float partialTick) {
+        bookTurns = false;
+        if (arm == null || !worker.turnsWithItsBook(partialTick)) return;
+        for (GeoBone b = arm; b != null; b = b.getParent()) {
+            if (!b.getName().equals("body")) continue;
+            BOOK_TURN.identity().rotateZ(b.getRotZ()).rotateY(b.getRotY()).rotateX(b.getRotX());
+            bookTurns = true;
+            return;
+        }
+    }
+
     /**
      * Puts where every prop is this frame, in the root frame, into {@link #placed}. A held one goes where its grip lies
      * in the middle of its fist, a riding one where the prop under it really is. {@code good}: how far a Tradesman's good
@@ -553,6 +643,15 @@ final class CookProps {
             prop.at(frame, at);
             BookHold book = ease != null ? ease.hold(i, prop, frame, at) : held != null && i < held.length ? held[i] : null;
             if (book != null) {
+                if (bookTurns && prop.on() < 0) {       // the pieces on another one turn with that
+                    TURNED.set(book);       // its own stays as the clip has it, for the move after this one
+                    TURN.set(BOOK_TURN).mul(book.turnX, book.turnY, book.turnZ, book.turnW);
+                    TURNED.turnX = TURN.x;
+                    TURNED.turnY = TURN.y;
+                    TURNED.turnZ = TURN.z;
+                    TURNED.turnW = TURN.w;
+                    book = TURNED;
+                }
                 grown = sizes == null ? ease.comingSize(i) : sizes[i];
                 at.position.set(book.x, book.y, book.z);
                 at.turn.set(book.turnX, book.turnY, book.turnZ, book.turnW);
@@ -642,6 +741,7 @@ final class CookProps {
 
     private static int[] foodColours(ItemStack dish) {
         return dish.is(Items.BEETROOT_SOUP) ? BEETROOT_SOUP : dish.is(Items.MUSHROOM_STEW) ? MUSHROOM_STEW
+                : dish.is(ModItems.CARROT_SOUP.get()) ? CARROT_SOUP : dish.is(ModItems.PORK_STEW.get()) ? PORK_STEW
                 : dish.is(Items.CAKE) ? CAKE_BATTER : RABBIT_STEW;
     }
 

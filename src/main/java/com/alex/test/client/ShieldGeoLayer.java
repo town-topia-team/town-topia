@@ -75,8 +75,10 @@ public class ShieldGeoLayer<T extends NpcEntity> extends BlockAndItemGeoLayer<T>
         GeoBone shieldBone = lower != null ? childNamed(lower, SHIELD_BONE) : null;
         if (shieldBone == null) return;
         // Lowered it goes with the sword: put away with it for a meal, a book, a wash, a nap.
+        // Nor over a hand that is full: the cleric's bottle he drinks.
         // In a talk never, not even beside a sword he holds up for the other to see.
-        if (!entity.showsShieldUp() && !(entity.showsShieldOnArm() && !entity.makesTalkMove()
+        if (!entity.showsShieldUp() && !(entity.showsShieldOnArm() && !entity.makesTalkMove() && !entity.putsShieldAway()
+                && !CookProps.fillsFists(entity.getAnimation())
                 && HeldItemGeoLayer.displayedStack(entity).is(net.minecraft.tags.ItemTags.SWORDS))) return;
         // Counted on the shield's own arm only (it was counted on every bone before).
         if (DetailCull.hidesItems()) {                 // too small on screen for a shield

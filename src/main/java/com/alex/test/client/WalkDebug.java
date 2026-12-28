@@ -141,7 +141,6 @@ public final class WalkDebug {
     /** What is showing on the legs of a moving villager instead of its walk; null when the walk shows. */
     @Nullable
     private static String legOwner(NpcEntity npc, Track track, long now) {
-        if (npc.isInWaterOrBubble()) return "in water (the walk is off while swimming)";
         if (npc.isSleeping()) return "asleep";
         if (npc.isChairSeated()) return "seated on a chair";
         if (npc.showsShieldUp()) return "shield up (the block pose holds the legs)";
@@ -163,16 +162,24 @@ public final class WalkDebug {
         if (anim.isTalk()) return "talk move " + name(anim) + " (holds the legs)";
         // Walking with the book only holds an arm.
         if (anim.isLibraryMove()) return anim == VillagerAnimationState.LIB_CARRY ? null : "library move " + name(anim) + " (holds the legs)";
+        if (anim.isClericWork() || anim.isClericPatient()) return "cleric's move " + name(anim) + " (holds the legs)";
+        if (anim.isInBed()) return "sitting or lying (" + name(anim) + ")";
         return switch (anim) {
             case ATTACK -> "sword swing (holds the legs, unless he steps in with it)";
-            case GUARD_STANCE -> null;   // gives way to the walk
+            case GUARD_STANCE, GUARD_STAND_OVER -> null;   // gives way to the walk
             case KICK, POWER_UP, SALUTE, WAVE, THINK, ARM_ON_HIP, SHRUG, LOOK_AROUND -> "gesture " + name(anim) + " (holds the legs)";
-            case CAST -> "healing throw (holds the legs)";
+            case BED_UP, BED_UP_LOW -> "the stretch beside the bed (holds the legs)";
+            case BED_READY, BED_READY_TIRED -> "getting ready for bed (holds the legs)";
+            case BED_OFF_L, BED_OFF_R, BED_OFF_F, BED_OFF_LOW_L, BED_OFF_LOW_R -> "out of bed over its edge (holds the legs)";
+            case BED_ON_L, BED_ON_R, BED_ON_F, BED_ON_LOW_L, BED_ON_LOW_R -> "into bed over its edge (holds the legs)";
+            case HOME_WARM, HOME_WINDOW, HOME_TUCK_IN -> "a moment at home (holds the legs)";
+            case ADMIRE_NOD, ADMIRE_BACK -> "looking at a building (holds the legs)";
             case CHOP, BUTCHER_BLOW_TALL, BUTCHER_GRIND, BUTCHER_BLOW_SHEEP, BUTCHER_BLOW_PIG, BUTCHER_BLOW_CHICKEN,
                  BUTCHER_CLEAN_COW, BUTCHER_CLEAN_SHEEP, BUTCHER_CLEAN_PIG, BUTCHER_CLEAN_CHICKEN, BUTCHER_CHECK_EDGE,
                  BUTCHER_STEEL, BUTCHER_CUT_BIG, BUTCHER_CUT_CHICKEN, BUTCHER_FINISH, BUTCHER_GATHER, BUTCHER_LEAD_ON,
                  BUTCHER_LEAD_PULL, BUTCHER_LEAD_ON_LOW, LUMBER_CHOP, TILL, TILL_SKILLED, PLANT, HARVEST, PICK, PICK_LOW, PICK_BUSH, PICK_HIGH, HARVEST_CHOP,
-                 MINE, FORGE, DANCE, CRAFTING, CRAFT_TABLE, WASH, SMITH_MAKE_3, SMITH_MAKE_2,
+                 FARM_MEAL, FARM_GATHER, FARM_POD, FARM_CANE, FARM_COMPOST, FARM_SCOOP, FARM_DIP, FARM_POUR, FARM_BAIL, FARM_POD_LOW, FARM_POD_HIGH,
+                 RELIC_BRUSH_LOW, RELIC_BRUSH_MID, RELIC_BRUSH_HIGH, MINE, FORGE, DANCE, CRAFTING, CRAFT_TABLE, WASH, SMITH_MAKE_3, SMITH_MAKE_2,
                  SMITH_MAKE_1, SMITH_LIGHT_3, SMITH_LIGHT_2, SMITH_LIGHT_1, SMITH_MELT_3, SMITH_MELT_2, SMITH_MELT_1,
                  SMITH_NETHERITE, SMITH_STOKE, SMITH_TEND, SMITH_TAKE_OUT, SMITH_BOOK,
                  DRUID_TREE_KNEEL, DRUID_TREE_COAX, DRUID_TREE_WHISPER, DRUID_TREE_SOIL, DRUID_TREE_RISE, DRUID_TREE_DRAW,
@@ -190,8 +197,9 @@ public final class WalkDebug {
                  COOK_PAN_SHAKE, COOK_PAN_FLIP, COOK_SHOW_PLATE, COOK_CHEFS_KISS, RANCH_SHEAR, RANCH_MILK, RANCH_EGG,
                  RANCH_FEED_TALL, RANCH_FEED_PIG, RANCH_FEED_HEN, RANCH_BRUSH,
                  CARTO_LOOK, CARTO_NOTE, CARTO_DRAW, CARTO_ROLL, CARTO_STUDY, CARTO_SHOVEL, CARTO_POST -> "work clip " + name(anim) + " (holds the legs)";
-            case SITDOWN, CHAIR_SIT, SLEEP_SITTING_DOWN, SITUP, SLEEP_LYING_DOWN,
-                 WALL_SITDOWN, WALL_SLEEP, WALL_SITUP -> "sitting or lying (" + name(anim) + ")";
+            case SITDOWN, CHAIR_SIT, SLEEP_SITTING_DOWN, SITUP,
+                 WALL_SITDOWN, WALL_SLEEP, WALL_SITUP,
+                 CAMP_SITDOWN, CAMP_SIT, CAMP_SITUP -> "sitting or lying (" + name(anim) + ")";
             // The archer's draw blends walking legs in (AimWalkLegs); eating and reading key the arms only.
             default -> null;
         };

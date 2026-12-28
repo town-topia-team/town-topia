@@ -113,7 +113,8 @@ public final class CookMoves {
     private static final Set<String> SHOWPIECES = Set.of(
             "cake", "golden_apple", "golden_carrot", "pumpkin_pie", "rabbit_stew");
 
-    private static final Set<String> STEWS = Set.of("mushroom_stew", "beetroot_soup", "rabbit_stew");
+    private static final Set<String> STEWS = Set.of("mushroom_stew", "beetroot_soup", "rabbit_stew",
+            "carrot_soup", "pork_stew");
 
     /** The waits at a furnace or smoker; the last one only at a smoker. */
     private static final List<VillagerAnimationState> HEAT_WAITS = List.of(

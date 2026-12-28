@@ -27,8 +27,11 @@ import net.minecraft.util.RandomSource;
 import com.alex.test.block.WoodenChairBlock;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -327,7 +330,7 @@ final class RoomSchematicView {
     /**
      * The room's own walls as a low cutaway rim: each wall cell's foundation block (level with
      * the floor) and the wall block above it cropped to {@link #WALL_HEIGHT}. Diagonal cells
-     * close the corners.
+     * close the corners, and {@link #closeWalls} adds what they miss.
      */
     private void addRealWalls(ClientLevel world, Set<BlockPos> floor, Set<BlockPos> inside) {
         Set<BlockPos> walls = new LinkedHashSet<>();
@@ -339,8 +342,14 @@ final class RoomSchematicView {
                 }
             }
         }
+        closeWalls(world, walls, inside);
         for (BlockPos wall : walls) {
             BlockState state = world.getBlockState(wall);
+            // A nook closed all round has its ground, so nobody looks through the floor.
+            if (state.isAir() && isNook(world, wall, walls, inside)) {
+                if (addDraw(world, wall.below(), 0, null)) addBlockBox(wall.below(), 0, 1, null, null);
+                continue;
+            }
             // An opening in the wall stays open; block entities are not cropped.
             if (state.isAir() || state.getRenderShape() != RenderShape.MODEL) continue;
             boolean base = addDraw(world, wall.below(), 0, null);
@@ -356,6 +365,45 @@ final class RoomSchematicView {
             blockDraws.add(new BlockDraw(wall.immutable(), state, 0, null, false, (float) WALL_HEIGHT, null));
             addBlockBox(wall, base ? -1 : 0, WALL_HEIGHT, null, null);
         }
+    }
+
+    /**
+     * What stands between the floor and the wall can hide the wall from the search: the wall behind a trapdoor (the
+     * School's board), and the block closing a corner between two walls (behind the Library's tall shelves).
+     */
+    private static void closeWalls(ClientLevel world, Set<BlockPos> walls, Set<BlockPos> inside) {
+        for (BlockPos wall : List.copyOf(walls)) {
+            if (!(world.getBlockState(wall).getBlock() instanceof TrapDoorBlock)) continue;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                BlockPos behind = wall.offset(dx, 0, dz);
+                if (!isInside(inside, behind) && world.getBlockState(behind).isCollisionShapeFullBlock(world, behind)) walls.add(behind);
+            }
+        }
+        for (BlockPos wall : List.copyOf(walls)) {
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos corner = wall.relative(dir);
+                if (walls.contains(corner) || isInside(inside, corner) || !world.getBlockState(corner).isCollisionShapeFullBlock(world, corner)) continue;
+                if ((closes(world, corner.east(), walls, inside) || closes(world, corner.west(), walls, inside))
+                        && (closes(world, corner.north(), walls, inside) || closes(world, corner.south(), walls, inside))) walls.add(corner);
+            }
+        }
+    }
+
+    /** A wall, or a full block in the room that stands against it. */
+    private static boolean closes(ClientLevel world, BlockPos pos, Set<BlockPos> walls, Set<BlockPos> inside) {
+        return isWall(world, pos, walls) || isInside(inside, pos) && world.getBlockState(pos).isCollisionShapeFullBlock(world, pos);
+    }
+
+    private static boolean isWall(ClientLevel world, BlockPos pos, Set<BlockPos> walls) {
+        return walls.contains(pos) && world.getBlockState(pos).getRenderShape() == RenderShape.MODEL;
+    }
+
+    private static boolean isNook(ClientLevel world, BlockPos pos, Set<BlockPos> walls, Set<BlockPos> inside) {
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos next = pos.relative(dir);
+            if (!isInside(inside, next) && !isWall(world, next, walls)) return false;
+        }
+        return true;
     }
 
     private void addFlatFloor(Set<BlockPos> floor, Set<BlockPos> inside) {
@@ -400,9 +448,11 @@ final class RoomSchematicView {
     boolean addDraw(ClientLevel world, BlockPos pos, double dy, @Nullable BlockPos target) {
         BlockState state = world.getBlockState(pos);
         RenderShape shape = state.getRenderShape();
-        if (state.isAir() || shape == RenderShape.INVISIBLE) return false;
+        // A decorated pot calls itself invisible: only its block entity draws it.
+        boolean pot = state.is(Blocks.DECORATED_POT);
+        if (state.isAir() || shape == RenderShape.INVISIBLE && !pot) return false;
         blockDraws.add(new BlockDraw(pos.immutable(), state, dy, target,
-                shape == RenderShape.ENTITYBLOCK_ANIMATED, 1f, null));
+                shape == RenderShape.ENTITYBLOCK_ANIMATED || pot, 1f, null));
         return true;
     }
 
@@ -908,7 +958,8 @@ final class RoomSchematicView {
         // Floor first, one batch each: the shadows, then the marks.
         VertexConsumer shadows = buffers.getBuffer(RenderType.entityShadow(ENTITY_SHADOW));
         for (int i = 0; i < live.size(); i++) {
-            if (live.get(i) == null) continue;
+            // Nothing that hangs on a wall or post has a floor under it.
+            if (live.get(i) == null || live.get(i) instanceof HangingEntity) continue;
             double[] at = spots.get(i);
             double reach = live.get(i).getBbWidth() * 0.75;
             floorQuad(shadows, matrix, at[0] - reach, at[1] + 0.015, at[2] - reach, at[0] + reach, at[2] + reach,
@@ -1135,6 +1186,18 @@ final class RoomSchematicView {
             floats[f + 6] = y;
             floats[f + 7] = z;
             return this;
+        }
+
+        /**
+         * Every face goes {@code by} blocks into its own block, the way it looks out of it: the same block really
+         * standing there then covers it. Making the whole block smaller would not do: a slab's top stays level with the
+         * real one, a carpet's comes out above it.
+         */
+        void pullIn(float by) {
+            for (int i = 0; i < size; i++) {
+                int f = i * 8;
+                for (int axis = 0; axis < 3; axis++) floats[f + axis] -= floats[f + 5 + axis] * by;
+            }
         }
 
         /**

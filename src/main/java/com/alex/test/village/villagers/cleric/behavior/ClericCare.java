@@ -1,6 +1,6 @@
 package com.alex.test.village.villagers.cleric.behavior;
 
-import com.alex.test.entity.HealingOrbEntity;
+import com.alex.test.entity.HealingBottleEntity;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillagerModel;
@@ -8,6 +8,7 @@ import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.EveningSchedule;
 import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerPause;
+import com.alex.test.village.golem.GolemRule;
 import com.alex.test.village.stats.WellbeingSystem;
 import com.alex.test.village.villagers.cleric.ClericBalance;
 import com.alex.test.village.villagers.cleric.settings.ClericSettingsSchema;
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.animal.AbstractGolem;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
@@ -50,7 +52,7 @@ import java.util.function.Predicate;
  * <p><b>Skipped for now.</b> A patient this cleric could not walk to is left
  * for a minute, remembered here rather than in the work session so a new
  * session does not walk straight back into the same wall. A patient another
- * cleric is already throwing at is left to that cleric. A patient with a
+ * cleric is already busy with is left to that cleric. A patient with a
  * monster close by is not walked to (the cleric would only flee and come
  * back), though it is still healed from where the cleric stands if it is in
  * reach. And a villager with an empty hunger bar is not healed at all: it
@@ -66,8 +68,11 @@ public final class ClericCare {
     private static final double SEARCH_RADIUS = 48.0;
     /** A patient with a monster this close is not walked to. */
     static final double DANGER_RADIUS = 10.0;
+    private static final double HARMLESS_RADIUS = 6.0;
+    private static final int WORTH_CURING_TICKS = 60;
+    private static final double OTHER_FLOOR = 2.0;
     /** How much higher or lower than the cleric a patient may be for a throw. */
-    private static final double THROW_MAX_DY = 4.0;
+    static final double THROW_MAX_DY = 4.0;
     /** Candidates looked at closely (sight, danger, claims) per search. */
     private static final int CLOSE_LOOKS = 6;
     /** Health at or below which a patient counts as close to dying (three hearts). */
@@ -94,6 +99,11 @@ public final class ClericCare {
     private static final Map<UUID, Long> BLESSED_DAY = new HashMap<>();
     private static final Map<UUID, Long> FED_UNTIL = new HashMap<>();
 
+    /** The world closes: its times mean nothing in the next one. */
+    public static void clearAll() {
+        for (Map<UUID, ?> notes : java.util.List.of(CLAIMS, VISIT_CLAIMS, PRAYER_CLAIMS, UNREACHABLE, CHEERED_DAY, BLESSED_DAY, FED_UNTIL)) notes.clear();
+    }
+
     private ClericCare() {}
 
     static ProfessionSettings settings(NpcEntity cleric) {
@@ -109,7 +119,8 @@ public final class ClericCare {
      * choice ({@link #startHealing}), to be healed now.
      */
     static boolean needsHealing(Activity.Context ctx, LivingEntity who, int startHealing, int level) {
-        if (who == null || !who.isAlive() || who.isRemoved()) return false;
+        // On the ground no bottle helps him: that is the rescue's work.
+        if (who == null || !who.isAlive() || who.isRemoved() || isOutOfReach(who)) return false;
         if (!mayHeal(ctx.mgr(), who)) return false;
         if (hurtEnough(who, startHealing)) return true;
         return ClericBalance.cleanses(level) && (who.isOnFire() || hasHarmfulEffect(who));
@@ -118,13 +129,22 @@ public final class ClericCare {
     /**
      * Whether a cleric's heal may reach {@code who}: anyone but a starving
      * villager that has had its {@link com.alex.test.village.stats.VillagerStats#STARVING_HEALS}
-     * heals (user 10-19). The orb, the splash, the battle blessing and Guardian
+     * heals (user 10-19). The bottle, the bandage, the battle blessing and Guardian
      * Angel all ask this, and all count ({@link #countHeal}).
      */
     static boolean mayHeal(VillageManager mgr, LivingEntity who) {
+        if (who instanceof AbstractGolem golem) return !GolemRule.onlySculptorMends(golem);
         if (!(who instanceof NpcEntity npc)) return true;
         VillagerBrain brain = brainOf(mgr, npc);
         return brain == null || brain.mayBeHealedByCleric();
+    }
+
+    /** A little healing by the way, from a golem a Cleric helped to make. Starving villagers have to eat: it does not use up their heals. */
+    public static boolean healBeside(VillageManager mgr, NpcEntity npc, float amount) {
+        VillagerBrain brain = brainOf(mgr, npc);
+        if (brain == null || brain.isStarving() || !npc.isAlive() || isOutOfReach(npc) || npc.getHealth() >= npc.getMaxHealth()) return false;
+        npc.heal(amount);
+        return true;
     }
 
     /** A cleric's heal reached {@code who}: a starving villager uses one of its heals. */
@@ -184,11 +204,20 @@ public final class ClericCare {
         return settings.getInt(ClericSettingsSchema.START_HEALING);
     }
 
+    /**
+     * Something bad worth a cure. Not what is over before the bottle lands (a guard's broken shield), nor what
+     * hangs in the air and is back at once (the enchanter's darkness): it threw bottle after bottle at them.
+     */
     private static boolean hasHarmfulEffect(LivingEntity who) {
         for (MobEffectInstance effect : who.getActiveEffects()) {
-            if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL) return true;
+            if (effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL && !effect.isAmbient()
+                    && (effect.isInfiniteDuration() || effect.getDuration() >= WORTH_CURING_TICKS)) return true;
         }
         return false;
+    }
+
+    private static boolean isScratch(LivingEntity who) {
+        return who.getMaxHealth() - who.getHealth() <= ClericBalance.SCRATCH && !who.isOnFire() && !hasHarmfulEffect(who);
     }
 
     /** Down to {@link #HURRY_SHARE} of its health or three hearts: worth running for. */
@@ -216,26 +245,40 @@ public final class ClericCare {
     @Nullable
     static LivingEntity pickPatient(Activity.Context ctx, ProfessionSettings settings, int level,
                                     boolean inReachOnly, boolean intoFights) {
+        return pickPatient(ctx, settings, level, inReachOnly, intoFights, who -> true);
+    }
+
+    /** @param only nobody else is looked at */
+    @Nullable
+    static LivingEntity pickPatient(Activity.Context ctx, ProfessionSettings settings, int level,
+                                    boolean inReachOnly, boolean intoFights, Predicate<LivingEntity> only) {
         int startAt = startHealing(ctx.npc(), settings);
         NpcEntity cleric = ctx.npc();
         long now = ctx.level().getGameTime();
         List<LivingEntity> hurt = new ArrayList<>();
         for (LivingEntity who : candidates(ctx, settings)) {
-            if (needsHealing(ctx, who, startAt, level)) hurt.add(who);
+            if (needsHealing(ctx, who, startAt, level) && only.test(who)) hurt.add(who);
         }
         if (hurt.isEmpty()) return null;
         boolean guardsFirst = settings.getBool(ClericSettingsSchema.GUARDS_FIRST);
-        hurt.sort(Comparator.comparingDouble((LivingEntity who) -> score(cleric, who, guardsFirst)).reversed());
+        java.util.Map<LivingEntity, Double> scores = new java.util.IdentityHashMap<>();
+        for (LivingEntity who : hurt) scores.put(who, score(cleric, who, guardsFirst) + (isUnderAttack(ctx.level(), who) ? UNDER_ATTACK_BONUS : 0.0));
+        hurt.sort(Comparator.comparingDouble((LivingEntity who) -> scores.get(who)).reversed());
         int looks = 0;
         for (LivingEntity who : hurt) {
             // Taken and unreachable patients are skipped before the count: in a
             // raid with several clerics they filled the close looks, and the
             // next hurt villager down was never looked at.
             if (isUnreachable(cleric, who, now) || claimedByOther(cleric, who, now)) continue;
+            // In quiet times nobody runs across the village for a scratch.
+            if (!intoFights && isScratch(who) && cleric.distanceToSqr(who) > ClericBalance.SCRATCH_RADIUS * ClericBalance.SCRATCH_RADIUS) continue;
+            // Nor those it could never throw at from here: six badly hurt at the other end of the town used up the looks,
+            // and the guard beside it got nothing.
+            if (inReachOnly && !isNearEnoughToThrow(cleric, who)) continue;
             if (looks++ >= CLOSE_LOOKS) break;
             boolean inReach = inThrowRange(cleric, who);
             if (inReachOnly && !inReach) continue;
-            if (!inReach && !(intoFights && isDefender(who)) && dangerNear(ctx.level(), who)) continue;
+            if (!inReach && !(intoFights && isDefender(who)) && dangerNear(ctx, who)) continue;
             return who;
         }
         return null;
@@ -247,13 +290,13 @@ public final class ClericCare {
         List<LivingEntity> out = new ArrayList<>();
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc != null && npc != cleric && npc.isAlive() && !npc.isRemoved() && !isPreview(npc)) out.add(npc);
+            if (npc != null && npc != cleric && npc.isAlive() && !npc.isRemoved() && !isOutOfReach(npc) && !SickBeds.isLeftToBed(npc)) out.add(npc);
         }
         ServerLevel level = ctx.level();
         AABB box = cleric.getBoundingBox().inflate(SEARCH_RADIUS, 12.0, SEARCH_RADIUS);
         // The merchant, nomads and the Mayor: people in town who are not on its roll.
         for (NpcEntity other : level.getEntitiesOfClass(NpcEntity.class, box,
-                e -> e != cleric && e.isAlive() && !isPreview(e)
+                e -> e != cleric && e.isAlive() && !isOutOfReach(e)
                         && (e.getNpcId() == null || ctx.mgr().getModel(e.getNpcId()) == null)
                         && ctx.mgr().contains(e.blockPosition()))) {
             out.add(other);
@@ -262,7 +305,7 @@ public final class ClericCare {
             for (ServerPlayer player : level.players()) {
                 if (player.isAlive() && !player.isSpectator() && !player.isCreative()
                         && player.distanceToSqr(cleric) <= SEARCH_RADIUS * SEARCH_RADIUS
-                        && ctx.mgr().contains(player.blockPosition())) {
+                        && ctx.mgr().contains(player.blockPosition()) && isWelcome(ctx.mgr(), player)) {
                     out.add(player);
                 }
             }
@@ -274,7 +317,16 @@ public final class ClericCare {
         return out;
     }
 
+    /** One the player has made Hostile gets no bottles: the guards fight him. */
+    private static boolean isWelcome(VillageManager village, Player player) {
+        return !(player instanceof ServerPlayer one && com.alex.test.village.claims.ClaimLock.isHostileIn(one, village));
+    }
+
     /** Command and screen puppets: never real people. */
+    static boolean isOutOfReach(LivingEntity who) {
+        return who instanceof NpcEntity npc && (npc.knockedDown() != null || isPreview(npc));
+    }
+
     static boolean isPreview(NpcEntity npc) {
         return npc.isNoAi() || npc.isProfessionAnimationPreview()
                 || npc.getTags().contains(NpcEntity.MOCAP_PREVIEW_TAG)
@@ -284,7 +336,7 @@ public final class ClericCare {
     static boolean isPetOrGolem(Entity e) {
         return (e instanceof TamableAnimal tame && tame.isTame())
                 || (e instanceof AbstractHorse horse && horse.isTamed())
-                || e instanceof IronGolem || e instanceof SnowGolem;
+                || e instanceof IronGolem || e instanceof SnowGolem || e instanceof com.alex.test.village.golem.copper.CopperGolemEntity;
     }
 
     /**
@@ -295,9 +347,9 @@ public final class ClericCare {
     static Predicate<LivingEntity> splashWho(VillageManager mgr, ProfessionSettings settings) {
         boolean players = settings.getBool(ClericSettingsSchema.HEAL_PLAYERS);
         boolean animals = settings.getBool(ClericSettingsSchema.HEAL_ANIMALS);
-        return e -> (e instanceof NpcEntity npc && !isPreview(npc) && splashMayHeal(mgr, npc))
-                || (players && e instanceof Player player && !player.isSpectator())
-                || (animals && isPetOrGolem(e));
+        return e -> (e instanceof NpcEntity npc && !isOutOfReach(npc) && splashMayHeal(mgr, npc))
+                || (players && e instanceof Player player && !player.isSpectator() && isWelcome(mgr, player))
+                || (animals && isPetOrGolem(e) && mayHeal(mgr, e));
     }
 
     private static boolean splashMayHeal(VillageManager mgr, NpcEntity npc) {
@@ -314,6 +366,19 @@ public final class ClericCare {
      */
     static boolean clearlyWorse(NpcEntity cleric, LivingEntity other, LivingEntity patient, boolean guardsFirst) {
         return score(cleric, other, guardsFirst) >= score(cleric, patient, guardsFirst) + SWITCH_MARGIN;
+    }
+
+    /**
+     * Before one as hurt whom nobody is after: a guard goes from full health to
+     * dead in three or four seconds, and one thrown bottle is two of them (measured 12-26).
+     */
+    private static final double UNDER_ATTACK_BONUS = 0.3;
+    private static final double UNDER_ATTACK_RADIUS = 5.0;
+
+    /** Whether a monster near {@code who} is after him. */
+    private static boolean isUnderAttack(ServerLevel level, LivingEntity who) {
+        return !level.getEntitiesOfClass(Mob.class, who.getBoundingBox().inflate(UNDER_ATTACK_RADIUS, 3.0, UNDER_ATTACK_RADIUS),
+                m -> m instanceof Enemy && m.isAlive() && m.getTarget() == who).isEmpty();
     }
 
     /** A guard, captain or archer: someone who fights for the village. */
@@ -333,20 +398,114 @@ public final class ClericCare {
         return missing + dying + people + cleanseOnly + defender - Math.sqrt(cleric.distanceToSqr(who)) * 0.004;
     }
 
-    /** Close enough, level enough and in plain sight: the orb can be thrown from here. */
+    /** Where a bottle leaves the hand, for judging a throw before it is made: the highest of the three is no worse. */
+    private static final double HAND_UP = 1.6, HAND_AHEAD = 0.67;
+
+    /**
+     * Close enough, level enough, and nothing in the way of the bottle on its
+     * arc: over a fence or a low wall it goes, through a roof it does not.
+     */
     static boolean inThrowRange(NpcEntity cleric, LivingEntity who) {
-        double range = ClericBalance.CAST_RANGE;
-        return cleric.distanceToSqr(who) <= range * range
-                && Math.abs(who.getY() - cleric.getY()) <= THROW_MAX_DY
-                && cleric.hasLineOfSight(who);
+        return isNearEnoughToThrow(cleric, who)
+                && (isAtArmsLength(cleric, who) || couldThrowFrom(cleric, cleric.position(), who));
     }
 
-    /** Whether a monster is close to {@code who}. */
-    static boolean dangerNear(ServerLevel level, LivingEntity who) {
+    /** By distance and height alone: what may be in the way is the dear question. */
+    private static boolean isNearEnoughToThrow(NpcEntity cleric, LivingEntity who) {
+        double range = ClericBalance.THROW_RANGE;
+        return cleric.distanceToSqr(who) <= range * range && Math.abs(who.getY() - cleric.getY()) <= THROW_MAX_DY;
+    }
+
+    /**
+     * So near, and in sight, that the splash reaches him wherever the bottle breaks. In a doorway no throw counts as
+     * clear: it stood there, a step from somebody badly hurt behind the door, and went away again.
+     */
+    static boolean isAtArmsLength(NpcEntity cleric, LivingEntity who) {
+        return cleric.distanceToSqr(who) <= 4.0 && Math.abs(who.getY() - cleric.getY()) <= 1.0 && cleric.hasLineOfSight(who);
+    }
+
+    /** Whether a bottle thrown from the tile {@code spot} would reach {@code who} where he is now. */
+    static boolean couldThrowFrom(NpcEntity cleric, net.minecraft.core.BlockPos spot, LivingEntity who) {
+        return couldThrowFrom(cleric, net.minecraft.world.phys.Vec3.atBottomCenterOf(spot), who);
+    }
+
+    /** Where the hand is taken to be before a throw, whichever clip it will be. */
+    static net.minecraft.world.phys.Vec3 handToward(net.minecraft.world.phys.Vec3 feet, LivingEntity who) {
+        net.minecraft.world.phys.Vec3 to = new net.minecraft.world.phys.Vec3(who.getX() - feet.x, 0, who.getZ() - feet.z).normalize();
+        return feet.add(0, HAND_UP, 0).add(to.scale(HAND_AHEAD));
+    }
+
+    /** Whether it could throw from where it stands now. */
+    static boolean couldThrow(NpcEntity cleric, LivingEntity who) {
+        return couldThrowFrom(cleric, cleric.position(), who);
+    }
+
+    /** The bottle leaves the hand well ahead of him: close to a wall his body is clear of it and the hand is not. */
+    private static boolean couldThrowFrom(NpcEntity cleric, net.minecraft.world.phys.Vec3 feet, LivingEntity who) {
+        net.minecraft.world.phys.Vec3 head = feet.add(0, HAND_UP, 0), hand = handToward(feet, who);
+        return HealingBottleEntity.isFree(cleric.level(), cleric, head, hand) && HealingBottleEntity.isClear(cleric.level(), cleric, hand, who);
+    }
+
+    /** At or below this share of his health a patient gets a bottle at once, even one who could be bandaged. */
+    private static final float BOTTLE_AT_ONCE_SHARE = 0.35f;
+    /** The last bottles are kept for those at or below half their health. */
+    private static final int KEPT_BOTTLES = 2;
+
+    /** So badly hurt that the cleric does not wait for a chance to bandage him. */
+    static boolean needsBottleNow(LivingEntity who) {
+        return nearlyDead(who) || who.getHealth() <= who.getMaxHealth() * BOTTLE_AT_ONCE_SHARE;
+    }
+
+    /**
+     * Whether a bottle on {@code who} is well spent: he is badly hurt, or he
+     * and those the splash reaches with him miss as much as it gives one of
+     * them. The last {@value #KEPT_BOTTLES} are for the badly hurt.
+     */
+    static boolean isWorthABottle(Activity.Context ctx, ProfessionSettings settings, LivingEntity who, int level, int left) {
+        if (left <= 0) return false;
+        if (nearlyDead(who) || who.getHealth() <= who.getMaxHealth() * BADLY_HURT_SHARE) return true;
+        if (left <= KEPT_BOTTLES) return false;
+        float gives = ClericBalance.worthThrowingAt(level);
+        double r = ClericBalance.splashRadius(level);
+        float missing = 0f;
+        Predicate<LivingEntity> reached = splashWho(ctx.mgr(), settings);
+        for (LivingEntity one : ctx.level().getEntitiesOfClass(LivingEntity.class, who.getBoundingBox().inflate(r, 1.5, r),
+                e -> e.isAlive() && (e == who || reached.test(e)))) {
+            missing += Math.min(gives, one.getMaxHealth() - one.getHealth());
+            if (missing >= gives) return true;
+        }
+        return ClericBalance.cleanses(level) && (who.isOnFire() || hasHarmfulEffect(who));
+    }
+
+    /** The one it should throw a bottle at from where it stands, or null: {@code urgentOnly} for the nearly dead. */
+    @Nullable
+    static LivingEntity pickForBottle(Activity.Context ctx, ProfessionSettings settings, int level, boolean urgentOnly) {
+        int left = ClericBottles.left(ctx.npc(), level);
+        if (left <= 0) return null;
+        return pickPatient(ctx, settings, level, true, false,
+                who -> !(who instanceof NpcEntity npc && npc.isSleeping() && com.alex.test.village.brain.SickBedActivity.of(npc) != null)
+                        && (!urgentOnly || needsBottleNow(who)) && isWorthABottle(ctx, settings, who, level, left));
+    }
+
+    /**
+     * Whether a monster is close to {@code who}. One the village leaves alone (a creeper) only counts from
+     * {@value #HARMLESS_RADIUS} blocks: farther than where the work beside him is broken off, or it would begin and stop.
+     */
+    static boolean dangerNear(Activity.Context ctx, LivingEntity who) {
         AABB box = who.getBoundingBox().inflate(DANGER_RADIUS, 4.0, DANGER_RADIUS);
-        return !level.getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive()
+        return !ctx.level().getEntitiesOfClass(Mob.class, box, m -> m instanceof Enemy && m.isAlive()
+                && (m.distanceToSqr(who) < HARMLESS_RADIUS * HARMLESS_RADIUS || ClericCallOut.isFoe(ctx.mgr(), m))
                 // A thief nobody has noticed.
-                && !(m instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen())).isEmpty();
+                && !(m instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen())
+                && !isOnAnotherFloor(m, who)).isEmpty();
+    }
+
+    /**
+     * Above or below him, out of sight and not after him: a zombie in the cave under the house kept every bottle
+     * from him. One behind a corner on his own floor is a danger all the same.
+     */
+    static boolean isOnAnotherFloor(Mob monster, LivingEntity who) {
+        return Math.abs(monster.getY() - who.getY()) > OTHER_FLOOR && monster.getTarget() != who && !monster.getSensing().hasLineOfSight(who);
     }
 
     @Nullable
@@ -384,10 +543,25 @@ public final class ClericCare {
         if (claim != null && claim.cleric().equals(cleric.getUUID())) CLAIMS.remove(patient);
     }
 
+    /** Whether {@code cleric} is on its way to a patient, or with one. */
+    public static boolean hasPatient(NpcEntity cleric, long now) {
+        for (Claim claim : CLAIMS.values()) {
+            if (claim.cleric().equals(cleric.getUUID()) && !VillagerPause.lapsed(claim.cleric(), claim.until(), now)) return true;
+        }
+        return false;
+    }
+
     static boolean claimedByOther(NpcEntity cleric, LivingEntity patient, long now) {
         Claim claim = CLAIMS.get(patient.getUUID());
         return claim != null && !VillagerPause.lapsed(claim.cleric(), claim.until(), now)
                 && !claim.cleric().equals(cleric.getUUID());
+    }
+
+    /** Whether a cleric that has {@code npc} for its patient is this close to him. */
+    static boolean hasClericNear(NpcEntity npc, ServerLevel level, double within) {
+        Claim claim = CLAIMS.get(npc.getUUID());
+        return claim != null && !VillagerPause.lapsed(claim.cleric(), claim.until(), level.getGameTime())
+                && level.getEntity(claim.cleric()) instanceof NpcEntity cleric && cleric.isAlive() && cleric.distanceToSqr(npc) <= within * within;
     }
 
     /**
@@ -403,6 +577,11 @@ public final class ClericCare {
     static void releaseVisit(NpcEntity cleric, UUID who) {
         Claim claim = VISIT_CLAIMS.get(who);
         if (claim != null && claim.cleric().equals(cleric.getUUID())) VISIT_CLAIMS.remove(who);
+    }
+
+    /** Nobody else is on the way to this one, and it was not found out of reach lately. */
+    static boolean mayVisit(NpcEntity cleric, NpcEntity who, long now) {
+        return !isOutOfReach(who) && !isUnreachable(cleric, who, now) && !visitedByOther(cleric, who, now);
     }
 
     private static boolean visitedByOther(NpcEntity cleric, NpcEntity who, long now) {
@@ -468,8 +647,9 @@ public final class ClericCare {
         double bestScore = Double.NEGATIVE_INFINITY;
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            // Not one asleep: a night-shift cleric walked up to a bed and waited.
-            if (npc == null || npc == cleric || !npc.isAlive() || isPreview(npc) || npc.isSleeping()) continue;
+            // Not one asleep: a night-shift cleric walked up to a bed and waited. One awake in a sick bed is fed there (BedCare).
+            if (npc == null || npc == cleric || !npc.isAlive() || isOutOfReach(npc) || npc.isSleeping() && !isAwakeInSickBed(npc) || isOnWayToBed(npc)
+                    || com.alex.test.village.raid.RaidKidnap.isCaptive(npc)) continue;
             if (isUnreachable(cleric, npc, now) || recentlyFed(npc, now) || visitedByOther(cleric, npc, now)) {
                 continue;
             }
@@ -484,6 +664,22 @@ public final class ClericCare {
             }
         }
         return best;
+    }
+
+    /** Its visit ends at once for him (tickVisit): picked all the same, he was picked and dropped again every time it looked. */
+    private static boolean isOnWayToBed(NpcEntity npc) {
+        com.alex.test.village.brain.SickBedActivity bed = com.alex.test.village.brain.SickBedActivity.of(npc);
+        return bed != null && !bed.isWorthComing();
+    }
+
+    private static boolean isAwakeInSickBed(NpcEntity npc) {
+        com.alex.test.village.brain.SickBedActivity bed = com.alex.test.village.brain.SickBedActivity.of(npc);
+        return bed != null && bed.isWorthComing();
+    }
+
+    static boolean isStarving(VillageManager mgr, NpcEntity npc) {
+        VillagerBrain brain = brainOf(mgr, npc);
+        return brain != null && brain.isStarving();
     }
 
     static boolean recentlyFed(NpcEntity npc, long now) {
@@ -510,7 +706,9 @@ public final class ClericCare {
         float lowest = Float.MAX_VALUE;
         for (VillagerModel model : ctx.mgr().getVillagers()) {
             NpcEntity npc = model.puppet();
-            if (npc == null || npc == cleric || !npc.isAlive() || isPreview(npc) || npc.isSleeping()) continue;
+            if (npc == null || npc == cleric || !npc.isAlive() || isOutOfReach(npc) || npc.isSleeping()
+                    || com.alex.test.village.brain.SickBedActivity.of(npc) != null || com.alex.test.village.raid.RaidKidnap.isCaptive(npc)) continue;
+            if (cleric.distanceToSqr(npc) > ClericBalance.CHEER_RADIUS * ClericBalance.CHEER_RADIUS) continue;
             if (isUnreachable(cleric, npc, now) || cheeredToday(npc, day) || visitedByOther(cleric, npc, now)) {
                 continue;
             }
@@ -549,12 +747,13 @@ public final class ClericCare {
     }
 
     // =========================================================================
-    // The orb
+    // The bottle
     // =========================================================================
 
-    static HealingOrbEntity.Blessing blessing(int level) {
-        return new HealingOrbEntity.Blessing(ClericBalance.healAmount(level),
-                ClericBalance.cleanses(level), ClericBalance.renews(level), ClericBalance.splashes(level),
-                ClericBalance.SPLASH_RADIUS, ClericBalance.SPLASH_SHARE, ClericBalance.RENEWAL_TICKS);
+    /** What is in one of its bottles, and in its bandages. */
+    /** @param strong a healing potion, not a herb bottle */
+    static HealingBottleEntity.Potion potion(int level, boolean strong) {
+        return new HealingBottleEntity.Potion(ClericBalance.healAmount(level) + (strong ? ClericBalance.POTION_EXTRA : 0f), ClericBalance.cleanses(level),
+                ClericBalance.renews(level) ? ClericBalance.RENEWAL_TICKS : 0, ClericBalance.splashRadius(level));
     }
 }

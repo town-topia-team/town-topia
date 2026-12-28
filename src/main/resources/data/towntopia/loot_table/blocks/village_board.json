@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "minecraft:survives_explosion" },
+        {
+          "condition": "minecraft:block_state_property",
+          "block": "towntopia:village_board",
+          "properties": { "half": "lower", "side": "right" }
+        }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "towntopia:village_board" }
+      ]
+    }
+  ],
+  "random_sequence": "towntopia:blocks/village_board"
+}

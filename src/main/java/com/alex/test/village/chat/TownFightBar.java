@@ -73,7 +73,7 @@ public final class TownFightBar {
         private final Set<UUID> hurtGuards = new HashSet<>();
         /** Everyone else a monster has hurt: the monsters got past the guards. */
         private final Set<UUID> hurtVillagers = new HashSet<>();
-        /** Villagers a cleric set off to heal. */
+        /** Villagers a cleric healed or got up again. */
         private final Set<UUID> helped = new HashSet<>();
         private int died;
         private int alive;
@@ -134,7 +134,7 @@ public final class TownFightBar {
 
     static void noteHelp(VillageManager manager, NpcEntity patient) {
         Fight fight = FIGHTS.get(manager.getVillageId());
-        if (fight != null) fight.helped.add(patient.getNpcId());
+        if (fight != null && patient.getNpcId() != null) fight.helped.add(patient.getNpcId());
     }
 
     /** A monster this fight counted has died: one beaten, whoever killed it. */

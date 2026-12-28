@@ -19,6 +19,24 @@ public final class HeadTurn {
     /** Walking, it looks up or down at most this far: eyes do the rest, a head that dips to every hen looks odd. */
     public static final float WALKING_PITCH = 8f;
 
+    /** So far down a reader has its face (tools/library, calm reading), and the furthest it is lifted out of the book. */
+    static final float IN_BOOK = 26f, MOST_LIFT = 42f;
+
+    /** How far a reader lifts its face to look {@code up} from level over the book. */
+    public static float lift(float up) {
+        return Math.max(0f, Math.min(MOST_LIFT, up + IN_BOOK));
+    }
+
+    /** That lift where the clip has the face at {@code clip}: never further up than {@code up}, whatever the clip does meanwhile. */
+    public static float overBook(float lift, float up, float clip) {
+        return Math.min(lift, Math.max(0f, up - clip));
+    }
+
+    /** How much of the way from the lines to the other the eyes are at that lift, 0 to 1. */
+    public static float eyesUp(float lift) {
+        return Math.max(0f, Math.min(1f, lift / (IN_BOOK / 2)));
+    }
+
     /** Where the head should be turned for {@code off}, how far to the side (or up) the other is. */
     public static float aim(float off, float share, float most) {
         return Math.max(-most, Math.min(most, off)) * share;

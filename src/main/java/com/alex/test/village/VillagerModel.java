@@ -461,8 +461,11 @@ public final class VillagerModel {
     /** See {@link #brainSuspended}. */
     public void setBrainSuspended(boolean suspended) { brainSuspended = suspended; }
 
-    /** See {@link #brainSuspended}. */
-    public boolean isBrainSuspended() { return brainSuspended; }
+    /** See {@link #brainSuspended}; also while its body lies on the ground (KnockedDown). */
+    public boolean isBrainSuspended() { return brainSuspended || puppet != null && puppet.knockedDown() != null; }
+
+    /** What {@link #setBrainSuspended} was last told, for whoever puts it back later. */
+    public boolean isBrainHeld() { return brainSuspended; }
 
     private boolean requestMoveTo(
             NavGraph graph, BlockPos goal, float speed, boolean resetStuckCounter, boolean smoothPath) {
@@ -731,8 +734,10 @@ public final class VillagerModel {
             return;
         }
 
-        if (uiPauseTicks > 0) {
-            uiPauseTicks--;
+        // Getting up from a chair, or in the middle of a greeting: held the same way, the route kept (NpcEntity.isHeldByMove).
+        boolean rising = puppet != null && puppet.isHeldByMove();
+        if (uiPauseTicks > 0 || rising) {
+            if (uiPauseTicks > 0) uiPauseTicks--;
             if (puppet != null) {
                 puppet.setLadderClimbTarget(null);
                 puppet.getNavigation().stop();
@@ -1695,6 +1700,49 @@ public final class VillagerModel {
             }
         }
         return steps;
+    }
+
+    /** How far beyond a building site, in blocks, {@link #setDownOutside} looks for a spot. */
+    private static final int SET_DOWN_BESIDE = 8;
+
+    /**
+     * The Builder shut in by his own work (12-28, {@link WalkFeel#buildFree}): stands him on the nearest
+     * tile outside {@code site} from which one of {@code goals} can be walked to. Only under the open sky
+     * and away from every room of the village, so never in somebody's house. What he gave up on meanwhile
+     * is forgotten. False when there is no such tile near: he stays where he is.
+     */
+    public boolean setDownOutside(NavGraph graph, net.minecraft.world.level.levelgen.structure.BoundingBox site,
+                                  List<BlockPos> goals) {
+        if (puppet == null || graph == null || puppet.isSleeping() || !(puppet.level() instanceof ServerLevel sl)) return false;
+        VillageManager village = puppet.resolveVillageManager(sl);
+        if (village == null) return false;
+        List<NavNode> spots = new ArrayList<>();
+        graph.forEachNodeInBox(site.getCenter(), Math.max(site.getXSpan(), site.getZSpan()) / 2 + SET_DOWN_BESIDE,
+                site.getYSpan() / 2 + SET_DOWN_BESIDE, node -> {
+            BlockPos feet = node.feetPos();
+            if (site.isInside(feet) || !node.isRoutable() || node.degree() == 0 || village.isProtectedRoomBlock(feet)) return;
+            // The first free block of the column is his own cell, or the one above it on a slab.
+            int open = sl.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, node.x, node.z);
+            if (open <= node.feetY + 1) spots.add(node);
+        });
+        Vec3 here = puppet.position();
+        spots.sort(Comparator.comparingDouble(node -> here.distanceToSqr(node.x + 0.5D, node.standY, node.z + 0.5D)));
+        for (NavNode node : spots) {
+            if (!NavGraph.hasStandingRoom(sl, node) || !hasEntityRoomAt(puppet, node) || !reachesAny(graph, node, goals)) continue;
+            if (!placeReady(node, "set down beside the site")) return false;
+            com.alex.test.village.stuckwatch.StuckWatch.caught(this, graph,
+                    com.alex.test.village.stuckwatch.StuckWatch.Kind.RESCUE,
+                    "shut in on its building site; moved without walking to " + fmt(node.feetPos()));
+            if (activeMove != null) activeMove.closeAllOpenedDoors(puppet);
+            stopMoving();
+            placeOn(node);
+            // None of these was out of reach: he could not get to anything from in there.
+            failedTargetUntil.clear();
+            noPathFeet = null;
+            noPathGoals.clear();
+            return true;
+        }
+        return false;
     }
 
     private static List<BlockPos> goalsOf(BlockPos goal) {

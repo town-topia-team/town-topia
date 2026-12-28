@@ -68,6 +68,7 @@ public final class ShelterWatch {
         return !(building instanceof EnclosureBuilding)
                 && !(building instanceof MineBuilding)
                 && !(building instanceof MerchantStallBuilding stall && stall.isOpenAir())
+                && !(building instanceof com.alex.test.village.building.GolemWorkshopBuilding workshop && workshop.isYard())
                 && !(building instanceof WatchtowerBuilding);
     }
 

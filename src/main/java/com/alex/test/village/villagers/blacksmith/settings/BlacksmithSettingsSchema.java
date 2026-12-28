@@ -31,7 +31,6 @@ public final class BlacksmithSettingsSchema {
     /** {@link #FOCUS} choices. */
     public static final int FOCUS_BALANCED = 0;
     public static final int FOCUS_WORKERS = 1;
-    public static final int FOCUS_GUARDS = 2;
 
     /** {@link #BEST_MATERIAL} choices, in {@code ForgeOrderBook} tier order minus wood. */
     public static final int MATERIAL_STONE = 0;
@@ -82,11 +81,10 @@ public final class BlacksmithSettingsSchema {
                     new SettingsSchema.Section("Priorities", List.of(
                             SettingsSchema.Row.choice(
                                     FOCUS, "Make first", FOCUS_BALANCED,
-                                    List.of("Balanced", "Workers", "Guards"))
-                                    .describedAs("What it makes once every missing\nor worn tool is replaced.\n"
-                                            + "Balanced: miner's pickaxe, then\nguard gear.\n"
-                                            + "Workers: tools before armour.\n"
-                                            + "Guards: swords, shields and\narmour first."),
+                                    List.of("Balanced", "Workers"))
+                                    .describedAs("Who gets the iron first.\n"
+                                            + "Balanced: miners, then guards,\nthen everybody else.\n"
+                                            + "Workers: every worker's tool,\nthen the guards."),
                             SettingsSchema.Row.choice(
                                     BEST_MATERIAL, "Best material", MATERIAL_NETHERITE,
                                     List.of("Stone", "Iron", "Diamond", "Netherite"))

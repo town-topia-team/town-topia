@@ -278,6 +278,12 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         return super.getVoicePitch() * 1.25F;
     }
 
+    /** Its clips stand still while it is frozen in ice, and go on from there. */
+    @Override
+    public double getTick(Object one) {
+        return com.alex.test.village.golem.Frost.clock(this);
+    }
+
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
         controllers.add(new ThiefAnimator(this));

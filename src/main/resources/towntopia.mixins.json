@@ -5,13 +5,17 @@
   "plugin": "com.alex.test.mixin.DynamicVillagesMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "CarvedPumpkinGolemMixin",
     "ChunkMapAccessor",
+    "ChunkMapStaleUnloadMixin",
     "DoorBlockLedAnimalMixin",
     "EntityStorageAccessor",
     "FireBlockClaimMixin",
     "ItemFrameMixin",
+    "LivingEntityFrozenMixin",
     "LivingEntityPushCostMixin",
     "MobLeashSaveMixin",
+    "MobNavigationAccessor",
     "PathFinderCostMixin",
     "PathfinderMobLeashMixin",
     "PersistentEntitySectionManagerAccessor",
@@ -22,6 +26,7 @@
     "ServerChunkCacheStallMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerLevelEntityAccessor",
+    "ServerLevelGroundWatchMixin",
     "ServerPlaceRecipeMixin",
     "TrackedEntityAccessor",
     "TrapDoorBlockAccessor"
@@ -33,6 +38,7 @@
     "FoxSleepInvoker",
     "LevelRendererAccessor",
     "LevelRendererEntityMixin",
+    "LivingEntityRendererFrozenMixin",
     "RenderTypeDrawMixin"
   ],
   "injectors": {

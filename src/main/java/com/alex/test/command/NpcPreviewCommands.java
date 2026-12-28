@@ -629,7 +629,7 @@ final class NpcPreviewCommands {
     /** Turns the preview off for nearby villagers, and removes the ones spawned by it. */
     /**
      * {@code /villager clericcast [dummy] [level]}: a brainless cleric throwing
-     * healing orbs on a loop, at you or at a dummy patient across from it (see
+     * healing bottles on a loop, at you or at a dummy patient across from it (see
      * {@link com.alex.test.village.villagers.cleric.behavior.ClericCastDemo}).
      */
     static int clericCast(CommandContext<CommandSourceStack> ctx, int level, boolean dummy) {

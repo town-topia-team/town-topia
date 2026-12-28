@@ -12,6 +12,8 @@ import com.alex.test.village.brain.Activity;
 import com.alex.test.village.brain.MoveActivity;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.shelter.ShelterWatch;
+import com.alex.test.village.villagers.cleric.behavior.AidPosts;
+import com.alex.test.village.villagers.cleric.behavior.Tending;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -51,6 +53,10 @@ import java.util.List;
  * </ol>
  * A building whose route fails or stalls is struck off for this retreat and the
  * next is tried at once.
+ *
+ * <p>With a cleric out in the fight, a defender goes to its aid post instead
+ * ({@link AidPosts}), waits there to be bandaged and is back in the fight
+ * within seconds; when the post closes it runs on to a building as above.
  *
  * <p>Once inside, the retreat is {@link Phase#HOLDING}: the owner decides what
  * the defender does there (a guard swings at what comes within reach, an archer
@@ -153,6 +159,18 @@ public final class DefenderRetreat {
     private static final double PLAYER_DOORWAY_DIST = 3.0;
     /** A player who hit a civilian and stands this close to the door of the building it is in makes it leave. */
     private static final double PLAYER_NEAR_DOOR_DIST = 6.0;
+    /** Waiting at an aid post for the cleric this long, it goes elsewhere... */
+    private static final int POST_WAIT_TICKS = 600;
+    /** ...and leaves the posts alone for this long, as after a walk there that failed. */
+    private static final int POST_REST_TICKS = 600;
+    /** Its post has closed: back to the fight from this share of its health, below it on to a building. */
+    private static final float POST_CLOSED_FIT_SHARE = 0.5f;
+    /** The last steps onto its place at the post are taken straight, for this long at most. */
+    private static final double POST_THERE = 0.3;
+    private static final int POST_STEP_TICKS = 40;
+    /** How often a hurt defender asks for an open post. */
+    private static final int POST_ASK_TICKS = 10;
+
     /** Buildings a player chases a civilian out of before it gives up on buildings and runs into the open. */
     private static final int PLAYER_CHASES_TO_OPEN = 2;
 
@@ -173,6 +191,12 @@ public final class DefenderRetreat {
     @Nullable private LivingEntity threat;
     @Nullable private Vec3 threatAt;
     @Nullable private Building shelter;
+    /** The place at a cleric's aid post it runs to or waits at; no {@link #shelter} then. */
+    @Nullable private AidPosts.Place post;
+    private int postTicks, postSteps;
+    /** Game times: no post before this, and the last time it asked for one. */
+    private long noPostBefore, postAskAt;
+    private boolean postAnswer;
     @Nullable private MoveActivity move;
     @Nullable private Vec3 goal;
     @Nullable private Vec3 lastProgressPos;
@@ -246,10 +270,28 @@ public final class DefenderRetreat {
         return shelter;
     }
 
-    /** The door of the building being fled to, for the log; null while there is none. */
+    /** The door of the building being fled to, or the place at an aid post, for the log; null while there is none. */
     @Nullable
     public BlockPos shelterDoor() {
+        if (post != null) return post.tile();
         return shelter != null ? shelter.getDoorPos() : null;
+    }
+
+    /** At a cleric's aid post, waiting for the bandage or being bandaged. */
+    public boolean isAtPost() {
+        return active && holding && post != null;
+    }
+
+    /**
+     * Whether a cleric's aid post is open for this hurt defender: it goes there
+     * long before it would run for a building ({@link AidPosts#callsBack}).
+     */
+    public boolean postCalls(Activity.Context ctx) {
+        long now = ctx.level().getGameTime();
+        if (now < noPostBefore) return false;
+        if (now >= postAskAt && now - postAskAt < POST_ASK_TICKS) return postAnswer;
+        postAskAt = now;
+        return postAnswer = AidPosts.callsBack(ctx);
     }
 
     /** Starts a retreat from {@code from} (the mob being fled, if known). */
@@ -279,6 +321,7 @@ public final class DefenderRetreat {
         if (threat != null && !threat.isAlive()) threat = null;
         if (threat != null) threatAt = threat.position();
 
+        if (holding && post != null) return holdAtPost(ctx);
         if (holding) {
             if (readyToReturn || ++holdTicks > HOLD_TIMEOUT_TICKS) {
                 cancel(ctx);
@@ -304,6 +347,8 @@ public final class DefenderRetreat {
             cancel(ctx);
             return Phase.DONE;
         }
+        // The cleric has left the post it runs to: another one, or a building.
+        if (post != null && !AidPosts.renew(post, npc, ctx.level().getGameTime(), false)) giveUpShelter(ctx);
         // A civilian on its way gives up a door a monster is about to reach first.
         if (civilian && shelter != null && !movingWithin && runTicks % CONTESTED_CHECK_TICKS == 0
                 && doorContested(ctx, npc, shelter)) {
@@ -323,6 +368,55 @@ public final class DefenderRetreat {
         if (holding) npc.stopHurry();
         else npc.hurry(gait);
         return holding ? Phase.HOLDING : Phase.RUNNING;
+    }
+
+    /**
+     * At the aid post: the last steps onto its place, then it waits for the
+     * cleric and is bandaged ({@link Tending} moves and animates it meanwhile).
+     */
+    private Phase holdAtPost(Activity.Context ctx) {
+        NpcEntity npc = ctx.npc();
+        long now = ctx.level().getGameTime();
+        npc.stopHurry();
+        float share = npc.getHealth() / Math.max(1f, npc.getMaxHealth());
+        boolean tended = Tending.isPatient(npc);
+        if (!tended && share >= AidPosts.FIT_SHARE) {
+            noteDiary(ctx, "leaving the aid post, well again");
+            cancel(ctx);
+            return Phase.DONE;
+        }
+        if (!tended && ++postTicks > POST_WAIT_TICKS) {
+            noteDiary(ctx, "leaving the aid post, waited too long");
+            noPostBefore = now + POST_REST_TICKS;
+            cancel(ctx);
+            return Phase.DONE;
+        }
+        Vec3 spot = post.spot();
+        double off = Math.hypot(spot.x - npc.getX(), spot.z - npc.getZ());
+        boolean there = tended || off <= POST_THERE || postSteps >= POST_STEP_TICKS && off < 1.0;
+        if (!AidPosts.renew(post, npc, now, there)) {
+            noteDiary(ctx, "the aid post has closed");
+            if (share >= POST_CLOSED_FIT_SHARE) {
+                cancel(ctx);
+                return Phase.DONE;
+            }
+            AidPosts.leave(post, npc);
+            post = null;
+            resumeRun(ctx);
+            return Phase.RUNNING;
+        }
+        if (!there) {
+            if (++postSteps > 2 * POST_STEP_TICKS) {
+                // Something stands on it, or it was pushed away: walk there anew.
+                noPostBefore = now + POST_REST_TICKS / 6;
+                giveUpShelter(ctx);
+                holding = false;
+                runTicks = 0;
+                return Phase.RUNNING;
+            }
+            npc.getMoveControl().setWantedPosition(spot.x, npc.getY(), spot.z, VillagerModel.WALK_SPEED);
+        }
+        return Phase.HOLDING;
     }
 
     /**
@@ -546,6 +640,8 @@ public final class DefenderRetreat {
     public void cancel(Activity.Context ctx) {
         if (active) ctx.npc().stopHurry();
         stopMovers(ctx);
+        AidPosts.leave(post, ctx.npc());
+        post = null;
         shelter = null;
         threat = null;
         threatAt = null;
@@ -584,6 +680,8 @@ public final class DefenderRetreat {
         if (status == Activity.Status.DONE) {
             holding = true;
             holdTicks = 0;
+            postTicks = 0;
+            postSteps = 0;
             return;
         }
         if (within) {
@@ -592,6 +690,7 @@ public final class DefenderRetreat {
             return;
         }
         // The route failed: this building is out for this retreat, try the next.
+        if (post != null) noPostBefore = ctx.level().getGameTime() + POST_REST_TICKS;
         giveUpShelter(ctx);
     }
 
@@ -756,6 +855,8 @@ public final class DefenderRetreat {
         rangedHits.clear();
         backedFromPlayer = false;
         stopMovers(ctx);
+        AidPosts.leave(post, ctx.npc());
+        post = null;
         shelter = null;
         replanIn = 0;
         replan(ctx);
@@ -805,6 +906,16 @@ public final class DefenderRetreat {
         if (mapOnly && graph.nearestOnFloor(NavGraph.feetCell(npc), ON_MAP_RADIUS, ON_MAP_RADIUS) == null) {
             // Too far from every map tile for a route to start: onto the map, then plan again.
             return startJoin(ctx, npc, graph);
+        }
+
+        // A cleric is out with bandages near by: to its aid post.
+        if (!civilian && now >= noPostBefore && graph != null) {
+            post = AidPosts.book(ctx);
+            if (post != null) {
+                move = new MoveActivity(post.tile(), speed);
+                mode = Mode.GRAPH;
+                return true;
+            }
         }
 
         List<Scored> ranked = new ArrayList<>();

@@ -30,7 +30,9 @@ public final class JoinTips {
 
     private static final List<Supplier<MutableComponent>> TIPS = List.of(
             () -> Tr.c("tip.dynamicvillages.green_names",
-                    "Items with a green name were made by your village. The Merchant only buys those, and the Cook only cooks those."),
+                    "Items with a green name were made by your village. The Merchant only buys those, and the Cook only cooks those, plus any fish, rabbit, mushrooms and kelp you bring."),
+            () -> Tr.c("tip.dynamicvillages.varied_meals",
+                    "Villagers get bored of the same food. With three different dishes in storage they get happier, learn faster and have children more often. The Cook's Menu shows what is missing."),
             () -> Tr.c("tip.dynamicvillages.bell",
                     "Ring a bell inside your village to sound the alarm: guards come running, everyone else goes indoors, and every hostile mob inside the border glows through walls."),
             () -> Tr.c("tip.dynamicvillages.campfire",
@@ -72,6 +74,7 @@ public final class JoinTips {
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
         countdown = DELAY_TICKS;
         nextTip();
+        PlayerGlance.tellServer();
     }
 
     /**

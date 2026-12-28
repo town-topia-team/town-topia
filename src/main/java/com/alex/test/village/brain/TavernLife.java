@@ -78,7 +78,10 @@ public final class TavernLife {
         tickDoings(ctx, venue, now);
         if (playing == null) {   // R3 (12-21): an arm wrestle close by draws the eyes
             net.minecraft.world.phys.Vec3 bout = TavernMoments.boutNear(npc, now, WATCH_RADIUS);
-            if (bout != null) npc.getLookControl().setLookAt(bout.x, bout.y, bout.z, 30f, 30f);
+            if (bout != null && npc.headReaches(bout.x, bout.z)) {
+                npc.getLookControl().setLookAt(bout.x, bout.y, bout.z, 30f, 30f);
+                npc.showLook();
+            }
         }
     }
 
@@ -89,6 +92,7 @@ public final class TavernLife {
                     ? VillagerAnimationState.CHAIR_SIT : VillagerAnimationState.IDLE);
         }
         TavernMoments.done(npc);
+        npc.stopLooking();
         playing = null;
     }
 
@@ -181,6 +185,7 @@ public final class TavernLife {
         // R3 (12-21): a reaction to something close by (a laugh, a story, a slam, a dice win), if still free for it
         TavernReactions.Cue cue = TavernReactions.due(npc, now);
         if (cue != null && untilLeave >= LEAVE_QUIET_TICKS && mayStart(npc)) {
+            if (ctx.level().getEntity(cue.to()) instanceof NpcEntity to) npc.looksTo(to, REACT_LOOK_TICKS);
             if (cue.doing() == null) {
                 npc.nod();
             } else {
@@ -208,6 +213,7 @@ public final class TavernLife {
             TavernMoments.settleOnTile(npc, leanYaw);   // side-on, on the tile middle: the forearm lands on the top
         }
         start(npc, pick, now);
+        if (pick == VillagerAnimationState.TAVERN_STORY) TavernReactions.storyBegins(ctx.level(), npc);
         if (moodEnd(pick) != null) {
             int len = pick == VillagerAnimationState.TAVERN_COUNTER_LEAN
                     ? Mth.nextInt(npc.getRandom(), COUNTER_MOOD_MIN_TICKS, COUNTER_MOOD_MAX_TICKS)
@@ -267,7 +273,7 @@ public final class TavernLife {
     static boolean mayStart(NpcEntity npc) {
         VillagerAnimationState now = npc.getAnimation();
         if (now != VillagerAnimationState.IDLE && now != VillagerAnimationState.CHAIR_SIT) return false;
-        if (npc.isEating() || npc.isSleeping()) return false;
+        if (npc.isEating() || npc.isSleeping() || npc.isSittingDown()) return false;
         if (!npc.isChairSeated() && npc.getDeltaMovement().horizontalDistanceSqr() > 1.0e-4) return false;
         return !mayHoldTankard(npc) || isTankard(npc.getMainHandItem());
     }
@@ -468,7 +474,7 @@ public final class TavernLife {
     public static void holdTankard(NpcEntity npc, long untilGameTime) {
         if (npc.level().isClientSide || !mayHoldTankard(npc)) return;
         if (isTankard(npc.getMainHandItem())) npc.extendDisplayItem(untilGameTime);
-        else npc.holdDisplayItem(new ItemStack(ModItems.TANKARD.get()), untilGameTime);
+        else if (!npc.isSittingDown()) npc.holdDisplayItem(new ItemStack(ModItems.TANKARD.get()), untilGameTime);
     }
 
     /** The display tankard, not a real item someone gave the villager. */

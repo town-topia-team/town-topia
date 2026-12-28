@@ -25,7 +25,8 @@ import javax.annotation.Nullable;
  * <ul>
  *   <li>Checks: work on ({@code BlacksmithSettingsSchema.WORK_ENABLED}); a storage room; a Forge.</li>
  *   <li>Plan: {@code BlacksmithActivity.Planner} as live (Stock tab rows, missing and worn tools, shears,
- *       buckets, shields, armour, upgrades, spares), reading every villager's away copy
+ *       buckets, then {@code ForgeOrder}: shields, tools and armour by turn, saving iron for the next piece;
+ *       spares), reading every villager's away copy
  *       ({@link #seesEveryCopy}), with no melt-down jobs (old bug S1).</li>
  *   <li>Pay: the pack, then the chests the smith can reach ({@code isChestUnreachable}, as the enchanter),
  *       above the Stock tab's holds; counted before anything is taken and every part checked, a short
@@ -70,6 +71,7 @@ public final class BlacksmithAway implements AwayJob {
     public void workDay(AwayContext ctx) {
         long hours = Math.round(ctx.day.workTicks() * AwayClock.AWAY_PACE);
         int levelBefore = ctx.model().brain().blacksmithSkillLevel();
+        ctx.orders().startDay(ctx.day.calendarDay());
         BlacksmithActivity.OfflineWork work = BlacksmithActivity.workOffline(ctx.activity(), hours,
                 new BlacksmithActivity.AwayHooks(points -> AwayXp.smithPoints(ctx, points), AwayWalk.TRIP_TICKS,
                         ctx.orders()));

@@ -88,6 +88,10 @@ public final class ProfessionSupplyRules {
             // Its brush, the ladders it hangs in the pit and the sticks it makes them from
             // (the pickaxe is a tool requirement, above).
             case RELIC_HUNTER -> stack.is(Items.BRUSH) || stack.is(Items.LADDER) || stack.is(Items.STICK);
+            // Iron and the pumpkin on their way to the golem; told to stop working, it brings them back.
+            case SCULPTOR -> com.alex.test.village.villagers.sculptor.SculptorSupplies.isMaterial(stack)
+                    && com.alex.test.village.villagers.sculptor.settings.SculptorSettingsSchema.of(npc).getBool(
+                            com.alex.test.village.villagers.sculptor.settings.SculptorSettingsSchema.WORK_ENABLED);
             default -> false;
         };
     }
@@ -156,7 +160,8 @@ public final class ProfessionSupplyRules {
             case RANCHER -> List.of(com.alex.test.village.villagers.butcher.lead.LeadSupply.REQUIREMENT);
             case COOK, BLACKSMITH,
                  BUILDER, BARD, CLERIC, DRUID, ENCHANTER, TEACHER, TRADESMAN,
-                 CHILD -> List.of();
+                 // The Golem Sculptor's hammer and chisel are only drawn.
+                 SCULPTOR, CHILD -> List.of();
             // Only while the map has a path to dig; without one the rest of the work goes on.
             case CARTOGRAPHER -> List.of(com.alex.test.village.villagers.cartographer.behavior.GetShovelActivity.REQUIREMENT);
             case ARCHER -> List.of(

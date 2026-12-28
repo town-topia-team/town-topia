@@ -14,7 +14,8 @@ package com.alex.test.village.economy.away;
  *   <li>a sweet berry bush (light 9 or more above it) and a cocoa pod grow an
  *       age with chance 1 in 5;</li>
  *   <li>sugar cane with air above, in a stack under 3, grows an age every random
- *       tick, and a block at the 16th.</li>
+ *       tick, and a block at the 16th;</li>
+ *   <li>nether wart grows an age with chance 1 in 10, in any light.</li>
  * </ul>
  * Growth piles up in a carry; whole stages come out, the fraction stays.
  * Pure logic without Minecraft types, so unit tests can use it.
@@ -25,6 +26,8 @@ public final class FarmGrowth {
     public static final double SECTION_BLOCKS = 4096.0;
     /** Sweet berries and cocoa: an age on 1 random tick in 5. */
     public static final double BUSH_CHANCE = 0.2;
+    /** Nether wart: an age on 1 random tick in 10. */
+    public static final double WART_CHANCE = 0.1;
     /** Beetroot and torchflower grow on 2 random ticks in 3 only. */
     public static final double ONE_IN_THREE_SKIPPED = 2.0 / 3.0;
     /** Sugar cane: random ticks from a new top block to the next block (ages 0 to 15, then it grows). */

@@ -76,6 +76,11 @@ public final class RaidShout {
             if (already != null && already.hops() <= hops + 1) continue;
             HEARD.put(other.getNpcId(), new Heard(raider.getUUID(), npc.getNpcId(),
                     now + REACT_MIN_TICKS + rng.nextInt(REACT_JITTER_TICKS + 1), hops + 1));
+            // Asleep in its bed it stays there, as before (the brain's check): it starts up in it (bed plan round 10).
+            if (model.brain() != null
+                    && model.brain().currentActivity() instanceof com.alex.test.village.brain.GoHomeActivity home) {
+                home.heardShout(now);
+            }
         }
         if (HEARD.size() > 256) HEARD.values().removeIf(h -> now - h.actAt() > HEARD_TTL_TICKS);
     }

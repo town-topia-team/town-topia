@@ -10,6 +10,8 @@ import com.alex.test.village.brain.ItemLossLog;
 import com.alex.test.village.brain.CraftingStation;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
+import com.alex.test.village.golem.copper.CopperGolemEntity;
+import com.alex.test.village.golem.copper.errand.GolemErrands;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.tokens.VillageItemOwnership;
 import com.alex.test.village.villagers.supplies.StorageSupplyRestocker;
@@ -36,7 +38,7 @@ import java.util.function.Predicate;
 public class GetToolActivity extends Activity {
 
     private enum Phase {
-        WALK_TO_STORAGE, WAIT_FOR_TABLE, AT_CHEST, WALK_TO_TABLE, SETTLE_AT_TABLE, CRAFTING
+        WAIT_FOR_GOLEM, WALK_TO_STORAGE, WAIT_FOR_TABLE, AT_CHEST, WALK_TO_TABLE, SETTLE_AT_TABLE, CRAFTING
     }
     private enum Mode { ACQUIRE, UPGRADE }
     private record AcquisitionPlan(
@@ -68,6 +70,7 @@ public class GetToolActivity extends Activity {
     private boolean transactSuccess;
     private int busyTimer;
     private int craftTimer;
+    private long waitsUntil;
 
     public GetToolActivity(ProfessionToolRequirement requirement) {
         this(requirement, Mode.ACQUIRE, null);
@@ -99,7 +102,17 @@ public class GetToolActivity extends Activity {
     protected void start(Context ctx) {
         allowedTools = requirement.allowedTools(ctx);
         if (allowedTools.isEmpty()) return;
+        // A copper golem brings it soon enough: worth waiting for.
+        if (mode == Mode.ACQUIRE && GolemErrands.askFor(ctx, requirement)) {
+            waitsUntil = ctx.clock() + GolemErrands.WAITS;
+            phase = Phase.WAIT_FOR_GOLEM;
+            return;
+        }
+        setOut(ctx);
+    }
 
+    /** Goes for it by itself. */
+    private void setOut(Context ctx) {
         if (mode == Mode.UPGRADE) {
             if (preferredStorage == null || !hasBetterToolAt(ctx, preferredStorage)) {
                 return;
@@ -142,11 +155,32 @@ public class GetToolActivity extends Activity {
         phase = Phase.WALK_TO_STORAGE;
     }
 
+    private Status waitForGolem(Context ctx) {
+        if (hasUsableTool(ctx, requirement)) {
+            requirement.onAcquireSuccess(ctx);
+            return Status.DONE;
+        }
+        CopperGolemEntity golem = GolemErrands.bringer(ctx.npc(), requirement);
+        boolean inSight = golem != null && golem.distanceToSqr(ctx.npc()) < 10 * 10 && !golem.getMainHandItem().isEmpty();
+        if (golem != null && ctx.clock() < waitsUntil + (inSight ? GolemErrands.WAITS_IN_SIGHT : 0)) {
+            ctx.model().stopMoving();
+            if (inSight) ctx.npc().getLookControl().setLookAt(golem, 30f, 30f);
+            return Status.RUNNING;
+        }
+        GolemErrands.tooLate(ctx.npc());
+        phase = null;
+        resetMove();
+        setOut(ctx);
+        return phase == null ? Status.FAILED : Status.RUNNING;
+    }
+
     @Override
     protected Status tick(Context ctx) {
+        if (phase == Phase.WAIT_FOR_GOLEM) return waitForGolem(ctx);
         if (storage == null || chestPos == null || phase == null) return Status.FAILED;
 
         switch (phase) {
+            case WAIT_FOR_GOLEM -> { }
             case WALK_TO_STORAGE -> {
                 if (moveTo(ctx, walkTarget, requirement.storageWalkSpeed())) {
                     if (!isCloseToWalkTarget(ctx.npc().blockPosition(), walkTarget)) {
@@ -189,6 +223,7 @@ public class GetToolActivity extends Activity {
                     transacted = true;
                     transactSuccess = doTransaction(ctx);
                     if (transactSuccess && !craftMode) {
+                        com.alex.test.village.brain.PlayerGifts.kept(ctx.npc());
                         StorageSupplyRestocker.restockAfterStorageVisit(
                                 ctx, storage, requirement);
                     }

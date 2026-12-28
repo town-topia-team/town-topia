@@ -36,6 +36,7 @@ public final class MayorBookData extends SavedData {
     private static final String TAG_SEEN = "seen";
     private static final String TAG_LAST_LOOK = "lastLook";
     private static final String TAG_STEPS_SEEN = "stepsSeen";
+    private static final String TAG_GIFTS_TOLD = "giftsTold";
     private static final String TAG_STEPS_HIDDEN = "stepsHidden";
     /** Village -> the first steps it has done, for everyone there. */
     private static final String TAG_STEPS = "Steps";
@@ -57,6 +58,8 @@ public final class MayorBookData extends SavedData {
         long lastLook = -1L;
         /** The {@link FirstStep}s they know are done, as bits; -1 until their first moment in this village. */
         int stepsSeen = -1;
+        /** They were told in chat that its Mayor has something for them. */
+        boolean giftsTold;
     }
 
     private final Map<UUID, Memory> players = new HashMap<>();
@@ -163,6 +166,15 @@ public final class MayorBookData extends SavedData {
         setDirty();
     }
 
+    /** Notes that this player is told of this village's gifts; false when they were before. */
+    boolean tellGifts(ServerPlayer player, UUID villageId) {
+        VillageMemory memory = makeVillageMemory(player, villageId);
+        if (memory.giftsTold) return false;
+        memory.giftsTold = true;
+        setDirty();
+        return true;
+    }
+
     void markSeen(ServerPlayer player, UUID villageId, Collection<String> problems) {
         if (hasSeen(player, villageId, problems)) return;
         Set<String> seen = makeVillageMemory(player, villageId).seen;
@@ -191,6 +203,7 @@ public final class MayorBookData extends SavedData {
                 entry.put(TAG_SEEN, seen);
                 entry.putLong(TAG_LAST_LOOK, village.lastLook);
                 if (village.stepsSeen >= 0) entry.put(TAG_STEPS_SEEN, names(village.stepsSeen));
+                if (village.giftsTold) entry.putBoolean(TAG_GIFTS_TOLD, true);
                 villages.put(villageId.toString(), entry);
             });
             one.put(TAG_VILLAGES, villages);
@@ -222,6 +235,7 @@ public final class MayorBookData extends SavedData {
                 for (Tag seen : entry.getList(TAG_SEEN, Tag.TAG_STRING)) village.seen.add(seen.getAsString());
                 if (entry.contains(TAG_LAST_LOOK, Tag.TAG_LONG)) village.lastLook = entry.getLong(TAG_LAST_LOOK);
                 if (entry.contains(TAG_STEPS_SEEN, Tag.TAG_LIST)) village.stepsSeen = bits(entry, TAG_STEPS_SEEN);
+                village.giftsTold = entry.getBoolean(TAG_GIFTS_TOLD);
                 memory.villages.put(villageId, village);
             }
         }

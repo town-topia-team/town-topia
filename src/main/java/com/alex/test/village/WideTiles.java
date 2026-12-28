@@ -29,11 +29,14 @@ public final class WideTiles {
 
     /** A big body needs this much room above the floor it stands on (the Warlord is 3 tall). */
     public static final double BODY_HEIGHT = 3.0;
+    /** ... and a golem grown into a Colossus this much: it has a map of its own. */
+    public static final double TALL_BODY = 3.4;
     /** The feet cell and the four above it are looked at: a floor a block up beside it needs five. */
     private static final int CELLS_UP = 5;
 
     private final NavGraph graph;
     private final BlockPos centre;
+    private final double tall;
     private final long version;
     private final List<NavNode> nodes = new ArrayList<>();
     /** Per tile: the first block up from its feet cell that is not clear (its room's ceiling). */
@@ -45,16 +48,17 @@ public final class WideTiles {
     private int slices;
     @Nullable private RouteRules rules;
 
-    private WideTiles(NavGraph graph, BlockPos centre) {
+    private WideTiles(NavGraph graph, BlockPos centre, double tall) {
         this.graph = graph;
         this.centre = centre.immutable();
+        this.tall = tall;
         this.version = graph.version();
     }
 
     /** Starts the tiles within {@code xzRadius} across and {@code yRadius} up or down of {@code centre}. */
-    public static WideTiles start(NavGraph graph, BlockPos centre, int xzRadius, int yRadius) {
+    public static WideTiles start(NavGraph graph, BlockPos centre, int xzRadius, int yRadius, double tall) {
         long started = System.nanoTime();
-        WideTiles wide = new WideTiles(graph, centre);
+        WideTiles wide = new WideTiles(graph, centre, tall);
         // One block more: a square at the edge needs its far tiles.
         graph.forEachNodeInBox(centre, xzRadius + 1, yRadius + 2, node -> {
             if (usable(node)) wide.nodes.add(node);
@@ -91,6 +95,7 @@ public final class WideTiles {
     @Nullable public RouteRules rules() { return rules; }
     public NavGraph graph() { return graph; }
     public BlockPos centre() { return centre; }
+    public double tall() { return tall; }
     /** The map's version when this was started. */
     public long version() { return version; }
     public int tileCount() { return tiles.size(); }
@@ -128,7 +133,7 @@ public final class WideTiles {
         double high = Math.max(Math.max(corner.standY, east.standY), Math.max(south.standY, both.standY));
         if (high - low > 1.0 + 1.0E-4) return;
         int roof = Math.min(Math.min(ceiling.get(corner), ceiling.get(east)), Math.min(ceiling.get(south), ceiling.get(both)));
-        if (roof < high + BODY_HEIGHT - 1.0E-4) return;
+        if (roof < high + tall - 1.0E-4) return;
         tiles.add(NavNode.key(corner.x, corner.feetY, corner.z));
         tiles.add(NavNode.key(east.x, east.feetY, east.z));
         tiles.add(NavNode.key(south.x, south.feetY, south.z));

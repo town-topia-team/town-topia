@@ -1,5 +1,6 @@
 package com.alex.test.village.stats;
 
+import com.alex.test.ModItems;
 import com.alex.test.Tr;
 import com.alex.test.village.tokens.VillageTokenBinding;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -122,6 +123,9 @@ public final class FoodCatalog {
         put(Tier.HEARTY, 3f, Items.COOKED_CHICKEN, Items.COOKED_RABBIT,
                 Items.MUSHROOM_STEW, Items.BEETROOT_SOUP, Items.SUSPICIOUS_STEW);
         put(Tier.HEARTY, 2f, Items.COOKED_MUTTON);
+        put(Tier.HEARTY, 4f, ModItems.PORK_STEW.get());
+        put(Tier.HEARTY, 3.5f, ModItems.GLAZED_CARROTS.get());
+        put(Tier.HEARTY, 2.5f, ModItems.CARROT_SOUP.get());
         put(Tier.FINE, 6f, Items.PUMPKIN_PIE, Items.RABBIT_STEW);
         put(Tier.LUXURY, 7f, Items.GOLDEN_CARROT);
         put(Tier.LUXURY, 8f, Items.CAKE, Items.GOLDEN_APPLE, Items.ENCHANTED_GOLDEN_APPLE);
@@ -134,7 +138,8 @@ public final class FoodCatalog {
     public static final List<Item> PREFERENCE_CANDIDATES = List.of(
             Items.COOKED_BEEF, Items.COOKED_PORKCHOP, Items.COOKED_CHICKEN,
             Items.COOKED_MUTTON, Items.COOKED_RABBIT, Items.COOKED_SALMON, Items.COOKED_COD,
-            Items.MUSHROOM_STEW, Items.BEETROOT_SOUP, Items.RABBIT_STEW, Items.BREAD,
+            Items.MUSHROOM_STEW, Items.BEETROOT_SOUP, Items.RABBIT_STEW,
+            ModItems.PORK_STEW.get(), ModItems.GLAZED_CARROTS.get(), ModItems.CARROT_SOUP.get(), Items.BREAD,
             Items.BAKED_POTATO, Items.COOKIE, Items.PUMPKIN_PIE, Items.APPLE, Items.MELON_SLICE,
             Items.CARROT);
 
@@ -223,12 +228,36 @@ public final class FoodCatalog {
 
     /**
      * How much a villager wants to eat this next: its taste, plus the variety
-     * bonus or boredom and its personal likes. Spoiled food always comes last.
+     * bonus or boredom, of its favourite too, and its personal likes
+     * ({@link DietMemory#adjustment}). Spoiled food always comes last.
      * A player's food only ever loses here (see {@link #varietyJoy}).
      */
     public static float preference(ItemStack stack, @Nullable FoodProperties food, DietMemory diet) {
-        if (tier(stack, food) == Tier.SPOILED) return -100f + taste(stack, food);
-        return taste(stack, food) + varietyJoy(stack, diet) + likingJoy(stack, diet);
+        Tier tier = tier(stack, food);
+        if (tier == Tier.SPOILED) return -100f + taste(stack, food);
+        // A real meal before a sweet, a sweet before a raw carrot, however tired of it: bread for the
+        // fifth time used to lose to the carrot beside it (food plan 12-25, round 6).
+        float first = isRealMeal(stack.getItem(), tier) ? 100f : tier == Tier.TREAT ? 50f : 0f;
+        float variety = diet.noveltyJoy(stack.getItem());
+        return first + taste(stack, food) + (isHomeMade(stack) ? variety : Math.min(0f, variety)) + likingJoy(stack, diet);
+    }
+
+    /** A cooked dish that makes a meal: no crop, no fruit, no sweet, no dried kelp. */
+    public static boolean isRealMeal(Item item) {
+        Entry entry = ENTRIES.get(item);
+        if (entry != null) return isRealMeal(item, entry.tier());
+        ItemStack sample = new ItemStack(item);
+        return isRealMeal(item, guessTier(com.alex.test.village.tokens.VillageItemOwnership.villagerFood(sample, null)));
+    }
+
+    private static boolean isRealMeal(Item item, Tier tier) {
+        return item != Items.DRIED_KELP && (tier == Tier.PLAIN || tier.atLeast(Tier.HEARTY));
+    }
+
+    /** Eaten as it came from the field or the tree. It fills, but it is nobody's idea of a change. */
+    public static boolean isUncooked(Item item) {
+        Entry entry = ENTRIES.get(item);
+        return entry != null && !entry.tier().atLeast(Tier.PLAIN);
     }
 
     /**

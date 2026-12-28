@@ -17,7 +17,9 @@ import com.alex.test.village.building.DigSiteBuilding;
 import com.alex.test.village.building.PitScanner;
 import com.alex.test.village.building.KitchenBuilding;
 import com.alex.test.village.building.LibraryBuilding;
+import com.alex.test.village.building.InfirmaryBuilding;
 import com.alex.test.village.building.MageTowerBuilding;
+import com.alex.test.village.building.GolemWorkshopBuilding;
 import com.alex.test.village.building.MapRoomBuilding;
 import com.alex.test.village.building.MerchantStallBuilding;
 import com.alex.test.village.building.MineBuilding;
@@ -42,6 +44,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -94,6 +97,8 @@ final class VillageBuildings {
      */
     private final Map<UUID, Building> buildings = new LinkedHashMap<>();
     private final Map<UUID, SavedBuilding> savedBuildingMarkers = new LinkedHashMap<>();
+    /** Storage rooms without a door: off the list, but with everything still in them. Frame to its place. Not saved. */
+    private final Map<UUID, BlockPos> doorlessStorage = new HashMap<>();
     /** Saved markers the restore has tried at least once (see {@link #savedDigSiteLoading}). */
     private final Set<UUID> restoreTried = new java.util.HashSet<>();
 
@@ -277,6 +282,7 @@ final class VillageBuildings {
         cancelAutoScan();
         buildings.clear();
         savedBuildingMarkers.clear();
+        doorlessStorage.clear();
         pendingFrameChecks.clear();
         frameChecksWaiting.clear();
         dirtyBuildings.clear();
@@ -621,6 +627,69 @@ final class VillageBuildings {
         return false;
     }
 
+    /**
+     * As {@link #savedBuildingLoading} for the buildings of one saved type, and until the token hanging there is loaded
+     * too: its land is there a moment before.
+     */
+    boolean savedTypeLoading(String type) {
+        ServerLevel sl = village.getLevel();
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            if (!type.equals(saved.type()) || buildings.containsKey(saved.itemFrameId())) continue;
+            if (sl == null || village.getGraph() == null || !restoreTried.contains(saved.itemFrameId())
+                    || !sl.hasChunkAt(saved.doorPos()) || !sl.hasChunkAt(saved.itemFramePos())
+                    || !sl.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(saved.itemFramePos()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The village's storage rooms (by item frame) when all that are loading or loaded can be looked into now, else
+     * null: one is not back yet after loading, or its land or its token's is not loaded. Empty when there is none.
+     * What cannot be seen looks empty too ({@code StorageBuilding.countItem}). A broken room, or a saved one that
+     * cannot come back, is left out: waiting for it could take for ever.
+     */
+    @Nullable
+    Set<UUID> storageInSight(ServerLevel sl) {
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            if ("storage".equals(saved.type()) && savedBuildingLoading(saved.itemFrameId())) return null;
+        }
+        Set<UUID> inSight = new HashSet<>();
+        for (Map.Entry<UUID, Building> entry : buildings.entrySet()) {
+            if (!(entry.getValue() instanceof StorageBuilding storage)) continue;
+            if (!storage.isValid()) continue;
+            if (storage.owner(sl) == null) return null;
+            inSight.add(entry.getKey());
+        }
+        return inSight;
+    }
+
+    /**
+     * Whether {@link #storageInSight} leaves a storage room out: a broken one, one whose door was taken out while its
+     * token still hangs there, or a saved one that did not come back.
+     */
+    boolean isStorageBroken() {
+        doorlessStorage.entrySet().removeIf(room -> buildings.containsKey(room.getKey())
+                || storageTokenGone(room.getKey(), room.getValue()));
+        if (!doorlessStorage.isEmpty()) return true;
+        for (Building building : buildings.values()) {
+            if (building instanceof StorageBuilding && !building.isValid()) return true;
+        }
+        for (SavedBuilding saved : savedBuildingMarkers.values()) {
+            if ("storage".equals(saved.type()) && !buildings.containsKey(saved.itemFrameId())) return true;
+        }
+        return false;
+    }
+
+    /** The room was given up: its frame is gone or holds another token. Never said of a frame that is not loaded. */
+    private boolean storageTokenGone(UUID frameId, BlockPos at) {
+        ServerLevel level = village.getLevel();
+        if (level == null || !level.isLoaded(at) || !level.areEntitiesLoaded(ChunkPos.asLong(at))) return false;
+        return !(level.getEntity(frameId) instanceof ItemFrame frame)
+                || ItemFrameTokenRegistry.tokenType(frame.getItem()) != ItemFrameTokenRegistry.TokenType.STORAGE;
+    }
+
     /** Registers a building rebuilt from its saved marker. Silent: it was already registered before. */
     private void installRestoredBuilding(ServerLevel sl, UUID frameId, Building building,
                                          @Nullable ItemFrame frame) {
@@ -642,6 +711,7 @@ final class VillageBuildings {
         boolean openStall = MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved.type());
         // A watchtower is its token and the platform around it: no entrance either.
         boolean tower = WatchtowerBuilding.SAVED_TYPE.equals(saved.type());
+        if (GolemWorkshopBuilding.YARD_SAVED_TYPE.equals(saved.type())) return true;
         // A Dig Site may be entered through a fence gate or a wooden door (12-21).
         if (DigSiteBuilding.SAVED_TYPE.equals(saved.type())) {
             return isGateBase(sl, saved.doorPos()) || isDoorBase(sl, saved.doorPos());
@@ -674,6 +744,7 @@ final class VillageBuildings {
         boolean openStall = MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved.type());
         // A watchtower is its token and the platform around it: no entrance either.
         boolean tower = WatchtowerBuilding.SAVED_TYPE.equals(saved.type());
+        boolean golemYard = GolemWorkshopBuilding.YARD_SAVED_TYPE.equals(saved.type());
         if (!entranceIntact(sl, saved)) return null;
         ItemFrame frame = knownFrame != null
                 ? knownFrame
@@ -696,6 +767,8 @@ final class VillageBuildings {
                 : openStall
                 ? MerchantStallBuilding.openAreaTiles(navGraph, saved.itemFramePos(),
                 saved.interiorDirection())
+                : golemYard
+                ? GolemWorkshopBuilding.yardTiles(navGraph, saved.itemFramePos(), saved.interiorDirection())
                 : tower
                 ? WatchtowerBuilding.platformTiles(navGraph, saved.itemFramePos())
                 : outcrop
@@ -775,9 +848,18 @@ final class VillageBuildings {
             case DigSiteBuilding.SAVED_TYPE -> new DigSiteBuilding(
                     saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
                     saved.interiorDirection(), new LinkedHashSet<>(roomBlocks), saved.workSpot());
+            case InfirmaryBuilding.SAVED_TYPE -> new InfirmaryBuilding(
+                    saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
+                    saved.interiorDirection(), new LinkedHashSet<>(roomBlocks));
             case MapRoomBuilding.SAVED_TYPE -> new MapRoomBuilding(
                     saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
                     saved.interiorDirection(), new LinkedHashSet<>(roomBlocks));
+            case GolemWorkshopBuilding.SAVED_TYPE -> GolemWorkshopBuilding.hall(
+                    saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
+                    saved.interiorDirection(), new LinkedHashSet<>(roomBlocks));
+            case GolemWorkshopBuilding.YARD_SAVED_TYPE -> GolemWorkshopBuilding.yard(
+                    saved.itemFrameId(), saved.doorPos(), saved.itemFramePos(),
+                    saved.interiorDirection(), new LinkedHashSet<>(roomBlocks), village.getBellPos());
             default -> null;
         };
         if (building == null) return null;
@@ -789,6 +871,8 @@ final class VillageBuildings {
         if (building instanceof ButcheryBuilding butchery) butchery.chooseKillSpot(saved.workSpot());
         // The note block or jukebox the player picked as the stage (12-21).
         if (building instanceof TavernBuilding tavern) tavern.chooseStage(saved.workSpot());
+        // A golem half made stands on the plinth: it has to stay the same one.
+        if (building instanceof GolemWorkshopBuilding workshop) workshop.rememberPlinth(saved.workSpot());
         building.validate(sl);
         return building;
     }
@@ -803,7 +887,8 @@ final class VillageBuildings {
                 building instanceof HouseBuilding house ? house.getCapacity() : 0,
                 building instanceof ButcheryBuilding butchery ? butchery.chosenKillSpot()
                         : building instanceof TavernBuilding tavern ? tavern.chosenStage()
-                        : building instanceof DigSiteBuilding site ? site.savedSpot() : null,
+                        : building instanceof DigSiteBuilding site ? site.savedSpot()
+                        : building instanceof GolemWorkshopBuilding workshop ? workshop.plinth() : null,
                 building.hasShell() ? new VillageManager.Shell(building.shellMin().getX(), building.shellMin().getZ(),
                         building.shellMax().getX(), building.shellMax().getZ()) : null);
     }
@@ -829,6 +914,9 @@ final class VillageBuildings {
         if (building instanceof WatchtowerBuilding) return WatchtowerBuilding.SAVED_TYPE;
         if (building instanceof DigSiteBuilding) return DigSiteBuilding.SAVED_TYPE;
         if (building instanceof MapRoomBuilding) return MapRoomBuilding.SAVED_TYPE;
+        if (building instanceof InfirmaryBuilding) return InfirmaryBuilding.SAVED_TYPE;
+        if (building instanceof GolemWorkshopBuilding workshop)
+            return workshop.isYard() ? GolemWorkshopBuilding.YARD_SAVED_TYPE : GolemWorkshopBuilding.SAVED_TYPE;
         return "unknown";
     }
 
@@ -1001,6 +1089,9 @@ final class VillageBuildings {
                 continue;
             }
             if (!ItemFrameTokenRegistry.isBuildingToken(itemStack)) continue;
+            // A hall or a yard: scanExistingOpenStalls tries both. One that is not finished yet must not
+            // end the search for the token of the house whose door this is.
+            if (ItemFrameTokenRegistry.tokenType(itemStack) == ItemFrameTokenRegistry.TokenType.GOLEM_WORKSHOP) continue;
             BlockPos support = frame.blockPosition().relative(frame.getDirection().getOpposite());
             if (!doorBase.equals(findDoorNear(sl, support))) continue;
             LOGGER.info("[VillageManager {}] Auto-scan: frame at {}     door {}.",
@@ -1062,8 +1153,9 @@ final class VillageBuildings {
             if (buildings.containsKey(frame.getUUID())) continue;
             // A watchtower token has no door or gate for the other scans to find
             // it by. Tried here too, quietly: after a world load a tower that
-            // failed before starts by itself once it is fixed.
-            if (ItemFrameTokenRegistry.isTowerToken(frame.getItem())) {
+            // failed before starts by itself once it is fixed. The same for a Golem Workshop.
+            if (ItemFrameTokenRegistry.isTowerToken(frame.getItem())
+                    || ItemFrameTokenRegistry.tokenType(frame.getItem()) == ItemFrameTokenRegistry.TokenType.GOLEM_WORKSHOP) {
                 // A saved tower is restored silently from its marker instead.
                 if (!savedBuildingMarkers.containsKey(frame.getUUID())) tryCreateBuildingFromScan(sl, frame);
                 continue;
@@ -1351,6 +1443,12 @@ final class VillageBuildings {
             return;
         }
 
+        // A Golem Workshop is a closed room behind a door or the square in front of its token.
+        if (ItemFrameTokenRegistry.tokenType(frame.getItem()) == ItemFrameTokenRegistry.TokenType.GOLEM_WORKSHOP) {
+            tryCreateGolemWorkshop(sl, frame, supportBlock, facingOut);
+            return;
+        }
+
         // A Stall token without a sealed room behind a door is an open-air
         // stall instead, like a guard post: the square in front of the token.
         boolean stallToken = ItemFrameTokenRegistry.tokenType(frame.getItem())
@@ -1453,6 +1551,9 @@ final class VillageBuildings {
                     new java.util.LinkedHashSet<>(roomBlocks));
         } else if (tokenType == ItemFrameTokenRegistry.TokenType.MAGE_TOWER) {
             building = new MageTowerBuilding(frameId, doorBase, framePos, interiorDir,
+                    new java.util.LinkedHashSet<>(roomBlocks));
+        } else if (tokenType == ItemFrameTokenRegistry.TokenType.INFIRMARY) {
+            building = new InfirmaryBuilding(frameId, doorBase, framePos, interiorDir,
                     new java.util.LinkedHashSet<>(roomBlocks));
         } else if (tokenType == ItemFrameTokenRegistry.TokenType.MAP_ROOM) {
             building = new MapRoomBuilding(frameId, doorBase, framePos, interiorDir,
@@ -1632,6 +1733,124 @@ final class VillageBuildings {
     }
 
     /**
+     * A Golem Workshop token: a hall when there is a door beside it and everything is in the room behind it, else a yard
+     * when everything is in the square in front of it. When neither is finished, the player hears about the one it
+     * looks most like: the one with the stonecutter, else the room behind the door, else the yard.
+     */
+    private void tryCreateGolemWorkshop(ServerLevel sl, ItemFrame frame, BlockPos supportBlock, Direction facing) {
+        NavGraph graph = village.getGraph();
+        BlockPos framePos = frame.blockPosition();
+        if (graph == null || graph.isEmpty()) {
+            announceFailure(sl, frame, RegistrationFailure.PATH_GRAPH_UNAVAILABLE, framePos);
+            return;
+        }
+        UUID frameId = frame.getUUID();
+        GolemWorkshopBuilding hall = null;
+        AccessibleRoom room = null;
+        BlockPos door = findDoorNear(sl, supportBlock);
+        if (door != null) {
+            room = scanAccessibleRoom(sl, graph, door, facing.getOpposite(), rivalEntries(frameId), village.getBellPos());
+            if (room.tiles() != null && !room.tiles().isEmpty()) {
+                hall = GolemWorkshopBuilding.hall(frameId, door, framePos, room.direction(), new LinkedHashSet<>(room.tiles()));
+                hall.validate(sl);
+                if (hall.trouble() == null) {
+                    registerGolemWorkshop(sl, frame, hall);
+                    return;
+                }
+            }
+        }
+
+        GolemWorkshopBuilding yard = null;
+        GolemWorkshopBuilding.Trouble trouble;
+        if (!facing.getAxis().isHorizontal()) {
+            trouble = new GolemWorkshopBuilding.Trouble(RegistrationFailure.GOLEM_TOKEN_FLAT, framePos);
+        } else {
+            Set<BlockPos> ground = GolemWorkshopBuilding.yardTiles(graph, framePos, facing);
+            Set<BlockPos> tiles = BuildingAccess.connectedStallTiles(graph, village.getBellPos(), ground);
+            if (tiles.size() < GolemWorkshopBuilding.MIN_YARD_TILES) {
+                trouble = ground.size() >= GolemWorkshopBuilding.MIN_YARD_TILES
+                        ? new GolemWorkshopBuilding.Trouble(RegistrationFailure.GOLEM_YARD_UNREACHABLE, framePos)
+                        : new GolemWorkshopBuilding.Trouble(RegistrationFailure.GOLEM_YARD_TOO_FEW, framePos,
+                                tiles.size(), GolemWorkshopBuilding.MIN_YARD_TILES);
+            } else {
+                yard = GolemWorkshopBuilding.yard(frameId, supportBlock, framePos, facing, tiles, village.getBellPos());
+                yard.validate(sl);
+                trouble = yard.trouble();
+                if (trouble == null) {
+                    registerGolemWorkshop(sl, frame, yard);
+                    return;
+                }
+            }
+        }
+
+        boolean yardStarted = yard != null && yard.stonecutter() != null;
+        if (hall != null && (hall.stonecutter() != null || !yardStarted)) {
+            announceGolemTrouble(sl, frame, hall, hall.trouble());
+        } else if (room != null && hall == null && !yardStarted
+                && room.failure() != RegistrationFailure.ROOM_NOT_ASSIGNED) {
+            announceFailure(sl, frame, room.failure(), room.problemPos());
+        } else {
+            announceGolemTrouble(sl, frame, yard, trouble);
+        }
+        if (!quietChecks) LOGGER.info("[VillageManager {}]      Golem Workshop at frame {} not finished: door={} hall={} room={} yard={}.",
+                village.shortId(), framePos, door, hall == null ? null : hall.trouble(),
+                room == null ? null : room.failure(), trouble);
+    }
+
+    private void registerGolemWorkshop(ServerLevel sl, ItemFrame frame, GolemWorkshopBuilding building) {
+        for (Building other : buildings.values()) {
+            if (other instanceof GolemWorkshopBuilding workshop && !other.getItemFrameId().equals(building.getItemFrameId())
+                    && workshop.sharesPlinthWith(building)) {
+                announceFailure(sl, frame, RegistrationFailure.GOLEM_SHARED, other.getItemFramePos());
+                return;
+            }
+        }
+        UUID frameId = frame.getUUID();
+        boolean valid = building.isValid();
+        buildings.put(frameId, building);
+        saveNewMarker(sl, frameId, building, valid);
+        // Only a hall's door divides rooms.
+        if (!building.isYard()) {
+            markNeighboursDirty(building, frameId, "registered");
+            village.beds().reconcileBedAssignments();
+        }
+        village.markPersistentDataDirty();
+        ItemFrameTokenRegistry.setRegisteredGlint(frame, valid);
+        announceBuildingOutcome(sl, frame, building, valid);
+        LOGGER.info("[VillageManager {}] {} Golem Workshop ({}) at frame {}: plinth {}, stonecutter {}, anvil {}.",
+                village.shortId(), valid ? "VALID" : "INCOMPLETE", building.isYard() ? "yard" : "hall",
+                frame.blockPosition(), building.plinth(), building.stonecutter(), building.anvil());
+    }
+
+    /** What is missing, with the golem's floor in green when there is one. {@code building}: null before it has any ground. */
+    private void announceGolemTrouble(ServerLevel sl, ItemFrame frame, @Nullable GolemWorkshopBuilding building,
+                                      GolemWorkshopBuilding.Trouble trouble) {
+        boolean floorIsGood = trouble.reason() == RegistrationFailure.GOLEM_NO_STONECUTTER
+                || trouble.reason() == RegistrationFailure.GOLEM_STONECUTTER_BOXED_IN;
+        announceFailure(sl, frame, trouble.reason(), trouble.at(), trouble.count(), trouble.required(),
+                PlacementHelp.TowerLow.SHORT,
+                building != null && floorIsGood ? PlacementSparkles.onFloors(building.plinthTiles()) : null, null);
+    }
+
+    /** A workshop that stopped working: what is missing in it, or what happened to its room. */
+    private void announceBrokenWorkshop(ServerLevel sl, ItemFrame frame, GolemWorkshopBuilding workshop) {
+        if (workshop.trouble() != null) {
+            announceGolemTrouble(sl, frame, workshop, workshop.trouble());
+            return;
+        }
+        RegistrationFailure reason = null;
+        BlockPos at = workshop.getDoorPos();
+        if (!workshop.isYard() && village.getGraph() != null && isDoorBase(sl, workshop.getDoorPos())) {
+            AccessibleRoom room = scanAccessibleRoom(sl, village.getGraph(), workshop.getDoorPos(),
+                    workshop.getInteriorDirection(), rivalEntries(workshop.getItemFrameId()), village.getBellPos());
+            reason = room.failure();
+            at = room.problemPos();
+        }
+        if (reason != null) announceFailure(sl, frame, reason, at);
+        else announceTokenOutcome(sl, frame, false, null);
+    }
+
+    /**
      * Registers an open-air Merchant Stall: the square in front of a Stall
      * token that has no sealed room behind a door. The walkable tiles of that
      * square are the whole building; see {@link MerchantStallBuilding}.
@@ -1753,7 +1972,8 @@ final class VillageBuildings {
         ItemFrameTokenRegistry.setRegisteredGlint(frame, valid);
         if (valid && building instanceof ArcheryRangeBuilding range && tokenType != null) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), tokenType,
-                    BuildingRegistrationMessages.forRange(range, villageHasNoArcher()));
+                    BuildingRegistrationMessages.forRange(range, villageHasNoArcher() && jobOpen(com.alex.test.village.villagers.core.Profession.ARCHER)));
+            if (villageHasNoArcher()) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.ARCHER);
             showLanes(sl, range);
             triesByType.remove(tokenType);
         } else {
@@ -1884,7 +2104,8 @@ final class VillageBuildings {
         if (valid) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), tokenType,
                     BuildingRegistrationMessages.forDigSite(site, villageHasNo(
-                            com.alex.test.village.villagers.core.Profession.RELIC_HUNTER)));
+                            com.alex.test.village.villagers.core.Profession.RELIC_HUNTER) && jobOpen(com.alex.test.village.villagers.core.Profession.RELIC_HUNTER)));
+            if (villageHasNo(com.alex.test.village.villagers.core.Profession.RELIC_HUNTER)) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.RELIC_HUNTER);
             triesByType.remove(tokenType);
         } else {
             announceTokenOutcome(sl, frame, valid, null);
@@ -1946,6 +2167,11 @@ final class VillageBuildings {
                     BuildingRegistrationMessages.forTavern(sl, village.getGraph(), tavern));
             return;
         }
+        if (valid && building instanceof com.alex.test.village.building.KitchenBuilding kitchen) {
+            TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
+                    BuildingRegistrationMessages.forKitchen(kitchen));
+            return;
+        }
         if (valid && type == ItemFrameTokenRegistry.TokenType.MINE
                 && building instanceof MineBuilding mine) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
@@ -1954,15 +2180,29 @@ final class VillageBuildings {
         }
         if (valid && building instanceof ArcheryRangeBuilding range) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
-                    BuildingRegistrationMessages.forRange(range, villageHasNoArcher()));
+                    BuildingRegistrationMessages.forRange(range, villageHasNoArcher() && jobOpen(com.alex.test.village.villagers.core.Profession.ARCHER)));
+            if (villageHasNoArcher()) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.ARCHER);
             showLanes(sl, range);
             triesByType.remove(type);
             return;
         }
         if (valid && building instanceof WatchtowerBuilding tower) {
             TokenFeedback.announceRegistered(sl, frame.blockPosition(), type,
-                    BuildingRegistrationMessages.forTower(tower, villageHasNoArcher(), towerFloorCutOff(tower)));
+                    BuildingRegistrationMessages.forTower(tower, villageHasNoArcher() && jobOpen(com.alex.test.village.villagers.core.Profession.ARCHER), towerFloorCutOff(tower)));
+            if (villageHasNoArcher()) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.ARCHER);
             sparkles.show(sl.getGameTime(), PlacementSparkles.onFloors(tower.getNavMeshBlocks()), List.of());
+            triesByType.remove(type);
+            return;
+        }
+        if (building instanceof GolemWorkshopBuilding workshop) {
+            if (!valid) {
+                announceBrokenWorkshop(sl, frame, workshop);
+                return;
+            }
+            TokenFeedback.announceRegistered(sl, frame.blockPosition(), type, BuildingRegistrationMessages.forGolemWorkshop(
+                    workshop, villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.SCULPTOR) && jobOpen(com.alex.test.village.villagers.core.Profession.SCULPTOR)));
+            if (villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.SCULPTOR)) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.SCULPTOR);
+            sparkles.show(sl.getGameTime(), PlacementSparkles.onFloors(workshop.plinthTiles()), List.of());
             triesByType.remove(type);
             return;
         }
@@ -1974,6 +2214,13 @@ final class VillageBuildings {
                 && villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.CARTOGRAPHER)) {
             TokenFeedback.announce(sl, frame.blockPosition(), com.alex.test.Tr.c("chat.dynamicvillages.building.map_room.no_cartographer",
                     "Nobody draws maps here yet. You need a Cartographer: buy a Cartographer token from the Mayor.")
+                    .withStyle(net.minecraft.ChatFormatting.GOLD));
+        }
+        if (valid && building instanceof InfirmaryBuilding
+                && villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.CLERIC)) {
+            if (!jobOpen(com.alex.test.village.villagers.core.Profession.CLERIC)) sayJobWaits(sl, frame, com.alex.test.village.villagers.core.Profession.CLERIC);
+            else TokenFeedback.announce(sl, frame.blockPosition(), com.alex.test.Tr.c("chat.dynamicvillages.building.infirmary.no_cleric",
+                    "Nobody looks after the hurt here yet. You need a Cleric: buy a Cleric token from the Mayor.")
                     .withStyle(net.minecraft.ChatFormatting.GOLD));
         }
         if (valid && building instanceof BarracksBuilding) {
@@ -2156,6 +2403,20 @@ final class VillageBuildings {
         return villageSurelyHasNo(com.alex.test.village.villagers.core.Profession.ARCHER);
     }
 
+    private boolean jobOpen(com.alex.test.village.villagers.core.Profession job) {
+        return com.alex.test.village.letters.OpenJobs.isOpen(village, job);
+    }
+
+    /** Instead of "buy a token": the Mayor does not sell this one yet. Nothing for an open job. */
+    private void sayJobWaits(ServerLevel sl, ItemFrame frame, com.alex.test.village.villagers.core.Profession job) {
+        com.alex.test.village.letters.Newcomer who = com.alex.test.village.letters.Newcomer.forJob(job.name());
+        if (who == null || jobOpen(job)) return;
+        TokenFeedback.announce(sl, frame.blockPosition(), com.alex.test.Tr.c("chat.dynamicvillages.building.job_waits",
+                "Nobody works here yet, and no %s is known here. Invite %s on the Village Board, or ask the Mayor.",
+                com.alex.test.village.letters.OpenJobs.jobName(who), who.fullName())
+                .withStyle(net.minecraft.ChatFormatting.GOLD));
+    }
+
     private boolean villageSurelyHasNo(com.alex.test.village.villagers.core.Profession profession) {
         boolean unknown = false;
         for (VillagerModel model : village.getVillagers()) {
@@ -2207,12 +2468,12 @@ final class VillageBuildings {
     private static List<Vec3> badSpotsFor(RegistrationFailure reason, BlockPos framePos, BlockPos problemPos) {
         return switch (reason) {
             case RANCH_NO_GATE, ROOM_NO_DOOR, TOWER_NO_PLATFORM, OUTSIDE_VILLAGE, WRONG_TOWN_HALL,
-                 DIG_SITE_NO_ENTRANCE, DIG_SITE_IRON_DOOR ->
+                 DIG_SITE_NO_ENTRANCE, DIG_SITE_IRON_DOOR, GOLEM_TOKEN_FLAT, GOLEM_YARD_TOO_FEW, GOLEM_YARD_UNREACHABLE ->
                     List.of(PlacementSparkles.inBlock(framePos));
             case RANCH_BLOCKED_ENTRANCE, RANCH_GATE_UNREACHABLE, RANCH_CANNOT_ENTER_GATE, ROOM_NO_CEILING,
                  ROOM_BAD_FLOOR, ROOM_BLOCKED_HEADROOM, ROOM_UNSAFE_LEDGE, ROOM_UNREACHABLE,
                  DIG_SITE_BLOCKED_ENTRANCE, DIG_SITE_GATE_OVER_DROP, DIG_SITE_UNREACHABLE, DIG_SITE_CANNOT_ENTER,
-                 DIG_SITE_SHARED ->
+                 DIG_SITE_SHARED, GOLEM_PLINTH_BLOCKED, GOLEM_PLINTH_HOLE, GOLEM_STONECUTTER_BOXED_IN, GOLEM_SHARED ->
                     List.of(PlacementSparkles.inBlock(problemPos));
             default -> List.of();
         };
@@ -2235,6 +2496,11 @@ final class VillageBuildings {
         }
         if (building instanceof MerchantStallBuilding stall && stall.isOpenAir()) {
             return BuildingAccess.stall(graph, village.getBellPos(), stall.getNavMeshBlocks());
+        }
+        if (building instanceof GolemWorkshopBuilding workshop && workshop.isYard()) {
+            if (graph == null || graph.isEmpty()) return RegistrationFailure.PATH_GRAPH_UNAVAILABLE;
+            return BuildingAccess.connectedStallTiles(graph, village.getBellPos(),
+                    building.getNavMeshBlocks()).isEmpty() ? RegistrationFailure.GOLEM_YARD_UNREACHABLE : null;
         }
         if (building instanceof WatchtowerBuilding) {
             if (graph == null || graph.isEmpty()) return RegistrationFailure.PATH_GRAPH_UNAVAILABLE;
@@ -2633,6 +2899,7 @@ final class VillageBuildings {
             // anchor would flood the street it stands in.
             if (entry.getValue() instanceof MerchantStallBuilding stall && stall.isOpenAir()) continue;
             if (entry.getValue() instanceof WatchtowerBuilding) continue;
+            if (entry.getValue() instanceof GolemWorkshopBuilding workshop && workshop.isYard()) continue;
             entries.add(entry.getValue().entryTile());
         }
         return entries;
@@ -2722,7 +2989,8 @@ final class VillageBuildings {
         boolean wasValid = b.isValid();
         boolean wasAccessible = b.isAccessValid();
         String rangeBefore = b instanceof ArcheryRangeBuilding range ? range.summaryKey()
-                : b instanceof WatchtowerBuilding tower ? tower.summaryKey() : null;
+                : b instanceof WatchtowerBuilding tower ? tower.summaryKey()
+                : b instanceof GolemWorkshopBuilding workshop ? workshop.summaryKey() : null;
         rebuildRoom(sl, b, id);
         if (!graphStale || followUp) {
             recheckAccessWithGrace(sl, b);
@@ -2748,6 +3016,13 @@ final class VillageBuildings {
                 TokenFeedback.announce(sl, towerFrame.blockPosition(),
                         BuildingRegistrationMessages.forTowerUpdate(tower));
             }
+        }
+
+        // An anvil put in or taken out; or one thing put right in a broken workshop, and the next one still wrong.
+        if (nowValid == wasValid && b instanceof GolemWorkshopBuilding workshop
+                && !workshop.summaryKey().equals(rangeBefore) && frame != null) {
+            if (nowValid) TokenFeedback.announce(sl, frame.blockPosition(), BuildingRegistrationMessages.forGolemWorkshopUpdate(workshop));
+            else if (workshop.trouble() != null) announceGolemTrouble(sl, frame, workshop, workshop.trouble());
         }
 
         if (b instanceof HouseBuilding || b instanceof BarracksBuilding || b instanceof MageTowerBuilding) {
@@ -3005,10 +3280,11 @@ final class VillageBuildings {
         }
     }
 
-    /** Beds a room keeps apart from its furniture (Barracks, Mage Tower): a change there is a change too. */
+    /** Beds a room keeps apart from its furniture (Barracks, Mage Tower, Infirmary): a change there is a change too. */
     private static List<BlockPos> separateBeds(Building building) {
         if (building instanceof BarracksBuilding barracks) return barracks.getBeds();
         if (building instanceof MageTowerBuilding tower) return tower.getBeds();
+        if (building instanceof InfirmaryBuilding infirmary) return infirmary.getBeds();
         return List.of();
     }
 
@@ -3155,6 +3431,7 @@ final class VillageBuildings {
         String saved = buildingType(building);
         if (MerchantStallBuilding.OPEN_AIR_SAVED_TYPE.equals(saved)) saved = ItemFrameTokenRegistry.TokenType.STALL.savedBuildingType();
         if (ArcheryRangeBuilding.ROOM_SAVED_TYPE.equals(saved)) saved = ItemFrameTokenRegistry.TokenType.ARCHERY_RANGE.savedBuildingType();
+        if (GolemWorkshopBuilding.YARD_SAVED_TYPE.equals(saved)) saved = ItemFrameTokenRegistry.TokenType.GOLEM_WORKSHOP.savedBuildingType();
         for (ItemFrameTokenRegistry.TokenType type : ItemFrameTokenRegistry.TokenType.values()) {
             if (type.savedBuildingType().equals(saved)) return BuildingRequirements.name(type);
         }
@@ -3177,10 +3454,12 @@ final class VillageBuildings {
             // frame is what removes the stall (routeEntityLeave).
             if (building instanceof MerchantStallBuilding stall && stall.isOpenAir()) continue;
             if (building instanceof WatchtowerBuilding) continue;
+            if (building instanceof GolemWorkshopBuilding workshop && workshop.isYard()) continue;
             BlockPos dp = building.getDoorPos();
             if (pos.equals(dp) || pos.equals(dp.above())) broken.add(entry.getKey());
         }
         for (UUID id : broken) {
+            if (buildings.get(id) instanceof StorageBuilding storage) doorlessStorage.put(id, storage.getItemFramePos());
             removeBuilding(id, level, "door of " + id.toString().substring(0, 8) + " at " + pos + " was broken",
                     Tr.c("log.dynamicvillages.building.removed.door", "Its door was broken."), null);
         }

@@ -178,8 +178,8 @@ public final class FarmerDirt {
     public static Work forJob(FarmerManager.JobType type) {
         return switch (type) {
             case TILL, RETILL -> Work.TILL;
-            case HARVEST, PICK_BERRIES, PICK_GLOW_BERRIES -> Work.HARVEST;
-            case PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH, BONEMEAL, COMPOST -> Work.PLANT;
+            case HARVEST, PICK_BERRIES, PICK_GLOW_BERRIES, HARVEST_WART -> Work.HARVEST;
+            case PLANT, PLANT_CANE, PLANT_POD, PLANT_BUSH, PLANT_WART, BONEMEAL, COMPOST -> Work.PLANT;
             case HARVEST_FRUIT, HARVEST_CANE, HARVEST_POD -> Work.CUT;
             case FETCH_SUPPLIES, FETCH_BONE_MEAL, FETCH_COMPOST -> null;
         };

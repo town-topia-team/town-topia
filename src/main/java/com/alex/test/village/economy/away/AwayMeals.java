@@ -157,7 +157,10 @@ final class AwayMeals {
             if (baked || !bakeForUnfed(level, mgr, book, eaters, hunger, target, foods, tally)) break;
             baked = true;
         }
-        for (int i = 0; i < n; i++) eaters.get(i).rationedLeft = rationedLeft[i];
+        for (int i = 0; i < n; i++) {
+            eaters.get(i).rationedLeft = rationedLeft[i];
+            eaters.get(i).villager.model().brain().refreshMealVariety(mgr);
+        }
     }
 
     // =========================================================================
@@ -224,11 +227,11 @@ final class AwayMeals {
 
     /**
      * A tradesman's sell box goods in its pack, slot by slot: not its to eat (as {@code EatActivity.setAside}).
-     * A rancher's carrots for the pigs, while it carries other food.
+     * A rancher's carrots for the pigs and a cook's ingredients, while it carries other food.
      */
     private static int[] setAside(NpcEntity npc, VillageManager mgr, long gameTime) {
-        if (npc.getProfession() == Profession.RANCHER) {
-            return com.alex.test.village.villagers.rancher.RancherFeedReserve.heldBackAtMeals(npc);
+        if (npc.getProfession() == Profession.RANCHER || npc.getProfession() == Profession.COOK) {
+            return com.alex.test.village.villagers.supplies.WorkFood.heldBackAtMeals(npc);
         }
         InventoryManager pack = npc.getInventory();
         int[] aside = new int[InventoryManager.SIZE];
@@ -311,7 +314,7 @@ final class AwayMeals {
             float variety = properMeal ? FoodCatalog.varietyJoy(meal, diet) : 0f;
             joy += variety + FoodCatalog.likingJoy(meal, diet);
             if (!spoiled) joy = Math.max(joy, FoodCatalog.TASTE_FLOOR);
-            if (properMeal) diet.record(item);
+            if (com.alex.test.village.stats.MealVariety.remembers(properMeal, FoodCatalog.isRealMeal(item))) diet.record(item);
         }
         if (eater.npc.getRandom().nextFloat() < FoodCatalog.sickChance(meal, props)) joy += FoodCatalog.SICK_JOY;
         if (plate.starving && !plate.starvingCounted) {

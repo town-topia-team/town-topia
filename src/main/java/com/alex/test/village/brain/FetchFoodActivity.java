@@ -42,8 +42,8 @@ public final class FetchFoodActivity extends FetchFromStorageActivity {
     }
 
     /**
-     * Pick food the way the reserve wants it (same type first, at most three
-     * types) rather than whatever stack happens to sit first in this chest.
+     * Pick food the way the reserve wants it (real meals first, a few of each,
+     * LunchPacker) rather than whatever stack happens to sit first in this chest.
      * The plain one-chest withdraw stays as the fallback.
      */
     @Override

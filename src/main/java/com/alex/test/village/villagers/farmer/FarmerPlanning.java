@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Game-independent farm geometry used by FarmerManager and plain JUnit tests. */
 public final class FarmerPlanning {
@@ -28,6 +29,40 @@ public final class FarmerPlanning {
     public static UUID stableFarmId(UUID villageId, long anchorKey) {
         String key = villageId + ":farm:" + anchorKey;
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The id for one field while all fields are drawn anew. {@code prior} is the id of the known field it overlaps
+     * most (null: a new field), {@code taken} the ids already given out in this redraw, {@code known} those of the
+     * fields so far. When a field is cut in two, the second half gets an id nobody has: its lowest corner is often
+     * the one the whole field was named after, and two halves with one id meant one of them was forgotten.
+     */
+    static UUID chooseFarmId(UUID prior, UUID villageId, long anchorKey, Set<UUID> taken, Set<UUID> known) {
+        if (prior != null && !taken.contains(prior)) return prior;
+        UUID id = stableFarmId(villageId, anchorKey);
+        for (int piece = 2; taken.contains(id) || known.contains(id); piece++) {
+            String key = villageId + ":farm:" + anchorKey + ":" + piece;
+            id = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
+        }
+        return id;
+    }
+
+    /**
+     * Whether a plot still knows what grew on it: while it is farmland, and while it lies there as bare dirt or grass
+     * (a harvest turns the soil to dirt more often than not). Dug out, built on or made a path, it is forgotten.
+     */
+    static boolean keepsItsCrop(boolean farmland, boolean onceFarmland, boolean bareSoil) {
+        return farmland || onceFarmland && bareSoil;
+    }
+
+    /**
+     * The crop an empty plot is meant for: what grew there before, else what its neighbours say, else
+     * {@code previous}, the last answer (null for none). The neighbours are only asked when needed.
+     */
+    static <C> C cropForPlot(C remembered, Supplier<C> neighbours, C previous) {
+        if (remembered != null) return remembered;
+        C voted = neighbours.get();
+        return voted != null ? voted : previous;
     }
 
     public static boolean withinVanillaHydration(Point soil, Point water) {
@@ -65,8 +100,7 @@ public final class FarmerPlanning {
             if (sample == null || sample.cropId() == null) continue;
             if (sample.offsetX() < -2 || sample.offsetX() > 1
                     || sample.offsetZ() < -2 || sample.offsetZ() > 1) continue;
-            int distance = Math.abs(sample.offsetX()) + Math.abs(sample.offsetZ());
-            weights.merge(sample.cropId(), Math.max(1, 5 - distance), Integer::sum);
+            weights.merge(sample.cropId(), voteWeight(sample.offsetX(), sample.offsetZ()), Integer::sum);
         }
         if (weights.isEmpty()) return Optional.empty();
 
@@ -81,31 +115,54 @@ public final class FarmerPlanning {
                 .findFirst();
     }
 
+    /** What a plant this far from an empty tile counts in the vote: more when nearer, nothing outside the 4x4. */
+    static int voteWeight(int offsetX, int offsetZ) {
+        if (offsetX < -2 || offsetX > 1 || offsetZ < -2 || offsetZ > 1) return 0;
+        return Math.max(1, 5 - Math.abs(offsetX) - Math.abs(offsetZ));
+    }
+
+    /**
+     * {@link #weightedCropChoice} for crops given as numbers in the order of their ids: the winner's number, or -1
+     * without any vote. {@code previous} (-1 for none) wins a tie, then the lowest number.
+     */
+    static int strongest(int[] weights, int previous) {
+        int best = -1;
+        for (int crop = 0; crop < weights.length; crop++) {
+            if (weights[crop] > (best < 0 ? 0 : weights[best])) best = crop;
+        }
+        return best >= 0 && previous >= 0 && weights[previous] == weights[best] ? previous : best;
+    }
+
     /**
      * Groups nearby planting tiles, bridging the single water/air column in a
      * normal irrigated row and allowing a one-level terrace step. A wider
      * horizontal gap starts a new site.
      */
     public static List<Set<Point>> connectedComponents(Collection<Point> positions) {
-        Map<Point, Point> remaining = new HashMap<>();
-        for (Point position : positions) remaining.put(position, position);
+        return groups(positions, 2, 1);
+    }
+
+    /**
+     * Tiles at most {@code side} blocks off sideways and {@code height} up or down belong together. The groups and
+     * their tiles come in the order the hash map gives them: which field comes first settles ties elsewhere.
+     */
+    private static List<Set<Point>> groups(Collection<Point> positions, int side, int height) {
+        Set<Point> tiles = new HashSet<>();
+        for (Point position : positions) tiles.add(position); // grown one by one: another size is another order
+        FieldBox left = FieldBox.around(tiles);
         List<Set<Point>> components = new ArrayList<>();
-        while (!remaining.isEmpty()) {
-            Point first = remaining.keySet().iterator().next();
-            remaining.remove(first);
-            ArrayDeque<Point> queue = new ArrayDeque<>();
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+        for (Point first : tiles) {
+            if (!left.remove(first.x(), first.y(), first.z())) continue;
             Set<Point> component = new LinkedHashSet<>();
             queue.add(first);
             while (!queue.isEmpty()) {
                 Point current = queue.removeFirst();
                 component.add(current);
-                for (int dx = -2; dx <= 2; dx++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        for (int dz = -2; dz <= 2; dz++) {
-                            if (dx == 0 && dy == 0 && dz == 0) continue;
-                            Point neighbour = new Point(
-                                    current.x() + dx, current.y() + dy, current.z() + dz);
-                            if (remaining.remove(neighbour) != null) queue.addLast(neighbour);
+                for (int x = current.x() - side; x <= current.x() + side; x++) {
+                    for (int y = current.y() - height; y <= current.y() + height; y++) {
+                        for (int z = current.z() - side; z <= current.z() + side; z++) {
+                            if (left.remove(x, y, z)) queue.addLast(new Point(x, y, z));
                         }
                     }
                 }
@@ -124,29 +181,31 @@ public final class FarmerPlanning {
      * farm site, so crop inference never blends one plot's crop into another.
      */
     public static List<Set<Point>> tightlyConnectedComponents(Collection<Point> positions) {
-        Map<Point, Point> remaining = new HashMap<>();
-        for (Point position : positions) remaining.put(position, position);
-        List<Set<Point>> components = new ArrayList<>();
-        while (!remaining.isEmpty()) {
-            Point first = remaining.keySet().iterator().next();
-            remaining.remove(first);
-            ArrayDeque<Point> queue = new ArrayDeque<>();
-            Set<Point> component = new LinkedHashSet<>();
-            queue.add(first);
+        return groups(positions, 1, 0);
+    }
+
+    /** The same plots as {@link #tightlyConnectedComponents}, as a number from 1 up on each tile. */
+    static FieldNumbers numberPlots(FieldBox farmland) {
+        FieldNumbers plots = farmland.numbers();
+        FieldBox left = farmland.emptyCopy();
+        farmland.forEach(left::add);
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+        int[] plot = {0};
+        farmland.forEach((firstX, firstY, firstZ) -> {
+            if (!left.remove(firstX, firstY, firstZ)) return;
+            plot[0]++;
+            queue.add(new Point(firstX, firstY, firstZ));
             while (!queue.isEmpty()) {
                 Point current = queue.removeFirst();
-                component.add(current);
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dz == 0) continue;
-                        Point neighbour = new Point(current.x() + dx, current.y(), current.z() + dz);
-                        if (remaining.remove(neighbour) != null) queue.addLast(neighbour);
+                plots.put(current.x(), current.y(), current.z(), plot[0]);
+                for (int x = current.x() - 1; x <= current.x() + 1; x++) {
+                    for (int z = current.z() - 1; z <= current.z() + 1; z++) {
+                        if (left.remove(x, current.y(), z)) queue.addLast(new Point(x, current.y(), z));
                     }
                 }
             }
-            components.add(component);
-        }
-        return components;
+        });
+        return plots;
     }
 
     /**
@@ -344,35 +403,39 @@ public final class FarmerPlanning {
      * with a missing corner block let the field grow out through the gap.
      */
     public static Set<Point> reachableFromWater(Set<Point> walkable, Set<Point> waterSources) {
-        Set<Point> visited = new LinkedHashSet<>();
-        ArrayDeque<Point> queue = new ArrayDeque<>();
-        for (Point water : waterSources) {
-            for (Point candidate : walkable) {
-                if (!visited.contains(candidate) && isAdjacentToWater(candidate, water)) {
-                    visited.add(candidate);
-                    queue.addLast(candidate);
-                }
-            }
-        }
-        int[][] steps = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        while (!queue.isEmpty()) {
-            Point current = queue.removeFirst();
-            for (int[] step : steps) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    Point neighbour = new Point(current.x() + step[0], current.y() + dy, current.z() + step[1]);
-                    if (walkable.contains(neighbour) && visited.add(neighbour)) queue.addLast(neighbour);
-                }
-            }
-        }
-        return visited;
+        Set<Point> reached = new LinkedHashSet<>();
+        reachableFromWater(FieldBox.around(walkable), waterSources)
+                .forEach((x, y, z) -> reached.add(new Point(x, y, z)));
+        return reached;
     }
 
-    /** A water source hydrates the tile directly beside or over it, so a walkable route may start there. */
-    private static boolean isAdjacentToWater(Point feet, Point water) {
-        int dx = Math.abs(feet.x() - water.x());
-        int dz = Math.abs(feet.z() - water.z());
-        int soilY = feet.y() - 1;
-        return dx + dz <= 1 && Math.abs(soilY - water.y()) <= 1;
+    /** {@link #reachableFromWater(Set, Set)} on boxes of spots. A route starts right beside a water, or over it. */
+    static FieldBox reachableFromWater(FieldBox walkable, Collection<Point> waterSources) {
+        FieldBox reached = walkable.emptyCopy();
+        ArrayDeque<Point> queue = new ArrayDeque<>();
+        for (Point water : waterSources) {
+            for (int[] step : AT_AND_BESIDE) {
+                // The soil level with the water, one lower or one higher; a tile is the block over its soil.
+                step(walkable, reached, queue, water.x() + step[0], water.y() + 1, water.z() + step[1]);
+            }
+        }
+        while (!queue.isEmpty()) {
+            Point current = queue.removeFirst();
+            for (int[] step : AT_AND_BESIDE) {
+                if (step[0] == 0 && step[1] == 0) continue;
+                step(walkable, reached, queue, current.x() + step[0], current.y(), current.z() + step[1]);
+            }
+        }
+        return reached;
+    }
+
+    private static final int[][] AT_AND_BESIDE = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    /** Goes to the walkable tiles of this column at the same height, one lower or one higher. */
+    private static void step(FieldBox walkable, FieldBox reached, ArrayDeque<Point> queue, int x, int height, int z) {
+        for (int y = height - 1; y <= height + 1; y++) {
+            if (walkable.has(x, y, z) && reached.add(x, y, z)) queue.addLast(new Point(x, y, z));
+        }
     }
 
     private static List<Set<Integer>> emptyAssociationSets(int componentCount) {

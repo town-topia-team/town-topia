@@ -8,6 +8,7 @@ import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.villagers.blacksmith.behavior.BlacksmithActivity;
 import com.alex.test.village.villagers.blacksmith.settings.BlacksmithSettingsSchema;
+import com.alex.test.village.villagers.blacksmith.ForgeSavings;
 import com.alex.test.village.villagers.cook.behavior.CookActivity;
 import com.alex.test.village.villagers.core.Profession;
 import net.minecraft.core.HolderLookup;
@@ -162,9 +163,13 @@ public final class StockReserves extends SavedData {
 
     private final Map<UUID, List<Row>> byVillage = new HashMap<>();
     private final Map<UUID, Deque<Done>> history = new HashMap<>();
+    /** What lay in storage at the last look, per village with orders. Not saved. */
+    private final Map<UUID, OrderTaken> looks = new HashMap<>();
 
     // Per-tick caches: stored totals, what the makers carry, what is held back.
     private final Map<UUID, Map<Item, Integer>> totals = new HashMap<>();
+    /** Of {@link #totals}, what may be made into something. */
+    private final Map<UUID, Map<Item, Integer>> materials = new HashMap<>();
     private final Map<UUID, Map<Item, Integer>> carried = new HashMap<>();
     private final Map<UUID, Map<Profession, Map<Item, Integer>>> held = new HashMap<>();
     private long cacheTick = Long.MIN_VALUE;
@@ -435,8 +440,14 @@ public final class StockReserves extends SavedData {
         for (Row row : order) {
             if (amount <= 0) break;
             if (!row.once || row.item != item) continue;
-            row.claims.remove(npc);
             int add = Math.min(amount, row.toMake());
+            // The rest of what it set out to make stays its own, or a second cook starts on it too.
+            Claim claim = row.claims.get(npc);
+            if (claim != null && claim.units() > add) {
+                row.claims.put(npc, new Claim(claim.units() - add, claim.until()));
+            } else {
+                row.claims.remove(npc);
+            }
             row.made += add;
             amount -= add;
         }
@@ -475,11 +486,18 @@ public final class StockReserves extends SavedData {
      */
     public void tick(VillageManager village, ServerLevel level) {
         List<Row> rows = byVillage.get(village.getVillageId());
-        if (rows == null || rows.isEmpty()) return;
+        if (rows == null || rows.isEmpty()) {
+            looks.remove(village.getVillageId());
+            return;
+        }
         long now = level.getGameTime();
         if ((now + (village.getVillageId().hashCode() & 0x7fff)) % TICK_EVERY != 0) return;
         invalidate();
         boolean changed = false;
+        // A player at one of the chests: what they take is counted when they close it (OrderPickup).
+        OrderTaken look = OrderPickup.someoneAtAChest(village.getVillageId()) ? null
+                : looks.computeIfAbsent(village.getVillageId(), id -> new OrderTaken());
+        if (look != null) look.look(village.storageInSight(level), !village.isStorageBroken(), now);
 
         Set<Item> items = new LinkedHashSet<>();
         for (Row row : rows) {
@@ -492,13 +510,7 @@ public final class StockReserves extends SavedData {
             // orders count as the first in storage: an always row may still be short.
             int ready = 0;
             for (Row row : rows) if (row.item == item) ready += row.ready();
-            int taken = ready - villageTotal(village, level, item);
-            for (Row row : rows) {
-                if (taken <= 0) break;
-                if (row.item != item || row.ready() <= 0) continue;
-                int c = Math.min(taken, row.ready());
-                row.collected += c;
-                taken -= c;
+            if (look != null && collect(rows, item, look.taken(item, ready, villageTotal(village, level, item)))) {
                 changed = true;
             }
             if (!makersLoaded) continue;
@@ -519,6 +531,62 @@ public final class StockReserves extends SavedData {
             invalidate();
             setDirty();
         }
+    }
+
+    /** Counts {@code taken} of {@code item} as collected, the oldest order first. */
+    private static boolean collect(List<Row> rows, Item item, int taken) {
+        boolean changed = false;
+        for (Row row : rows) {
+            if (taken <= 0) break;
+            if (row.item != item || row.ready() <= 0) continue;
+            int c = Math.min(taken, row.ready());
+            row.collected += c;
+            taken -= c;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** Back in storage: {@code amount} of {@code item} no longer count as collected, the newest order first. */
+    private static boolean putBack(List<Row> rows, Item item, int amount) {
+        boolean changed = false;
+        for (int i = rows.size() - 1; i >= 0 && amount > 0; i--) {
+            Row row = rows.get(i);
+            if (row.item != item || !row.once || !row.forPlayer || row.collected <= 0) continue;
+            int c = Math.min(amount, row.collected);
+            row.collected -= c;
+            amount -= c;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** How many of {@code item} are made for a player's order and not in storage yet. */
+    public int onTheWayToPlayer(UUID village, Item item) {
+        int units = 0;
+        for (Row row : byVillage.getOrDefault(village, List.of())) {
+            if (row.item == item && row.forPlayer) units += row.inTransit();
+        }
+        return units;
+    }
+
+    /** Whether the village makes something for a player to take out of storage (a once order). */
+    boolean hasOrdersToTake(UUID village) {
+        for (Row row : byVillage.getOrDefault(village, List.of())) if (row.once && row.forPlayer) return true;
+        return false;
+    }
+
+    /**
+     * A player took {@code amount} of {@code item} out of one of the village's storage chests; below 0: put them in.
+     * Counted by what they hold: with the village's own of the same dish in storage, what is left there never says the
+     * order is gone.
+     */
+    void pickedUp(VillageManager village, ServerLevel level, Item item, int amount) {
+        List<Row> rows = byVillage.get(village.getVillageId());
+        if (rows == null || !(amount > 0 ? collect(rows, item, amount) : putBack(rows, item, -amount))) return;
+        finishCompleted(village, level);
+        invalidate();
+        setDirty();
     }
 
     private boolean finishCompleted(VillageManager village, ServerLevel level) {
@@ -621,6 +689,8 @@ public final class StockReserves extends SavedData {
 
     private int reservedAmount(VillageManager village, ServerLevel level, Item item, @Nullable Profession taker) {
         int reserved = lockedAmount(village.getVillageId(), item);
+        // Before the return: a village without a single Stock tab row saves iron too.
+        if (taker != Profession.BLACKSMITH) reserved += savedByTheSmith(village, level, item);
         if (!byVillage.containsKey(village.getVillageId())) return reserved;
         // A maker may spend what is held for its own work, never the player's things.
         if (taker != Profession.COOK) reserved += heldFor(village, level, Profession.COOK).getOrDefault(item, 0);
@@ -631,6 +701,18 @@ public final class StockReserves extends SavedData {
             reserved += heldFor(village, level, Profession.ARCHER).getOrDefault(item, 0);
         }
         return reserved;
+    }
+
+    /**
+     * Iron the smith keeps together for the next piece ({@link ForgeSavings}), ingots first. The Sculptor and the
+     * Builder used to take it bit by bit, and the chestplate never came.
+     */
+    private int savedByTheSmith(VillageManager village, ServerLevel level, Item item) {
+        if (item != Items.IRON_INGOT && item != Items.RAW_IRON) return 0;
+        int saved = ForgeSavings.get(level.getServer()).held(village.getVillageId(), level.getGameTime());
+        if (saved <= 0) return 0;
+        int ingots = Math.min(saved, villageTotal(village, level, Items.IRON_INGOT));
+        return item == Items.IRON_INGOT ? ingots : saved - ingots;
     }
 
     /**
@@ -672,6 +754,7 @@ public final class StockReserves extends SavedData {
         long now = level.getGameTime();
         if (now == cacheTick) return;
         totals.clear();
+        materials.clear();
         carried.clear();
         held.clear();
         cacheTick = now;
@@ -689,6 +772,7 @@ public final class StockReserves extends SavedData {
     private void invalidate() {
         cacheTick = Long.MIN_VALUE;
         totals.clear();
+        materials.clear();
         carried.clear();
         held.clear();
     }
@@ -702,6 +786,19 @@ public final class StockReserves extends SavedData {
                         if (building instanceof StorageBuilding storage && storage.isValid()) {
                             total += storage.countItem(level, item);
                         }
+                    }
+                    return total;
+                });
+    }
+
+    /** As {@link #villageTotal}, without the food a player put in storage: that is eaten, never made into anything. */
+    public int villageMaterial(VillageManager village, ServerLevel level, Item item) {
+        refreshCache(level);
+        return materials.computeIfAbsent(village.getVillageId(), key -> new HashMap<>())
+                .computeIfAbsent(item, key -> {
+                    int total = 0;
+                    for (Building building : village.getBuildings()) {
+                        if (building instanceof StorageBuilding storage && storage.isValid()) total += storage.countMaterial(level, item);
                     }
                     return total;
                 });

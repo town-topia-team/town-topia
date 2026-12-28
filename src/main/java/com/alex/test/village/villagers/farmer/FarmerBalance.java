@@ -92,8 +92,8 @@ public final class FarmerBalance {
     }
 
     /**
-     * Strokes of time each farm action takes at each skill band, the same for all three.
-     * Farmland harvests show fewer, slower pulls in that time ({@link #harvestStrokes}).
+     * Strokes of time each farm action takes at each skill band, the same for all three. How many moves
+     * the farmer shows in that time is up to {@link com.alex.test.animation.FarmShow}.
      */
     public static int animationStrokes(int level) {
         int skill = Math.clamp(level, 1, MAX_LEVEL);
@@ -122,48 +122,6 @@ public final class FarmerBalance {
         return VillagerAnimationState.WORK_BLEND_TICKS + ANIMATION_FINISH_TICKS
                 + (int) Math.ceil(animationStrokes(level) * TILL_CLIP_TICKS
                 / Math.max(1.0, toolSpeed));
-    }
-
-    /** Finish the requested full loops before the job changes the block and returns to idle. */
-    public static float animationSpeed(VillagerAnimationState animation, int actionTicks,
-                                       int level) {
-        if (animation == VillagerAnimationState.HARVEST) return harvestClipSpeed(actionTicks);
-        int playbackTicks = Math.max(1, actionTicks
-                - VillagerAnimationState.WORK_BLEND_TICKS - ANIMATION_FINISH_TICKS);
-        return animationStrokes(level) * VillagerAnimationState.cycleTicks(animation)
-                / (float) playbackTicks;
-    }
-
-    /**
-     * About how fast the farmland harvest clips (farmer_harvest_yank / _pluck) play. At the
-     * tool's pace (1x to 1.4x) their quick tugs read as jerky, so the same job time is filled
-     * with fewer, slower pulls instead: the job takes as long as before, only the stroke count
-     * changes (see {@link #harvestStrokes}).
-     */
-    public static final float HARVEST_CLIP_PACE = 0.65f;
-
-    /**
-     * Whole harvest pulls that fill a job of {@code actionTicks} at about
-     * {@link #HARVEST_CLIP_PACE}, the blend in included: 4 for a new farmer with a wooden hoe
-     * (was 6), 1 to 3 with better hoes and skill. Never fewer than one.
-     */
-    public static int harvestStrokes(int actionTicks) {
-        int window = Math.max(1, actionTicks - ANIMATION_FINISH_TICKS);
-        int cycle = Math.max(1, VillagerAnimationState.cycleTicks(VillagerAnimationState.HARVEST));
-        return Math.max(1, Math.round((window * HARVEST_CLIP_PACE
-                - VillagerAnimationState.WORK_BLEND_TICKS) / cycle));
-    }
-
-    /**
-     * Clip speed for {@link #harvestStrokes} pulls: GeckoLib scales the blend in by the clip
-     * speed too, so blend and pulls together end {@link #ANIMATION_FINISH_TICKS} before the
-     * job does. 0.47x to 0.84x over every level and tool, by how the pulls round (was 1x to 1.4x).
-     */
-    public static float harvestClipSpeed(int actionTicks) {
-        int window = Math.max(1, actionTicks - ANIMATION_FINISH_TICKS);
-        int cycle = VillagerAnimationState.cycleTicks(VillagerAnimationState.HARVEST);
-        return (VillagerAnimationState.WORK_BLEND_TICKS + harvestStrokes(actionTicks) * cycle)
-                / (float) window;
     }
 
     /**

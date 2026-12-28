@@ -456,7 +456,7 @@ public final class AwayRun implements CatchUp {
                 eaters.add(new AwayEater(villager, mgr));
             }
             result = AwayHealth.live(level, mgr, book, day, eaters);
-            kitchen.afterMeals(day, result.meals.used, swapped);
+
         } catch (RuntimeException e) {
             // A bug of ours: this day's meals, hunger and health are skipped (any
             // part done before the throw stays), the other days go on.

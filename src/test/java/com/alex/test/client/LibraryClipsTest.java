@@ -52,7 +52,7 @@ class LibraryClipsTest {
     @Test
     void theTableNamesTheContractsClips() {
         Set<String> names = wanted().keySet();
-        assertEquals(28 + 16, names.size());     // 28 moves, 16 of them also on a chair (tools/library/CONTRACT.md)
+        assertEquals(32 + 20, names.size());     // 32 moves, 20 of them also on a chair (tools/library/CONTRACT.md)
         assertTrue(names.containsAll(Set.of("lib_browse", "lib_carry", "lib_calm", "lib_calm_sit", "lib_show_l", "lib_lean_r", "lib_shh_l", "lib_shh_l_sit")));
     }
 
@@ -128,6 +128,55 @@ class LibraryClipsTest {
                         assertEquals(0, off, key.endsWith("rotation") ? 3 : 0.5, entry.getKey() + (end ? " ends" : " begins") + " elsewhere than " + first + ": " + key);
                     }
                 }
+            }
+        }
+    }
+
+    /** Where a channel of the clip is, straight between its keys as GeckoLib goes. */
+    private static double[] at(Map<String, Object> channel, double time, String what) {
+        double[] last = null;
+        double from = 0;
+        for (var key : channel.entrySet()) {
+            double t = Double.parseDouble(key.getKey());
+            double[] here = numbers(key.getValue(), 3, what);
+            if (t >= time) {
+                if (last == null || t == time) return here;
+                double u = (time - from) / (t - from);
+                for (int i = 0; i < 3; i++) here[i] = last[i] + (here[i] - last[i]) * u;
+                return here;
+            }
+            last = here;
+            from = t;
+        }
+        return last;
+    }
+
+    /** Calm reading goes round and round: no jump and no sudden stop where it starts over. LIB_CALM_LATE is the same clip from its half on. */
+    @Test
+    void calmReadingLoopsWithoutASeam() throws IOException {
+        for (String sit : new String[]{"", "_sit"}) {
+            Map<String, Object> calm = object(object(clips().get("lib_calm" + sit)).get("bones")), late = object(object(clips().get("lib_calm_late" + sit)).get("bones"));
+            assertEquals(calm.keySet(), late.keySet());
+            for (String bone : calm.keySet()) for (var channel : object(calm.get(bone)).entrySet()) {
+                if (bone.equals("pick_item_r")) continue;
+                String what = "lib_calm" + sit + " " + bone + " " + channel.getKey();
+                Map<String, Object> a = object(channel.getValue()), b = object(object(late.get(bone)).get(channel.getKey()));
+                double most = channel.getKey().equals("rotation") ? 1.5 : 0.1;
+                for (int i = 0; i < 3; i++) {
+                    assertEquals(0, at(a, 16, what)[i] - at(a, 0, what)[i], 1e-3, what + " jumps where it starts over");
+                    assertEquals(at(a, 16, what)[i] - at(a, 15.95, what)[i], at(a, 0.05, what)[i] - at(a, 0, what)[i], most, what + " stops or starts there");
+                    assertEquals(0, at(b, 16, what)[i] - at(b, 0, what)[i], 1e-3, what + ", the late one, jumps where it starts over");
+                }
+                for (int tick = 0; tick < 320; tick++) for (int i = 0; i < 3; i++) {
+                    double off = at(a, (tick + 160) % 320 / 20.0, what)[i] - at(b, tick / 20.0, what)[i];
+                    assertEquals(0, channel.getKey().equals("rotation") ? Math.IEEEremainder(off, 360) : off, 0.15, what + " at " + tick);
+                }
+            }
+            List<Piece> end = book("lib_calm" + sit, END), start = book("lib_calm" + sit, 0), other = book("lib_calm_late" + sit, 160);
+            for (int i = 0; i < 3; i++) for (Piece p : new Piece[]{end.get(i), other.get(i)}) {
+                BookHold h = p.hold(), s = start.get(i).hold();
+                assertEquals(0, Math.abs(h.x - s.x) + Math.abs(h.y - s.y) + Math.abs(h.z - s.z), 1e-3, "the book, lib_calm" + sit);
+                assertEquals(1, Math.abs(h.turnX * s.turnX + h.turnY * s.turnY + h.turnZ * s.turnZ + h.turnW * s.turnW), 1e-3, "the book, lib_calm" + sit);
             }
         }
     }

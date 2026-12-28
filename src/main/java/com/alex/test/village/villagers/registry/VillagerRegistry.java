@@ -51,6 +51,7 @@ public final class VillagerRegistry {
             case MAGE -> com.alex.test.village.villagers.mage.MageProfession.createWorkActivity();
             case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterProfession.createWorkActivity();
             case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerProfession.createWorkActivity();
+            case SCULPTOR -> com.alex.test.village.villagers.sculptor.SculptorProfession.createWorkActivity();
             case CHILD -> ChildProfession.createWorkActivity();
             case NONE -> null;
         };
@@ -95,6 +96,7 @@ public final class VillagerRegistry {
             case MAGE -> com.alex.test.village.villagers.mage.MageProfession.hasImmediateWork(ctx);
             case RELIC_HUNTER -> com.alex.test.village.villagers.relichunter.RelicHunterProfession.hasImmediateWork(ctx);
             case CARTOGRAPHER -> com.alex.test.village.villagers.cartographer.CartographerProfession.hasImmediateWork(ctx);
+            case SCULPTOR -> com.alex.test.village.villagers.sculptor.SculptorProfession.hasImmediateWork(ctx);
             case CHILD -> ChildProfession.hasImmediateWork(ctx);
             case NONE -> false;
         };
@@ -123,7 +125,7 @@ public final class VillagerRegistry {
         return switch (profession) {
             case LUMBERJACK, FARMER, RANCHER, COOK, BLACKSMITH, BUTCHER, MINER,
                  BUILDER, BARD, DRUID, ENCHANTER, TEACHER, TRADESMAN, RELIC_HUNTER,
-                 CARTOGRAPHER, CHILD ->
+                 CARTOGRAPHER, SCULPTOR, CHILD ->
                     // Civilian work hours end at each villager's own end-of-work
                     // time (see EveningSchedule), before the world's night.
                     VillagerBrain.isWorkHours(ctx);

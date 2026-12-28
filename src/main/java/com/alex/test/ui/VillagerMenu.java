@@ -4,16 +4,21 @@ import com.alex.test.DynamicVillages;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.entity.inventory.InventoryManager;
 import com.alex.test.entity.inventory.VillagerInventoryContainer;
+import com.alex.test.network.BuildOrderPayloads;
+import com.alex.test.village.VillageManager;
 import com.alex.test.village.brain.PersonalityTraits;
 import com.alex.test.village.brain.WorkJournal;
 import com.alex.test.village.stats.HungerSystem;
 import com.alex.test.village.stats.VillagerSkills;
 import com.alex.test.village.stats.WellbeingSystem;
+import com.alex.test.village.villagers.builder.project.BuildStatus;
+import com.alex.test.village.villagers.builder.project.HeldUp;
 import com.alex.test.village.villagers.core.Profession;
 import com.alex.test.village.villagers.core.ProfessionSkill;
 import com.alex.test.village.villagers.registry.VillagerJobManager;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
@@ -45,7 +50,9 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
     private static final int DATA_WORK_REASON = STAT_COUNT * 2;
     /** Then the one item the reason is about (round E): item registry id + 1, 0 = none. Sent as a short. */
     private static final int DATA_WORK_ITEM = DATA_WORK_REASON + 1;
-    private static final int DATA_COUNT = DATA_WORK_ITEM + 1;
+    /** Then what its last meals do to its happiness ({@code MealVariety.note}; 0 = nothing to say). */
+    private static final int DATA_MEALS = DATA_WORK_ITEM + 1;
+    private static final int DATA_COUNT = DATA_MEALS + 1;
     private static final int GUARD_INVENTORY_OFFSET = 23;
     private static final int VILLAGER_SLOT_X = 48;
     /** Must equal VillagerScreen.VILLAGER_SLOT_Y (the screen draws the squares, these are the real slots). */
@@ -56,6 +63,9 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
     private final List<ProfessionSkill> professionSkills;
     /** What the villager is doing or waiting for, in a few words; empty for jobs that do not say. */
     private final String workNote;
+    /** The Builder's order that waits, as it was when the screen opened: its name and what it waits for; "" and null without one. */
+    private final String heldOrder;
+    @Nullable private final BuildStatus heldStatus;
     /** A grown child's favourite job from school (NONE without one): its skill tile gets a heart. */
     private final Profession favouriteJob;
     /** Levels school put it ahead in that job. */
@@ -93,6 +103,9 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
         this.villager = villager;
         this.professionSkills = List.copyOf(villager.getProfessionSkills());
         this.workNote = workNote(villager);
+        HeldUp held = heldUp(villager);
+        this.heldOrder = held == null ? "" : held.order().name;
+        this.heldStatus = held == null ? null : held.order().status;
         Profession favourite = villager.schoolFavouriteJob();
         this.favouriteJob = favourite != null ? favourite : Profession.NONE;
         this.favouriteHeadStart = favourite != null ? villager.schoolHeadStart() : 0;
@@ -141,6 +154,9 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
         }
         this.professionSkills = List.copyOf(skills);
         this.workNote = none ? "" : buffer.readUtf(256);
+        boolean held = !none && buffer.readBoolean();
+        this.heldOrder = held ? buffer.readUtf(64) : "";
+        this.heldStatus = held ? BuildOrderPayloads.readStatus(buffer) : null;
         this.favouriteJob = none ? Profession.NONE : Profession.fromNetworkId(buffer.readVarInt());
         this.favouriteHeadStart = none ? 0 : buffer.readVarInt();
         this.favouritePending = !none && buffer.readBoolean();
@@ -182,6 +198,13 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
             buffer.writeVarInt(skill.level());
         }
         buffer.writeUtf(workNote(villager), 256);
+        HeldUp held = heldUp(villager);
+        buffer.writeBoolean(held != null);
+        if (held != null) {
+            String name = held.order().name;
+            buffer.writeUtf(name.length() > 64 ? name.substring(0, 64) : name, 64);
+            buffer.writeNbt(held.order().status.save());
+        }
         Profession favourite = villager.schoolFavouriteJob();
         buffer.writeVarInt((favourite != null ? favourite : Profession.NONE).ordinal());
         buffer.writeVarInt(favourite != null ? Math.max(0, villager.schoolHeadStart()) : 0);
@@ -195,6 +218,15 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
         WorkJournal.write(buffer, WorkJournal.read(villager, villager.level().getDayTime()));
         WorkJournal.writeGood(buffer, WorkJournal.readGood(villager, villager.level().getDayTime()));
         buffer.writeBoolean(mayReadLogs(player));
+    }
+
+    /** A Builder's order that waits for something; null for anybody else. */
+    @Nullable
+    private static HeldUp heldUp(NpcEntity villager) {
+        if (villager.getProfession() != Profession.BUILDER || !(villager.level() instanceof ServerLevel level)) return null;
+        VillageManager village = villager.resolveVillageManager(level);
+        return village == null ? null
+                : HeldUp.of(level.getServer(), village.getVillageId(), level.dimension().location().toString());
     }
 
     /** Who may read a villager's raw diary (the Logs tab): players allowed cheats. Asked again on every request. */
@@ -229,6 +261,7 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
                     case 4, 5, 6, 7 -> 100;
                     case DATA_WORK_REASON -> villager.workReason().ordinal();
                     case DATA_WORK_ITEM -> workItemId(villager);
+                    case DATA_MEALS -> villager.getBrainData().getInt(com.alex.test.village.stats.VillagerStats.TAG_MEAL_NOTE);
                     default -> 0;
                 };
             }
@@ -291,8 +324,19 @@ public class VillagerMenu extends AbstractContainerMenu implements NpcUiMenu {
     }
     public List<ProfessionSkill> getProfessionSkills() { return professionSkills; }
     public String getWorkNote() { return workNote; }
+
+    /** The name of the Builder's order that waits, and {@link #getHeldStatus() what for}. */
+    public String getHeldOrder() { return heldOrder; }
+
+    /** What the Builder's order waits for, as when the screen opened; null when the reason shown now is another one. */
+    @Nullable
+    public BuildStatus getHeldStatus() {
+        return heldStatus == null || HeldUp.reason(heldStatus) != getWorkReason() ? null : heldStatus;
+    }
     public List<WorkJournal.Line> getDiary() { return diary; }
     public List<WorkJournal.Good> getGoodDays() { return goodDays; }
+    /** What its last meals do to its happiness ({@code MealVariety.note}; 0 = nothing to say). */
+    public int getMealNote() { return statsData.get(DATA_MEALS); }
     /** Why the villager is not working now (live; NONE while it is fine). */
     public com.alex.test.village.brain.WorkReason getWorkReason() {
         return com.alex.test.village.brain.WorkReason.byId(statsData.get(DATA_WORK_REASON));

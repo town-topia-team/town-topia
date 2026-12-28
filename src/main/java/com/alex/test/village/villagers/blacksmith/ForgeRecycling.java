@@ -34,7 +34,13 @@ public final class ForgeRecycling {
     private static final String KEY_DAMAGE = "dv_recycle_damage";
 
     /** What one item was made from: {@code count} of {@code material}, plus netherite scrap. */
-    public record Salvage(Item material, int count, int netheriteScrap) {}
+    public record Salvage(Item material, int count, int netheriteScrap) {
+
+        /** Wood and stone: a plank comes back at best, so these are broken up only when there is nothing better to make. */
+        public boolean cheap() {
+            return material == Items.OAK_PLANKS || material == Items.COBBLESTONE;
+        }
+    }
 
     private static final Map<Item, Salvage> TABLE = Map.ofEntries(
             // stone tools -> cobblestone
@@ -121,10 +127,11 @@ public final class ForgeRecycling {
     /**
      * True once a stamped tool has sat unused for a day. Wear that changed since
      * the stamp means somebody took it and worked with it -- claimed -- so it
-     * stays. Enchanted items are never eligible.
+     * stays. Enchanted items are never eligible, nor what a player gave a name.
      */
     public static boolean isRecyclable(ItemStack stack, long gameTime) {
         if (stack.isEmpty() || stack.isEnchanted() || salvageOf(stack.getItem()) == null) return false;
+        if (stack.has(DataComponents.CUSTOM_NAME)) return false;
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null) return false;
         CompoundTag tag = data.getUnsafe();

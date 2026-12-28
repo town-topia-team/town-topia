@@ -21,7 +21,7 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 /**
- * What far villagers set moving, moved too (round 7): arrows, bolts and healing orbs they shoot,
+ * What far villagers set moving, moved too (round 7): arrows, bolts and healing bottles they shoot or throw,
  * animals they lead, and creatures they kill (so those finish dying). Past the simulation
  * distance Minecraft runs none of these: an arrow hung in the air, a led animal stood while its
  * villager walked on, a killed zombie lay there half dead. Once a level tick from
