@@ -2,30 +2,56 @@ package com.alex.test.village.raid.toller;
 
 /** What the Toller's body is doing, chosen by the server. The clips are made by tools/toller (never edited by hand). */
 public enum TollerClip {
-    IDLE("idle", 80, true),
-    TOLL("toll", TollClock.LENGTH, false),
-    CLANG("clang", 60, false),
-    CLANG_PERFECT("clang_perfect", 100, false),
-    WALK("walk", 2 * TollClock.BEAT, true),
-    SINK("sink", 3 * TollClock.BEAT, false),
-    RISE("rise", 3 * TollClock.BEAT, false),
+    IDLE("idle", TollerAct.ONE, 80, true),
+    TOLL("toll", TollerAct.ONE, TollerAct.ONE.length(), false),
+    CLANG("clang", TollerAct.ONE, 60, false),
+    CLANG_PERFECT("clang_perfect", TollerAct.ONE, 100, false),
+    WALK("walk", TollerAct.ONE, TollerAct.ONE.beats(2), true),
+    SINK("sink", TollerAct.ONE, TollerAct.ONE.beats(3), false),
+    RISE("rise", TollerAct.ONE, TollerAct.ONE.beats(3), false),
     /** Out of the ground for the first time. */
-    CLIMB("climb", 6 * TollClock.BEAT, false),
+    CLIMB("climb", TollerAct.ONE, TollerAct.ONE.beats(6), false),
     /** The fourth wrong note: down on one knee, a last look at who struck it, and the ground takes him. */
-    BEATEN("beaten", 5 * TollClock.BEAT, false),
+    BEATEN("beaten", TollerAct.ONE, TollerAct.ONE.beats(5), false),
     /** Half the way is his: one toll nobody can stop, and he laughs. */
-    WON("won", 5 * TollClock.BEAT, false),
+    WON("won", TollerAct.ONE, TollerAct.ONE.beats(5), false),
     /** The staff drawn back over his shoulder, then swept through before him ({@link TollerBlows#FALLS}). */
-    STRIKE("strike", 2 * TollClock.BEAT, false),
+    STRIKE("strike", TollerAct.ONE, TollerAct.ONE.beats(2), false),
     /** A finger taps the bell, and a pale ring flies from it. */
-    BOLT("bolt", 2 * TollClock.BEAT, false),
+    BOLT("bolt", TollerAct.ONE, TollerAct.ONE.beats(2), false),
     /** The other toll: he strikes the staff on the ground first, and if nobody stops him a ring runs out from it ({@link TollerWave}). */
-    WAVE("wave", TollClock.LENGTH, false);
+    WAVE("wave", TollerAct.ONE, TollerAct.ONE.length(), false),
 
-    /** That toll sounds so far into {@link #WON}. */
-    public static final int WON_RINGS = 2 * TollClock.BEAT;
-    /** He looks up at who struck it from here to here in {@link #BEATEN}. */
-    public static final int LAST_LOOK = 42, LAST_LOOK_ENDS = 62;
+    /** Act two begins: the fourth wrong note tears the bell off his staff, and he goes on with it on its chain. */
+    TEAR("tear", TollerAct.TWO, TollerAct.TWO.beats(4), false),
+    /** The same without a fourth wrong note: halfway he tears it off himself. */
+    TEAR_OWN("tear_own", TollerAct.TWO, TollerAct.TWO.beats(4), false),
+    CHAIN_IDLE("chain_idle", IDLE, TollerAct.TWO.beats(4), true),
+    CHAIN_WALK("chain_walk", WALK, TollerAct.TWO.beats(2), true),
+    /** Both tolls on the chain: it hangs still before him, at knee height, from two to three beats in. */
+    CHAIN_TOLL("chain_toll", TOLL, TollerAct.TWO.length(), false),
+    CHAIN_WAVE("chain_wave", WAVE, TollerAct.TWO.length(), false),
+    CHAIN_CLANG("chain_clang", CLANG, TollerAct.TWO.beats(3), false),
+    CHAIN_CLANG_PERFECT("chain_clang_perfect", CLANG_PERFECT, TollerAct.TWO.beats(5), false),
+    /** His blows with the bell on its chain ({@link TollerChainBlows}): once round him, straight ahead, and the ring for those out of reach. */
+    CHAIN_SWEEP("chain_sweep", STRIKE, TollerAct.TWO.beats(3), false),
+    CHAIN_SLAM("chain_slam", STRIKE, TollerAct.TWO.beats(3), false),
+    CHAIN_BOLT("chain_bolt", BOLT, TollerAct.TWO.beats(3), false),
+    /** The bell thrown high on its chain; it falls where somebody stood, and sticks ({@link TollerFall}). */
+    CHAIN_FALL("chain_fall", TollerAct.TWO, TollerAct.TWO.beats(TollerFall.BEATS), false),
+    /** The bell flung straight at somebody, who is hauled to his feet; he goes under the ground, and bursts out behind somebody ({@link TollerCatch}). */
+    CHAIN_CATCH("chain_catch", TollerAct.TWO, TollerAct.TWO.beats(TollerCatch.BEATS), false),
+    CHAIN_BELOW("chain_below", TollerAct.TWO, TollerAct.TWO.beats(TollerCatch.UNDER_BEATS), false),
+    CHAIN_BURST("chain_burst", TollerAct.TWO, TollerAct.TWO.beats(TollerCatch.BURST_BEATS), false),
+    CHAIN_SINK("chain_sink", SINK, TollerAct.TWO.beats(3), false),
+    CHAIN_RISE("chain_rise", RISE, TollerAct.TWO.beats(3), false),
+    /** The last wrong note: the bell bursts, and he kneels with the empty chain in his hands. */
+    CHAIN_BEATEN("chain_beaten", BEATEN, TollerAct.TWO.beats(7), false),
+    /** The bell goes round over his head and down before him. */
+    CHAIN_WON("chain_won", WON, TollerAct.TWO.beats(7), false);
+
+    /** So far into either tearing off his staff stands by itself. */
+    public static final int STAFF_LEFT = 17;
 
     /** The shove is laid over the start of a toll and never chosen on its own: the toll goes on under it. */
     static final String SHOVE = "shove";
@@ -34,21 +60,58 @@ public enum TollerClip {
     static final int SHOVE_FROM = 4;
     /** The walk is mixed out of these by how fast he goes and whether something hangs low over him. */
     static final String TREAD = "tread", DUCK = "duck", DUCK_TREAD = "duck_tread";
+    /** Act two's own ones are called so. */
+    private static final String SECOND = "chain_";
 
     private static final TollerClip[] ALL = values();
 
     private final String id;
+    private final TollerClip kin;
+    private final TollerAct act;
     private final int ticks;
     private final boolean loop;
 
-    TollerClip(String id, int ticks, boolean loop) {
+    TollerClip(String id, TollerAct act, int ticks, boolean loop) {
         this.id = id;
+        this.kin = this;
+        this.act = act;
         this.ticks = ticks;
         this.loop = loop;
     }
 
+    /** What act two has in place of {@code kin}. */
+    TollerClip(String id, TollerClip kin, int ticks, boolean loop) {
+        this.id = id;
+        this.kin = kin;
+        this.act = TollerAct.TWO;
+        this.ticks = ticks;
+        this.loop = loop;
+    }
+
+    /** The move of act one this one stands for; itself when it is one, or has none. The rules are the same for both: ask by this. */
+    public TollerClip kin() {
+        return kin;
+    }
+
+    /** The same move as he does it in that act; itself when that act has none of its own. */
+    TollerClip as(TollerAct act) {
+        if (this.act == act) return this;
+        for (TollerClip clip : ALL) if (clip.kin == kin && clip.act == act) return clip;
+        return this;
+    }
+
+    /** One of the walk's three others, by its name in act one. */
+    String mixed(String name) {
+        return act == TollerAct.TWO ? SECOND + name : name;
+    }
+
     public String id() {
         return id;
+    }
+
+    /** Whose beat it keeps. */
+    public TollerAct act() {
+        return act;
     }
 
     public int ticks() {
@@ -61,17 +124,46 @@ public enum TollerClip {
 
     /** His bell was struck and he is reeling. */
     public boolean isStruck() {
-        return this == CLANG || this == CLANG_PERFECT || this == BEATEN;
+        return kin == CLANG || kin == CLANG_PERFECT || kin == BEATEN || this == TEAR;
     }
 
-    /** One of his two tolls: the bell hangs open for a beat, and a blow on it stops him. */
+    /** The bell comes off his staff. */
+    public boolean isTear() {
+        return this == TEAR || this == TEAR_OWN;
+    }
+
+    /** So far into it the bell is off and the crook split. */
+    public int splits() {
+        return this == TEAR_OWN ? 26 : 8;
+    }
+
+    /** That toll nobody can stop sounds so far into {@link #WON}. */
+    public int wonRings() {
+        return act.beats(2);
+    }
+
+    /** Beaten, he looks up at who struck it from here on, and until {@link #lastLookEnds}. */
+    int lastLook() {
+        return act == TollerAct.TWO ? 53 : 42;
+    }
+
+    int lastLookEnds() {
+        return act == TollerAct.TWO ? 73 : 62;
+    }
+
+    /** The bell is open to a blow for a while of it, and one then stops him: one of his two tolls, or the Falling Bell. */
     public boolean isToll() {
-        return this == TOLL || this == WAVE;
+        return kin == TOLL || kin == WAVE || this == CHAIN_FALL;
+    }
+
+    /** When it is open to one. */
+    TollerWindow window() {
+        return this == CHAIN_FALL ? TollerFall.WINDOW : act;
     }
 
     /** He is going into the ground or coming out of it: nobody reaches the bell. */
     public boolean isInGround() {
-        return this == SINK || this == RISE || this == CLIMB;
+        return kin == SINK || kin == RISE || this == CLIMB || this == CHAIN_BELOW || this == CHAIN_BURST;
     }
 
     static TollerClip byIndex(int index) {

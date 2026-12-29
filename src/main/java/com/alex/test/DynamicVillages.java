@@ -186,6 +186,17 @@ public class DynamicVillages {
                             .noSummon()
                             .build("toller_bolt"));
 
+    /** The staff he leaves standing in the ground when his bell tears off. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.TollerStaff>> TOLLER_STAFF =
+            ENTITY_TYPES.register("toller_staff",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.toller.TollerStaff>of(
+                                    com.alex.test.village.raid.toller.TollerStaff::new, MobCategory.MISC)
+                            .sized(0.3F, 2.4F)
+                            .clientTrackingRange(10)
+                            .updateInterval(Integer.MAX_VALUE)
+                            .noSummon()
+                            .build("toller_staff"));
+
     /** A stand-in showing the Mini Merchant model; spawned by /villager preview minimerchant. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.entity.MiniMerchantPreview>> MINI_MERCHANT_PREVIEW =
             ENTITY_TYPES.register("mini_merchant_preview",

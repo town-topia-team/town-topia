@@ -7,6 +7,8 @@ public final class TollerDefence {
     static final double GUARD_REACH = 12, ARCHER_REACH = 20;
     /** Round him: so far out (blocks), so many at most, and so many of them before him. */
     static final double RING_NEAR = 4, RING_FAR = 5;
+    /** In act two out of the reach of the bell on its chain; they run in for a try and back. */
+    static final double RING_SECOND = 7;
     static final int RING_MOST = 6, RING_BEFORE = 3;
     /** Under this share of its health a defender stays out of his reach. */
     static final float BACKS_OUT = 1 / 3F;
@@ -27,6 +29,10 @@ public final class TollerDefence {
     /** {@code luck}: 0 to 1. */
     static boolean strikesTrue(int inReach, float luck) {
         return luck < chance(inReach);
+    }
+
+    static double ring(TollerAct act) {
+        return act == TollerAct.TWO ? RING_SECOND : (RING_NEAR + RING_FAR) / 2;
     }
 
     public static boolean isFit(float health, float most) {

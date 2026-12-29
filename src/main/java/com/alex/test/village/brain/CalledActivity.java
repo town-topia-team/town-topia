@@ -60,6 +60,8 @@ public final class CalledActivity extends Activity {
     private long stoodSince;
     private boolean stoodBefore;
     private boolean wake, over, leftBehind;
+    /** Stands still on its way while his bell tears off. */
+    private boolean waits;
     /** The defender who has its arms round it (or stands before it, without room behind), and until when. */
     @Nullable private NpcEntity holder;
     private long heldUntil;
@@ -208,7 +210,7 @@ public final class CalledActivity extends Activity {
     private VillagerAnimations.State clip() {
         return switch (phase) {
             case SNAP -> CalledClips.SNAP;
-            case WALK -> CalledClips.WALK;
+            case WALK -> waits ? CalledClips.BOW : CalledClips.WALK;
             case HELD -> armsRound ? CalledClips.STRUGGLE : CalledClips.BOW;
             case BOW -> CalledClips.BOW;
             case KNEEL -> CalledClips.KNEEL;
@@ -270,7 +272,19 @@ public final class CalledActivity extends Activity {
                 if (gone >= BODY_TURNS) turnTo(npc, toller, 9);
                 if (gone >= CalledClips.SNAP_TICKS) begin(ctx, isBefore(npc, toller) ? Phase.BOW : Phase.WALK);
             }
-            case WALK -> walk(ctx, toller, now, gone);
+            case WALK -> {
+                if (waits != toller.clip().isTear()) {
+                    waits = !waits;
+                    ctx.model().stopMoving();
+                    stoodAt = null;
+                    aim = null;
+                }
+                if (waits) {
+                    since++;
+                    npc.getNavigation().stop();
+                    turnTo(npc, toller, 6);
+                } else walk(ctx, toller, now, gone);
+            }
             case HELD -> {
                 npc.getNavigation().stop();
                 float before = npc.getYRot();

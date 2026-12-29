@@ -70,7 +70,7 @@ public final class TollerGuards {
     void tick() {
         round.values().removeIf(one -> !one.npc.isAlive() || one.npc.isRemoved() || one.npc.knockedDown() != null);
         if (Float.isNaN(heading)) heading = toller.getYRot();
-        else if (toller.clip() == TollerClip.WALK) heading = Mth.approachDegrees(heading, toller.getYRot(), TURNS);
+        else if (toller.clip().kin() == TollerClip.WALK) heading = Mth.approachDegrees(heading, toller.getYRot(), TURNS);
     }
 
     public Collection<NpcEntity> all() {
@@ -144,8 +144,8 @@ public final class TollerGuards {
         for (Tag one : tag.getList("holds", Tag.TAG_COMPOUND)) held.put(((CompoundTag) one).getUUID("by"), ((CompoundTag) one).getUUID("one"));
     }
 
-    private static double out(NpcEntity npc) {
-        return shoots(npc) || npc.getProfession() == Profession.MAGE ? SHOOTS_FROM : (TollerDefence.RING_NEAR + TollerDefence.RING_FAR) / 2;
+    private double out(NpcEntity npc) {
+        return shoots(npc) || npc.getProfession() == Profession.MAGE ? SHOOTS_FROM : TollerDefence.ring(toller.act());
     }
 
     private static boolean shoots(NpcEntity npc) {
@@ -162,7 +162,7 @@ public final class TollerGuards {
         Place mine = round.get(npc.getUUID());
         if (mine == null) return null;
         float way = TollerDefence.placeInRing(mine.number);
-        for (double out : new double[] {out(npc), TollerDefence.RING_NEAR - 0.6}) {
+        for (double out : new double[] {out(npc), TollerDefence.ring(toller.act()) - 1.1}) {
             for (float aside : ASIDE) {
                 Vec3 at = spot(npc, way + aside, out);
                 for (int up : new int[] {0, 1, -1, 2, -2}) {
@@ -220,13 +220,33 @@ public final class TollerGuards {
         if (near.isEmpty()) return;
         boolean isTrue = TollerDefence.strikesTrue(near.size(), level.random.nextFloat());
         // A true one falls after the best moment, which is left to the players; the other after the bell has rung.
-        double at = isTrue ? TollClock.PERFECT_UNTIL + 1 + level.random.nextInt(11) : TollClock.RINGS + 2 + level.random.nextInt(4);
+        TollerAct act = toller.clip().act();
+        double at = isTrue ? act.perfectUntil() + 1 + level.random.nextInt(act.beat() * 11 / 20) : act.rings() + 2 + level.random.nextInt(4);
         tries = near.get(level.random.nextInt(near.size()));
-        blow = new Try(level.getGameTime() + Math.round(TollClock.elapsedAt(at, first)), isTrue);
+        blow = new Try(level.getGameTime() + Math.round(TollClock.elapsedAt(act, at, first)), isTrue);
+    }
+
+    /** The bell he has thrown will come down there: one chance at it as at a toll, once it sticks. */
+    void fallen(ServerLevel level, Vec3 spot) {
+        tries = null;
+        blow = null;
+        List<NpcEntity> near = new ArrayList<>();
+        for (Place one : round.values()) {
+            if (isAble(one.npc) && !shoots(one.npc) && one.npc.position().distanceToSqr(spot) <= TollerDefence.GUARD_REACH * TollerDefence.GUARD_REACH) near.add(one.npc);
+        }
+        if (near.isEmpty()) return;
+        boolean isTrue = TollerDefence.strikesTrue(near.size(), level.random.nextFloat());
+        double from = TollerFall.WINDOW.perfectUntil() + 10, at = isTrue ? from + level.random.nextInt(25) : TollerFall.OUT + 1 + level.random.nextInt(2);
+        tries = near.get(level.random.nextInt(near.size()));
+        blow = new Try(level.getGameTime() + Math.round(at - TollerFall.AIMED), isTrue);
+    }
+
+    private boolean isAble(NpcEntity npc) {
+        return !isHolding(npc) && TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth()) && npc.getProfession() != Profession.MAGE;
     }
 
     private boolean isInReach(NpcEntity npc) {
-        if (isHolding(npc) || !TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth()) || npc.getProfession() == Profession.MAGE) return false;
+        if (!isAble(npc)) return false;
         double reach = shoots(npc) ? TollerDefence.ARCHER_REACH : TollerDefence.GUARD_REACH;
         return npc.distanceToSqr(toller) <= reach * reach && toller.hasLineOfSight(npc)
                 && (!shoots(npc) || ArcherBowUtils.findPlainArrowSlot(npc.getInventory()) >= 0);

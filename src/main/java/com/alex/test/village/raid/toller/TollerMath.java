@@ -11,8 +11,8 @@ public final class TollerMath {
     public static final double BELL_WIDTH = 0.85, BELL_HEIGHT = 0.95;
     /** A strike is good this much (blocks) beyond the player's own reach: both moved while the word was on its way. */
     static final double REACH_SPARE = 1.0;
-    /** Until here (clip time) a toll struck too early is broken off for the shove; later his swing itself does the pushing. */
-    static final double SHOVE_UNTIL = 24;
+    /** Until here (clip time) a toll of act one struck too early is broken off for the shove; later his swing itself does the pushing. */
+    static final double SHOVE_UNTIL = TollerAct.ONE.shoveUntil();
     static final double SHOVE_PUSH = 0.7, SHOVE_LIFT = 0.33;
 
     private TollerMath() {}

@@ -338,6 +338,18 @@ public final class TollerWalk {
         return blocks;
     }
 
+    /** Whether a raider's way to his goal goes on from there: he came up at that place behind somebody. */
+    public boolean isOnWay(ServerLevel level, BlockPos feet) {
+        BlockPos to = goal(level);
+        NavGraph graph = village.getGraph();
+        RouteRules rules = map.rulesNow(level);
+        if (to == null || graph == null || rules == null) return false;
+        for (NavNode node : graph.nodesInBox(feet, 0, 1)) {
+            if (node.isRoutable() && !node.portal && !node.climb && rules.mayEnter(node) && RaiderMapWalk.raiderReaches(graph, rules, node.feetPos(), to, RISE_TILES)) return true;
+        }
+        return false;
+    }
+
     private static boolean isRoomToRise(ServerLevel level, NavNode node, RouteRules rules) {
         if (!node.isRoutable() || node.portal || node.climb || !rules.mayEnter(node)) return false;
         BlockPos feet = node.feetPos();

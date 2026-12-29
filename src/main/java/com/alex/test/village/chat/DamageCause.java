@@ -303,6 +303,21 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
         if (source.is(Toller.STAFF)) {
             return v -> Tr.c("chat.dynamicvillages.damage.toller_staff", "%s was hit by the Toller's staff", v);
         }
+        if (source.is(Toller.SWEEP)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_sweep", "%s was hit by the Toller's bell on its chain", v);
+        }
+        if (source.is(Toller.FALL)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_fall", "%s was under the Toller's bell when it fell", v);
+        }
+        if (source.is(Toller.CATCH)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_catch", "%s was caught by the Toller's bell and dragged along", v);
+        }
+        if (source.is(Toller.BURST)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_burst", "%s was hit by the Toller as he burst out of the ground", v);
+        }
+        if (source.is(Toller.SLAM)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_slam", "%s was hit by the falling bell of the Toller", v);
+        }
         if (source.is(Toller.RING)) {
             return v -> Tr.c("chat.dynamicvillages.damage.toller_ring", "%s was hit by the ring of the Toller's bell", v);
         }

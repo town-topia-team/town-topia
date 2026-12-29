@@ -6,6 +6,7 @@ import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.raid.toller.CalledClips;
 import com.alex.test.village.raid.toller.Toller;
+import com.alex.test.village.raid.toller.TollerClip;
 import com.alex.test.village.raid.toller.TollerDefence;
 import com.alex.test.village.raid.toller.TollerGuards;
 import com.alex.test.village.raid.toller.TollerWave;
@@ -415,7 +416,7 @@ public final class TollerGuardActivity extends Activity {
             swung = true;
             npc.startAttackAnimation(SWING);
         }
-        if (left == 0 && off <= REACHES && Math.abs(toller.getY() - npc.getY()) < 2.5) toller.struckBy(npc, mine.isTrue());
+        if (left == 0 && off <= REACHES && (toller.clip() == TollerClip.CHAIN_FALL ? Math.abs(bell.y - npc.getY()) < 3 : Math.abs(toller.getY() - npc.getY()) < 2.5)) toller.struckBy(npc, mine.isTrue());
         return true;
     }
 

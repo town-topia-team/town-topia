@@ -16,8 +16,34 @@ public final class TollerRules {
     /** Ticks after a CLANG in which a blow does all it can; and after a perfect one. */
     public static final int STAGGER = 60, STAGGER_PERFECT = 100;
     static final float OUTSIDE = 0.05F, PLAYER = 2;
+    /** Health of one with more than one act (step 2 on), for one player. */
+    static final double HEALTH = 80;
+
+    /** Act two: he has won after so long (ticks); no CLANG stops that clock. Act one may end a few steps from the bell in a small village: there he fights on before it. */
+    public static final int SECOND_LASTS = 100 * 20;
+    /** Blocks a beat then, and in about so many beats of walking he would be at the bell. */
+    static final double SECOND_LEAST = 0.6, SECOND_MOST = 0.8;
+    private static final int SECOND_WALKS = 30;
 
     private TollerRules() {}
+
+    /** Blocks a beat in act two, with so many left to the bell. */
+    public static double secondStep(double left) {
+        return Math.max(SECOND_LEAST, Math.min(SECOND_MOST, left / SECOND_WALKS));
+    }
+
+    /** The bar of a raid of more than one act: how many plates are cracked and his health (0 to 1) in the one number a bar has. */
+    public static float barOf(int notes, double health) {
+        return (float) ((notes + 0.9 * Math.max(0, Math.min(1, health))) / (TollerMath.CLANGS + 1));
+    }
+
+    public static int notesIn(float bar) {
+        return Math.min(TollerMath.CLANGS, (int) (bar * (TollerMath.CLANGS + 1) + 0.02));
+    }
+
+    public static double healthIn(float bar) {
+        return Math.max(0, Math.min(1, (bar * (TollerMath.CLANGS + 1) - notesIn(bar)) / 0.9));
+    }
 
     /**
      * The shortest way to the bell he looks for when he rises, by how far from it the village's houses reach (blocks). His two
@@ -47,6 +73,12 @@ public final class TollerRules {
     /** His health for so many players near him: a fifth more for each beyond the first. Used from step 2 on. */
     public static double health(double alone, int players) {
         return alone * (1 + 0.2 * Math.max(0, players - 1));
+    }
+
+    /** What is left of his health after such a blow: act one cannot take him under two thirds, act two not under one third. That is for act three. */
+    static float left(float health, float most, float hurt, TollerAct act) {
+        float least = most * (act == TollerAct.TWO ? 1 : 2) / 3;
+        return Math.min(health, Math.max(least, health - Math.max(0, hurt)));
     }
 
     /** What a blow on him (not the bell) takes from his health; used from step 2 on. {@code sinceClang}: ticks, below 0 when there was none. */

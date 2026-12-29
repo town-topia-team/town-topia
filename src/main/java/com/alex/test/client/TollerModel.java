@@ -5,6 +5,8 @@ import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerMath;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import software.bernie.geckolib.animation.AnimationState;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.constant.DataTickets;
@@ -14,10 +16,10 @@ import software.bernie.geckolib.model.data.EntityModelData;
 /** The Toller's model, skins (one for each crack in the bell) and clips, all written by tools/toller/TollerBuild.java. */
 public final class TollerModel extends GeoModel<Toller> {
 
-    private static final ResourceLocation GEO = file("geo/entity/toller.geo.json");
+    static final ResourceLocation GEO = file("geo/entity/toller.geo.json");
     private static final ResourceLocation CLIPS = file("animations/entity/toller.animation.json");
-    private static final ResourceLocation[] SKINS = new ResourceLocation[TollerMath.CLANGS + 1];
-    private static final int CHAINS = 8;
+    /** Whole, four cracks, and in act two a piece more missing each time. */
+    static final ResourceLocation[] SKINS = new ResourceLocation[2 * TollerMath.CLANGS + 1];
     /** Furthest his head turns after somebody, and nods (degrees). */
     private static final float MAX_YAW = 45, MAX_PITCH = 25;
 
@@ -35,17 +37,36 @@ public final class TollerModel extends GeoModel<Toller> {
     @Override
     public ResourceLocation getTextureResource(Toller toller) {
         // The player's own CLANG cracks it at once, before the server's word.
-        return SKINS[Math.min(TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() ? 1 : 0))];
+        return SKINS[Math.min(2 * TollerMath.CLANGS, toller.cracks() + (toller.show().isForetold() ? 1 : 0))];
+    }
+
+    /** Without the bones under it: each of them is said on its own. */
+    private void shows(String name, boolean seen) {
+        GeoBone bone = getAnimationProcessor().getBone(name);
+        if (bone == null) return;
+        bone.setHidden(!seen);
+    }
+
+    /** The Falling Bell is where it falls, not where the clip alone has it; the bone hangs from the root, so a shift does it. */
+    private void thrown(Toller toller, float partialTick) {
+        GeoBone bell = getAnimationProcessor().getBone("bell2");
+        Vec3 off = bell == null ? null : toller.bellOff(toller.show().clipTime(toller.tickCount + partialTick));
+        if (off == null) return;
+        Vector3f at = off.toVector3f().rotateY(-(180 - Mth.rotLerp(partialTick, toller.yBodyRotO, toller.yBodyRot)) * Mth.DEG_TO_RAD).mul(16);
+        bell.setPosX(bell.getPosX() - at.x);
+        bell.setPosY(bell.getPosY() + at.y);
+        bell.setPosZ(bell.getPosZ() + at.z);
     }
 
     /** On top of the clip; every clip sets the bones touched here anew each frame, so nothing piles up. */
     @Override
     public void setCustomAnimations(Toller toller, long instanceId, AnimationState<Toller> state) {
-        // The chain is for later, when the bell tears off.
-        for (int i = 1; i <= CHAINS; i++) {
-            GeoBone link = getAnimationProcessor().getBone("chain" + i);
-            if (link != null) link.setHidden(true);
-        }
+        TollerBody body = TollerBody.of(toller, state.getPartialTick());
+        shows("staff", body.staff() || body.bellOnStaff());
+        shows("crook_end", body.crookEnd());
+        shows("bell", body.bellOnStaff());
+        shows("bell2", body.bellOnChain());
+        thrown(toller, state.getPartialTick());
         GeoBone head = getAnimationProcessor().getBone("head"), chest = getAnimationProcessor().getBone("chest");
         if (head == null || chest == null) return;
         // A blow on him: a small jerk back.

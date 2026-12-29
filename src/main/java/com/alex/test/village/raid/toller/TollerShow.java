@@ -34,6 +34,8 @@ public final class TollerShow {
     public static final class Heard {
         public String clip = "";
         public double start = Double.NaN, time = -1;
+        /** Where the Falling Bell sticks in the ground (null: it does not): there the last blow of all throws its sparks. */
+        public net.minecraft.world.phys.Vec3 stuck;
     }
 
     public final Heard heard = new Heard();
@@ -58,19 +60,21 @@ public final class TollerShow {
     public Blow strike(double now) {
         if (!clip().isToll() || lockedOut) return Blow.KNOCK;
         double elapsed = elapsed(now);
-        switch (TollClock.judge(elapsed, first)) {
+        switch (TollClock.judge(clip.window(), elapsed, first)) {
             case EARLY -> {
+                // Still in the air: nobody is near it to shove off, and nothing is spoilt.
+                if (clip == TollerClip.CHAIN_FALL) return Blow.KNOCK;
                 lockedOut = true;
                 shove(now);
                 return Blow.SHOVE;
             }
             case PERFECT -> {
-                own = TollerClip.CLANG_PERFECT;
+                own = TollerClip.CLANG_PERFECT.as(clip.act());
                 ownSince = now;
                 return Blow.CLANG_PERFECT;
             }
             case IN -> {
-                own = TollerClip.CLANG;
+                own = TollerClip.CLANG.as(clip.act());
                 ownSince = now;
                 return Blow.CLANG;
             }
@@ -82,19 +86,20 @@ public final class TollerShow {
 
     /** He shoves somebody off: drawn only while the toll is young enough to be back in it before the opening. */
     void shove(double now) {
-        if (clip().isToll() && TollClock.clipTime(elapsed(now), first) <= TollerMath.SHOVE_UNTIL) shoveSince = now;
+        if (clip().isToll() && clip != TollerClip.CHAIN_FALL && TollClock.clipTime(clip.act(), elapsed(now), first) <= clip.act().shoveUntil()) shoveSince = now;
     }
 
     /** The server judged the player's own blow too early after all: no CLANG, he shoves them off. */
     void notSo(double now) {
         takeBack();
+        if (clip == TollerClip.CHAIN_FALL) return;
         lockedOut = true;
         shove(now);
     }
 
     /** The own CLANG was none: the toll goes on, or has gone on. */
     void takeBack() {
-        if (own != null && clip.isToll()) cutOff = new CutOff(clip, TollClock.clipTime(ownSince - since, first), Double.NaN);
+        if (own != null && clip.isToll()) cutOff = new CutOff(clip, TollClock.clipTime(clip.window(), ownSince - since, first), Double.NaN);
         own = null;
     }
 
@@ -135,7 +140,7 @@ public final class TollerShow {
 
     /** Which clip to draw. */
     String drawn(double now) {
-        return isShoving(now) ? TollerClip.SHOVE : clip().id();
+        return isShoving(now) ? clip().mixed(TollerClip.SHOVE) : clip().id();
     }
 
     /** How far into the {@link #drawn} clip (ticks). */
@@ -147,7 +152,7 @@ public final class TollerShow {
     public double clipTime(double now) {
         TollerClip clip = clip();
         double elapsed = elapsed(now);
-        if (clip.isToll()) elapsed = TollClock.clipTime(elapsed, first);
+        if (clip.isToll()) elapsed = TollClock.clipTime(clip.window(), elapsed, first);
         return clip.loops() ? elapsed % clip.ticks() : Math.min(clip.ticks(), elapsed);
     }
 

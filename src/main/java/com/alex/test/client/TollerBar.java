@@ -3,6 +3,7 @@ package com.alex.test.client;
 import com.alex.test.DynamicVillages;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.raid.toller.TollerMath;
+import com.alex.test.village.raid.toller.TollerRules;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
@@ -11,6 +12,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.api.distmarker.Dist;
@@ -30,6 +32,8 @@ public final class TollerBar {
     private static final int HEIGHT = 36, BELL = 24, PLATE = 30, PLATE_HIGH = 5, GAP = 3;
     private static final int NAME = 0xFFC9DDB4, EDGE = 0xFF14170F, WHOLE = 0xFF59624B, WHOLE_LIGHT = 0xFF737E60, CRACKED = 0xFF2A2F22, GLOW = 0xFFA7E36B;
     private static final int CRACK = 0xFF2B1A08;
+    /** Act two: these are out of it, one lot more for each wrong note. */
+    private static final int[][] HOLES = {{4, 11, 5, 11, 4, 12, 5, 12}, {10, 8, 11, 8, 11, 9, 10, 9}, {5, 5, 5, 6, 6, 5}, {9, 11, 10, 11, 9, 12, 10, 12, 11, 12}};
     /** Where the cracks run over Minecraft's picture of a bell (16 x 16): one more of them for each. */
     private static final int[][] CRACKS = {
             {9, 4, 9, 5, 8, 6, 8, 7}, {8, 8, 7, 9, 7, 10, 6, 11},
@@ -40,6 +44,13 @@ public final class TollerBar {
     private static UUID known;
     private static int cracks;
     private static long struckAt;
+    /** Act two: four new plates, since when; and his health as it is drawn (below 0: this raid shows none). */
+    private static boolean act2;
+    private static long newAt, drawnAt, slidAt;
+    private static float slid;
+    private static double health = -1;
+    private static final int LIFE = 146, LIFE_HIGH = 3, LIFE_FULL = 0xFFB9473A, LIFE_LIGHT = 0xFFD8705C, LIFE_GONE = 0xFF2B1614;
+    private static final long NEW = 900;
 
     private TollerBar() {}
 
@@ -48,15 +59,37 @@ public final class TollerBar {
         Component name = event.getBossEvent().getName();
         if (!(name.getContents() instanceof TranslatableContents contents) || !TollerRaid.BAR_KEY.equals(contents.getKey())) return;
         event.setCanceled(true);
-        event.setIncrement(HEIGHT + 4);
-        int now = Math.round(event.getBossEvent().getProgress() * TollerMath.CLANGS);
-        if (!event.getBossEvent().getId().equals(known)) {
+        event.setIncrement(HEIGHT + 4 + (event.getBossEvent().getOverlay() != BossEvent.BossBarOverlay.NOTCHED_6 ? LIFE_HIGH + 4 : 0));
+        float progress = event.getBossEvent().getProgress();
+        var overlay = event.getBossEvent().getOverlay();
+        // A raid of more than one act says his health too (TollerRaid.tick, TollerRules.barOf).
+        boolean more = overlay != BossEvent.BossBarOverlay.NOTCHED_6, second = overlay == BossEvent.BossBarOverlay.NOTCHED_12;
+        // Minecraft slides that number to a new one; notes and health in one, what lies between says nothing true.
+        if (progress != slid) {
+            slid = progress;
+            slidAt = Util.getMillis();
+        }
+        if (more && event.getBossEvent().getId().equals(known) && Util.getMillis() - slidAt < 40) {
+            drawnAt = Util.getMillis();
+            draw(event.getGuiGraphics(), name, event.getGuiGraphics().guiWidth() / 2, event.getY() - 9);
+            return;
+        }
+        int now = more ? TollerRules.notesIn(progress) : Math.round(progress * TollerMath.CLANGS);
+        double wanted = more ? TollerRules.healthIn(progress) : -1;
+        if (!event.getBossEvent().getId().equals(known) || second != act2) {
+            if (second && event.getBossEvent().getId().equals(known)) newAt = Util.getMillis();
+            else health = wanted;
             known = event.getBossEvent().getId();
+            act2 = second;
             cracks = now;
         } else if (now != cracks) {
             if (now > cracks) struckAt = Util.getMillis();
             cracks = now;
         }
+        // It runs down after a blow, it does not jump.
+        long tick = Util.getMillis();
+        health = wanted < 0 || health < 0 ? wanted : health + (wanted - health) * Math.min(1, (tick - drawnAt) / 250.0);
+        drawnAt = tick;
         draw(event.getGuiGraphics(), name, event.getGuiGraphics().guiWidth() / 2, event.getY() - 9);
     }
 
@@ -67,9 +100,17 @@ public final class TollerBar {
         for (int i = 0; i < TollerMath.CLANGS; i++) {
             // Two on either side of the bell, filled from the left.
             int x = i < 2 ? middle - BELL / 2 - GAP - (2 - i) * (PLATE + GAP) + GAP : middle + BELL / 2 + GAP + (i - 2) * (PLATE + GAP);
+            // The new ones of act two come up one after the other.
+            if (act2 && Util.getMillis() - newAt < NEW * (i + 1) / TollerMath.CLANGS) continue;
             plate(graphics, x, plates, i < cracks, i == cracks - 1);
         }
         bell(graphics, middle, top + 10);
+        if (health < 0) return;
+        int x = middle - LIFE / 2, y = top + 10 + BELL + 3, full = (int) Math.ceil(LIFE * Math.min(1, health));
+        graphics.fill(x - 1, y - 1, x + LIFE + 1, y + LIFE_HIGH + 1, EDGE);
+        graphics.fill(x, y, x + LIFE, y + LIFE_HIGH, LIFE_GONE);
+        graphics.fill(x, y, x + full, y + LIFE_HIGH, LIFE_FULL);
+        graphics.fill(x, y, x + full, y + 1, LIFE_LIGHT);
     }
 
     private static double sinceStruck() {
@@ -102,8 +143,11 @@ public final class TollerBar {
         pose.translate(-8, 0, 0);
         graphics.renderFakeItem(ICON, 0, 0);
         pose.translate(0, 0, 200);
-        for (int i = 0; i < Math.min(cracks, CRACKS.length); i++) {
+        for (int i = 0; i < (act2 ? CRACKS.length : Math.min(cracks, CRACKS.length)); i++) {
             for (int k = 0; k < CRACKS[i].length; k += 2) graphics.fill(CRACKS[i][k], CRACKS[i][k + 1], CRACKS[i][k] + 1, CRACKS[i][k + 1] + 1, CRACK);
+        }
+        for (int i = 0; act2 && i < Math.min(cracks, HOLES.length); i++) {
+            for (int k = 0; k < HOLES[i].length; k += 2) graphics.fill(HOLES[i][k], HOLES[i][k + 1], HOLES[i][k] + 1, HOLES[i][k + 1] + 1, EDGE);
         }
         pose.popPose();
     }

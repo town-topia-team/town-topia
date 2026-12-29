@@ -59,7 +59,7 @@ final class TollerAnimator extends AnimationController<Toller> {
         if (!name.equals(playing) || show.startedAt() != startedAt) {
             // The same CLANG now confirmed by the server: it only runs on.
             blend = fresh ? 0 : name.equals(playing) ? 0 : show.clip().isStruck() ? BLEND_STRUCK
-                    : TollerClip.WALK.id().equals(name) || TollerClip.WALK.id().equals(playing) ? BLEND_WALK : BLEND;
+                    : isWalk(name) || isWalk(playing) ? BLEND_WALK : BLEND;
             blended = 0;
             playing = name;
             startedAt = show.startedAt();
@@ -67,7 +67,7 @@ final class TollerAnimator extends AnimationController<Toller> {
         }
         blended += gone;
         clip.at(show.drawnTime(now), wanted);
-        if (TollerClip.WALK.id().equals(name)) walk(model, show.drawnTime(now), state.getPartialTick());
+        if (isWalk(name)) walk(model, show.drawnTime(now), state.getPartialTick());
         float share = blend <= 0 ? 1 : (float) Mth.clamp(blended / blend, 0, 1), eased = share * share * (3 - 2 * share);
         if (eased >= 1) System.arraycopy(wanted, 0, shown, 0, shown.length);
         else for (int b = 0; b < bones.size(); b++) mix(from, wanted, eased, shown, b * CHANNELS);
@@ -89,15 +89,20 @@ final class TollerAnimator extends AnimationController<Toller> {
         for (int k = i + 3; k < i + CHANNELS; k++) into[k] = from[k] + (to[k] - from[k]) * share;
     }
 
+    private static boolean isWalk(String name) {
+        return TollerClip.WALK.id().equals(name) || TollerClip.CHAIN_WALK.id().equals(name);
+    }
+
     /** "walk" is in {@link #wanted}: as much of treading on the spot goes in as he is slower, and as much of ducking as it is low. */
     private void walk(GeoModel<Toller> model, double time, float partialTick) {
         float ahead = Mth.clamp(animatable.paceShare(partialTick), 0, 1), low = Mth.clamp(animatable.duckShare(partialTick), 0, 1);
-        if (ahead < 1) lay(clip(model, TollerClip.TREAD), time, 1 - ahead, wanted);
+        TollerClip walk = animatable.show().clip();
+        if (ahead < 1) lay(clip(model, walk.mixed(TollerClip.TREAD)), time, 1 - ahead, wanted);
         if (low <= 0) return;
-        Clip duck = clip(model, TollerClip.DUCK);
+        Clip duck = clip(model, walk.mixed(TollerClip.DUCK));
         if (duck == null) return;
         duck.at(time, other);
-        if (ahead < 1) lay(clip(model, TollerClip.DUCK_TREAD), time, 1 - ahead, other);
+        if (ahead < 1) lay(clip(model, walk.mixed(TollerClip.DUCK_TREAD)), time, 1 - ahead, other);
         for (int b = 0; b < bones.size(); b++) mix(wanted, other, low, wanted, b * CHANNELS);
     }
 

@@ -9,6 +9,7 @@ import com.alex.test.village.VillageManagerRegistry;
 import com.alex.test.village.brain.CalledActivity;
 import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.raid.toller.Toller;
+import com.alex.test.village.raid.toller.TollerAct;
 import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
 import com.alex.test.village.social.ThoughtIcon;
@@ -82,14 +83,20 @@ public final class TollerRaid {
     private final Map<UUID, CompoundTag> calledThen = new HashMap<>();
     private long backAt = Long.MIN_VALUE / 2;
     private double walked;
+    /** How far this raid may go: 1: act one is all of it, 2 and more: his bell tears off at its end. */
+    private final int stage;
+    /** Act two: ticks since he set off with the bell on its chain, and how fast he goes (blocks a beat). */
+    private int secondFor;
+    private double secondStep = TollerRules.secondStep(0);
     private boolean over;
     /** Times in a row (each LOOK_FOR_PLAYERS ticks) his village had no Town Hall. A hall moved to another frame has none for a moment. */
     private int noHall;
     /** Somebody has rung a bell because of him: the village is indoors until he is gone. */
     private boolean bellRung, tolledBefore;
 
-    private TollerRaid(ServerLevel level, VillageManager village, double way) {
+    private TollerRaid(ServerLevel level, VillageManager village, double way, int stage) {
         this.village = village;
+        this.stage = stage;
         this.way = way;
         this.toWin = TollerRules.toWin(way);
         this.begun = level.getGameTime();
@@ -99,6 +106,9 @@ public final class TollerRaid {
     /** The raid as it was saved. */
     private TollerRaid(ServerLevel level, VillageManager village, CompoundTag was) {
         this.village = village;
+        this.stage = Math.max(1, was.getInt("stage"));
+        this.secondFor = was.getInt("secondFor");
+        if (was.contains("secondStep")) this.secondStep = was.getDouble("secondStep");
         this.way = was.getDouble("way");
         this.toWin = TollerRules.toWin(way);
         this.begun = level.getGameTime() - was.getLong("age");
@@ -113,6 +123,12 @@ public final class TollerRaid {
     /** He rises far enough out of the village and sets off; null: there is no way for him to its bell. */
     @Nullable
     public static Toller begin(ServerLevel level, VillageManager village) {
+        return begin(level, village, 1);
+    }
+
+    /** The same for one of a village's later raids ({@link #stage}). */
+    @Nullable
+    public static Toller begin(ServerLevel level, VillageManager village, int stage) {
         if (isOn(village)) return null;
         Toller toller = DynamicVillages.TOLLER.get().create(level);
         if (toller == null) return null;
@@ -125,21 +141,21 @@ public final class TollerRaid {
         toller.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, yaw, 0);
         toller.setYHeadRot(yaw);
         toller.setYBodyRot(yaw);
-        return begin(level, village, toller, start.way(), to) ? toller : null;
+        return begin(level, village, toller, start.way(), to, stage) ? toller : null;
     }
 
     /** The same with one who stands where he is to rise already. */
-    public static boolean beginHere(ServerLevel level, VillageManager village, Toller toller) {
+    public static boolean beginHere(ServerLevel level, VillageManager village, Toller toller, int stage) {
         TollerWalk walk = new TollerWalk(toller, village);
         BlockPos to = walk.goal(level);
         if (to == null) return false;
         double way = walk.length(level, toller.blockPosition());
-        return begin(level, village, toller, way > 0 ? way : 1.2 * Math.sqrt(toller.blockPosition().distSqr(to)), to);
+        return begin(level, village, toller, way > 0 ? way : 1.2 * Math.sqrt(toller.blockPosition().distSqr(to)), to, stage);
     }
 
-    private static boolean begin(ServerLevel level, VillageManager village, Toller toller, double way, BlockPos to) {
+    private static boolean begin(ServerLevel level, VillageManager village, Toller toller, double way, BlockPos to, int stage) {
         if (isOn(village)) return false;
-        TollerRaid raid = new TollerRaid(level, village, way);
+        TollerRaid raid = new TollerRaid(level, village, way, stage);
         toller.play(village, raid);
         if (!level.addFreshEntity(toller)) return false;
         NOW.put(village.getVillageId(), toller);
@@ -220,6 +236,9 @@ public final class TollerRaid {
         tag.putDouble("way", way);
         tag.putLong("age", now - begun);
         tag.putDouble("walked", walked);
+        tag.putInt("stage", stage);
+        tag.putInt("secondFor", secondFor);
+        tag.putDouble("secondStep", secondStep);
         tag.putBoolean("bellRung", bellRung);
         tag.putBoolean("tolledBefore", tolledBefore);
         ListTag with = new ListTag(), called = new ListTag();
@@ -360,10 +379,34 @@ public final class TollerRaid {
         return TollerRules.step(toWin);
     }
 
+    /** The same for the act he is in, in blocks a second: a beat is shorter in the second. */
+    public double pace(TollerAct act) {
+        return act == TollerAct.TWO ? secondStep * TollerAct.ONE.beat() / act.beat() : step();
+    }
+
+    /** He sets off with the bell on its chain, so many blocks from the village's bell. */
+    public void secondWay(double left) {
+        secondStep = TollerRules.secondStep(left);
+    }
+
+    /** Act one is not the end of it. */
+    public boolean goesFurther() {
+        return stage >= 2;
+    }
+
+    /** That act is his: half the way walked, or the time of the second one up. */
+    public boolean isDue(TollerAct act) {
+        return act == TollerAct.TWO ? secondFor >= TollerRules.SECOND_LASTS : isHalfway();
+    }
+
     public void tick(ServerLevel level, Toller toller) {
         // Taken out of the world in this very tick: the bar is down and must not come up again.
         if (NOW.get(village.getVillageId()) != toller) return;
-        bar.setProgress((float) toller.cracks() / TollerMath.CLANGS);
+        if (goesFurther()) {
+            bar.setOverlay(toller.act() == TollerAct.TWO ? BossEvent.BossBarOverlay.NOTCHED_12 : BossEvent.BossBarOverlay.NOTCHED_10);
+            bar.setProgress(TollerRules.barOf(toller.notes(), toller.getHealth() / toller.getMaxHealth()));
+        } else bar.setProgress((float) toller.cracks() / TollerMath.CLANGS);
+        if (!over && toller.act() == TollerAct.TWO && !toller.clip().isTear()) secondFor++;
         // Without a player Minecraft lets every creature stand still after a while.
         level.resetEmptyTime();
         if (toller.tickCount % AWAKE_EVERY == 1) keepAwake(level, toller.chunkPosition());
@@ -474,7 +517,7 @@ public final class TollerRaid {
 
     /** For the test command. */
     public String tell(ServerLevel level) {
-        return (level.getGameTime() - begun) / 20 + " s, " + number(walked) + " of " + number(toWin) + " blocks walked (his way: " + number(way) + "), "
+        return (level.getGameTime() - begun) / 20 + " s, " + number(walked) + " of " + number(toWin) + " blocks walked (his way: " + number(way) + "), " + (stage > 1 ? "step " + stage + ", " : "") + (secondFor > 0 ? "act two for " + secondFor / 20 + " s, " : "")
                 + (taken.isEmpty() ? "nobody with him" : "with him: " + String.join(", ", taken.values())) + (over ? ", over" : "");
     }
 

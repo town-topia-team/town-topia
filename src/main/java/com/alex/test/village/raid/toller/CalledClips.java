@@ -11,7 +11,7 @@ public final class CalledClips {
     public static final int SNAP_TICKS = 40;
     /** A gasp, a stumble, a look at its own hands. */
     public static final int WOKEN_TICKS = 60;
-    /** On its knees while he laughs and sinks (from {@link TollerClip#WON_RINGS} to the end of his sinking), and up again. */
+    /** On its knees while he laughs and sinks (from {@link TollerClip#wonRings} to the end of his sinking), and up again. */
     public static final int KNEEL_TICKS = 120;
 
     public static final VillagerAnimations.State SNAP = add("called_snap", false), WALK = add("called_walk", true),

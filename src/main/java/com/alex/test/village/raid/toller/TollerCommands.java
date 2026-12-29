@@ -32,8 +32,10 @@ import java.util.List;
  * <li>{@code walk}: he marches to the bell of the village you are in (or nearest to), eight beats of steps, four of tolling; again: he stops</li>
  * <li>{@code arrive [short]}: he climbs out of the ground ahead of you, with his fog; short: from the hood on, no camera shot</li>
  * <li>{@code raid [here]}: the whole of it: he rises outside the village (here: ahead of you) and marches on the bell; four CLANGs: he is beaten; half his way: he has won</li>
+ * <li>{@code raid step <n> [here]}: the same as one of a village's later raids: from step 2 on his bell tears off and act two follows</li>
+ * <li>{@code act 1|2}: into that act at once; {@code tear [own]}: his bell tears off now, struck off or by his own hands</li>
  * <li>{@code wave}: the other toll now, the one that sends a ring over the ground</li>
- * <li>{@code blow}: he hits back once now, as he does in a raid; you must be in survival</li>
+ * <li>{@code blow}: he hits back once now, as he does in a raid; you must be in survival; {@code blow sweep|slam|ring|fall|catch|under}: that one, in act two</li>
  * <li>{@code raid how}: how the raid stands</li>
  * <li>{@code call [name]}: he calls somebody without a toll; with a name that one, however far off</li>
  * <li>{@code gone}: takes every Toller near you away</li>
@@ -51,14 +53,25 @@ public final class TollerCommands {
                 .then(Commands.literal("here").executes(TollerCommands::here))
                 .then(Commands.literal("toll").executes(ctx -> toll(ctx, TollerClip.TOLL)))
                 .then(Commands.literal("wave").executes(ctx -> toll(ctx, TollerClip.WAVE)))
-                .then(Commands.literal("blow").executes(TollerCommands::blow))
+                .then(Commands.literal("blow").executes(ctx -> blow(ctx, null))
+                        .then(Commands.literal("sweep").executes(ctx -> blow(ctx, TollerClip.CHAIN_SWEEP)))
+                        .then(Commands.literal("slam").executes(ctx -> blow(ctx, TollerClip.CHAIN_SLAM)))
+                        .then(Commands.literal("fall").executes(TollerCommands::fall))
+                        .then(Commands.literal("catch").executes(ctx -> later(ctx, true)))
+                        .then(Commands.literal("under").executes(ctx -> later(ctx, false)))
+                        .then(Commands.literal("ring").executes(ctx -> blow(ctx, TollerClip.CHAIN_BOLT))))
                 .then(Commands.literal("tolls").executes(TollerCommands::tolls))
                 .then(Commands.literal("walk").executes(TollerCommands::walk))
                 .then(Commands.literal("arrive").executes(ctx -> arrive(ctx, false)).then(Commands.literal("short").executes(ctx -> arrive(ctx, true))))
-                .then(Commands.literal("raid").executes(ctx -> raid(ctx, false)).then(Commands.literal("here").executes(ctx -> raid(ctx, true)))
+                .then(Commands.literal("raid").executes(ctx -> raid(ctx, false, 1)).then(Commands.literal("here").executes(ctx -> raid(ctx, true, 1)))
+                        .then(Commands.literal("step").then(Commands.argument("step", IntegerArgumentType.integer(1, 9))
+                                .executes(ctx -> raid(ctx, false, IntegerArgumentType.getInteger(ctx, "step")))
+                                .then(Commands.literal("here").executes(ctx -> raid(ctx, true, IntegerArgumentType.getInteger(ctx, "step"))))))
                         .then(Commands.literal("how").executes(TollerCommands::how)))
                 .then(Commands.literal("call").executes(ctx -> call(ctx, null))
                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(ctx -> call(ctx, StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("act").then(Commands.argument("act", IntegerArgumentType.integer(1, 2)).executes(ctx -> act(ctx, IntegerArgumentType.getInteger(ctx, "act")))))
+                .then(Commands.literal("tear").executes(ctx -> tear(ctx, false)).then(Commands.literal("own").executes(ctx -> tear(ctx, true))))
                 .then(Commands.literal("gone").executes(TollerCommands::gone))
                 .then(Commands.literal("delay").then(Commands.argument("ms", IntegerArgumentType.integer(0, 1000))
                         .executes(ctx -> delay(ctx, IntegerArgumentType.getInteger(ctx, "ms")))))
@@ -122,16 +135,31 @@ public final class TollerCommands {
         return say(ctx, "He comes");
     }
 
-    private static int raid(CommandContext<CommandSourceStack> ctx, boolean here) {
+    private static int act(CommandContext<CommandSourceStack> ctx, int act) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        toller.into(act == 2 ? TollerAct.TWO : TollerAct.ONE);
+        return say(ctx, act == 2 ? "Act two: the bell is off his staff" : "Act one: the bell hangs from his staff");
+    }
+
+    private static int tear(CommandContext<CommandSourceStack> ctx, boolean own) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        if (toller.act() == TollerAct.TWO) return fail(ctx, "his bell is off already: /vtest toller act 1");
+        toller.tearsOff(own);
+        return say(ctx, "His bell tears off");
+    }
+
+    private static int raid(CommandContext<CommandSourceStack> ctx, boolean here, int step) {
         VillageManager village = village(ctx);
         if (village == null) return 0;
         ServerLevel level = ctx.getSource().getLevel();
         if (here) {
             Toller toller = ahead(ctx);
             if (toller == null) return 0;
-            return TollerRaid.beginHere(level, village, toller) ? 1 : fail(ctx, "nothing in this village to walk to");
+            return TollerRaid.beginHere(level, village, toller, step) ? 1 : fail(ctx, "nothing in this village to walk to");
         }
-        return TollerRaid.begin(level, village) != null ? 1 : fail(ctx, "no open ground outside with a way to this village's bell");
+        return TollerRaid.begin(level, village, step) != null ? 1 : fail(ctx, "no open ground outside with a way to this village's bell");
     }
 
     private static int how(CommandContext<CommandSourceStack> ctx) {
@@ -175,12 +203,35 @@ public final class TollerCommands {
         return toller.toll(kind) ? say(ctx, kind == TollerClip.WAVE ? "He strikes the ground: jump the ring, or stop him" : "He raises the bell") : fail(ctx, "he is busy (" + toller.clip().id() + ")");
     }
 
-    private static int blow(CommandContext<CommandSourceStack> ctx) {
+    private static int blow(CommandContext<CommandSourceStack> ctx, @Nullable TollerClip wish) {
         Toller toller = nearest(ctx);
         if (toller == null) return 0;
-        if (toller.clip() != TollerClip.IDLE) return fail(ctx, "he is busy (" + toller.clip().id() + ")");
-        return toller.beginBlow(ctx.getSource().getLevel()) ? say(ctx, "He hits back (" + toller.clip().id() + ")")
+        if (toller.clip().kin() != TollerClip.IDLE) return fail(ctx, "he is busy (" + toller.clip().id() + ")");
+        if (wish != null && toller.act() != TollerAct.TWO) return fail(ctx, "only with the bell on its chain: /vtest toller act 2");
+        return toller.beginBlow(ctx.getSource().getLevel(), wish) ? say(ctx, "He hits back (" + toller.clip().id() + ")")
                 : fail(ctx, "nobody he can hit: a player in survival within 24 blocks whom he sees, and not on peaceful");
+    }
+
+    /** The two moves of his later raids. */
+    private static int later(CommandContext<CommandSourceStack> ctx, boolean catches) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        if (toller.clip().kin() != TollerClip.IDLE) return fail(ctx, "he is busy (" + toller.clip().id() + ")");
+        ServerLevel level = ctx.getSource().getLevel();
+        if (catches) {
+            return toller.beginCatch(level) ? say(ctx, "He flings the bell at somebody")
+                    : fail(ctx, "only in act two with room over him, at somebody in survival 3 to 24 blocks off whom he sees and could haul to him over safe ground, and not on peaceful");
+        }
+        return toller.beginUnder(level) ? say(ctx, "He goes under the ground")
+                : fail(ctx, "only in act two, at somebody in survival within 30 blocks with open ground behind their back, and not on peaceful");
+    }
+
+    private static int fall(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        if (toller.clip().kin() != TollerClip.IDLE) return fail(ctx, "he is busy (" + toller.clip().id() + ")");
+        return toller.beginFall(ctx.getSource().getLevel()) ? say(ctx, "He throws the bell")
+                : fail(ctx, "only in act two, at somebody in survival under the open sky on ground one can walk to, 20 blocks off at most, and not on peaceful");
     }
 
     private static int tolls(CommandContext<CommandSourceStack> ctx) {

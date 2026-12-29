@@ -29,7 +29,10 @@ final class TollerPace {
     enum Getting { ON, OTHER_WAY, NOWHERE }
 
     private final long start;
-    private int beats, sinceBlow;
+    private final TollerAct act;
+    private int beats, sinceBlow, rounds;
+    /** Act two: a CLANG ended the round, wherever it was. On the next beat a whole new one begins. */
+    private boolean brokenOff;
     private double x, y, z, nearest = Double.MAX_VALUE;
     /** Where he last was free, and for how long he has not come away from there. */
     private double wideX, wideY, wideZ;
@@ -37,16 +40,25 @@ final class TollerPace {
     private int stood, penned, circled, round;
     private final List<double[]> trodden = new ArrayList<>();
 
-    TollerPace(long start) {
+    TollerPace(long start, TollerAct act) {
         this.start = start;
+        this.act = act;
+        // The first round of act two is under way when he sets off; act one does not count them.
+        if (act == TollerAct.TWO) rounds = 1;
+    }
+
+    TollerPace(long start) {
+        this(start, TollerAct.ONE);
     }
 
     /** What a saved world has to know of him; where he has trodden is found out anew. */
     int[] state() {
-        return new int[] {beats, sinceBlow};
+        return new int[] {beats, sinceBlow, rounds, brokenOff ? 1 : 0};
     }
 
-    void goOn(int beats, int sinceBlow) {
+    void goOn(int beats, int sinceBlow, int rounds, boolean brokenOff) {
+        this.brokenOff = brokenOff;
+        this.rounds = rounds;
         this.beats = beats;
         this.sinceBlow = sinceBlow;
     }
@@ -56,7 +68,26 @@ final class TollerPace {
     }
 
     boolean isBeat(long now) {
-        return Math.floorMod(now - start, (long) TollClock.BEAT) == 0;
+        return Math.floorMod(now - start, (long) act.beat()) == 0;
+    }
+
+    /** Act two: whether this beat of the round is one he strikes on. */
+    boolean strikesNow() {
+        return TollerChainBlows.strikesAt(beats);
+    }
+
+    /** Act two: whether this round begins with the Falling Bell. */
+    boolean fallsNow() {
+        return beats == 0 && TollerFall.isDue(rounds);
+    }
+
+    /** That takes the whole of it: the toll comes right after. */
+    void fell() {
+        beats += TollerFall.BEATS;
+    }
+
+    boolean isRoundOver() {
+        return beats >= WALK_BEATS;
     }
 
     /** On a beat of his walk: what the next beat is. */
@@ -67,10 +98,20 @@ final class TollerPace {
         return beats >= WALK_BEATS && room || beats >= WALK_BEATS_MOST ? Next.TOLL : Next.WALK;
     }
 
+    void breakOff() {
+        brokenOff = true;
+    }
+
+    boolean isBrokenOff() {
+        return brokenOff;
+    }
+
     /** He sets off (again). */
     void setOff() {
+        brokenOff = false;
         beats = 0;
         sinceBlow = 0;
+        rounds++;
     }
 
     /** Whether he may stop for a blow on this beat. */
@@ -78,8 +119,9 @@ final class TollerPace {
         return TollerBlows.mayBegin(beats, sinceBlow);
     }
 
-    /** He stops for a blow; his walk goes on after it where it was. */
+    /** He stops for a blow; in act one his walk goes on after it where it was, in act two the round runs on under it. */
     void struck() {
+        if (act == TollerAct.TWO) beats += TollerChainBlows.BEATS;
         sinceBlow = 0;
     }
 

@@ -115,6 +115,15 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CALLING = simple("toller_calling");
     public static final DeferredHolder<SoundEvent, SoundEvent> CALLED_WOKEN = simple("called_woken");
     /** The music of his march, four parts mixed by client/TollerMarch. */
+    /** The torn-off bell on its chain. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CHAIN = simple("toller_chain");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_TEAR = simple("toller_tear");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_WHIRL = simple("toller_whirl");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HOWL = simple("toller_howl");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_CRASH = simple("toller_crash");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HEAVE = simple("toller_heave");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_BELOW = simple("toller_below");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_BURST = simple("toller_burst");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_MARCH = simple("toller_march");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_WON = simple("toller_ending_won");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_LOST = simple("toller_ending_lost");

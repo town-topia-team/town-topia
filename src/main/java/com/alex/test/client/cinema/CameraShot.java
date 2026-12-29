@@ -1,6 +1,7 @@
 package com.alex.test.client.cinema;
 
 import com.alex.test.ClientConfig;
+import com.alex.test.village.raid.toller.TollerStaff;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -79,9 +80,9 @@ public final class CameraShot {
         return script != null;
     }
 
-    /** Someone or something between the camera and the one filmed is left out of the picture. */
+    /** Someone or something between the camera and the one filmed is left out of the picture; not the staff he has just let go of. */
     public static boolean hides(Entity entity) {
-        if (script == null || entity == script.filmed) return false;
+        if (script == null || entity == script.filmed || entity instanceof TollerStaff) return false;
         if (away.contains(entity.getId())) return true;
         Vec3 from = eye.getEyePosition(), to = script.filmed.getBoundingBox().getCenter();
         AABB box = entity.getBoundingBox().inflate(IN_THE_WAY);

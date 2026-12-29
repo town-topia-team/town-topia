@@ -43,10 +43,12 @@ public final class TollerSight {
         TollerShow.CutOff cut = show.takeCutOff(now);
         if (cut != null) {
             // The toll had gone on behind a CLANG that was none: what it did meanwhile is made up for.
-            if (cut.toll() == TollerClip.WAVE) wave(toller, cut.from(), cut.to());
+            if (cut.toll().act() == com.alex.test.village.raid.toller.TollerAct.TWO) TollerSecondSight.tick(toller, cut.toll(), cut.from(), cut.to());
+            else if (cut.toll() == TollerClip.WAVE) wave(toller, cut.from(), cut.to());
             else toll(toller, cut.from(), cut.to());
         }
-        String clip = show.clip().id();
+        TollerClip is = show.clip();
+        String clip = is.id();
         double time = show.clipTime(now), start = show.startedAt();
         // A CLANG shown on its own and then confirmed keeps its start, so it sounds once.
         if (!clip.equals(heard.clip) || start != heard.start) {
@@ -54,7 +56,8 @@ public final class TollerSight {
             boolean sameClang = show.clip().isStruck() && start == heard.start;
             if (!sameClang) heard.time = joined ? time : -1;
             // The server's word on the last blow comes in after the CLANG was shown: the ending is still to be heard.
-            else if (show.clip() == TollerClip.BEATEN) heard.time = Math.min(heard.time, 11);
+            else if (is.kin() == TollerClip.BEATEN) heard.time = Math.min(heard.time, 11);
+            else if (is == TollerClip.TEAR) heard.time = Math.min(heard.time, 7);
             heard.clip = clip;
             heard.start = start;
         } else if (time < heard.time) heard.time = -1;                  // the idle clip begins again
@@ -75,10 +78,11 @@ public final class TollerSight {
             case BOLT -> bolt(toller, before, time);
             case WAVE -> wave(toller, before, time);
             case CLANG, CLANG_PERFECT -> clang(toller, before, time, show.clip() == TollerClip.CLANG_PERFECT);
+            default -> TollerSecondSight.tick(toller, is, before, time);
         }
     }
 
-    private static boolean passed(double before, double now, double at) {
+    static boolean passed(double before, double now, double at) {
         return before < at && at <= now;
     }
 
@@ -165,17 +169,17 @@ private static void climb(Toller toller, double before, double time) {
 }
 
 /** The ground works round him: lumps fly every tick, and it is heard every {@code every} ticks. */
-    private static void earth(Toller toller, double before, double time, int every) {
+    static void earth(Toller toller, double before, double time, int every) {
         earth(toller, toller.position(), before, time, every);
     }
 
-    private static void earth(Toller toller, Vec3 at, double before, double time, int every) {
+    static void earth(Toller toller, Vec3 at, double before, double time, int every) {
         dust(toller, at, 5, 0.1);
         if ((int) (before / every) != (int) (time / every)) sound(toller, ModSounds.TOLLER_EARTH.get(), 0.9F, 1.0F);
     }
 
     /** A spot beside and ahead of him (blocks; to his left is above 0). */
-    private static Vec3 foot(Toller toller, double left, double ahead) {
+    static Vec3 foot(Toller toller, double left, double ahead) {
         Vec3 way = Vec3.directionFromRotation(0, toller.getYRot());
         return toller.position().add(way.x * ahead + way.z * left, 0, way.z * ahead - way.x * left);
     }
@@ -265,7 +269,7 @@ private static void climb(Toller toller, double before, double time) {
     private static void won(Toller toller, double before, double time) {
         if (passed(before, time, 8)) sound(toller, ModSounds.TOLLER_CREAK.get(), 1.0F, 0.8F);
         if (passed(before, time, 24)) sound(toller, ModSounds.TOLLER_BREATH.get(), 1.2F, 0.75F);
-        if (passed(before, time, TollerClip.WON_RINGS)) {
+        if (passed(before, time, TollerClip.WON.wonRings())) {
             sound(toller, ModSounds.TOLLER_TOLL.get(), 6.0F, 0.8F);
             sound(toller, ModSounds.TOLLER_STAFF.get(), 2.0F, 0.6F);
             dustRing(toller);
@@ -335,13 +339,13 @@ private static void climb(Toller toller, double before, double time) {
 
     // -------------------------------------------------------------------------
 
-    private static void sound(Toller toller, SoundEvent sound, float volume, float pitch) {
+    static void sound(Toller toller, SoundEvent sound, float volume, float pitch) {
         float off = 1 + (toller.getRandom().nextFloat() - 0.5F) * 0.04F;
         toller.level().playLocalSound(toller.getX(), toller.getY() + 1.4, toller.getZ(), sound, SoundSource.HOSTILE, volume, pitch * off, false);
     }
 
     /** 1 beside him, 0 from {@link #FAR} on. */
-    private static float near(Toller toller) {
+    static float near(Toller toller) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) return 0;
         double share = 1 - mc.player.distanceTo(toller) / FAR;
@@ -349,9 +353,12 @@ private static void climb(Toller toller, double before, double time) {
     }
 
     private static void sparks(Toller toller, int count) {
+        sparks(toller, toller.bellAt(TollerClip.TOLL.id(), 48), count);
+    }
+
+    static void sparks(Toller toller, Vec3 at, int count) {
         Level level = toller.level();
         RandomSource random = toller.getRandom();
-        Vec3 at = toller.bellAt(TollerClip.TOLL.id(), 48);
         ParticleOptions bits = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.BELL.defaultBlockState());
         for (int i = 0; i < count; i++) {
             Vec3 way = new Vec3(random.nextGaussian(), random.nextGaussian() * 0.8 + 0.35, random.nextGaussian()).normalize();
@@ -364,10 +371,12 @@ private static void climb(Toller toller, double before, double time) {
     }
 
     /** What lies under his feet flies up; nothing over a hole or water. */
-    private static void dust(Toller toller, Vec3 at, int count, double speed) {
-        ParticleOptions bits = ground(toller.level(), new Vec3(at.x, toller.getY(), at.z));
+    static void dust(Toller toller, Vec3 at, int count, double speed) {
+        // The fallen bell may lie higher or lower than he stands.
+        double floor = toller.fallsAt() != null ? at.y : toller.getY();
+        ParticleOptions bits = ground(toller.level(), new Vec3(at.x, floor, at.z));
         if (bits == null) return;
-        double up = Math.max(toller.getY(), at.y) + 0.1;
+        double up = Math.max(floor, at.y) + 0.1;
         RandomSource random = toller.getRandom();
         for (int i = 0; i < count; i++) {
             toller.level().addParticle(bits, at.x + (random.nextDouble() - 0.5) * 0.7, up, at.z + (random.nextDouble() - 0.5) * 0.7,
@@ -376,7 +385,7 @@ private static void climb(Toller toller, double before, double time) {
     }
 
     /** The ring runs out from him over the ground. */
-    private static void dustRing(Toller toller) {
+    static void dustRing(Toller toller) {
         Level level = toller.level();
         for (int i = 0; i < 40; i++) {
             double turn = Math.PI * 2 * i / 40, x = Math.cos(turn), z = Math.sin(turn);

@@ -5,10 +5,12 @@ package com.alex.test.village.raid.toller;
  *
  * <p>Two times are used. <b>Elapsed</b>: ticks since the toll began. <b>Clip time</b>: how far the move is. They are the same,
  * but for the first toll a player ever sees: its opening goes by at half speed, so it is twice as long and looks it.
+ *
+ * <p>How long a beat is, is the act's ({@link TollerAct}). The numbers here are act one's.
  */
 public final class TollClock {
 
-    public static final int BEAT = 20;
+    public static final int BEAT = TollerAct.ONE.beat();
     public static final int LENGTH = 4 * BEAT;
     /** Clip times: the bell hangs open to a blow from here until {@link #CLOSES}; until {@link #PERFECT_UNTIL} the blow is perfect. */
     public static final int OPENS = 2 * BEAT, PERFECT_UNTIL = OPENS + BEAT / 4, CLOSES = 3 * BEAT;
@@ -26,30 +28,47 @@ public final class TollClock {
     private TollClock() {}
 
     /** How far the move is, {@code elapsed} ticks after it began. */
-    public static double clipTime(double elapsed, boolean first) {
-        if (!first || elapsed <= OPENS) return elapsed;
-        double open = CLOSES - OPENS;
-        return elapsed < OPENS + 2 * open ? OPENS + (elapsed - OPENS) / 2 : elapsed - open;
+    public static double clipTime(TollerWindow act, double elapsed, boolean first) {
+        double opens = act.opens(), open = act.closes() - opens;
+        if (!first || elapsed <= opens) return elapsed;
+        return elapsed < opens + 2 * open ? opens + (elapsed - opens) / 2 : elapsed - open;
     }
 
     /** The other way round: how long after it began the move is that far. */
-    public static double elapsedAt(double clipTime, boolean first) {
-        if (!first || clipTime <= OPENS) return clipTime;
-        double open = CLOSES - OPENS;
-        return clipTime < CLOSES ? OPENS + (clipTime - OPENS) * 2 : clipTime + open;
+    public static double elapsedAt(TollerWindow act, double clipTime, boolean first) {
+        double opens = act.opens(), open = act.closes() - opens;
+        if (!first || clipTime <= opens) return clipTime;
+        return clipTime < act.closes() ? opens + (clipTime - opens) * 2 : clipTime + open;
     }
 
-    public static Verdict judge(double elapsed, boolean first) {
-        double at = clipTime(elapsed, first);
-        if (at < OPENS) return Verdict.EARLY;
-        if (at < PERFECT_UNTIL) return Verdict.PERFECT;
-        return at < CLOSES ? Verdict.IN : Verdict.LATE;
+    public static Verdict judge(TollerWindow act, double elapsed, boolean first) {
+        double at = clipTime(act, elapsed, first);
+        if (at < act.opens()) return Verdict.EARLY;
+        if (at < act.perfectUntil()) return Verdict.PERFECT;
+        return at < act.closes() ? Verdict.IN : Verdict.LATE;
     }
 
     /** Ticks a blow missed the opening by: below 0 too early, above 0 too late, 0 in it. */
-    public static double missedBy(double elapsed, boolean first) {
-        double from = elapsedAt(OPENS, first), to = elapsedAt(CLOSES, first);
+    public static double missedBy(TollerWindow act, double elapsed, boolean first) {
+        double from = elapsedAt(act, act.opens(), first), to = elapsedAt(act, act.closes(), first);
         return elapsed < from ? elapsed - from : elapsed >= to ? elapsed - to : 0;
+    }
+
+    /** The same four for act one. The game itself always says which act it means. */
+    static double clipTime(double elapsed, boolean first) {
+        return clipTime(TollerAct.ONE, elapsed, first);
+    }
+
+    static double elapsedAt(double clipTime, boolean first) {
+        return elapsedAt(TollerAct.ONE, clipTime, first);
+    }
+
+    static Verdict judge(double elapsed, boolean first) {
+        return judge(TollerAct.ONE, elapsed, first);
+    }
+
+    static double missedBy(double elapsed, boolean first) {
+        return missedBy(TollerAct.ONE, elapsed, first);
     }
 
     /**
