@@ -299,7 +299,7 @@ final class FarmSiteSurvey {
             this.border = village.borderBounds();
         }
 
-        /** A check looks a spot or two past the plants, so past the border as well: no new ground there. */
+        /** A check looks a spot or two past the plants, so past the border as well: what lies there is not the village's. */
         boolean inBorder(BlockPos feet) {
             return border == null || FarmerManager.inside(border, feet);
         }
@@ -862,6 +862,7 @@ final class FarmSiteSurvey {
 
     /** Puts one tile into the sets of its field it belongs in, by what lies and stands there now. */
     private static void classifyTile(Reading reading, BlockPos feet) {
+        if (!reading.inBorder(feet)) return;
         ServerLevel level = reading.level;
         FarmSite site = reading.site;
         BlockPos soil = feet.below();
@@ -914,7 +915,7 @@ final class FarmSiteSurvey {
             return;
         }
         boolean plot = site.cropField && (ground.is(Blocks.DIRT) || ground.is(Blocks.GRASS_BLOCK)) && reading.noted(feet) != null;
-        if (site.cropField && (plot || site.canBeSown(feet) && (site.everFarmland.contains(feet) || reading.inBorder(feet)))
+        if (site.cropField && (plot || site.canBeSown(feet))
                 && (ground.is(Blocks.DIRT) || ground.is(Blocks.GRASS_BLOCK))
                 && (cropState.isAir() || isClearableCover(cropState))
                 && !site.notes.leftAlone(feet.asLong()) && !isProtected(reading, feet)) {
@@ -1240,7 +1241,7 @@ final class FarmSiteSurvey {
                                                FieldNumbers plotOf, boolean planning) {
         if (candidate == null || !isHorizontalNeighbour(stem, candidate)
                 || claimed.contains(candidate) || reservedStems.contains(candidate)
-                || !leavesRoom(site, candidate)
+                || !leavesRoom(site, stem, candidate)
                 || !level.getBlockState(candidate).isAir()) return false;
         int stemPlot = plotAt(plotOf, stem), candidatePlot = plotAt(plotOf, candidate);
         if (stemPlot != 0 && candidatePlot != 0 && stemPlot != candidatePlot) return false;
@@ -1250,16 +1251,19 @@ final class FarmSiteSurvey {
     }
 
     /**
-     * Whether what belongs on {@code tile} lets a fruit lie there. Where the player had a stem, only that stem goes: the one
-     * beside it took the gap for its fruit, and a lost stem never came back.
+     * Whether what belongs on {@code tile} lets a fruit of {@code stem} lie there. Where the player had a stem, only that stem
+     * goes: the one beside it took the gap for its fruit, and a lost stem never came back. And no stem the farmers thought of
+     * themselves takes a place of the player's: theirs beside old wheat kept the harvested plots empty for good.
      */
-    private static boolean leavesRoom(FarmSite site, BlockPos tile) {
+    private static boolean leavesRoom(FarmSite site, BlockPos stem, BlockPos tile) {
         return switch (site.notes.roomForFruit(tile.asLong())) {
             case FREE -> true;
             case NONE -> false;
             case LAST -> {
+                if (!site.notes.stoodHere(tile.asLong())) yield true;
+                if (!site.notes.stoodHere(stem.asLong())) yield false;
                 CropDefinition crop = cropById(site.notes.get(tile.asLong()).crop());
-                yield crop == null || !(crop.maturity() instanceof CropMaturity.AttachedFruit) || !site.stoodHere(tile, crop);
+                yield crop == null || !(crop.maturity() instanceof CropMaturity.AttachedFruit);
             }
         };
     }

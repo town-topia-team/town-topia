@@ -222,8 +222,13 @@ final class CropNotes {
 
     /** Whether this crop stood here by a player's hand, or before the farmers came: not an idea of theirs. */
     boolean stoodHere(long spot, String crop) {
+        return stoodHere(spot) && crop.equals(notes.get(spot).crop());
+    }
+
+    /** The same for any crop. */
+    boolean stoodHere(long spot) {
         Note note = notes.get(spot);
-        return note != null && crop.equals(note.crop()) && (note.why() == Why.PLANTED || note.why() == Why.FOUND);
+        return note != null && !note.leavesEmpty() && (note.why() == Why.PLANTED || note.why() == Why.FOUND);
     }
 
     /** How well a spot suits the fruit of a stem beside it: another plant has its place on {@code LAST} and {@code NONE}. */

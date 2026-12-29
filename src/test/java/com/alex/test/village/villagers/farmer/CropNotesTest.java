@@ -56,14 +56,17 @@ class CropNotesTest {
     @Test
     void whatStoodThereBeforeTheFarmersIsNoGuess() {
         assertFalse(notes.stoodHere(SPOT, "melon"), "nothing written");
+        assertFalse(notes.stoodHere(SPOT));
         notes.found(SPOT, "melon");
         assertTrue(notes.stoodHere(SPOT, "melon"));
         assertFalse(notes.stoodHere(SPOT, "pumpkin"), "another plant");
+        assertTrue(notes.stoodHere(SPOT));
         notes.planted(SPOT, "pumpkin");
         assertTrue(notes.stoodHere(SPOT, "pumpkin"));
 
         notes.sown(OTHER, "melon");
         assertFalse(notes.stoodHere(OTHER, "melon"), "a farmer's guess");
+        assertFalse(notes.stoodHere(OTHER));
         notes.harvested(OTHER, "melon");
         assertFalse(notes.stoodHere(OTHER, "melon"), "still his own idea");
     }
