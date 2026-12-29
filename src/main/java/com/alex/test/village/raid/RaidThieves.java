@@ -1,6 +1,7 @@
 package com.alex.test.village.raid;
 
 import com.alex.test.Tr;
+import com.alex.test.village.VillageManager;
 import com.alex.test.village.building.Building;
 import com.alex.test.village.building.StorageBuilding;
 import com.alex.test.village.building.StorageContainers;
@@ -36,7 +37,7 @@ import java.util.function.Predicate;
  * counts. One is either in the world ({@link RaidThief}, steered by {@link ThiefGoal}) or at the camp without a body:
  * before the horn, and whenever the camp lies outside the running part of the world.
  */
-final class RaidThieves {
+final class RaidThieves implements ThiefMaster {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -51,9 +52,6 @@ final class RaidThieves {
 
     /** One at the camp without a body: the game time it sets off, or {@link #UNDECIDED}, and the trips it has made. */
     private record Resting(long until, int trips) {}
-
-    /** A container to rob, and the building it stands in. */
-    record Aim(Building room, BlockPos chest) {}
 
     private final RaidManager raid;
     /** Those in the world, with the seconds each has stood outside the running part of it. */
@@ -291,11 +289,44 @@ final class RaidThieves {
     // The thief's side
     // -------------------------------------------------------------------------
 
+    @Override
+    public VillageManager village() {
+        return raid.village();
+    }
+
+    @Override
+    public boolean isRetreating() {
+        return raid.isRetreating();
+    }
+
+    @Override
+    @Nullable
+    public BlockPos homeOf(RaidThief thief) {
+        return raid.campCentre();
+    }
+
+    /** A Bad Omen raid. */
+    @Override
+    public boolean hasNoCamp() {
+        return raid.omenRaid();
+    }
+
+    @Override
+    public boolean isCarrying(RaidThief thief) {
+        return RaidLoot.isCarrying(thief);
+    }
+
+    @Override
+    public boolean isFull(RaidThief thief) {
+        return RaidLoot.stacks(thief) >= ThiefMath.BAG_STACKS;
+    }
+
     /**
      * It is back at the fire: the bag goes into the war chest. True: it is gone, for good when the raid is over; in a Bad
      * Omen raid, which has no camp to rest at, until its next trip. A trip counts here, once it is over.
      */
-    boolean home(ServerLevel level, RaidThief thief) {
+    @Override
+    public boolean home(ServerLevel level, RaidThief thief) {
         emptyBag(level, thief);
         if (!raid.isRetreating()) {
             long again = level.getGameTime() + ThiefMath.restTicks(ThreadLocalRandom.current());
@@ -316,19 +347,23 @@ final class RaidThieves {
     }
 
     /** It leaves the camp on a trip (or is on one already). */
-    void setsOff(RaidThief thief) {
+    @Override
+    public void setsOff(RaidThief thief) {
         if (out.containsKey(thief.getUUID()) && away.add(thief.getUUID())) raid.markDirty();
     }
 
     /** It has made all its trips: it stays at the camp for the rest of the raid. */
-    boolean isDone(RaidThief thief) {
+    @Override
+    public boolean isDone(RaidThief thief) {
         return trips.getOrDefault(thief.getUUID(), 0) >= ThiefMath.TRIPS;
     }
 
     /** The raid is over while it sat at the fire: it goes with the camp, and got away with nothing. */
-    void leaveCamp(RaidThief thief) {
+    @Override
+    public boolean leaveCamp(RaidThief thief) {
         forget(thief.getUUID());
         thief.discard();
+        return true;
     }
 
     private void emptyBag(ServerLevel level, RaidThief thief) {
@@ -346,7 +381,8 @@ final class RaidThieves {
     }
 
     /** Found out on its way: the village hears of it. */
-    void noteSpotted(ServerLevel level, RaidThief thief) {
+    @Override
+    public void noteSpotted(ServerLevel level, RaidThief thief) {
         Component text = Tr.c("chat.dynamicvillages.raid.thief_spotted", "A raiding thief was spotted sneaking around!");
         if (spottedTold) {
             RaidMessages.detail(raid.village(), level, RaidMessages.MARK_ATTACK, ChatFormatting.RED, text, thief.blockPosition());
@@ -358,7 +394,8 @@ final class RaidThieves {
     }
 
     /** Disturbed at a container with something in the bag already. */
-    void noteRuns(ServerLevel level, RaidThief thief) {
+    @Override
+    public void noteRuns(ServerLevel level, RaidThief thief) {
         Component what = RaidLoot.describeText(RaidLoot.carried(thief, level));
         RaidMessages.important(raid.village(), level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                 raid.omenRaid() ? Tr.c("chat.dynamicvillages.raid.thief_runs_omen",
@@ -390,8 +427,9 @@ final class RaidThieves {
      * What {@code thief} should rob next: the nearest storage room with something worth taking (food only in a hungry raid), those with nobody inside first; in it the nearest container. Never one another thief is
      * after, or one {@code skip} says no to. Null when there is nothing.
      */
+    @Override
     @Nullable
-    Aim pick(ServerLevel level, RaidThief thief, Predicate<BlockPos> skip) {
+    public Aim pick(ServerLevel level, RaidThief thief, Predicate<BlockPos> skip) {
         if (hasEnough(level)) return null;
         record Room(Building building, boolean busy, double distance) {}
         List<Room> rooms = new ArrayList<>();
@@ -411,8 +449,9 @@ final class RaidThieves {
     }
 
     /** The nearest container in {@code room} with something worth taking; null when there is none (left). */
+    @Override
     @Nullable
-    Aim pickIn(ServerLevel level, RaidThief thief, Building room, Predicate<BlockPos> skip) {
+    public Aim pickIn(ServerLevel level, RaidThief thief, Building room, Predicate<BlockPos> skip) {
         if (hasEnough(level)) return null;
         List<BlockPos> chests = new ArrayList<>(room.getFunctionalBlocks());
         chests.sort(Comparator.comparingDouble(pos -> pos.distToCenterSqr(thief.position())));
@@ -428,7 +467,7 @@ final class RaidThieves {
      * A floor tile of the room from which it gets a hand into the container: not one five high up a stack. The far half of
      * a double chest may lie two tiles off, or round a corner.
      */
-    private static boolean canStandBy(Building room, BlockPos chest) {
+    static boolean canStandBy(Building room, BlockPos chest) {
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 for (int up = -3; up <= 2; up++) {
@@ -452,7 +491,8 @@ final class RaidThieves {
         return false;
     }
 
-    boolean worthRobbing(ServerLevel level, BlockPos pos) {
+    @Override
+    public boolean worthRobbing(ServerLevel level, BlockPos pos) {
         return !hasEnough(level) && holdsLoot(level, pos);
     }
 
@@ -461,7 +501,8 @@ final class RaidThieves {
     }
 
     /** The next pile of the container at {@code pos} goes in {@code thief}'s bag. False: there was none for it. */
-    boolean pocket(ServerLevel level, RaidThief thief, BlockPos pos) {
+    @Override
+    public boolean pocket(ServerLevel level, RaidThief thief, BlockPos pos) {
         double left = lootLeft(level);
         if (left <= 0 || !RaidLoot.pocket(level, thief, pos, raid.hungry(), left, robbed)) return false;
         raid.markDirty();

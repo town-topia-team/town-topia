@@ -109,7 +109,7 @@ public final class ThoughtBubbleRenderer {
     public static void render(NpcEntity entity, PoseStack poseStack,
                               MultiBufferSource bufferSource, float partialTick) {
         // One the Toller has called thinks nothing of its own.
-        if (off || entity.called() != NpcEntity.NOT_CALLED) return;
+        if (off || entity.called() != NpcEntity.NOT_CALLED || entity.curseShown() == NpcEntity.CURSE_ON) return;
         ThoughtIcon icon = entity.renderedBubbleIcon();
         if (icon == null) return;
 

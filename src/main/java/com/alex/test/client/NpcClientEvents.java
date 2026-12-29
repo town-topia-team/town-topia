@@ -42,6 +42,7 @@ public class NpcClientEvents {
         event.registerReloadListener(new ThoughtIconPreloader());
         // Also makes every skin set look for its files again (VillagerTheme).
         event.registerReloadListener(new FarmerDirtTextures());
+        event.registerReloadListener(new CursedLook());
         for (String job : CookProps.JOBS) event.registerReloadListener(new CookPropTracks(job));
         event.registerReloadListener(new CartographerPropTracks());
         event.registerReloadListener(new EatenFood());

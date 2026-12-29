@@ -443,6 +443,50 @@ public final class RaidManager {
 
     /** Whether this village has ever heard the Toller's bell and been told what to do about it. */
     private boolean heardToller;
+    /** The villagers the Toller took along, and the goods. */
+    private com.alex.test.village.raid.toller.HeldList tollerHeld = new com.alex.test.village.raid.toller.HeldList();
+    private final com.alex.test.village.raid.toller.TollerLoot tollerLoot = new com.alex.test.village.raid.toller.TollerLoot();
+
+    public com.alex.test.village.raid.toller.HeldList tollerHeld() {
+        ensureLoaded();
+        return tollerHeld;
+    }
+
+    /** Raids of his that were decided here, and where he was beaten while his goods are still on their way back. */
+    private int tollerRaids;
+    @Nullable private net.minecraft.core.BlockPos tollerGivesAt;
+
+    public int tollerRaids() {
+        ensureLoaded();
+        return tollerRaids;
+    }
+
+    public void tollerRaidDecided() {
+        ensureLoaded();
+        tollerRaids++;
+        dirty();
+    }
+
+    @Nullable
+    public net.minecraft.core.BlockPos tollerGivesAt() {
+        ensureLoaded();
+        return tollerGivesAt;
+    }
+
+    /** His raid is decided and the ground has not taken them yet. 1: only those who came with him go, 2: every cursed one. */
+    int tollerTakes;
+
+    public void tollerGives(@Nullable net.minecraft.core.BlockPos at) {
+        ensureLoaded();
+        tollerGivesAt = at;
+        dirty();
+    }
+
+    public com.alex.test.village.raid.toller.TollerLoot tollerLoot() {
+        ensureLoaded();
+        return tollerLoot;
+    }
+
 
     boolean hasHeardToller() {
         return heardToller;
@@ -919,6 +963,7 @@ public final class RaidManager {
     private int grownVillagers() {
         int count = 0;
         for (VillagerModel model : village.getVillagers()) {
+            if (tollerHeld().isAway(model.npcId)) continue;
             if (model.brain() != null && model.brain().profession() != Profession.CHILD) count++;
         }
         return count;
@@ -3908,6 +3953,15 @@ public final class RaidManager {
         tag.putLong("lastSeenDay", lastSeenDay);
         tag.putBoolean("mayorUsed", mayorUsed);
         tag.putBoolean("heardToller", heardToller);
+        if (!tollerLoot.isEmpty()) tag.put("tollerLoot", tollerLoot.save());
+        tag.putInt("tollerRaids", tollerRaids);
+        tag.putInt("tollerTakes", tollerTakes);
+        if (tollerGivesAt != null) tag.putLong("tollerGivesAt", tollerGivesAt.asLong());
+        if (tollerHeld.size() > 0) {
+            ListTag held = new ListTag();
+            for (String line : tollerHeld.save()) held.add(net.minecraft.nbt.StringTag.valueOf(line));
+            tag.put("tollerHeld", held);
+        }
         CompoundTag toller = TollerRaid.save(village);
         if (toller != null) tag.put("toller", toller);
         tag.putInt("fame", fame);
@@ -4049,6 +4103,13 @@ public final class RaidManager {
         lastSeenDay = tag.contains("lastSeenDay") ? tag.getLong("lastSeenDay") : Long.MIN_VALUE;
         mayorUsed = tag.getBoolean("mayorUsed");
         heardToller = tag.getBoolean("heardToller");
+        tollerLoot.load(tag.getCompound("tollerLoot"));
+        tollerRaids = tag.getInt("tollerRaids");
+        tollerTakes = tag.getInt("tollerTakes");
+        tollerGivesAt = tag.contains("tollerGivesAt") ? net.minecraft.core.BlockPos.of(tag.getLong("tollerGivesAt")) : null;
+        List<String> held = new ArrayList<>();
+        for (Tag line : tag.getList("tollerHeld", Tag.TAG_STRING)) held.add(line.getAsString());
+        tollerHeld = com.alex.test.village.raid.toller.HeldList.load(held);
         TollerRaid.load(village, tag.getCompound("toller"));
         fame = tag.getInt("fame");
         fameDecayDay = tag.contains("fameDecayDay") ? tag.getLong("fameDecayDay") : Long.MIN_VALUE;

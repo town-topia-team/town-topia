@@ -1064,6 +1064,10 @@ public final class ModPayloads {
         VillageManager village = mayor.resolveManager();
         var model = village == null ? null : village.getModel(payload.villagerId());
         NpcEntity villager = model == null ? null : model.puppet();
+        if (model != null && village.raids().tollerHeld().isAway(model.npcId)) {
+            player.sendSystemMessage(Tr.c("chat.dynamicvillages.toller.holds", "The Toller holds %s. Beat him to bring them home.", VillageManager.displayName(model)));
+            return;
+        }
         if (model != null && village.isOnTrip(model.npcId)) {
             player.sendSystemMessage(Tr.c("screen.dynamicvillages.title.on_a_trip", "%s is away on a trip.", VillageManager.displayName(model)));
             return;

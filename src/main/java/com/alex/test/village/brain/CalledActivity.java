@@ -33,7 +33,7 @@ public final class CalledActivity extends Activity {
 
     public static final String NAME = "called";
 
-    private enum Phase { SNAP, WALK, HELD, BOW, KNEEL, WOKEN }
+    private enum Phase { SNAP, WALK, HELD, BOW, KNEEL, WOKEN, CURSED }
 
     /** Speed asked for: 0.7 blocks a second (Minecraft's speed goes with its square; a villager's own is 0.5). */
     private static final float SPEED = 0.255F;
@@ -45,6 +45,9 @@ public final class CalledActivity extends Activity {
     private static final double HE_MOVED_SQ = 2 * 2;
     private static final int ASK_TICKS = 20, FAILS = 4, WALK_MOST = 20 * 90;
     private static final int STANDS_MOST = 40;
+    /** It stands bowed before him so long; then the curse has it. A cursed one goes after him when he is this far on (blocks). */
+    private static final int CURSED_AFTER = 40;
+    private static final double FOLLOWS_FROM = 5;
     /** Its feet turn to him this late in the snap: the head goes first. */
     private static final int BODY_TURNS = 16;
 
@@ -60,6 +63,16 @@ public final class CalledActivity extends Activity {
     private long stoodSince;
     private boolean stoodBefore;
     private boolean wake, over, leftBehind;
+    /** A cursed worker on its way for goods: the chest, whether it has them, since when, and when it may go again. */
+    private static final double GOODS_FROM = 56, AT_CHEST = 2.6, HANDS_OVER = 3.6;
+    /** On its errand it goes faster than behind him (1.2 blocks a second), its steps too. */
+    private static final float GOODS_SPEED = 0.334F, GOODS_STEPS = 1.7F;
+    private static final int GOODS_MOST = 20 * 75, GOODS_REST = 20 * 15, GOODS_LOOKS = 40;
+    @Nullable private BlockPos chest;
+    private boolean loaded, brisk;
+    private long goodsSince, goodsAgain;
+    /** Cursed, and on its way after him. */
+    private boolean follows;
     /** Stands still on its way while his bell tears off. */
     private boolean waits;
     /** The defender who has its arms round it (or stands before it, without room behind), and until when. */
@@ -83,6 +96,13 @@ public final class CalledActivity extends Activity {
         phase = Phase.WOKEN;
     }
 
+    /** One the curse has: it stays with him while he is here, and stands dazed when he is not, until it is cured. */
+    public static CalledActivity cursed() {
+        CalledActivity one = new CalledActivity();
+        one.phase = Phase.CURSED;
+        return one;
+    }
+
     private CalledActivity(CompoundTag was) {
         caller = was.getUUID("by");
         phase = Phase.values()[Mth.clamp(was.getInt("phase"), 0, Phase.values().length - 1)];
@@ -95,6 +115,7 @@ public final class CalledActivity extends Activity {
 
     /** For a villager saved while it was called: it goes on if he does, else it comes to itself. */
     static CalledActivity goingOn(Context ctx) {
+        if (ctx.npc().isCursed()) return cursed();
         CompoundTag was = TollerRaid.calledBefore(ctx.mgr(), ctx.npc().getUUID());
         return was == null ? new CalledActivity() : new CalledActivity(was);
     }
@@ -140,7 +161,7 @@ public final class CalledActivity extends Activity {
 
     /** Called and not woken yet. */
     boolean isAsleep() {
-        return phase != Phase.WOKEN && !wake;
+        return phase != Phase.WOKEN && phase != Phase.CURSED && !wake;
     }
 
     /** A defender has got hold of it; {@code armsRound}: from behind, else it only bars the way. False: too late, or somebody else has. */
@@ -171,9 +192,9 @@ public final class CalledActivity extends Activity {
         return over;
     }
 
-    /** It wakes at its next tick. */
+    /** It wakes at its next tick. Nothing but the cure wakes a cursed one. */
     public void wake() {
-        wake = true;
+        if (phase != Phase.CURSED) wake = true;
     }
 
     /** A player's mouse button is down on it. Always true: the click is used up, also one that goes on after it woke. */
@@ -204,6 +225,7 @@ public final class CalledActivity extends Activity {
         since = ctx.level().getGameTime();
         stoodAt = null;
         ctx.npc().setCalled(next == Phase.WOKEN ? NpcEntity.NOT_CALLED : NpcEntity.CALLED);
+        if (next == Phase.CURSED) ctx.npc().setCalled(NpcEntity.NOT_CALLED);
         show(ctx, clip());
     }
 
@@ -215,6 +237,7 @@ public final class CalledActivity extends Activity {
             case BOW -> CalledClips.BOW;
             case KNEEL -> CalledClips.KNEEL;
             case WOKEN -> CalledClips.WOKEN;
+            case CURSED -> follows ? CalledClips.WALK : CalledClips.BOW;
         };
     }
 
@@ -228,6 +251,7 @@ public final class CalledActivity extends Activity {
         NpcEntity npc = ctx.npc();
         long now = ctx.level().getGameTime();
         int gone = (int) (now - since);
+        if (phase == Phase.CURSED) return cursedTick(ctx, now, gone);
         Toller toller = caller != null && ctx.level().getEntity(caller) instanceof Toller he && he.isAlive() ? he : null;
         if (toller == null && caller != null && phase != Phase.WOKEN && !wake && TollerRaid.isComingBack(ctx.mgr(), caller)) {
             // A world just loaded: he is back in a moment, and until then no time goes by for it.
@@ -305,8 +329,13 @@ public final class CalledActivity extends Activity {
             }
             case BOW -> {
                 npc.getNavigation().stop();
-                if (gone % 10 == 1 && toller.raid() != null) toller.raid().reached(npc);
                 turnTo(npc, toller, 6);
+                if (gone >= CURSED_AFTER && toller.raid() != null && !toller.raid().isOver() && npc.curse().curse()) {
+                    npc.showCurse();
+                    toller.raid().reached(npc);
+                    begin(ctx, Phase.CURSED);
+                    return Status.RUNNING;
+                }
                 if (npc.distanceTo(toller) > LEFT_BEHIND) {
                     leftBehind = true;
                     wake();
@@ -315,6 +344,112 @@ public final class CalledActivity extends Activity {
             default -> {}
         }
         // Walking orders and the like set it back to standing about.
+        if (VillagerAnimations.playing(npc) != clip()) show(ctx, clip());
+        return Status.RUNNING;
+    }
+
+    /** To the storage and back to him with its arms full. False: it has no such errand now. */
+    private boolean fetchesGoods(Context ctx, @Nullable Toller toller, @Nullable TollerRaid raid, long now) {
+        NpcEntity npc = ctx.npc();
+        if (toller == null || raid == null || raid.isOver()) {
+            if (chest != null) endsErrand(ctx, raid, now);
+            return false;
+        }
+        if (chest == null) {
+            if (now < goodsAgain || Math.floorMod(now + npc.getId(), GOODS_LOOKS) != 0 || !raid.sendsForGoods(ctx.level(), npc)) return false;
+            chest = com.alex.test.village.raid.toller.TollerLoot.chestNear(ctx.mgr(), ctx.level(), npc.blockPosition(), GOODS_FROM);
+            if (chest == null) {
+                endsErrand(ctx, raid, now);
+                return false;
+            }
+            goodsSince = now;
+            loaded = false;
+            askedAt = now - ASK_TICKS;
+            aim = null;
+        }
+        if (now - goodsSince > GOODS_MOST) {
+            // No way: what it has already is his, it only stops carrying it about.
+            endsErrand(ctx, raid, now);
+            return false;
+        }
+        if (loaded) npc.extendDisplayItem(now + 20);
+        Vec3 to = loaded ? toller.position() : chest.getCenter();
+        if (to.subtract(npc.position()).horizontalDistance() <= (loaded ? HANDS_OVER : AT_CHEST) && Math.abs(to.y - npc.getY()) < 2.5) {
+            ctx.model().stopMoving();
+            if (loaded) {
+                endsErrand(ctx, raid, now);
+                return false;
+            }
+            net.minecraft.world.item.ItemStack goods = raid.bears(ctx.level(), npc, chest);
+            if (goods == null) {
+                endsErrand(ctx, raid, now);
+                return false;
+            }
+            npc.holdDisplayItem(goods, now + 20);
+            npc.swing(InteractionHand.MAIN_HAND);
+            ctx.level().playSound(null, chest, net.minecraft.sounds.SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 0.5F, 0.8F);
+            loaded = true;
+            goodsSince = now;
+            aim = null;
+        } else if (now - askedAt >= ASK_TICKS) {
+            BlockPos goal = loaded ? toller.blockPosition() : chest;
+            NavGraph graph = ctx.mgr().getGraph();
+            if (graph != null && (aim == null || !ctx.model().isMoving() || aim.distSqr(goal) >= HE_MOVED_SQ)) {
+                askedAt = now;
+                aim = goal;
+                ctx.model().requestMoveTo(graph, goal, GOODS_SPEED);
+            }
+        }
+        follows = true;
+        if (!brisk || VillagerAnimations.playing(npc) != CalledClips.WALK) VillagerAnimations.play(npc, CalledClips.WALK, GOODS_STEPS);
+        brisk = true;
+        return true;
+    }
+
+    private void endsErrand(Context ctx, @Nullable TollerRaid raid, long now) {
+        if (raid != null) raid.bearerDone(ctx.npc());
+        ctx.npc().clearDisplayItem();
+        if (brisk) show(ctx, CalledClips.WALK);
+        brisk = false;
+        chest = null;
+        loaded = false;
+        aim = null;
+        goodsAgain = now + GOODS_REST;
+    }
+
+    private Status cursedTick(Context ctx, long now, int gone) {
+        NpcEntity npc = ctx.npc();
+        if (!npc.isCursed()) {
+            // Cured: it comes to itself like one that was woken.
+            follows = false;
+            ctx.model().stopMoving();
+            begin(ctx, Phase.WOKEN);
+            return Status.RUNNING;
+        }
+        Toller toller = TollerRaid.tollerOf(ctx.mgr());
+        // Also while the ground has him: whose errand is broken off gives its place to another.
+        TollerRaid raid = toller == null ? null : toller.raid();
+        if (toller != null && (toller.level() != ctx.level() || toller.clip().isInGround() || toller.clip().isTear())) toller = null;
+        if (toller != null) com.alex.test.village.raid.toller.CursedBlows.strikeBack(ctx.mgr(), ctx.level(), npc);
+        if (fetchesGoods(ctx, toller, raid, now)) return Status.RUNNING;
+        double far = toller == null ? 0 : npc.distanceTo(toller);
+        boolean after = toller != null && far > (follows ? BEFORE_HIM + 0.5 : FOLLOWS_FROM);
+        if (after != follows) {
+            follows = after;
+            aim = null;
+            ctx.model().stopMoving();
+        }
+        if (!follows) {
+            npc.getNavigation().stop();
+            if (toller != null) turnTo(npc, toller, 6);
+        } else if (now - askedAt >= ASK_TICKS && (aim == null || !ctx.model().isMoving() || aim.distSqr(toller.blockPosition()) >= HE_MOVED_SQ)) {
+            // No way to him: it stands and tries again later. It is never given up, it is his.
+            NavGraph graph = ctx.mgr().getGraph();
+            askedAt = ctx.model().isMoving() || aim == null ? now : now + 3 * ASK_TICKS;
+            aim = toller.blockPosition();
+            place = graph == null ? null : placeBefore(ctx, graph, aim);
+            if (graph != null) ctx.model().requestMoveTo(graph, place == null ? aim : place, SPEED);
+        }
         if (VillagerAnimations.playing(npc) != clip()) show(ctx, clip());
         return Status.RUNNING;
     }

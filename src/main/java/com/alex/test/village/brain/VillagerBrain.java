@@ -1038,7 +1038,10 @@ public final class VillagerBrain {
                 needs.startNightSleep(rollSleepGain(npc), sleptInBedTonight);
             }
             restingLastTick = resting;
+            float hungerBefore = needs.hunger;
             needs.tick(personality, status, sleptInBedTonight);
+            // The curse lets nobody eat, so nobody gets hungrier under it either: a cure may take days to come.
+            if (npc.isCursed()) needs.hunger = hungerBefore;
             if (status == StatActivityStatus.AT_TAVERN) {
                 long night = EveningSchedule.dayIndex(level.getDayTime());
                 if (night != tavernTicksNight) { tavernTicksNight = night; tavernTicksTonight = 0; }
@@ -1066,7 +1069,7 @@ public final class VillagerBrain {
                     WakeTimes.lateAtTavern(level.getDayTime()) && status != StatActivityStatus.SLEEPING
                             && !isDefender() && lateTavernNight == EveningSchedule.dayIndex(level.getDayTime()));
             npc.worriesAbout(needs.wellbeing, GuardAlertSystem.isVillageAlarmed(mgr, level));
-            health.tick(needs, npc, resting);
+            if (!npc.isCursed()) health.tick(needs, npc, resting);
             tickDefenderSleepHealing(npc);
             crowding.tick(this, mgr, level, npc);
             if (bubbles.tickTimers()) {
@@ -1409,6 +1412,8 @@ public final class VillagerBrain {
 
     private Activity checkOverrides(Activity.Context ctx) {
         if (current instanceof CalledActivity) return null;
+        // Whatever it was at, and in a world loaded again: the curse has it.
+        if (ctx.npc().isCursed()) return CalledActivity.cursed();
         // Round the Toller it stays until it leaves by itself: a monster of its own, too badly hurt, or he is gone.
         if ((current instanceof TollerGuardActivity || current instanceof WakeCalledActivity) && !ctx.model().isEscapingWater()) return null;
         // Called up, but not getting up any more (a held night put it back to sleep): asked anew.
@@ -1453,9 +1458,16 @@ public final class VillagerBrain {
                 diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → cleric goes to wake a called one");
                 return wakes;
             }
+            CureCursedActivity cures = current instanceof CureCursedActivity || current instanceof FleeActivity || current instanceof ShelterActivity ? null : CureCursedActivity.take(ctx);
+            if (cures != null) {
+                diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → cleric goes to cure a cursed one");
+                return cures;
+            }
         }
 
         LivingEntity attacker = npc.getLastHurtByMob();
+        // Nobody runs from a neighbour the bell has.
+        if (attacker instanceof NpcEntity mate && mate.isCursed()) attacker = null;
         if (attacker != null && attacker.isAlive()
                 && npc.tickCount - npc.getLastHurtByMobTimestamp() < 60) {
             // Recorded here rather than in FleeActivity alone, because the
@@ -4918,7 +4930,7 @@ public final class VillagerBrain {
         }
         exertionLastX = x;
         exertionLastZ = z;
-        if (spent > 0f) needs.onExertion(spent);
+        if (spent > 0f && !npc.isCursed()) needs.onExertion(spent);
     }
 
     public int lumberjackSkillLevel() {

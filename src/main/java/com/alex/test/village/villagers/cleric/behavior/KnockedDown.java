@@ -12,6 +12,8 @@ import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.chat.VillageDamageAlerts;
 import com.alex.test.village.raid.RaidKidnap;
+import com.alex.test.village.raid.toller.CallRules;
+import com.alex.test.village.raid.toller.CurseRules;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.social.ThoughtIcon;
@@ -108,8 +110,10 @@ public final class KnockedDown {
     private boolean leftAlone;
     /** A cleric with a bottle: gets up without help; and how long it has lain there. */
     private boolean byItself;
-    /** The Toller struck him down: he does not die of it. */
+    /** The Toller struck him down, or he is cursed: he does not die of it. */
     private boolean spared;
+    /** A player helping him up. */
+    private final CallRules.Hold help = new CallRules.Hold(CurseRules.HELP_TICKS);
     private int lay;
     /** Ticks his village has been asleep around him. */
     private int alone;
@@ -137,6 +141,11 @@ public final class KnockedDown {
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         if (npc instanceof MayorEntity || npc instanceof AbstractTravelerEntity || ClericCare.isPreview(npc) || RaidKidnap.isCaptive(npc)) return;
         DamageSource source = event.getSource();
+        // The curse lets go of nobody that way: only a player who may hurt the village's people ends it for good.
+        if (npc.isCursed() && !(source.getEntity() instanceof net.minecraft.world.entity.player.Player) && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+            cursedFalls(event, npc, level, source);
+            return;
+        }
         if (Toller.isBlowOfHis(source) || source.is(DamageTypeTags.IS_FALL) && wasThrownByToller(npc)) {
             struckDownByToller(event, npc, level, source);
             return;
@@ -183,6 +192,40 @@ public final class KnockedDown {
         fall(level, manager, model, npc, source, helpsItself(npc, model.brain()), true);
         model.brain().diary().log(VillagerDiary.ts(level) + " KNOCKED DOWN by the Toller");
         VillageDamageAlerts.announceStruckByToller(manager, level, npc);
+    }
+
+    /** A cursed one lies for a while and gets up as cursed as before. Nobody is told: it is no loss. */
+    private static void cursedFalls(LivingDeathEvent event, NpcEntity npc, ServerLevel level, DamageSource source) {
+        event.setCanceled(true);
+        VillageManager manager = GuardianAngel.residentManager(npc, level);
+        VillagerModel model = manager == null ? null : manager.getModel(npc.getNpcId());
+        if (manager != null) com.alex.test.village.raid.TollerRaid.dropsBurden(manager, npc);
+        // In lava or deep water it would stand at its last half heart for good: up on the bank with it.
+        if (npc.isInWaterOrBubble() || npc.isInLava() || !hasGround(level, npc)) {
+            BlockPos bank = null;
+            for (BlockPos at : BlockPos.betweenClosed(npc.blockPosition().offset(-8, -3, -8), npc.blockPosition().offset(8, 6, 8))) {
+                if ((bank == null || at.distSqr(npc.blockPosition()) < bank.distSqr(npc.blockPosition())) && com.alex.test.village.raid.RaidSpawner.standsFree(level, at)) bank = at.immutable();
+            }
+            if (bank != null) npc.moveTo(bank.getX() + 0.5, bank.getY(), bank.getZ() + 0.5, npc.getYRot(), 0f);
+            npc.clearFire();
+        }
+        if (model == null || model.brain() == null || npc.isInWaterOrBubble() || npc.isInLava() || !hasGround(level, npc)) {
+            npc.setHealth(1f);
+            return;
+        }
+        fall(level, manager, model, npc, source, false, true);
+        npc.knockedDown().left = CurseRules.DOWN_TICKS;
+        com.alex.test.DynamicVillages.LOGGER.info("[Toller] cursed {} is struck down by {}", npc.getName().getString(), source.getEntity() == null ? source.getMsgId() : source.getEntity().getName().getString());
+    }
+
+    /** A player's mouse button is down on him. Only whom the Toller struck down gets up by it: his own blow was no deadly wound. */
+    public void helpedBy(net.minecraft.server.level.ServerPlayer player, net.minecraft.world.InteractionHand hand) {
+        if (!spared || body.isCursed() || phase == Phase.RISING || phase == Phase.FALLING || !(body.level() instanceof ServerLevel level)) return;
+        long now = level.getGameTime();
+        boolean goingOn = help.isHeld(now), enough = help.press(player.getUUID(), now);
+        if (!goingOn) player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.toller.help_up", "Keep holding to help %s up.", body.getName()), true);
+        if (!goingOn || now % 6 == 0) player.swing(hand, true);
+        if (enough) rise(level, null);
     }
 
     private static void fall(ServerLevel level, VillageManager manager, VillagerModel model, NpcEntity npc, DamageSource source, boolean byItself, boolean spared) {
@@ -329,11 +372,13 @@ public final class KnockedDown {
         if (phase == Phase.FALLING && ticks >= FALL_TICKS) next(Phase.LYING, VillagerAnimationState.DOWN_HOLD);
         if (phase == Phase.TENDED && now - tendedAt > LET_GO_TICKS) next(Phase.LYING, VillagerAnimationState.DOWN_HOLD);
         if (getsUpByItself(level, manager)) return;
-        if (phase != Phase.TENDED || !RescueRules.CLOCK_STOPS_FOR_CLERIC) left--;
+        if ((phase != Phase.TENDED || !RescueRules.CLOCK_STOPS_FOR_CLERIC) && !help.isHeld(now)) left--;
         if (left <= 0) {
             if (spared) {
+                boolean was = body.isCursed();
+                if (!was) com.alex.test.village.raid.TollerRaid.leftLying(manager, body);
                 rise(level, null);
-                body.setHealth(Math.min(body.getMaxHealth(), RescueRules.SPARED_HEALTH));
+                body.setHealth(body.isCursed() ? body.getMaxHealth() : Math.min(body.getMaxHealth(), RescueRules.SPARED_HEALTH));
             } else die(level);
             return;
         }
@@ -446,7 +491,7 @@ public final class KnockedDown {
         long now = cleric.level().getGameTime();
         List<KnockedDown> can = new ArrayList<>();
         for (KnockedDown one : lying(cleric.level())) {
-            if (one.body == cleric || one.phase == Phase.RISING || manager.getModel(one.body.getNpcId()) == null) continue;
+            if (one.body == cleric || one.body.isCursed() || one.phase == Phase.RISING || manager.getModel(one.body.getNpcId()) == null) continue;
             if (one.claimedBy != null && !one.claimedBy.equals(cleric.getUUID()) && now < one.claimedUntil) continue;
             if (now < one.noWay.getOrDefault(cleric.getUUID(), Long.MIN_VALUE)) continue;
             // Only the one that is nearest gets out of its bed for him, and not from the far end of the town.
@@ -467,7 +512,7 @@ public final class KnockedDown {
     /** Whether a cleric of {@code manager}'s village is wanted by somebody on the ground. */
     static boolean anybodyDown(VillageManager manager, ServerLevel level) {
         if (ALL.isEmpty()) return false;
-        for (KnockedDown one : lying(level)) if (manager.getModel(one.body.getNpcId()) != null) return true;
+        for (KnockedDown one : lying(level)) if (!one.body.isCursed() && manager.getModel(one.body.getNpcId()) != null) return true;
         return false;
     }
 
@@ -570,7 +615,7 @@ public final class KnockedDown {
 
     /** Whether a monster may go for {@code target}: one on the ground only while nobody stands near him. */
     public static boolean mayBeAttacked(@Nullable LivingEntity target) {
-        return !(target instanceof NpcEntity npc) || npc.knockedDown() == null || !npc.knockedDown().isLeftAlone();
+        return !(target instanceof NpcEntity npc) || !npc.isCursed() && (npc.knockedDown() == null || !npc.knockedDown().isLeftAlone());
     }
 
     /** Monsters pass him by, as if he were dead: he is on his way up, or there is somebody on his feet near. */

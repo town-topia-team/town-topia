@@ -2626,6 +2626,31 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return this.entityData.get(CALLED_BY_TOLLER);
     }
 
+    /** How the Toller's curse shows on it: not at all; cursed; cursed and on its way back; cured once, for good. */
+    public static final byte CURSE_NONE = 0, CURSE_ON = 1, CURSE_GOING = 2, CURSE_CURED = 3;
+    private static final EntityDataAccessor<Byte> CURSE_STATE = SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
+    /** Server only, saved with the body: wherever the body is, the curse is. */
+    private com.alex.test.village.raid.toller.CurseRules.State curse = new com.alex.test.village.raid.toller.CurseRules.State();
+
+    public byte curseShown() {
+        return this.entityData.get(CURSE_STATE);
+    }
+
+    public boolean isCursed() {
+        byte shown = curseShown();
+        return shown == CURSE_ON || shown == CURSE_GOING;
+    }
+
+    public com.alex.test.village.raid.toller.CurseRules.State curse() {
+        return curse;
+    }
+
+    /** After every change of {@link #curse}: what players see of it. */
+    public void showCurse() {
+        byte now = curse.isCuring() ? CURSE_GOING : curse.isCursed() ? CURSE_ON : curse.hasStreak() ? CURSE_CURED : CURSE_NONE;
+        if (now != curseShown()) this.entityData.set(CURSE_STATE, now);
+    }
+
     /** Client: how green its eyes are while it is called (0 to 1), now and the tick before. */
     public float calledEyes, calledEyesBefore;
 
@@ -4702,6 +4727,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         builder.define(TALK_STYLE, 0);
         builder.define(WATCHES_TALK, false);
         builder.define(CALLED_BY_TOLLER, NOT_CALLED);
+        builder.define(CURSE_STATE, CURSE_NONE);
         builder.define(SHOWS_LOOK, false);
         builder.define(YAWN_AT, 0);
         builder.define(CHAIR_RISE, (byte) 0);
@@ -7541,6 +7567,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
             // the sit pose would otherwise walk around with it.
             setAnimation(VillagerAnimationState.IDLE);
         }
+        if (!level().isClientSide && curse.isCuring() && isAlive()) com.alex.test.village.raid.toller.TollerCure.tick(this);
         if (!level().isClientSide) expireDisplayItem();
         if (!level().isClientSide) expireWatching();
         if (!level().isClientSide) tickLook();
@@ -7970,6 +7997,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
     @Override
     public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (!level().isClientSide) {
+            // Cursed: only the cure helps, and no screen opens.
+            if (isCursed()) {
+                if (knockedDown == null && player instanceof ServerPlayer healer) com.alex.test.village.raid.toller.TollerCure.offer(this, healer, hand);
+                return InteractionResult.SUCCESS;
+            }
             // Called by the Toller: the button held on it wakes it, and no screen opens.
             if (player instanceof ServerPlayer waker && resolveVillageModel(waker.serverLevel()) instanceof VillagerModel mine
                     && mine.brain().called() != null) {
@@ -7977,7 +8009,10 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
                 return InteractionResult.SUCCESS;
             }
             // On the ground, fighting for its life: nothing to talk about.
-            if (knockedDown != null) return InteractionResult.SUCCESS;
+            if (knockedDown != null) {
+                if (player instanceof ServerPlayer helper) knockedDown.helpedBy(helper, hand);
+                return InteractionResult.SUCCESS;
+            }
             // A water bucket rinses a dirty villager instead of opening the menu;
             // with no dirt the click falls through to the menu as usual.
             if (tryNameTag(player, hand)) return InteractionResult.SUCCESS;
@@ -8206,6 +8241,7 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         ensureProfessionSkillsInitialized();
         tag.putUUID("NpcId", npcId);
         if (knockedDown != null) tag.put("KnockedDown", knockedDown.save());
+        if (!curse.isPlain()) tag.putIntArray("Curse", curse.save());
         tag.putBoolean(TAG_GLOW_CLEANED, true);
         if (!knownPlayers.isEmpty()) {
             net.minecraft.nbt.ListTag known = new net.minecraft.nbt.ListTag();
@@ -8284,6 +8320,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         for (Tag met : tag.getList("PlayerDays", Tag.TAG_COMPOUND))
             if (met instanceof CompoundTag one && one.hasUUID("Player")) acquaintances.put(one.getUUID("Player"), one.getInt("Days"), one.getLong("Last"));
         if (tag.getBoolean("OnTrip")) setOnTrip(true);
+        curse = com.alex.test.village.raid.toller.CurseRules.State.load(tag.getIntArray("Curse"));
+        showCurse();
         lieDownFrom = tag.contains("LieDownFrom", Tag.TAG_LONG) ? BlockPos.of(tag.getLong("LieDownFrom")) : null;
         if (tag.contains("LumberjackSkin", Tag.TAG_INT)) {
             int skin = tag.getInt("LumberjackSkin");

@@ -1326,7 +1326,7 @@ final class DiaryPage {
                     // Round 15: the day's mood colours the lines after it.
                     switch (arg) {
                         case "LONELY", "MISERY", "INJURY", "SPOILED_FOOD" -> voice.setMood(DiaryVoice.Mood.GLUM);
-                        case "SKILL_UP", "FAVOURITE_MEAL", "CARED_FOR" -> voice.setMood(DiaryVoice.Mood.BRIGHT);
+                        case "SKILL_UP", "FAVOURITE_MEAL", "CARED_FOR", "BELL" -> voice.setMood(DiaryVoice.Mood.BRIGHT);
                         default -> { }
                     }
                     if (arg.equals("FAVOURITE_MEAL") || arg.equals("SKILL_UP")) moment = stronger(moment, DiaryVoice.Moment.GOOD_THING);

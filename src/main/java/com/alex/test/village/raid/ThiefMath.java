@@ -51,6 +51,13 @@ public final class ThiefMath {
     private static final int FIRST_CUT = 9;
     private static final int SECOND_CUT = 21;
 
+    /** The Toller's thief: so much of what lies in storage (its worth) he takes at most in one raid. */
+    public static final double TOLLER_SHARE = 0.15;
+    /** The most his bag holds, in the richest village (a double chest). */
+    public static final int TOLLER_BAG_MOST = 54;
+    /** However big his bag, he has it full after about so many grabs (three seconds each). */
+    private static final int TOLLER_GRABS = 10;
+
     private ThiefMath() {}
 
     /** Thieves a warband brings: none to a village's first raid, then one, and two from the strongest. */
@@ -72,6 +79,50 @@ public final class ThiefMath {
         int half = (count + 1) / 2;
         if (each <= 0 || half * each <= left) return half;
         return Math.max(1, (int) (left / each));
+    }
+
+    /**
+     * Stacks the bag of the Toller's thief holds with {@code piles} in the village's storage: his share of them, since he takes
+     * whole piles and the dearest first. Never less than another thief's.
+     */
+    public static int tollerBag(int piles) {
+        return Math.max(BAG_STACKS, Math.min(TOLLER_BAG_MOST, (int) Math.ceil(TOLLER_SHARE * piles)));
+    }
+
+    /** Stacks he takes in one grab. */
+    public static int tollerGrab(int bag) {
+        return Math.max(1, (bag + TOLLER_GRABS - 1) / TOLLER_GRABS);
+    }
+
+    /** How many of a pile of {@code count}, each worth {@code each}, he may take with {@code left} still open: none when one alone is too dear. */
+    public static int fill(int count, double each, double left) {
+        if (count <= 0 || each <= 0 || left <= 0) return 0;
+        return (int) Math.min(count, Math.floor(left / each + 1.0e-6));
+    }
+
+    /** Whether somebody on his way still gets nearer. Off a known way his patience wears out four times as fast. */
+    public static final class Patience {
+        private static final double NEARER = 2.0;
+        private static final int OFF_ROUTE = 4;
+        private final int most;
+        private double nearest = Double.MAX_VALUE;
+        private int worn;
+
+        /** {@code most}: ticks on a known way without getting nearer. */
+        public Patience(int most) {
+            this.most = most;
+        }
+
+        /** One tick, {@code distance} blocks from where he wants to be. True: he gets nowhere. */
+        public boolean isOut(double distance, boolean onRoute) {
+            if (distance <= nearest - NEARER) {
+                nearest = distance;
+                worn = 0;
+                return false;
+            }
+            worn += onRoute ? 1 : OFF_ROUTE;
+            return worn > most;
+        }
     }
 
     /** Ticks after the horn at which it sets off. */

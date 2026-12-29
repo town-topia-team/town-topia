@@ -203,7 +203,7 @@ public final class FightPotions {
                 || since >= BETWEEN_THROWS_TICKS && data.getInt(TAG_THROWN) < ClericBalance.WEAKNESS_PER_FIGHT;
     }
 
-    static boolean takeWeakness(NpcEntity cleric, long now) {
+    public static boolean takeWeakness(NpcEntity cleric, long now) {
         int have = weakness(cleric);
         if (have <= 0) return false;
         CompoundTag data = cleric.getBrainData();

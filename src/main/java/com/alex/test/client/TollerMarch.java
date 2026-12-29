@@ -2,6 +2,8 @@ package com.alex.test.client;
 
 import com.alex.test.DynamicVillages;
 import com.alex.test.ModSounds;
+import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.raid.toller.CurseRules;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerAct;
 import com.alex.test.village.raid.toller.TollerClip;
@@ -39,6 +41,9 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
 
     /** In this order everywhere: the drum on the beat, the bowed strings, the wood between the beats, and what swells while he tolls. */
     private static final String[] PARTS = {"drum", "strings", "wood", "dread"};
+    /** After them the choir: so many parts of two voices, one voice for every cursed villager near him. */
+    private static final int CHOIR = 4;
+    private static final float CHOIR_LOUD = 0.55F;
     /** So many beats, then round again; how long one is, is the act's. */
     private static final int BEATS = 32;
     /** Full loudness this near (blocks), nothing from there on. */
@@ -64,7 +69,8 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
     private int age, offFor, movedAt = -MOVE_GAP, hush = HUSH + BACK;
     private double struckAt = Double.NaN;
     @Nullable private volatile TollerMarchStream stream;
-    private volatile float[] gains = {1, 0, 0, 0};
+    private volatile float[] gains = withChoir(new float[] {1, 0, 0, 0}, 0, 0);
+    private int cursed;
 
     private TollerMarch(Toller toller) {
         super(ModSounds.TOLLER_MARCH.get(), SoundSource.HOSTILE, RandomSource.create());
@@ -178,9 +184,26 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
             case BEATEN -> new float[4];
             default -> new float[] {0.9F, 0.8F * strings, 0, dread};
         };
+        if (age % 10 == 1) cursed = cursedNear();
+        // Only a breath of them while the opening comes: that is the dread's, and his ending is his own.
+        float choir = clip.kin() == TollerClip.BEATEN || clip.kin() == TollerClip.WON && next[0] == 0 ? 0 : clip.isStruck() ? 0.4F : clip.kin() == TollerClip.TOLL || clip.kin() == TollerClip.WAVE ? 0.6F : 1;
+        next = withChoir(next, CurseRules.voices(cursed), choir);
         gains = next;
         TollerMarchStream mixed = stream;
         if (mixed != null) mixed.setGains(next);
+    }
+
+    /** A part of the choir has two voices: with one it is half as loud. */
+    private static float[] withChoir(float[] march, int voices, float loud) {
+        float[] all = java.util.Arrays.copyOf(march, PARTS.length + CHOIR);
+        for (int part = 0; part < CHOIR; part++) all[PARTS.length + part] = loud * CHOIR_LOUD * Mth.clamp((voices - 2 * part) / 2F, 0, 1);
+        return all;
+    }
+
+    private int cursedNear() {
+        int count = 0;
+        for (NpcEntity npc : toller.level().getEntitiesOfClass(NpcEntity.class, toller.getBoundingBox().inflate(FAR, 32, FAR))) if (npc.isCursed()) count++;
+        return count;
     }
 
     /** A CLANG strikes the music dumb for a moment. */
@@ -212,13 +235,14 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
 
     @Override
     public CompletableFuture<AudioStream> getStream(SoundBufferLibrary buffers, Sound sound, boolean looping) {
-        CompletableFuture<?>[] opening = new CompletableFuture<?>[PARTS.length];
-        short[][] parts = new short[PARTS.length][];
+        CompletableFuture<?>[] opening = new CompletableFuture<?>[PARTS.length + CHOIR];
+        short[][] parts = new short[opening.length][];
         // Act two has the same four, faster.
-        String march = "sounds/toller/" + (act == TollerAct.TWO ? "march2_" : "march_");
-        for (int i = 0; i < PARTS.length; i++) {
+        String two = act == TollerAct.TWO ? "2_" : "_";
+        for (int i = 0; i < opening.length; i++) {
             int part = i;
-            opening[i] = buffers.getStream(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, march + PARTS[i] + ".ogg"), false)
+            String name = "sounds/toller/" + (i < PARTS.length ? "march" + two + PARTS[i] : "choir" + two + (i - PARTS.length + 1));
+            opening[i] = buffers.getStream(ResourceLocation.fromNamespaceAndPath(DynamicVillages.MODID, name + ".ogg"), false)
                     .thenAccept(from -> parts[part] = readAll(from, samples));
         }
         return CompletableFuture.allOf(opening).thenApply(done -> {

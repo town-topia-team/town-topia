@@ -20,6 +20,8 @@ public final class RaidThiefModel extends GeoModel<RaidThief> {
 
     private static final ResourceLocation GEO = file("geo/entity/raiding_thief.geo.json");
     private static final ResourceLocation SKIN = file("textures/entity/raiding_thief.png");
+    /** tools/thief/TollerServantSkin.java makes it. */
+    private static final ResourceLocation SERVANT = file("textures/entity/raiding_thief_toller.png");
     private static final ResourceLocation CLIPS = file("animations/entity/raiding_thief.animation.json");
     /** Furthest the head turns from the body, and nods (degrees). */
     private static final float MAX_YAW = 60.0F, MAX_PITCH = 30.0F;
@@ -29,7 +31,7 @@ public final class RaidThiefModel extends GeoModel<RaidThief> {
     }
 
     @Override public ResourceLocation getModelResource(RaidThief thief) { return GEO; }
-    @Override public ResourceLocation getTextureResource(RaidThief thief) { return SKIN; }
+    @Override public ResourceLocation getTextureResource(RaidThief thief) { return thief.isServant() ? SERVANT : SKIN; }
     @Override public ResourceLocation getAnimationResource(RaidThief thief) { return CLIPS; }
 
     @Override

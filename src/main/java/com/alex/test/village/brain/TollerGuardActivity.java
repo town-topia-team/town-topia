@@ -5,6 +5,7 @@ import com.alex.test.api.VillagerAnimations;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.raid.toller.CalledClips;
+import com.alex.test.village.raid.toller.CursedBlows;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerClip;
 import com.alex.test.village.raid.toller.TollerDefence;
@@ -143,7 +144,10 @@ public final class TollerGuardActivity extends Activity {
         if (one != null && holds(ctx, one)) return Status.RUNNING;
         TollerGuards.Try mine = toller.guards().tryOf(npc);
         if (npc.getProfession() == Profession.MAGE && wards(ctx)) return Status.RUNNING;
-        if (mine == null || !tries(ctx, mine)) keepsPlace(ctx);
+        if (mine == null || !tries(ctx, mine)) {
+            keepsPlace(ctx);
+            if (mine == null && !toller.clip().isToll()) CursedBlows.strikeCursed(ctx.mgr(), ctx.level(), npc);
+        }
         return Status.RUNNING;
     }
 

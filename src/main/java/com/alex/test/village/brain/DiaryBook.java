@@ -224,7 +224,7 @@ public final class DiaryBook {
     /** Memories the diary writes as feelings (polish round 5); the rest are said by other lines or too common. */
     private static final Set<String> FEELINGS = Set.of("RAIN", "STORM", "SNOW", "WORK_DONE", "SKILL_UP",
             "GOOD_MEAL", "FAVOURITE_MEAL", "BORING_FOOD", "SPOILED_FOOD", "CARED_FOR", "LONELY", "CROWDED", "MAYOR_VISIT",
-            "TRADED", "SCHOOL_DAY", "DANGER", "INJURY", "MISERY");
+            "TRADED", "SCHOOL_DAY", "DANGER", "INJURY", "MISERY", "BELL");
 
     /** A new memory: written as a feeling once a page per topic, and only the topics the diary shows. */
     public static void felt(NpcEntity npc, long dayTime, String topic) {

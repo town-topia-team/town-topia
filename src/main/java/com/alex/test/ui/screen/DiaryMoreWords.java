@@ -545,6 +545,12 @@ final class DiaryMoreWords {
                     null, null, null, null, null, null,
                     Tr.s("screen.dynamicvillages.diary.w.f.spoiled.child", "Yuck! It was bad.\nEw! Gross!"
                             + "\nBleh! Bleh! Bleh!\nIt tasted like old socks!"));
+            // Cured of the Toller's curse.
+            case "BELL" -> new DiaryWords.W(Tr.s("screen.dynamicvillages.diary.w.f.bell",
+                    "I heard a bell, and then nothing. Now I'm me again. There is a pale streak in my hair.\nThe bell has let me go. I remember walking. I don't remember wanting to.\nMy hands were green. They are mine again now. I keep looking at them."
+                            + "\nSomebody brought me back with a golden apple. I can still taste it.\nIt was quiet in there, under the bell. I'm glad of every noise today.\nThey tell me I sang. I hope I never learn the words."),
+                    null, null, null, null, null, null,
+                    null);
             case "CARED_FOR" -> new DiaryWords.W(Tr.s("screen.dynamicvillages.diary.w.f.cared",
                     "Someone looked after me today. That was kind.\nGot looked after. I feel better.\nSomeone helped me feel better.\nKindness today. It helped.\nSomeone was kind to me today.\nSomebody took care of me today. It helped.\nI was looked after today. I won't forget it.\nA kind hand today. I needed that."
                             + "\nSomebody had time for me today. That's no small thing.\nI was looked after. I'll pass it on when I can.\nSomebody was good to me today. I needed it more than I knew."

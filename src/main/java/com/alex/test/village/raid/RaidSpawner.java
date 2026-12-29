@@ -299,7 +299,7 @@ public final class RaidSpawner {
     }
 
     /** Room for feet and head at {@code feet}, something solid underfoot, no water. Its chunk must be loaded. */
-    static boolean standsFree(ServerLevel level, BlockPos feet) {
+    public static boolean standsFree(ServerLevel level, BlockPos feet) {
         return level.getFluidState(feet).isEmpty() && level.getFluidState(feet.below()).isEmpty()
                 && level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
                 && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()

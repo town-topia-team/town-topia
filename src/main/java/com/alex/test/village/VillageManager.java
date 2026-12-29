@@ -2047,7 +2047,7 @@ public final class VillageManager {
      * to everything in the village it is like one whose body is not loaded, and its body waits unseen below the world.
      */
     public boolean isOnTrip(UUID villagerId) {
-        return rules.mapOrders().trip().isAway(villagerId);
+        return rules.mapOrders().trip().isAway(villagerId) || raids().tollerHeld().isAway(villagerId);
     }
 
     /**

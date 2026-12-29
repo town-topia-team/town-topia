@@ -1367,7 +1367,7 @@ public final class Toller extends PathfinderMob implements GeoEntity {
     /** Somebody of the village he may hurt: never a child, the Mayor, a traveller, a captive, one he has called or one on the ground. */
     static boolean mayHurt(NpcEntity npc) {
         return npc.isAlive() && npc.getProfession() != Profession.CHILD && !(npc instanceof MayorEntity) && !(npc instanceof AbstractTravelerEntity)
-                && !RaidKidnap.isCaptive(npc) && npc.called() == NpcEntity.NOT_CALLED && npc.knockedDown() == null && !npc.isPreviewingAnimation();
+                && !RaidKidnap.isCaptive(npc) && npc.called() == NpcEntity.NOT_CALLED && !npc.isCursed() && npc.knockedDown() == null && !npc.isPreviewingAnimation();
     }
 
     /** Nobody of the village dies of it ({@code KnockedDown}). */

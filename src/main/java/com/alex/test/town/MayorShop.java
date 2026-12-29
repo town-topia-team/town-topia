@@ -372,6 +372,14 @@ public final class MayorShop {
     // How many the village already has
     // -------------------------------------------------------------------------
 
+    /** The job of one whose body is away: on a map trip, or with the Toller. Else null. */
+    @Nullable
+    private static com.alex.test.village.villagers.core.Profession awayAs(VillageManager village, java.util.UUID who) {
+        if (!village.isOnTrip(who)) return null;
+        return village.raids().tollerHeld().isAway(who) ? com.alex.test.village.raid.toller.TollerTaken.job(village, who)
+                : com.alex.test.village.villagers.core.Profession.CARTOGRAPHER;
+    }
+
     /**
      * How many of {@code entry}'s token the village already has: villagers in
      * that job, or registered buildings of that kind (houses by size), plus
@@ -390,7 +398,7 @@ public final class MayorShop {
                     var npc = model.puppet();
                     // On a trip he still has the job, or his token got cheaper meanwhile.
                     if (npc != null ? npc.getProfession() == profession
-                            : profession == com.alex.test.village.villagers.core.Profession.CARTOGRAPHER && village.isOnTrip(model.npcId)) count++;
+                            : awayAs(village, model.npcId) == profession) count++;
                 }
                 // Realms: a job token works in every town of the realm, so the other towns' workers count too.
                 // Only those with a loaded body: a villager's job is kept on its body, nowhere else.
@@ -398,7 +406,7 @@ public final class MayorShop {
                     for (var model : town.getVillagers()) {
                         var npc = model.puppet();
                         if (npc != null ? npc.getProfession() == profession
-                                : profession == com.alex.test.village.villagers.core.Profession.CARTOGRAPHER && town.isOnTrip(model.npcId)) count++;
+                                : awayAs(town, model.npcId) == profession) count++;
                     }
                 }
             }

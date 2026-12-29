@@ -73,12 +73,13 @@ final class ThiefGoal extends Goal {
     private static final float TURN_MOST = 25.0F;
 
     private final RaidThief thief;
-    @Nullable private RaidManager raid;
+    /** Whose it is; null for a summoned one. */
+    @Nullable private ThiefMaster raid;
     private int raidAskedAt = Integer.MIN_VALUE / 2;
     private ThiefWalk walk;
 
     /** The container it is after. */
-    @Nullable private RaidThieves.Aim aim;
+    @Nullable private ThiefMaster.Aim aim;
     /** Containers, and rooms by their door, left alone until this game time. */
     private final Map<BlockPos, Long> skipped = new HashMap<>();
     @Nullable private BlockPos nearestTo;
@@ -135,10 +136,7 @@ final class ThiefGoal extends Goal {
         findRaid();
         noteStill();
         if (raid != null && raid.isRetreating() && thief.mood() != ThiefMood.FLEEING) {
-            if (thief.mood() == ThiefMood.WAITING) {
-                raid.thieves().leaveCamp(thief);
-                return;
-            }
+            if (thief.mood() == ThiefMood.WAITING && raid.leaveCamp(thief)) return;
             go(level, ThiefMood.FLEEING);
         }
         if (thief.tickCount % LOOK_TICKS == 0) lookAbout(level);
@@ -156,11 +154,11 @@ final class ThiefGoal extends Goal {
     private void findRaid() {
         if (thief.tickCount - raidAskedAt < RAID_TICKS) return;
         raidAskedAt = thief.tickCount;
-        RaidManager found = thief.raid();
+        ThiefMaster found = thief.master();
         if (found == raid) return;
         walk.stop();
         raid = found;
-        walk = new ThiefWalk(thief, raid);
+        walk = new ThiefWalk(thief, raid == null ? null : raid.village().raids());
         aim = null;
     }
 
@@ -205,18 +203,18 @@ final class ThiefGoal extends Goal {
 
     private void waiting(ServerLevel level, long now) {
         if (raid == null) return;
-        BlockPos fire = raid.campCentre();
+        BlockPos fire = raid.homeOf(thief);
         if (fire != null && fire.distToCenterSqr(thief.position()) < 10.0 * 10.0) face(Vec3.atCenterOf(fire));
-        if (now < thief.setOffAt() || thief.tickCount % RAID_TICKS != 0 || raid.thieves().isDone(thief)) return;
+        if (now < thief.setOffAt() || thief.tickCount % RAID_TICKS != 0 || raid.isDone(thief)) return;
         aim = pick(level, now);
         if (aim == null) {
             // Nothing left for it. A Bad Omen raid has no camp to wait at: it is gone, and looks again later.
-            if (raid.omenRaid() && raid.thieves().home(level, thief)) return;
+            if (raid.hasNoCamp() && raid.home(level, thief)) return;
             thief.setOffAt(now + LOOK_AGAIN_TICKS);
             return;
         }
-        raid.thieves().setsOff(thief);
-        go(level, ThiefMath.sneaks(toHouses(), false) ? ThiefMood.SNEAKING : ThiefMood.JOGGING);
+        raid.setsOff(thief);
+        go(level, raid.sneaks(thief, toHouses(), false) ? ThiefMood.SNEAKING : ThiefMood.JOGGING);
     }
 
     /** To the container it is after; with none left to rob, back to the camp the way it came. */
@@ -227,10 +225,10 @@ final class ThiefGoal extends Goal {
         }
         if (thief.tickCount % RAID_TICKS == 0) {
             boolean sneaking = thief.mood() == ThiefMood.SNEAKING;
-            if (ThiefMath.sneaks(toHouses(), sneaking) != sneaking) {
+            if (raid.sneaks(thief, toHouses(), sneaking) != sneaking) {
                 go(level, sneaking ? ThiefMood.JOGGING : ThiefMood.SNEAKING);
             }
-            if (aim != null && !raid.thieves().worthRobbing(level, aim.chest())) aim = pick(level, now);
+            if (aim != null && !raid.worthRobbing(level, aim.chest())) aim = pick(level, now);
         }
         if (aim == null && thief.tickCount >= pickAt) {
             pickAt = thief.tickCount + REPICK_TICKS;
@@ -238,9 +236,9 @@ final class ThiefGoal extends Goal {
         }
         double speed = thief.mood() == ThiefMood.SNEAKING ? ThiefMath.SNEAK : ThiefMath.RUN;
         if (aim == null) {
-            BlockPos camp = raid.campCentre();
+            BlockPos camp = raid.homeOf(thief);
             if (camp == null || isHome(camp)) {
-                if (raid.thieves().home(level, thief)) return;
+                if (raid.home(level, thief)) return;
                 go(level, ThiefMood.WAITING);
                 thief.setOffAt(now + LOOK_AGAIN_TICKS);
                 return;
@@ -250,13 +248,13 @@ final class ThiefGoal extends Goal {
         }
         if (ShelterWatch.isOnFloor(aim.room(), thief.blockPosition())) {
             // It made it into the loot room: from here on it no longer fights, it only ever runs.
-            aim = raid.thieves().pickIn(level, thief, aim.room(), skips(now));
+            aim = raid.pickIn(level, thief, aim.room(), skips(now));
             if (aim == null) aim = pick(level, now);
             else go(level, ThiefMood.STUFFING);
             return;
         }
         if (!walk.toward(aim.chest(), speed, ThiefWalk.To.CONTAINER) || getsNoNearer(aim.chest())) {
-            skip(aim.room().getDoorPos(), now, SKIP_ROOM_TICKS);
+            skip(aim.room().getDoorPos(), now, raid.leavesAlone(SKIP_ROOM_TICKS));
             walk.stop();
             aim = pick(level, now);
         }
@@ -283,7 +281,7 @@ final class ThiefGoal extends Goal {
         }
         face(Vec3.atCenterOf(aim.chest()));
         if (++stuffed % ThiefMath.STACK_TICKS != 0) return;
-        boolean took = raid.thieves().pocket(level, thief, aim.chest());
+        boolean took = raid.pocket(level, thief, aim.chest());
         if (took) {
             thief.setFullBag(true);
             level.playSound(null, thief, SoundEvents.BUNDLE_INSERT, SoundSource.HOSTILE, 0.8F, 0.9F);
@@ -291,9 +289,9 @@ final class ThiefGoal extends Goal {
             // Emptied by somebody else, or it does not give its things up: not tried again and again.
             skip(aim.chest(), now, SKIP_CHEST_TICKS);
         }
-        if (RaidLoot.stacks(thief) >= ThiefMath.BAG_STACKS) {
+        if (raid.isFull(thief)) {
             leave(level);
-        } else if (!took || !raid.thieves().worthRobbing(level, aim.chest())) {
+        } else if (!took || !raid.worthRobbing(level, aim.chest())) {
             nextChest(level, now);
         }
     }
@@ -303,14 +301,14 @@ final class ThiefGoal extends Goal {
         stuffed = 0;
         nextChestTicks = 0;
         Building room = aim.room();
-        aim = raid.thieves().pickIn(level, thief, room, skips(now));
+        aim = raid.pickIn(level, thief, room, skips(now));
         if (aim == null) leave(level);
     }
 
     /** Done in this room: home at a run with what it has; empty-handed it sneaks on to another. */
     private void leave(ServerLevel level) {
         aim = null;
-        go(level, RaidLoot.isCarrying(thief) ? ThiefMood.FLEEING : ThiefMood.SNEAKING);
+        go(level, isCarrying() ? ThiefMood.FLEEING : ThiefMood.SNEAKING);
     }
 
     private void fleeing(ServerLevel level) {
@@ -319,15 +317,20 @@ final class ThiefGoal extends Goal {
             return;
         }
         if (thief.getTarget() != null) thief.setTarget(null);
-        if (RaidLoot.isCarrying(thief) && thief.tickCount % SPARKLE_TICKS == 0) RaidLoot.sparkle(level, thief);
-        BlockPos camp = raid.campCentre();
+        if (isCarrying() && thief.tickCount % SPARKLE_TICKS == 0) RaidLoot.sparkle(level, thief);
+        if (raid.givesUp(level, thief, walk.onARoute())) return;
+        BlockPos camp = raid.homeOf(thief);
         if (camp == null) return;
         if (isHome(camp)) {
             aim = null;
-            if (!raid.thieves().home(level, thief)) go(level, ThiefMood.WAITING);
+            if (!raid.home(level, thief)) go(level, ThiefMood.WAITING);
             return;
         }
         walk.toward(camp, ThiefMath.RUN, ThiefWalk.To.HOME);
+    }
+
+    private boolean isCarrying() {
+        return raid == null ? RaidLoot.isCarrying(thief) : raid.isCarrying(thief);
     }
 
     private boolean isHome(BlockPos camp) {
@@ -335,9 +338,9 @@ final class ThiefGoal extends Goal {
     }
 
     @Nullable
-    private RaidThieves.Aim pick(ServerLevel level, long now) {
+    private ThiefMaster.Aim pick(ServerLevel level, long now) {
         nearestTo = null;
-        return raid.thieves().pick(level, thief, skips(now));
+        return raid.pick(level, thief, skips(now));
     }
 
     private java.util.function.Predicate<BlockPos> skips(long now) {
@@ -350,7 +353,7 @@ final class ThiefGoal extends Goal {
     }
 
     /** Within arm's length of the container and in its room, not on the other side of the wall. */
-    private boolean canReach(ServerLevel level, RaidThieves.Aim at) {
+    private boolean canReach(ServerLevel level, ThiefMaster.Aim at) {
         Vec3 chest = Vec3.atCenterOf(at.chest());
         return ThiefMath.reaches(chest.x - thief.getX(), chest.y - thief.getY(), chest.z - thief.getZ())
                 && ShelterWatch.isOnFloor(at.room(), thief.blockPosition());
@@ -423,11 +426,15 @@ final class ThiefGoal extends Goal {
         }
     }
 
+    private boolean isIgnored(LivingEntity who) {
+        return raid != null && raid.ignores(who);
+    }
+
     /** The nearest one within {@code range} it has in clear sight. */
     @Nullable
     private LivingEntity nearest(ServerLevel level, double range) {
         List<LivingEntity> near = new ArrayList<>(level.getEntitiesOfClass(LivingEntity.class,
-                thief.getBoundingBox().inflate(range), who -> couldNotice(who) && thief.canAttack(who)
+                thief.getBoundingBox().inflate(range), who -> couldNotice(who) && !isIgnored(who) && thief.canAttack(who)
                         && thief.distanceToSqr(who) <= range * range));
         near.sort(Comparator.comparingDouble(thief::distanceToSqr));
         for (LivingEntity who : near) {
@@ -444,7 +451,7 @@ final class ThiefGoal extends Goal {
             return;
         }
         // Its own side's stray arrows are no reason to turn on them.
-        if (mood == ThiefMood.FLEEING || !(by instanceof LivingEntity who) || who instanceof Enemy || !thief.canAttack(who)) return;
+        if (mood == ThiefMood.FLEEING || !(by instanceof LivingEntity who) || who instanceof Enemy || !thief.canAttack(who) || isIgnored(who)) return;
         if (mood == ThiefMood.FOUND || mood == ThiefMood.FIGHTING) {
             if (foe == null || !foe.isAlive() || thief.distanceToSqr(who) < thief.distanceToSqr(foe)) foe = who;
             calm = 0;
@@ -459,7 +466,7 @@ final class ThiefGoal extends Goal {
         foe = who;
         foundTicks = 0;
         level.playSound(null, thief, SoundEvents.PILLAGER_AMBIENT, SoundSource.HOSTILE, 1.0F, 1.6F);
-        if (raid != null && onTheWay) raid.thieves().noteSpotted(level, thief);
+        if (raid != null && onTheWay) raid.noteSpotted(level, thief);
     }
 
     /** Disturbed in the storage room: home, at once. */
@@ -467,8 +474,8 @@ final class ThiefGoal extends Goal {
         aim = null;
         go(level, ThiefMood.FLEEING);
         if (raid == null) return;
-        if (RaidLoot.isCarrying(thief)) raid.thieves().noteRuns(level, thief);
-        else raid.thieves().noteSpotted(level, thief);
+        if (isCarrying()) raid.noteRuns(level, thief);
+        else raid.noteSpotted(level, thief);
     }
 
     // -------------------------------------------------------------------------
@@ -487,7 +494,7 @@ final class ThiefGoal extends Goal {
     }
 
     private void fighting(ServerLevel level) {
-        if (foe == null || !foe.isAlive() || foe.isRemoved() || foe.level() != level || !thief.canAttack(foe)
+        if (foe == null || !foe.isAlive() || foe.isRemoved() || foe.level() != level || !thief.canAttack(foe) || isIgnored(foe)
                 || thief.distanceToSqr(foe) > LOST_SQ) {
             foe = nearest(level, ThiefMath.FIGHT_RANGE);
             stands = false;
@@ -496,10 +503,10 @@ final class ThiefGoal extends Goal {
         calm = near ? 0 : calm + 1;
         if (calm >= ThiefMath.CALM_TICKS) {
             // Out of trips: it only came out after somebody near the camp.
-            if (raid != null && raid.thieves().isDone(thief)) go(level, ThiefMood.FLEEING);
+            if (raid != null && raid.isDone(thief)) go(level, ThiefMood.FLEEING);
             else if (raid == null || level.getGameTime() < thief.setOffAt() && isHomeNear()) go(level, ThiefMood.WAITING);
             else {
-                raid.thieves().setsOff(thief);
+                raid.setsOff(thief);
                 go(level, ThiefMood.SNEAKING);
             }
             return;
@@ -536,7 +543,7 @@ final class ThiefGoal extends Goal {
     }
 
     private boolean isHomeNear() {
-        BlockPos camp = raid.campCentre();
+        BlockPos camp = raid.homeOf(thief);
         return camp != null && camp.distToCenterSqr(thief.position()) < 16.0 * 16.0;
     }
 

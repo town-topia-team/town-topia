@@ -238,6 +238,7 @@ public final class AwayRun implements CatchUp {
         book = AwayBook.read(level, mgr);
         for (UUID id : mgr.getVillagerIds()) {
             if (mgr.isOnTrip(id)) continue; // out in the world: neither works nor eats here
+            if (mgr.getModel(id) != null && mgr.getModel(id).puppet() != null && mgr.getModel(id).puppet().isCursed()) continue; // stands dazed, whatever the day
             AwayVillager villager = AwayVillager.read(id, mgr.getModel(id));
             if (villager == null) {
                 noBody++;

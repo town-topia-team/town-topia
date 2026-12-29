@@ -60,6 +60,14 @@ public class NpcGeoRenderer extends GeoEntityRenderer<NpcEntity> {
         this.renderLayers.addLayer(new BardGuitarGeoLayer<>(this));
         this.renderLayers.addLayer(new EnchanterEyesLayer<>(this));
         this.renderLayers.addLayer(new CalledEyesLayer<>(this));
+        this.renderLayers.addLayer(new CursedLayer<>(this, NpcEntity::isCursed));
+    }
+
+    /** Green skin while it is cursed, a pale streak once it was cured. Here and not in the model, whose picture picks the set of skins. */
+    @Override
+    public net.minecraft.resources.ResourceLocation getTextureLocation(NpcEntity npc) {
+        return CursedLook.texture(npc, super.getTextureLocation(npc), npc.isCursed() ? CursedLook.Look.CURSED
+                : npc.curseShown() == NpcEntity.CURSE_CURED ? CursedLook.Look.CURED : CursedLook.Look.PLAIN);
     }
 
     @Override

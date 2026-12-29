@@ -122,8 +122,9 @@ public final class TownStatsService {
             if (npc != null && (!npc.isAlive() || npc.isRemoved())) continue;
             Activity current = model.brain().currentActivity();
             boolean onTrip = manager.isOnTrip(model.npcId);
-            String activity = onTrip ? "On a trip" : current == null ? "Idle" : titleCase(current.name());
-            Profession profession = npc != null ? npc.getProfession() : onTrip ? Profession.CARTOGRAPHER : null;
+            Profession held = onTrip ? com.alex.test.village.raid.toller.TollerTaken.job(manager, model.npcId) : null;
+            String activity = held != null ? "Held by the Toller" : onTrip ? "On a trip" : current == null ? "Idle" : titleCase(current.name());
+            Profession profession = npc != null ? npc.getProfession() : held != null ? held : onTrip ? Profession.CARTOGRAPHER : null;
             String professionName = profession != null ? profession.displayName() : "Unknown";
             String name = names.get(model.npcId);
             VillagerStats needs = model.brain().needs();

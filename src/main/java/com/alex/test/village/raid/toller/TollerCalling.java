@@ -41,7 +41,7 @@ final class TollerCalling {
     List<NpcEntity> ring(ServerLevel level, VillageManager village) {
         List<NpcEntity> called = new ArrayList<>();
         for (CalledActivity one : heldNow(village)) if (one.isOnItsWay()) return called;
-        int most = CallRules.howMany(village.getVillagers().size());
+        int most = CallRules.howMany(TollerTaken.atHome(village));
         for (Choice choice : choices(level, village)) {
             if (called.size() >= most) break;
             called.add(call(level, choice.model));
@@ -119,7 +119,7 @@ final class TollerCalling {
         NpcEntity npc = model.puppet();
         if (npc == null || !npc.isAlive() || npc.level() != level || model.brain() == null || model.isBrainSuspended() || model.brain().called() != null) return false;
         Profession job = npc.getProfession();
-        return job != Profession.CHILD && !job.isDefender() && !npc.isOnTrip() && !RaidKidnap.isCaptive(npc) && !npc.isPreviewingAnimation()
+        return job != Profession.CHILD && !job.isDefender() && !npc.isOnTrip() && !npc.isCursed() && npc.curse().safeRaids() == 0 && !RaidKidnap.isCaptive(npc) && !npc.isPreviewingAnimation()
                 && !npc.hasPendingProfessionChange() && !npc.isPassenger() && !npc.isLeashed() && !model.isEscapingWater();
     }
 

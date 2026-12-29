@@ -414,15 +414,15 @@ public final class VillageTrips {
 
     /** His body was loaded while he is away: the village knows of it, and has no puppet of him. */
     public static void keepAway(VillageManager village, VillagerModel model, NpcEntity npc) {
-        MapTrip trip = village.mapOrders().trip();
         if (model.puppet() != null) model.unbind(model.puppet());
         // A save from before he left: it goes down by its own check, never while its chunk is loading.
-        if (trip.isAway(npc.getNpcId())) npc.setOnTrip(true);
+        if (village.isOnTrip(npc.getNpcId())) npc.setOnTrip(true);
         model.noteBodyAt(null, npc.blockPosition());
     }
 
     /** Asked by a waiting body every few seconds: is it still away? */
     public static void checkBody(NpcEntity npc) {
+        if (com.alex.test.village.raid.toller.TollerTaken.keeps(npc)) return;
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         VillagerVillageLink link = npc.getVillageLink();
         VillageManager village = link == null ? null : VillageManagerRegistry.get(level.getServer()).get(link.villageId());

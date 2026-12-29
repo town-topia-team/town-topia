@@ -1031,6 +1031,8 @@ public final class VillageManagerRegistry extends SavedData {
         UUID villagerId = npc.getNpcId();
         manager.afterEvents().died(manager, level, npc, killer);
         manager.noticePlayers().forget(villagerId);
+        com.alex.test.village.raid.TollerRaid.dropsBurden(manager, npc);
+        com.alex.test.village.raid.toller.TollerTaken.forget(manager, villagerId);
         boolean removed = manager.removeVillager(villagerId);
         Set<UUID> remembered = rememberedVillagersByVillage.get(villageId);
         if (remembered != null && remembered.remove(villagerId)) {

@@ -19,6 +19,7 @@ final class TollerMarchStream implements AudioStream {
     /** A part comes in or goes out over so long; a move to another place is faded over so long. */
     private static final float GLIDE = 1F / (0.5F * RATE);
     private static final int MOVE = RATE / 20;
+    private static final float ROUND_FROM = 24000;
 
     private final short[][] parts;
     private final int length;
@@ -79,10 +80,18 @@ final class TollerMarchStream implements AudioStream {
                 float left = moving-- / (float) MOVE;
                 sum = sum * (1 - left) + sample(old++) * left;
             }
-            out.putShort((short) Math.max(-32768, Math.min(32767, Math.round(sum))));
+            out.putShort((short) Math.round(soft(sum)));
         }
         out.flip();
         return out;
+    }
+
+    /** All parts and the whole choir at once go over the top now and then: rounded off from three quarters up instead of cut. */
+    private static float soft(float x) {
+        float loud = Math.abs(x);
+        if (loud <= ROUND_FROM) return x;
+        float room = 32767 - ROUND_FROM, over = loud - ROUND_FROM;
+        return Math.signum(x) * (ROUND_FROM + room * over / (over + room));
     }
 
     private float sample(long time) {

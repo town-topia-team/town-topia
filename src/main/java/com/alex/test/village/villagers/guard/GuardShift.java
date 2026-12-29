@@ -147,7 +147,7 @@ public final class GuardShift {
         for (VillagerModel other : ctx.mgr().getVillagers()) {
             if (other == ctx.model()) continue;
             NpcEntity puppet = other.puppet();
-            if (puppet == null || !puppet.isAlive()) continue;
+            if (puppet == null || !puppet.isAlive() || puppet.isCursed()) continue;
             Profession p = puppet.getProfession();
             if (!p.isDefender()) continue;
             if (!GuardSettings.of(puppet).patrolAtNightOnly()) continue;

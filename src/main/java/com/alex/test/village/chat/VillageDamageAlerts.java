@@ -97,6 +97,8 @@ public final class VillageDamageAlerts {
             manager.noticePlayers().hit(villager, cause.player(), level);
             com.alex.test.village.brain.DiaryPlayer.hit(villager, cause.player(), level);
         }
+        // The bell has it, and nothing but a player can kill it: no alarm for it.
+        if (villager.isCursed() && !playerHit) return;
         boolean monsterHit = cause.attack() && !playerHit && byMonster;
         boolean fightStart = monsterHit && TownFightBar.noteAttack(manager, villager, anyoneHearsImportant(audience));
         if (audience.isEmpty()) return;
@@ -319,7 +321,9 @@ public final class VillageDamageAlerts {
         List<ServerPlayer> audience = playersInsideTown(manager, level);
         if (audience.isEmpty()) return;
         send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
-                gray(Tr.c("chat.dynamicvillages.alert.struck_by_toller", "The Toller struck %1$s down! They will get up again", who(fallen))),
+                gray(com.alex.test.village.raid.TollerRaid.mayBeCursed(manager, fallen)
+                        ? Tr.c("chat.dynamicvillages.alert.struck_by_toller.help", "The Toller struck %1$s down! Hold right click on them within 30 seconds, or they are Cursed", who(fallen))
+                        : Tr.c("chat.dynamicvillages.alert.struck_by_toller", "The Toller struck %1$s down! They will get up again", who(fallen))),
                 fallen.blockPosition()));
         outline(audience, fallen, Outline.GREEN);
     }

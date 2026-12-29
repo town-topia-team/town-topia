@@ -1,5 +1,6 @@
 package com.alex.test.village.raid;
 
+import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.VillageManager;
 import com.alex.test.village.VillageManagerRegistry;
 import net.minecraft.core.BlockPos;
@@ -8,10 +9,12 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -41,6 +44,9 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
             SynchedEntityData.defineId(RaidThief.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> DATA_BAG =
             SynchedEntityData.defineId(RaidThief.class, EntityDataSerializers.BOOLEAN);
+    /** It works for the Toller: his green eyes. */
+    private static final EntityDataAccessor<Boolean> DATA_SERVES =
+            SynchedEntityData.defineId(RaidThief.class, EntityDataSerializers.BOOLEAN);
 
     private final AnimatableInstanceCache animatableCache = GeckoLibUtil.createInstanceCache(this);
     private ThiefMood mood = ThiefMood.WAITING;
@@ -52,6 +58,11 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
     private boolean posing;
     /** Null on a client. Given no value here: {@link #registerGoals} runs before this class's own fields are set. */
     @Nullable private ThiefGoal goal;
+    /**
+     * Whose it is when no raid of the village's brought it (the Toller's). Such a one is never saved with its chunk: its
+     * master keeps it, bag and all. No value given here either.
+     */
+    @Nullable private ThiefMaster own;
 
     public RaidThief(EntityType<? extends RaidThief> type, Level level) {
         super(type, level);
@@ -76,6 +87,11 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         super.defineSynchedData(builder);
         builder.define(DATA_CLIP, ThiefClip.IDLE.ordinal());
         builder.define(DATA_BAG, false);
+        builder.define(DATA_SERVES, false);
+    }
+
+    public boolean isServant() {
+        return entityData.get(DATA_SERVES);
     }
 
     /** Known on the server only; a client goes by {@link #clip}. */
@@ -83,7 +99,7 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         return mood;
     }
 
-    void setMood(ThiefMood mood) {
+    public void setMood(ThiefMood mood) {
         this.mood = mood;
     }
 
@@ -96,13 +112,13 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         return setOffAt;
     }
 
-    void setOffAt(long gameTime) {
+    public void setOffAt(long gameTime) {
         this.setOffAt = gameTime;
     }
 
     /** The container it is after; null for none. */
     @Nullable
-    BlockPos aimedAt() {
+    public BlockPos aimedAt() {
         return goal == null ? null : goal.aimedAt();
     }
 
@@ -127,7 +143,7 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         return entityData.get(DATA_BAG);
     }
 
-    void setFullBag(boolean full) {
+    public void setFullBag(boolean full) {
         entityData.set(DATA_BAG, full);
     }
 
@@ -142,7 +158,25 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
     /** One that only poses is gone when its part of the world is loaded again: it would stand there for good. */
     @Override
     public boolean shouldBeSaved() {
-        return !posing && super.shouldBeSaved();
+        return !posing && own == null && super.shouldBeSaved();
+    }
+
+    /** It works for {@code master} from now on. Said before it joins the world. */
+    public void serve(ThiefMaster master) {
+        own = master;
+        entityData.set(DATA_SERVES, true);
+    }
+
+    /** It has a master of its own, who is after {@code village}. */
+    public boolean servesAgainst(VillageManager village) {
+        return own != null && own.village() == village;
+    }
+
+    @Nullable
+    ThiefMaster master() {
+        if (own != null) return own;
+        RaidManager raid = raid();
+        return raid == null ? null : raid.thieves();
     }
 
     /** The raid it came with; null for one summoned outside any raid. */
@@ -170,6 +204,32 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
         setOffAt = tag.getLong("ThiefSetOffAt");
         if (goal != null && tag.contains("ThiefOpenLid", Tag.TAG_LONG)) goal.leftOpen(BlockPos.of(tag.getLong("ThiefOpenLid")));
         setFullBag(RaidLoot.isCarrying(this));
+    }
+
+    /** All its master has to know to put it back where it was. Times are counted from now. */
+    public CompoundTag saveForMaster() {
+        CompoundTag tag = new CompoundTag();
+        tag.putDouble("x", getX());
+        tag.putDouble("y", getY());
+        tag.putDouble("z", getZ());
+        tag.putFloat("yaw", getYRot());
+        tag.putFloat("health", getHealth());
+        tag.putString("mood", mood.name());
+        tag.putLong("setsOffIn", Math.max(0, setOffAt - level().getGameTime()));
+        BlockPos lid = goal == null ? null : goal.openLid();
+        if (lid != null) tag.putLong("openLid", lid.asLong());
+        return tag;
+    }
+
+    /** One just made, not in the world yet, becomes the one that was saved. */
+    public void goOn(CompoundTag tag) {
+        moveTo(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"), tag.getFloat("yaw"), 0.0F);
+        setYHeadRot(getYRot());
+        setYBodyRot(getYRot());
+        if (tag.getFloat("health") > 0) setHealth(tag.getFloat("health"));
+        mood = ThiefMood.byName(tag.getString("mood"));
+        setOffAt = level().getGameTime() + tag.getLong("setsOffIn");
+        if (goal != null && tag.contains("openLid", Tag.TAG_LONG)) goal.leftOpen(BlockPos.of(tag.getLong("openLid")));
     }
 
     // -------------------------------------------------------------------------
@@ -203,8 +263,42 @@ public class RaidThief extends AbstractIllager implements GeoEntity {
             if (goal != null) goal.closeLid(server);
             // Taken out of the world by something else (a world set to Peaceful): nothing in the bag is lost.
             if (RaidLoot.isCarrying(this)) RaidLoot.giveBack(server, this);
+            if (own != null) own.gone(server, this);
         }
         super.remove(reason);
+    }
+
+    /** The Toller's thief squeezes past villagers: they cannot be pushed, and one in a doorway would hold him up for good. */
+    @Override
+    public void push(Entity other) {
+        if (own == null || !(other instanceof NpcEntity)) super.push(other);
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        if (own != null && dead && level() instanceof ServerLevel server) own.fell(server, this);
+    }
+
+    /** One with a master of its own goes with its land, as the Toller: Minecraft would only hide it, and there would be two of it later. */
+    @Override
+    public void onRemovedFromLevel() {
+        super.onRemovedFromLevel();
+        if (own == null || !(level() instanceof ServerLevel server)) return;
+        if (getRemovalReason() == null || !getRemovalReason().shouldDestroy()) own.landGone(this);
+        // Not at once: the chunk's list of creatures is being gone through right now.
+        if (!isRemoved()) server.getServer().tell(new TickTask(server.getServer().getTickCount(), this::discard));
+    }
+
+    /** Nor with a boat it sits in. */
+    @Override
+    public boolean saveAsPassenger(CompoundTag tag) {
+        return own == null && super.saveAsPassenger(tag);
+    }
+
+    @Override
+    protected boolean canRide(Entity vehicle) {
+        return own == null && super.canRide(vehicle);
     }
 
     /**

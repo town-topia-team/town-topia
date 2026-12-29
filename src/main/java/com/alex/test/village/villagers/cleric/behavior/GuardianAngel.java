@@ -63,7 +63,7 @@ public final class GuardianAngel {
     public static void onVillagerDeath(LivingDeathEvent event) {
         if (event.isCanceled() || !(event.getEntity() instanceof NpcEntity dying)) return;
         if (!(dying.level() instanceof ServerLevel level) || level.getServer() == null) return;
-        if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY) || ClericCare.isPreview(dying)) return;
+        if (event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY) || ClericCare.isPreview(dying) || dying.isCursed()) return;
         VillageManager manager = residentManager(dying, level);
         if (manager == null || manager.getModel(dying.getNpcId()) == null) return;
         // A starving villager whose three cleric heals are used is not saved (10-19).

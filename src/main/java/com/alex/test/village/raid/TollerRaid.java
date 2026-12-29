@@ -12,6 +12,11 @@ import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerAct;
 import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
+import com.alex.test.village.raid.toller.CurseRules;
+import com.alex.test.village.raid.toller.HeldList;
+import com.alex.test.village.raid.toller.TollerTaken;
+import com.alex.test.village.raid.toller.TollerLoot;
+import com.alex.test.village.raid.toller.TollerThief;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
 import net.minecraft.ChatFormatting;
@@ -28,6 +33,8 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 
 import javax.annotation.Nullable;
@@ -79,6 +86,17 @@ public final class TollerRaid {
     private final ServerBossEvent bar = new ServerBossEvent(Component.translatable(BAR_KEY), BossEvent.BossBarColor.GREEN, BossEvent.BossBarOverlay.NOTCHED_6);
     /** Who stands with him, or stood with him when he went on: they would go with him. */
     private final Map<UUID, String> taken = new LinkedHashMap<>();
+    private final Set<UUID> curedNow = new HashSet<>();
+    /** Cursed workers bring him goods: so many at once, so many things each, and all together at most this share of the storage. */
+    private static final int BEARERS = 3, BEARS = 16;
+    private static final double BEAR_SHARE = 0.10;
+    private final Map<UUID, TollerLoot.Burden> burdens = new HashMap<>();
+    private final Set<UUID> bearers = new HashSet<>();
+    private double borne, bearMost = -1;
+    /** Cursed ones that lay struck down as he won. */
+    private final Set<UUID> stays = new HashSet<>();
+    /** How many of those he took before have come up with him. */
+    private int brought;
     /** Whom he had called when the world was closed, until they are here again themselves. */
     private final Map<UUID, CompoundTag> calledThen = new HashMap<>();
     private long backAt = Long.MIN_VALUE / 2;
@@ -88,7 +106,9 @@ public final class TollerRaid {
     /** Act two: ticks since he set off with the bell on its chain, and how fast he goes (blocks a beat). */
     private int secondFor;
     private double secondStep = TollerRules.secondStep(0);
-    private boolean over;
+    private boolean over, lost;
+    /** His servant, from the second step on. */
+    @Nullable private final TollerThief thief;
     /** Times in a row (each LOOK_FOR_PLAYERS ticks) his village had no Town Hall. A hall moved to another frame has none for a moment. */
     private int noHall;
     /** Somebody has rung a bell because of him: the village is indoors until he is gone. */
@@ -100,6 +120,7 @@ public final class TollerRaid {
         this.way = way;
         this.toWin = TollerRules.toWin(way);
         this.begun = level.getGameTime();
+        this.thief = stage >= TollerThief.FROM_STAGE ? new TollerThief(level, village) : null;
         bar.setProgress(0);
     }
 
@@ -113,9 +134,14 @@ public final class TollerRaid {
         this.toWin = TollerRules.toWin(way);
         this.begun = level.getGameTime() - was.getLong("age");
         this.backAt = level.getGameTime();
+        this.thief = TollerThief.load(level, village, was.getCompound("thief"));
         walked = was.getDouble("walked");
         bellRung = was.getBoolean("bellRung");
         tolledBefore = was.getBoolean("tolledBefore");
+        borne = was.getDouble("borne");
+        brought = was.getInt("brought");
+        if (was.contains("bearMost")) bearMost = was.getDouble("bearMost");
+        for (Tag one : was.getList("curedNow", Tag.TAG_INT_ARRAY)) curedNow.add(net.minecraft.nbt.NbtUtils.loadUUID(one));
         for (Tag one : was.getList("taken", Tag.TAG_COMPOUND)) taken.put(((CompoundTag) one).getUUID("id"), ((CompoundTag) one).getString("name"));
         for (Tag one : was.getList("called", Tag.TAG_COMPOUND)) calledThen.put(((CompoundTag) one).getUUID("npc"), (CompoundTag) one);
     }
@@ -159,6 +185,7 @@ public final class TollerRaid {
         toller.play(village, raid);
         if (!level.addFreshEntity(toller)) return false;
         NOW.put(village.getVillageId(), toller);
+        village.raids().tollerTakes = 0;
         raid.watch(level);
         RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                 Tr.c("chat.dynamicvillages.toller.comes", "The Toller has risen %s. Strike his bell while it hangs open!",
@@ -197,6 +224,7 @@ public final class TollerRaid {
     static void clearAll() {
         NOW.clear();
         WAITS.clear();
+        com.alex.test.village.raid.toller.TollerTaken.clearAll();
     }
 
     /** His raid on {@code village} is not decided yet, he himself in the world or not. */
@@ -241,6 +269,12 @@ public final class TollerRaid {
         tag.putDouble("secondStep", secondStep);
         tag.putBoolean("bellRung", bellRung);
         tag.putBoolean("tolledBefore", tolledBefore);
+        tag.putDouble("borne", borne);
+        tag.putInt("brought", brought);
+        tag.putDouble("bearMost", bearMost);
+        ListTag cured = new ListTag();
+        for (UUID one : curedNow) cured.add(net.minecraft.nbt.NbtUtils.createUUID(one));
+        tag.put("curedNow", cured);
         ListTag with = new ListTag(), called = new ListTag();
         taken.forEach((id, name) -> {
             CompoundTag one = new CompoundTag();
@@ -261,6 +295,7 @@ public final class TollerRaid {
         tag.put("taken", with);
         tag.put("called", called);
         tag.put("toller", toller.saveForRaid());
+        if (thief != null) tag.put("thief", thief.save());
         return tag;
     }
 
@@ -285,8 +320,19 @@ public final class TollerRaid {
 
     /** Every tick of his village. */
     static void tick(ServerLevel level, VillageManager village) {
-        if (NOW.isEmpty() && WAITS.isEmpty()) return;
         UUID id = village.getVillageId();
+        // The world was closed or broke down between his win and the ground closing over him: they go now, as their bodies are loaded.
+        int takes = village.raids().tollerTakes;
+        if (takes > 0 && !NOW.containsKey(id) && level.getGameTime() % 20 == 0) {
+            takesPeople(level, village, takes == 2, Set.of());
+            if (!village.hasMissingPuppets()) {
+                village.raids().tollerHeld().won();
+                village.raids().tollerTakes = 0;
+                village.markPersistentDataDirty();
+            }
+        }
+        givesBack(level, village);
+        if (NOW.isEmpty() && WAITS.isEmpty()) return;
         if (NOW.containsKey(id)) {
             if (level.getGameTime() % LOOK_FOR_PLAYERS == 0) {
                 village.markPersistentDataDirty();
@@ -308,7 +354,11 @@ public final class TollerRaid {
         if (waited < COMES_BACK_WITHIN && !(level.isPositionEntityTicking(at) && level.areEntitiesLoaded(chunk.toLong()) && waited >= was.getInt("notBefore"))) return;
         Toller toller = waited < COMES_BACK_WITHIN && his.hasUUID("id") ? DynamicVillages.TOLLER.get().create(level) : null;
         if (toller == null) {
+            TollerThief lost = TollerThief.load(level, village, was.getCompound("thief"));
+            if (lost != null) lost.calledOff();
             WAITS.remove(id);
+            village.raids().tollerTakes = 1;
+            givesUpCarried(village, at);
             village.markPersistentDataDirty();
             DynamicVillages.LOGGER.warn("[Toller] could not come back to {}: his raid is called off", at.toShortString());
             return;
@@ -402,6 +452,10 @@ public final class TollerRaid {
     public void tick(ServerLevel level, Toller toller) {
         // Taken out of the world in this very tick: the bar is down and must not come up again.
         if (NOW.get(village.getVillageId()) != toller) return;
+        if (thief != null) {
+            thief.tick(toller);
+            if (thief.goodsMoved() && toller.level() instanceof ServerLevel land) village.raids().tollerLoot().writeSoon(village, land);
+        }
         if (goesFurther()) {
             bar.setOverlay(toller.act() == TollerAct.TWO ? BossEvent.BossBarOverlay.NOTCHED_12 : BossEvent.BossBarOverlay.NOTCHED_10);
             bar.setProgress(TollerRules.barOf(toller.notes(), toller.getHealth() / toller.getMaxHealth()));
@@ -413,6 +467,7 @@ public final class TollerRaid {
         if (!calledThen.isEmpty()) callsAgain(level);
         if (level.getGameTime() % LOOK_FOR_PLAYERS != 0) return;
         watch(level);
+        if (!over && !toller.clip().isInGround()) bringsPeople(level, toller);
         // Nobody on duty remembers the bell in a world loaded again, and the last bodies come in late.
         if (bellRung && !over && level.getGameTime() - backAt <= 200) GuardAlertSystem.soundAlarm(village, level);
         if (over) return;
@@ -461,7 +516,24 @@ public final class TollerRaid {
 
     /** That one has reached him and stands bowed. */
     public void reached(NpcEntity npc) {
-        if (!over) taken.put(npc.getUUID(), npc.getName().getString());
+        if (over) return;
+        taken.put(npc.getUUID(), npc.getName().getString());
+        if (npc.level() instanceof ServerLevel level) RaidMessages.important(village, level, RaidMessages.MARK_DEATH, ChatFormatting.RED,
+                Tr.c("chat.dynamicvillages.toller.has_taken", "The bell has taken %s.", npc.getName()), null);
+    }
+
+    /** Whom the bell may have: a grown villager of this village that is not cursed already and not safe from an earlier cure. */
+    public static boolean mayBeCursed(VillageManager village, NpcEntity npc) {
+        return tollerOf(village) != null && !(npc instanceof com.alex.test.entity.mayor.MayorEntity) && CurseRules.mayBeCursed(npc.getProfession() == com.alex.test.village.villagers.core.Profession.CHILD,
+                village.getModel(npc.getNpcId()) != null, npc.isCursed(), npc.curse().safeRaids());
+    }
+
+    /** Struck down by him and helped by nobody: the bell has that one too, while he is here. */
+    public static void leftLying(VillageManager village, NpcEntity npc) {
+        Toller toller = tollerOf(village);
+        if (toller == null || toller.level() != npc.level() || !mayBeCursed(village, npc) || !npc.curse().curse()) return;
+        npc.showCurse();
+        toller.raid().reached(npc);
     }
 
     /** That one was woken. */
@@ -473,8 +545,16 @@ public final class TollerRaid {
     public void beaten(ServerLevel level) {
         if (over) return;
         over = true;
+        village.raids().tollerRaidDecided();
+        // Whoever walked with him is the village's again, dazed until somebody cures it.
+        village.raids().tollerHeld().won();
+        usesUpSafety(level);
+        if (thief != null) thief.beaten();
+        Toller toller = NOW.get(village.getVillageId());
+        if (!village.raids().tollerLoot().isEmpty() && toller != null) village.raids().tollerGives(toller.blockPosition());
         RaidMessages.result(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN,
                 Tr.c("chat.dynamicvillages.toller.beaten", "The Toller is beaten. His bell is cracked and the ground takes him back."));
+        village.raids().tollerLoot().carriedSettled();
         log(level, "beaten");
     }
 
@@ -482,10 +562,149 @@ public final class TollerRaid {
     public void won(ServerLevel level) {
         if (over) return;
         over = true;
+        lost = true;
+        village.raids().tollerTakes = 2;
+        // Also who was cursed in an earlier raid and never cured: they go with him too.
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || !npc.isAlive() || !npc.isCursed()) continue;
+            if (npc.knockedDown() == null) taken.putIfAbsent(npc.getUUID(), npc.getName().getString());
+            else {
+                // Lies struck down: the ground does not get it, and nobody says it did.
+                taken.remove(npc.getUUID());
+                stays.add(npc.getUUID());
+            }
+        }
+        // What was still on its way back from an earlier defeat of his stays his now.
+        village.raids().tollerGives(null);
+        takesGoods(level);
         RaidMessages.result(village, level, RaidMessages.MARK_DEATH, ChatFormatting.RED, taken.isEmpty()
                 ? Tr.c("chat.dynamicvillages.toller.won.nobody", "The Toller has won, but nobody stood with him. He took no one.")
                 : Tr.c("chat.dynamicvillages.toller.won", "The Toller has won. He took %s: %s", taken.size(), String.join(", ", taken.values())));
         log(level, "won, took " + taken.size());
+    }
+
+    /** The ground has him. Lost: every cursed one goes with him. Else only those he had brought and nobody won back. */
+    private static void takesPeople(ServerLevel level, VillageManager village, boolean lost, Set<UUID> stays) {
+        for (var model : List.copyOf(village.getVillagers())) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || !npc.isAlive() || !npc.isCursed()) continue;
+            HeldList.Held held = village.raids().tollerHeld().get(npc.getNpcId());
+            if (!lost && (held == null || !held.marches())) continue;
+            // Struck down at that moment: it stays behind, dazed, and he holds it no more.
+            if ((stays.contains(npc.getUUID()) || !TollerTaken.take(village, level, npc)) && held != null) village.raids().tollerHeld().free(held.who);
+        }
+    }
+
+    /** Those he took before walk with him again, ten at most. Their bodies come up beside him. */
+    private void bringsPeople(ServerLevel level, Toller toller) {
+        for (HeldList.Held held : village.raids().tollerHeld().next()) {
+            // Ten a raid, not ten at a time: for one that is cured nobody else comes up.
+            if (brought >= CurseRules.MARCH_MOST) return;
+            BlockPos at = null;
+            for (int look = 0; look < 12 && at == null; look++) {
+                BlockPos cell = toller.blockPosition().offset(level.random.nextInt(9) - 4, 0, level.random.nextInt(9) - 4);
+                for (int up = 1; up >= -1 && at == null; up--) if (RaidSpawner.standsFree(level, cell.above(up))) at = cell.above(up);
+            }
+            if (at != null && TollerTaken.bringUp(village, level, held.who, at, true) == TollerTaken.Coming.UP) brought++;
+        }
+    }
+
+    private void usesUpSafety(ServerLevel level) {
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc != null) npc.curse().raidOver(curedNow.contains(npc.getUUID()));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Goods the cursed bring him
+    // -------------------------------------------------------------------------
+
+    /** Whether that one may set off for the storage now; if so it counts as on its way until {@link #bearerDone}. */
+    public boolean sendsForGoods(ServerLevel level, NpcEntity npc) {
+        if (over || npc.getProfession().isDefender()) return false;
+        // Whoever asks has no errand; and one that is dead or unloaded has none any more.
+        bearerDone(npc);
+        bearers.removeIf(id -> !(level.getEntity(id) instanceof NpcEntity one) || !one.isAlive());
+        burdens.keySet().retainAll(bearers);
+        if (bearers.size() >= BEARERS) return false;
+        if (bearMost < 0) bearMost = BEAR_SHARE * TollerLoot.worthInStorage(village, level);
+        return borne < bearMost && bearers.add(npc.getUUID());
+    }
+
+    /** It has its arms full; null: there was nothing. */
+    @Nullable
+    public ItemStack bears(ServerLevel level, NpcEntity npc, BlockPos chest) {
+        TollerLoot.Burden burden = over ? null : village.raids().tollerLoot().carry(village, level, chest, BEARS, bearMost - borne);
+        if (burden == null) return null;
+        borne += burden.worth();
+        burdens.put(npc.getUUID(), burden);
+        village.raids().tollerLoot().writeSoon(village, level);
+        DynamicVillages.LOGGER.info("[Toller] {} carries {} out of the storage for him", npc.getName().getString(), burden.stack());
+        return burden.stack();
+    }
+
+    /** It has brought it to him, or found no way: another may go. */
+    public void bearerDone(NpcEntity npc) {
+        if (burdens.remove(npc.getUUID()) != null) DynamicVillages.LOGGER.info("[Toller] {} is done carrying", npc.getName().getString());
+        bearers.remove(npc.getUUID());
+    }
+
+    /** Struck down or cured on its way: what it carried lies on the ground and is the village's again. */
+    public static void dropsBurden(VillageManager village, NpcEntity npc) {
+        Toller toller = tollerOf(village);
+        if (toller == null || !(npc.level() instanceof ServerLevel level)) return;
+        TollerRaid raid = toller.raid();
+        TollerLoot.Burden burden = raid.burdens.get(npc.getUUID());
+        raid.bearerDone(npc);
+        if (burden == null) return;
+        npc.clearDisplayItem();
+        ItemStack stack = village.raids().tollerLoot().letsFall(level, burden);
+        if (stack.isEmpty()) return;
+        raid.borne = Math.max(0, raid.borne - burden.worth());
+        DynamicVillages.LOGGER.info("[Toller] {} lets {} fall", npc.getName().getString(), stack);
+        ItemEntity item = npc.spawnAtLocation(stack);
+        if (item != null) com.alex.test.village.villagers.archer.behavior.FieldPickup.mark(item, village.getVillageId());
+    }
+
+    /** That one was cured while he is here. */
+    public void cured(NpcEntity npc) {
+        dropsBurden(village, npc);
+        freed(npc);
+        curedNow.add(npc.getUUID());
+    }
+
+    /** A lost raid: his share of the storage, what the thief brought him counted in. The village's very first one costs less. */
+    private void takesGoods(ServerLevel level) {
+        TollerLoot loot = village.raids().tollerLoot();
+        double had = borne + (thief == null ? 0 : thief.holds());
+        TollerLoot.Taken goods = loot.take(village, level, TollerTaken.grownAtHome(village), taken.size(), village.raids().tollerRaids() == 0, had);
+        if (thief != null) loot.add(thief.won(), level, village.getBellPos() == null ? BlockPos.ZERO : village.getBellPos());
+        village.raids().tollerRaidDecided();
+        usesUpSafety(level);
+        loot.writeNow(village, level);
+        DynamicVillages.LOGGER.info("[Toller] took {} things worth {} out of storage, the thief and the cursed had {}; {} chests out of sight", goods.things(), number(goods.worth()), number(had), goods.unseen());
+    }
+
+    /** He was beaten: what he held goes back, a part each second, also after the world was closed in between. */
+    private static void givesBack(ServerLevel level, VillageManager village) {
+        BlockPos at = village.raids().tollerGivesAt();
+        // Once a second: a full storage, or one whose land is away, costs next to nothing that way.
+        if (at == null || level.getGameTime() % 20 != 0 || isOn(village)) return;
+        TollerLoot loot = village.raids().tollerLoot();
+        // Nothing could be put anywhere last time: not every second.
+        if (loot.isStuck() && level.getGameTime() % 200 != 0) return;
+        TollerLoot.Given given = loot.giveBack(village, level, at.getCenter());
+        if (given.stored() + given.dropped() > 0) loot.writeNow(village, level);
+        if (given.done()) village.raids().tollerGives(null);
+    }
+
+    /** Nobody has won: what the cursed carried to him in this raid goes back, what he held before stays his. */
+    private static void givesUpCarried(VillageManager village, BlockPos at) {
+        // Something from a defeat is on its way back anyway, and this with it.
+        if (village.raids().tollerGivesAt() != null || !village.raids().tollerLoot().onlyCarried()) return;
+        village.raids().tollerGives(at);
     }
 
     /** No way to the bell at all. */
@@ -497,15 +716,30 @@ public final class TollerRaid {
     private void ends(ServerLevel level, String how, Component words) {
         if (over) return;
         over = true;
+        if (thief != null) thief.calledOff();
+        village.raids().tollerTakes = 1;
+        Toller toller = NOW.get(village.getVillageId());
+        BlockPos at = toller != null ? toller.blockPosition() : village.getBellPos();
+        if (at != null) givesUpCarried(village, at);
         RaidMessages.result(village, level, RaidMessages.MARK_WARNING, ChatFormatting.YELLOW, words);
         log(level, how);
     }
 
     /** He is gone from the world, whichever way. {@code withTheLand}: only because it was unloaded, he comes back. */
     public void close(Toller toller, boolean withTheLand) {
-        if (NOW.remove(village.getVillageId(), toller)) {
-            if (!over && withTheLand) WAITS.put(village.getVillageId(), save(toller));
-            else if (toller.level() instanceof ServerLevel level) ends(level, "taken out of the world", Tr.c("chat.dynamicvillages.toller.gone", "The Toller is gone."));
+        if (NOW.get(village.getVillageId()) == toller) {
+            if (!over && !withTheLand && toller.level() instanceof ServerLevel level) ends(level, "taken out of the world", Tr.c("chat.dynamicvillages.toller.gone", "The Toller is gone."));
+            NOW.remove(village.getVillageId(), toller);
+            // With the land or the whole world: the bodies may be going too, so it waits until they are back (see tick).
+            if (over && !withTheLand && toller.level() instanceof ServerLevel level) {
+                takesPeople(level, village, lost, stays);
+                // Those whose land is away stay behind.
+                village.raids().tollerHeld().won();
+                village.raids().tollerTakes = 0;
+            } else if (!over) {
+                WAITS.put(village.getVillageId(), save(toller));
+                if (thief != null) thief.putAway();
+            }
             village.markPersistentDataDirty();
         }
         bar.removeAllPlayers();

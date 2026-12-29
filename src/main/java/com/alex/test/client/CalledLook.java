@@ -44,6 +44,12 @@ public final class CalledLook {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.player.isSpectator() || mc.player.tickCount % WORD_EVERY != 0) return;
         NpcEntity npc = VillagerLabels.lookedAt();
+        if (npc != null && !npc.isRemoved() && npc.isCursed() && mc.player.distanceToSqr(npc) <= WORD_SQ && npc.downSeconds() == 0) {
+            mc.gui.setOverlayMessage(npc.curseShown() == NpcEntity.CURSE_GOING
+                    ? Component.translatableWithFallback("overlay.dynamicvillages.cursed.going", "%s is getting better", npc.getName())
+                    : Component.translatableWithFallback("overlay.dynamicvillages.cursed", "%s is Cursed: weakness potion, then a golden apple", npc.getName()), false);
+            return;
+        }
         if (npc == null || npc.isRemoved() || npc.called() == NpcEntity.NOT_CALLED || mc.player.distanceToSqr(npc) > WORD_SQ) return;
         mc.gui.setOverlayMessage(npc.called() == NpcEntity.CALLED_HELD
                 ? Component.translatableWithFallback("overlay.dynamicvillages.called.held", "Shaking %s awake...", npc.getName())

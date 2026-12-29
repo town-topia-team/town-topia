@@ -85,6 +85,7 @@ public final class GuardThreatEvents {
                     NPC_TARGET_RANDOM_INTERVAL, true, false,
                     target -> !monster.isInWaterOrBubble()
                             && !(target instanceof MayorEntity)
+                            && com.alex.test.village.villagers.cleric.behavior.KnockedDown.mayBeAttacked(target)
                             && creepersHostileFor(target)));
         }
     }
@@ -111,6 +112,11 @@ public final class GuardThreatEvents {
         if (!(newTarget instanceof NpcEntity npc)) return;
         if (!(event.getEntity() instanceof Monster monster)) return;
 
+        // The bell has it: monsters let it stand. It cannot die by them, and would only draw the guards out every night.
+        if (npc.isCursed()) {
+            event.setNewAboutToBeSetTarget(null);
+            return;
+        }
         // Creepers are village-friendly unless a guard there is set to fight them.
         // Clear the pending target instead of cancelling the event, because
         // cancellation would preserve the old target.

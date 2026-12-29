@@ -39,6 +39,15 @@ public final class CallRules {
     public static final class Hold {
         private Object by;
         private long since, last = Long.MIN_VALUE / 2;
+        private final int needs;
+
+        public Hold() {
+            this(HOLD);
+        }
+
+        public Hold(int needs) {
+            this.needs = needs;
+        }
 
         /** The button is down for {@code who} at {@code now}; true once it was held long enough. */
         public boolean press(Object who, long now) {
@@ -49,7 +58,7 @@ public final class CallRules {
                 since = now;
             }
             last = now;
-            return now - since >= HOLD;
+            return now - since >= needs;
         }
 
         public boolean isHeld(long now) {
