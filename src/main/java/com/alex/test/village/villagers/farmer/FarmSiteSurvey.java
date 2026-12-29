@@ -423,14 +423,16 @@ final class FarmSiteSurvey {
             found.fruits.removeIf(pos -> level.hasChunkAt(pos)
                     && (!isAnyFruitBlock(level.getBlockState(pos).getBlock()) || !isAttachedFruit(level, pos)));
             FarmSite.Box box = site.anchors.isEmpty() ? new FarmSite.Box(0, 0, 0, 0, 0, 0) : site.box();
-            this.reading = new Reading(level, village, found, box.minX() - 2, box.minY() - 1, box.minZ() - 2,
-                    box.maxX() + 2, box.maxY() + 1, box.maxZ() + 2);
+            // Behind a free row the field goes on: one spot farther to look.
+            int more = site.freeRows.isEmpty() ? 0 : 1, wide = 5 + more;
+            this.reading = new Reading(level, village, found, box.minX() - 2 - more, box.minY() - 1, box.minZ() - 2 - more,
+                    box.maxX() + 2 + more, box.maxY() + 1, box.maxZ() + 2 + more);
             this.anchors = reading.box();
             for (BlockPos anchor : site.anchors) anchors.add(anchor.getX(), anchor.getY(), anchor.getZ());
-            this.fluids = new FluidGrid(box.minX() - 5, box.minY() - 2, box.minZ() - 5, box.maxX() + 5, box.maxY() + 1, box.maxZ() + 5);
+            this.fluids = new FluidGrid(box.minX() - wide, box.minY() - 2, box.minZ() - wide, box.maxX() + wide, box.maxY() + 1, box.maxZ() + wide);
             this.layout = layoutTiles(site, box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()).walk();
-            for (int x = box.minX() - 5 >> 4; x <= box.maxX() + 5 >> 4; x++) {
-                for (int z = box.minZ() - 5 >> 4; z <= box.maxZ() + 5 >> 4; z++) if (level.hasChunk(x, z)) land.add(new ChunkPos(x, z));
+            for (int x = box.minX() - wide >> 4; x <= box.maxX() + wide >> 4; x++) {
+                for (int z = box.minZ() - wide >> 4; z <= box.maxZ() + wide >> 4; z++) if (level.hasChunk(x, z)) land.add(new ChunkPos(x, z));
             }
         }
 
@@ -823,14 +825,26 @@ final class FarmSiteSurvey {
         return block instanceof FenceBlock || block instanceof WallBlock || block instanceof FenceGateBlock;
     }
 
-    /** The tiles a check looks at: every anchor with all 26 spots around it, and what was farmland before. */
+    /**
+     * The tiles a check looks at: every anchor with all 26 spots around it, and what was farmland before. A row kept free
+     * beside a plot is no end of the field: the spots behind it too, or a field on a canal stopped at its free row.
+     */
     private static FieldBox layoutTiles(FarmSite site, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-        FieldBox layout = new FieldBox(minX - 1, minY - 1, minZ - 1, maxX + 1, maxY + 1, maxZ + 1);
+        int ring = site.freeRows.isEmpty() ? 1 : 2;
+        FieldBox layout = new FieldBox(minX - ring, minY - 1, minZ - ring, maxX + ring, maxY + 1, maxZ + ring);
         for (BlockPos pos : site.everFarmland) layout.add(pos.getX(), pos.getY(), pos.getZ());
         for (BlockPos anchor : site.anchors) {
             for (int x = anchor.getX() - 1; x <= anchor.getX() + 1; x++) {
                 for (int z = anchor.getZ() - 1; z <= anchor.getZ() + 1; z++) {
                     for (int y = anchor.getY() - 1; y <= anchor.getY() + 1; y++) layout.add(x, y, z);
+                }
+            }
+        }
+        for (BlockPos free : site.freeRows) {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                if (site.everFarmland.contains(free.relative(side))) {
+                    BlockPos behind = free.relative(side.getOpposite());
+                    for (int y = behind.getY() - 1; y <= behind.getY() + 1; y++) layout.add(behind.getX(), y, behind.getZ());
                 }
             }
         }
@@ -1121,13 +1135,14 @@ final class FarmSiteSurvey {
         // in front of stems: by the time a freshly tilled tile looked, its
         // soil neighbours were already farmland. A soil tile that cannot get
         // a partner of its own is held as soil too - tilled, it could only
-        // ever become an unplantable stem tile.
+        // ever become an unplantable stem tile. One the player had there goes
+        // back all the same.
         for (BlockPos stem : plannedStemTiles(site, site.tillable)) {
             if (claimed.contains(stem) || reservedStems.contains(stem)) continue;
             BlockPos chosen = chooseFruitSpace(level, site, stem, knownSide(site, stem, previous),
                     claimed, reservedStems, plotOf);
             if (chosen != null) reserveFruitPair(site, stem, chosen, claimed, reservedStems);
-            else site.heldSoil.add(stem.immutable());
+            else if (!site.stoodHere(stem, site.cropFor(stem))) site.heldSoil.add(stem.immutable());
         }
     }
 
@@ -1216,13 +1231,28 @@ final class FarmSiteSurvey {
                                                FieldNumbers plotOf, boolean planning) {
         if (candidate == null || !isHorizontalNeighbour(stem, candidate)
                 || claimed.contains(candidate) || reservedStems.contains(candidate)
-                || site.notes.roomForFruit(candidate.asLong()) == CropNotes.Room.NONE
+                || !leavesRoom(site, candidate)
                 || !level.getBlockState(candidate).isAir()) return false;
         int stemPlot = plotAt(plotOf, stem), candidatePlot = plotAt(plotOf, candidate);
         if (stemPlot != 0 && candidatePlot != 0 && stemPlot != candidatePlot) return false;
         BlockState below = level.getBlockState(candidate.below());
         if (!below.is(Blocks.DIRT) && !below.is(Blocks.GRASS_BLOCK) && !below.is(Blocks.FARMLAND)) return false;
         return !planning || !bordersUntrackedStem(level, site, stem, candidate);
+    }
+
+    /**
+     * Whether what belongs on {@code tile} lets a fruit lie there. Where the player had a stem, only that stem goes: the one
+     * beside it took the gap for its fruit, and a lost stem never came back.
+     */
+    private static boolean leavesRoom(FarmSite site, BlockPos tile) {
+        return switch (site.notes.roomForFruit(tile.asLong())) {
+            case FREE -> true;
+            case NONE -> false;
+            case LAST -> {
+                CropDefinition crop = cropById(site.notes.get(tile.asLong()).crop());
+                yield crop == null || !(crop.maturity() instanceof CropMaturity.AttachedFruit) || !site.stoodHere(tile, crop);
+            }
+        };
     }
 
     /**

@@ -220,6 +220,12 @@ final class CropNotes {
         return note != null && note.leavesEmpty() || leftAlone(spot) || onHold.contains(spot) || atWork.isBusy(spot);
     }
 
+    /** Whether this crop stood here by a player's hand, or before the farmers came: not an idea of theirs. */
+    boolean stoodHere(long spot, String crop) {
+        Note note = notes.get(spot);
+        return note != null && crop.equals(note.crop()) && (note.why() == Why.PLANTED || note.why() == Why.FOUND);
+    }
+
     /** How well a spot suits the fruit of a stem beside it: another plant has its place on {@code LAST} and {@code NONE}. */
     enum Room { FREE, LAST, NONE }
 

@@ -122,12 +122,14 @@ final class FieldGuess {
         int[] order = new int[field.size], answer = new int[field.size];
         FieldGuess guess = of(field, order);
         if (guess == null) return answer;
-        int[] found = guess.openStrips() ? guess.read(true) : guess.read(false);
-        // Strips of grass count only in a field that is all one pattern with them.
-        if (found == null) {
-            guess = of(field, order);
-            found = guess.read(false);
+        int[] found = null;
+        if (guess.openStrips()) {
+            found = guess.read(true);
+            // Strips of grass count only in a field that is all one pattern with them.
+            if (found == null) guess = of(field, order);
         }
+        if (found == null) found = guess.stemRows();
+        if (found == null) found = guess.read(false);
         guess.keepRowsWhole(found);
         for (int i = 0; i < order.length; i++) answer[order[i]] = found[i];
         return answer;
@@ -326,6 +328,56 @@ final class FieldGuess {
         if (best == null || tie) return false;
         for (int spot = 0; spot < size; spot++) if (best[spot]) kind[spot] &= ~BESIDE;
         return true;
+    }
+
+    /**
+     * One row of stems and nothing else has no pattern to copy, and the stems added beside it stood against it. It goes on
+     * as free row, stem row, free row; so do stems of which all stand on every second row already, as the farmers' own do
+     * once they are harvested.
+     *
+     * @return the answer for each spot, or null when the field is anything else
+     */
+    @Nullable
+    private int[] stemRows() {
+        for (int spot = 0; spot < size; spot++) if (given[spot] != 0 && given[spot] != crops - 1 && !isStem(spot)) return null;
+        int[] answer = stemRows(z, x, depth, width, minZ, minX, 0);
+        return answer != null ? answer : stemRows(x, z, width, depth, minX, minZ, 2);
+    }
+
+    /** @param side the side the next stem of a row stands on */
+    @Nullable
+    private int[] stemRows(int[] row, int[] along, int rows, int length, int firstRow, int start, int side) {
+        boolean[] used = new boolean[rows];
+        int[] crop = new int[length];
+        boolean isRow = false;
+        int first = rows, last = -1;
+        for (int spot = 0; spot < size; spot++) {
+            if (!isStem(spot)) continue;
+            int line = row[spot] - firstRow, place = along[spot] - start;
+            if (crop[place] != 0 && crop[place] != given[spot]) return null;
+            crop[place] = given[spot];
+            used[line] = true;
+            first = Math.min(first, line);
+            last = Math.max(last, line);
+            int next = next(spot, side);
+            isRow |= isStem(next) && isStem(next(next, side));
+        }
+        if (!isRow) return null;
+        for (int line = first; line <= last; line++) if (used[line] != ((line - first) % 2 == 0)) return null;
+        int[] answer = given.clone();
+        for (int spot = 0; spot < size; spot++) {
+            if (answer[spot] != 0) continue;
+            boolean free = (row[spot] - firstRow - first) % 2 != 0;
+            answer[spot] = free ? crops - 1 : nearest(crop, along[spot] - start);
+        }
+        return named(answer);
+    }
+
+    private static int nearest(int[] crop, int place) {
+        for (int off = 0; ; off++) {
+            if (place - off >= 0 && crop[place - off] != 0) return crop[place - off];
+            if (place + off < crop.length && crop[place + off] != 0) return crop[place + off];
+        }
     }
 
     /**

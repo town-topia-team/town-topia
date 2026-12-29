@@ -2370,9 +2370,13 @@ public final class FarmerManager {
         return null;
     }
 
-    /** What waits in this field, for every question about it: one with no room for its fruit is no work. */
+    /**
+     * What waits in this field, for every question about it: a stem with no room for its fruit is no work, unless the
+     * player had it there.
+     */
     static PlotWork<BlockPos, CropDefinition> work(ServerLevel level, FarmSite site, long now) {
-        return site.work(now, (tile, crop) -> crop == null || fruitSpaceAvailable(level, site, tile, crop));
+        return site.work(now, (tile, crop) -> crop == null || fruitSpaceAvailable(level, site, tile, crop)
+                || site.stoodHere(tile, crop));
     }
 
     /**
@@ -2972,8 +2976,8 @@ public final class FarmerManager {
         CropDefinition definition = job.plantingItem() == null
                 ? null : CropDefinitionRegistry.byPlantingItem(job.plantingItem());
         if (definition == null || !(definition.maturity() instanceof CropMaturity.AttachedFruit)) return true;
-        return job.fruitSpace() != null
-                && job.fruitSpace().equals(site.fruitSpaces.get(job.target()))
+        if (job.fruitSpace() == null) return site.stoodHere(job.target(), definition);
+        return job.fruitSpace().equals(site.fruitSpaces.get(job.target()))
                 && canGrowFruitAt(level, job.target(), job.fruitSpace());
     }
 

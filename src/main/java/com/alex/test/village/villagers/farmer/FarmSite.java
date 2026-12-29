@@ -288,6 +288,11 @@ final class FarmSite {
         return note != null && !note.leavesEmpty();
     }
 
+    /** Whether {@code crop} is what the player had on {@code tile}: it goes back there, room for its fruit or not. */
+    boolean stoodHere(BlockPos tile, @Nullable CropDefinition crop) {
+        return crop != null && notes.stoodHere(tile.asLong(), crop.id().toString());
+    }
+
     /**
      * The crop that belongs on {@code tile}, or null when nothing says so and any may go there. Ground nobody hoed yet
      * with no plot beside it goes on with the player's pattern, else it takes the field's main crop, so a field grows
