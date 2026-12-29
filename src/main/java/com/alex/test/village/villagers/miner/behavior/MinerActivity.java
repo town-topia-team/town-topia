@@ -221,6 +221,18 @@ public final class MinerActivity extends WorkActivity {
     /** Deepest hole a miner climbs out of block by block; deeper is a fall. */
     private static final int MAX_CLIMB_DEPTH = 6;
 
+    /** Most ticks the miner waits for lava to run off its doorstep; water is given {@link #DRAIN_TICKS}. */
+    private static final int LAVA_DRAIN_TICKS = 300;
+
+    /** Most tiles a shift the miner steps back up its tunnel to a source on its doorstep: the longest tunnel and a branch. */
+    private static final int MAX_DOORSTEP_STEPS = 150;
+
+    /** Nearest the miner walks to lava on its doorstep: it runs three blocks from its source. */
+    private static final int LAVA_KEEP_OFF = 5;
+
+    /** Most ticks it then waits for the village's map, asked to look soon ({@link #noteDoorstep}). */
+    private static final int DOORSTEP_MAP_TICKS = 300;
+
     /** Ticks between climbing or digging-out steps. */
     private static final int RESCUE_STEP_TICKS = 8;
 
@@ -479,6 +491,18 @@ public final class MinerActivity extends WorkActivity {
     /** Game time before which nothing new is started; see {@link #SETTLE_TICKS}. */
     private long settleUntil;
 
+    /** Game time until which the miner waits for its doorstep to run dry after scooping a source off it, or -1. */
+    private long doorstepDrains = -1;
+
+    /** Game time until which it then waits for the village to have read that ground again, or -1. */
+    private long doorstepMapWait = -1;
+
+    /** Tiles walked back up the tunnel to get at the doorstep this shift ({@link #stepTowardMouth}). */
+    private int doorstepSteps;
+
+    /** Scooping lava off the doorstep, begun by {@link #doorstepLavaFirst} whatever else was going on. */
+    private boolean doorstepLavaJob;
+
     /** Floors of the open shaft cells that held water or lava at the last leak check. */
     private final Set<BlockPos> wetCells = new java.util.HashSet<>();
 
@@ -520,6 +544,7 @@ public final class MinerActivity extends WorkActivity {
         // Stuck in a block or standing in lava: dealt with on the spot, whatever
         // else is going on, the way a player would before anything else.
         tickSafety(ctx);
+        if (doorstepLavaFirst(ctx)) return Status.RUNNING;
 
         if (sub != null) {
             // A trip to storage from down the tunnel starts with the walk out
@@ -619,6 +644,7 @@ public final class MinerActivity extends WorkActivity {
 
         // Holes just filled in: let the nav graph see the new floor first.
         if (ctx.level().getGameTime() < settleUntil) return Status.RUNNING;
+        if (doorstepStillWet(ctx)) return Status.RUNNING;
 
         // Before banking too: a trapped miner's deposit trip fails at every
         // chest, and that is how it used to write off the whole storage room.
@@ -628,6 +654,13 @@ public final class MinerActivity extends WorkActivity {
         // every shift after.
         if (plan == null) preparePlan(ctx);
         if (plan != null && rescueIfTrapped(ctx)) return Status.RUNNING;
+
+        // Water on the doorstep before anything else, banking too: no way out
+        // to storage and no tile to dig from with it there.
+        if (plan != null) {
+            Status puddle = clearDoorstep(ctx);
+            if (puddle != null) return puddle;
+        }
 
         if (endStint || blocksThisSession
                 >= MinerBalance.stintBlocks(ctx.brain().minerSkillLevel())) {
@@ -648,6 +681,9 @@ public final class MinerActivity extends WorkActivity {
         if (walkOut != null) { walkOut.stop(ctx); walkOut = null; }
         stepTicks = -1;
         druidWait.stop(ctx);
+        if (doorstepDrains >= 0 && plan != null) noteDoorstep(ctx, false);
+        doorstepDrains = doorstepMapWait = -1;
+        doorstepLavaJob = false;
         // Cut off mid-vein (bedtime, a meal): the next shift starts with no
         // list of these holes, so they are filled now or never.
         backfillPits(ctx);
@@ -733,6 +769,12 @@ public final class MinerActivity extends WorkActivity {
         // keeps such a mine only for this): out, and nothing more dug.
         if (paused(ctx, mine)) return leavePausedMine(ctx);
 
+        // Lava on the doorstep that it cannot scoop (clearDoorstep): not in over it.
+        if (lavaOnDoorstep(ctx) && !downTunnel(ctx, NavGraph.feetCell(ctx.npc()))) {
+            diary(ctx, "MINE lava in front of the mine that it cannot scoop, staying out");
+            return finishSession(ctx);
+        }
+
         if (!hasPickaxe(ctx)) {
             // Broken or never issued. Fetch or craft one rather than ending
             // the miner's career -- see GetPickaxeActivity for the deadlock
@@ -771,7 +813,7 @@ public final class MinerActivity extends WorkActivity {
         scanForLeaks(ctx);
         BlockPos repair = nextRepair(ctx);
         if (repair != null) {
-            BlockPos repairStand = standNear(ctx, repair, true);
+            BlockPos repairStand = isDoorstep(repair) ? doorstepStand(ctx, repair) : standNear(ctx, repair, true);
             if (repairStand != null) return workAt(ctx, repair, repairStand, true);
             // Set aside without using up one of the shift's tries: the leak
             // check now looks over the whole open tunnel, and a few leaks out
@@ -1928,7 +1970,7 @@ public final class MinerActivity extends WorkActivity {
      */
     private boolean applyPlug(Context ctx, BlockPos pos) {
         ServerLevel level = ctx.level();
-        if (isProtected(ctx, pos)) return false;
+        if (isDoorstep(pos) ? !pos.equals(doorstepSource(ctx)) : isProtected(ctx, pos)) return false;
         BlockState state = level.getBlockState(pos);
         Set<BlockPos> wayOut = wayOut(ctx);
         boolean inShaft = isPartOfShaft(pos);
@@ -1976,6 +2018,7 @@ public final class MinerActivity extends WorkActivity {
      * cells ahead of the miner are filled and dug through: {@link #damsFluid}.
      */
     private boolean scoopRatherThanPlug(Context ctx, BlockPos pos, Set<BlockPos> wayOut) {
+        if (isDoorstep(pos)) return true;   // the way in: never walled
         if (isPartOfShaft(pos)) return !damsFluid(ctx, pos, wayOut);
         return isOwnFluidSpace(pos, wayOut);
     }
@@ -2090,6 +2133,7 @@ public final class MinerActivity extends WorkActivity {
             unreachable.add(pos);
             return;
         }
+        boolean lava = ctx.level().getFluidState(pos).is(FluidTags.LAVA);
         if (!applyPlug(ctx, pos)) {
             // Set aside for the shift, and said why. A plug that did nothing
             // used to be found again by the next leak check and tried again,
@@ -2103,6 +2147,10 @@ public final class MinerActivity extends WorkActivity {
         }
         skipsWithoutProgress = 0;
         workedThisSession = true;
+        if (isDoorstep(pos)) {
+            fluidFills.merge(doorstep(), 1, Integer::sum);
+            doorstepDrains = ctx.level().getGameTime() + (lava ? LAVA_DRAIN_TICKS : DRAIN_TICKS);
+        }
         // Look again once the water has had time to drain, so the village
         // hears about the tiles that dried out (recheckNav) without waiting
         // out the usual ten seconds.
@@ -2172,6 +2220,9 @@ public final class MinerActivity extends WorkActivity {
         if (now < nextLeakScan) return;
         nextLeakScan = now + LEAK_SCAN_TICKS;
         int before = repairs.size();
+        // For a miner cut off by it (rescueIfTrapped); a stint looks itself.
+        BlockPos puddle = doorstepSource(ctx);
+        if (puddle != null) addRepair(puddle);
         NavGraph graph = ctx.mgr().getGraph();
         Set<BlockPos> wayOut = wayOut(ctx);
         Set<BlockPos> wetNow = new java.util.HashSet<>();
@@ -2223,6 +2274,313 @@ public final class MinerActivity extends WorkActivity {
         if (repairs.size() > before) {
             diary(ctx, "MINE found " + (repairs.size() - before) + " leaks or holes in the shaft to fix");
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // The doorstep
+    // -------------------------------------------------------------------------
+
+    /** The tile in front of the mouth, outside the shaft; {@link #plan} must be set. */
+    private BlockPos doorstep() {
+        return plan.mouth().relative(plan.direction().getOpposite());
+    }
+
+    /** Whether {@code pos} is the tile in front of the mouth, the block over it, or the one under it where the ground is a step lower. */
+    private boolean isDoorstep(BlockPos pos) {
+        if (plan == null) return false;
+        BlockPos step = doorstep();
+        return pos.getX() == step.getX() && pos.getZ() == step.getZ() && Math.abs(pos.getY() - step.getY()) <= 1;
+    }
+
+    /**
+     * A lone source of water or lava standing on the doorstep, for the miner
+     * to scoop; null when there is none, or it has come back too often.
+     *
+     * <p>The doorstep is the mine's one "room" tile, so every leak rule left
+     * it alone. A source there ran down the tunnel over the miner's feet, wet
+     * tiles are nowhere to dig from, and the miner stood in it until the
+     * village switched the mine off as unreachable.
+     *
+     * <p>Only a lone one. With another source beside or under it, it is the
+     * edge of a pond, a moat or a field's water, which is not the miner's to
+     * take, and which would run straight back in.
+     */
+    @Nullable
+    private BlockPos doorstepSource(Context ctx) {
+        if (plan == null || planMineId == null) return null;
+        BlockPos step = doorstep();
+        if (fluidFills.getOrDefault(step, 0) >= MAX_FLUID_FILLS) return null;
+        ServerLevel level = ctx.level();
+        if (!level.isLoaded(step) || level.getFluidState(step.below(2)).isSource()) return null;
+        BlockPos found = null;
+        for (int dy = -1; dy <= 1; dy++) {
+            BlockPos pos = step.above(dy);
+            BlockState state = level.getBlockState(pos);
+            if (!(state.getBlock() instanceof LiquidBlock) || !state.getFluidState().isSource()) continue;
+            if (ctx.mgr().isProtectedRoomBlockExcept(pos, planMineId)) return null;   // another building's too
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                if (dir == plan.direction()) continue;   // the mouth: scooped as part of the tunnel
+                BlockPos side = pos.relative(dir);
+                if (!level.isLoaded(side) || level.getFluidState(side).isSource()) return null;
+            }
+            if (!unreachable.contains(pos)) found = pos;   // the top one first: it runs down over the others
+        }
+        return found;
+    }
+
+    /**
+     * Starts on the source on the doorstep: from the nearest dry tile, or from
+     * where the miner is when that is no further off, wet feet or not.
+     *
+     * @return null when there is none, or none it can get at
+     */
+    @Nullable
+    private Status clearDoorstep(Context ctx) {
+        BlockPos puddle = doorstepSource(ctx);
+        if (puddle == null) return null;
+        BlockPos stand = doorstepStand(ctx, puddle);
+        // Too far down the tunnel: back up it, on this side of the fluid, before any walk the map offers through it.
+        if (stand == null || NavGraph.feetCell(ctx.npc()).distSqr(puddle) > PLUG_REACH_SQ) {
+            BlockPos next = doorstepSteps < MAX_DOORSTEP_STEPS ? stepTowardMouth(ctx) : null;
+            if (next != null) {
+                doorstepSteps++;
+                face = null;
+                facePlug = false;
+                faceStand = next.immutable();
+                startStep(ctx);
+                return Status.RUNNING;
+            }
+        }
+        if (stand == null) {
+            diary(ctx, "MINE cannot get at the fluid on the doorstep at " + puddle.toShortString());
+            unreachable.add(puddle);
+            return null;
+        }
+        return workAt(ctx, puddle, stand, true);
+    }
+
+    /**
+     * Lava on the doorstep, with the miner in reach of it: scooped at once,
+     * from where it stands, before any walk goes on. The village's map takes
+     * seconds to hear of lava, and until then every way in or out, to work,
+     * to storage or out of a paused mine, leads straight through it.
+     *
+     * <p>Not once a trip is under way outside: that is its own walk.
+     *
+     * @return whether that is what the miner is doing now
+     */
+    private boolean doorstepLavaFirst(Context ctx) {
+        if (plan == null) return false;
+        if (doorstepLavaJob) {
+            if (workTimer > 0) {
+                tickMining(ctx);
+                return true;
+            }
+            doorstepLavaJob = false;
+        }
+        boolean leaving = sub != null && (walkOut != null || tripChecked != sub);
+        if (sub != null && !leaving) return false;
+        if (workTimer > 0) return false;
+        if (leaving && doorstepStillWet(ctx)) return true;
+        if (!lavaOnDoorstep(ctx)) return false;
+        BlockPos puddle = doorstepSource(ctx);
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
+        if (puddle == null || !ctx.level().getFluidState(puddle).is(FluidTags.LAVA)
+                || feet.distSqr(puddle) > PLUG_REACH_SQ) return false;
+        if (move != null) { move.stop(ctx); move = null; }
+        if (walkOut != null) {
+            walkOut.stop(ctx);
+            walkOut = null;
+            tripChecked = null;   // the walk out starts over, once it is gone
+        }
+        stepTicks = -1;
+        ctx.model().stopMoving();
+        workAt(ctx, puddle, feet, true);
+        doorstepLavaJob = true;
+        return true;
+    }
+
+    /** Lava on the doorstep, scoopable or not, standing or running. */
+    private boolean lavaOnDoorstep(Context ctx) {
+        BlockPos step = doorstep();
+        if (!ctx.level().isLoaded(step)) return false;
+        for (int dy = -1; dy <= 1; dy++) {
+            if (ctx.level().getFluidState(step.above(dy)).is(FluidTags.LAVA)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The next tile back to the mouth for a miner too far down its tunnel to
+     * reach the doorstep; null when it is not dry, or the miner is not in the
+     * tunnel. Tile by tile, since the village forgets a tunnel cut off by
+     * water at its mouth, and the miner then has nowhere to walk to.
+     */
+    @Nullable
+    private BlockPos stepTowardMouth(Context ctx) {
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
+        if (!downTunnel(ctx, feet)) return null;
+        for (BlockPos next : routeToMouth(feet)) {
+            if (next.getX() == feet.getX() && next.getZ() == feet.getZ()) continue;
+            return canStepTo(ctx, next) ? next : null;
+        }
+        return null;
+    }
+
+    /** In the tunnel itself, past the doorway; not merely behind or on top of the hill it runs into ({@link #insideMine}). */
+    private boolean downTunnel(Context ctx, BlockPos feet) {
+        return insideMine(feet, 1) && inOwnShaft(ctx, feet) && !ctx.level().canSeeSky(feet);
+    }
+
+    @Nullable
+    private BlockPos doorstepStand(Context ctx, BlockPos puddle) {
+        BlockPos feet = NavGraph.feetCell(ctx.npc());
+        double from = feet.distSqr(puddle);
+        if (ctx.level().getFluidState(puddle).is(FluidTags.LAVA)) {
+            return from <= PLUG_REACH_SQ ? feet : lavaStand(ctx, puddle, feet);
+        }
+        // Down the tunnel: from there. The nearest dry tile can be outside, through the water and against its current.
+        if (from <= PLUG_REACH_SQ && downTunnel(ctx, feet)) return feet;
+        BlockPos stand = standNear(ctx, puddle, true);
+        if (from <= PLUG_REACH_SQ && (stand == null || from <= stand.distSqr(puddle))) return feet;
+        return stand;
+    }
+
+    /**
+     * Where to scoop lava off the doorstep from: well short of where it can
+     * have run to, on the miner's own side of it, and of those the nearest to
+     * the miner. The nearest to the lava was a tile on its far side, and the
+     * miner, whose map had not seen the lava yet, walked through it and died.
+     */
+    @Nullable
+    private BlockPos lavaStand(Context ctx, BlockPos puddle, BlockPos feet) {
+        NavGraph graph = ctx.mgr().getGraph();
+        if (graph == null) return null;
+        boolean inside = downTunnel(ctx, feet);
+        List<BlockPos> candidates = new ArrayList<>();
+        for (int dx = -PLUG_SEARCH_XZ; dx <= PLUG_SEARCH_XZ; dx++) {
+            for (int dz = -PLUG_SEARCH_XZ; dz <= PLUG_SEARCH_XZ; dz++) {
+                int off = dx * dx + dz * dz;
+                if (off < LAVA_KEEP_OFF * LAVA_KEEP_OFF || off > PLUG_SEARCH_XZ * PLUG_SEARCH_XZ) continue;
+                for (int dy = -STAND_SEARCH_Y; dy <= STAND_SEARCH_Y; dy++) {
+                    BlockPos candidate = puddle.offset(dx, dy, dz);
+                    if (isPartOfShaft(candidate) != inside || !isStandTile(ctx, graph, candidate)) continue;
+                    candidates.add(candidate);
+                }
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(c -> c.distSqr(feet)));
+        int tested = 0;
+        for (BlockPos candidate : candidates) {
+            if (NavReachability.canReach(graph, feet, candidate)) return candidate;
+            if (++tested >= MAX_STAND_REACH_TESTS) break;
+        }
+        return null;
+    }
+
+    /** The nearest tile outside the mine that is well short of where lava on the doorstep can have run to; null when there is none. */
+    @Nullable
+    private BlockPos tileClearOfLava(Context ctx, NavGraph graph) {
+        BlockPos step = doorstep();
+        BlockPos best = null;
+        for (BlockPos pos : BlockPos.betweenClosed(step.offset(-PLUG_SEARCH_XZ, -STAND_SEARCH_Y, -PLUG_SEARCH_XZ),
+                step.offset(PLUG_SEARCH_XZ, STAND_SEARCH_Y, PLUG_SEARCH_XZ))) {
+            int dx = pos.getX() - step.getX();
+            int dz = pos.getZ() - step.getZ();
+            if (dx * dx + dz * dz < LAVA_KEEP_OFF * LAVA_KEEP_OFF || insideMine(pos, 0)) continue;
+            if (best != null && pos.distSqr(step) >= best.distSqr(step)) continue;
+            if (isStandTile(ctx, graph, pos)) best = pos.immutable();
+        }
+        return best;
+    }
+
+    /**
+     * Waits for the water to run off after a scoop, then has the village look
+     * at the ground again: it does not hear about water draining by itself,
+     * and went on taking the dry doorstep for a wet one.
+     *
+     * <p>A miner outside, or one whose mine was switched off meanwhile, also
+     * waits for the village to have looked: until then it has no tile to walk
+     * in over, and no mine to walk into. One down the tunnel digs straight on.
+     */
+    private boolean doorstepStillWet(Context ctx) {
+        if (doorstepDrains < 0 && doorstepMapWait < 0) return false;
+        long now = ctx.level().getGameTime();
+        if (plan == null) {
+            doorstepDrains = doorstepMapWait = -1;
+            return false;
+        }
+        if (doorstepDrains >= 0) {
+            if (now < doorstepDrains && runningRoundDoorstep(ctx)) return true;
+            doorstepDrains = -1;
+            noteDoorstep(ctx, true);
+            nextLeakScan = 0;
+            settleUntil = now + SETTLE_TICKS;
+            doorstepMapWait = now + DOORSTEP_MAP_TICKS;
+            return true;
+        }
+        if (now < doorstepMapWait && ctx.mgr().isNavCatchingUpNear(doorstep(), 1)
+                && (!insideMine(NavGraph.feetCell(ctx.npc()), 1) || !claimedMineIsValid(ctx))) return true;
+        doorstepMapWait = -1;
+        return false;
+    }
+
+    private boolean claimedMineIsValid(Context ctx) {
+        for (Building building : ctx.mgr().getBuildings()) {
+            if (building instanceof MineBuilding mine && mine.mouth().equals(claimedMine)) return mine.isValid();
+        }
+        return false;
+    }
+
+    /**
+     * Has the village read the ground before the mouth again: as far out as
+     * a source on the doorstep runs, or a mine at the end of a narrow cutting
+     * would have no tile the village still knows for the new ones to join.
+     *
+     * @param dry whether it has run off, so the village can look in a second;
+     *            otherwise in ten, by when it has
+     */
+    private void noteDoorstep(Context ctx, boolean dry) {
+        BlockPos step = doorstep();
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos far = step.relative(dir, 6);
+            if (dir != plan.direction() && ctx.level().isLoaded(far)) ctx.mgr().noteBlockChanged(far);
+        }
+        ctx.mgr().noteBlockChanged(step);
+        if (dry) ctx.mgr().markDugSoon(step);   // in about a second, not after ten quiet ones
+    }
+
+    /** Fluid still running on the miner's way out or on the ground round the doorstep. Not a source: that is a pond's. */
+    private boolean runningRoundDoorstep(Context ctx) {
+        for (BlockPos floor : wayOut(ctx)) {
+            if (isRunning(ctx, floor)) return true;
+        }
+        BlockPos step = doorstep();
+        for (BlockPos pos : BlockPos.betweenClosed(step.offset(-3, -1, -3), step.offset(3, 0, 3))) {
+            if (isRunning(ctx, pos)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isRunning(Context ctx, BlockPos pos) {
+        if (!ctx.level().isLoaded(pos)) return false;
+        FluidState fluid = ctx.level().getFluidState(pos);
+        return !fluid.isEmpty() && !fluid.isSource();
+    }
+
+    /**
+     * Whether a miner may work this mine: a valid one, or one the village
+     * switched off as unreachable only because of a source on its doorstep
+     * that this miner can get at. Without the second, water that came while
+     * the miner was away was never cleared: no mine, so no shift to clear it.
+     */
+    private static boolean usable(Context ctx, MineBuilding mine) {
+        if (mine.isValid()) return true;
+        if (!mine.isShapeValid()) return false;
+        MinerActivity probe = new MinerActivity();
+        probe.plan = probe.planFor(ctx, mine);
+        BlockPos puddle = probe.doorstepSource(ctx);
+        return puddle != null && (probe.doorstepStand(ctx, puddle) != null || probe.stepTowardMouth(ctx) != null);
     }
 
     /**
@@ -2651,7 +3009,7 @@ public final class MinerActivity extends WorkActivity {
             beginWork(ctx);
             return true;
         }
-        BlockPos stand = standNear(ctx, target, plug);
+        BlockPos stand = plug && isDoorstep(target) ? doorstepStand(ctx, target) : standNear(ctx, target, plug);
         if (stand != null) workAt(ctx, target, stand, plug);
         return true;
     }
@@ -2680,6 +3038,11 @@ public final class MinerActivity extends WorkActivity {
         if (graph == null || plan == null) return false;
         BlockPos exit = MineBuilding.approachTiles(graph, plan.mouth(), plan.direction())
                 .iterator().next();
+        // Never into lava: beside it, or it waits where it is until there is such a tile.
+        if (lavaOnDoorstep(ctx)) {
+            exit = tileClearOfLava(ctx, graph);
+            if (exit == null) return true;
+        }
         // The entrance's chunk still loading (FarAwake): the miner waits where it is, busy
         // getting out, and is put back once that ground is there.
         if (!com.alex.test.village.farawake.FarAwake.mayPlace(ctx.level(), exit.getX() + 0.5, exit.getZ() + 0.5,
@@ -3481,6 +3844,7 @@ public final class MinerActivity extends WorkActivity {
      * would set there anyway, and it digs it out again like rock.
      */
     private boolean mayPlugNow(Context ctx, BlockPos pos) {
+        if (isDoorstep(pos)) return pos.equals(doorstepSource(ctx));
         if (permittedNow(ctx, pos)) return true;
         return !isProtected(ctx, pos) && isLooseFluid(ctx.level().getBlockState(pos));
     }
@@ -3697,8 +4061,8 @@ public final class MinerActivity extends WorkActivity {
     private MineBuilding claimMine(Context ctx) {
         if (claimedMine != null) {
             for (Building building : ctx.mgr().getBuildings()) {
-                if (building instanceof MineBuilding mine && mine.isValid()
-                        && mine.mouth().equals(claimedMine)) {
+                if (building instanceof MineBuilding mine && mine.mouth().equals(claimedMine)
+                        && usable(ctx, mine)) {
                     // Paused since it was taken: kept only while the miner is
                     // down it, for the walk out (startNextStint).
                     if (!paused(ctx, mine) || standsIn(ctx, mine)) return mine;
@@ -3769,7 +4133,7 @@ public final class MinerActivity extends WorkActivity {
         MineBuilding nearest = null;
         MineBuilding inside = null;
         for (Building building : ctx.mgr().getBuildings()) {
-            if (!(building instanceof MineBuilding mine) || !mine.isValid()) continue;
+            if (!(building instanceof MineBuilding mine) || !usable(ctx, mine)) continue;
             boolean owns = nearest == null && shares.owns(mine.getItemFrameId(), feet);
             boolean down = owns && standsIn(ctx, mine);
             // Paused by the player: left out, unless the miner is down it, when
@@ -3842,7 +4206,7 @@ public final class MinerActivity extends WorkActivity {
      */
     public static List<MineBuilding> awayMineOrder(Context ctx) {
         List<MineBuilding> mines = new ArrayList<>(mineOrder(ctx).mines());
-        mines.removeIf(mine -> paused(ctx, mine));
+        mines.removeIf(mine -> !mine.isValid() || paused(ctx, mine));
         return mines;
     }
 
@@ -3922,6 +4286,9 @@ public final class MinerActivity extends WorkActivity {
             // Paused (only listed while the miner is down it): the climb out
             // above is the one reason to start; nothing is dug there.
             if (paused(ctx, mine)) continue;
+            // Switched off for the water on its doorstep, which is reason enough
+            // to go, dug out or not: nobody else clears it.
+            if (!mine.isValid()) return true;
             if (probe.nextPlanIndex(ctx, mine) >= 0) return true;
         }
         // Every shaft is taken. A druid regrowing one is worth walking over to.
