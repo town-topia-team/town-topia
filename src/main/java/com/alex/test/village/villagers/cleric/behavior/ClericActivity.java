@@ -1618,7 +1618,7 @@ public final class ClericActivity extends WorkActivity {
     }
 
     /** Nothing between it and {@code at} but an edge one block high at most; a fence or a wall is no step. */
-    private static boolean isOneStep(net.minecraft.server.level.ServerLevel level, NpcEntity cleric, Vec3 at) {
+    public static boolean isOneStep(net.minecraft.server.level.ServerLevel level, NpcEntity cleric, Vec3 at) {
         double top = Math.max(cleric.getY(), at.y);
         for (int up = 0; up <= 1; up++) {
             if (Tending.isOpenBetween(level, cleric, new Vec3(cleric.getX(), top + up, cleric.getZ()), new Vec3(at.x, top + up, at.z))) return true;

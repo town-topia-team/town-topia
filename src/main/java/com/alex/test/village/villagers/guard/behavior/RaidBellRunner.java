@@ -27,7 +27,7 @@ import java.util.UUID;
 /**
  * A Bad Omen raid comes with no warning to the village (see
  * {@link RaidManager#needsWarningBell}). The first guard on duty to see its
- * raiders drops everything and runs to the village bell to ring it; one guard
+ * raiders (or the Toller) drops everything and runs to the village bell to ring it; one guard
  * per village at a time, the rest fight. A guard that is hit on the way fights
  * back first and then runs on. Any other monster, or a raid the village already
  * knows of, is fought as always: this only ever runs while that bell is unrung.
@@ -95,7 +95,7 @@ final class RaidBellRunner {
                 return false;
             }
             // A guard already on the job (hit on the way, now free again) runs on without looking again.
-            if (!mine && !seesRaider(npc, level, raids)) return false;
+            if (!mine && !seesRaider(npc, level, ctx.mgr())) return false;
             bell = findBell(ctx.mgr(), level);
             move = new MoveActivity(standingSpot(ctx.mgr(), bell), 0.75f);
             ticks = 0;
@@ -182,9 +182,9 @@ final class RaidBellRunner {
         return false;
     }
 
-    private static boolean seesRaider(NpcEntity npc, ServerLevel level, RaidManager raids) {
+    private static boolean seesRaider(NpcEntity npc, ServerLevel level, com.alex.test.village.VillageManager village) {
         return !level.getEntitiesOfClass(Mob.class, npc.getBoundingBox().inflate(SPOT_RADIUS, 8.0, SPOT_RADIUS),
-                mob -> mob.isAlive() && raids.isRaider(mob)
+                mob -> mob.isAlive() && com.alex.test.village.raid.RaidFoe.is(village, mob)
                         && !(mob instanceof com.alex.test.village.raid.RaidThief thief && thief.isUnseen())
                         && npc.hasLineOfSight(mob)).isEmpty();
     }

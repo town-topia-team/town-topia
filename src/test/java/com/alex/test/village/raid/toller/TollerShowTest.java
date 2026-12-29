@@ -44,6 +44,33 @@ class TollerShowTest {
     }
 
     @Test
+    void aTollThatWentOnBehindAClangIsMadeUpForOnce() {
+        TollerShow show = tolling();
+        assertEquals(TollerShow.Blow.CLANG, show.strike(68));
+        show.takeBack();
+        assertEquals(TollerClip.TOLL, show.clip());
+        assertEquals(new TollerShow.CutOff(TollerClip.TOLL, 58, 70), show.takeCutOff(80));
+        assertEquals(null, show.takeCutOff(81));
+    }
+
+    @Test
+    void aTollReplacedWhileAClangWasShownStillRings() {
+        TollerShow show = tolling();
+        show.strike(68);
+        show.hear(TollerClip.IDLE, 1080, false, 0, 91);
+        assertEquals(new TollerShow.CutOff(TollerClip.TOLL, 58, TollerClip.TOLL.ticks()), show.takeCutOff(91));
+        assertEquals(TollerClip.IDLE, show.clip());
+    }
+
+    @Test
+    void aConfirmedClangLeavesNothingToMakeUpFor() {
+        TollerShow show = tolling();
+        show.strike(60);
+        show.hear(TollerClip.CLANG, 1055, false, 0, 68);
+        assertEquals(null, show.takeCutOff(69));
+    }
+
+    @Test
     void anOwnClangNobodyConfirmsIsTakenBack() {
         TollerShow show = tolling();
         show.strike(60);

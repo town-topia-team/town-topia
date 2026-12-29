@@ -441,6 +441,18 @@ public final class RaidManager {
         return thieves;
     }
 
+    /** Whether this village has ever heard the Toller's bell and been told what to do about it. */
+    private boolean heardToller;
+
+    boolean hasHeardToller() {
+        return heardToller;
+    }
+
+    void hearsToller() {
+        heardToller = true;
+        markDirty();
+    }
+
     /** The thieves' numbers are saved with the raid's. */
     void markDirty() {
         dirty();
@@ -501,10 +513,12 @@ public final class RaidManager {
 
     /**
      * Raiders are attacking now (our own raid's assault or retreat, or a vanilla
-     * challenge raid), or a Bad Omen raid is about to: the village must not sleep.
+     * challenge raid), or a Bad Omen raid is about to, or the Toller is here: the village must not sleep.
      */
     public boolean inProgress() {
-        return fighting() || omenCountdown();
+        // Asked before the village's first tick too: whether it may fall asleep hangs on it.
+        ensureLoaded();
+        return fighting() || omenCountdown() || TollerRaid.isOn(village);
     }
 
     /**
@@ -517,6 +531,7 @@ public final class RaidManager {
     public boolean holdsAlarm() {
         // Not kidnappers: with everyone sheltering the whole attack they never found
         // anyone; the curfew bell before it is the warning.
+        if (TollerRaid.holdsAlarm(village)) return true;
         if (stage != Stage.ASSAULT) return false;
         // A Bad Omen raid holds the alarm only once someone has rung a bell for it.
         if (faction == RaidFaction.CHALLENGE) return omenBellRung;
@@ -525,15 +540,16 @@ public final class RaidManager {
 
     /**
      * A Bad Omen raid's raiders are here and nobody has rung a bell for them
-     * yet: the village does not know. A lookout or a guard who sees them
+     * yet, or for the Toller: the village does not know. A lookout or a guard who sees them
      * should go and ring one. (Not in the countdown: nobody can see it coming.)
      */
     public boolean needsWarningBell() {
-        return faction == RaidFaction.CHALLENGE && stage == Stage.ASSAULT && !omenBellRung;
+        return faction == RaidFaction.CHALLENGE && stage == Stage.ASSAULT && !omenBellRung || TollerRaid.needsBell(village);
     }
 
     /** A bell was rung in this village (see GuardAlertSystem.soundAlarm): a Bad Omen raid is now known. */
     public void onAlarmSounded() {
+        TollerRaid.bellRung(village);
         if (faction != RaidFaction.CHALLENGE || !(stage == Stage.ASSAULT || omenCountdown())) return;
         if (!omenBellRung) LOGGER.info("[Raid {}] Bad Omen raid: the bell was rung, the village knows", shortId());
         omenBellRung = true;
@@ -565,7 +581,7 @@ public final class RaidManager {
      */
     public boolean blocksSleep(ServerLevel level) {
         ensureLoaded();
-        if (fighting() || omenCountdown()) return true;
+        if (inProgress()) return true;
         // A pulled-back raid comes again only when its camp ticks: no telling when.
         if ((stage != Stage.WARNING && stage != Stage.CAMP) || faction == RaidFaction.RIDERS || pulledBack) return false;
         // Still looking for a camp spot or horde side: the attack cannot come yet anyway.
@@ -608,6 +624,7 @@ public final class RaidManager {
         // safe if it is ever ticked from somewhere else.
         if (village.isDormantOrReconciling()) return;
         ensureLoaded();
+        TollerRaid.tick(level, village);
         tickCaptive(level);
         RaiderMapWalk.tickHeldGates(level);
         if (++timer < CHECK_INTERVAL) return;
@@ -3872,7 +3889,7 @@ public final class RaidManager {
     // Saving
     // =========================================================================
 
-    private void ensureLoaded() {
+    void ensureLoaded() {
         if (!loaded) load(village.rules().raidState());
     }
 
@@ -3890,6 +3907,9 @@ public final class RaidManager {
         tag.putLong("nextRaidDay", schedule.nextRaidDay());
         tag.putLong("lastSeenDay", lastSeenDay);
         tag.putBoolean("mayorUsed", mayorUsed);
+        tag.putBoolean("heardToller", heardToller);
+        CompoundTag toller = TollerRaid.save(village);
+        if (toller != null) tag.put("toller", toller);
         tag.putInt("fame", fame);
         tag.putLong("fameDecayDay", fameDecayDay);
         CompoundTag wins = new CompoundTag();
@@ -4028,6 +4048,8 @@ public final class RaidManager {
                 tag.contains("nextRaidDay") ? tag.getLong("nextRaidDay") : -1);
         lastSeenDay = tag.contains("lastSeenDay") ? tag.getLong("lastSeenDay") : Long.MIN_VALUE;
         mayorUsed = tag.getBoolean("mayorUsed");
+        heardToller = tag.getBoolean("heardToller");
+        TollerRaid.load(village, tag.getCompound("toller"));
         fame = tag.getInt("fame");
         fameDecayDay = tag.contains("fameDecayDay") ? tag.getLong("fameDecayDay") : Long.MIN_VALUE;
         factionWins.clear();

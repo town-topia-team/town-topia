@@ -260,7 +260,8 @@ public final class FarAwake {
             }
         }
 
-        boolean nobody = sl.getServer().getPlayerList().getPlayerCount() == 0 && !TestKit.headless();
+        boolean nobody = sl.getServer().getPlayerList().getPlayerCount() == 0 && !TestKit.headless()
+                && !com.alex.test.village.raid.TollerRaid.goesOnAlone(sl);
         if (!awake || nobody) {
             // Nothing renewed again: every hold runs out within HOLD_LIFESPAN, as before the system.
             ls.book.forgetAll();

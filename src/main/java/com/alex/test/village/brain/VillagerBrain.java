@@ -1409,6 +1409,8 @@ public final class VillagerBrain {
 
     private Activity checkOverrides(Activity.Context ctx) {
         if (current instanceof CalledActivity) return null;
+        // Round the Toller it stays until it leaves by itself: a monster of its own, too badly hurt, or he is gone.
+        if ((current instanceof TollerGuardActivity || current instanceof WakeCalledActivity) && !ctx.model().isEscapingWater()) return null;
         // Called up, but not getting up any more (a held night put it back to sleep): asked anew.
         if (afterBed != null && !midBedMove()) dropAfterBed(ctx);
         if (afterBed != null) afterBed.waitsToBegin(ctx);
@@ -1442,6 +1444,15 @@ public final class VillagerBrain {
         if (hunter != null) {
             diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → cleric flees to shelter (hunted)");
             return FleeActivity.toShelter(hunter, com.alex.test.village.villagers.cleric.ClericBalance.ESCAPE_SPEED);
+        }
+
+        if (profession() == Profession.CLERIC && hunter == null && !ctx.model().isEscapingWater() && !npc.isEating()
+                && !(current instanceof com.alex.test.village.villagers.cleric.behavior.ClericActivity busy && busy.isNotToBeHeld())) {
+            WakeCalledActivity wakes = WakeCalledActivity.take(ctx, current instanceof FleeActivity || current instanceof ShelterActivity);
+            if (wakes != null) {
+                diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → cleric goes to wake a called one");
+                return wakes;
+            }
         }
 
         LivingEntity attacker = npc.getLastHurtByMob();
@@ -1544,9 +1555,14 @@ public final class VillagerBrain {
             }
         } else if (!isDefender()) {
             LivingEntity threat = GuardAlertSystem.detectThreatForVillager(ctx);
+            // The Toller is no monster to that look. Whoever hides or rests indoors already stays there.
+            if (threat == null && !(current instanceof ShelterActivity)
+                    && !(current instanceof GoHomeActivity home && home.isResting() && !home.isRestingOutside())) {
+                threat = com.alex.test.village.raid.RaidFoe.tollerSeenBy(ctx.mgr(), ctx.level(), npc);
+            }
             // Raiders no bell has been rung for: a shout, and the villagers around hear it.
             boolean unwarned = !GuardAlertSystem.isVillageAlarmed(ctx.mgr(), ctx.level());
-            if (threat != null && unwarned && ctx.mgr().raids().isRaider(threat)) {
+            if (threat != null && unwarned && com.alex.test.village.raid.RaidFoe.is(ctx.mgr(), threat)) {
                 com.alex.test.village.shelter.RaidShout.shout(ctx.mgr(), ctx.level(), npc, threat, 0);
             }
             if (threat != null && !(current instanceof FleeActivity)) {
@@ -1634,6 +1650,13 @@ public final class VillagerBrain {
                 noteCallOutFlip(ctx, calledOutNow, calledOutBefore);
                 diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → guard respond to alert");
                 return guardWork;
+            }
+        }
+        if (current instanceof WorkActivity work && isDefender()) {
+            TollerGuardActivity against = TollerGuardActivity.take(ctx, work);
+            if (against != null) {
+                diary.log(VillagerDiary.ts(ctx.level()) + " OVERRIDE → stands against the Toller");
+                return against;
             }
         }
 
@@ -4004,7 +4027,8 @@ public final class VillagerBrain {
             }
             return civilianBedtime(ctx) ? new GoHomeActivity(true) : null;
         }
-        if (CalledActivity.NAME.equals(name)) return CalledActivity.comingRound();
+        // Its raid may have called it again already, before its own start delay was over: that one goes on.
+        if (CalledActivity.NAME.equals(name)) return forced instanceof CalledActivity ? null : CalledActivity.goingOn(ctx);
         if ("go_home".equals(name)) return new GoHomeActivity(false);
         if ("pre_task_hunger".equals(name)) {
             return new PreTaskHungerActivity(needs.hungerRules().sleepPreparationFloor());
@@ -5295,7 +5319,7 @@ public final class VillagerBrain {
     private boolean mayHoldForCare(NpcEntity npc) {
         if (current instanceof FleeActivity || current instanceof ShelterActivity
                 || current instanceof ConverseActivity || current instanceof EatActivity
-                || current instanceof CalledActivity
+                || current instanceof CalledActivity || current instanceof TollerGuardActivity || current instanceof WakeCalledActivity
                 || current instanceof com.alex.test.village.golem.waking.GolemWakingActivity
                 || current instanceof com.alex.test.village.golem.GolemHelpActivity
                 || current instanceof com.alex.test.village.golem.upgrade.GolemFittingActivity

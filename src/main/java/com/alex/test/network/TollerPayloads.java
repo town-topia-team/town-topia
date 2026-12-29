@@ -30,8 +30,8 @@ public final class TollerPayloads {
 
     /** To the players near: something that is no move of his own. {@code teller}: the player who has seen it already, or -1. */
     public record Act(int toller, int act, int teller) implements CustomPacketPayload {
-        /** {@code NOT_SO}: to one player alone, whose screen showed a CLANG where the blow came too early. */
-        public static final int KNOCK = 0, SHOVE = 1, NOT_SO = 2;
+        /** {@code NOT_SO}: to one player alone, whose screen showed a CLANG where the blow came too early; {@code TAKEN_BACK}: where it came too late or not near enough. */
+        public static final int KNOCK = 0, SHOVE = 1, NOT_SO = 2, TAKEN_BACK = 3;
         public static final Type<Act> TYPE = named("act");
         public static final StreamCodec<FriendlyByteBuf, Act> CODEC = StreamCodec.composite(ByteBufCodecs.VAR_INT, Act::toller,
                 ByteBufCodecs.VAR_INT, Act::act, ByteBufCodecs.VAR_INT, Act::teller, Act::new);

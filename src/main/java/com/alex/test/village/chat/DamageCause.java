@@ -2,6 +2,7 @@ package com.alex.test.village.chat;
 
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.village.raid.toller.Toller;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -297,6 +298,16 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
                     v -> Tr.c("chat.dynamicvillages.damage.sonic_boom", "%s was hit by a sonic boom", v),
                     (v, c) -> Tr.c("chat.dynamicvillages.damage.sonic_boom_by",
                             "%1$s was hit by a sonic boom from %2$s", v, c));
+        }
+
+        if (source.is(Toller.STAFF)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_staff", "%s was hit by the Toller's staff", v);
+        }
+        if (source.is(Toller.RING)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_ring", "%s was hit by the ring of the Toller's bell", v);
+        }
+        if (source.is(Toller.WAVE)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_wave", "%s was caught by the Toller's Wave", v);
         }
 
         // Another mod's damage: no sentence for it, but its name says what it was.

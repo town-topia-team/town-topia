@@ -40,6 +40,12 @@ public final class TollerSight {
         TollerShow show = toller.show();
         TollerShow.Heard heard = show.heard;
         double now = toller.tickCount;
+        TollerShow.CutOff cut = show.takeCutOff(now);
+        if (cut != null) {
+            // The toll had gone on behind a CLANG that was none: what it did meanwhile is made up for.
+            if (cut.toll() == TollerClip.WAVE) wave(toller, cut.from(), cut.to());
+            else toll(toller, cut.from(), cut.to());
+        }
         String clip = show.clip().id();
         double time = show.clipTime(now), start = show.startedAt();
         // A CLANG shown on its own and then confirmed keeps its start, so it sounds once.
@@ -47,6 +53,8 @@ public final class TollerSight {
             boolean joined = time > 5;
             boolean sameClang = show.clip().isStruck() && start == heard.start;
             if (!sameClang) heard.time = joined ? time : -1;
+            // The server's word on the last blow comes in after the CLANG was shown: the ending is still to be heard.
+            else if (show.clip() == TollerClip.BEATEN) heard.time = Math.min(heard.time, 11);
             heard.clip = clip;
             heard.start = start;
         } else if (time < heard.time) heard.time = -1;                  // the idle clip begins again
@@ -199,7 +207,7 @@ private static void climb(Toller toller, double before, double time) {
             sound(toller, ModSounds.TOLLER_WAVE.get(), 4.0F, 1.0F);
             dust(toller, foot(toller, -0.35, 0.75), 24, 0.2);
             CameraKick.shake(near(toller) * 0.9F, 18);
-            TollerWaveSight.begin(toller);
+            TollerWaveSight.begin(toller, (int) (time - 65));
         }
     }
 
@@ -233,6 +241,7 @@ private static void climb(Toller toller, double before, double time) {
             CameraKick.zoom(near * 0.13F, 10);
         }
         if (passed(before, time, 7)) sound(toller, ModSounds.TOLLER_GROAN.get(), 1.6F, 0.8F);
+        if (passed(before, time, 12)) TollerMarch.end(toller, ModSounds.TOLLER_ENDING_WON.get());
         if (passed(before, time, 21)) {
             sound(toller, ModSounds.TOLLER_STEP.get(), 1.6F, 0.7F);
             sound(toller, ModSounds.TOLLER_STAFF.get(), 1.6F, 0.7F);
@@ -264,6 +273,8 @@ private static void climb(Toller toller, double before, double time) {
             CameraKick.shake(near(toller), 22);
         }
         if (passed(before, time, 54)) sound(toller, ModSounds.TOLLER_LAUGH.get(), 2.0F, 1.0F);
+        // On his next beat: three strokes, and the last lies there when he is gone.
+        if (passed(before, time, 60)) TollerMarch.end(toller, ModSounds.TOLLER_ENDING_LOST.get());
         // Still laughing as he goes down.
         if (passed(before, time, 96)) sound(toller, ModSounds.TOLLER_LAUGH.get(), 1.5F, 0.85F);
     }
@@ -304,6 +315,8 @@ private static void climb(Toller toller, double before, double time) {
             if (act.act() == TollerPayloads.Act.NOT_SO) {
                 toller.notSo();
                 shoved(toller, true);
+            } else if (act.act() == TollerPayloads.Act.TAKEN_BACK) {
+                toller.takenBack();
             } else if (act.act() == TollerPayloads.Act.SHOVE) {
                 toller.shoveSeen();
                 shoved(toller, false);

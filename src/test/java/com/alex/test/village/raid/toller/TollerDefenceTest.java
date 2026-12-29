@@ -13,22 +13,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TollerDefenceTest {
 
     @Test
-    void oneInFiveUpToOneInThree() {
+    void moreDefendersMoreChanceUpToFour() {
         assertEquals(0, TollerDefence.chance(0));
-        assertEquals(0.2F, TollerDefence.chance(1));
-        assertEquals(1 / 3F, TollerDefence.chance(4));
-        assertEquals(1 / 3F, TollerDefence.chance(30));
+        assertEquals(1 / 6F, TollerDefence.chance(1));
+        assertEquals(0.27F, TollerDefence.chance(4));
+        assertEquals(0.27F, TollerDefence.chance(30));
         for (int n = 1; n < 6; n++) assertTrue(TollerDefence.chance(n) >= TollerDefence.chance(n - 1));
         assertFalse(TollerDefence.strikesTrue(0, 0));
     }
 
-    /** Nine tolls, four notes to win. */
+    /** Eleven tolls, four notes to win. */
     private static double won(int defenders) {
         Random random = new Random(9);
         int won = 0;
         for (int raid = 0; raid < 40000; raid++) {
             int notes = 0;
-            for (int toll = 0; toll < 9; toll++) if (TollerDefence.strikesTrue(defenders, random.nextFloat())) notes++;
+            for (int toll = 0; toll < 11; toll++) if (TollerDefence.strikesTrue(defenders, random.nextFloat())) notes++;
             if (notes >= 4) won++;
         }
         return won / 40000.0;
@@ -37,7 +37,7 @@ class TollerDefenceTest {
     @Test
     void guardsAloneSeldomWin() {
         assertEquals(0.09, won(1), 0.02);
-        assertEquals(0.35, won(4), 0.02);
+        assertEquals(0.34, won(4), 0.02);
     }
 
     @Test

@@ -15,7 +15,12 @@ public final class CalledClips {
     public static final int KNEEL_TICKS = 120;
 
     public static final VillagerAnimations.State SNAP = add("called_snap", false), WALK = add("called_walk", true),
+            /** Both together, for as long as a defender holds it back: the one behind and the called one ({@code tools/toller/hold}). */
+            HOLD = add("called_hold", true), STRUGGLE = add("called_struggle", true),
             BOW = add("called_bow", true), KNEEL = add("called_kneel", false), WOKEN = add("called_woken", false);
+
+    /** The one who holds stands so far behind the middle of the other (blocks). */
+    public static final double HOLDER_BEHIND = 6.8 / 16;
 
     private CalledClips() {}
 
@@ -26,7 +31,7 @@ public final class CalledClips {
 
     /** Whether it is one of these. */
     public static boolean isOne(VillagerAnimations.State state) {
-        return state == SNAP || state == WALK || state == BOW || state == KNEEL || state == WOKEN;
+        return state == SNAP || state == WALK || state == BOW || state == KNEEL || state == WOKEN || state == STRUGGLE;
     }
 
     private static VillagerAnimations.State add(String clip, boolean loop) {

@@ -22,6 +22,10 @@ public final class TollerShow {
 
     private TollerClip own;
     private double ownSince;
+    private CutOff cutOff;
+
+    /** Part of a toll nobody saw or heard, because an own CLANG that was none was shown over it (ticks of its clip). */
+    public record CutOff(TollerClip toll, double from, double to) {}
 
     private double shoveSince = Double.NEGATIVE_INFINITY;
     private boolean lockedOut;
@@ -39,6 +43,8 @@ public final class TollerShow {
         if (clip == this.clip && began == this.began) return;
         boolean confirmed = own != null && clip.isStruck();
         // Its first ticks are the same for both kinds: should the server judge it the other kind, it just goes on.
+        if (!confirmed) takeBack();
+        if (cutOff != null) cutOff = new CutOff(cutOff.toll, cutOff.from, cutOff.toll.ticks());
         since = confirmed ? ownSince : age > LATE ? now - age : now;
         own = null;
         this.clip = clip;
@@ -81,14 +87,27 @@ public final class TollerShow {
 
     /** The server judged the player's own blow too early after all: no CLANG, he shoves them off. */
     void notSo(double now) {
-        own = null;
+        takeBack();
         lockedOut = true;
         shove(now);
     }
 
+    /** The own CLANG was none: the toll goes on, or has gone on. */
+    void takeBack() {
+        if (own != null && clip.isToll()) cutOff = new CutOff(clip, TollClock.clipTime(ownSince - since, first), Double.NaN);
+        own = null;
+    }
+
+    /** What has to be made up for now, once; null: nothing. */
+    public CutOff takeCutOff(double now) {
+        CutOff cut = cutOff;
+        cutOff = null;
+        return cut == null || !Double.isNaN(cut.to) ? cut : new CutOff(cut.toll, cut.from, clipTime(now));
+    }
+
     /** Once a tick: an own CLANG that nobody confirmed is taken back. */
     void tick(double now) {
-        if (own != null && now - ownSince > UNCONFIRMED) own = null;
+        if (own != null && now - ownSince > UNCONFIRMED) takeBack();
     }
 
     public TollerClip clip() {

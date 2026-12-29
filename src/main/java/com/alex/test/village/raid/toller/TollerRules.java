@@ -44,6 +44,11 @@ public final class TollerRules {
         return Math.max(STEP_LEAST, Math.min(STEP_MOST, toWin / WALKS_TO_WIN));
     }
 
+    /** His health for so many players near him: a fifth more for each beyond the first. Used from step 2 on. */
+    public static double health(double alone, int players) {
+        return alone * (1 + 0.2 * Math.max(0, players - 1));
+    }
+
     /** What a blow on him (not the bell) takes from his health; used from step 2 on. {@code sinceClang}: ticks, below 0 when there was none. */
     public static float hurt(float blow, double sinceClang, boolean perfect, boolean byPlayer) {
         boolean reeling = sinceClang >= 0 && sinceClang < (perfect ? STAGGER_PERFECT : STAGGER);

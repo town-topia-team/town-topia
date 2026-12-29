@@ -42,7 +42,8 @@ public final class CameraKick {
 
     private static double now() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player == null ? 0 : mc.player.tickCount + mc.getTimer().getGameTimeDeltaPartialTick(true);
+        // Not the player's own age: that begins again at a respawn, and an old kick came back minutes later.
+        return mc.player == null ? 0 : mc.gui.getGuiTicks() + mc.getTimer().getGameTimeDeltaPartialTick(true);
     }
 
     private static double left(double strength, double from, double ticks, double now) {

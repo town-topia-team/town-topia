@@ -70,9 +70,11 @@ public final class TollerWaveSight {
 
     private TollerWaveSight() {}
 
-    static void begin(Toller toller) {
+    /** {@code age}: ticks since it really began. */
+    static void begin(Toller toller, int age) {
         if (!(toller.level() instanceof ClientLevel level)) return;
         Ring ring = new Ring(level, toller.position());
+        ring.age = age;
         TollerGround ground = new TollerGround(level);
         Map<BlockPos, Boolean> seen = new HashMap<>();
         for (int i = 0; i < WAYS; i++) {

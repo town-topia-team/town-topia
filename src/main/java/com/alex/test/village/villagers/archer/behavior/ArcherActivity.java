@@ -1006,7 +1006,7 @@ public final class ArcherActivity extends WorkActivity {
      * hold before it (and the blend in) are squeezed or stretched into {@code drawTicks}.
      * The follow-through after the release plays out at the same pace.
      */
-    static float drawAnimationSpeed(int drawTicks) {
+    public static float drawAnimationSpeed(int drawTicks) {
         return (VillagerAnimationState.AIM_RELEASE_TICKS + VillagerAnimationState.WORK_BLEND_TICKS)
                 / (float) drawTicks;
     }

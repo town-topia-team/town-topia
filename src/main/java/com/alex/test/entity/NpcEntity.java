@@ -4714,6 +4714,8 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     /** Server side: lying on the ground after a monster struck it down; null on its feet. Saved with it. */
     @Nullable private com.alex.test.village.villagers.cleric.behavior.KnockedDown knockedDown;
+    /** Server side: when the Toller last threw it back (game time). */
+    public long thrownByTollerAt = Long.MIN_VALUE / 2;
     /** Its box is the low one of somebody on the ground. */
     private boolean lowBox;
 

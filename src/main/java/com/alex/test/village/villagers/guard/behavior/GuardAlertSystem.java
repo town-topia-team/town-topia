@@ -668,6 +668,11 @@ public final class GuardAlertSystem {
                 && !(ctx.brain() != null
                         && ctx.brain().currentActivity() instanceof com.alex.test.village.brain.GoHomeActivity home
                         && home.sitsUpBeforeAnswering(ctx))) return true;
+        return hasMonsterOfItsOwn(ctx);
+    }
+
+    /** Whether there is a monster this defender has to fight, bell or not. */
+    public static boolean hasMonsterOfItsOwn(Activity.Context ctx) {
         // The brain asks this up to three times a tick for the same defender
         // (overrides, work check, UI yield). Once is enough: the answer
         // cannot change within a tick, and a new one comes next tick.

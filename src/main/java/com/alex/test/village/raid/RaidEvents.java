@@ -15,6 +15,7 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -256,7 +257,8 @@ public final class RaidEvents {
                     ? border.inflate(RaidMessages.NEAR_MARGIN, 0, RaidMessages.NEAR_MARGIN)
                             .contains(pos.getX() + 0.5, border.minY + 1, pos.getZ() + 0.5)
                     : village.contains(pos);
-            if (near && village.raids().blocksSleep(level)) {
+            // Without a Town Hall nothing goes on there, a raid neither.
+            if (near && !VillageManagerRegistry.get(level.getServer()).isVillageInactive(village.getVillageId()) && village.raids().blocksSleep(level)) {
                 event.setProblem(net.minecraft.world.entity.player.Player.BedSleepingProblem.NOT_SAFE);
                 return;
             }
@@ -290,6 +292,12 @@ public final class RaidEvents {
             }
             return true;
         });
+    }
+
+    /** Not before the last save, which asks how his raid stands. */
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        TollerRaid.clearAll();
     }
 
     @SubscribeEvent

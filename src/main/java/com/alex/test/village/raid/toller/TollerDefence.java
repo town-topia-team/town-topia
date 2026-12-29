@@ -14,7 +14,8 @@ public final class TollerDefence {
     public static final int HOLDS = 25 * 20;
     static final double HOLD_REACH = 16;
 
-    private static final float[] CHANCES = {0, 0.2F, 0.25F, 0.3F, 1 / 3F};
+    /** For a raid of about eleven tolls, as they come with defenders round him: alone, one guard wins 1 raid in 11 and four win 1 in 3. */
+    private static final float[] CHANCES = {0, 1 / 6F, 0.2F, 0.235F, 0.27F};
 
     private TollerDefence() {}
 
@@ -28,7 +29,7 @@ public final class TollerDefence {
         return luck < chance(inReach);
     }
 
-    static boolean isFit(float health, float most) {
+    public static boolean isFit(float health, float most) {
         return most > 0 && health / most >= BACKS_OUT;
     }
 

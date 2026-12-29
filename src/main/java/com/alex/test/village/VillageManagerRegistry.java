@@ -1104,7 +1104,9 @@ public final class VillageManagerRegistry extends SavedData {
         // before the empty-server return, so an empty server lets them go.
         com.alex.test.village.farawake.FarAwake.tickLevel(sl);
 
-        if (sl.getServer().getPlayerList().getPlayerCount() == 0 && !TestKit.headless()) {
+        // With nobody on the server every village stands still, but for the one the Toller is marching on.
+        boolean nobody = sl.getServer().getPlayerList().getPlayerCount() == 0 && !TestKit.headless();
+        if (nobody && !com.alex.test.village.raid.TollerRaid.goesOnAlone(sl)) {
             for (VillageManager mgr : villages.values()) {
                 if (dimMatch(mgr, sl)) mgr.pauseRuntimeMovement();
             }
@@ -1116,6 +1118,10 @@ public final class VillageManagerRegistry extends SavedData {
             Map.Entry<UUID, VillageManager> entry = iterator.next();
             VillageManager mgr = entry.getValue();
             if (!dimMatch(mgr, sl)) continue;
+            if (nobody && !com.alex.test.village.raid.TollerRaid.goesOnAlone(mgr)) {
+                mgr.pauseRuntimeMovement();
+                continue;
+            }
             if (inactiveVillages.contains(entry.getKey())) {
                 // An orphaned village does not tick, so without this nothing
                 // would look at its Town Hall again until the frame reloaded.

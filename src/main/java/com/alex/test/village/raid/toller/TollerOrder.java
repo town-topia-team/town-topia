@@ -9,6 +9,20 @@ final class TollerOrder {
     private TollerClip last;
     private int alike;
 
+    /** The last toll (null: none yet) and how many alike running. For a saved world. */
+    TollerClip last() {
+        return last;
+    }
+
+    int alike() {
+        return alike;
+    }
+
+    void goOn(TollerClip last, int alike) {
+        this.last = last;
+        this.alike = alike;
+    }
+
     /** {@code somebodyWalks}: one he called is on the way to him, so a second Calling would call nobody. {@code luck}: 0 to 1. */
     TollerClip next(boolean somebodyWalks, float luck) {
         TollerClip other = last == TollerClip.TOLL ? TollerClip.WAVE : TollerClip.TOLL;

@@ -12,6 +12,7 @@ import com.alex.test.village.brain.VillagerBrain;
 import com.alex.test.village.brain.VillagerDiary;
 import com.alex.test.village.chat.VillageDamageAlerts;
 import com.alex.test.village.raid.RaidKidnap;
+import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.social.MemoryTopic;
 import com.alex.test.village.social.ThoughtIcon;
 import com.alex.test.village.villagers.cleric.ClericBalance;
@@ -56,6 +57,9 @@ import java.util.UUID;
  * loot and count. A cleric needs nobody: with a bottle left it drinks it and
  * gets up by itself. All numbers and choices are {@link RescueRules}.
  *
+ * <p>Whom the Toller strikes down ({@link Toller}) always falls, however often and with no cleric about, and never dies of it: his time over,
+ * he gets up by himself, weak.
+ *
  * <p>It hangs on the villager ({@link NpcEntity#knockedDown()}) and is saved
  * with him: a world closed in those seconds opens with him still lying there
  * and the clock running on. His brain stands still meanwhile
@@ -66,6 +70,8 @@ public final class KnockedDown {
     private enum Phase { FALLING, LYING, TENDED, RISING }
 
     /** The day he last fell, on him. */
+    /** Whoever lands this long after his blow at the latest was thrown by it. */
+    private static final int THROWN_TICKS = 100;
     private static final String TAG_DAY = "ClericFellDay", TAG_TIME = "ClericFellAt";
     /** Whether he can be got at is looked at this often, and after no way was found to him that cleric leaves him for so long. */
     private static final int OPEN_LOOK_TICKS = 5, NO_WAY_TICKS = 100;
@@ -102,6 +108,8 @@ public final class KnockedDown {
     private boolean leftAlone;
     /** A cleric with a bottle: gets up without help; and how long it has lain there. */
     private boolean byItself;
+    /** The Toller struck him down: he does not die of it. */
+    private boolean spared;
     private int lay;
     /** Ticks his village has been asleep around him. */
     private int alone;
@@ -129,6 +137,10 @@ public final class KnockedDown {
         if (!(npc.level() instanceof ServerLevel level) || level.getServer() == null) return;
         if (npc instanceof MayorEntity || npc instanceof AbstractTravelerEntity || ClericCare.isPreview(npc) || RaidKidnap.isCaptive(npc)) return;
         DamageSource source = event.getSource();
+        if (Toller.isBlowOfHis(source) || source.is(DamageTypeTags.IS_FALL) && wasThrownByToller(npc)) {
+            struckDownByToller(event, npc, level, source);
+            return;
+        }
         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) || !GuardThreatEvents.isBlowOfMonster(source)
                 || npc.isInWaterOrBubble() || npc.isInLava() || !hasGround(level, npc)) return;
         VillageManager manager = GuardianAngel.residentManager(npc, level);
@@ -143,9 +155,41 @@ public final class KnockedDown {
         CompoundTag data = npc.getBrainData();
         data.putLong(TAG_DAY, EveningSchedule.dayIndex(level.getDayTime()));
         data.putLong(TAG_TIME, level.getGameTime());
+        fall(level, manager, model, npc, source, byItself, false);
+        model.brain().diary().log(VillagerDiary.ts(level) + " KNOCKED DOWN by " + source.getMsgId()
+                + (cleric == null ? " (no other cleric; it has a bottle left)"
+                : " (" + ClericCare.nameOf(cleric) + " is " + Math.round(cleric.distanceTo(npc)) + " blocks off)"));
+        VillageDamageAlerts.announceKnockedDown(manager, level, npc, cleric == null);
+    }
+
+    /** The Toller throws it back now. */
+    public static void thrownByToller(NpcEntity npc) {
+        npc.thrownByTollerAt = npc.level().getGameTime();
+    }
+
+    private static boolean wasThrownByToller(NpcEntity npc) {
+        return npc.level().getGameTime() - npc.thrownByTollerAt < THROWN_TICKS;
+    }
+
+    /** Nobody dies of the Toller's blow, and the one fall a day a cleric can save him from is not used up by it. Where nobody can lie he is left standing, barely. */
+    private static void struckDownByToller(LivingDeathEvent event, NpcEntity npc, ServerLevel level, DamageSource source) {
+        event.setCanceled(true);
+        VillageManager manager = GuardianAngel.residentManager(npc, level);
+        VillagerModel model = manager == null ? null : manager.getModel(npc.getNpcId());
+        if (model == null || model.brain() == null || npc.isInWaterOrBubble() || npc.isInLava() || !hasGround(level, npc)) {
+            npc.setHealth(1f);
+            return;
+        }
+        fall(level, manager, model, npc, source, helpsItself(npc, model.brain()), true);
+        model.brain().diary().log(VillagerDiary.ts(level) + " KNOCKED DOWN by the Toller");
+        VillageDamageAlerts.announceStruckByToller(manager, level, npc);
+    }
+
+    private static void fall(ServerLevel level, VillageManager manager, VillagerModel model, NpcEntity npc, DamageSource source, boolean byItself, boolean spared) {
         KnockedDown down = new KnockedDown(npc, npc.getYRot());
         down.blow = source;
         down.byItself = byItself;
+        down.spared = spared;
         npc.setHealth(1f);
         npc.clearFire();
         npc.removeEffect(MobEffects.WITHER);
@@ -162,10 +206,6 @@ public final class KnockedDown {
         down.show(VillagerAnimationState.DOWN_FALL);
         down.showSeconds();
         down.turnMonstersAway(level);
-        model.brain().diary().log(VillagerDiary.ts(level) + " KNOCKED DOWN by " + source.getMsgId()
-                + (cleric == null ? " (no other cleric; it has a bottle left)"
-                : " (" + ClericCare.nameOf(cleric) + " is " + Math.round(cleric.distanceTo(npc)) + " blocks off)"));
-        VillageDamageAlerts.announceKnockedDown(manager, level, npc, cleric == null);
     }
 
     /** The nearest cleric that would come and could be here in time; null for none. */
@@ -291,7 +331,10 @@ public final class KnockedDown {
         if (getsUpByItself(level, manager)) return;
         if (phase != Phase.TENDED || !RescueRules.CLOCK_STOPS_FOR_CLERIC) left--;
         if (left <= 0) {
-            die(level);
+            if (spared) {
+                rise(level, null);
+                body.setHealth(Math.min(body.getMaxHealth(), RescueRules.SPARED_HEALTH));
+            } else die(level);
             return;
         }
         showSeconds();
@@ -687,6 +730,7 @@ public final class KnockedDown {
         tag.putFloat("Yaw", yaw);
         tag.putBoolean("Rising", phase == Phase.RISING);
         tag.putBoolean("ByItself", byItself);
+        tag.putBoolean("Spared", spared);
         tag.putLong("At", body.level().getGameTime());
         return tag;
     }
@@ -706,6 +750,7 @@ public final class KnockedDown {
         down.left = Mth.clamp(tag.getInt("Left"), 1, RescueRules.GROUND_TICKS);
         down.phase = Phase.LYING;
         down.byItself = tag.getBoolean("ByItself");
+        down.spared = tag.getBoolean("Spared");
         return down;
     }
 }

@@ -3,20 +3,35 @@ package com.alex.test.village.raid;
 import com.alex.test.DynamicVillages;
 import com.alex.test.Tr;
 import com.alex.test.entity.NpcEntity;
+import com.alex.test.testkit.TestKit;
 import com.alex.test.village.VillageManager;
+import com.alex.test.village.VillageManagerRegistry;
+import com.alex.test.village.brain.CalledActivity;
+import com.alex.test.village.brain.WorkActivity;
 import com.alex.test.village.raid.toller.Toller;
 import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
+import com.alex.test.village.social.ThoughtIcon;
+import com.alex.test.village.villagers.guard.behavior.GuardAlertSystem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
+import net.minecraft.world.level.ChunkPos;
 
 import javax.annotation.Nullable;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,13 +43,34 @@ import java.util.UUID;
 /**
  * One coming of the Toller, from his rising to his end (docs/features/raids/2026-12-28-toller-piece-2.plan.md, act one). Four
  * wrong notes: he is beaten. Half the way to the bell walked: he has won. The bar at the top and the chat lines are made here.
- * Not saved yet. Server only.
+ * Saved in the village's own data (RaidManager), him with it: he is never saved as a creature of the land, so there is always one of him.
+ * While he is here the land round him and his village stay awake, whether anybody is near or not. After the world was closed he
+ * is back where he was once a player is in it. Server only.
  */
 public final class TollerRaid {
 
     /** The bar's name; the client knows it by this and draws the bell with its cracks (client/TollerBar). */
     public static final String BAR_KEY = "entity.towntopia.toller";
     private static final int LOOK_FOR_PLAYERS = 20;
+    /** The first toll is explained by somebody this near to a player (blocks). */
+    private static final double SHOUTED_FROM = 40;
+
+    /** Village id -> the Toller marching on it. */
+    private static final Map<UUID, Toller> NOW = new HashMap<>();
+
+    /** Village id -> its raid as it was saved, until he is back in the world. */
+    private static final Map<UUID, CompoundTag> WAITS = new HashMap<>();
+    /** The land round him is awake: so many chunks each way, asked for so often, and for so long. */
+    private static final int AWAKE = 3, AWAKE_EVERY = 20;
+    private static final TicketType<ChunkPos> LAND = TicketType.create("towntopia_toller", Comparator.comparingLong(ChunkPos::toLong), 5 * AWAKE_EVERY);
+    /** A player has been in the world for so long (ticks) before he goes on: not while they still look at a loading screen. */
+    private static final int LOOKS_ROUND = 40;
+    /** His land has not come in for so long: he is given up. */
+    private static final int COMES_BACK_WITHIN = 20 * 60;
+    /** Whom he had called is looked for so long after he is back. */
+    private static final int REMEMBERS = 20 * 30;
+    /** He goes when the Town Hall has been gone for so long (looks). */
+    private static final int NO_HALL_MOST = 10;
 
     private final VillageManager village;
     private final double way, toWin;
@@ -42,8 +78,15 @@ public final class TollerRaid {
     private final ServerBossEvent bar = new ServerBossEvent(Component.translatable(BAR_KEY), BossEvent.BossBarColor.GREEN, BossEvent.BossBarOverlay.NOTCHED_6);
     /** Who stands with him, or stood with him when he went on: they would go with him. */
     private final Map<UUID, String> taken = new LinkedHashMap<>();
+    /** Whom he had called when the world was closed, until they are here again themselves. */
+    private final Map<UUID, CompoundTag> calledThen = new HashMap<>();
+    private long backAt = Long.MIN_VALUE / 2;
     private double walked;
     private boolean over;
+    /** Times in a row (each LOOK_FOR_PLAYERS ticks) his village had no Town Hall. A hall moved to another frame has none for a moment. */
+    private int noHall;
+    /** Somebody has rung a bell because of him: the village is indoors until he is gone. */
+    private boolean bellRung, tolledBefore;
 
     private TollerRaid(ServerLevel level, VillageManager village, double way) {
         this.village = village;
@@ -53,9 +96,24 @@ public final class TollerRaid {
         bar.setProgress(0);
     }
 
+    /** The raid as it was saved. */
+    private TollerRaid(ServerLevel level, VillageManager village, CompoundTag was) {
+        this.village = village;
+        this.way = was.getDouble("way");
+        this.toWin = TollerRules.toWin(way);
+        this.begun = level.getGameTime() - was.getLong("age");
+        this.backAt = level.getGameTime();
+        walked = was.getDouble("walked");
+        bellRung = was.getBoolean("bellRung");
+        tolledBefore = was.getBoolean("tolledBefore");
+        for (Tag one : was.getList("taken", Tag.TAG_COMPOUND)) taken.put(((CompoundTag) one).getUUID("id"), ((CompoundTag) one).getString("name"));
+        for (Tag one : was.getList("called", Tag.TAG_COMPOUND)) calledThen.put(((CompoundTag) one).getUUID("npc"), (CompoundTag) one);
+    }
+
     /** He rises far enough out of the village and sets off; null: there is no way for him to its bell. */
     @Nullable
     public static Toller begin(ServerLevel level, VillageManager village) {
+        if (isOn(village)) return null;
         Toller toller = DynamicVillages.TOLLER.get().create(level);
         if (toller == null) return null;
         TollerWalk walk = new TollerWalk(toller, village);
@@ -80,9 +138,11 @@ public final class TollerRaid {
     }
 
     private static boolean begin(ServerLevel level, VillageManager village, Toller toller, double way, BlockPos to) {
+        if (isOn(village)) return false;
         TollerRaid raid = new TollerRaid(level, village, way);
         toller.play(village, raid);
         if (!level.addFreshEntity(toller)) return false;
+        NOW.put(village.getVillageId(), toller);
         raid.watch(level);
         RaidMessages.important(village, level, RaidMessages.MARK_ATTACK, ChatFormatting.RED,
                 Tr.c("chat.dynamicvillages.toller.comes", "The Toller has risen %s. Strike his bell while it hangs open!",
@@ -92,14 +152,246 @@ public final class TollerRaid {
         return true;
     }
 
+    /** The Toller marching on {@code village}, until one side has won; else null. */
+    @Nullable
+    public static Toller tollerOf(VillageManager village) {
+        if (NOW.isEmpty()) return null;
+        Toller toller = NOW.get(village.getVillageId());
+        return toller != null && toller.isAlive() && !toller.raid().over ? toller : null;
+    }
+
+    /** He is here and nobody has rung a bell for him yet. */
+    static boolean needsBell(VillageManager village) {
+        Toller toller = tollerOf(village);
+        return toller != null && !toller.raid().bellRung;
+    }
+
+    static boolean holdsAlarm(VillageManager village) {
+        Toller toller = tollerOf(village);
+        // Also in the moment before he is back.
+        CompoundTag was = toller == null ? WAITS.get(village.getVillageId()) : null;
+        return toller != null ? toller.raid().bellRung : was != null && was.getBoolean("bellRung");
+    }
+
+    static void bellRung(VillageManager village) {
+        Toller toller = tollerOf(village);
+        if (toller != null) toller.raid().bellRung = true;
+    }
+
+    static void clearAll() {
+        NOW.clear();
+        WAITS.clear();
+    }
+
+    /** His raid on {@code village} is not decided yet, he himself in the world or not. */
+    public static boolean isOn(VillageManager village) {
+        return tollerOf(village) != null || WAITS.containsKey(village.getVillageId());
+    }
+
+    /** He is in the world: his village goes on, with nobody on the server too. */
+    public static boolean goesOnAlone(VillageManager village) {
+        return !NOW.isEmpty() && NOW.containsKey(village.getVillageId());
+    }
+
+    public static boolean goesOnAlone(ServerLevel level) {
+        for (Toller toller : NOW.values()) if (toller.level() == level) return true;
+        return false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Saved with the village
+    // -------------------------------------------------------------------------
+
+    /** This village's raid as it stands; null: none, or it is decided. */
+    @Nullable
+    static CompoundTag save(VillageManager village) {
+        Toller toller = NOW.get(village.getVillageId());
+        if (toller != null) return toller.raid().over ? null : toller.raid().save(toller);
+        return WAITS.get(village.getVillageId());
+    }
+
+    static void load(VillageManager village, CompoundTag was) {
+        if (!was.isEmpty() && !NOW.containsKey(village.getVillageId())) WAITS.put(village.getVillageId(), was);
+    }
+
+    private CompoundTag save(Toller toller) {
+        CompoundTag tag = new CompoundTag();
+        long now = toller.level().getGameTime();
+        tag.putDouble("way", way);
+        tag.putLong("age", now - begun);
+        tag.putDouble("walked", walked);
+        tag.putBoolean("bellRung", bellRung);
+        tag.putBoolean("tolledBefore", tolledBefore);
+        ListTag with = new ListTag(), called = new ListTag();
+        taken.forEach((id, name) -> {
+            CompoundTag one = new CompoundTag();
+            one.putUUID("id", id);
+            one.putString("name", name);
+            with.add(one);
+        });
+        Map<UUID, CompoundTag> all = new HashMap<>(calledThen);
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            CalledActivity one = npc == null || model.brain() == null ? null : model.brain().called();
+            if (one != null && one.isCalledBy(toller)) all.put(npc.getUUID(), one.save(now));
+        }
+        all.forEach((id, one) -> {
+            one.putUUID("npc", id);
+            called.add(one);
+        });
+        tag.put("taken", with);
+        tag.put("called", called);
+        tag.put("toller", toller.saveForRaid());
+        return tag;
+    }
+
+    /** What that one was at, whom he had called when the world was closed; null: nothing. */
+    @Nullable
+    public static CompoundTag calledBefore(VillageManager village, UUID npc) {
+        village.raids().ensureLoaded();
+        CompoundTag was = WAITS.get(village.getVillageId());
+        if (was != null) {
+            for (Tag one : was.getList("called", Tag.TAG_COMPOUND)) if (((CompoundTag) one).getUUID("npc").equals(npc)) return (CompoundTag) one;
+            return null;
+        }
+        Toller toller = NOW.get(village.getVillageId());
+        return toller == null ? null : toller.raid().calledThen.remove(npc);
+    }
+
+    /** He belongs to a raid that was saved and will be back in a moment: whom he had called wait for him. */
+    public static boolean isComingBack(VillageManager village, UUID toller) {
+        CompoundTag was = WAITS.get(village.getVillageId());
+        return was != null && was.getCompound("toller").hasUUID("id") && was.getCompound("toller").getUUID("id").equals(toller);
+    }
+
+    /** Every tick of his village. */
+    static void tick(ServerLevel level, VillageManager village) {
+        if (NOW.isEmpty() && WAITS.isEmpty()) return;
+        UUID id = village.getVillageId();
+        if (NOW.containsKey(id)) {
+            if (level.getGameTime() % LOOK_FOR_PLAYERS == 0) {
+                village.markPersistentDataDirty();
+                // Asked for from here too: he himself cannot, once the land under him sleeps.
+                level.resetEmptyTime();
+                keepAwake(level, NOW.get(id).chunkPosition());
+            }
+            return;
+        }
+        CompoundTag was = WAITS.get(id);
+        if (was == null) return;
+        if (!TestKit.headless() && level.getServer().getPlayerList().getPlayers().stream().noneMatch(player -> player.tickCount >= LOOKS_ROUND)) return;
+        CompoundTag his = was.getCompound("toller");
+        BlockPos at = BlockPos.containing(his.getDouble("x"), his.getDouble("y"), his.getDouble("z"));
+        ChunkPos chunk = new ChunkPos(at);
+        int waited = was.getInt("waited");
+        was.putInt("waited", waited + 1);
+        if (waited % AWAKE_EVERY == 0) keepAwake(level, chunk);
+        if (waited < COMES_BACK_WITHIN && !(level.isPositionEntityTicking(at) && level.areEntitiesLoaded(chunk.toLong()) && waited >= was.getInt("notBefore"))) return;
+        Toller toller = waited < COMES_BACK_WITHIN && his.hasUUID("id") ? DynamicVillages.TOLLER.get().create(level) : null;
+        if (toller == null) {
+            WAITS.remove(id);
+            village.markPersistentDataDirty();
+            DynamicVillages.LOGGER.warn("[Toller] could not come back to {}: his raid is called off", at.toShortString());
+            return;
+        }
+        TollerRaid raid = new TollerRaid(level, village, was);
+        toller.goOn(village, raid, his);
+        // The one from before may still be on its way out of the world: tried again now and then until the time is up.
+        if (!level.addFreshEntity(toller)) {
+            was.putInt("notBefore", waited + 20);
+            return;
+        }
+        WAITS.remove(id);
+        village.markPersistentDataDirty();
+        NOW.put(id, toller);
+        raid.watch(level);
+        DynamicVillages.LOGGER.info("[Toller] goes on at {}: {}", at.toShortString(), raid.tell(level));
+    }
+
+    /** Creatures move there too, unlike under the village's own holds (farawake). */
+    public static void keepAwake(ServerLevel level, ChunkPos at) {
+        level.getChunkSource().addRegionTicket(LAND, at, AWAKE + 2, at);
+    }
+
+    /** Ticks since he rose. */
+    public long age(ServerLevel level) {
+        return level.getGameTime() - begun;
+    }
+
+    /** His bell swings. The first time this village ever hears it, somebody tells the players what to do about it. */
+    public void tolled(ServerLevel level) {
+        wakesDefenders(level);
+        if (village.raids().hasHeardToller()) return;
+        NpcEntity best = null;
+        double near = SHOUTED_FROM * SHOUTED_FROM;
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || !npc.isAlive() || npc.level() != level || npc.isSleeping() || npc.called() != NpcEntity.NOT_CALLED || npc.knockedDown() != null) continue;
+            var player = level.getNearestPlayer(npc, SHOUTED_FROM);
+            if (player == null || player.distanceToSqr(npc) >= near) continue;
+            near = player.distanceToSqr(npc);
+            best = npc;
+        }
+        // Nobody near a player to shout: at the next toll.
+        if (best == null) return;
+        village.raids().hearsToller();
+        best.showBubble(ThoughtIcon.EMOTE_WARNING, true, 60);
+        level.playSound(null, best.getX(), best.getY(), best.getZ(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 2.0F, 1.25F);
+        RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GOLD,
+                Tr.c("chat.dynamicvillages.toller.hit_the_bell", "%s shouts: Hit the bell!", best.getName()), null);
+    }
+
+    /** With no defender on duty to run to the village's bell, his own is the alarm; from the second toll on in any case. Nobody sleeps through that. */
+    private void wakesDefenders(ServerLevel level) {
+        if (bellRung) return;
+        boolean first = !tolledBefore, any = false;
+        tolledBefore = true;
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || !npc.isAlive() || npc.level() != level || !npc.getProfession().isDefender()) continue;
+            if (first && npc.knockedDown() == null && model.brain() != null && model.brain().currentActivity() instanceof WorkActivity) return;
+            any = true;
+        }
+        if (any) GuardAlertSystem.soundAlarm(village, level);
+    }
+
     /** Blocks he walks in a beat. */
     public double step() {
         return TollerRules.step(toWin);
     }
 
     public void tick(ServerLevel level, Toller toller) {
+        // Taken out of the world in this very tick: the bar is down and must not come up again.
+        if (NOW.get(village.getVillageId()) != toller) return;
         bar.setProgress((float) toller.cracks() / TollerMath.CLANGS);
-        if (level.getGameTime() % LOOK_FOR_PLAYERS == 0) watch(level);
+        // Without a player Minecraft lets every creature stand still after a while.
+        level.resetEmptyTime();
+        if (toller.tickCount % AWAKE_EVERY == 1) keepAwake(level, toller.chunkPosition());
+        if (!calledThen.isEmpty()) callsAgain(level);
+        if (level.getGameTime() % LOOK_FOR_PLAYERS != 0) return;
+        watch(level);
+        // Nobody on duty remembers the bell in a world loaded again, and the last bodies come in late.
+        if (bellRung && !over && level.getGameTime() - backAt <= 200) GuardAlertSystem.soundAlarm(village, level);
+        if (over) return;
+        VillageManagerRegistry villages = VillageManagerRegistry.get(level.getServer());
+        noHall = villages.isVillageInactive(village.getVillageId()) ? noHall + 1 : 0;
+        // The village was deleted, or has no Town Hall any more.
+        if (villages.get(village.getVillageId()) != village) toller.giveUp(level);
+        else if (noHall >= NO_HALL_MOST) {
+            ends(level, "no Town Hall", Tr.c("chat.dynamicvillages.toller.no_hall", "Without a Town Hall there is nothing here for the Toller. He is gone."));
+            toller.leave();
+        }
+    }
+
+    /** A world loaded again: whoever he had called and who does not know it any more (called in the very tick it was saved) is his again. */
+    private void callsAgain(ServerLevel level) {
+        for (var model : village.getVillagers()) {
+            NpcEntity npc = model.puppet();
+            if (npc == null || model.brain() == null || model.isBrainSuspended()) continue;
+            CompoundTag was = calledThen.remove(npc.getUUID());
+            if (was != null && model.brain().called() == null && !over) CalledActivity.callAgain(model.brain(), was);
+        }
+        if (level.getGameTime() - backAt > REMEMBERS) calledThen.clear();
     }
 
     private void watch(ServerLevel level) {
@@ -155,15 +447,24 @@ public final class TollerRaid {
 
     /** No way to the bell at all. */
     public void givenUp(ServerLevel level) {
-        if (over) return;
-        over = true;
-        RaidMessages.result(village, level, RaidMessages.MARK_WARNING, ChatFormatting.YELLOW,
-                Tr.c("chat.dynamicvillages.toller.gave_up", "The Toller found no way into the village and is gone."));
-        log(level, "gave up");
+        ends(level, "gave up", Tr.c("chat.dynamicvillages.toller.gave_up", "The Toller found no way into the village and is gone."));
     }
 
-    /** He is gone from the world, whichever way. */
-    public void close() {
+    /** Neither side has won. */
+    private void ends(ServerLevel level, String how, Component words) {
+        if (over) return;
+        over = true;
+        RaidMessages.result(village, level, RaidMessages.MARK_WARNING, ChatFormatting.YELLOW, words);
+        log(level, how);
+    }
+
+    /** He is gone from the world, whichever way. {@code withTheLand}: only because it was unloaded, he comes back. */
+    public void close(Toller toller, boolean withTheLand) {
+        if (NOW.remove(village.getVillageId(), toller)) {
+            if (!over && withTheLand) WAITS.put(village.getVillageId(), save(toller));
+            else if (toller.level() instanceof ServerLevel level) ends(level, "taken out of the world", Tr.c("chat.dynamicvillages.toller.gone", "The Toller is gone."));
+            village.markPersistentDataDirty();
+        }
         bar.removeAllPlayers();
     }
 

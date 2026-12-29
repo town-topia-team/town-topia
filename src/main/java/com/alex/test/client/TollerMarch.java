@@ -7,12 +7,14 @@ import com.alex.test.village.raid.toller.TollerClip;
 import it.unimi.dsi.fastutil.floats.FloatConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.client.sounds.FloatSampleSource;
 import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -93,6 +95,22 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         playing = null;
     }
 
+    /** How loud his music is for the player here: 0 to 1. */
+    static float loudness(Toller toller) {
+        Minecraft mc = Minecraft.getInstance();
+        double share = mc.player == null ? 0 : Mth.clamp((FAR - mc.player.distanceTo(toller)) / (FAR - NEAR), 0, 1);
+        return (float) (share * share);
+    }
+
+    /** The last notes, once: they play on when he himself is gone. */
+    static void end(Toller toller, SoundEvent ending) {
+        float loud = loudness(toller);
+        if (loud <= 0.01F) return;
+        Minecraft.getInstance().getMusicManager().stopPlaying();
+        Minecraft.getInstance().getSoundManager().play(new SimpleSoundInstance(ending.getLocation(), SoundSource.HOSTILE, loud, 1,
+                RandomSource.create(), false, 0, SoundInstance.Attenuation.NONE, 0, 0, 0, true));
+    }
+
     /** Ticks since beat one, by this game's clock. */
     private double beat() {
         return toller.level().getGameTime() - firstBeat;
@@ -117,28 +135,38 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
             stop();
             return;
         }
-        boolean over = toller.isRemoved() || toller.firstBeat() != firstBeat;
+        // Before his winning toll he walks no more, but the drum and the dread swell up to it.
+        boolean lastToll = toller.show().clip() == TollerClip.WON && toller.tickCount - toller.show().startedAt() < TollerClip.WON_RINGS;
+        boolean over = toller.isRemoved() || toller.firstBeat() != firstBeat && !lastToll;
         if (over && volume <= 0.01F) {
             stop();
             return;
         }
         mix();
-        double share = Mth.clamp((FAR - mc.player.distanceTo(toller)) / (FAR - NEAR), 0, 1);
-        float wanted = over ? 0 : (float) (share * share) * hushed();
+        float wanted = over ? 0 : loudness(toller) * hushed();
         // Away at once when the bell is struck, back slowly.
         volume = wanted < volume && !over ? Math.max(wanted, volume - 0.3F) : Mth.approach(volume, wanted, 0.04F);
         if (volume > 0.2F && age % 60 == 1) mc.getMusicManager().stopPlaying();
         keepStep(now);
     }
 
+    /**
+     * The more cracks in his bell, the fuller the march: the drum alone, then his staff between the beats, then the strings, and before the last
+     * blow the dread never quite leaves. While he tolls it always swells: that is how one hears the opening come.
+     */
     private void mix() {
         TollerClip clip = toller.show().clip();
+        int cracks = toller.cracks();
+        float wood = cracks >= 1 ? 1 : 0, strings = cracks >= 2 ? 1 : 0, dread = cracks >= 3 ? 0.4F : 0;
         float[] next = switch (clip) {
-            case WALK -> new float[] {1, 1, Mth.clamp(toller.paceShare(1), 0, 1) > 0.4F ? 1 : 0, 0};
-            case TOLL, WAVE -> new float[] {1, 0.35F, 0, 1};
+            case WALK -> new float[] {1, strings, Mth.clamp(toller.paceShare(1), 0, 1) > 0.4F ? wood : 0, dread};
+            case TOLL, WAVE -> new float[] {1, 0.35F * strings, 0, 1};
             case SINK, RISE -> new float[] {0.6F, 0, 0, 0.8F};
-            case CLANG, CLANG_PERFECT -> new float[] {0.7F, 0.2F, 0, 0};
-            default -> new float[] {0.9F, 0.8F, 0, 0};
+            case CLANG, CLANG_PERFECT -> new float[] {0.7F, 0.2F * strings, 0, 0};
+            // The march is over and an ending of its own follows (TollerSight): at his last toll, or with the last crack.
+            case WON -> toller.tickCount - toller.show().startedAt() < TollerClip.WON_RINGS ? new float[] {1, 0.35F * strings, 0, 1} : new float[4];
+            case BEATEN -> new float[4];
+            default -> new float[] {0.9F, 0.8F * strings, 0, dread};
         };
         gains = next;
         TollerMarchStream mixed = stream;

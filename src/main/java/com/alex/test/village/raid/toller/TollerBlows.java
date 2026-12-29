@@ -36,6 +36,20 @@ public final class TollerBlows {
     private Object last;
     private int running;
 
+    /** Whom he meant last (null: nobody yet), and how many times running. For a saved world. */
+    Object last() {
+        return last;
+    }
+
+    int running() {
+        return running;
+    }
+
+    void goOn(Object last, int running) {
+        this.last = last;
+        this.running = running;
+    }
+
     /** Whether a blow may begin after {@code walked} beats of this walk, {@code since} beats after the last blow or toll. */
     static boolean mayBegin(int walked, int since) {
         return since >= BEATS_BETWEEN && walked <= TollerPace.WALK_BEATS - BEATS_BEFORE_TOLL;

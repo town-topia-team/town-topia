@@ -314,6 +314,16 @@ public final class VillageDamageAlerts {
         outline(audience, fallen, Outline.GREEN);
     }
 
+    /** The Toller struck somebody down, who will get up again with or without a cleric. */
+    public static void announceStruckByToller(VillageManager manager, ServerLevel level, NpcEntity fallen) {
+        List<ServerPlayer> audience = playersInsideTown(manager, level);
+        if (audience.isEmpty()) return;
+        send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
+                gray(Tr.c("chat.dynamicvillages.alert.struck_by_toller", "The Toller struck %1$s down! They will get up again", who(fallen))),
+                fallen.blockPosition()));
+        outline(audience, fallen, Outline.GREEN);
+    }
+
     /** A cleric got somebody up who was knocked down: "Ana saved Bram". */
     public static void announceRescued(VillageManager manager, ServerLevel level, NpcEntity cleric, NpcEntity saved) {
         noteHelped(manager, saved);

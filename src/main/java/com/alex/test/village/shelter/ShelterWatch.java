@@ -94,6 +94,7 @@ public final class ShelterWatch {
      * One that has stood still and hurt nobody for a while does not count ({@link QuietDangers}).
      */
     public static boolean dangerNear(VillageManager mgr, ServerLevel level, Vec3 pos) {
+        if (com.alex.test.village.raid.RaidFoe.tollerNear(mgr, level, pos, DANGER_RADIUS) != null) return true;
         AABB box = new AABB(pos, pos).inflate(DANGER_RADIUS, DANGER_HEIGHT, DANGER_RADIUS);
         return !level.getEntitiesOfClass(Mob.class, box,
                 mob -> mob.isAlive() && GuardThreatRules.isHostileMonster(mgr, mob)
@@ -105,11 +106,12 @@ public final class ShelterWatch {
         AABB around = building.roomBox().inflate(DANGER_RADIUS, DANGER_HEIGHT, DANGER_RADIUS);
         List<Mob> mobs = level.getEntitiesOfClass(Mob.class, around,
                 mob -> mob.isAlive() && GuardThreatRules.isHostileMonster(mgr, mob));
-        if (mobs.isEmpty()) return View.CLEAR;
+        boolean near = building.getDoorPos() != null
+                && com.alex.test.village.raid.RaidFoe.tollerNear(mgr, level, Vec3.atCenterOf(building.getDoorPos()), DANGER_RADIUS) != null;
+        if (mobs.isEmpty()) return near ? new View(null, true) : View.CLEAR;
         for (Mob mob : mobs) {
             if (isOnFloor(building, mob.blockPosition())) return new View(mob, true);
         }
-        boolean near = false;
         for (Mob mob : mobs) near |= !mgr.quietDangers().isQuiet(mgr, mob);
         return near ? new View(null, true) : View.CLEAR;
     }

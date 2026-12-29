@@ -5,14 +5,18 @@ import com.alex.test.api.VillagerAnimations;
 import com.alex.test.entity.NpcEntity;
 import com.alex.test.village.NavGraph;
 import com.alex.test.village.VillagerModel;
+import com.alex.test.village.raid.TollerRaid;
 import com.alex.test.village.raid.toller.CallRules;
 import com.alex.test.village.raid.toller.CalledClips;
 import com.alex.test.village.raid.toller.Toller;
+import com.alex.test.village.raid.toller.TollerDefence;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.util.HashSet;
@@ -23,13 +27,13 @@ import java.util.UUID;
  * The Toller has called this villager (docs/features/raids/2026-12-27-toller-raid.plan.md): its head snaps up, it walks to him
  * with dead arms and stands before him with its head bowed, until a player holds the mouse button on it, his bell is struck or
  * he is gone. Then it wakes with a gasp and runs for shelter. What it did before was ended the usual way, so work, bed and
- * carried things are in order; the brain lets nothing else in meanwhile. A world loaded again has no Toller: it wakes.
+ * carried things are in order; the brain lets nothing else in meanwhile. In a world loaded again it goes on where it was, if he does.
  */
 public final class CalledActivity extends Activity {
 
     public static final String NAME = "called";
 
-    private enum Phase { SNAP, WALK, BOW, KNEEL, WOKEN }
+    private enum Phase { SNAP, WALK, HELD, BOW, KNEEL, WOKEN }
 
     /** Speed asked for: 0.7 blocks a second (Minecraft's speed goes with its square; a villager's own is 0.5). */
     private static final float SPEED = 0.255F;
@@ -40,6 +44,7 @@ public final class CalledActivity extends Activity {
     /** Its way is asked for again when he has gone this far from where he was, at most so often. */
     private static final double HE_MOVED_SQ = 2 * 2;
     private static final int ASK_TICKS = 20, FAILS = 4, WALK_MOST = 20 * 90;
+    private static final int STANDS_MOST = 40;
     /** Its feet turn to him this late in the snap: the head goes first. */
     private static final int BODY_TURNS = 16;
 
@@ -51,7 +56,20 @@ public final class CalledActivity extends Activity {
     @Nullable private BlockPos aim, place;
     private long askedAt = Long.MIN_VALUE / 2;
     private int fails;
+    @Nullable private Vec3 stoodAt;
+    private long stoodSince;
+    private boolean stoodBefore;
     private boolean wake, over, leftBehind;
+    /** The defender who has its arms round it (or stands before it, without room behind), and until when. */
+    @Nullable private NpcEntity holder;
+    private long heldUntil;
+    private boolean armsRound;
+    /** A world loaded again: how far it was in what it does, who had hold of it and for how much longer. */
+    private long into;
+    @Nullable private UUID keptFor;
+    private int holdLeft;
+    /** Not begun yet: what is known of its time is still what was saved. */
+    private boolean begun;
 
     public CalledActivity(Toller by) {
         caller = by.getUUID();
@@ -63,9 +81,40 @@ public final class CalledActivity extends Activity {
         phase = Phase.WOKEN;
     }
 
-    /** For a villager saved while it was called: it comes to itself. */
-    static CalledActivity comingRound() {
-        return new CalledActivity();
+    private CalledActivity(CompoundTag was) {
+        caller = was.getUUID("by");
+        phase = Phase.values()[Mth.clamp(was.getInt("phase"), 0, Phase.values().length - 1)];
+        into = phase == Phase.SNAP ? 0 : was.getLong("into");
+        if (phase == Phase.HELD && was.hasUUID("holder")) {
+            keptFor = was.getUUID("holder");
+            holdLeft = was.getInt("holdLeft");
+        }
+    }
+
+    /** For a villager saved while it was called: it goes on if he does, else it comes to itself. */
+    static CalledActivity goingOn(Context ctx) {
+        CompoundTag was = TollerRaid.calledBefore(ctx.mgr(), ctx.npc().getUUID());
+        return was == null ? new CalledActivity() : new CalledActivity(was);
+    }
+
+    /** The same for one whose brain has forgotten it. */
+    public static void callAgain(VillagerBrain brain, CompoundTag was) {
+        CalledActivity again = new CalledActivity(was);
+        if (again.phase != Phase.WOKEN) brain.forceActivity(again);
+    }
+
+    /** What {@link #goingOn} needs, saved with his raid. */
+    public CompoundTag save(long now) {
+        CompoundTag tag = new CompoundTag();
+        if (caller != null) tag.putUUID("by", caller);
+        tag.putInt("phase", (wake ? Phase.WOKEN : phase).ordinal());
+        tag.putLong("into", begun ? Math.max(0, now - since) : into);
+        UUID by = holder != null ? holder.getUUID() : keptFor;
+        if (phase == Phase.HELD && by != null) {
+            tag.putUUID("holder", by);
+            tag.putInt("holdLeft", begun ? (int) Math.max(0, heldUntil - now) : holdLeft);
+        }
+        return tag;
     }
 
     @Override
@@ -84,7 +133,35 @@ public final class CalledActivity extends Activity {
 
     /** On its way to him (or about to set off): he calls nobody else meanwhile. */
     public boolean isOnItsWay() {
-        return phase == Phase.SNAP || phase == Phase.WALK;
+        return phase == Phase.SNAP || phase == Phase.WALK || phase == Phase.HELD;
+    }
+
+    /** Called and not woken yet. */
+    boolean isAsleep() {
+        return phase != Phase.WOKEN && !wake;
+    }
+
+    /** A defender has got hold of it; {@code armsRound}: from behind, else it only bars the way. False: too late, or somebody else has. */
+    boolean holdBack(Context ctx, NpcEntity by, boolean armsRound) {
+        boolean again = phase == Phase.HELD && holder == null && by.getUUID().equals(keptFor);
+        if (!isOnItsWay() || phase == Phase.HELD && !again || wake) return false;
+        holder = by;
+        keptFor = null;
+        this.armsRound = armsRound;
+        // Taken hold of again in a world loaded again: only for as long as was left.
+        if (!again) heldUntil = ctx.level().getGameTime() + TollerDefence.HOLDS;
+        ctx.model().stopMoving();
+        begin(ctx, Phase.HELD);
+        return true;
+    }
+
+    boolean isHeldBy(NpcEntity npc) {
+        return phase == Phase.HELD && holder == npc;
+    }
+
+    /** The defender has to let go: it goes on to him, unless he has won meanwhile. */
+    void letGo(NpcEntity npc) {
+        if (isHeldBy(npc)) holder = null;
     }
 
     /** It has come to itself and may do something else now. */
@@ -115,11 +192,15 @@ public final class CalledActivity extends Activity {
         ctx.model().stopMoving();
         npc.getNavigation().stop();
         begin(ctx, phase);
+        since -= into;
+        begun = true;
+        if (phase == Phase.HELD) heldUntil = ctx.level().getGameTime() + holdLeft;
     }
 
     private void begin(Context ctx, Phase next) {
         phase = next;
         since = ctx.level().getGameTime();
+        stoodAt = null;
         ctx.npc().setCalled(next == Phase.WOKEN ? NpcEntity.NOT_CALLED : NpcEntity.CALLED);
         show(ctx, clip());
     }
@@ -128,6 +209,7 @@ public final class CalledActivity extends Activity {
         return switch (phase) {
             case SNAP -> CalledClips.SNAP;
             case WALK -> CalledClips.WALK;
+            case HELD -> armsRound ? CalledClips.STRUGGLE : CalledClips.BOW;
             case BOW -> CalledClips.BOW;
             case KNEEL -> CalledClips.KNEEL;
             case WOKEN -> CalledClips.WOKEN;
@@ -145,6 +227,13 @@ public final class CalledActivity extends Activity {
         long now = ctx.level().getGameTime();
         int gone = (int) (now - since);
         Toller toller = caller != null && ctx.level().getEntity(caller) instanceof Toller he && he.isAlive() ? he : null;
+        if (toller == null && caller != null && phase != Phase.WOKEN && !wake && TollerRaid.isComingBack(ctx.mgr(), caller)) {
+            // A world just loaded: he is back in a moment, and until then no time goes by for it.
+            npc.getNavigation().stop();
+            since++;
+            heldUntil++;
+            return Status.RUNNING;
+        }
         if (phase != Phase.WOKEN && (wake || isLetGo(toller, gone))) {
             // Woken by somebody: he has it no more. Left behind or let go: he has had it.
             if (wake && !leftBehind && toller != null && toller.raid() != null) toller.raid().freed(npc);
@@ -163,7 +252,7 @@ public final class CalledActivity extends Activity {
             ctx.brain().forceActivity(FleeActivity.toShelter(toller));
             return Status.RUNNING;
         }
-        if (phase != Phase.KNEEL && toller.hasThemKneel()) {
+        if (phase != Phase.KNEEL && phase != Phase.HELD && toller.hasThemKneel()) {
             ctx.model().stopMoving();
             begin(ctx, Phase.KNEEL);
             return Status.RUNNING;
@@ -182,6 +271,24 @@ public final class CalledActivity extends Activity {
                 if (gone >= CalledClips.SNAP_TICKS) begin(ctx, isBefore(npc, toller) ? Phase.BOW : Phase.WALK);
             }
             case WALK -> walk(ctx, toller, now, gone);
+            case HELD -> {
+                npc.getNavigation().stop();
+                float before = npc.getYRot();
+                turnTo(npc, toller, 2);
+                // Whoever has its arms round it swings round with it: never into a wall (a captain choked in a log, 12-28), never over an edge.
+                if (armsRound && holder != null && !TollerGuardActivity.canStandBehind(ctx.level(), holder, npc)) {
+                    npc.setYRot(before);
+                    npc.setYBodyRot(before);
+                }
+                if (holder == null && keptFor == null || holder != null && !holder.isAlive() || now >= heldUntil) {
+                    holder = null;
+                    keptFor = null;
+                    aim = null;
+                    fails = 0;
+                    if (toller.raid() != null && toller.raid().isOver()) wake();
+                    else begin(ctx, Phase.WALK);
+                }
+            }
             case BOW -> {
                 npc.getNavigation().stop();
                 if (gone % 10 == 1 && toller.raid() != null) toller.raid().reached(npc);
@@ -212,6 +319,19 @@ public final class CalledActivity extends Activity {
         if (gone > WALK_MOST) {
             wake();
             return;
+        }
+        // On its way, and not a step in two seconds (a door, a crowd): that way is no good.
+        Vec3 at = ctx.npc().position();
+        if (stoodAt == null || stoodAt.distanceToSqr(at) > 0.25) {
+            stoodAt = at;
+            stoodSince = now;
+            stoodBefore = false;
+        } else if (now - stoodSince > STANDS_MOST) {
+            stoodSince = now;
+            ctx.model().stopMoving();
+            fails = Math.max(fails, FAILS - 2);
+            if (stoodBefore) fails = FAILS;
+            stoodBefore = true;
         }
         BlockPos he = toller.blockPosition();
         boolean stands = !ctx.model().isMoving();

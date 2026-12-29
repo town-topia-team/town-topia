@@ -116,6 +116,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> CALLED_WOKEN = simple("called_woken");
     /** The music of his march, four parts mixed by client/TollerMarch. */
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_MARCH = simple("toller_march");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_WON = simple("toller_ending_won");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_LOST = simple("toller_ending_lost");
 
     /** The Night Peddler's crow (12-21): Minecraft has no crow, so its two harshest parrot cries, slowed (sounds.json). */
     public static final DeferredHolder<SoundEvent, SoundEvent> PEDDLER_CROW = simple("peddler_crow");

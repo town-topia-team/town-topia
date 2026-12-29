@@ -50,7 +50,7 @@ public final class QuietDangers {
 
     /** Starts the count for a monster not seen before. */
     public void watch(VillageManager village, LivingEntity danger) {
-        if (!Config.ignoreStillMonsters() || !(danger instanceof Mob mob) || village.raids().isRaider(mob)) return;
+        if (!Config.ignoreStillMonsters() || !(danger instanceof Mob mob) || com.alex.test.village.raid.RaidFoe.is(village, mob)) return;
         watched.computeIfAbsent(mob.getUUID(), id -> new QuietDanger(mob.getX(), mob.getY(), mob.getZ(),
                 mob.getLastHurtMobTimestamp(), mob.level().getGameTime()));
     }

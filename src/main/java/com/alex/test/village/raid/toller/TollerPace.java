@@ -41,6 +41,16 @@ final class TollerPace {
         this.start = start;
     }
 
+    /** What a saved world has to know of him; where he has trodden is found out anew. */
+    int[] state() {
+        return new int[] {beats, sinceBlow};
+    }
+
+    void goOn(int beats, int sinceBlow) {
+        this.beats = beats;
+        this.sinceBlow = sinceBlow;
+    }
+
     long start() {
         return start;
     }

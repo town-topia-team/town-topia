@@ -1,8 +1,10 @@
 package com.alex.test.village.raid.toller;
 
 import com.alex.test.ModSounds;
+import com.alex.test.village.villagers.mage.behavior.MageSpells;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
@@ -42,16 +44,19 @@ final class TollerWaves {
     void tick(ServerLevel level) {
         if (running.isEmpty()) return;
         long now = level.getGameTime();
+        // Whoever stands there, not only who stands against him; a warded one is spared.
+        List<LivingEntity> near = level.getEntitiesOfClass(LivingEntity.class, toller.getBoundingBox().inflate(TollerWave.FAR + 6),
+                foe -> toller.isCaughtByWaves(foe) && !MageSpells.isWarded(foe));
         for (One one : running) {
-            for (ServerPlayer player : List.copyOf(level.players())) if (Toller.canBeMeant(player)) meet(level, one, player, now);
+            for (LivingEntity foe : near) meet(level, one, foe, now);
         }
         running.removeIf(one -> now - one.began > TollerWave.TICKS + TollerBlows.judgedAfter(TollClock.MOST_DELAY_MS) + 1);
     }
 
-    private void meet(ServerLevel level, One one, ServerPlayer player, long now) {
+    private void meet(ServerLevel level, One one, LivingEntity player, long now) {
         double off = Math.hypot(player.getX() - one.from.x, player.getZ() - one.from.z);
         if (off > TollerWave.FAR + 4 || Math.abs(player.getY() - one.from.y) > TollerWave.FAR + 2) return;
-        double delay = TollerDelays.of(player);
+        double delay = Toller.delayOf(player);
         int ticks = (int) (now - one.began) - one.late.computeIfAbsent(player.getUUID(), id -> TollerBlows.judgedAfter(delay));
         if (ticks < 0) return;
         double radius = TollerWave.radius(ticks);
@@ -62,7 +67,7 @@ final class TollerWaves {
         double feet = player.getY() - ground;
         boolean sheltered = Double.isNaN(ground), over = meeting.isOver(sheltered ? 0 : feet);
         if (off > TollerWave.FAR || !meeting.passes(off, radius) || sheltered || feet < -1) return;
-        TollerScore.jumped(player, over, feet, delay);
+        if (player instanceof ServerPlayer jumper) TollerScore.jumped(jumper, over, feet, delay);
         if (over) return;
         Vec3 away = player.position().subtract(one.from).multiply(1, 0, 1);
         away = away.lengthSqr() < 1.0e-4 ? Vec3.directionFromRotation(0, toller.getYRot()) : away.normalize();

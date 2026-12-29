@@ -25,6 +25,8 @@ public final class RescueRules {
     /** The cleric's work on him until he is safe (the length of its clip), and the health he gets up with. */
     public static final int WORK_TICKS = 20 * 4;
     public static final float UP_HEALTH = 10f;
+    /** Struck down by the Toller and got up with nobody's help. */
+    public static final float SPARED_HEALTH = 6f;
 
     /** A cleric on the ground lies this long before it drinks a bottle of its own and gets up, if nothing stands over it. */
     public static final int BY_ITSELF_TICKS = 20 * 6;
