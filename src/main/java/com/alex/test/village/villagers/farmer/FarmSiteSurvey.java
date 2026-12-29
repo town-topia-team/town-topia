@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.FarmlandWaterManager;
 
 import javax.annotation.Nullable;
@@ -276,6 +277,7 @@ final class FarmSiteSurvey {
         /** Tiles seen to be field ground with nothing in the way (see {@link #isOpenFieldGround}). */
         final FieldBox open;
         @Nullable private List<Building> buildingsNear;
+        @Nullable private final AABB border;
 
         /** For one tile. */
         Reading(ServerLevel level, VillageManager village, FarmSite site) {
@@ -294,6 +296,12 @@ final class FarmSiteSurvey {
             this.maxY = maxY;
             this.maxZ = maxZ;
             this.open = box();
+            this.border = village.borderBounds();
+        }
+
+        /** A check looks a spot or two past the plants, so past the border as well: no new ground there. */
+        boolean inBorder(BlockPos feet) {
+            return border == null || FarmerManager.inside(border, feet);
         }
 
         FieldBox box() {
@@ -575,9 +583,10 @@ final class FarmSiteSurvey {
             List<FarmerPlanning.Point> fieldWater = new ArrayList<>();
             for (BlockPos water : found.water) if (!stackWater.contains(water)) fieldWater.add(point(water));
             addReachableTiles(reading, fieldWater);
-            // A dry plot needs no way to the water: a crop stood on it. Nor does one that drinks from the cane's.
+            // Only new ground needs a way over soil to the water. Where a crop stood it goes back: on a dry plot, one that
+            // drinks from the cane's water, one behind a path. A harvest leaves dirt, and such a plot stayed dirt for good.
             for (BlockPos tile : reading.candidateTillable) {
-                if (!found.hydration.contains(tile) || !stackRow.isEmpty() && reading.noted(tile) != null) found.tillable.add(tile);
+                if (!found.hydration.contains(tile) || reading.noted(tile) != null) found.tillable.add(tile);
             }
             if (!stackRow.isEmpty()) {
                 for (BlockPos feet : found.hydration) {
@@ -905,7 +914,7 @@ final class FarmSiteSurvey {
             return;
         }
         boolean plot = site.cropField && (ground.is(Blocks.DIRT) || ground.is(Blocks.GRASS_BLOCK)) && reading.noted(feet) != null;
-        if (site.cropField && (plot || site.canBeSown(feet))
+        if (site.cropField && (plot || site.canBeSown(feet) && (site.everFarmland.contains(feet) || reading.inBorder(feet)))
                 && (ground.is(Blocks.DIRT) || ground.is(Blocks.GRASS_BLOCK))
                 && (cropState.isAir() || isClearableCover(cropState))
                 && !site.notes.leftAlone(feet.asLong()) && !isProtected(reading, feet)) {

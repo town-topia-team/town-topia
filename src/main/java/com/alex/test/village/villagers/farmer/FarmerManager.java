@@ -5245,7 +5245,7 @@ public final class FarmerManager {
         return result;
     }
 
-    private static boolean inside(AABB bounds, BlockPos pos) {
+    static boolean inside(AABB bounds, BlockPos pos) {
         return insideXZ(bounds, pos.getX(), pos.getZ());
     }
 
