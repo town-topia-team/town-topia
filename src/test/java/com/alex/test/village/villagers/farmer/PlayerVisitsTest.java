@@ -192,6 +192,104 @@ class PlayerVisitsTest {
         expect((x, z) -> z == 2 && (x == 4 || x == 5) ? "potato" : row(z));
     }
 
+    private void hoeAgain(BiPredicate<Integer, Integer> which) {
+        for (int x = 0; x < W; x++) for (int z = 0; z < H; z++) if (which.test(x, z)) {
+            field.lies.put(at(x, z), Lies.PLOT);
+            visits.touched(at(x, z), now);
+        }
+    }
+
+    @Test
+    void aYoungFieldDugUpAndHoedAgainAtOnceGrowsTheSameAgain() {
+        cut((x, z) -> true, false);
+        dig((x, z) -> true, Lies.BARE_SOIL);
+        hoeAgain((x, z) -> true);
+        done();
+        expect((x, z) -> row(z));
+    }
+
+    @Test
+    void aYoungFieldMovedAsideKeepsWhatWasHoedAgain() {
+        for (int moved : new int[] {3, 6}) {
+            visits.clear();
+            notes.clear();
+            rows();
+            cut((x, z) -> true, false);
+            dig((x, z) -> true, Lies.BARE_SOIL);
+            hoeAgain((x, z) -> x >= moved);
+            done();
+            expect((x, z) -> x < moved ? "lawn" : row(z));
+        }
+    }
+
+    @Test
+    void aYoungFieldDugUpHoedAgainAndPlantedWithSomethingElseIsASwap() {
+        cut((x, z) -> true, false);
+        dig((x, z) -> true, Lies.BARE_SOIL);
+        hoeAgain((x, z) -> true);
+        for (int x = 0; x < 3; x++) plant(x, 0, "potato");
+        done();
+        expect((x, z) -> "potato");
+    }
+
+    @Test
+    void youngOnesCutAndNotHoedAgainStayBareBesideThoseThatWere() {
+        cut((x, z) -> true, false);
+        dig((x, z) -> x < 5, Lies.BARE_SOIL);
+        hoeAgain((x, z) -> x < 5);
+        done();
+        expect((x, z) -> x < 5 ? row(z) : "-");
+    }
+
+    /** What he did last counts: the new plants pulled out young mean "not this", however the ground was made before. */
+    @Test
+    void dugUpHoedPlantedAndThenPulledOutYoungStaysBare() {
+        BiPredicate<Integer, Integer> part = (x, z) -> x < 5;
+        dig(part, Lies.BARE_SOIL);
+        hoeAgain(part);
+        for (int x = 0; x < 5; x++) for (int z = 0; z < H; z++) plant(x, z, row(z));
+        cut(part, false);
+        done();
+        expect((x, z) -> x < 5 ? "-" : row(z));
+    }
+
+    @Test
+    void cutYoungDugUpPlantedTheSameAndPulledOutAgainStaysBare() {
+        BiPredicate<Integer, Integer> part = (x, z) -> x < 5;
+        cut(part, false);
+        dig(part, Lies.BARE_SOIL);
+        hoeAgain(part);
+        for (int x = 0; x < 5; x++) for (int z = 0; z < H; z++) plant(x, z, row(z));
+        cut(part, false);
+        done();
+        expect((x, z) -> x < 5 ? "-" : row(z));
+    }
+
+    /** Pulled out, but then the ground made anew once more: he wants it back. */
+    @Test
+    void pulledOutAndThenDugUpAndHoedOnceMoreGrowsAgain() {
+        BiPredicate<Integer, Integer> part = (x, z) -> x < 5;
+        dig(part, Lies.BARE_SOIL);
+        hoeAgain(part);
+        for (int x = 0; x < 5; x++) for (int z = 0; z < H; z++) plant(x, z, row(z));
+        cut(part, false);
+        dig(part, Lies.BARE_SOIL);
+        hoeAgain(part);
+        done();
+        expect((x, z) -> row(z));
+    }
+
+    @Test
+    void aWrongSeedTakenBackInAFieldMadeAnewLeavesNoHole() {
+        cut((x, z) -> true, false);
+        dig((x, z) -> true, Lies.BARE_SOIL);
+        hoeAgain((x, z) -> true);
+        plant(2, 0, "potato");
+        cut((x, z) -> x == 2 && z == 0, false);
+        done();
+        expect((x, z) -> row(z));
+    }
+
     @Test
     void theWholeFieldDugOutStaysALawnAndIsRemembered() {
         dig((x, z) -> true, Lies.BARE_SOIL);

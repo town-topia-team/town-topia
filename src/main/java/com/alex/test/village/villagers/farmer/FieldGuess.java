@@ -25,6 +25,10 @@ final class FieldGuess {
     private static final int TESTS = 32;
     /** Beds held against the plan of the rest of the field at most; more of them go by their own plants alone. */
     private static final int COMPARED_BEDS = 24;
+    /** So long is a strip of soil between stem rows at least, or it is only a spot between two of them. */
+    private static final int STRIP = 3;
+    /** A stem row broken by a channel or a pond up to this wide is still one row. */
+    private static final int WIDEST_BREAK = 2;
     /** Side by side up to here it is a field; a wider box around the plots is never looked at. */
     private static final int LARGEST_BOX = 1 << 20;
 
@@ -118,7 +122,13 @@ final class FieldGuess {
         int[] order = new int[field.size], answer = new int[field.size];
         FieldGuess guess = of(field, order);
         if (guess == null) return answer;
-        int[] found = guess.read();
+        int[] found = guess.openStrips() ? guess.read(true) : guess.read(false);
+        // Strips of grass count only in a field that is all one pattern with them.
+        if (found == null) {
+            guess = of(field, order);
+            found = guess.read(false);
+        }
+        guess.keepRowsWhole(found);
         for (int i = 0; i < order.length; i++) answer[order[i]] = found[i];
         return answer;
     }
@@ -193,7 +203,9 @@ final class FieldGuess {
         return full >= 2;
     }
 
-    private int[] read() {
+    /** @param whole null unless one pattern with free rows covers everything */
+    @Nullable
+    private int[] read(boolean whole) {
         List<int[]> beds = beds();
         int[] fruit = withFreeSides();
         boolean[] pattern = new boolean[size];
@@ -205,6 +217,7 @@ final class FieldGuess {
             for (int spot = 0; spot < size; spot++) all &= pattern[spot] || given[spot] != 0;
             if (all) return named(answer);
         }
+        if (whole) return null;
         int[] plain = given.clone();
         for (int spot = 0; spot < size; spot++) if (plain[spot] == crops - 1) plain[spot] = 0;
         int[] without = fill(plain, beds, new boolean[size]);
@@ -265,6 +278,89 @@ final class FieldGuess {
             }
         }
         return beds;
+    }
+
+    /**
+     * A strip of soil one wide with stems along it and plants across is kept free on purpose, hoed or not: it counts as
+     * ground of the field from here on. So does the soil on the far side of two stem rows that share a strip, or melon
+     * row, strip, pumpkin row would go on with a melon row right against the pumpkins. Fields without stems never change.
+     *
+     * @return whether there is such a strip
+     */
+    private boolean openStrips() {
+        int stems = 0;
+        for (int spot = 0; spot < size; spot++) if (isStem(spot)) stems++;
+        if (stems < 2 * STRIP) return false;
+        boolean[] best = null;
+        int most = 0;
+        boolean tie = false;
+        for (int way = 0; way < SIDES.length; way += 2) {
+            boolean[] strip = new boolean[size];
+            int along = 0, length = 0;
+            for (int spot = 0; spot < size; spot++) {
+                if ((kind[spot] & BESIDE) == 0) continue;
+                int one = next(spot, way), other = next(spot, way + 1);
+                if (one < 0 || other < 0 || given[one] == 0 || given[other] == 0) continue;
+                int touching = (isStem(one) ? 1 : 0) + (isStem(other) ? 1 : 0);
+                if (touching == 0) continue;
+                strip[spot] = true;
+                along += touching;
+                length++;
+            }
+            if (length < STRIP || along < .6 * stems) continue;
+            boolean[] ground = strip.clone();
+            for (int spot = 0; spot < size; spot++) {
+                if (!isStem(spot)) continue;
+                for (int side = way; side < way + 2; side++) {
+                    int between = next(spot, side), outside = next(spot, side ^ 1);
+                    if (between < 0 || !strip[between] || outside < 0 || (kind[outside] & BESIDE) == 0) continue;
+                    if (isStem(next(between, side))) ground[outside] = true;
+                }
+            }
+            tie = along == most;
+            if (along > most) {
+                most = along;
+                best = ground;
+            }
+        }
+        if (best == null || tie) return false;
+        for (int spot = 0; spot < size; spot++) if (best[spot]) kind[spot] &= ~BESIDE;
+        return true;
+    }
+
+    /**
+     * A free row is free from end to end: also where the stem row beside it is broken by water. A stem planted there had
+     * its fruit on its neighbour's place, and that one took a plot of wheat.
+     */
+    private void keepRowsWhole(int[] answer) {
+        boolean[] gap = new boolean[size];
+        for (int side = 0; side < SIDES.length; side++) {
+            int along = side < 2 ? 2 : 0;
+            for (int spot = 0; spot < size; spot++) {
+                if (given[spot] == 0 && next(spot, side) < 0 && besideStem(spot, along, side) && besideStem(spot, along + 1, side)) gap[spot] = true;
+            }
+        }
+        for (int spot = 0; spot < size; spot++) if (gap[spot]) answer[spot] = FRUIT;
+    }
+
+    /** Whether the row goes on that way with a bare spot along a stem, over no more than one other bare spot at a break. */
+    private boolean besideStem(int spot, int along, int side) {
+        for (int step = 1; step <= WIDEST_BREAK; step++) {
+            spot = next(spot, along);
+            if (spot < 0 || given[spot] != 0 && given[spot] != crops - 1) return false;
+            int beside = next(spot, side);
+            if (beside >= 0) return isStem(beside);
+        }
+        return false;
+    }
+
+    private boolean isStem(int spot) {
+        return spot >= 0 && (kind[spot] & STEM) != 0 && given[spot] != 0;
+    }
+
+    /** The spot beside this one, -1 for none. */
+    private int next(int spot, int side) {
+        return at(x[spot] + SIDES[side][0], z[spot] + SIDES[side][1]);
     }
 
     /** The side most stems keep free is a clue as well: stem row, free row, stem row goes on. Null without any. */

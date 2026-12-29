@@ -308,4 +308,34 @@ class MovedFieldsTest {
         MovedFields.lay(notes, ground, 3_000);
         assertEquals("wheat", crop(40, 10));
     }
+
+    /** All of it beetroot, 6 wide and 5 deep like the field of rows, and dug up after it. */
+    private void takeAwayBeetroot(int x, int z, long at) {
+        Map<Long, String> crops = new HashMap<>();
+        for (int i = 0; i < 6; i++) for (int j = 0; j < 5; j++) crops.put(spot(x + i, z + j), "beetroot");
+        notes.remember(new TakenAway(at, crops));
+    }
+
+    @Test
+    void aFieldHoedAgainOnItsOwnSpotLeavesTheNewBedToTheOther() {
+        takeAway(1_000);
+        takeAwayBeetroot(80, 60, 1_500);
+        hoe(80, 60, 6, 5, 2_000);
+        hoe(40, 10, 6, 5, 2_000);
+        MovedFields.lay(notes, ground, 3_000);
+        assertEquals("beetroot", crop(82, 61));
+        for (int z = 0; z < 5; z++) assertEquals(row(z), crop(42, 10 + z));
+    }
+
+    @Test
+    void soDoesAFieldOfWhichOnlyAPartWasDugUp() {
+        takeAway(1_000);
+        takeAwayBeetroot(80, 60, 1_500);
+        for (int x = 80; x < 86; x++) for (int z = 63; z < 65; z++) farmland.add(spot(x, z));
+        hoe(80, 60, 6, 3, 2_000);
+        hoe(40, 10, 6, 5, 2_000);
+        MovedFields.lay(notes, ground, 3_000);
+        assertEquals("beetroot", crop(82, 61));
+        for (int z = 0; z < 5; z++) assertEquals(row(z), crop(42, 10 + z));
+    }
 }

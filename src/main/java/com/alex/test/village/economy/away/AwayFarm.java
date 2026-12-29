@@ -156,7 +156,7 @@ public final class AwayFarm {
         for (BlockPos pos : field.berries()) farm.readBush(pos);
         field.pods().forEach(farm::readPod);
         for (BlockPos pos : field.glowBerries()) farm.readGlow(pos);
-        for (BlockPos pos : field.wart()) farm.readWart(pos);
+        for (BlockPos pos : field.wart()) farm.readWart(pos, field.bareWart().contains(pos));
         for (AwayVillager villager : villagers) {
             if (villager.profession() == Profession.DRUID) farm.druids.add(villager);
             if (villager.profession() == Profession.FARMER) farm.readFarmer(villager);
@@ -353,11 +353,12 @@ public final class AwayFarm {
         glows.add(new Glow(pos, state));
     }
 
-    private void readWart(BlockPos pos) {
+    /** @param mayPlant whether farmers may plant here if the spot is bare */
+    private void readWart(BlockPos pos, boolean mayPlant) {
         if (!level.isLoaded(pos)) return;
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof NetherWartBlock)
-                && !(state.isAir() && Blocks.NETHER_WART.defaultBlockState().canSurvive(level, pos))) return;
+                && !(mayPlant && state.isAir() && Blocks.NETHER_WART.defaultBlockState().canSurvive(level, pos))) return;
         Wart plant = new Wart(pos, state);
         plant.carry = FarmGrowth.startCarry(pos.asLong());
         wart.add(plant);

@@ -2720,7 +2720,7 @@ public final class VillageManager {
     /** What a player does in a field tells the farmers what belongs there. The block still stands. */
     void routePlayerBreak(ServerLevel sl, BlockPos pos, BlockState state) {
         BlockPos at = pos.immutable();
-        if (isInGraphBounds(at.getX(), at.getZ())) playersHand(() -> farmerManager.onPlayerBroke(sl, at, state));
+        if (isInGraphBounds(at.getX(), at.getZ())) playersHand(farmerManager.playerBreaks(sl, at, state));
     }
 
     /** The same for what a player plants, hoes or builds; it is in the world already. */

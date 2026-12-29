@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,12 +81,22 @@ final class PlotPlan {
                 key += mix(spot * 31 + (level.clues[i] + 1) * 4L + (level.later[i] ? 1 : 0) + (level.beside[i] ? 2 : 0));
             }
         }
+        soil = withFruits(plots, soil, fruits);
         for (long spot : soil) key += mix(~spot);
         if (before != null && before.key == key) return before;
 
         PlotPlan plan = new PlotPlan(key);
         for (Level level : levels) plan.read(level, levelSoil(level.plots, soil), crops);
         return plan;
+    }
+
+    /** Soil a fruit lies on is still soil: a strip of grass full of melons is the free row it was before they grew. */
+    private static Collection<Long> withFruits(Collection<Long> plots, Collection<Long> soil, Set<Long> fruits) {
+        if (fruits.isEmpty()) return soil;
+        Set<Long> all = new LinkedHashSet<>(fruits);
+        all.removeAll(new HashSet<>(plots));
+        all.addAll(soil);
+        return all;
     }
 
     /** Plots at one height, or all of them when none lies above another, and what is known of each. */

@@ -562,6 +562,12 @@ public final class TestCommands {
                                         .executes(ctx -> villageElapse(ctx,
                                                 StringArgumentType.getString(ctx, "villageId"),
                                                 IntegerArgumentType.getInteger(ctx, "ticks"))))))
+                .then(Commands.literal("resize")
+                        .then(Commands.argument("villageId", StringArgumentType.word())
+                                .then(Commands.argument("chunks", IntegerArgumentType.integer(1, 20))
+                                        .executes(ctx -> villageResize(ctx,
+                                                StringArgumentType.getString(ctx, "villageId"),
+                                                IntegerArgumentType.getInteger(ctx, "chunks"))))))
                 .then(Commands.literal("simulate_player")
                         .then(Commands.literal("clear")
                                 .executes(TestCommands::villageSimulatePlayerClear))
@@ -688,7 +694,8 @@ public final class TestCommands {
 
     /**
      * A farmer's settings, as its settings screen sets them: {@code works true|false}
-     * ({@code work_enabled} too); {@code plant_mode <item>:leave|replant|cut_only};
+     * ({@code work_enabled} too); {@code planting|harvesting|tilling true|false};
+     * {@code plant_mode <item>:leave|replant|cut_only};
      * {@code allowed_crops <item>:true|false}, the old allow-list's words kept for the
      * scenarios: true = Replant, false = Leave (neither planted nor harvested).
      */
@@ -699,6 +706,15 @@ public final class TestCommands {
         if (settingId.equals("works") || settingId.equals("work_enabled")) {
             settings.setWorks(Boolean.parseBoolean(value));
             result = Boolean.toString(settings.works());
+        } else if (settingId.equals("planting")) {
+            settings.setTurnOffPlanting(!Boolean.parseBoolean(value));
+            result = Boolean.toString(!settings.turnOffPlanting());
+        } else if (settingId.equals("harvesting")) {
+            settings.setTurnOffHarvesting(!Boolean.parseBoolean(value));
+            result = Boolean.toString(!settings.turnOffHarvesting());
+        } else if (settingId.equals("tilling")) {
+            settings.setTilling(Boolean.parseBoolean(value));
+            result = Boolean.toString(settings.tilling());
         } else if (settingId.equals("allowed_crops") || settingId.equals("plant_mode")) {
             int split = value.lastIndexOf(':');
             if (split < 0) return err(ctx, "value '" + value + "' must be '<item>:<mode>'");
@@ -725,7 +741,7 @@ public final class TestCommands {
                 default -> "true (replant)";
             };
         } else {
-            return err(ctx, "unknown farmer setting '" + settingId + "' (works, plant_mode, allowed_crops)");
+            return err(ctx, "unknown farmer setting '" + settingId + "' (works, planting, harvesting, tilling, plant_mode, allowed_crops)");
         }
         com.alex.test.village.villagers.farmer.settings.FarmerSettingsChangeHandler.onSettingsChanged(npc);
         return ok(ctx, String.format("villager=%s settingId=%s value=%s", id, settingId, result));
@@ -998,6 +1014,14 @@ public final class TestCommands {
                 StateDump.shortId(mgr.getVillageId()),
                 registry.isVillageDormant(mgr.getVillageId()),
                 registry.isVillageReconciling(mgr.getVillageId())));
+    }
+
+    /** {@code /vtest village resize <villageId> <chunks>}: a border of that many chunks each way, as the Mayor's Land tab gives it. */
+    private static int villageResize(CommandContext<CommandSourceStack> ctx, String villageId, int chunks) {
+        VillageManager mgr = findVillageById(ctx.getSource().getServer(), villageId);
+        if (mgr == null) return err(ctx, "no village matched '" + villageId + "'");
+        mgr.resize(chunks);
+        return ok(ctx, "resize village=" + villageId + " chunks=" + chunks);
     }
 
     private static int villageElapse(

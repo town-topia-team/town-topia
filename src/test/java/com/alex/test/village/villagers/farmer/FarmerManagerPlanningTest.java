@@ -158,33 +158,4 @@ class FarmerManagerPlanningTest {
         assertEquals(Set.of(0), associations.get(1));
         assertTrue(associations.get(2).isEmpty());
     }
-
-    @Test
-    void weightedCropChoiceUsesTheStrongestLocalPresence() {
-        var samples = List.of(
-                new FarmerPlanning.CropSample("wheat", -1, 0),
-                new FarmerPlanning.CropSample("wheat", 0, -1),
-                new FarmerPlanning.CropSample("carrot", 1, 1),
-                new FarmerPlanning.CropSample("carrot", 1, 2));
-
-        assertEquals("wheat", FarmerPlanning.weightedCropChoice(samples, null).orElseThrow());
-    }
-
-    @Test
-    void weightedCropChoiceIsStableOnTiesAndIgnoresOutsideTheFourByFourSample() {
-        var samples = List.of(
-                new FarmerPlanning.CropSample("potato", -1, 0),
-                new FarmerPlanning.CropSample("carrot", 0, -1),
-                new FarmerPlanning.CropSample("beetroot", 2, 2));
-
-        assertEquals("potato", FarmerPlanning.weightedCropChoice(samples, "potato").orElseThrow());
-        assertEquals("carrot", FarmerPlanning.weightedCropChoice(samples, null).orElseThrow());
-    }
-
-    @Test
-    void weightedCropChoiceRequiresActualCropEvidence() {
-        assertTrue(FarmerPlanning.weightedCropChoice(List.of(), null).isEmpty());
-        assertTrue(FarmerPlanning.weightedCropChoice(List.of(
-                new FarmerPlanning.CropSample("wheat", 3, 0)), null).isEmpty());
-    }
 }

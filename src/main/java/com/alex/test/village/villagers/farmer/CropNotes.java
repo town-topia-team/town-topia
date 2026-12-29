@@ -239,6 +239,20 @@ final class CropNotes {
         onHold.add(spot);
     }
 
+    /** The spots a player is busy with now. A copy. */
+    Set<Long> held() {
+        return Set.copyOf(onHold);
+    }
+
+    /** The spots of this chunk that a crop belongs on, standing there or not. */
+    List<Long> cropsIn(int chunkX, int chunkZ) {
+        List<Long> spots = new ArrayList<>();
+        notes.forEach((spot, note) -> {
+            if (!note.leavesEmpty() && FarmSoilMemory.x(spot) >> 4 == chunkX && FarmSoilMemory.z(spot) >> 4 == chunkZ) spots.add(spot);
+        });
+        return spots;
+    }
+
     void remember(TakenAway field) {
         takenAway.removeIf(old -> field.at() - old.at() > REMEMBERED_TICKS);
         takenAway.add(field);

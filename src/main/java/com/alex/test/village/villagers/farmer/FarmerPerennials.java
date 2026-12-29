@@ -68,8 +68,9 @@ import java.util.function.Predicate;
  * vines deep in caves are never found; that is accepted.
  *
  * <p><b>Nether wart.</b> The first wart a player plants makes the soul sand it stands on a patch: every joined tile of it at
- * that height, up to {@link #WART_REGION_CAP}. Ripe wart is pulled and one put back in the same move, so a tended patch
- * never runs empty and nothing has to be remembered; soul sand without any wart (a path) is left alone.
+ * that height, up to {@link #WART_REGION_CAP}. Ripe wart is pulled and one put back in the same move. Where wart stood is
+ * written down ({@link FarmerManager#plantNotes}), so a player who harvests the last one leaves a patch all the same, and
+ * one who pulls it out young leaves bare soul sand; soul sand that never held wart (a path) is left alone.
  */
 public final class FarmerPerennials {
 
@@ -117,6 +118,8 @@ public final class FarmerPerennials {
         final Set<BlockPos> growing = new LinkedHashSet<>();
         /** Empty cells to plant: a harvested pod spot, a free tile in a berry row, or bare soul sand. */
         final Set<BlockPos> plantable = new LinkedHashSet<>();
+        /** Wart: every bare spot farmers may plant; {@link #plantable} holds the first of them. */
+        final Set<BlockPos> bare = new LinkedHashSet<>();
         /** Wart nobody can stand beside, behind a wall say. */
         final Set<BlockPos> outOfReach = new LinkedHashSet<>();
         int minX, minY, minZ, maxX, maxY, maxZ;
@@ -162,9 +165,18 @@ public final class FarmerPerennials {
     private final Set<BlockPos> unreachablePods = new HashSet<>();
     private final Map<UUID, Patch> patches = new LinkedHashMap<>();
     private final Set<UUID> dirty = new LinkedHashSet<>();
+    /** Where wart belongs, standing there or not. */
+    private final CropNotes plantNotes;
+    /** The pods a player pulled off a moment ago. */
+    private final PodVisits podVisits;
     private Predicate<BlockPos> inBounds = pos -> true;
     private int validationCursor;
     private long nextValidationAt = Long.MIN_VALUE;
+
+    FarmerPerennials(CropNotes plantNotes, PodVisits podVisits) {
+        this.plantNotes = plantNotes;
+        this.podVisits = podVisits;
+    }
 
     boolean isEmpty() {
         return patches.isEmpty();
@@ -336,6 +348,7 @@ public final class FarmerPerennials {
         patch.full.clear();
         patch.growing.clear();
         patch.plantable.clear();
+        patch.bare.clear();
         patch.outOfReach.clear();
         switch (patch.kind) {
             case COCOA -> surveyCocoa(level, village, patch);
@@ -376,11 +389,31 @@ public final class FarmerPerennials {
             if (patch.definition.matchesCropBlock(state.getBlock())) {
                 if (CropDefinitionRegistry.isMature(state, patch.definition)) patch.mature.add(pod);
                 else patch.growing.add(pod);
-            } else if (state.isAir()) {
+            } else if (state.isAir() && !podVisits.holds(pod.asLong())) {
                 patch.plantable.add(pod);
             }
         }
         if (changed) rebuildTendedLogs();
+    }
+
+    /** A player wants no cocoa on these spots any more: their logs are ordinary trees again. */
+    void forgetPods(Set<Long> spots) {
+        for (long spot : spots) podSpots.remove(BlockPos.of(spot));
+        rebuildTendedLogs();
+    }
+
+    /** Surveys the patches round these spots at once: a farmer who asks before and finds nothing does not ask again for a minute. */
+    void readNow(ServerLevel level, VillageManager village, Set<Long> spots, long now) {
+        for (Patch patch : List.copyOf(patches.values())) {
+            // Grown together with one read a moment ago.
+            if (patches.get(patch.id) != patch) continue;
+            boolean near = false;
+            for (long spot : spots) near |= patch.near(BlockPos.of(spot), 1);
+            if (!near) continue;
+            dirty.remove(patch.id);
+            survey(level, village, patch, now);
+            if (patch.kind == Kind.COCOA && patch.plants.isEmpty()) patches.remove(patch.id);
+        }
     }
 
     private static boolean isPodLog(ServerLevel level, BlockPos log, CropDefinition definition) {
@@ -411,9 +444,18 @@ public final class FarmerPerennials {
                 break;
             }
         }
+        // None stands any more (a player harvested the last one, a blast took it): where one belongs it goes again.
+        for (Set<BlockPos> spots : List.of(patch.plants, patch.region)) {
+            if (start != null) break;
+            for (BlockPos spot : spots) {
+                if (!level.hasChunkAt(spot) || !keepsWart(level, spot, patch.definition)) continue;
+                start = spot;
+                break;
+            }
+        }
         patch.region.clear();
         if (start == null) {
-            // All of it gone (a player took it): bare soul sand is nobody's field.
+            // Nothing belongs here: bare soul sand is nobody's field.
             patch.plants.removeIf(level::hasChunkAt);
             if (patch.plants.isEmpty()) patches.remove(patch.id);
             return;
@@ -425,19 +467,30 @@ public final class FarmerPerennials {
         for (BlockPos cell : patch.region) {
             BlockState state = level.getBlockState(cell);
             boolean planted = patch.definition.matchesCropBlock(state.getBlock());
-            if (planted) patch.plants.add(cell);
+            if (planted) {
+                patch.plants.add(cell);
+                plantNotes.found(cell.asLong(), patch.definition.id().toString());
+            }
             if (standFor(level, graph, Kind.WART, cell, cell) == null) {
                 if (planted) patch.outOfReach.add(cell);
                 continue;
             }
             if (!planted) {
-                if (state.isAir() && patch.plantable.size() < MAX_PLANTABLE && !village.keepsClear(cell)) patch.plantable.add(cell);
+                if (!state.isAir() || village.keepsClear(cell) || plantNotes.staysEmpty(cell.asLong())) continue;
+                patch.bare.add(cell);
+                if (patch.plantable.size() < MAX_PLANTABLE) patch.plantable.add(cell);
             } else if (pickable(Kind.WART, state, patch.definition)) {
                 patch.mature.add(cell);
             } else {
                 patch.growing.add(cell);
             }
         }
+    }
+
+    /** Whether wart belongs on this spot and could stand there: bare soul sand with a note. */
+    private boolean keepsWart(ServerLevel level, BlockPos spot, CropDefinition wart) {
+        CropNotes.Note note = plantNotes.get(spot.asLong());
+        return note != null && wart.id().toString().equals(note.crop()) && isRegionCell(level, spot, wart);
     }
 
     private void surveyBerries(ServerLevel level, VillageManager village, Patch patch) {
@@ -791,7 +844,8 @@ public final class FarmerPerennials {
     Map<BlockPos, Direction> awayPods() {
         Map<BlockPos, Direction> pods = new LinkedHashMap<>();
         podSpots.forEach((spot, facing) -> {
-            if (!unreachablePods.contains(spot)) pods.put(spot, facing);
+            // One a player has just pulled off waits for its verdict here too.
+            if (!unreachablePods.contains(spot) && !podVisits.holds(spot.asLong())) pods.put(spot, facing);
         });
         return pods;
     }
@@ -819,10 +873,10 @@ public final class FarmerPerennials {
         return spots;
     }
 
-    /** Bare tiles of the soul sand patches, for the new away calculator. A copy. */
+    /** Bare tiles of the soul sand patches farmers may plant, for the new away calculator. A copy. */
     Set<BlockPos> awayWartSpots() {
         Set<BlockPos> spots = new LinkedHashSet<>();
-        for (Patch patch : patches.values()) if (patch.kind == Kind.WART) spots.addAll(patch.plantable);
+        for (Patch patch : patches.values()) if (patch.kind == Kind.WART) spots.addAll(patch.bare);
         return spots;
     }
 
@@ -862,13 +916,14 @@ public final class FarmerPerennials {
      * a stack each. Pod spots and soul sand only: berries are food, so a farmer plants only
      * berries it picked itself and never fetches them from storage.
      */
-    Map<Item, Integer> plantingNeed(FarmerSettings settings) {
+    Map<Item, Integer> plantingNeed(FarmerSettings settings, Predicate<BlockPos> counts) {
         Map<Item, Integer> need = new LinkedHashMap<>();
         for (Patch patch : patches.values()) {
             if (patch.kind != Kind.COCOA && patch.kind != Kind.WART) continue;
             Item item = patch.definition.representativePlantingItem().orElse(null);
-            if (item == null || !settings.shouldPlant(item) || patch.plantable.isEmpty()) continue;
-            need.merge(item, patch.plantable.size(), (a, b) -> Math.min(64, a + b));
+            if (item == null || !settings.shouldPlant(item)) continue;
+            int spots = (int) patch.plantable.stream().filter(counts).limit(64).count();
+            if (spots > 0) need.merge(item, spots, (a, b) -> Math.min(64, a + b));
         }
         return need;
     }
@@ -953,14 +1008,15 @@ public final class FarmerPerennials {
             case PLANT_POD -> {
                 CropDefinition cocoa = definitionFor(Kind.COCOA);
                 Direction facing = podSpots.get(target);
-                yield cocoa != null && facing != null && state.isAir()
+                yield cocoa != null && facing != null && state.isAir() && !podVisits.holds(target.asLong())
                         && isPodLog(level, target.relative(facing), cocoa);
             }
             case PLANT_BUSH -> canPlantBushNow(level, target);
             case HARVEST_WART -> ripe(Kind.WART, state);
             case PLANT_WART -> {
                 CropDefinition wart = definitionFor(Kind.WART);
-                yield wart != null && state.isAir() && isRegionCell(level, target, wart);
+                yield wart != null && state.isAir() && isRegionCell(level, target, wart)
+                        && !plantNotes.staysEmpty(target.asLong());
             }
             default -> false;
         };
@@ -1187,7 +1243,7 @@ public final class FarmerPerennials {
         // A cut pod leaves air on its remembered spot: replant it there.
         if (patch.kind == Kind.COCOA && state.isAir() && podSpots.containsKey(cell)) {
             patch.plants.add(cell);
-            if (!unreachablePods.contains(cell)) patch.plantable.add(cell);
+            if (!unreachablePods.contains(cell) && !podVisits.holds(cell.asLong())) patch.plantable.add(cell);
             return;
         }
         // Gone some other way: let the survey sort the patch out.
