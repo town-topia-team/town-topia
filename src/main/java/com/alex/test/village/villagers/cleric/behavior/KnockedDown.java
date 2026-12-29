@@ -191,7 +191,7 @@ public final class KnockedDown {
         }
         fall(level, manager, model, npc, source, helpsItself(npc, model.brain()), true);
         model.brain().diary().log(VillagerDiary.ts(level) + " KNOCKED DOWN by the Toller");
-        VillageDamageAlerts.announceStruckByToller(manager, level, npc);
+        VillageDamageAlerts.announceStruckByToller(manager, level, npc, source.getEntity() instanceof com.alex.test.village.raid.toller.Risen);
     }
 
     /** A cursed one lies for a while and gets up as cursed as before. Nobody is told: it is no loss. */

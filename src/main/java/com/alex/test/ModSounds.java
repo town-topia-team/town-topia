@@ -124,6 +124,22 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HEAVE = simple("toller_heave");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_BELOW = simple("toller_below");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_BURST = simple("toller_burst");
+    /** The Hush: the breath before it, all sound drawn away, and its coming back. The Grave: its rattling note, the stroke, the hands, and one that breaks. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HUSH = simple("toller_hush");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HUSH_FALLS = simple("toller_hush_falls");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HUSH_BACK = simple("toller_hush_back");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_GRAVE_NOTE = simple("toller_grave_note");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_GRAVE = simple("toller_grave");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HANDS = simple("toller_hands");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_HAND_BREAKS = simple("toller_hand_breaks");
+    /** The Risen: their voices, a blow drawn back and let go, earth, and bones coming down. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_IDLE = simple("risen_idle");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_HURT = simple("risen_hurt");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_DEATH = simple("risen_death");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_WINDUP = simple("risen_windup");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_SWING = simple("risen_swing");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_EARTH = simple("risen_earth");
+    public static final DeferredHolder<SoundEvent, SoundEvent> RISEN_BONES = simple("risen_bones");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_MARCH = simple("toller_march");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_WON = simple("toller_ending_won");
     public static final DeferredHolder<SoundEvent, SoundEvent> TOLLER_ENDING_LOST = simple("toller_ending_lost");

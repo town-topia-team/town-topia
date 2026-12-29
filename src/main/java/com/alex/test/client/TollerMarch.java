@@ -174,7 +174,9 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         if (act == TollerAct.TWO) dread = toller.notes() >= 2 ? 0.4F : 0;
         float[] next = switch (clip.kin()) {
             case WALK -> new float[] {1, strings, Mth.clamp(toller.paceShare(1), 0, 1) > 0.4F ? wood : 0, dread};
-            case TOLL, WAVE -> new float[] {1, 0.35F * strings, 0, 1};
+            // Before the Hush all falls quiet but the dread.
+            case HUSH -> new float[] {0.5F, 0, 0, 1};
+            case TOLL, WAVE, GRAVE -> new float[] {1, 0.35F * strings, 0, 1};
             case CHAIN_FALL, CHAIN_CATCH -> new float[] {1, strings, 0, 1};
             case CHAIN_BELOW, CHAIN_BURST -> new float[] {0.45F, 0, 0, 1};
             case SINK, RISE -> new float[] {0.6F, 0, 0, 0.8F};
@@ -186,7 +188,7 @@ public final class TollerMarch extends AbstractTickableSoundInstance {
         };
         if (age % 10 == 1) cursed = cursedNear();
         // Only a breath of them while the opening comes: that is the dread's, and his ending is his own.
-        float choir = clip.kin() == TollerClip.BEATEN || clip.kin() == TollerClip.WON && next[0] == 0 ? 0 : clip.isStruck() ? 0.4F : clip.kin() == TollerClip.TOLL || clip.kin() == TollerClip.WAVE ? 0.6F : 1;
+        float choir = clip.kin() == TollerClip.BEATEN || clip.kin() == TollerClip.WON && next[0] == 0 ? 0 : clip.isStruck() ? 0.4F : clip.kin() == TollerClip.HUSH ? 0.3F : clip.isToll() && clip != TollerClip.CHAIN_FALL ? 0.6F : 1;
         next = withChoir(next, CurseRules.voices(cursed), choir);
         gains = next;
         TollerMarchStream mixed = stream;

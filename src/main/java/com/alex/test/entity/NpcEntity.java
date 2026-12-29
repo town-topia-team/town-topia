@@ -2626,6 +2626,18 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
         return this.entityData.get(CALLED_BY_TOLLER);
     }
 
+    /** The Toller's Hush holds it until this game time. Never saved, and told anew every tick while it lasts, so it cannot stay on anybody. */
+    private long hushedUntil;
+
+    public void hushFor(int ticks) {
+        hushedUntil = level().getGameTime() + ticks;
+    }
+
+    /** It stands still in the Toller's Hush, without a will of its own. */
+    public boolean isHushed() {
+        return hushedUntil > level().getGameTime();
+    }
+
     /** How the Toller's curse shows on it: not at all; cursed; cursed and on its way back; cured once, for good. */
     public static final byte CURSE_NONE = 0, CURSE_ON = 1, CURSE_GOING = 2, CURSE_CURED = 3;
     private static final EntityDataAccessor<Byte> CURSE_STATE = SynchedEntityData.defineId(NpcEntity.class, EntityDataSerializers.BYTE);
@@ -7249,6 +7261,11 @@ public class NpcEntity extends PathfinderMob implements MenuProvider, GeoEntity 
 
     @Override
     public void move(net.minecraft.world.entity.MoverType type, Vec3 movement) {
+        // Dead hands have its feet: no step of its own, whichever way it is taken.
+        if (!level().isClientSide && type == net.minecraft.world.entity.MoverType.SELF && com.alex.test.village.raid.toller.TollerGrip.isHeld(this)) {
+            super.move(type, new Vec3(0, movement.y, 0));
+            return;
+        }
         if (level().isClientSide || type != net.minecraft.world.entity.MoverType.SELF
                 || !com.alex.test.village.stuckwatch.StuckWatch.recording()) {
             super.move(type, movement);

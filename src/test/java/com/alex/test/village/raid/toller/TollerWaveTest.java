@@ -72,15 +72,15 @@ class TollerWaveTest {
         java.util.Random random = new java.util.Random(4);
         for (int raid = 0; raid < 200; raid++) {
             TollerOrder order = new TollerOrder();
-            assertEquals(TollerClip.TOLL, order.next(true, random.nextFloat()));
+            assertEquals(TollerClip.TOLL, order.next(1, true, random.nextFloat()));
             TollerClip a = null, b = TollerClip.TOLL;
             for (int i = 0; i < 12; i++) {
-                TollerClip c = order.next(false, random.nextFloat());
+                TollerClip c = order.next(1, false, random.nextFloat());
                 assertFalse(c == b && b == a);
                 a = b;
                 b = c;
             }
-            assertEquals(TollerClip.WAVE, order.next(true, 0));
+            assertEquals(TollerClip.WAVE, order.next(1, true, 0));
         }
     }
 

@@ -53,6 +53,9 @@ public final class TollerCommands {
                 .then(Commands.literal("here").executes(TollerCommands::here))
                 .then(Commands.literal("toll").executes(ctx -> toll(ctx, TollerClip.TOLL)))
                 .then(Commands.literal("wave").executes(ctx -> toll(ctx, TollerClip.WAVE)))
+                .then(Commands.literal("hush").executes(ctx -> toll(ctx, TollerClip.HUSH)))
+                .then(Commands.literal("grave").executes(ctx -> toll(ctx, TollerClip.GRAVE)))
+                .then(Commands.literal("silence").executes(TollerCommands::silence))
                 .then(Commands.literal("blow").executes(ctx -> blow(ctx, null))
                         .then(Commands.literal("sweep").executes(ctx -> blow(ctx, TollerClip.CHAIN_SWEEP)))
                         .then(Commands.literal("slam").executes(ctx -> blow(ctx, TollerClip.CHAIN_SLAM)))
@@ -200,7 +203,14 @@ public final class TollerCommands {
     private static int toll(CommandContext<CommandSourceStack> ctx, TollerClip kind) {
         Toller toller = nearest(ctx);
         if (toller == null) return 0;
-        return toller.toll(kind) ? say(ctx, kind == TollerClip.WAVE ? "He strikes the ground: jump the ring, or stop him" : "He raises the bell") : fail(ctx, "he is busy (" + toller.clip().id() + ")");
+        return toller.toll(kind) ? say(ctx, kind == TollerClip.WAVE ? "He strikes the ground: jump the ring, or stop him" : kind == TollerClip.HUSH ? "The Hush: stop him, or ring a bell of the village" : kind == TollerClip.GRAVE ? "The Grave: stop him, keep moving, or break the hands" : "He raises the bell") : fail(ctx, "he is busy (" + toller.clip().id() + ")");
+    }
+
+    private static int silence(CommandContext<CommandSourceStack> ctx) {
+        Toller toller = nearest(ctx);
+        if (toller == null) return 0;
+        toller.hush();
+        return say(ctx, "The Hush: 10 seconds, or until a bell of the village rings");
     }
 
     private static int blow(CommandContext<CommandSourceStack> ctx, @Nullable TollerClip wish) {

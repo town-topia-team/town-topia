@@ -48,7 +48,16 @@ public enum TollerClip {
     /** The last wrong note: the bell bursts, and he kneels with the empty chain in his hands. */
     CHAIN_BEATEN("chain_beaten", BEATEN, TollerAct.TWO.beats(7), false),
     /** The bell goes round over his head and down before him. */
-    CHAIN_WON("chain_won", WON, TollerAct.TWO.beats(7), false);
+    CHAIN_WON("chain_won", WON, TollerAct.TWO.beats(7), false),
+
+    // New ones only down here: the number of a clip goes over the line.
+    /** The two later tolls. A finger at his teeth and no note: at the end his hand closes on the bell, and nobody hears a thing. */
+    HUSH("hush", TollerAct.ONE, TollerAct.ONE.length(), false),
+    /** The staff pressed into the soil: at the end dead hands come up. */
+    GRAVE("grave", TollerAct.ONE, TollerAct.ONE.length(), false),
+    CHAIN_HUSH("chain_hush", HUSH, TollerAct.TWO.length(), false),
+    /** Without a staff it is the bell itself that he presses into the ground. */
+    CHAIN_GRAVE("chain_grave", GRAVE, TollerAct.TWO.length(), false);
 
     /** So far into either tearing off his staff stands by itself. */
     public static final int STAFF_LEFT = 17;
@@ -151,9 +160,9 @@ public enum TollerClip {
         return act == TollerAct.TWO ? 73 : 62;
     }
 
-    /** The bell is open to a blow for a while of it, and one then stops him: one of his two tolls, or the Falling Bell. */
+    /** The bell is open to a blow for a while of it, and one then stops him: one of his tolls, or the Falling Bell. */
     public boolean isToll() {
-        return kin == TOLL || kin == WAVE || this == CHAIN_FALL;
+        return kin == TOLL || kin == WAVE || kin == HUSH || kin == GRAVE || this == CHAIN_FALL;
     }
 
     /** When it is open to one. */

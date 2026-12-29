@@ -316,12 +316,16 @@ public final class VillageDamageAlerts {
         outline(audience, fallen, Outline.GREEN);
     }
 
-    /** The Toller struck somebody down, who will get up again with or without a cleric. */
-    public static void announceStruckByToller(VillageManager manager, ServerLevel level, NpcEntity fallen) {
+    /** The Toller ({@code byRisen}: one of his dead) struck somebody down, who will get up again with or without a cleric. */
+    public static void announceStruckByToller(VillageManager manager, ServerLevel level, NpcEntity fallen, boolean byRisen) {
         List<ServerPlayer> audience = playersInsideTown(manager, level);
         if (audience.isEmpty()) return;
+        boolean cursed = com.alex.test.village.raid.TollerRaid.mayBeCursed(manager, fallen);
         send(audience, TownAlertLevel::hearsImportant, () -> line(level, MARK_HELP, ChatFormatting.RED,
-                gray(com.alex.test.village.raid.TollerRaid.mayBeCursed(manager, fallen)
+                gray(byRisen ? cursed
+                        ? Tr.c("chat.dynamicvillages.alert.struck_by_risen.help", "The Risen struck %1$s down! Hold right click on them within 30 seconds, or they are Cursed", who(fallen))
+                        : Tr.c("chat.dynamicvillages.alert.struck_by_risen", "The Risen struck %1$s down! They will get up again", who(fallen))
+                        : cursed
                         ? Tr.c("chat.dynamicvillages.alert.struck_by_toller.help", "The Toller struck %1$s down! Hold right click on them within 30 seconds, or they are Cursed", who(fallen))
                         : Tr.c("chat.dynamicvillages.alert.struck_by_toller", "The Toller struck %1$s down! They will get up again", who(fallen))),
                 fallen.blockPosition()));

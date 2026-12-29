@@ -29,6 +29,7 @@ final class TollerSecondSight {
             case CHAIN_WALK -> walk(toller, before, time);
             case CHAIN_TOLL -> toll(toller, before, time);
             case CHAIN_WAVE -> wave(toller, before, time);
+            case CHAIN_HUSH, CHAIN_GRAVE -> TollerTollSight.tick(toller, clip, before, time);
             case CHAIN_CLANG, CHAIN_CLANG_PERFECT -> clang(toller, clip, before, time, clip == TollerClip.CHAIN_CLANG_PERFECT);
             case CHAIN_FALL -> fall(toller, before, time);
             case CHAIN_CATCH -> flings(toller, before, time);

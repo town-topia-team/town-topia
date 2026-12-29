@@ -461,8 +461,8 @@ public final class VillagerModel {
     /** See {@link #brainSuspended}. */
     public void setBrainSuspended(boolean suspended) { brainSuspended = suspended; }
 
-    /** See {@link #brainSuspended}; also while its body lies on the ground (KnockedDown). */
-    public boolean isBrainSuspended() { return brainSuspended || puppet != null && puppet.knockedDown() != null; }
+    /** See {@link #brainSuspended}; also while its body lies on the ground (KnockedDown) or stands in the Toller's Hush. */
+    public boolean isBrainSuspended() { return brainSuspended || puppet != null && (puppet.knockedDown() != null || puppet.isHushed()); }
 
     /** What {@link #setBrainSuspended} was last told, for whoever puts it back later. */
     public boolean isBrainHeld() { return brainSuspended; }

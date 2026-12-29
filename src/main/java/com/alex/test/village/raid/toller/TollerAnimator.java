@@ -120,7 +120,8 @@ final class TollerAnimator extends AnimationController<Toller> {
         Animation animation = model.getAnimation(animatable, name);
         if (animation == null) return null;
         if (bones.isEmpty()) {
-            bones = java.util.Arrays.stream(animation.boneAnimations()).map(BoneAnimation::boneName).toList();
+            // Every bone of the body, not only those the first clip moves: a later one may move another (the finger of the Hush).
+            bones = model.getAnimationProcessor().getRegisteredBones().stream().map(GeoBone::getName).toList();
             shown = new float[bones.size() * CHANNELS];
             from = shown.clone();
             wanted = shown.clone();

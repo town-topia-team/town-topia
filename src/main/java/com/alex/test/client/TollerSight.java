@@ -45,6 +45,7 @@ public final class TollerSight {
             // The toll had gone on behind a CLANG that was none: what it did meanwhile is made up for.
             if (cut.toll().act() == com.alex.test.village.raid.toller.TollerAct.TWO) TollerSecondSight.tick(toller, cut.toll(), cut.from(), cut.to());
             else if (cut.toll() == TollerClip.WAVE) wave(toller, cut.from(), cut.to());
+            else if (cut.toll() != TollerClip.TOLL) TollerTollSight.tick(toller, cut.toll(), cut.from(), cut.to());
             else toll(toller, cut.from(), cut.to());
         }
         TollerClip is = show.clip();
@@ -77,6 +78,7 @@ public final class TollerSight {
             case STRIKE -> strike(toller, before, time);
             case BOLT -> bolt(toller, before, time);
             case WAVE -> wave(toller, before, time);
+            case HUSH, GRAVE -> TollerTollSight.tick(toller, is, before, time);
             case CLANG, CLANG_PERFECT -> clang(toller, before, time, show.clip() == TollerClip.CLANG_PERFECT);
             default -> TollerSecondSight.tick(toller, is, before, time);
         }

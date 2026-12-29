@@ -325,6 +325,10 @@ public record DamageCause(String key, Sentence sentence, boolean attack,
             return v -> Tr.c("chat.dynamicvillages.damage.toller_wave", "%s was caught by the Toller's Wave", v);
         }
 
+        if (source.is(Toller.GRAVE)) {
+            return v -> Tr.c("chat.dynamicvillages.damage.toller_grave", "%s was grabbed by dead hands from the Toller's Grave", v);
+        }
+
         // Another mod's damage: no sentence for it, but its name says what it was.
         Entity culprit = who != null ? who : what;
         if (culprit == null) {

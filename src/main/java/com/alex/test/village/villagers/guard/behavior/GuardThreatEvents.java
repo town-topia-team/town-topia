@@ -59,6 +59,8 @@ public final class GuardThreatEvents {
         if (monster instanceof com.alex.test.village.raid.warlord.RaidWarlord) return;
         // Nor does the Raiding Thief go looking for villagers: it fights who finds it out.
         if (monster instanceof com.alex.test.village.raid.RaidThief) return;
+        // The Risen are told whom to fight by their band.
+        if (monster instanceof com.alex.test.village.raid.toller.Risen) return;
         // Checked on the goal list itself, not by UUID: a monster reloaded from
         // its chunk is a fresh object with the same UUID and none of our goals.
         for (WrappedGoal goal : monster.targetSelector.getAvailableGoals()) {
@@ -215,33 +217,25 @@ public final class GuardThreatEvents {
     /**
      * A player ringing a bell inside a village sounds the alarm: every defender
      * goes on alert, off-duty ones included, and everyone else goes indoors
-     * until the danger has passed (see {@link GuardAlertSystem#soundAlarm}).
+     * until the danger has passed (see {@link GuardAlertSystem#soundAlarm}). By hand or with an arrow, and only when it
+     * really rang ({@link com.alex.test.village.raid.VillageBell}).
      */
-    @SubscribeEvent
-    public static void onBellRung(net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
-        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
-        if (!(event.getLevel() instanceof ServerLevel level) || level.getServer() == null) return;
-        if (!(level.getBlockState(event.getPos()).getBlock() instanceof net.minecraft.world.level.block.BellBlock)) return;
-        // Sneaking with an item in hand places it instead of ringing.
-        if (event.getEntity().isSecondaryUseActive() && !event.getEntity().getMainHandItem().isEmpty()) return;
-
-        VillageManager manager = VillageManagerRegistry.get(level.getServer()).findVillageAt(level, event.getPos());
-        if (manager == null) return;
+    public static void onBellRung(ServerLevel level, VillageManager manager, net.minecraft.core.BlockPos at, net.minecraft.server.level.ServerPlayer player) {
         boolean wasAlarmed = GuardAlertSystem.isVillageAlarmed(manager, level);
         GuardAlertSystem.soundAlarm(manager, level);
-        int revealed = revealHostiles(manager, level, event.getPos());
-        int raiders = revealRaiders(manager, level, event.getPos());
+        int revealed = revealHostiles(manager, level, at);
+        int raiders = revealRaiders(manager, level, at);
         if (raiders > 0) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_raiders",
+            player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_raiders",
                     "Raid! %s raider(s) are glowing.", raiders), true);
         } else if (revealed > 0) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_revealed",
+            player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_revealed",
                     "Alarm! %s hostile mob(s) inside the village are glowing.", revealed), true);
         } else if (!wasAlarmed) {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm",
+            player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm",
                     "Alarm! The guards are on alert and villagers are heading indoors."), true);
         } else {
-            event.getEntity().displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_clear",
+            player.displayClientMessage(com.alex.test.Tr.c("chat.dynamicvillages.alert.alarm_clear",
                     "No hostile mobs found inside the village."), true);
         }
     }

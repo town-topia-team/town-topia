@@ -23,7 +23,8 @@ public final class RaidFoe {
 
     public static boolean is(VillageManager village, @Nullable Entity one) {
         return one != null && (village.raids().isRaider(one) || one instanceof Toller && one == TollerRaid.tollerOf(village)
-                || one instanceof RaidThief thief && thief.servesAgainst(village));
+                || one instanceof RaidThief thief && thief.servesAgainst(village)
+                || one instanceof com.alex.test.village.raid.toller.Risen risen && risen.servesAgainst(village));
     }
 
     /** The Toller when he is above the ground and this near to {@code at}, else null. */

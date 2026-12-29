@@ -36,6 +36,8 @@ public final class TollerGuards {
     /** Archers and mages stand further out: over the heads of the others. */
     private static final double SHOOTS_FROM = 8.5;
     private static final float TURNS = 2;
+    private static final double STAYS_NEAR = 32, OTHERS_NEAR = 12;
+    private static final int STRUCK_LATELY = 80;
 
     /** One defender's try: when its blow falls (game time), and whether it is a true one or comes too late. */
     public record Try(long at, boolean isTrue) {}
@@ -61,6 +63,9 @@ public final class TollerGuards {
     private final Set<UUID> stoodRound = new HashSet<>();
     private final Map<UUID, UUID> held = new HashMap<>();
     @Nullable private NpcEntity tries;
+    /** The Risen are about ({@link RisenBand}): how many of the defenders near him stay on him then, counted once a second. */
+    private boolean withRisen;
+    private int stays;
     @Nullable private Try blow;
 
     TollerGuards(Toller toller) {
@@ -71,6 +76,37 @@ public final class TollerGuards {
         round.values().removeIf(one -> !one.npc.isAlive() || one.npc.isRemoved() || one.npc.knockedDown() != null);
         if (Float.isNaN(heading)) heading = toller.getYRot();
         else if (toller.clip().kin() == TollerClip.WALK) heading = Mth.approachDegrees(heading, toller.getYRot(), TURNS);
+        if (withRisen && toller.tickCount % 20 == 0) {
+            int near = toller.level().getEntitiesOfClass(NpcEntity.class, toller.getBoundingBox().inflate(STAYS_NEAR), this::mayStay).size();
+            stays = RisenRules.staysOnHim(near, TollerDefence.RING_MOST);
+        }
+    }
+
+    void withRisen(boolean about) {
+        withRisen = about;
+    }
+
+    private boolean mayStay(NpcEntity npc) {
+        return npc.getProfession().isDefender() && Toller.mayHurt(npc) && TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth());
+    }
+
+    /** Whether this one leaves the Risen to the others: at least half of the defenders near him are to be round him. */
+    public boolean staysOnHim(NpcEntity npc) {
+        if (!withRisen || npc.level() != toller.level() || !mayStay(npc) || isShotAtByRisen(npc)) return false;
+        if (round.containsKey(npc.getUUID())) return round.size() <= stays;
+        return round.size() < stays && hasRoomFor(npc) && npc.distanceToSqr(toller) <= STAYS_NEAR * STAYS_NEAR;
+    }
+
+    /** An archer or a mage has no blow for whoever hacks at it: it goes, and another one takes the place. */
+    private static boolean isShotAtByRisen(NpcEntity npc) {
+        return (npc.getProfession() == Profession.ARCHER || npc.getProfession() == Profession.MAGE) && npc.getLastHurtByMob() instanceof Risen
+                && npc.tickCount - npc.getLastHurtByMobTimestamp() < STRUCK_LATELY;
+    }
+
+    /** Only the Risen are left to the others: any other monster near one who stays on him comes first, as always. */
+    public static boolean hasOtherMonster(NpcEntity npc) {
+        return !npc.level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, npc.getBoundingBox().inflate(OTHERS_NEAR), one -> one.isAlive() && !(one instanceof Risen) && !(one instanceof Toller)
+                && com.alex.test.village.villagers.guard.settings.GuardMobPolicy.isHostileCreature(one) && npc.hasLineOfSight(one)).isEmpty();
     }
 
     public Collection<NpcEntity> all() {
@@ -242,7 +278,7 @@ public final class TollerGuards {
     }
 
     private boolean isAble(NpcEntity npc) {
-        return !isHolding(npc) && TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth()) && npc.getProfession() != Profession.MAGE;
+        return !isHolding(npc) && !npc.isHushed() && TollerDefence.isFit(npc.getHealth(), npc.getMaxHealth()) && npc.getProfession() != Profession.MAGE;
     }
 
     private boolean isInReach(NpcEntity npc) {

@@ -681,6 +681,11 @@ public final class GuardAlertSystem {
         long[] memo = EMERGENCY_THIS_TICK.computeIfAbsent(npc.getNpcId(), id -> new long[]{-1L, -1L, 0L});
         if (memo[0] == now && memo[1] == npc.tickCount) return memo[2] != 0L;
         boolean answer = computeEmergencyForGuard(ctx);
+        // With the Risen about, half of those round the Toller stay on him and leave these to the others.
+        if (answer) {
+            com.alex.test.village.raid.toller.Toller toller = com.alex.test.village.raid.TollerRaid.tollerOf(ctx.mgr());
+            if (toller != null && toller.guards().staysOnHim(npc)) answer = com.alex.test.village.raid.toller.TollerGuards.hasOtherMonster(npc);
+        }
         memo[0] = now;
         memo[1] = npc.tickCount;
         memo[2] = answer ? 1L : 0L;

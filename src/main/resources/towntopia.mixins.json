@@ -5,6 +5,7 @@
   "plugin": "com.alex.test.mixin.DynamicVillagesMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BellBlockRungMixin",
     "CarvedPumpkinGolemMixin",
     "ChunkMapAccessor",
     "ChunkMapStaleUnloadMixin",

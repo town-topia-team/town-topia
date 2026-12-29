@@ -14,6 +14,7 @@ import com.alex.test.village.raid.toller.TollerMath;
 import com.alex.test.village.raid.toller.TollerRules;
 import com.alex.test.village.raid.toller.CurseRules;
 import com.alex.test.village.raid.toller.HeldList;
+import com.alex.test.village.raid.toller.RisenBand;
 import com.alex.test.village.raid.toller.TollerTaken;
 import com.alex.test.village.raid.toller.TollerLoot;
 import com.alex.test.village.raid.toller.TollerThief;
@@ -109,6 +110,11 @@ public final class TollerRaid {
     private boolean over, lost;
     /** His servant, from the second step on. */
     @Nullable private final TollerThief thief;
+    /** The dead who climb out with him, from the second step on (before that: a band of nobody). */
+    private final RisenBand risen;
+    private static final int RISEN_FROM_STAGE = 2;
+    /** A perfect CLANG throws down those of them this near to him. */
+    private static final double THROWN_DOWN = 7;
     /** Times in a row (each LOOK_FOR_PLAYERS ticks) his village had no Town Hall. A hall moved to another frame has none for a moment. */
     private int noHall;
     /** Somebody has rung a bell because of him: the village is indoors until he is gone. */
@@ -121,6 +127,8 @@ public final class TollerRaid {
         this.toWin = TollerRules.toWin(way);
         this.begun = level.getGameTime();
         this.thief = stage >= TollerThief.FROM_STAGE ? new TollerThief(level, village) : null;
+        int marching = Math.min(CurseRules.MARCH_MOST, village.raids().tollerHeld().next().size());
+        this.risen = new RisenBand(level, village, stage < RISEN_FROM_STAGE ? 0 : RisenBand.count(village, false, marching));
         bar.setProgress(0);
     }
 
@@ -135,6 +143,7 @@ public final class TollerRaid {
         this.begun = level.getGameTime() - was.getLong("age");
         this.backAt = level.getGameTime();
         this.thief = TollerThief.load(level, village, was.getCompound("thief"));
+        this.risen = RisenBand.load(level, village, was.getCompound("risen"));
         walked = was.getDouble("walked");
         bellRung = was.getBoolean("bellRung");
         tolledBefore = was.getBoolean("tolledBefore");
@@ -296,6 +305,7 @@ public final class TollerRaid {
         tag.put("called", called);
         tag.put("toller", toller.saveForRaid());
         if (thief != null) tag.put("thief", thief.save());
+        tag.put("risen", risen.save());
         return tag;
     }
 
@@ -410,6 +420,34 @@ public final class TollerRaid {
                 Tr.c("chat.dynamicvillages.toller.hit_the_bell", "%s shouts: Hit the bell!", best.getName()), null);
     }
 
+    /** His bell has called them: somebody of the same house, near a player, shouts the name. One shout a toll. */
+    public void cries(ServerLevel level, java.util.List<NpcEntity> called) {
+        for (NpcEntity gone : called) {
+            var house = village.getAssignedBedBuilding(gone.getNpcId());
+            if (house == null) continue;
+            NpcEntity best = null;
+            double near = SHOUTED_FROM * SHOUTED_FROM;
+            for (var model : village.getVillagers()) {
+                NpcEntity npc = model.puppet();
+                if (npc == null || npc == gone || !npc.isAlive() || npc.level() != level || npc.isSleeping() || npc.called() != NpcEntity.NOT_CALLED || npc.isCursed()
+                        || npc.knockedDown() != null || npc.isHushed()) continue;
+                var theirs = village.getAssignedBedBuilding(npc.getNpcId());
+                if (theirs == null || !theirs.getItemFrameId().equals(house.getItemFrameId())) continue;
+                var player = level.getNearestPlayer(npc, SHOUTED_FROM);
+                if (player == null || player.distanceToSqr(npc) >= near) continue;
+                near = player.distanceToSqr(npc);
+                best = npc;
+            }
+            if (best == null) continue;
+            best.showBubble(ThoughtIcon.EMOTE_WARNING, true, 60);
+            best.getLookControl().setLookAt(gone, 30, 30);
+            level.playSound(null, best.getX(), best.getY(), best.getZ(), SoundEvents.VILLAGER_NO, SoundSource.NEUTRAL, 2.0F, best.isBaby() ? 1.6F : 1.1F);
+            RaidMessages.important(village, level, RaidMessages.MARK_WARNING, ChatFormatting.GOLD,
+                    Tr.c("chat.dynamicvillages.toller.family_shouts", "%1$s shouts: %2$s! Come back!", best.getName(), gone.getName()), null);
+            return;
+        }
+    }
+
     /** With no defender on duty to run to the village's bell, his own is the alarm; from the second toll on in any case. Nobody sleeps through that. */
     private void wakesDefenders(ServerLevel level) {
         if (bellRung) return;
@@ -439,6 +477,11 @@ public final class TollerRaid {
         secondStep = TollerRules.secondStep(left);
     }
 
+    /** The village's first raid by him is 1. */
+    public int whichRaid() {
+        return stage;
+    }
+
     /** Act one is not the end of it. */
     public boolean goesFurther() {
         return stage >= 2;
@@ -456,6 +499,7 @@ public final class TollerRaid {
             thief.tick(toller);
             if (thief.goodsMoved() && toller.level() instanceof ServerLevel land) village.raids().tollerLoot().writeSoon(village, land);
         }
+        if (!over) risen.tick(toller);
         if (goesFurther()) {
             bar.setOverlay(toller.act() == TollerAct.TWO ? BossEvent.BossBarOverlay.NOTCHED_12 : BossEvent.BossBarOverlay.NOTCHED_10);
             bar.setProgress(TollerRules.barOf(toller.notes(), toller.getHealth() / toller.getMaxHealth()));
@@ -550,6 +594,7 @@ public final class TollerRaid {
         village.raids().tollerHeld().won();
         usesUpSafety(level);
         if (thief != null) thief.beaten();
+        risen.collapse();
         Toller toller = NOW.get(village.getVillageId());
         if (!village.raids().tollerLoot().isEmpty() && toller != null) village.raids().tollerGives(toller.blockPosition());
         RaidMessages.result(village, level, RaidMessages.MARK_WIN, ChatFormatting.GREEN,
@@ -575,6 +620,7 @@ public final class TollerRaid {
                 stays.add(npc.getUUID());
             }
         }
+        risen.leave();
         // What was still on its way back from an earlier defeat of his stays his now.
         village.raids().tollerGives(null);
         takesGoods(level);
@@ -668,6 +714,11 @@ public final class TollerRaid {
         if (item != null) com.alex.test.village.villagers.archer.behavior.FieldPickup.mark(item, village.getVillageId());
     }
 
+    /** A perfect CLANG: the dead beside him go down with him. */
+    public void clangsPerfectly(Toller toller) {
+        risen.thrownDown(toller.position(), THROWN_DOWN);
+    }
+
     /** That one was cured while he is here. */
     public void cured(NpcEntity npc) {
         dropsBurden(village, npc);
@@ -717,6 +768,7 @@ public final class TollerRaid {
         if (over) return;
         over = true;
         if (thief != null) thief.calledOff();
+        risen.collapse();
         village.raids().tollerTakes = 1;
         Toller toller = NOW.get(village.getVillageId());
         BlockPos at = toller != null ? toller.blockPosition() : village.getBellPos();
@@ -739,6 +791,7 @@ public final class TollerRaid {
             } else if (!over) {
                 WAITS.put(village.getVillageId(), save(toller));
                 if (thief != null) thief.putAway();
+                risen.putAway();
             }
             village.markPersistentDataDirty();
         }

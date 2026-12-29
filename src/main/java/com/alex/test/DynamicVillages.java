@@ -175,6 +175,16 @@ public class DynamicVillages {
                             .clientTrackingRange(10)
                             .build("toller"));
 
+    /** The dead illagers who climb out of the ground beside him. Kept and saved by his raid (RisenBand), so nobody summons one. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.Risen>> RISEN =
+            ENTITY_TYPES.register("risen",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.toller.Risen>of(
+                                    com.alex.test.village.raid.toller.Risen::new, MobCategory.MONSTER)
+                            .sized(0.6F, 1.95F)
+                            .clientTrackingRange(8)
+                            .noSummon()
+                            .build("risen"));
+
     /** The ring that flies from his bell. It flies by itself on both sides, so its place is never sent again. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.TollerBolt>> TOLLER_BOLT =
             ENTITY_TYPES.register("toller_bolt",
@@ -185,6 +195,17 @@ public class DynamicVillages {
                             .updateInterval(Integer.MAX_VALUE)
                             .noSummon()
                             .build("toller_bolt"));
+
+    /** Two dead hands of his Grave. Low: whoever is held must reach over it. */
+    public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.TollerGrip>> TOLLER_GRIP =
+            ENTITY_TYPES.register("toller_grip",
+                    () -> EntityType.Builder.<com.alex.test.village.raid.toller.TollerGrip>of(
+                                    com.alex.test.village.raid.toller.TollerGrip::new, MobCategory.MISC)
+                            .sized(1.5F, 0.8F)
+                            .clientTrackingRange(5)
+                            .updateInterval(Integer.MAX_VALUE)
+                            .noSummon()
+                            .build("toller_grip"));
 
     /** The staff he leaves standing in the ground when his bell tears off. */
     public static final DeferredHolder<EntityType<?>, EntityType<com.alex.test.village.raid.toller.TollerStaff>> TOLLER_STAFF =

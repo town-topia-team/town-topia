@@ -100,7 +100,7 @@ public final class TollerGuardActivity extends Activity {
         NpcEntity npc = ctx.npc();
         if (toller == null || Math.floorMod(ctx.level().getGameTime() + npc.getId(), LOOKS_EVERY) != 0) return null;
         if (toller.level() != ctx.level() || npc.distanceToSqr(toller) > COMES_FROM * COMES_FROM || toller.clip().isInGround()
-                || npc.isPassenger() || !work.allowsRoutineInterruption() || npc.getHealth() < npc.getMaxHealth() * COMES_WITH && !toller.guards().stoodRound(npc)
+                || npc.isPassenger() || !work.allowsRoutineInterruption() && !toller.guards().staysOnHim(npc) || npc.getHealth() < npc.getMaxHealth() * COMES_WITH && !toller.guards().stoodRound(npc)
                 || !GuardSettings.of(npc).attackHostileMobs() || !toller.guards().hasRoomFor(npc)) return null;
         // The first guard to see him rings the bell before anything else.
         if (ctx.mgr().raids().needsWarningBell() && toller.raid().age(ctx.level()) < WITHOUT_BELL) return null;
@@ -146,7 +146,7 @@ public final class TollerGuardActivity extends Activity {
         if (npc.getProfession() == Profession.MAGE && wards(ctx)) return Status.RUNNING;
         if (mine == null || !tries(ctx, mine)) {
             keepsPlace(ctx);
-            if (mine == null && !toller.clip().isToll()) CursedBlows.strikeCursed(ctx.mgr(), ctx.level(), npc);
+            if (mine == null && !toller.clip().isToll() && !CursedBlows.strikeCursed(ctx.mgr(), ctx.level(), npc)) com.alex.test.village.raid.toller.RisenBand.strikesBack(ctx.level(), npc);
         }
         return Status.RUNNING;
     }
