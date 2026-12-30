@@ -103,6 +103,8 @@ public final class FollowWalk extends MoveToCommand {
     private static final double HOP_PUSH_MOST = 0.3;
     private static final int    HOP_PUSH_TICKS = 14;
     private static final int    HOP_COOLDOWN_TICKS = 6;
+    /** As fast as Minecraft lets a body slide down vines. */
+    private static final double VINE_SLIDE = 0.15;
     /** Planned jumps at one step before the stuck rule may fire. */
     private static final int    MAX_HOPS = 3;
     /** Landed this close under the tile's floor counts as up. */
@@ -782,6 +784,7 @@ public final class FollowWalk extends MoveToCommand {
         npc.getMoveControl().setWantedPosition(aimX, npc.getY(), aimZ, behindSomebody(npc, level, roadPaced ? RoadPace.ROAD_SPEED : speed,
                 onGround && !inWater && !hopping && !jumpWanted && !threading && !stairs && round != SideStep.Doing.ROUND));
         if (WalkFeel.ease && !hopping && !threading && lastSection) easeTowardEnd(npc);
+        if (!onGround && !inWater) notUpTheVines(npc);
         stepNow = stepWord(npc, mark, onGround, inWater, hopping || jumpWanted);
         timePace(npc, mark, onGround, inWater, lastSection);
 
@@ -985,6 +988,19 @@ public final class FollowWalk extends MoveToCommand {
             return;
         }
         if (!hopVanilla && !npc.onGround() && !npc.isInWaterOrBubble()) pushToward(npc, far, hopPush);
+    }
+
+    /**
+     * Minecraft pulls whoever touches anything in vines up 0.2 a tick, past the step it is to take and on up the wall, where it slid down and
+     * went up again for as long as the walk lasted (12-30, a jungle). No higher than the tile it is going to, and down again from above it.
+     */
+    private void notUpTheVines(PathfinderMob npc) {
+        // Free in the air on a hop nothing pulls at it.
+        if (hopPushTicks > 0 && !npc.horizontalCollision) return;
+        double floor = hopPushTicks > 0 && hopFar != null ? hopFar.stand() : Math.max(tiles.get(ahead).stand(), tiles.get(Math.max(lineFirst, ahead - 1)).stand());
+        Vec3 motion = npc.getDeltaMovement();
+        double most = Math.max(-VINE_SLIDE, floor - npc.getY());
+        if (motion.y > most && npc.onClimbable()) npc.setDeltaMovement(motion.x, most, motion.z);
     }
 
     private static void pushToward(PathfinderMob npc, RouteTile far, double push) {
